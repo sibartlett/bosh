@@ -396,6 +396,14 @@ async fn a_show_rated_in_the_librarys_country_keeps_that_rating() {
     let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
     s.catalog.write_metadata(show, revision, "tmdb", &refresh(("CA", "PG")), false).await.unwrap();
     assert_eq!(s.rated(show).await, (Some("PG".into()), Some("CA".into()), vec![Some(8)]), "Canada's PG on TV");
+
+    // The owner's rating keeps Canada's to go back to, through a refresh
+    // that offers only the US's.
+    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set("G".into()))]).await.unwrap();
+    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
+    s.catalog.write_metadata(show, revision, "tmdb", &refresh(("US", "TV-MA")), false).await.unwrap();
+    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Revert)]).await.unwrap();
+    assert_eq!(s.rated(show).await, (Some("PG".into()), Some("CA".into()), vec![Some(8)]));
 }
 
 #[tokio::test]
@@ -436,6 +444,7 @@ async fn a_rating_the_owner_set_or_cleared_isnt_filled_or_replaced() {
     s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set("14+".into()))]).await.unwrap();
     let rated = s.rated(show).await;
     assert_eq!(rated.0.as_deref(), Some("14+"));
+    assert_eq!(rated.1, None, "typed by hand: read as the server's country's, not the US's TV-MA's");
     assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0);
     let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
     let found = catalog::Metadata {

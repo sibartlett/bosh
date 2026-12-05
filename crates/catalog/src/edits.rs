@@ -106,8 +106,9 @@ impl Catalog {
         let Some(fields) = fields_of(&mut tx, work).await? else {
             return Ok(None);
         };
-        let row =
-            sqlx::query!("SELECT field_sources, details FROM works WHERE id = ?1", work).fetch_one(&mut *tx).await?;
+        let row = sqlx::query!("SELECT field_sources, details, rating_country FROM works WHERE id = ?1", work)
+            .fetch_one(&mut *tx)
+            .await?;
         let mut sources = object(&row.field_sources);
         let mut details = object(&row.details);
         let mut replaced = match details.remove("replaced") {
@@ -119,6 +120,11 @@ impl Catalog {
         let mut sort_follows = false;
         for (field, edit) in checked {
             let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
+            // The country a rating written is read by: none for one the
+            // owner types, which is read as the server's country's
+            // (accounts.md#age-limits); `None` keeps the work's.
+            let mut rating_country: Option<Option<String>> =
+                matches!(edit, Edit::Set(_)).then_some(None).filter(|_| field == "content_rating");
             if field == "sort_title" && matches!(edit, Edit::Revert | Edit::Set(Value::Null)) {
                 sources.remove(field);
                 replaced.remove(field);
@@ -133,6 +139,13 @@ impl Catalog {
                         entry.insert("value".into(), current.value.clone());
                         entry.insert("source".into(), current.source.clone().into());
                         entry.insert("on".into(), now.into());
+                        // A rating, with the country it was given in.
+                        if field == "content_rating" {
+                            entry.insert(
+                                "country".into(),
+                                row.rating_country.clone().map_or(Value::Null, Value::String),
+                            );
+                        }
                         replaced.insert(field.to_owned(), Value::Object(entry));
                     } else if let Some(Value::Object(entry)) = replaced.get_mut(field) {
                         entry.insert("on".into(), now.into());
@@ -163,9 +176,20 @@ impl Catalog {
                             sources.remove(field);
                         }
                     }
+                    // A rating goes back to the country it was given in.
+                    if field == "content_rating"
+                        && let Some(country) = entry.get("country")
+                    {
+                        rating_country = Some(country.as_str().map(str::to_owned));
+                    }
                     entry.get("value").cloned().unwrap_or(Value::Null)
                 }
             };
+            if let Some(country) = rating_country {
+                sqlx::query!("UPDATE works SET rating_country = ?2 WHERE id = ?1", work, country)
+                    .execute(&mut *tx)
+                    .await?;
+            }
             write_field(
                 &mut tx,
                 work,

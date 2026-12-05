@@ -301,7 +301,9 @@ impl Catalog {
     /// rule a match follows now ([`crate::ratings::choose`]): at start, for
     /// those matched when only the library's country's was taken. A rating
     /// the owner or a local file set (or cleared), and works whose refresh
-    /// is locked, are left. Returns how many were rated.
+    /// is locked, are left; so are movies waiting for their credits, whose
+    /// fetch rates them in the library it's for. Returns how many were
+    /// rated.
     pub async fn fill_ratings(&self) -> Result<u64, CatalogError> {
         let mut tx = self.db.write().await?;
         let rows = sqlx::query!(
@@ -313,7 +315,8 @@ impl Catalog {
                WHERE w.parent_id IS NULL AND w.content_rating IS NULL AND w.refresh_locked = 0
                  AND json_valid(w.details) AND json_type(w.details, '$.content_ratings') = 'object'
                  AND json_extract(w.details, '$.content_ratings') != '{}'
-                 AND COALESCE(json_extract(w.field_sources, '$.content_rating'), 'provider') = 'provider'"#
+                 AND COALESCE(json_extract(w.field_sources, '$.content_rating'), 'provider') = 'provider'
+                 AND NOT (w.kind = 'movie' AND w.origin = 'provider' AND w.credits_refreshed IS NULL)"#
         )
         .fetch_all(&mut *tx)
         .await?;

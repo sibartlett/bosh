@@ -117,19 +117,38 @@ fn in_table(country: &str, kind: &str, rating: &str) -> Option<u8> {
 
 /// The rating a work takes from those a source gives (`ratings`, each with
 /// its country, which `country_of` reads, and its rating, `rating_of`):
-/// `country`'s (the library's), else the US's, else the first
-/// ([catalog.md](../../../specs/catalog.md#content-ratings)). A blank
-/// rating counts as none. Whichever is taken is stored with its own
-/// country, so it's read by that country's table.
+/// `country`'s (the library's), else the US's, else the one of the
+/// first country by its code, so the same ratings always give the same
+/// one, in whatever order they come
+/// ([catalog.md](../../../specs/catalog.md#content-ratings)). A rating
+/// is taken over one that says the work has none ("NR"), which is taken
+/// only when there's nothing else; a blank one counts as none. Whichever
+/// is taken is stored with its own country, so it's read by that
+/// country's table.
 pub fn choose<'a, T>(
     ratings: &'a [T],
     country: &str,
     country_of: impl Fn(&T) -> Option<&str>,
     rating_of: impl Fn(&T) -> &str,
 ) -> Option<&'a T> {
-    let given = || ratings.iter().filter(|r| !rating_of(r).trim().is_empty());
-    let of = |wanted: &str| given().find(|r| country_of(r).is_some_and(|c| c.eq_ignore_ascii_case(wanted)));
-    of(country).or_else(|| of("US")).or_else(|| given().next())
+    let pick = |keep: fn(&str) -> bool| {
+        let given = || ratings.iter().filter(|r| keep(rating_of(r)));
+        let of = |wanted: &str| given().find(|r| country_of(r).is_some_and(|c| c.eq_ignore_ascii_case(wanted)));
+        of(country).or_else(|| of("US")).or_else(|| given().min_by_key(|r| country_of(r).map(str::to_ascii_uppercase)))
+    };
+    pick(|r| !is_unrated(r)).or_else(|| pick(|r| !r.trim().is_empty()))
+}
+
+/// Which of two countries' ratings `choose` prefers for a work wanted in
+/// `wanted`: whether `found`'s is preferred over `current`'s (a country
+/// that isn't one, `None`, as the least). The same country's is.
+pub fn prefers(found: &str, current: Option<&str>, wanted: &str) -> bool {
+    let rank = |country: Option<&str>| match country {
+        Some(c) if c.eq_ignore_ascii_case(wanted) => 0,
+        Some(c) if c.eq_ignore_ascii_case("US") => 1,
+        _ => 2,
+    };
+    current.is_some_and(|c| c.eq_ignore_ascii_case(found)) || rank(Some(found)) < rank(current)
 }
 
 /// Whether the table has `country`'s ratings.
@@ -259,9 +278,22 @@ mod tests {
         assert_eq!(pick(&both, "CA"), Some(("CA".into(), "14+".into())));
         assert_eq!(pick(&both, "ca"), Some(("CA".into(), "14+".into())));
         assert_eq!(pick(&[("GB", "15"), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())));
-        assert_eq!(pick(&[("DE", "16"), ("GB", "15")], "CA"), Some(("DE".into(), "16".into())));
+        assert_eq!(pick(&[("GB", "15"), ("DE", "16")], "CA"), Some(("DE".into(), "16".into())), "by code");
+        assert_eq!(pick(&[("US", "NR"), ("GB", "15")], "CA"), Some(("GB".into(), "15".into())), "a rating over NR");
+        assert_eq!(pick(&[("GB", "NR"), ("US", "NR")], "CA"), Some(("US".into(), "NR".into())), "NR when that's all");
         assert_eq!(pick(&[("CA", " "), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())), "blank is none");
         assert_eq!(pick(&[], "CA"), None);
+    }
+
+    #[test]
+    fn a_rating_gives_way_only_to_one_preferred() {
+        assert!(prefers("CA", Some("US"), "CA"));
+        assert!(prefers("US", Some("DE"), "CA"));
+        assert!(prefers("US", Some("US"), "CA"), "the same country's, as it changes");
+        assert!(prefers("US", None, "CA"));
+        assert!(!prefers("US", Some("CA"), "CA"), "a library's country's rating stays");
+        assert!(!prefers("DE", Some("GB"), "CA"));
+        assert!(!prefers("DE", Some("US"), "CA"));
     }
 
     #[test]

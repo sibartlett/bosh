@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", json_extract(w.details, '$.content_ratings') AS \"ratings!: String\",\n                      COALESCE((SELECT b.country FROM library_works lw JOIN libraries b ON b.id = lw.library_id\n                                WHERE lw.work_id = w.id ORDER BY b.position, b.name LIMIT 1),\n                               (SELECT country FROM catalog_defaults WHERE id = 1)) AS \"country!: String\"\n               FROM works w\n               WHERE w.parent_id IS NULL AND w.content_rating IS NULL AND w.refresh_locked = 0\n                 AND json_valid(w.details) AND json_type(w.details, '$.content_ratings') = 'object'\n                 AND json_extract(w.details, '$.content_ratings') != '{}'\n                 AND COALESCE(json_extract(w.field_sources, '$.content_rating'), 'provider') = 'provider'\n                 AND NOT (w.kind = 'movie' AND w.origin = 'provider' AND w.credits_refreshed IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "ratings!: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "country!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      null,
+      true
+    ]
+  },
+  "hash": "330c6504efa23931a9975f6c3dd4b2fd053d269eb321546826a6192c4db3c62b"
+}
