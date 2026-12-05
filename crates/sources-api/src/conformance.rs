@@ -136,6 +136,23 @@ async fn reads(fixture: &dyn Fixture, source: &dyn Source) {
         "reading what isn't there"
     );
     assert_eq!(read_all(source, &path(AMELIE), None).await, pattern(1_000, 1), "a name with an accent");
+    let ends = [0..65_536, 234_464..300_000, 299_990..400_000, 300_000..300_010, 0..10];
+    let read = source.read_ranges(&heat, &ends, 65_536).await.unwrap_or_else(|err| panic!("reading ends: {err}"));
+    let want = [&data[..65_536], &data[234_464..], &data[299_990..], &[][..], &data[..10]];
+    assert_eq!(read, want.map(<[u8]>::to_vec), "ranges at one open, as each is read alone");
+    let most = source.read_ranges(&heat, &ends[..1], 100).await.unwrap_or_else(|err| panic!("reading: {err}"));
+    assert_eq!(most, [data[..100].to_vec()], "no more of each than asked");
+    assert!(
+        matches!(
+            source.read_ranges(&heat, &[0..1, std::ops::Range { start: 10, end: 5 }], 10).await,
+            Err(SourceError::BadRange)
+        ),
+        "a backwards range among them is refused"
+    );
+    assert!(
+        matches!(source.read_ranges(&path("Movies/nothing.mkv"), &ends, 10).await, Err(SourceError::NotFound)),
+        "reading the ranges of what isn't there"
+    );
 
     fixture.put(PILOT, &pattern(7, 3)).await;
     assert_eq!(read_all(source, &path(PILOT), None).await, pattern(7, 3), "a file rewritten");

@@ -149,6 +149,35 @@ pub trait Source: Send + Sync {
     /// ends at the end; one that starts there is empty.
     fn read<'a>(&'a self, path: &'a SourcePath, range: Option<Range<u64>>) -> BoxFuture<'a, Result<ByteStream>>;
 
+    /// Small `ranges` of one file, each whole, as [`Source::read`] reads a
+    /// range (one past the end ends at the end), at most `most` bytes of
+    /// each: a file's fingerprint reads its two ends. A backend that reads
+    /// at offsets opens the file once for them all; this reads each in turn.
+    fn read_ranges<'a>(
+        &'a self,
+        path: &'a SourcePath,
+        ranges: &'a [Range<u64>],
+        most: usize,
+    ) -> BoxFuture<'a, Result<Vec<Vec<u8>>>> {
+        Box::pin(async move {
+            let mut read = Vec::with_capacity(ranges.len());
+            for range in ranges {
+                let mut stream = self.read(path, Some(range.clone())).await?;
+                let mut bytes = Vec::new();
+                while let Some(chunk) = stream.next().await {
+                    let chunk = chunk?;
+                    let room = most.saturating_sub(bytes.len());
+                    bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                    if room <= chunk.len() {
+                        break;
+                    }
+                }
+                read.push(bytes);
+            }
+            Ok(read)
+        })
+    }
+
     /// How `reader` can read the file (sources.md#reading-files).
     fn locate<'a>(&'a self, path: &'a SourcePath, reader: Reader) -> BoxFuture<'a, Result<Locator>>;
 

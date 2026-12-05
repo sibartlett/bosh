@@ -222,6 +222,55 @@ async fn files_to_probe_come_in_pages_and_leave_out_missing_and_offline_ones() {
 }
 
 #[tokio::test]
+async fn files_to_probe_by_rank_come_in_the_order_home_shows_them() {
+    let s = setup().await;
+    // Added out of their names' order: new files rank by their paths
+    // until ranked, so the order isn't the ids'.
+    let mut works = Vec::new();
+    for title in ["Cat", "Ant", "Bee"] {
+        let part = NewPart { file: facts(&format!("{title} (1995).mkv")), position: 0 };
+        works.push(s.catalog.add_copy(s.location, vec![part], &guess(title)).await.unwrap());
+    }
+    let path = |page: &[(ToProbe, catalog::RankCursor)]| page.iter().map(|(f, _)| f.path.clone()).collect::<Vec<_>>();
+    let first = s.catalog.files_to_probe_by_rank(s.location, 1, None, 2).await.unwrap();
+    assert_eq!(path(&first), ["Ant (1995).mkv", "Bee (1995).mkv"]);
+    let rest = s.catalog.files_to_probe_by_rank(s.location, 1, Some(&first[1].1), 2).await.unwrap();
+    assert_eq!(path(&rest), ["Cat (1995).mkv"], "past the last page's last");
+    assert_eq!(s.to_probe(1).await[0].path, "Cat (1995).mkv", "while the ids' order is when they came");
+
+    // One probed leaves; one put off waits, unless asked for on its own.
+    assert!(s.catalog.probed(&first[0].0, &probed(Some(1), 1)).await.unwrap());
+    s.catalog.probe_later(&first[1].0).await.unwrap();
+    assert_eq!(path(&s.catalog.files_to_probe_by_rank(s.location, 1, None, 10).await.unwrap()), ["Cat (1995).mkv"]);
+    let bee = s.catalog.file_to_probe(first[1].0.id, 1).await.unwrap();
+    assert_eq!(bee.as_ref(), Some(&first[1].0), "asked for, it's probed now");
+    assert_eq!(s.catalog.file_to_probe(first[0].0.id, 1).await.unwrap(), None, "probed already");
+    assert!(s.catalog.file_to_probe(first[0].0.id, 2).await.unwrap().is_some(), "by an older prober");
+
+    // A work's own files yet to be probed, for its title opened.
+    assert_eq!(s.catalog.work_files_to_probe(works[2]).await.unwrap(), [(s.location, first[1].0.id)]);
+    assert!(s.catalog.work_files_to_probe(works[1]).await.unwrap().is_empty(), "Ant is probed");
+}
+
+#[tokio::test]
+async fn probing_is_behind_while_a_first_scan_runs_or_many_files_wait() {
+    let s = setup().await;
+    let library: Uuid = sqlx::query_scalar("SELECT library_id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    assert!(s.catalog.probing_behind(library, 2).await.unwrap(), "its first scan isn't done");
+    s.catalog.set_scanned(s.location, 1).await.unwrap();
+    assert!(!s.catalog.probing_behind(library, 2).await.unwrap());
+    for title in ["A", "B"] {
+        let part = NewPart { file: facts(&format!("{title} (1995).mkv")), position: 0 };
+        s.catalog.add_copy(s.location, vec![part], &guess(title)).await.unwrap();
+    }
+    assert!(s.catalog.probing_behind(library, 2).await.unwrap(), "two never probed");
+    assert!(!s.catalog.probing_behind(library, 3).await.unwrap());
+    let files = s.to_probe(1).await;
+    assert!(s.catalog.probed(&files[0], &probed(Some(1), 1)).await.unwrap());
+    assert!(!s.catalog.probing_behind(library, 2).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_probe_too_long_is_refused() {
     let s = setup().await;
     s.catalog

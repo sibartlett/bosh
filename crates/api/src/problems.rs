@@ -177,7 +177,10 @@ pub(crate) async fn retry(
     };
     match state.catalog.retry_probe(file).await {
         Ok(RetryProbe::Queued(location)) => {
-            if let Err(err) = playback::probe::queue(&state.jobs, &[location], Class::Waiting).await {
+            // The file alone, so a scan of its folder isn't stopped for
+            // the folder's whole pass.
+            let subject = playback::probe::file_subject(location, file);
+            if let Err(err) = state.jobs.queue(playback::PROBE, &subject, Class::Waiting, true).await {
                 tracing::error!(%file, "a file's probe can't be queued: {err}");
             }
             StatusCode::ACCEPTED.into_response()

@@ -86,6 +86,13 @@ const RUNTIMES_AT_MOST: usize = 5;
 /// How long a work whose candidates tie waits for the probe to read its
 /// files, so its runtime can break the tie, before it's matched without.
 pub const WAIT_FOR_PROBE: Duration = Duration::from_secs(30 * 60);
+/// How long it waits while probing is behind in its library (a first scan,
+/// a backlog of [`BEHIND_AT_LEAST`] files): its poster isn't held for a
+/// probe far down the line, and a close call settled without the runtime is
+/// decided again once it's read (scanning.md#needs-a-match).
+pub const WAIT_FOR_PROBE_BEHIND: Duration = Duration::from_secs(2 * 60);
+/// Files never probed in a library from which probing is behind.
+const BEHIND_AT_LEAST: u32 = 200;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MatchError {
@@ -173,9 +180,10 @@ pub struct Matcher {
     connections: Connections,
     announcer: Announcer,
     /// Works whose candidates tied while their files were yet to be probed,
-    /// at the revision they were read at, and when: not searched again
-    /// until the probe has read them, the wait is over, or they change.
-    held: Mutex<HashMap<Uuid, (i64, i64)>>,
+    /// at the revision they were read at, when, and their library's wait
+    /// then: not searched again until the probe has read them, the wait is
+    /// over, or they change.
+    held: Mutex<HashMap<Uuid, (i64, i64, i64)>>,
     /// The queue a run is in, while it runs: each batch of works matched
     /// queues fetching their pictures. Let go when the run ends, as the
     /// queue holds the matcher.
@@ -261,6 +269,15 @@ impl Matcher {
         Ok(provider(&self.connections).await?)
     }
 
+    /// How long a tie in `library` waits for the probe now: less while
+    /// probing is behind there.
+    async fn wait_for_probe(&self, library: Uuid) -> Result<i64, MatchError> {
+        Ok(match self.catalog.probing_behind(library, BEHIND_AT_LEAST).await? {
+            true => millis(WAIT_FOR_PROBE_BEHIND),
+            false => millis(WAIT_FOR_PROBE),
+        })
+    }
+
     /// Matches what's waiting in every movie library.
     pub async fn match_all(&self, stop: impl Fn() -> bool) -> Result<Matched, MatchError> {
         let mut matched = Matched::default();
@@ -323,12 +340,13 @@ impl Matcher {
             after = Some((last.added, last.id));
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
-            let (works, language, catalog, now) = (&works, language.as_str(), &self.catalog, self.now_ms());
-            let held: HashMap<Uuid, (i64, i64)> = {
-                let wait = i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
+            let now = Now { at: self.now_ms(), wait: self.wait_for_probe(library).await? };
+            let (works, language, catalog) = (&works, language.as_str(), &self.catalog);
+            let held: HashMap<Uuid, (i64, i64, i64)> = {
                 let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-                // Those held longer than the wait (or gone meanwhile) go.
-                held.retain(|_, (_, at)| now.saturating_sub(*at) < wait && *at <= now);
+                // Those held longer than their own library's wait (or gone
+                // meanwhile) go: another library's may be longer.
+                held.retain(|_, (_, at, wait)| now.at.saturating_sub(*at) < *wait && *at <= now.at);
                 held.clone()
             };
             let held = &held;
@@ -336,7 +354,7 @@ impl Matcher {
                 .map(|n| async move {
                     match works.get(n) {
                         // Held for the probe still: not asked of the provider again.
-                        Some(work) if held.get(&work.id).is_some_and(|(revision, _)| *revision == work.revision) => {
+                        Some(work) if held.get(&work.id).is_some_and(|(revision, ..)| *revision == work.revision) => {
                             match catalog.copy_lengths(work.id).await {
                                 Ok(lengths) if waits_for_probe(&lengths, now) => (n, Ok(Outcome::Later)),
                                 Ok(_) => (n, identify(provider, catalog, work, language, now).await),
@@ -359,7 +377,8 @@ impl Matcher {
                     let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
                     match &outcome {
                         Ok(Outcome::Later) => {
-                            held.entry(work.id).or_insert((work.revision, now)).0 = work.revision;
+                            let entry = held.entry(work.id).or_insert((work.revision, now.at, now.wait));
+                            (entry.0, entry.2) = (work.revision, now.wait);
                         }
                         _ => {
                             held.remove(&work.id);
@@ -433,7 +452,8 @@ impl Matcher {
                 return Ok(());
             };
             after = Some(last.work);
-            let (calls, language, catalog, now) = (&calls, language.as_str(), &self.catalog, self.now_ms());
+            let (calls, language, catalog) = (&calls, language.as_str(), &self.catalog);
+            let now = Now { at: self.now_ms(), wait: millis(WAIT_FOR_PROBE) };
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..calls.len())
                 .map(|n| async move {
                     let Some(call) = calls.get(n).filter(|call| call.provider == own && call.chosen.is_some()) else {
@@ -633,7 +653,7 @@ async fn identify(
     catalog: &Catalog,
     work: &Unmatched,
     language: &str,
-    now: i64,
+    now: Now,
 ) -> Result<Outcome, MatchError> {
     match find(provider, catalog, work, language, now).await {
         Err(MatchError::Provider(ProviderError::Malformed(why))) => {
@@ -649,7 +669,7 @@ async fn find(
     catalog: &Catalog,
     work: &Unmatched,
     language: &str,
-    now: i64,
+    now: Now,
 ) -> Result<Outcome, MatchError> {
     let own = provider.provider();
     let named = |name: &str| work.ids.iter().find(|(p, _)| p == name).map(|(_, v)| v.as_str());
@@ -681,14 +701,26 @@ async fn find(
     })
 }
 
+/// The time a run reads works at, and how long a tie waits for the probe
+/// in their library then, both in milliseconds.
+#[derive(Debug, Clone, Copy)]
+struct Now {
+    at: i64,
+    wait: i64,
+}
+
+fn millis(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
 /// Whether a work whose candidates tie waits for the probe: none of its
 /// copies has a duration yet, one of its files will be probed, and that
-/// file's copy arrived within [`WAIT_FOR_PROBE`] of `now` (one that seems
-/// to have arrived later than now, the clock gone back, isn't waited for).
-fn waits_for_probe(lengths: &CopyLengths, now: i64) -> bool {
-    let wait = i64::try_from(WAIT_FOR_PROBE.as_millis()).unwrap_or(i64::MAX);
+/// file's copy arrived within the wait of `now` ([`WAIT_FOR_PROBE`], or
+/// [`WAIT_FOR_PROBE_BEHIND`]); one that seems to have arrived later than
+/// now, the clock gone back, isn't waited for.
+fn waits_for_probe(lengths: &CopyLengths, now: Now) -> bool {
     lengths.durations.is_empty()
-        && lengths.probing_since.is_some_and(|since| since <= now && now.saturating_sub(since) < wait)
+        && lengths.probing_since.is_some_and(|since| since <= now.at && now.at.saturating_sub(since) < now.wait)
 }
 
 /// Whether deciding a close call again with the copy's runtime took
@@ -716,13 +748,13 @@ enum Searched {
 /// and candidates that score alike are told apart by the copy's duration
 /// (asking the provider for their runtimes), their votes, popularity and
 /// order. A tie for a work with a file the probe is yet to read, whose copy
-/// arrived within [`WAIT_FOR_PROBE`] of `now`, waits for the probe.
+/// arrived within the wait of `now`, waits for the probe.
 async fn search(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,
     work: &Unmatched,
     language: &str,
-    now: i64,
+    now: Now,
 ) -> Result<Searched, MatchError> {
     let year = work.year.and_then(|y| i32::try_from(y).ok());
     let mut search = MovieSearch { title: work.title.clone(), year, language: language.to_owned() };

@@ -539,10 +539,10 @@ Live TV's guides and recordings, moving in, backups and clean-up.
 
 | Class | What | Examples |
 |---|---|---|
-| 1. Waiting | Someone is waiting on it | A title opened (its previews, its season's markers), Refresh metadata, a search in Needs a match, a backup asked for |
+| 1. Waiting | Someone is waiting on it | A title opened (its files' probes, its library's matching, its previews, its season's markers), Refresh metadata, a search in Needs a match, a backup asked for |
 | 2. Live | It has a deadline | Importing a finished recording, a guide refresh before the guide runs out, a recording's conflicts after the guide changes |
-| 3. New | Files that just arrived | Settling, reading, identifying and fetching new files, to meet the new-file target ([Quality targets](#quality-targets)) |
-| 4. Upkeep | Work that keeps things right | First scans, moving in, scheduled refreshes and walks, the daily backup |
+| 3. New | Files that just arrived | A library's first scan, settling, reading, probing, identifying and fetching new files, to meet the new-file target ([Quality targets](#quality-targets)) |
+| 4. Upkeep | Work that keeps things right | Moving in, scheduled refreshes and walks, the daily backup |
 | 5. Idle | Work that can wait for quiet | Background work ([scanning.md](scanning.md#background-work)), clean-up, previews of what isn't likely to be watched |
 
 - **Within a class**, what is likely to be watched soon goes first (as
@@ -556,7 +556,10 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   ([integrations.md](integrations.md#budgets)), processor time. It starts
   only when they're free, and the highest class waiting for each
   resource gets it first, so a slow provider or a busy disk holds up only
-  the jobs that need it.
+  the jobs that need it. A location's scan, its probe and its seek
+  previews hold the same storage (`disk.{key}` where it's been found,
+  else the location's own), which the part that finds storage gives the
+  others (`jobs::StorageClaims`).
 - **Playback comes before all of it**: Idle work waits while anything
   plays and for a minute after; Upkeep and New give way to a stream that
   needs the disk or the transcoder; Waiting and Live never wait for

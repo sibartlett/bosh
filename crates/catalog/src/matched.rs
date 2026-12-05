@@ -275,6 +275,22 @@ pub struct WorkFacts {
 }
 
 impl Catalog {
+    /// The libraries holding `work`'s title (its show, for an episode)
+    /// while it's yet to be matched, and not tried in the last
+    /// `tried_before`: its title opened, matching them goes first.
+    pub async fn libraries_to_match(&self, work: Uuid, tried_before: i64) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT lw.library_id AS "id!: Uuid"
+               FROM works w JOIN works r ON r.id = w.root_id JOIN library_works lw ON lw.work_id = r.id
+               WHERE w.id = ?1 AND r.origin = 'unidentified'
+                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = r.id AND a.tried >= ?2)"#,
+            work,
+            tried_before
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     /// Works of `kind` in `library` waiting to be identified, newest first,
     /// after `after` (the last one's `added` and id): those never tried, or
     /// last tried before `tried_before` (milliseconds since 1970).

@@ -394,10 +394,11 @@ pub(crate) async fn add(
     match state.catalog.add_library_following(new, follows).await {
         Ok(detail) => {
             publish(&state, detail.library.id);
-            // Its first scan, as upkeep: it fills in over the minutes after,
-            // and queues probing and matching what it finds.
+            // Its first scan, as files just arrived, ahead of upkeep: it
+            // fills in over the minutes after, and queues probing and
+            // matching what it finds as it goes.
             let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
-            if let Err(err) = scan::queue(&state.jobs, &locations, jobs::Class::Upkeep).await {
+            if let Err(err) = scan::queue(&state.jobs, &locations, jobs::Class::New).await {
                 tracing::error!(library = %detail.library.id, "a new library's first scan can't be queued: {err}");
             }
             match LibraryDetailInfo::read(&state, detail, viewer).await {

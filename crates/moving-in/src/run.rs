@@ -450,7 +450,7 @@ impl MovingIn {
                                 progress.made = true;
                                 let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
                                 if let Some(jobs) = self.inner.jobs.get()
-                                    && let Err(err) = scan::queue(jobs, &locations, jobs::Class::Upkeep).await
+                                    && let Err(err) = scan::queue(jobs, &locations, jobs::Class::New).await
                                 {
                                     tracing::error!("a library moving in made can't have its first scan queued: {err}");
                                 }

@@ -474,6 +474,17 @@ impl Previews {
         self.storages.lock().unwrap_or_else(PoisonError::into_inner).get(&location).map(|(disks, _)| disks.clone())
     }
 
+    /// What a job reading `location`'s files holds of their storage, as
+    /// its previews do, without their transcoder slot: each storage its
+    /// folder is on where it's been found, else the location's own. Scans
+    /// and probes hold it ([`jobs::StorageClaims`]), so a hard disk is read
+    /// by one of them, or a set of previews, at once.
+    pub fn read_claims(&self, location: Uuid) -> Vec<Claim> {
+        let mut claims = storage_claims(location, self.storage(location).as_deref(), false);
+        claims.retain(|claim| claim.resource != TRANSCODER_SLOT);
+        claims
+    }
+
     /// Looks for the storage of the folders with previews to make that the
     /// transcoder reads by path, not found in the last [`STORAGE_KEPT`]: by
     /// the hourly look, and once a transcoder is up at start. Those that

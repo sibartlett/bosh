@@ -73,6 +73,9 @@ impl Handler for Scripted {
                 job.checkpoint(b"mark").await?;
                 return Ok(Done::After(Duration::from_secs(60)));
             }
+            if job.subject.starts_with("yields") {
+                return Ok(Done::GaveWay(Duration::from_secs(60)));
+            }
             if job.subject.starts_with("keep") {
                 job.checkpoint(b"mark").await?;
                 return Ok(Done::Held(Duration::from_secs(60)));
@@ -497,6 +500,57 @@ async fn which_jobs_are_due_to_run() {
     // Its wait over.
     s.clock.advance(Duration::from_secs(60));
     assert!(jobs.due("test.step", &subjects).await.unwrap().contains(&"later".to_owned()));
+}
+
+#[tokio::test]
+async fn a_job_that_gives_way_keeps_its_class_and_waits() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "yields", Class::New, false).await.unwrap();
+    until("it ran, and waits", async || {
+        s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert_eq!((job.class, job.attempts), (Class::New, 0), "what it was queued for still waits");
+    s.clock.advance(Duration::from_secs(59));
+    jobs.wake();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.handler.log().len(), 2, "not before its wait");
+    s.clock.advance(Duration::from_secs(1));
+    jobs.wake();
+    until("it ran again", async || s.handler.log().len() == 4).await;
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn which_jobs_wait_their_turn_and_which_are_failing() {
+    let s = setup().await;
+    s.handler.holding.lock().unwrap().push("a-held".to_owned());
+    s.handler.failing.lock().unwrap().push("down".to_owned());
+    let jobs = s.jobs();
+    let subjects: Vec<String> = ["a-held", "down", "a-new", "a-upkeep"].map(str::to_owned).into();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "a-held", Class::Waiting, true).await.unwrap();
+    jobs.queue("test.step", "down", Class::Waiting, true).await.unwrap();
+    until("one runs and one failed", async || {
+        jobs.list(5).await.unwrap().iter().any(|j| j.subject == "down" && j.attempts > 0 && !j.running)
+            && s.handler.log().contains(&"start a-held".to_owned())
+    })
+    .await;
+    // These wait for the disk the one running holds.
+    jobs.queue("test.step", "a-new", Class::New, false).await.unwrap();
+    jobs.queue("test.step", "a-upkeep", Class::Upkeep, false).await.unwrap();
+    // Not the one running, nor one waiting out its failure, nor a worse class.
+    assert_eq!(jobs.waiting("test.step", &subjects, Class::New).await.unwrap(), ["a-new"]);
+    assert_eq!(jobs.waiting("test.step", &subjects, Class::Upkeep).await.unwrap(), ["a-new", "a-upkeep"]);
+    // Failing, though its wait isn't over.
+    assert_eq!(jobs.failing("test.step", &subjects).await.unwrap(), ["down"]);
+    jobs.pause("test.step", None).await.unwrap();
+    assert!(jobs.waiting("test.step", &subjects, Class::Upkeep).await.unwrap().is_empty(), "paused");
+    s.handler.holding.lock().unwrap().clear();
+    running.stop().await;
 }
 
 #[tokio::test]

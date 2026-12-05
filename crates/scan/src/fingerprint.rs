@@ -2,9 +2,6 @@
 //! 64 KiB, the OpenSubtitles hash (catalog.md#files), read through the
 //! source.
 
-use std::ops::Range;
-
-use futures_util::StreamExt;
 use sources_api::{Source, SourceError, SourcePath};
 
 /// How much of each end is read.
@@ -12,11 +9,17 @@ const CHUNK: u64 = 64 * 1024;
 
 /// The OpenSubtitles hash of the file at `path`, of `size` bytes: the size
 /// plus every 64-bit little-endian word of its first and last 64 KiB,
-/// wrapping, as 8 bytes big-endian (the hash's usual hex, as bytes).
+/// wrapping, as 8 bytes big-endian (the hash's usual hex, as bytes). Both
+/// ends are read at one open.
 pub async fn fingerprint(source: &dyn Source, path: &SourcePath, size: u64) -> Result<Vec<u8>, SourceError> {
-    let head = read(source, path, 0..CHUNK.min(size)).await?;
-    let tail = read(source, path, size.saturating_sub(CHUNK)..size).await?;
-    Ok(hash(size, &head, &tail).to_be_bytes().to_vec())
+    let ends = [0..CHUNK.min(size), size.saturating_sub(CHUNK)..size];
+    let most = usize::try_from(CHUNK).unwrap_or(usize::MAX);
+    let read = source.read_ranges(path, &ends, most).await?;
+    let (head, tail) = match read.as_slice() {
+        [head, tail] => (head.as_slice(), tail.as_slice()),
+        _ => return Err(SourceError::Io(std::io::Error::other("a source read other than the two ends asked for"))),
+    };
+    Ok(hash(size, head, tail).to_be_bytes().to_vec())
 }
 
 fn hash(size: u64, head: &[u8], tail: &[u8]) -> u64 {
@@ -29,21 +32,6 @@ fn hash(size: u64, head: &[u8], tail: &[u8]) -> u64 {
         }
     }
     hash
-}
-
-/// `range` of the file, at most [`CHUNK`] bytes whatever the source sends.
-async fn read(source: &dyn Source, path: &SourcePath, range: Range<u64>) -> Result<Vec<u8>, SourceError> {
-    let mut stream = source.read(path, Some(range)).await?;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        let room = usize::try_from(CHUNK).unwrap_or(usize::MAX).saturating_sub(bytes.len());
-        bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if room <= chunk.len() {
-            break;
-        }
-    }
-    Ok(bytes)
 }
 
 #[cfg(test)]

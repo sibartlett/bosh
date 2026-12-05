@@ -11,7 +11,7 @@
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, next_seq, now_ms};
+use crate::{Catalog, CatalogError, RankCursor, next_seq, now_ms};
 
 /// The most of a probe kept, as JSON: the transcoder's own limit
 /// (scanning.md#limits).
@@ -181,6 +181,116 @@ impl Catalog {
                 version: r.version,
             })
             .collect())
+    }
+
+    /// [`Catalog::files_to_probe`] in the order (scanning.md#the-order),
+    /// past `after`, each with where the next page starts after it: what
+    /// Home shows first is probed first.
+    pub async fn files_to_probe_by_rank(
+        &self,
+        location: Uuid,
+        version: u32,
+        after: Option<&RankCursor>,
+        limit: u32,
+    ) -> Result<Vec<(ToProbe, RankCursor)>, CatalogError> {
+        let version = i64::from(version);
+        let limit = i64::from(limit);
+        let after = after.map_or("", RankCursor::key);
+        let now = now_ms(&self.context);
+        let rows = sqlx::query!(
+            r#"SELECT f.id AS "id!: Uuid", l.id AS "location!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
+                      f.path, f.size, f.version, r.key
+               FROM file_ranks r JOIN files f ON f.id = r.file_id JOIN locations l ON l.id = f.location_id
+               WHERE r.location_id = ?1 AND r.key > ?3 AND f.location_id = ?1 AND l.reachable = 1
+                 AND f.missing_since IS NULL AND (f.probe_version IS NULL OR f.probe_version < ?2)
+                 AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?5 OR f.probe_retry_seq IS NOT f.change_seq
+                      OR f.probe_retry_at > ?5 + 86400000)
+               ORDER BY r.key LIMIT ?4"#,
+            location,
+            version,
+            after,
+            limit,
+            now
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let file = ToProbe {
+                    id: r.id,
+                    location: r.location,
+                    connection: r.connection,
+                    root: r.root,
+                    path: r.path,
+                    size: r.size,
+                    version: r.version,
+                };
+                (file, RankCursor::past(r.key))
+            })
+            .collect())
+    }
+
+    /// One file to probe by a prober of `version`, as
+    /// [`Catalog::files_to_probe`] takes them, but whether or not it waits
+    /// to be tried again: someone opened its title.
+    pub async fn file_to_probe(&self, file: Uuid, version: u32) -> Result<Option<ToProbe>, CatalogError> {
+        let version = i64::from(version);
+        let row = sqlx::query!(
+            r#"SELECT f.id AS "id!: Uuid", l.id AS "location!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
+                      f.path, f.size, f.version
+               FROM files f JOIN locations l ON l.id = f.location_id
+               WHERE f.id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL
+                 AND (f.probe_version IS NULL OR f.probe_version < ?2)"#,
+            file,
+            version
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|r| ToProbe {
+            id: r.id,
+            location: r.location,
+            connection: r.connection,
+            root: r.root,
+            path: r.path,
+            size: r.size,
+            version: r.version,
+        }))
+    }
+
+    /// A work's own files with no probe yet, with their locations: those
+    /// of its copies, for its title opened (scanning.md#the-order).
+    pub async fn work_files_to_probe(&self, work: Uuid) -> Result<Vec<(Uuid, Uuid)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT DISTINCT f.location_id AS "location!: Uuid", f.id AS "file!: Uuid"
+               FROM copies c JOIN copy_parts cp ON cp.copy_id = c.id JOIN files f ON f.id = cp.file_id
+                   JOIN locations l ON l.id = f.location_id
+               WHERE c.work_id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL AND f.probe_version IS NULL
+               ORDER BY f.id"#,
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.location, r.file)).collect())
+    }
+
+    /// Whether probing is behind in `library`: a reachable location's first
+    /// scan isn't done, or `at_least` of its files there have never been
+    /// probed. Matching waits less for the probe then
+    /// (scanning.md#identifying).
+    pub async fn probing_behind(&self, library: Uuid, at_least: u32) -> Result<bool, CatalogError> {
+        let at_least = i64::from(at_least);
+        let behind = sqlx::query_scalar!(
+            r#"SELECT (EXISTS (SELECT 1 FROM locations WHERE library_id = ?1 AND reachable = 1 AND scanned_at IS NULL)
+                   OR (SELECT COUNT(*) FROM (SELECT 1 FROM files f JOIN locations l ON l.id = f.location_id
+                       WHERE l.library_id = ?1 AND l.reachable = 1 AND f.probe_version IS NULL
+                           AND f.missing_since IS NULL LIMIT ?2)) >= ?2) AS "behind!: bool""#,
+            library,
+            at_least
+        )
+        .fetch_one(self.db.read())
+        .await?;
+        Ok(behind)
     }
 
     /// Keeps a file's probe, its summary and tracks, and its copies'

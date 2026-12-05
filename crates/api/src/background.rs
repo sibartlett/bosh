@@ -932,9 +932,39 @@ pub(crate) async fn work(
     Json(CopyPreviewsList { items }).into_response()
 }
 
-/// Someone opened `work`: its seek previews are made at once, if they
-/// aren't yet. Never fails what was asked for.
+/// Someone opened `work`: its files with no probe yet are probed at once
+/// (their seek previews follow), its library's matching goes ahead of other
+/// work if its title is yet to be matched, and its seek previews are made at
+/// once, if they aren't yet (scanning.md#the-order). Never fails what was
+/// asked for.
 pub(crate) async fn opened(state: &AppState, work: Uuid) {
+    if let Err(err) = playback::probe::opened(&state.jobs, &state.catalog, work).await {
+        tracing::warn!(work = %work, "probes can't be queued for a work opened: {err}");
+    }
+    let tried_before = now_ms(state).saturating_sub(i64::try_from(metadata::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+    match state.catalog.libraries_to_match(work, tried_before).await {
+        Ok(libraries) if !libraries.is_empty() => {
+            // One waiting out a failure (the provider down) keeps its wait:
+            // a page opened isn't a reason to ask again sooner.
+            let subjects: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
+            let failing = match state.jobs.failing(metadata::MATCH, &subjects).await {
+                Ok(failing) => failing,
+                // Not known: none is asked sooner, rather than one waiting
+                // out a failure.
+                Err(err) => {
+                    tracing::warn!(work = %work, "matching's queue can't be read: {err}");
+                    subjects.clone()
+                }
+            };
+            for library in libraries.iter().filter(|l| !failing.contains(&l.to_string())) {
+                if let Err(err) = metadata::queue(&state.jobs, *library, Class::Waiting).await {
+                    tracing::warn!(work = %work, "matching can't be queued for a work opened: {err}");
+                }
+            }
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(work = %work, "whether a work opened is matched can't be read: {err}"),
+    }
     let Some(made) = state.previews.get() else { return };
     if let Err(err) = made.opened(work).await {
         tracing::warn!(work = %work, "seek previews can't be queued for a work opened: {err}");

@@ -128,6 +128,13 @@ impl Claim {
 /// The processor pool's resource; its capacity is the pool's threads.
 pub const CPU: &str = "cpu";
 
+/// What a job reading a location's files holds of the storage they're on,
+/// by the location: the claims seek previews take for it, so a scan, a
+/// probe and a location's previews on one hard disk take turns rather than
+/// move each other's heads (overview.md#work-and-the-scheduler). Given by
+/// the part that finds storage; nothing where it isn't there.
+pub type StorageClaims = Arc<dyn Fn(Uuid) -> Vec<Claim> + Send + Sync>;
+
 /// How a job's run ended, when it didn't fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Done {
@@ -144,6 +151,10 @@ pub enum Done {
     /// to ask), and goes on from its checkpoint after this long, as
     /// upkeep: [`Done::After`], keeping the checkpoint.
     Held(Duration),
+    /// It stopped to let work it was holding up go first (a scan of the
+    /// disk it reads), and goes on after this long, keeping its class:
+    /// what it was queued for still waits as much as it did.
+    GaveWay(Duration),
 }
 
 /// A job failed.
@@ -314,6 +325,12 @@ impl JobCx {
     }
 
     /// The queue it runs in.
+    /// Its class now: as it began, or better if it was queued again at a
+    /// better one while it runs.
+    pub fn class(&self) -> Class {
+        self.jobs.state().running.get(&self.id).map_or(Class::Idle, |running| running.class)
+    }
+
     pub fn jobs(&self) -> &Jobs {
         &self.jobs
     }
@@ -633,6 +650,18 @@ impl Jobs {
         store::due(&self.inner.db, kind, subjects, self.now()).await
     }
 
+    /// Of `subjects`, those with a job of `kind` waiting its turn now, at
+    /// `class` or better: not running, not paused, with no wait left.
+    pub async fn waiting(&self, kind: &str, subjects: &[String], class: Class) -> Result<Vec<String>, DbError> {
+        store::waiting_at(&self.inner.db, kind, subjects, class, self.now()).await
+    }
+
+    /// Of `subjects`, those with a job of `kind` that failed last time and
+    /// waits to try again, whether its wait is over or not.
+    pub async fn failing(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+        store::failing(&self.inner.db, kind, subjects).await
+    }
+
     /// Of `subjects`, those with a job of `kind` in the queue at all: due,
     /// running, waiting for a later time, or waiting out a failure.
     pub async fn queued(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
@@ -677,7 +706,9 @@ impl Jobs {
             (Outcome::Canceled, None)
         } else {
             match &ended.result {
-                Ok(Done::Finished | Done::After(_)) => (Outcome::Finished, None),
+                // One that gave way did what it could before, as planned:
+                // not stopped by the queue.
+                Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, None),
                 Ok(Done::Stopped) => (Outcome::Stopped, None),
                 Ok(Done::Held(_)) => (Outcome::Waiting, None),
                 Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
@@ -1399,6 +1430,7 @@ impl Jobs {
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
             Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, false).await,
             Ok(Done::Held(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, true).await,
+            Ok(Done::GaveWay(delay)) => store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
                 if err.retry && attempts < ATTEMPTS {

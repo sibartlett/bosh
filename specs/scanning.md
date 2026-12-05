@@ -111,8 +111,31 @@ meanwhile. A scan stopped partway places what it has read whole first,
 and keeps the copies it made; the next finds those files known. Each
 step is a job of the server's queue
 ([overview.md](overview.md#work-and-the-scheduler)): New for files that
-arrive, Upkeep for a first scan, Waiting when someone
-asks, and a restart picks up where it was.
+arrive, a library's first scan among them (added, or made by a move from
+Plex), Waiting when someone asks, and a restart picks up where it was.
+
+- **As it goes**: each batch put in copies queues its library's matching
+  and fetching (New, as the files are new; one already queued or running
+  isn't queued twice), so posters come while the scan still reads, not
+  after it. The location's probe is queued at the scan's end, as it needs
+  the disk the scan holds.
+- **Reading**: new files' fingerprints are read up to 8 at once, in the
+  reading's order (no more than the source wants at once), as a disk
+  array's disks each seek for one and one disk orders what it's given.
+  Both ends of a file are read at one open.
+- **The disk to itself**: a scan holds the storage its location's files
+  are on, as that location's probe and seek previews do
+  ([Seek previews](#seek-previews)), so they wait while it reads rather
+  than move its disk's heads. A title someone opens is probed beside it
+  ([Reading a file](#reading-a-file)); its seek previews, made at once,
+  take the disk, and the scan stops and goes on after.
+- **Names first was weighed**: grouping a first scan's files by their
+  names before reading any fingerprint, and reading them after, would
+  make a library browsable in seconds. It isn't done: the fingerprint is
+  how a moved or replaced file keeps its work, watch state and seek
+  previews (keyed by it), and a library rescanned before every
+  fingerprint was read would take a moved file for a new one. Reading
+  them concurrently brings most of the gain.
 
 ## Finding changes
 
@@ -264,12 +287,27 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   leaving out what it did.
 - **Fingerprint**: size plus a checksum of its first and last 64 KiB
   (the OpenSubtitles hash)
-  ([catalog.md](catalog.md#files)), read through the source's `read`.
+  ([catalog.md](catalog.md#files)), read through the source's
+  `read_ranges`, both ends at one open.
 - **Probe**: the transcoder's, kept whole on the file; the catalog's
-  `media` summary comes from it. Probes run several at once, but one at a
-  time per hard disk, as Pley's background work does
-  ([Background work](#background-work)); a metered location probes by
-  ranges, never reading whole files.
+  `media` summary comes from it. A location's probe job (`playback.probe`,
+  queued as its scan ends, and every minute for each location with
+  files to probe) goes through its files in [the order](#the-order), what
+  Home shows first first, 2 to 4 at once (half the processors: FFprobe's
+  reads are a few seeks, its work the processor's). It holds the
+  location's storage as its scan and seek previews do, so it waits for a
+  scan of that disk, and locations on other storage are probed beside it
+  (where storage isn't known, those locations take turns). Between pages
+  it gives way to a scan of its location waiting for the disk, as urgent
+  or more (not a paused one, nor one it outranks), going on at its own
+  class as the scan ends, or a minute later. A location is queued every minute only while it has a file
+  ready to probe, not one waiting to be tried again. A file whose title
+  someone opens (its page, or Play), or one an administrator tries again,
+  is probed at once on a job of its own (Waiting, subject
+  `{location}/{file}`), which holds neither, so it never waits for a scan
+  nor stops one; its seek previews are queued once it's probed, at the
+  same class, where it's a video that needs them. A metered location probes by ranges, never reading whole
+  files.
 - **Tags**: for music, title, artists, album, disc and track, and any
   MusicBrainz ids (as Picard writes them); for books, title, authors,
   narrators, series and an ASIN where present; for video, title and date
@@ -535,8 +573,12 @@ A copy's work is decided by the first of these that answers:
   its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or
   to be tried again) waits for it, up to 30 minutes after that file's copy
-  arrived, without asking the provider again meanwhile, then is settled
-  without the runtime. Settled so (by votes, popularity, the provider's
+  arrived (2 minutes while probing is behind in its library: a reachable
+  location's first scan isn't done, or 200 of its files have never been
+  probed, so a first scan's posters aren't held for a probe far down the
+  line),
+  without asking the provider again meanwhile, then is settled without
+  the runtime. Settled so (by votes, popularity, the provider's
   order, or taken by its title alone by the year), it's decided again
   once the probe has read the copy, as it would have been with the
   runtime known: the same movie stays (a sure match now, or a close call
@@ -827,7 +869,8 @@ existed before, so nothing moved). What isn't built yet of what's below:
   titles are opened (in Waiting); the backlog goes in
   [the order](#the-order), but all of it in quiet hours;
 - it doesn't wait for other programs keeping the processors busy, nor
-  for first scans or a move from Plex;
+  for a move from Plex; for scans, only those of its own storage, which
+  hold it;
 - two at once in all stands in for the transcoder's cores and memory.
 
 Work that reads whole files, done when it bothers no one, as Pley's
@@ -949,9 +992,10 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 
 ### The order
 
-Every per-file job's backlog (seek previews now; markers, chapter
-pictures, subtitle extraction and artwork fetched for files as they're
-built) goes in one order: the files most likely to be played next first.
+Every per-file job's backlog (probing and seek previews now; markers,
+chapter pictures, subtitle extraction and artwork fetched for files as
+they're built) goes in one order: the files most likely to be played
+next first.
 Best first:
 
 1. **Next up and Continue Watching**, across every profile, none
@@ -998,7 +1042,10 @@ its first episode.
   the next pass, which starts from the top, so nothing is passed over for
   good.
 - **Opened titles** still go first, at once, in Waiting (above), whatever
-  their place.
+  their place: their files' probes, their library's matching while the
+  title is yet to be matched (unless it's waiting out a failure; matching
+  goes through a library's works newest first, as Home's recent arrivals
+  do), and their seek previews.
 
 ### Seek previews
 

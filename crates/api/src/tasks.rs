@@ -243,7 +243,9 @@ impl Subjects {
     /// location's folder in one; none for a job of the whole server's, or
     /// one whose subject is gone.
     pub(crate) fn of(&self, _kind: &str, subject: &str) -> Option<SubjectView> {
-        let id = subject.parse::<Uuid>().ok()?;
+        // One file's job (`{location}/{file}`: an opened title's probe or
+        // previews) is for its location's folder.
+        let id = subject.split_once('/').map_or(subject, |(location, _)| location).parse::<Uuid>().ok()?;
         if let Some((library, path)) = self.locations.get(&id) {
             return Some(SubjectView { library: Some(library.clone()), path: Some(path.clone()) });
         }
