@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT library_id AS \"id!: Uuid\" FROM library_works\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY library_id",
+  "query": "SELECT library_works.library_id AS \"library?: Uuid\" FROM works\n               LEFT JOIN library_works ON library_works.work_id = works.id\n               WHERE works.id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
-        "name": "id!: Uuid",
+        "name": "library?: Uuid",
         "ordinal": 0,
         "type_info": "Blob",
         "origin": {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "409f8e11101832cab47f4050a4a495d85e0e9b16ebe0e42d431a76c27e17ac80"
+  "hash": "df6a73f43984f2d8e84878131a3a1b48ed1d2178b5d9b4a153ce868bef15911b"
 }

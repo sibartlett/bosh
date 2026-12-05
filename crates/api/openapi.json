@@ -29474,8 +29474,7 @@
           "files",
           "watched",
           "walk_every_hours",
-          "scanning",
-          "scan_queued"
+          "scanning"
         ],
         "properties": {
           "connection": {
@@ -29515,8 +29514,11 @@
             "description": "A folder on this computer, or a root in the connection's store."
           },
           "scan_queued": {
-            "type": "boolean",
-            "description": "Whether a scan of it is queued or under way: asked for, or due, and\nnot ended. A scan waiting for its time, as a walk on a schedule\ndoes, isn't. It may be queued and not yet `scanning`."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a scan of it is queued or under way: asked for, or due, and\nnot ended. A scan waiting for its time, as a walk on a schedule\ndoes, isn't. It may be queued and not yet `scanning`. Null when the\nqueue can't be read now, and it isn't being scanned."
           },
           "scanning": {
             "type": "boolean",
@@ -35917,7 +35919,6 @@
         "description": "How far a library's scan has got (scanning.md#progress), and its files\npast it.",
         "required": [
           "scanning",
-          "queued",
           "first",
           "listed",
           "found",
@@ -35962,8 +35963,11 @@
             "description": "Whether every scan running has listed its files and counted those\nit has to read, so `found` and `to_read` are all there are."
           },
           "queued": {
-            "type": "boolean",
-            "description": "Whether a scan of one of its locations is queued or under way:\nasked for, or due, and not ended. A library scanned now is queued\nuntil every location's scan has ended, however many there are."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a scan of one of its locations is queued or under way:\nasked for, or due, and not ended. A library scanned now is queued\nuntil every location's scan has ended, however many there are.\nNull when the queue can't be read now, and nothing is scanned."
           },
           "read": {
             "type": "integer",

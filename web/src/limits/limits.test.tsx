@@ -411,6 +411,6 @@ test("a library's count follows its works as they change", async () => {
   start(kidsPage);
   expect(await screen.findByText("214 movies")).toBeTruthy();
   works = 244;
-  stream.send("works_changed", { library: "l1" });
+  stream.send("works_changed", { libraries: ["l1"] });
   expect(await screen.findByText("244 movies")).toBeTruthy();
 });

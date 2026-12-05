@@ -218,9 +218,10 @@ async fn the_chosen_pictures_are_fetched_once_into_the_blob_store() {
         .await
         .unwrap();
     // Told of its library alone: only those who see it refresh.
-    assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Pictures(library), "pages showing it refresh");
+    let told = metadata::WorksChange::Pictures { libraries: vec![library], elsewhere: false };
+    assert_eq!(changes.try_recv().unwrap(), told, "pages showing it refresh");
     while let Ok(change) = changes.try_recv() {
-        assert_eq!(change, metadata::WorksChange::Pictures(library));
+        assert_eq!(change, told);
     }
     let mut asked = s.pictures.asked();
     asked.sort();
@@ -926,9 +927,73 @@ async fn pictures_are_told_of_as_they_come_not_when_the_run_ends() {
     });
     // The poster is told of while the backdrop is still on its way.
     let change = tokio::time::timeout(Duration::from_secs(60), changes.recv()).await.unwrap().unwrap();
-    assert_eq!(change, metadata::WorksChange::Pictures(library));
+    assert_eq!(change, metadata::WorksChange::Pictures { libraries: vec![library], elsewhere: false });
     assert!(!run.is_finished(), "the backdrop is held");
     go.notify_one();
     let fetched = run.await.unwrap();
     assert_eq!((fetched.fetched, fetched.failed), (2, 0), "{fetched:?}");
+}
+
+#[tokio::test]
+async fn pictures_in_several_libraries_and_in_none_are_told_of_once() {
+    let s = setup().await;
+    for path in ["/lead.png", "/heat.png", "/ronin.png", "/alien.png"] {
+        s.pictures.set(path, StatusCode::OK, png(780, 1170));
+    }
+    // The first picture is told of as it comes; those that come in the
+    // next moments, together.
+    let held: Vec<_> = ["/heat.png", "/ronin.png", "/alien.png"].iter().map(|p| s.pictures.hold(p)).collect();
+    let lead = s.matched("Lead", &[("poster", "http://pictures.test/lead.png")]).await;
+    s.matched("Heat", &[("poster", "http://pictures.test/heat.png")]).await;
+    let ronin = s.matched("Ronin", &[("poster", "http://pictures.test/ronin.png")]).await;
+    let alien = s.matched("Alien", &[("poster", "http://pictures.test/alien.png")]).await;
+    let first = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM library_works WHERE work_id = ?")
+        .bind(lead)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let other = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "More movies".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/more".into() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    // Ronin in the other library, Alien in none (a film credited to
+    // someone, say).
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE library_works SET library_id = ? WHERE work_id = ?")
+        .bind(other)
+        .bind(ronin)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM library_works WHERE work_id = ?").bind(alien).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut changes = s.fetcher.changes();
+    let run = tokio::spawn({
+        let fetcher = s.fetcher.clone();
+        async move { fetcher.fetch_all(|| false).await.unwrap() }
+    });
+    let change = tokio::time::timeout(Duration::from_secs(60), changes.recv()).await.unwrap().unwrap();
+    assert_eq!(change, metadata::WorksChange::Pictures { libraries: vec![first], elsewhere: false });
+    for go in &held {
+        go.notify_one();
+    }
+    let fetched = run.await.unwrap();
+    assert_eq!(fetched.fetched, 4, "{fetched:?}");
+    let mut libraries = vec![first, other];
+    libraries.sort();
+    assert_eq!(
+        changes.try_recv().unwrap(),
+        metadata::WorksChange::Pictures { libraries, elsewhere: true },
+        "one change, naming both libraries, and pages showing works in none refresh too"
+    );
+    assert!(changes.try_recv().is_err(), "told once");
 }

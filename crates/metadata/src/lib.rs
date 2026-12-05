@@ -106,13 +106,15 @@ pub enum MatchError {
 
 /// What matching or fetching changed in works after their scan, which
 /// pages showing them refresh for (the scan's own end came before).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorksChange {
     /// Works in this library were matched, merged, credited, or left in
     /// Needs a match.
     Library(Uuid),
-    /// Pictures were fetched for works in this library.
-    Pictures(Uuid),
+    /// Pictures were fetched for works in these libraries (each once, in
+    /// order), and for works in none when `elsewhere`: one change for
+    /// all, so pages showing works refresh once.
+    Pictures { libraries: Vec<Uuid>, elsewhere: bool },
     /// A box set's name, summary or parts were read from the provider, or
     /// its own picture fetched.
     BoxSet(Uuid),
@@ -131,7 +133,7 @@ impl Announcer {
     }
 
     pub(crate) fn send(&self, change: WorksChange) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|listener| listener.send(change).is_ok());
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|listener| listener.send(change.clone()).is_ok());
     }
 }
 
