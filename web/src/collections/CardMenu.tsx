@@ -256,7 +256,7 @@ function CardMenuPanel(props: {
   const toggleList = async () => {
     try {
       const state = await setListed(work.id, !listed);
-      void refreshList(client, work.id);
+      void refreshList(client, work.id, state.listed);
       done(
         state.listed
           ? t("collections:card.listed", { title: work.title })

@@ -156,5 +156,8 @@ export function nowWatching(client: QueryClient, me: Me) {
   // Drawn in the new profile's look at once, before anything of it shows.
   if (me.profile.appearance) showProfileLook(me.profile.id, me.profile.appearance);
   client.setQueryData(meQuery.queryKey, me);
-  void client.resetQueries({ predicate: (query) => !kept.has(String(query.queryKey[0])) });
+  // Answers on their way for the one before are dropped rather than shown, or kept, as the new one's.
+  const before = (query: { queryKey: readonly unknown[] }) => !kept.has(String(query.queryKey[0]));
+  void client.cancelQueries({ predicate: before });
+  void client.resetQueries({ predicate: before });
 }

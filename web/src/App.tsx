@@ -6,6 +6,7 @@ import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
+import { pages, useFetchAhead } from "./ahead";
 import type { Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
@@ -33,29 +34,13 @@ import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
-// Settings load on demand (DESIGN.md#mapping-to-the-stack).
-const SettingsPage = lazy(() =>
-  withWords(import("./settings/SettingsPage"), [
-    "settings",
-    "backups",
-    "users",
-    "limits",
-    "account",
-    "live",
-    "movingIn",
-  ]),
-);
-
-// Activity loads on demand, as Settings do; the player's words name how a session plays.
-const ActivityPage = lazy(() =>
-  withWords(import("./activity/ActivityPage"), ["activity", "player", "account", "movingIn"]),
-);
-
-// Account loads on demand, as Settings do.
-const AccountPage = lazy(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings", "live"]));
-
-// Live TV loads on demand, as Settings do.
-const LivePage = lazy(() => withWords(import("./live/LivePage"), ["live", "settings"]));
+// Settings, Activity, Account and Live TV load on demand
+// (DESIGN.md#mapping-to-the-stack), or a moment before: a link to one
+// pointed at or focused loads it ahead (ahead.ts).
+const SettingsPage = lazy(pages.settings);
+const ActivityPage = lazy(pages.activity);
+const AccountPage = lazy(pages.account);
+const LivePage = lazy(pages.live);
 
 // Setup loads on demand: it's seen once.
 const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings", "movingIn"]));
@@ -274,6 +259,8 @@ function Account({ me }: { me: Me }) {
 }
 /** The shell around the page the address names, once someone is signed in. */
 function InShell() {
+  // Titles and pages pointed at or focused, fetched a moment ahead.
+  useFetchAhead();
   return (
     <SignedIn>
       {(me) => (

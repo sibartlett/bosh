@@ -7,6 +7,7 @@
 import { useTranslation } from "react-i18next";
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
+import { pages } from "../ahead";
 import { withWords } from "../i18n";
 import { castOf, casts, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
@@ -23,12 +24,8 @@ import {
   type WatchOpened,
 } from "./store";
 
-const PlayerPage = lazy(() =>
-  withWords(
-    import("../Player").then((m) => ({ default: m.PlayerPage })),
-    ["player"],
-  ),
-);
+// Loaded ahead once a title's page shows (ahead.ts).
+const PlayerPage = lazy(pages.player);
 // Live TV's player, with mpegts.js and hls.js, loads only once a channel is watched.
 const LivePlayer = lazy(() => withWords(import("../live/player/LivePlayer"), ["player", "live"]));
 // A device's remote, for a channel cast there.

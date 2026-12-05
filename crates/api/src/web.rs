@@ -12,6 +12,8 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use rust_embed::RustEmbed;
 
+use crate::compress::Coding;
+
 /// Only the server's own scripts, styles, pictures and requests
 /// ([api.md](../../../specs/api.md#headers)).
 const POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; \
@@ -67,6 +69,16 @@ fn is_file(path: &str) -> bool {
         || path.rsplit_once('.').is_some_and(|(_, kind)| KINDS.contains(&kind.to_ascii_lowercase().as_str()))
 }
 
+/// Whether `If-None-Match` names `etag`: one of its list, or `*`. A proxy
+/// that compressed the answer itself may have weakened it (`W/`).
+fn unchanged(headers: &HeaderMap, etag: &str) -> bool {
+    headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|value| value.split(',').map(str::trim).any(|tag| tag == "*" || tag.trim_start_matches("W/") == etag))
+}
+
 pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &HeaderMap) -> Response {
     if method != Method::GET && method != Method::HEAD {
         return (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "GET, HEAD")]).into_response();
@@ -91,7 +103,24 @@ pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &
         },
     };
 
-    let mut response = if headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) == Some(&asset.etag) {
+    // Built compressed beside it (vite.config.ts): the coding the request
+    // wants most, with an ETag of its own, so a cache never mixes them up.
+    let variants: Vec<(Coding, Asset)> = [(Coding::Brotli, "br"), (Coding::Gzip, "gz")]
+        .into_iter()
+        .filter_map(|(coding, end)| files.get(&format!("{name}.{end}")).map(|file| (coding, file)))
+        .collect();
+    let offered: Vec<Coding> = variants.iter().map(|(coding, _)| *coding).collect();
+    let picked = crate::compress::chosen(headers, &offered)
+        .and_then(|coding| variants.into_iter().find(|(offer, _)| *offer == coding));
+    let (asset, coding) = match picked {
+        Some((coding, file)) => {
+            let etag = format!("{}-{}\"", asset.etag.trim_end_matches('"'), coding.name());
+            (Asset { etag, mime: asset.mime, bytes: file.bytes }, Some(coding))
+        }
+        None => (asset, None),
+    };
+
+    let mut response = if unchanged(headers, &asset.etag) {
         StatusCode::NOT_MODIFIED.into_response()
     } else if method == Method::HEAD {
         StatusCode::OK.into_response()
@@ -104,6 +133,12 @@ pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &
     }
     if let Ok(etag) = HeaderValue::from_str(&asset.etag) {
         out.insert(header::ETAG, etag);
+    }
+    if let Some(coding) = coding {
+        out.insert(header::CONTENT_ENCODING, HeaderValue::from_static(coding.name()));
+    }
+    if !offered.is_empty() {
+        crate::compress::vary(out);
     }
     // Vite names built files by their contents, so they never change.
     let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
@@ -205,6 +240,70 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"14\""));
         assert_eq!(answer(&built(), &Method::GET, "/assets/app-1a2b.js", &headers).status(), StatusCode::NOT_MODIFIED);
+    }
+
+    fn accepting(value: &'static str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_ENCODING, HeaderValue::from_static(value));
+        headers
+    }
+
+    fn compressed() -> List {
+        List(HashMap::from([
+            ("index.html", "<!doctype html>"),
+            ("assets/app-1a2b.js", "console.log(1)"),
+            ("assets/app-1a2b.js.br", "brotli bytes"),
+            ("assets/app-1a2b.js.gz", "gzip bytes"),
+        ]))
+    }
+
+    async fn body(response: Response) -> String {
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn files_built_compressed_go_in_the_coding_asked_for() {
+        let files = compressed();
+        let path = "/assets/app-1a2b.js";
+        let br = answer(&files, &Method::GET, path, &accepting("gzip, deflate, br"));
+        assert_eq!(br.headers()[header::CONTENT_ENCODING], "br");
+        assert_eq!(br.headers()[header::CONTENT_TYPE], "text/javascript", "the file's own type");
+        assert_eq!(br.headers()[header::VARY], "accept-encoding");
+        assert_eq!(br.headers()[header::ETAG], "\"14-br\"");
+        assert!(br.headers()[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
+        assert_eq!(body(br).await, "brotli bytes");
+
+        let gz = answer(&files, &Method::GET, path, &accepting("gzip"));
+        assert_eq!(gz.headers()[header::CONTENT_ENCODING], "gzip");
+        assert_eq!(gz.headers()[header::ETAG], "\"14-gzip\"");
+        assert_eq!(body(gz).await, "gzip bytes");
+
+        let plain = answer(&files, &Method::GET, path, &HeaderMap::new());
+        assert!(plain.headers().get(header::CONTENT_ENCODING).is_none());
+        assert_eq!(plain.headers()[header::VARY], "accept-encoding", "a cache keeps each apart");
+        assert_eq!(plain.headers()[header::ETAG], "\"14\"");
+        assert_eq!(body(plain).await, "console.log(1)");
+
+        // The page has none built here: no `Vary`.
+        let page = answer(&files, &Method::GET, "/", &accepting("br"));
+        assert!(page.headers().get(header::CONTENT_ENCODING).is_none());
+        assert!(page.headers().get(header::VARY).is_none());
+    }
+
+    #[test]
+    fn each_coding_is_checked_by_its_own_etag() {
+        let files = compressed();
+        let path = "/assets/app-1a2b.js";
+        let mut headers = accepting("br");
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"14-br\""));
+        assert_eq!(answer(&files, &Method::GET, path, &headers).status(), StatusCode::NOT_MODIFIED);
+        // The plain file's tag isn't the compressed one's.
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"14\""));
+        assert_eq!(answer(&files, &Method::GET, path, &headers).status(), StatusCode::OK);
+        // A proxy's weakened tag, in a list.
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"x\", W/\"14-br\""));
+        assert_eq!(answer(&files, &Method::GET, path, &headers).status(), StatusCode::NOT_MODIFIED);
     }
 
     #[test]

@@ -762,6 +762,26 @@ check when it's on (GEN-2).
   administrator agrees in the web client, saying every pairing will need
   making again.
 
+## The web client
+
+- **Built into the server**: release builds embed `web/dist`, the page
+  `no-cache` with an `ETag`, the files Vite names by their contents
+  (`assets/`) kept a year as `immutable`.
+- **Compressed once, when it's built**: each text file (scripts, styles,
+  the page, SVG, JSON) is written beside itself as brotli (`.br`, the
+  highest quality) and gzip (`.gz`), where either saves a tenth or more.
+  The server sends the one the request's `Accept-Encoding` wants most
+  (brotli on a tie), with `Content-Encoding`, `Vary: Accept-Encoding` and
+  an `ETag` of its own (`"…-br"`, `"…-gzip"`), and the file as it is to a
+  request that accepts neither. Nothing is compressed per request, so a
+  modest server's processor spends nothing on it. Browsers ask for brotli
+  only over HTTPS (a reverse proxy, the away relay); over plain HTTP at
+  home they get gzip. A first load of Home is about 0.4 MB rather than
+  1.2 MB.
+- **The API's answers**: browsing's larger JSON answers are gzipped as
+  they're sent ([api.md](api.md#caching)); media, pictures, downloads and
+  streams never are.
+
 ## Limits
 
 | What | Limit |

@@ -361,6 +361,26 @@ test("a picture changed on another device shows in the user menu at once (#326)"
   await vi.waitFor(() => expect(menu.querySelector("img")).toBeNull());
 });
 
+test("limits changed elsewhere ask who's signed in again, so what they now hide goes", async () => {
+  const stream = events();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/me": () => {
+      asked += 1;
+      return { status: 200, body: me };
+    },
+  });
+  start("/");
+  await screen.findByRole("navigation", { name: "Main navigation" });
+  await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
+  const before = asked;
+  stream.send("profile_changed", { profile: "p", appearance: { theme: "bosh", fonts: "bosh", size: "standard" } });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(asked).toBe(before);
+  stream.send("profile_changed", { profile: "p", limits: true });
+  await vi.waitFor(() => expect(asked).toBe(before + 1));
+});
+
 test("works changed refresh what each profile sees, by library (#345)", async () => {
   const stream = events();
   signedIn();

@@ -169,7 +169,9 @@ questions](#open-questions)
 - Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
   answer) carries the profile's picture, and the server as they see it:
   the owner's name, for the words that name who runs it, and its country,
-  where age ratings' countries start.
+  where age ratings' countries start. It carries a fingerprint of what
+  the profile's limits let it see, too (`profile.limits`), which changes
+  whenever they do ([web.md](web.md#kept-screens)).
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 
@@ -445,7 +447,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   picture is set or removed, that profile alone gets `profile_changed`,
   with the `profile` and what changed: its whole `appearance`, or its
   `picture`'s address (null without one), so its other open browsers
-  redraw at once ([accounts.md](accounts.md#appearance)).
+  redraw at once ([accounts.md](accounts.md#appearance)). When what a
+  profile's limits let it see changes (its own limits, or its main
+  profile's, which cap them), each profile touched gets `profile_changed`
+  with `"limits": true`: its clients ask `/me` again, and drop what they
+  showed under the limits before ([web.md](web.md#kept-screens)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
@@ -668,8 +674,19 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   carry an `ETag`; `If-None-Match` answers `304`. Changes that must not
   overwrite someone else's (editing metadata, settings) take `If-Match` and
   answer `412` when it no longer matches.
-- Text answers over 1 KiB are compressed when the request accepts it;
-  media, pictures and the event stream never are.
+- JSON answers of 1 KiB or more from the routes browsing reads (Home,
+  libraries, works, shows, people, search, My List, collections,
+  playlists, box sets, rows, Live TV's guide, channels, start and
+  groups, and the OpenAPI document; each route matched whole) are gzipped (a fast level) when the request accepts
+  it, with `Vary: Accept-Encoding`. Only answers whole when they're made:
+  media, pictures, downloads, the event stream, logs followed and any
+  other stream never are. Answers that carry secrets (keys, tokens,
+  codes, sessions, stream addresses: sign-in, the account, backups,
+  connections, the move from Plex, a work's seek previews) aren't either,
+  so the sizes of compressed answers can't be used to guess them beside
+  something a request reflects (BREACH). A route is compressed only once
+  it's listed. The web client's files come compressed from its build
+  ([ops.md](ops.md#the-web-client)).
 
 ## Limits
 

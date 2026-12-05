@@ -32956,6 +32956,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "limits": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A fingerprint of what its limits let it see (its libraries, ages\nand labels, within its main profile's): it changes whenever they\ndo, so a client keeps what it showed only for the limits it showed\nit under (web.md#kept-screens). Left out while the limits can't be\nread."
+          },
           "main": {
             "type": "boolean",
             "description": "The account's main profile: it looks after the account and its\nother profiles."

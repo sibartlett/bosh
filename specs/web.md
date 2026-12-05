@@ -1530,6 +1530,71 @@ confirmed web-client session:
 - Posters at the size shown, from the server's fixed widths
   ([api.md](api.md#media-addresses)), lazily, with their dominant color
   first.
+- The client's files come compressed (brotli or gzip) and are kept by the
+  browser: the page is asked about each time, the rest kept a year
+  ([ops.md](ops.md#the-web-client)).
+
+### Caching
+
+- What the server said is current for a minute: a page shown again within
+  it shows what it had without asking. A return to the window asks again
+  for what's older (TanStack Query's `staleTime` and
+  `refetchOnWindowFocus`, `web/src/queries.ts`).
+- The event stream asks again at once for what changes meanwhile: a scan's
+  finds, a library or its works changed, watched marks and places, My
+  List, ratings, box sets, recordings, the move from Plex
+  ([Shape](#shape)); each change also asks again for the lists that show
+  it (a library's home and grid, collections, search). A change to My
+  List is put right into a library's grid where the card shows, rather
+  than asking again for its pages, which may be many.
+- What must stay live is asked for on every visit, as before: who's
+  signed in, the server, Activity (now playing, tasks), Live TV, a scan's
+  status, the move from Plex, settings and administration, the account.
+
+### Kept screens
+
+- The browsing screens a profile last saw (Home, the libraries, a
+  library's home and grid, a title with its seasons, a person, My List,
+  collections, box sets, playlists) are kept in the browser's local
+  storage, so opening Bosh again, or reloading, shows them at once and
+  asks for each afresh as it shows. A library's grid is kept to its first
+  page; 1.5 MB at most, the newest first.
+- Kept for one profile of one account at a time, and brought back only
+  once the server has said who's signed in (`/me`): never before, never
+  to another profile or account. Signing out, switching profile (here or
+  in another tab), a session that ends (`401`) or an account removed
+  forgets them, as does a password that must change first.
+- Kept under the limits they were seen by: `/me` carries a fingerprint of
+  what the profile's limits let it see (`profile.limits`; its libraries,
+  ages and labels, within its main profile's), and it's part of whose they
+  are. Limits changed since, its own or its main profile's, and nothing
+  kept is shown, not even for a moment: it's forgotten when Bosh next
+  opens. An open page is told at once (`profile_changed` with
+  `"limits": true`), asks `/me` again, and forgets what it kept and what
+  it holds in memory alike, asking each screen afresh. Without the
+  fingerprint nothing is kept.
+- Never kept: who's signed in, sessions, tokens, PINs, settings,
+  administration, Activity, Live TV, or anything outside the screens
+  above. Answers asked as the profile before a switch aren't kept as the
+  new one's.
+- Kept with the client's build (its entry script's content-named
+  address): a new build never reads what an older one kept. Kept three
+  days unseen.
+- Where the browser keeps nothing (a private window, storage turned off,
+  full), nothing is kept and pages ask as before.
+
+### Fetching ahead
+
+- A title's details are asked for once its card has been pointed at for
+  0.15 s, or focused by keyboard or remote and left there 0.3 s; one wait
+  at a time, so moving across a grid or holding an arrow down asks for
+  nothing until it stops. A touch opens the title at once, so nothing is
+  fetched ahead for it; nor while the browser asks to save data or is
+  offline.
+- Pages loaded on demand (Settings, Activity, Account, Live TV) load their
+  code once a link to them is pointed at or focused the same way; a
+  title's page loads the player's code once the browser is idle. Neither
+  while the browser asks to save data or is offline.
 
 ## Security
 

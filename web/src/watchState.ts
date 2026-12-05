@@ -20,19 +20,22 @@ export function hideFromContinue(work: string, hidden: boolean): Promise<HiddenS
   return call(api.PUT("/api/v1/works/{id}/hidden", { params: { path: { id: work } }, body: { hidden } }));
 }
 
-/** The lists that show a work's badge and place: libraries', search, people's pages, My List. */
+/** The lists that show a work's badge and place: libraries', search, people's pages, My List, collections, playlists and box sets. */
 function refreshLists(client: QueryClient): Promise<unknown> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ["works"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
     client.invalidateQueries({ queryKey: ["person"] }),
     client.invalidateQueries({ queryKey: myListKey }),
+    client.invalidateQueries({ queryKey: ["collection-works"] }),
+    client.invalidateQueries({ queryKey: ["playlists"] }),
+    client.invalidateQueries({ queryKey: ["box-sets"] }),
   ]);
 }
 
 /**
- * The work's page and Home, which show its place first; and, for an
- * episode, its season's rows and its show's Play.
+ * The work's page, Home and its library's home, which show its place
+ * first; and, for an episode, its season's rows and its show's Play.
  */
 function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
   // An episode in a season asked for: that season and its show's page. One
@@ -52,6 +55,7 @@ function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ["work", work] }),
     client.invalidateQueries({ queryKey: ["home"] }),
+    client.invalidateQueries({ queryKey: ["library-home"] }),
     ...shows,
   ]);
 }

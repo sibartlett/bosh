@@ -45,6 +45,54 @@ pub(crate) fn play_limits(effective: Effective) -> playback::PlayLimits {
     }
 }
 
+/// What `access` lets a profile see, as a short fingerprint: its libraries
+/// and its rules of ages and labels (its own within its main profile's).
+/// Any change to what it may see changes it, so a client that kept screens
+/// for the profile (web.md#kept-screens) doesn't show them under other
+/// limits. The same for every profile that sees everything.
+pub(crate) fn fingerprint(access: &catalog::Access) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    match access.libraries() {
+        None => hash.update(b"libraries:all\n"),
+        Some(ids) => {
+            hash.update(b"libraries:");
+            for id in ids {
+                hash.update(id.as_bytes());
+            }
+            hash.update(b"\n");
+        }
+    }
+    let mut rules: Vec<String> = access
+        .rules()
+        .iter()
+        .map(|rule| {
+            // Labels compare without ASCII case (catalog's `NOCASE`).
+            let sorted = |labels: &[String]| {
+                let mut labels: Vec<String> = labels.iter().map(|l| l.to_ascii_lowercase()).collect();
+                labels.sort_unstable();
+                labels.dedup();
+                labels.join("\u{1f}")
+            };
+            format!(
+                "age:{:?};unrated:{};only:{};hidden:{};shown:{}",
+                rule.age,
+                rule.unrated,
+                rule.only,
+                sorted(&rule.hidden),
+                sorted(&rule.shown)
+            )
+        })
+        .collect();
+    // Every rule must allow a work: their order says nothing.
+    rules.sort_unstable();
+    for rule in rules {
+        hash.update(rule.as_bytes());
+        hash.update(b"\n");
+    }
+    hash.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
 /// Profiles' limits now, as playback reads them again while each session
 /// starts: limits changed while a play was starting apply to it too.
 pub(crate) struct LimitsNow(pub(crate) limits::Seer);
@@ -309,7 +357,8 @@ pub(crate) async fn set_limits(
     // Told before they're saved, so a play starting meanwhile reads them
     // again: the profile's own, and its account's others' when it's the
     // main profile, which caps theirs.
-    let changing = changing(&state, touched(&state, &asking.target).await);
+    let touched = touched(&state, &asking.target).await;
+    let changing = changing(&state, touched.clone());
     if let Err(err) = state.seer.limits().set(asking.target.id, limits).await {
         return match err {
             limits::LimitsError::Invalid(invalid) => ApiError::invalid(invalid.field, invalid.why).into_response(),
@@ -319,6 +368,14 @@ pub(crate) async fn set_limits(
         };
     }
     end_what_isnt_seen(&state, changing).await;
+    // Their open clients ask who they are again, and forget what they kept
+    // under the limits before. Where the account's profiles couldn't be
+    // read, they learn it the next time they ask.
+    if let LimitsChange::Profiles(profiles) = touched {
+        for profile in profiles {
+            state.hub.publish(crate::Event::limits_changed(profile));
+        }
+    }
     match limits_info(&state, &viewer, &asking).await {
         Ok(info) => Json(info).into_response(),
         Err(response) => *response,
@@ -849,4 +906,42 @@ pub(crate) async fn ratings(State(state): State<AppState>, headers: HeaderMap, l
         })
         .collect();
     Json(RatingSystems { items }).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use catalog::{Access, Rule};
+    use uuid::Uuid;
+
+    use super::fingerprint;
+
+    fn rule(age: Option<u8>, hidden: &[&str]) -> Rule {
+        Rule { age, hidden: hidden.iter().map(|l| (*l).to_owned()).collect(), ..Rule::default() }
+    }
+
+    #[test]
+    fn a_fingerprint_changes_with_what_a_profile_sees_and_only_then() {
+        let all = fingerprint(&Access::everything());
+        assert_eq!(all.len(), 16);
+        let a = Uuid::from_u128(1);
+        let b = Uuid::from_u128(2);
+        let one = fingerprint(&Access::new(Some(vec![a]), vec![]));
+        let both = fingerprint(&Access::new(Some(vec![a, b]), vec![]));
+        assert!(all != one && one != both && all != both);
+        assert_eq!(both, fingerprint(&Access::new(Some(vec![b, a]), vec![])), "the libraries' order says nothing");
+        assert_ne!(fingerprint(&Access::new(Some(vec![]), vec![])), all, "no library isn't every library");
+
+        let twelve = fingerprint(&Access::new(None, vec![rule(Some(12), &[])]));
+        assert_ne!(twelve, all);
+        assert_ne!(twelve, fingerprint(&Access::new(None, vec![rule(Some(7), &[])])));
+        let labels = fingerprint(&Access::new(None, vec![rule(None, &["horror", "gore"])]));
+        assert_eq!(labels, fingerprint(&Access::new(None, vec![rule(None, &["gore", "horror"])])));
+        assert_ne!(labels, fingerprint(&Access::new(None, vec![rule(None, &["horror"])])));
+        assert_eq!(labels, fingerprint(&Access::new(None, vec![rule(None, &["Horror", "GORE", "gore"])])));
+        // Two rules, own and its main profile's, in either order.
+        assert_eq!(
+            fingerprint(&Access::new(None, vec![rule(Some(12), &[]), rule(None, &["x"])])),
+            fingerprint(&Access::new(None, vec![rule(None, &["x"]), rule(Some(12), &[])])),
+        );
+    }
 }

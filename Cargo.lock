@@ -169,6 +169,7 @@ dependencies = [
  "catalog",
  "context",
  "db",
+ "flate2",
  "futures-util",
  "http-body",
  "http-body-util",

@@ -1,0 +1,47 @@
+// How long what the server said is taken as current (specs/web.md#caching).
+// A page shown again within a minute shows what it had without asking; the
+// event stream asks again for what changes meanwhile (shell/events.tsx),
+// and a return to the window asks again for what's older than that. What
+// must stay live (who's signed in, Activity, Live TV, a scan, the moves
+// and tasks, settings and administration) is asked for on every visit, as
+// before.
+import { QueryClient } from "@tanstack/react-query";
+import { retry } from "./api";
+
+/** How long an answer is current. */
+export const FRESH_FOR = 60_000;
+
+/** The queries, by their key's first part, asked for again on every visit. */
+const LIVE = [
+  "me",
+  "setup",
+  "server",
+  "activity",
+  "live",
+  "scan",
+  "queue",
+  "moving-in",
+  "settings",
+  "accounts",
+  "account",
+  "profile",
+  "limits",
+  "invitations",
+  "labels",
+  "logs",
+  "backup-check",
+] as const;
+
+/** The client's one query client. */
+export function newQueryClient(): QueryClient {
+  const client = new QueryClient({
+    defaultOptions: {
+      // A return to the window asks again only for what's older than a
+      // minute: a TV or a tab left a while catches up; one glanced away
+      // from asks for nothing.
+      queries: { retry, staleTime: FRESH_FOR, refetchOnWindowFocus: true },
+    },
+  });
+  for (const first of LIVE) client.setQueryDefaults([first], { staleTime: 0 });
+  return client;
+}

@@ -50,7 +50,7 @@ export function ListButton({ work, onProblem }: { work: WorkDetail; onProblem: (
     busy.current = false;
     chosen.current = null;
     patchWork(client, work.id, { in_my_list: holds });
-    void refreshList(client, work.id);
+    void refreshList(client, work.id, holds);
   };
   const press = () => {
     const to = !listed;

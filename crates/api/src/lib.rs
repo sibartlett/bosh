@@ -29,6 +29,7 @@ pub mod backups;
 mod box_sets;
 mod casting;
 mod collections;
+mod compress;
 mod connections;
 mod error;
 pub mod events;
