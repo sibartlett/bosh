@@ -1,0 +1,37 @@
+/* A channel's logo (DESIGN.md#live-tv, "Channel logos"): every one in the
+   same 8:5 plate at every size, its width the --logo-w its place sets. The
+   picture is placed in the plate's box with both sides set, contained and
+   inset by 7% of the width (2px at least), never sized by max-width and
+   max-height, which a grid or flex box can leave unresolved, cropping it. */
+.live-logo {
+  --logo-pad: max(2px, calc(var(--logo-w, 48px) * 0.07));
+  position: relative;
+  overflow: hidden;
+  width: var(--logo-w, 48px);
+  height: calc(var(--logo-w, 48px) * 5 / 8);
+}
+.live-logo > img {
+  position: absolute;
+  top: var(--logo-pad);
+  left: var(--logo-pad);
+  width: calc(100% - 2 * var(--logo-pad));
+  height: calc(100% - 2 * var(--logo-pad));
+  object-fit: contain;
+}
+/* The plate follows the logo, as the server read its edge: the theme's
+   night surface for a logo drawn white or light, its light plate for dark
+   ink, its panel for colors or a box of its own; the mid gray (#272),
+   where white and black both stand out, for a logo edged in both, and
+   until the server knows. */
+.live-logo.plate-dark {
+  background: var(--color-night-raised);
+}
+.live-logo.plate-light {
+  background: var(--color-plate-light);
+}
+.live-logo.plate-panel {
+  background: var(--color-sunken);
+}
+.live-logo.plate-mid {
+  background: #85857f;
+}

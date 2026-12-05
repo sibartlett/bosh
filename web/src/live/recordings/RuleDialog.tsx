@@ -272,6 +272,7 @@ export function RuleDialog(props: {
               id={opening.channel.id}
               name={opening.channel.name}
               logo={opening.channel.logo}
+              plate={opening.channel.logo_plate}
               offline={opening.channel.offline}
               className="lv-logo"
             />

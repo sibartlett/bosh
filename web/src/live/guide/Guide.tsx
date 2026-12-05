@@ -7,6 +7,10 @@
 // the tab order: the arrows move by program and channel, through rows not
 // drawn yet; Home and End go to a row's ends; Enter opens a program (its
 // detail) or a channel (to watch it). A number typed goes to its channel.
+// Programs too short for words (under 56px) are drawn apart: two or more
+// back to back are one "+3" cell that lists them, one alone a cell with a
+// dot; the arrows move by what's drawn. On phones and short windows the
+// panel fills the window down to the bottom bar.
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   memo,
@@ -28,7 +32,7 @@ import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
-import { programLine, timeOfDay } from "../player/data";
+import { programLine, timeOfDay, timeSpan } from "../player/data";
 import { airingKey, markWords, type Recording } from "../recordings/data";
 import { RecordDot } from "../recordings/Mark";
 import type { ChannelView, ProgramView } from "../watch";
@@ -46,11 +50,52 @@ import {
   type Section,
 } from "./views";
 
-/** Pixels a minute: 5.2 on a desktop, 4 on a phone, 6 on a TV. */
+const onTv = () => typeof document !== "undefined" && document.documentElement.classList.contains("tv");
+const matches = (query: string) => typeof globalThis.matchMedia === "function" && globalThis.matchMedia(query).matches;
+/** A phone: up to 680px wide, not a TV. */
+const onPhone = () => !onTv() && matches("(max-width: 680px)");
+/** A phone, or a short window (a phone on its side): the guide fills the window. */
+const filling = () => !onTv() && matches("(max-width: 680px), (max-height: 500px)");
+
+/** Pixels a minute: 5.2 on a desktop, 5 on a phone (a half hour holds a two-line title), 6 on a TV. */
 function pixelsAMinute(): number {
-  if (typeof document !== "undefined" && document.documentElement.classList.contains("tv")) return 6;
-  if (typeof globalThis.matchMedia === "function" && globalThis.matchMedia("(max-width: 680px)").matches) return 4;
+  if (onTv()) return 6;
+  if (onPhone()) return 5;
   return 5.2;
+}
+
+/** Under this width a program has no room for words: 12 minutes on a phone, 11 on a desktop, 10 on a TV. */
+export const SHORT_PX = 56;
+
+/** What a row draws: a program, or a run of short ones back to back (two or more). */
+export interface Unit {
+  start: number;
+  stop: number;
+  programs: ProgramView[];
+}
+
+/**
+ * A row's programs in the window, as drawn: each on its own, except that
+ * two or more too short for words, back to back (a gap ends a run), are one.
+ */
+export function unitsOf(programs: readonly ProgramView[], window: { from: number; to: number }, ppm: number): Unit[] {
+  const shown = programs.filter((p) => p.stop > window.from && p.start < window.to);
+  const short = (p: ProgramView) =>
+    ((Math.min(p.stop, window.to) - Math.max(p.start, window.from)) / MINUTE) * ppm < SHORT_PX;
+  const units: Unit[] = [];
+  for (let i = 0; i < shown.length;) {
+    let j = i;
+    while (j < shown.length && short(shown[j]!) && (j === i || shown[j]!.start <= shown[j - 1]!.stop)) j++;
+    if (j - i >= 2) {
+      const run = shown.slice(i, j);
+      units.push({ start: run[0]!.start, stop: Math.max(...run.map((p) => p.stop)), programs: run });
+      i = j;
+    } else {
+      units.push({ start: shown[i]!.start, stop: shown[i]!.stop, programs: [shown[i]!] });
+      i++;
+    }
+  }
+  return units;
 }
 
 const HEAD_H = 36;
@@ -74,6 +119,10 @@ export interface GuideHandle {
 
 export function Guide(props: {
   sections: Section[];
+  /** A run of short programs chosen: they're listed. */
+  onRun: (channel: ChannelView, programs: ProgramView[]) => void;
+  /** How many channels there are and how far the guide reaches: after the last row on phones. */
+  foot: string;
   window: { from: number; to: number };
   today: boolean;
   /** How far down the guide has scrolled, for a view returned to. */
@@ -100,6 +149,10 @@ export function Guide(props: {
     (channel: ChannelView, program: ProgramView) => latest.current.onProgram(channel, program),
     [],
   );
+  const onRun = useCallback(
+    (channel: ChannelView, programs: ProgramView[]) => latest.current.onRun(channel, programs),
+    [],
+  );
   const watch = useCallback(
     (channel: ChannelView) =>
       navigate(`/live/watch/${channel.id}`, {
@@ -118,6 +171,7 @@ export function Guide(props: {
   const panel = useRef<HTMLDivElement>(null);
   const rowsBox = useRef<HTMLDivElement>(null);
   const [ppm, setPpm] = useState(pixelsAMinute);
+  const [phone, setPhone] = useState(onPhone);
   const [rowH, setRowH] = useState(64);
   const [view, setView] = useState({ top: 0, height: 600 });
   const [timesH, setTimesH] = useState(40);
@@ -133,19 +187,31 @@ export function Guide(props: {
     const scroll = scroller.current;
     if (!element || !scroll) return;
     const measure = () => {
+      // Phones and short windows: the panel takes the rest of the window, down to the bottom bar, so the
+      // page itself doesn't scroll and the controls above stay put.
+      if (filling()) {
+        const bar = onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0;
+        const top = scroll.getBoundingClientRect().top + globalThis.scrollY;
+        scroll.style.height = `${Math.max(200, globalThis.innerHeight - top - bar)}px`;
+      } else scroll.style.height = "";
       const h = parseFloat(getComputedStyle(element).getPropertyValue("--rowh"));
       if (h > 0) setRowH(h);
       setPpm(pixelsAMinute());
+      setPhone(onPhone());
       element.style.setProperty("--scw", `${scroll.clientWidth}px`);
       setView({ top: scroll.scrollTop, height: scroll.clientHeight || 600 });
       const times = element.querySelector<HTMLElement>(".lv-times");
       if (times?.offsetHeight) setTimesH(times.offsetHeight);
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
+    globalThis.addEventListener("resize", measure);
+    if (typeof ResizeObserver === "undefined") return () => globalThis.removeEventListener("resize", measure);
     const observer = new ResizeObserver(measure);
     observer.observe(scroll);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      globalThis.removeEventListener("resize", measure);
+    };
   }, []);
 
   // ---- The rows: laid out from the sections' counts, corrected by what the server says ----
@@ -214,7 +280,8 @@ export function Guide(props: {
       const w = Number(cell.dataset.w);
       const clip = Math.max(0, Math.min(x0 - x, w - 72));
       cell.style.setProperty("--clip", `${clip}px`);
-      cell.classList.toggle("is-clipped", clip > 0 && w - clip < 160);
+      // What's left of it in view; a phone keeps the time line down to 120px.
+      cell.classList.toggle("is-clipped", clip > 0 && w - clip < (onPhone() ? 120 : 160));
     }
   };
   useLayoutEffect(clipCells);
@@ -241,12 +308,13 @@ export function Guide(props: {
   }, []);
 
   // Today opens at the half hour at least 30 minutes before now, so what's
-  // on keeps its title; another day at 6 PM.
+  // on keeps its title (on a phone the half hour at or before now, so what's
+  // on starts at the left with its title); another day at 6 PM.
   const width = ((props.window.to - props.window.from) / MINUTE) * ppm;
   const xOf = (ms: number) => ((ms - props.window.from) / MINUTE) * ppm;
   const openingLeft = () => {
     if (props.today) {
-      const half = Math.floor((now - 30 * MINUTE) / (30 * MINUTE)) * 30 * MINUTE;
+      const half = Math.floor((now - (phone ? 0 : 30 * MINUTE)) / (30 * MINUTE)) * 30 * MINUTE;
       return Math.max(0, xOf(half));
     }
     const six = new Date(props.window.from);
@@ -265,9 +333,11 @@ export function Guide(props: {
   /** The time at the left of what's in view. */
   const leftTime = () => props.window.from + ((scroller.current?.scrollLeft ?? 0) / ppm) * MINUTE;
   const at = props.today ? now : leftTime();
-  /** The program of `row` at `time`: the one on then, else the next, else the last. */
-  const programAt = (programs: readonly ProgramView[], time: number): ProgramView | null => {
-    const shown = programs.filter((p) => p.stop > props.window.from && p.start < props.window.to);
+  /** What's drawn in a row: its programs, short ones run together. */
+  const unitsIn = (programs: readonly ProgramView[]) => unitsOf(programs, props.window, ppm);
+  /** What's drawn of `row` at `time`: the one on then, else the next, else the last. */
+  const programAt = (programs: readonly ProgramView[], time: number): Unit | null => {
+    const shown = unitsIn(programs);
     return (
       shown.find((p) => p.start <= time && time < p.stop) ?? shown.find((p) => p.start > time) ?? shown.at(-1) ?? null
     );
@@ -277,8 +347,8 @@ export function Guide(props: {
     const data = rowData(row);
     if (!data) return null;
     if (time === null) return `${row}:c`;
-    const program = programAt(data.programs, time);
-    return program ? `${row}:${program.start}` : `${row}:c`;
+    const unit = programAt(data.programs, time);
+    return unit ? `${row}:${unit.start}` : `${row}:c`;
   };
   const drawnRows = items.filter((i): i is Extract<typeof i, { kind: "row" }> => i.kind === "row");
   const visibleRows = drawnRows.filter(
@@ -344,7 +414,7 @@ export function Guide(props: {
     const [rowText, which] = (target.dataset.key ?? "").split(":");
     const row = Number(rowText);
     const data = rowData(row);
-    const programs = (data?.programs ?? []).filter((p) => p.stop > props.window.from && p.start < props.window.to);
+    const programs = unitsIn(data?.programs ?? []);
     const here = which === "c" ? -1 : programs.findIndex((p) => String(p.start) === which);
     const current = here >= 0 ? programs[here]! : null;
     // Up and down keep to the time of what's focused (as much of it as is in view).
@@ -353,7 +423,8 @@ export function Guide(props: {
     let next: Active | null = null;
     switch (event.key) {
       case "ArrowRight":
-        if (here < 0) next = programs.length ? { row, at: (programAt(programs, at) ?? programs[0]!).start } : null;
+        if (here < 0)
+          next = programs.length ? { row, at: (programAt(data?.programs ?? [], at) ?? programs[0]!).start } : null;
         else if (here < programs.length - 1) next = { row, at: programs[here + 1]!.start };
         break;
       case "ArrowLeft":
@@ -485,8 +556,10 @@ export function Guide(props: {
                   star={data ? (props.stars.get(data.channel.id) ?? data.channel.favorite) : false}
                   admin={props.admin}
                   marks={props.marks}
+                  phone={phone}
                   onStar={onStar}
                   onProgram={onProgram}
+                  onRun={onRun}
                   onWatch={watch}
                   onFocusKey={onFocusKey}
                 />
@@ -496,6 +569,7 @@ export function Guide(props: {
               <span className="lv-now-line" style={{ left: `calc(var(--chw) + ${nowX}px)` }} aria-hidden="true" />
             )}
           </div>
+          <p className="lv-guide-foot is-inside">{props.foot}</p>
         </div>
       </div>
     </>
@@ -518,8 +592,11 @@ const Row = memo(function Row(props: {
   star: boolean;
   admin: boolean;
   marks: ReadonlyMap<string, Recording>;
+  /** On a phone: a narrow cell gives its title the time line's room. */
+  phone: boolean;
   onStar: (channel: ChannelView, on: boolean) => void;
   onProgram: (channel: ChannelView, program: ProgramView) => void;
+  onRun: (channel: ChannelView, programs: ProgramView[]) => void;
   onWatch: (channel: ChannelView) => void;
   onFocusKey: (key: string) => void;
   /** The device this channel plays on for this profile, by its name. */
@@ -546,6 +623,7 @@ const Row = memo(function Row(props: {
   const { channel } = data;
   const xOf = (ms: number) => ((ms - window.from) / MINUTE) * ppm;
   const programs = data.programs.filter((p) => p.stop > window.from && p.start < window.to);
+  const units = unitsOf(programs, window, ppm);
   const lastEnd = programs.length ? Math.max(...programs.map((p) => p.stop)) : window.from;
   const key = (which: string) => `${props.row}:${which}`;
   const spoken = spokenName(channel, props.under);
@@ -574,18 +652,26 @@ const Row = memo(function Row(props: {
               props.onWatch(channel);
             }}
           >
-            <ChannelLogo
-              id={channel.id}
-              name={channel.name}
-              logo={channel.logo}
-              offline={channel.offline}
-              className="lv-logo"
-            />
+            <span className="lv-chan-plate">
+              <ChannelLogo
+                id={channel.id}
+                name={channel.name}
+                logo={channel.logo}
+                plate={channel.logo_plate}
+                offline={channel.offline}
+                className="lv-logo"
+              />
+              {channel.offline && (
+                <i className="lv-off-badge">
+                  <Icon name="offline" className="lv-icon" />
+                </i>
+              )}
+            </span>
             <span className="lv-chan-text">
               {channel.number && <b>{channel.number}</b>}
-              <span>
+              <span className="lv-chan-name">
                 <RegionTag region={twinRegion(channel, props.under)} className="lv-region" />
-                {channel.name}
+                <span>{channel.name}</span>
               </span>
               {channel.offline ? (
                 <small className="lv-off">{t("guide.offline")}</small>
@@ -612,9 +698,28 @@ const Row = memo(function Row(props: {
           </button>
         </div>
         <div className="lv-track" role="presentation">
-          {programs.map((p) => {
+          {units.map((unit) => {
+            if (unit.programs.length > 1)
+              return (
+                <RunCell
+                  key={unit.start}
+                  unit={unit}
+                  channel={channel}
+                  x={xOf(Math.max(unit.start, window.from))}
+                  w={Math.max(2, xOf(Math.min(unit.stop, window.to)) - xOf(Math.max(unit.start, window.from)) - 2)}
+                  window={window}
+                  now={props.now}
+                  marks={props.marks}
+                  cellKey={key(String(unit.start))}
+                  stop={props.stop}
+                  onRun={props.onRun}
+                  onFocusKey={props.onFocusKey}
+                />
+              );
+            const p = unit.programs[0]!;
             const x = xOf(Math.max(p.start, window.from));
             const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
+            const short = w + 2 < SHORT_PX;
             const past = props.now >= p.stop;
             const on = p.start <= props.now && props.now < p.stop;
             const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
@@ -638,6 +743,11 @@ const Row = memo(function Row(props: {
                   cast && "is-cast",
                   past && "is-past",
                   mark?.state === "conflict" && "is-clash",
+                  // Too short for words: an outlined cell with a dot, the recording mark's when it records.
+                  short && "is-short",
+                  short && mark && mark.state !== "conflict" && "is-rec",
+                  // A narrow one on a phone gives its title the time line's room.
+                  !short && props.phone && w < 120 && "is-narrow",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -705,5 +815,69 @@ const Row = memo(function Row(props: {
     </div>
   );
 });
+
+/** A run of short programs: "+3" over its start time, opening a list of them. */
+function RunCell(props: {
+  unit: Unit;
+  channel: ChannelView;
+  x: number;
+  w: number;
+  window: { from: number; to: number };
+  now: number;
+  marks: ReadonlyMap<string, Recording>;
+  cellKey: string;
+  stop: string | null;
+  onRun: (channel: ChannelView, programs: ProgramView[]) => void;
+  onFocusKey: (key: string) => void;
+}) {
+  const { t } = useTranslation("live");
+  const { unit, channel, x, w } = props;
+  const a = Math.max(unit.start, props.window.from);
+  const b = Math.min(unit.stop, props.window.to);
+  const on = a <= props.now && props.now < b;
+  const past = props.now >= b;
+  const marks = past
+    ? []
+    : unit.programs.flatMap((p) => {
+        const mark = props.marks.get(airingKey(channel.id, p.start));
+        return mark && props.now < p.stop ? [mark] : [];
+      });
+  const records = marks.some((m) => m.state !== "conflict");
+  const clash = marks.some((m) => m.state === "conflict");
+  const words = [
+    t("guide.runLabel", {
+      count: unit.programs.length,
+      span: timeSpan(a, b),
+      names: unit.programs.map((p) => p.title).join(", "),
+    }),
+  ];
+  if (records) words.push(t("guide.runRecords"));
+  return (
+    <button
+      type="button"
+      role="gridcell"
+      className={["lv-cell", "lv-cell-run", on && "is-now", past && "is-past", clash && "is-clash"]
+        .filter(Boolean)
+        .join(" ")}
+      style={{ left: x, width: w }}
+      data-x={x}
+      data-w={w}
+      data-key={props.cellKey}
+      tabIndex={props.stop === props.cellKey ? 0 : -1}
+      aria-label={words.join(", ")}
+      aria-haspopup="dialog"
+      onFocus={() => props.onFocusKey(props.cellKey)}
+      onClick={() => props.onRun(channel, unit.programs)}
+    >
+      <span className="lv-cell-text">
+        <strong>
+          {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}+{unit.programs.length}
+        </strong>
+        <small>{timeOfDay(a)}</small>
+      </span>
+      {on && <span className="lv-cell-progress" style={{ width: `${((props.now - a) / (b - a)) * 100}%` }} />}
+    </button>
+  );
+}
 
 export type { Filter, Layout };

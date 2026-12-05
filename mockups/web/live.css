@@ -3695,8 +3695,8 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
   width: var(--logo-w);
   height: calc(var(--logo-w) * 5 / 8);
 }
-/* The plate follows the logo (PLATE in live.js): the theme's own for colors or a boxed logo, a deep
-   one for a logo drawn light, a light one for dark ink; the mid gray only for a logo edged in both. */
+/* The plate follows the logo (PLATE in live.js): the theme's own for colors or a boxed logo, the theme's
+   night surface for a logo drawn light, its light plate for dark ink; the mid gray only for a logo edged in both. */
 .lv-logo.has-art {
   background: var(--color-sunken);
 }
@@ -3704,7 +3704,7 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
   background: var(--color-night-raised);
 }
 .lv-logo.has-art.plate-light {
-  background: #f7f7f0;
+  background: var(--color-plate-light);
 }
 .lv-logo.has-art.plate-mid {
   background: var(--lv-plate);

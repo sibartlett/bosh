@@ -528,7 +528,7 @@ test("a program matched to a work shows its picture: in a wide guide cell, on a 
     /^\/api\/v1\/works\/w-film\/artwork\/backdrop\?width=/,
   );
   expect(screen.getByRole("gridcell", { name: /^The News/ }).querySelector("img")).toBeNull();
-  await userEvent.click(screen.getByRole("link", { name: "Channels" }));
+  await userEvent.click(screen.getAllByRole("link", { name: "Channels" })[0]!);
   const film = await screen.findByRole("link", { name: /^Watch 101 Seven: A Film/ });
   expect(film.querySelector(".lv-card-pic")?.getAttribute("src")).toMatch(/w-film\/artwork\/backdrop/);
   expect(film.querySelector(".lv-logo.is-badge")).toBeTruthy();

@@ -107,8 +107,7 @@
 }
 .lv-rule-what .lv-logo {
   flex: none;
-  width: 48px;
-  height: 36px;
+  --logo-w: 48px;
 }
 .lv-rule-what span {
   display: grid;
@@ -350,8 +349,7 @@
   background: var(--color-sunken);
 }
 .lv-sart .lv-logo {
-  width: 64px;
-  height: 40px;
+  --logo-w: 64px;
 }
 .lv-swhat {
   display: grid;

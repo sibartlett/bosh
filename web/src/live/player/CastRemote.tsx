@@ -379,7 +379,7 @@ export default function CastRemote(props: {
   }, [mini, carded]);
 
   // ---- Drawn ----
-  const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false };
+  const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false, plate: view?.logo_plate };
   const programTitle = now.now?.title ?? null;
   const progress = now.now
     ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start)))

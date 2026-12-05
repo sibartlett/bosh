@@ -1,13 +1,6 @@
 /* Settings → Live TV (DESIGN.md#settings--live-tv): what utilities don't
    say well. Plain CSS on the tokens, unlayered. */
 
-/* A channel's logo sits on a neutral plate, the same in both themes, so a
-   logo drawn white for dark screens, or dark for light ones, still reads
-   (#272): about midway between, where white and black both stand out. */
-.live-plate {
-  background: #85857f;
-}
-
 /* A row being dragged, and where it would land. */
 .live-dragging {
   opacity: 0.5;

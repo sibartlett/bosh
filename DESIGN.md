@@ -90,7 +90,7 @@ Three choices shape how Bosh looks, kept in two places:
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
 | Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
-| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow` | Behind art while it loads; overlays and shadows; the player's menus; text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice |
+| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
 
 Rules:
 
@@ -2395,14 +2395,20 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
 - **The plate follows the logo.** What decides it is the logo's outer
   edge (the opaque pixels next to transparent ones), where it meets the
   plate. The server works this out once, when it fetches the picture:
-  - **mostly white or light** (a logo drawn for dark screens): the deep
-    plate, `night-raised`, in both themes;
-  - **mostly dark ink** (drawn for light screens): the light plate,
-    `#f7f7f0`, in both themes;
+  - **mostly white or light** (a logo drawn for dark screens): the
+    theme's night surface, `night-raised`, in both modes: green in Bosh,
+    blue in Tide, purple in Plum, brown in Cocoa, gray in Slate;
+  - **mostly dark ink** (drawn for light screens): the theme's light
+    plate, `plate-light` (its lightest surface, light in both modes);
   - **colors, or a box of its own** (no transparency at its edge): the
     theme's `sunken`, so it sits in the page as the initials do;
   - **light and dark both** (a quarter of the edge or more each): the
-    mid gray, `#85857f`, where both still read (#272).
+    mid gray, `#85857f`, where both still read (#272), and the plate
+    until the server has read the logo.
+
+  White logos on `night-raised` measure 13.7:1 or more in every theme,
+  and dark ink (`#14202b`) on `plate-light` 15.9:1 or more; on the mid
+  gray, white is 3.7:1 and black 5.7:1.
 
 **The guide.** One bordered `raised` panel (`radius-lg`) that scrolls both
 ways inside itself, up to the window's height less the head.

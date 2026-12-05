@@ -784,7 +784,19 @@
     "noGuideLine": "Its programs aren't listed.",
     "noGuideAdmin": "Choose its guide channel in Settings → Live TV → Channels.",
     "ends": "The guide ends here",
-    "endsLine": "Nothing is listed yet"
+    "endsLine": "Nothing is listed yet",
+    "controls": "Guide controls",
+    "done": "Done",
+    "dayIs": "Day: {{day}}",
+    "channelCount_one": "{{shown}} channel",
+    "channelCount_other": "{{shown}} channels",
+    "runLabel_one": "{{count}} short program, {{span}}: {{names}}",
+    "runLabel_other": "{{count}} short programs, {{span}}: {{names}}",
+    "runRecords": "one records",
+    "runTitle": "{{span}} on {{channel}}",
+    "minutes_one": "{{count}} min",
+    "minutes_other": "{{count}} min",
+    "onNowShort": "on now"
   },
   "grid": {
     "onNowAt": "On now, {{time}}",

@@ -7,7 +7,10 @@
 // collapsed below 1024px where the pointer hovers (so the names can show
 // beside the icons), expanded from there and on touch screens. A choice
 // holds at every width. It applies from 681px: phones have the bottom bar,
-// and TV browsers keep their sidebar as it is, with no control.
+// and TV browsers keep their sidebar as it is, with no control. A short
+// window (500px tall or less: a phone on its side) keeps to the icons
+// whatever was chosen, its control hidden and `[` doing nothing, so the
+// page gets the width its rows need; the choice stands for when it's tall.
 import { useSyncExternalStore } from "react";
 import { watchTv } from "./tv";
 
@@ -15,6 +18,7 @@ export type SidebarChoice = "expanded" | "collapsed";
 
 const key = "bosh-sidebar";
 const narrowQuery = "(max-width: 1023px) and (hover: hover) and (pointer: fine)";
+const shortQuery = "(min-width: 681px) and (max-height: 500px)";
 
 export function storedSidebar(): SidebarChoice | null {
   try {
@@ -34,6 +38,11 @@ function narrow(): boolean {
   return globalThis.matchMedia?.(narrowQuery).matches ?? false;
 }
 
+/** A short window (a phone on its side), which keeps to the icons. */
+export function shortWindow(): boolean {
+  return globalThis.matchMedia?.(shortQuery).matches ?? false;
+}
+
 /** Whether this is a TV's browser (shell/tv.ts), which keeps its own sidebar. */
 export function onTv(): boolean {
   return document.documentElement.classList.contains("tv");
@@ -41,6 +50,7 @@ export function onTv(): boolean {
 
 function collapsedNow(): boolean {
   if (onTv()) return false;
+  if (shortWindow()) return true;
   const chosen = choice();
   return chosen ? chosen === "collapsed" : narrow();
 }
@@ -49,11 +59,14 @@ function watch(changed: () => void) {
   watchers.add(changed);
   const query = globalThis.matchMedia?.(narrowQuery);
   query?.addEventListener?.("change", changed);
+  const short = globalThis.matchMedia?.(shortQuery);
+  short?.addEventListener?.("change", changed);
   // A controller connecting turns TV mode on, whose sidebar keeps to its icons.
   const unwatchTv = watchTv(changed);
   return () => {
     watchers.delete(changed);
     query?.removeEventListener?.("change", changed);
+    short?.removeEventListener?.("change", changed);
     unwatchTv();
   };
 }
@@ -86,6 +99,8 @@ export function chooseSidebar(next: SidebarChoice | null) {
 
 /** Collapses an open sidebar, or opens a collapsed one. */
 export function toggleSidebar() {
+  // A short window keeps to the icons: the choice stays as it was.
+  if (shortWindow()) return;
   chooseSidebar(collapsedNow() ? "expanded" : "collapsed");
 }
 

@@ -123,7 +123,13 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
   return (
     <div className="lv-cast-now mb-2 border-b border-line pb-2">
       <div className="flex items-center gap-2.5 py-1.5 pl-2.5">
-        <ChannelLogo id={channel.id} name={channel.name} logo={logo} className="lv-cast-logo" />
+        <ChannelLogo
+          id={channel.id}
+          name={channel.name}
+          logo={logo}
+          plate={guide.data?.channel.logo_plate}
+          className="lv-cast-logo"
+        />
         <p className="min-w-0 flex-1">
           <strong className="block truncate font-semibold">{target.name}</strong>
           <small className="block truncate text-xs text-muted">

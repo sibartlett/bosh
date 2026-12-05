@@ -140,6 +140,7 @@ export function ProgramDialog(props: {
                 id={channel.id}
                 name={channel.name}
                 logo={channel.logo}
+                plate={channel.logo_plate}
                 offline={channel.offline}
                 className="lv-dlg-logo"
               />

@@ -661,7 +661,7 @@ export default function LivePlayer(props: {
   toggleRef.current = toggle;
 
   // ---- Drawn ----
-  const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false };
+  const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false, plate: view?.logo_plate };
   const playLabel = paused ? t("player:ui.play") : t("player:ui.pause");
   const quiet = volume.muted || volume.level === 0;
   const heldShown = Math.max(shown.held, shown.behind, 1);

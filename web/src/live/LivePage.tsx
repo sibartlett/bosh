@@ -44,7 +44,8 @@ import {
 } from "./guide/views";
 import { ChannelLogo, RegionTag } from "./parts";
 import { twinRegion } from "./region";
-import { timeOfDay } from "./player/data";
+import { timeOfDay, timeSpan } from "./player/data";
+import { Menu } from "./guide/Menu";
 import { NoProvider } from "./Providers";
 import { marksOf, rulesQuery, scheduleQuery, useRecords } from "./recordings/data";
 import { RecordingsPage, type RecordingsTab } from "./recordings/RecordingsPage";
@@ -128,19 +129,7 @@ export default function LivePage({ me }: { me: Me }) {
           <Icon name="antenna" />
           <h1>{t("area")}</h1>
         </div>
-        <nav className="section-links" aria-label={t("area")}>
-          <Link to="/live" aria-current={tab === "guide" ? "page" : undefined}>
-            {t("liveTabs.guide")}
-          </Link>
-          <Link to="/live/channels" aria-current={tab === "channels" ? "page" : undefined}>
-            {t("liveTabs.channels")}
-          </Link>
-          {records && (
-            <Link to="/live/recordings" aria-current={!watching ? "page" : undefined}>
-              {t("liveTabs.recordings")}
-            </Link>
-          )}
-        </nav>
+        <LiveTabs tab={tab} records={records === true} />
       </div>
       {watching ? (
         // Its own for each profile: what one profile asked (a pin still to send) is never sent as the next.
@@ -151,6 +140,7 @@ export default function LivePage({ me }: { me: Me }) {
           admin={admin}
           profile={me.profile.id}
           records={records === true}
+          tabs={<LiveTabs tab={tab} records={records === true} short />}
         />
       ) : records ? (
         <RecordingsPage tab={tab} profile={me.profile.id} admin={admin} />
@@ -163,12 +153,41 @@ export default function LivePage({ me }: { me: Me }) {
   );
 }
 
+/**
+ * Guide, Channels and Recordings. On phones the page's head is these tabs
+ * alone; in a short window (a phone on its side) they lead the guide's
+ * toolbar (`short`), the head's hidden.
+ */
+function LiveTabs(props: { tab: Tab; records: boolean; short?: boolean }) {
+  const { t } = useTranslation("live");
+  const watching = props.tab === "guide" || props.tab === "channels";
+  return (
+    <nav className={props.short ? "section-links lv-tabs-short" : "section-links"} aria-label={t("area")}>
+      <Link to="/live" aria-current={props.tab === "guide" ? "page" : undefined}>
+        {t("liveTabs.guide")}
+      </Link>
+      <Link to="/live/channels" aria-current={props.tab === "channels" ? "page" : undefined}>
+        {t("liveTabs.channels")}
+      </Link>
+      {props.records && (
+        <Link to="/live/recordings" aria-current={!watching ? "page" : undefined}>
+          {t("liveTabs.recordings")}
+        </Link>
+      )}
+    </nav>
+  );
+}
+
+/** What a menu of the guide's shows: the phones' Show or day, or a run of short programs. */
+type Opened = { kind: "day" } | { kind: "group" } | { kind: "run"; channel: ChannelView; programs: ProgramView[] };
+
 function GuidePage({
   grid,
   groups,
   admin,
   profile,
   records,
+  tabs,
 }: {
   /** The channel grid, in place of the guide. */
   grid: boolean;
@@ -176,6 +195,8 @@ function GuidePage({
   admin: boolean;
   profile: string;
   records: boolean;
+  /** The tabs, for the toolbar of a short window. */
+  tabs: ReactNode;
 }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -191,6 +212,12 @@ function GuidePage({
     return () => clearTimeout(wait);
   }, [findText]);
   const [picker, setPicker] = useState(false);
+  const [menu, setMenu] = useState<Opened | null>(null);
+  // Find, opened over the phones' toolbar; open while something's typed.
+  const [finding, setFinding] = useState(false);
+  const findField = useRef<HTMLInputElement>(null);
+  const findButton = useRef<HTMLButtonElement>(null);
+  const toolbarFinds = finding || findText !== "";
   const [program, setProgram] = useState<{ channel: ChannelView; program: ProgramView } | null>(null);
   const [rule, setRule] = useState<RuleOpening | null>(null);
   // The profile's own recordings, marked in the guide.
@@ -489,6 +516,11 @@ function GuidePage({
         ? t("guide.tomorrow")
         : dayDate.toLocaleDateString(locale(), { weekday: "long" });
   const dayLine = dayDate.toLocaleDateString(locale(), { month: "long", day: "numeric" });
+  const foot = t("guide.foot", {
+    count: total,
+    shown: count(total),
+    reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }),
+  });
   const noneLine = (section: Section) =>
     section.kind === "favorites"
       ? t("guide.noneFavorites")
@@ -497,6 +529,189 @@ function GuidePage({
         : section.kind === "found"
           ? t("guide.noneFound")
           : t("guide.noneYet");
+
+  // ---- The phones' toolbar: Show ▾, the day ▾, Now and Find, in one row ----
+  const viewName = (): ReactNode => {
+    if (view.kind === "start") return t("guide.yours");
+    if (view.kind === "all") return many ? t("guide.every") : t("guide.all");
+    if (view.kind === "favorites")
+      return (
+        <>
+          <Icon name="star" className="lv-icon fill-current" />
+          {t("guide.favorites")}
+        </>
+      );
+    if (view.kind === "recent") return t("guide.recent");
+    const g = byId.get(view.id);
+    // Many groups: a region's tag where it has one.
+    if (many && g?.region) return <RegionTag region={g.region} className="lv-region" />;
+    return g?.name || t("channels.noGroup");
+  };
+  const goNow = () => {
+    setDay(0);
+    setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
+  };
+  const toolbar = (
+    <div className={toolbarFinds ? "lv-tbar is-finding" : "lv-tbar"} role="group" aria-label={t("guide.controls")}>
+      {tabs}
+      {toolbarFinds ? (
+        <>
+          <label className="lv-find lv-tbar-find">
+            <Icon name="search" className="lv-icon" />
+            <input
+              ref={findField}
+              type="search"
+              inputMode="search"
+              placeholder={t("guide.find")}
+              aria-label={t("guide.findLabel")}
+              value={findText}
+              onChange={(event) => setFindText(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="lv-btn quiet small"
+            onClick={() => {
+              setFindText("");
+              setFind("");
+              setFinding(false);
+              setTimeout(() => findButton.current?.focus(), 0);
+            }}
+          >
+            {t("guide.done")}
+          </button>
+        </>
+      ) : (
+        <>
+          {(many || groups.items.length > 1) && (
+            <button
+              type="button"
+              className="lv-tbar-btn lv-tbar-group"
+              aria-haspopup="dialog"
+              onClick={() => (many ? setPicker(true) : setMenu({ kind: "group" }))}
+            >
+              <span className="lv-tbar-k">{t("guide.show")}</span>
+              <span className="lv-tbar-v">{find ? t("guide.found") : viewName()}</span>
+              <Icon name="down" className="lv-icon lv-tbar-chev" />
+            </button>
+          )}
+          <button
+            type="button"
+            className="lv-tbar-btn lv-tbar-day"
+            aria-haspopup="dialog"
+            aria-label={t("guide.dayIs", { day: `${dayName}, ${dayLine}` })}
+            onClick={() => setMenu({ kind: "day" })}
+          >
+            <span className="lv-tbar-v">{dayName}</span>
+            <Icon name="down" className="lv-icon lv-tbar-chev" />
+          </button>
+          <button type="button" className="lv-btn secondary small lv-now" onClick={goNow}>
+            <Icon name="clock" className="lv-icon" />
+            {t("guide.now")}
+          </button>
+          <button
+            ref={findButton}
+            type="button"
+            className="lv-icon-btn lv-tbar-findbtn"
+            aria-label={t("guide.find")}
+            onClick={() => {
+              setFinding(true);
+              setTimeout(() => findField.current?.focus(), 0);
+            }}
+          >
+            <Icon name="search" className="lv-icon" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+  const dayOf = (d: number) => {
+    const date = new Date(dayWindow(d).day);
+    return {
+      name:
+        d === 0
+          ? t("guide.today")
+          : d === 1
+            ? t("guide.tomorrow")
+            : date.toLocaleDateString(locale(), { weekday: "long" }),
+      date: date.toLocaleDateString(locale(), { weekday: "short", month: "short", day: "numeric" }),
+    };
+  };
+  let menuShown: ReactNode = null;
+  if (menu?.kind === "day") {
+    menuShown = (
+      <Menu
+        title={t("guide.day")}
+        onClose={() => setMenu(null)}
+        rows={Array.from({ length: DAYS }, (_, d) => ({
+          key: String(d),
+          main: dayOf(d).name,
+          sub: dayOf(d).date,
+          chosen: d === day,
+          onChoose: () => {
+            setMenu(null);
+            setDay(d);
+          },
+        }))}
+      />
+    );
+  } else if (menu?.kind === "group") {
+    const option = (key: string, next: View, main: ReactNode, n: number) => ({
+      key,
+      main,
+      sub: t("guide.channelCount", { count: n, shown: count(n) }),
+      chosen: sameView(view, next) && !find,
+      onChoose: () => {
+        setMenu(null);
+        choose(next);
+      },
+    });
+    menuShown = (
+      <Menu
+        title={t("guide.show")}
+        onClose={() => setMenu(null)}
+        rows={[
+          option("all", { kind: "all" }, t("guide.all"), total),
+          option(
+            "favorites",
+            { kind: "favorites" },
+            <>
+              <Icon name="star" className="lv-icon fill-current" />
+              {t("guide.favorites")}
+            </>,
+            groups.favorites,
+          ),
+          option("recent", { kind: "recent" }, t("guide.recent"), groups.recent),
+          ...groups.items.map((g) => option(`g:${g.id}`, { kind: "group", id: g.id }, groupLabel(g.id), g.channels)),
+        ]}
+      />
+    );
+  } else if (menu?.kind === "run") {
+    const { channel, programs } = menu;
+    const from = Math.max(programs[0]!.start, window.from);
+    const to = Math.min(programs.at(-1)!.stop, window.to);
+    menuShown = (
+      <Menu
+        title={t("guide.runTitle", { span: timeSpan(from, to), channel: channel.name })}
+        onClose={() => setMenu(null)}
+        rows={programs.map((p) => {
+          const minutes = Math.max(1, Math.round((p.stop - p.start) / 60_000));
+          const on = p.start <= now && now < p.stop;
+          return {
+            key: String(p.start),
+            main: p.title,
+            sub: [timeSpan(p.start, p.stop), t("guide.minutes", { count: minutes }), on && t("guide.onNowShort")]
+              .filter(Boolean)
+              .join(" · "),
+            onChoose: () => {
+              setMenu(null);
+              setProgram({ channel, program: p });
+            },
+          };
+        })}
+      />
+    );
+  }
 
   return (
     <>
@@ -530,14 +745,7 @@ function GuidePage({
                   <Icon name="right" className="lv-icon" />
                 </button>
               </div>
-              <button
-                type="button"
-                className="lv-btn secondary small lv-now"
-                onClick={() => {
-                  setDay(0);
-                  setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
-                }}
-              >
+              <button type="button" className="lv-btn secondary small lv-now" onClick={goNow}>
                 <Icon name="clock" className="lv-icon" />
                 {t("guide.now")}
               </button>
@@ -555,6 +763,7 @@ function GuidePage({
           </label>
         </div>
         {pills}
+        {!grid && toolbar}
       </div>
       {first && (
         <section className={popular.length > 0 ? "lv-start has-pop" : "lv-start"} aria-labelledby="lv-start-h">
@@ -586,7 +795,14 @@ function GuidePage({
                         to={`/live/watch/${c.id}`}
                         state={{ name: c.name, number: c.number, logo: c.logo, group: c.group }}
                       >
-                        <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} className="lv-logo" />
+                        <ChannelLogo
+                          id={c.id}
+                          name={c.name}
+                          logo={c.logo}
+                          plate={c.logo_plate}
+                          offline={c.offline}
+                          className="lv-logo"
+                        />
                         <span>
                           <b>
                             {c.number && `${c.number} `}
@@ -648,6 +864,8 @@ function GuidePage({
             window={window}
             today={day === 0}
             onProgram={(channel, p) => setProgram({ channel, program: p })}
+            onRun={(channel, programs) => setMenu({ kind: "run", channel, programs })}
+            foot={foot}
             onStar={(channel, on) => void star(channel, on)}
             stars={stars}
             goTo={goTo}
@@ -663,15 +881,8 @@ function GuidePage({
           )}
         </div>
       )}
-      {!grid && (
-        <p className="lv-guide-foot">
-          {t("guide.foot", {
-            count: total,
-            shown: count(total),
-            reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }),
-          })}
-        </p>
-      )}
+      {!grid && <p className="lv-guide-foot">{foot}</p>}
+      {menuShown}
       <p className="sr-only" role="status">
         {said}
       </p>
