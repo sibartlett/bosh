@@ -23,6 +23,9 @@ use url::Url;
 pub const PAGE: u32 = 1000;
 /// The most items read of one library, whatever it says it holds.
 pub const ITEMS_AT_MOST: u32 = 2_000_000;
+/// Items asked for whole in one call (`library/metadata/1,2,3`): Plex
+/// answered 50 in half a second, and the address stays short.
+pub const WHOLE_AT_ONCE: usize = 50;
 /// Text fields are cut to this many characters.
 pub const TEXT_AT_MOST: usize = 500;
 /// The largest answer read from Plex: a page of 1,000 items with their
@@ -357,7 +360,8 @@ pub struct Item {
     pub thumb: Option<String>,
     #[serde(default)]
     pub art: Option<String>,
-    /// The fields someone edited, which Plex locks.
+    /// The fields someone edited, which Plex locks. Only an item read
+    /// whole ([`PlexServer::metadata_of`]) has them: Plex's listings leave them out, whatever they're asked.
     #[serde(rename = "Field", default)]
     pub fields: Vec<FieldTag>,
     #[serde(rename = "Label", default)]
@@ -1044,11 +1048,24 @@ impl PlexServer {
         Ok(hubs.media_container.hub)
     }
 
-    /// One item, whole: every genre and label, its locked fields.
-    pub async fn metadata(&self, token: &Secret, key: &str) -> Result<Option<Item>, PlexError> {
-        let path = format!("library/metadata/{}", encode(key));
+    /// Up to [`WHOLE_AT_ONCE`] items, whole, in one call
+    /// (`library/metadata/1,2,3`): what listings leave out, their locked
+    /// fields and every genre and label among it. Plex gives those it
+    /// has, in no promised order; one gone since is left out. Callers ask
+    /// in batches: more keys than [`WHOLE_AT_ONCE`] are refused.
+    pub async fn metadata_of(&self, token: &Secret, keys: &[&str]) -> Result<Vec<Item>, PlexError> {
+        if keys.len() > WHOLE_AT_ONCE {
+            return Err(PlexError::Unreadable(format!("more than {WHOLE_AT_ONCE} items asked for at once")));
+        }
+        let keys: Vec<String> = keys.iter().map(|k| encode(k)).collect();
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let path = format!("library/metadata/{}", keys.join(","));
         let page: Container<Page> = read_json(self.http.send(self.call(&path, token)?).await?)?;
-        Ok(page.media_container.metadata.into_iter().next())
+        let mut items = page.media_container.metadata;
+        items.truncate(WHOLE_AT_ONCE);
+        Ok(items)
     }
 
     /// The video playlists of the person `token` is.

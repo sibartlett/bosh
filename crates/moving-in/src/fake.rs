@@ -25,6 +25,12 @@
 //! forget plays as its history is read. A title's edits, labels,
 //! markers and pictures are in its [`FakeTitle::extra`], as Plex gives
 //! them; a library's tags are those its titles carry, with their ids.
+//!
+//! As a real Plex Media Server does (1.43 measured), its listings (a
+//! library's titles, its collections, a collection's or playlist's
+//! titles) leave out the fields Plex locks (`Field`), however asked: only
+//! `/library/metadata/{keys}` gives them, for one item or several at once
+//! (`/library/metadata/1,2,3`), collections among them.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a test server")]
 
@@ -161,6 +167,8 @@ struct Store {
     /// give (a 403), by key.
     refused_sections: Vec<String>,
     refused_collections: Vec<String>,
+    /// Items Plex fails to give whole, by key ([`FakePlex::break_item`]).
+    broken_items: Vec<String>,
     plays: Vec<FakePlay>,
     /// Home users' filters for movies and TV, by id, as Plex writes them.
     filters: BTreeMap<String, (String, String)>,
@@ -298,6 +306,12 @@ impl FakePlex {
     /// titles, by key (a 403).
     pub fn refuse_collections(&self, key: &str) {
         self.inner.store.lock().unwrap().refused_collections.push(key.to_owned());
+    }
+
+    /// Has Plex fail to give an item whole (a 500), by rating key, alone
+    /// or with others: as a damaged item might.
+    pub fn break_item(&self, key: &str) {
+        self.inner.store.lock().unwrap().broken_items.push(key.to_owned());
     }
 
     /// Takes the server down, or brings it back.
@@ -619,7 +633,7 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                         && (!query.contains_key("inProgress") || state.offset.is_some_and(|o| o > 0))
                         && (!query.contains_key("userRating>>") || state.rating.is_some_and(|r| r > 0.0))
                         && label.as_ref().is_none_or(|l| has_tag(t, "Label", l));
-                    keep.then(|| item(&store, t, state, markers))
+                    keep.then(|| item(&store, t, state, markers, false))
                 })
                 .collect();
             let total = all.len();
@@ -645,6 +659,7 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                         value["content"] = json!(content);
                     }
                     merge(&mut value, &c.extra, true);
+                    locks_left_out(&mut value);
                     value
                 })
                 .collect();
@@ -679,17 +694,30 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             let Some(collection) = store.collections.iter().find(|c| c.rating_key == *key) else {
                 return status(StatusCode::NOT_FOUND);
             };
-            let all = listed(&store, &collection.items, &person);
+            let all = listed(&store, &collection.items, &person, false);
             paged(&headers, all)
         }
-        (Method::GET, ["library", "metadata", key]) => {
+        // One item whole, or several (`1,2,3`): titles and collections,
+        // with the fields Plex locks; those gone are left out.
+        (Method::GET, ["library", "metadata", keys]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
             let store = fake.inner.store.lock().unwrap();
-            let all = listed(&store, &[(*key).to_owned()], &person);
+            let keys: Vec<String> = keys.split(',').map(str::to_owned).collect();
+            if keys.iter().any(|k| store.broken_items.contains(k)) {
+                return status(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+            let mut all = listed(&store, &keys, &person, true);
+            for key in &keys {
+                if let Some(c) = store.collections.iter().find(|c| c.rating_key == *key) {
+                    let mut value = json!({ "ratingKey": c.rating_key, "type": "collection", "title": c.title });
+                    merge(&mut value, &c.extra, true);
+                    all.push(value);
+                }
+            }
             if all.is_empty() {
                 return status(StatusCode::NOT_FOUND);
             }
-            json_answer(json!({ "MediaContainer": { "size": 1, "Metadata": all } }))
+            json_answer(json!({ "MediaContainer": { "size": all.len(), "Metadata": all } }))
         }
         (Method::GET, ["hubs", "sections", key, "manage"]) => {
             let Some((_, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
@@ -724,7 +752,7 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             let Some(playlist) = store.playlists.iter().find(|p| p.rating_key == *key && p.person == person) else {
                 return status(StatusCode::NOT_FOUND);
             };
-            let all = listed(&store, &playlist.items, &person);
+            let all = listed(&store, &playlist.items, &person, false);
             paged(&headers, all)
         }
         (Method::GET, ["status", "sessions", "history", "all"]) => {
@@ -808,14 +836,22 @@ fn paged(headers: &HeaderMap, all: Vec<Value>) -> Response {
     json_answer(json!({ "MediaContainer": { "size": page.len(), "totalSize": total, "Metadata": page } }))
 }
 
-/// Titles by rating key, in that order, as `person` sees them.
-fn listed(store: &Store, keys: &[String], person: &str) -> Vec<Value> {
+/// Titles by rating key, in that order, as `person` sees them: `whole`
+/// with the fields Plex locks, as `/library/metadata` gives them.
+fn listed(store: &Store, keys: &[String], person: &str, whole: bool) -> Vec<Value> {
     let none = BTreeMap::new();
     let states = store.states.get(person).unwrap_or(&none);
     keys.iter()
         .filter_map(|k| store.titles.iter().find(|t| t.rating_key == *k))
-        .map(|t| item(store, t, states.get(&t.rating_key).copied().unwrap_or_default(), true))
+        .map(|t| item(store, t, states.get(&t.rating_key).copied().unwrap_or_default(), true, whole))
         .collect()
+}
+
+/// A listing's item, as Plex lists it: without the fields Plex locks.
+fn locks_left_out(value: &mut Value) {
+    if let Some(map) = value.as_object_mut() {
+        map.remove("Field");
+    }
 }
 
 /// Whether a title carries the tag of `field` with Plex's id `id`.
@@ -836,7 +872,7 @@ fn merge(value: &mut Value, extra: &Value, markers: bool) {
     }
 }
 
-fn item(store: &Store, t: &FakeTitle, state: FakeState, markers: bool) -> Value {
+fn item(store: &Store, t: &FakeTitle, state: FakeState, markers: bool, whole: bool) -> Value {
     let show = t.show.as_ref().and_then(|k| store.titles.iter().find(|s| s.rating_key == *k));
     let guids: Vec<Value> = t.guids.iter().map(|g| json!({ "id": g })).collect();
     let media: Vec<Value> = t
@@ -883,5 +919,8 @@ fn item(store: &Store, t: &FakeTitle, state: FakeState, markers: bool) -> Value 
         map.insert("parentRatingKey".to_owned(), json!(parent));
     }
     merge(&mut value, &t.extra, markers);
+    if !whole {
+        locks_left_out(&mut value);
+    }
     value
 }

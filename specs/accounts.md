@@ -258,7 +258,10 @@ so every rule that reads it compares ages.
   bare NFO value) is read as the server's country's. Pley's table of 29
   countries' ratings comes over, movies' and TV's apart where they differ
   (Canada's PG is 10 for a movie and 8 on TV); a country not in it goes by
-  US ratings and the number in the rating.
+  US ratings and the number in the rating. A rating the table doesn't
+  have goes by its number too, so a bare age is that age however it's
+  written ("16" is 16, and "06", as Plex owners often type it, is 6),
+  and is shown as written.
 - **The table** is kept by hand, from each country's classification
   board, in the spellings TMDB gives its certifications in. Tests hold its
   shape and list the ratings a limit can be picked as: one is added when a
