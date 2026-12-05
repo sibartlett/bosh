@@ -1,0 +1,607 @@
+//! Shows' kept watch states (catalog.md#a-shows-watch-state): through a
+//! long run of random changes (plays, marks, places kept, copies added and
+//! gone, episodes dated, aired, rated, labeled, moved to another show,
+//! seasons renumbered, a library, an episode or a profile removed, history
+//! brought in), every state a reader would use is the one worked out from
+//! nothing kept, and the filter and the counts answer as worked out.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use catalog::{Access, Catalog, Mark, Rule, ShowWatch, SortKey, WatchStatus, WorksFilter, WorksSort};
+use context::{Context, ManualClock, SeededRandom};
+use uuid::Uuid;
+
+const L1: Uuid = Uuid::from_u128(1);
+const L2: Uuid = Uuid::from_u128(2);
+const ACCOUNT: Uuid = Uuid::from_u128(3);
+const PROFILES: [Uuid; 2] = [Uuid::from_u128(10), Uuid::from_u128(11)];
+const SHOWS: [u128; 4] = [1, 2, 3, 4];
+const SEASONS: [i64; 3] = [0, 1, 2];
+const EPISODES: u128 = 3;
+const START: u64 = 1_795_000_000;
+const DAY: i64 = 86_400;
+
+fn show_id(s: u128) -> Uuid {
+    Uuid::from_u128(1000 * s)
+}
+
+fn season_id(s: u128, k: i64) -> Uuid {
+    Uuid::from_u128(1000 * s + 100 + u128::try_from(k).unwrap())
+}
+
+fn episode_id(s: u128, k: i64, e: u128) -> Uuid {
+    Uuid::from_u128(1000 * s + 200 + 10 * u128::try_from(k).unwrap() + e)
+}
+
+fn copy_id(episode: Uuid) -> Uuid {
+    Uuid::from_u128(episode.as_u128() + 1_000_000)
+}
+
+/// xorshift64*: the same run every time.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        usize::try_from(self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) % (n as u64)).unwrap()
+    }
+
+    fn pick<T: Copy>(&mut self, of: &[T]) -> T {
+        of[self.roll(of.len())]
+    }
+}
+
+/// A value bound to a statement.
+#[derive(Clone)]
+enum Val {
+    Id(Uuid),
+    Text(String),
+    Null,
+}
+
+async fn run(db: &db::Db, sql: &'static str, binds: &[Val]) {
+    let mut tx = db.write().await.unwrap();
+    let mut query = sqlx::query(sql);
+    for bind in binds {
+        query = match bind.clone() {
+            Val::Id(u) => query.bind(u),
+            Val::Text(t) => query.bind(t),
+            Val::Null => query.bind(None::<String>),
+        };
+    }
+    if let Err(err) = query.execute(&mut *tx).await {
+        panic!("{sql}: {err}");
+    }
+    tx.commit().await.unwrap();
+}
+
+fn id(u: Uuid) -> Val {
+    Val::Id(u)
+}
+
+fn text(t: &str) -> Val {
+    Val::Text(t.to_owned())
+}
+
+fn maybe(t: Option<&str>) -> Val {
+    t.map_or(Val::Null, text)
+}
+
+async fn library(db: &db::Db, library: Uuid, position: i64) {
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(
+        "INSERT OR IGNORE INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'TV', 'shows', ?2, 'en', 'US', 0, 0)",
+    )
+    .bind(library)
+    .bind(position)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn add_profile(db: &db::Db, profile: Uuid, n: i64) {
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'P', 3, ?3, 0)")
+        .bind(profile)
+        .bind(ACCOUNT)
+        .bind(i64::from(n == 0))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// A work's row, and its row in `libraries`.
+#[allow(clippy::too_many_arguments)]
+async fn work(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    id: Uuid,
+    kind: &str,
+    parent: Option<Uuid>,
+    root: Uuid,
+    index: Option<i64>,
+    date: Option<String>,
+    libraries: &[Uuid],
+) {
+    sqlx::query(
+        r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", date, origin, seq)
+           VALUES (?1, ?2, ?3, ?4, 'en', 'A title', ?5, ?6, ?7, 'provider', 0)"#,
+    )
+    .bind(id)
+    .bind(kind)
+    .bind(parent)
+    .bind(root)
+    .bind(format!("title {}", id.as_u128()))
+    .bind(index)
+    .bind(date)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+    for library in libraries {
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        )
+        .bind(library)
+        .bind(id)
+        .bind(parent)
+        .bind(root)
+        .bind(kind)
+        .bind(i64::from(kind == "episode"))
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    }
+}
+
+fn day(offset: i64) -> String {
+    let secs = i64::try_from(START).unwrap() + offset * DAY;
+    // Days since 1970 to a civil date (Howard Hinnant's algorithm).
+    let z = secs.div_euclid(DAY) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+async fn setup() -> (tempfile::TempDir, db::Db, Catalog, Arc<ManualClock>) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(START));
+    let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
+    library(&db, L1, 0).await;
+    library(&db, L2, 1).await;
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'household', 0)")
+        .bind(ACCOUNT)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for (n, p) in PROFILES.iter().enumerate() {
+        add_profile(&db, *p, i64::try_from(n).unwrap()).await;
+    }
+    let mut tx = db.write().await.unwrap();
+    let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
+    for s in SHOWS {
+        let show = show_id(s);
+        work(&mut tx, show, "show", None, show, None, None, &[L1, L2]).await;
+        // The fourth show has only specials.
+        let seasons: &[i64] = if s == 4 { &[0] } else { &SEASONS };
+        for &k in seasons {
+            let season = season_id(s, k);
+            work(&mut tx, season, "season", Some(show), show, Some(k), None, &[L1, L2]).await;
+            for e in 0..EPISODES {
+                let episode = episode_id(s, k, e);
+                let date = match dice.roll(4) {
+                    0 => None,
+                    1 => Some(day(i64::try_from(dice.roll(3)).unwrap() + 1)),
+                    _ => Some(day(-1 - i64::try_from(dice.roll(30)).unwrap())),
+                };
+                let here: &[Uuid] = match dice.roll(3) {
+                    0 => &[L1],
+                    1 => &[L2],
+                    _ => &[L1, L2],
+                };
+                work(&mut tx, episode, "episode", Some(season), show, Some(i64::try_from(e).unwrap() + 1), date, here)
+                    .await;
+                sqlx::query("INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?2, 'scanned', 0, 0)")
+                    .bind(copy_id(episode))
+                    .bind(episode)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+    // A double episode: the second is in the first's file.
+    sqlx::query("UPDATE copies SET part_of = ?1 WHERE id = ?2")
+        .bind(copy_id(episode_id(2, 1, 0)))
+        .bind(copy_id(episode_id(2, 1, 1)))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (dir, db, catalog, clock)
+}
+
+fn accesses() -> Vec<Access> {
+    vec![
+        Access::everything(),
+        Access::new(Some(vec![L1]), Vec::new()),
+        Access::new(None, vec![Rule { hidden: vec!["Scary".into()], ..Rule::default() }]),
+        Access::new(Some(vec![L2]), vec![Rule { age: Some(12), unrated: true, ..Rule::default() }]),
+    ]
+}
+
+/// Every episode there is now, by show.
+async fn episodes(db: &db::Db) -> Vec<Uuid> {
+    sqlx::query_scalar(r#"SELECT id FROM works WHERE kind = 'episode' ORDER BY id"#).fetch_all(db.read()).await.unwrap()
+}
+
+/// What a reader with `access` would read for `profile` is what's worked
+/// out from nothing kept; and the filter keeps each show by that.
+async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, what: &str) -> usize {
+    let kept = catalog.kept_watch_states(access, profile).await.unwrap();
+    let worked_out = catalog.worked_out_watch_states(access, profile).await.unwrap();
+    for (show, state) in &kept {
+        let expected = worked_out.get(show).copied().unwrap_or_default();
+        assert_eq!(*state, expected, "step {step} ({what}): show {show} kept for {profile} as {access:?}");
+    }
+    let shows: Vec<Uuid> = SHOWS.iter().map(|s| show_id(*s)).collect();
+    let read = catalog.show_watch(access, profile, &shows).await.unwrap();
+    assert_eq!(read, worked_out, "step {step} ({what}): read for {profile} as {access:?}");
+    // The counts are the same state's.
+    let counts = catalog.show_counts(access, profile, &shows).await.unwrap();
+    assert_eq!(counts, worked_out.iter().map(|(s, w)| (*s, w.counts())).collect::<HashMap<_, _>>());
+    // The sorts are by the same state, in a library or not, and leave out
+    // no show the plain sort lists.
+    for scope in [None, Some(vec![L1]), Some(vec![L2])] {
+        let listed = catalog.sort_keys(access, profile, &shows, (WorksSort::Name, false), scope.clone()).await.unwrap();
+        for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
+            let keys = catalog.sort_keys(access, profile, &shows, (sort, false), scope.clone()).await.unwrap();
+            let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
+            sorted.sort();
+            let mut plain: Vec<Uuid> = listed.keys().copied().collect();
+            plain.sort();
+            assert_eq!(sorted, plain, "step {step} ({what}): {sort:?} in {scope:?} for {profile} as {access:?}");
+            for (show, place) in keys {
+                let w = worked_out.get(&show).copied().unwrap_or_default();
+                let expected = match sort {
+                    WorksSort::TimesWatched => SortKey::Int(w.times_watched),
+                    WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
+                    _ => SortKey::Int(i64::from(w.watched())),
+                };
+                assert_eq!(place.key, expected, "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}");
+            }
+        }
+    }
+    for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
+        let filter = WorksFilter { watch: Some((profile, status)), ..WorksFilter::default() };
+        for library in [L1, L2] {
+            if !access.sees_library(library) {
+                continue;
+            }
+            let page = catalog.library_works_filtered(access, library, None, 100, &filter).await.unwrap();
+            let mut found: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
+            found.sort();
+            let mut expected: Vec<Uuid> = shows
+                .iter()
+                .copied()
+                .filter(|s| worked_out.get(s).copied().unwrap_or_default().status() == status)
+                .collect();
+            // A show hidden whole by a rule isn't listed at all.
+            let mut listed: Vec<Uuid> = catalog
+                .library_works_filtered(access, library, None, 100, &WorksFilter::default())
+                .await
+                .unwrap()
+                .items
+                .iter()
+                .map(|w| w.id)
+                .collect();
+            listed.sort();
+            expected.retain(|s| listed.contains(s));
+            expected.sort();
+            assert_eq!(found, expected, "step {step} ({what}): {status:?} in {library} for {profile} as {access:?}");
+            assert_eq!(page.total, i64::try_from(expected.len()).unwrap());
+        }
+    }
+    kept.values().filter(|w| w.episodes > 0).count()
+}
+
+#[tokio::test]
+async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
+    let (_dir, db, catalog, clock) = setup().await;
+    let accesses = accesses();
+    let mut dice = Dice(0x2545_f491_4f6c_dd1d);
+    let stop = || false;
+    let mut compared = 0;
+    // Days gone by since the start, so dates ahead stay ahead.
+    let mut gone = 0i64;
+    // More with BOSH_WATCH_STEPS, for a longer search.
+    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(240);
+    for step in 0..steps {
+        // Kept before the change, each profile for one of the accesses (a
+        // reader with another works it out), so the change meets kept
+        // states it must remove.
+        for p in PROFILES {
+            let filled = accesses[dice.roll(accesses.len())].clone();
+            catalog.keep_watch_states(p, &filled, false, None, &stop).await.unwrap();
+        }
+        let profile = dice.pick(&PROFILES);
+        let all = episodes(&db).await;
+        let episode = dice.pick(&all);
+        let what = match dice.roll(20) {
+            0 | 1 => {
+                let mark = if dice.roll(3) == 0 { Mark::Unwatched } else { Mark::Watched };
+                catalog.mark_watched(profile, episode, mark).await.unwrap();
+                "an episode marked"
+            }
+            2 => {
+                // A season, or a show, marked at once.
+                let (s, k) = (dice.pick(&SHOWS), dice.pick(&SEASONS));
+                let whole = dice.roll(2) == 0;
+                let marks: Vec<(Uuid, Mark)> = all
+                    .iter()
+                    .filter(|e| {
+                        let n = e.as_u128();
+                        n / 1000 == s && (whole || (n % 1000 - 200) / 10 == u128::try_from(k).unwrap())
+                    })
+                    .map(|e| (*e, if dice.roll(4) == 0 { Mark::Unwatched } else { Mark::Watched }))
+                    .collect();
+                catalog.mark_many(profile, &marks).await.unwrap();
+                "a season or a show marked"
+            }
+            3 => {
+                // A place kept, as a play does.
+                let at = i64::try_from(START).unwrap() * 1000 + i64::try_from(step).unwrap();
+                run(
+                    &db,
+                    "INSERT INTO progress (profile_id, work_id, edition_key, position, updated, seq)
+                     VALUES (?1, ?2, '', 60000, CAST(?3 AS INTEGER), 0)
+                     ON CONFLICT DO UPDATE SET updated = excluded.updated",
+                    &[id(profile), id(episode), text(&at.to_string())],
+                )
+                .await;
+                "a place kept"
+            }
+            4 => {
+                run(&db, "DELETE FROM progress WHERE profile_id = ?1 AND work_id = ?2", &[id(profile), id(episode)])
+                    .await;
+                "a place gone"
+            }
+            5 => {
+                // History brought in: times and when, written straight.
+                let at = (i64::try_from(START).unwrap() - i64::try_from(dice.roll(100)).unwrap() * DAY) * 1000;
+                run(
+                    &db,
+                    "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+                     VALUES (?1, ?2, 1, 2, CAST(?3 AS INTEGER), 0)
+                     ON CONFLICT DO UPDATE SET watched = 1, times_watched = times_watched + 2,
+                                               last_watched = excluded.last_watched",
+                    &[id(profile), id(episode), text(&at.to_string())],
+                )
+                .await;
+                "history brought in"
+            }
+            6 => {
+                let library = dice.pick(&[L1, L2]);
+                run(
+                    &db,
+                    "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+                     SELECT ?1, id, parent_id, root_id, kind, 1 FROM works WHERE id = ?2
+                     ON CONFLICT DO UPDATE SET copies = copies + 1",
+                    &[id(library), id(episode)],
+                )
+                .await;
+                run(
+                    &db,
+                    "INSERT OR IGNORE INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?2, 'scanned', 0, 0)",
+                    &[id(copy_id(episode)), id(episode)],
+                )
+                .await;
+                "a copy added"
+            }
+            7 => {
+                let library = dice.pick(&[L1, L2]);
+                run(
+                    &db,
+                    "UPDATE library_works SET copies = 0 WHERE library_id = ?1 AND work_id = ?2",
+                    &[id(library), id(episode)],
+                )
+                .await;
+                "a copy gone from a library"
+            }
+            8 => {
+                run(
+                    &db,
+                    "DELETE FROM copies WHERE work_id = ?1 AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.part_of = copies.id)",
+                    &[id(episode)],
+                )
+                .await;
+                run(&db, "DELETE FROM library_works WHERE work_id = ?1", &[id(episode)]).await;
+                "an episode's copies gone"
+            }
+            9 | 18 => {
+                let date = match dice.roll(3) {
+                    0 => None,
+                    1 => Some(day(gone + i64::try_from(dice.roll(4)).unwrap() + 1)),
+                    _ => Some(day(gone - i64::try_from(dice.roll(10)).unwrap())),
+                };
+                run(&db, "UPDATE works SET date = ?1 WHERE id = ?2", &[maybe(date.as_deref()), id(episode)]).await;
+                "an episode dated"
+            }
+            10 | 11 => {
+                // A day goes by: episodes air with no write.
+                clock.advance(Duration::from_secs(86_400));
+                gone += 1;
+                "a day gone by"
+            }
+            12 => {
+                let (a, b) = (dice.pick(&SHOWS), dice.pick(&SHOWS));
+                let on = dice.pick(&[episode, season_id(a, 1), show_id(b)]);
+                if dice.roll(2) == 0 {
+                    run(
+                        &db,
+                        "INSERT OR IGNORE INTO work_tags (work_id, kind, value) SELECT id, 'label', 'Scary' FROM works WHERE id = ?1",
+                        &[id(on)],
+                    )
+                    .await;
+                } else {
+                    run(&db, "DELETE FROM work_tags WHERE work_id = ?1 AND kind = 'label'", &[id(on)]).await;
+                }
+                "a label put on or taken off"
+            }
+            13 => {
+                let age = dice.pick(&[None, Some("6"), Some("16")]);
+                run(&db, "UPDATE works SET min_age = CAST(?1 AS INTEGER) WHERE id = ?2", &[maybe(age), id(episode)])
+                    .await;
+                "an episode rated"
+            }
+            14 => {
+                // Matched to another show: a merge, or a split.
+                let s = dice.pick(&SHOWS);
+                let k = if s == 4 { 0 } else { dice.pick(&SEASONS) };
+                let (show, season) = (show_id(s), season_id(s, k));
+                run(
+                    &db,
+                    "UPDATE works SET parent_id = ?1, root_id = ?2 WHERE id = ?3",
+                    &[id(season), id(show), id(episode)],
+                )
+                .await;
+                run(
+                    &db,
+                    "UPDATE library_works SET parent_id = ?1, root_id = ?2 WHERE work_id = ?3",
+                    &[id(season), id(show), id(episode)],
+                )
+                .await;
+                "an episode moved to another show"
+            }
+            15 => {
+                let s = dice.pick(&[1u128, 2, 3]);
+                let number = dice.pick(&[0i64, 1, 2, 5]);
+                run(
+                    &db,
+                    r#"UPDATE works SET "index" = CAST(?1 AS INTEGER) WHERE id = ?2"#,
+                    &[text(&number.to_string()), id(season_id(s, dice.pick(&SEASONS)))],
+                )
+                .await;
+                let _ = s;
+                "a season renumbered"
+            }
+            16 => {
+                if dice.roll(2) == 0 {
+                    run(&db, "DELETE FROM libraries WHERE id = ?1", &[id(L2)]).await;
+                    library(&db, L2, 1).await;
+                    "a library removed and added again"
+                } else {
+                    run(&db, "DELETE FROM copies WHERE work_id = ?1", &[id(episode)]).await;
+                    run(&db, "DELETE FROM works WHERE id = ?1", &[id(episode)]).await;
+                    "an episode removed"
+                }
+            }
+            17 => {
+                run(&db, "DELETE FROM profiles WHERE id = ?1", &[id(PROFILES[1])]).await;
+                add_profile(&db, PROFILES[1], 1).await;
+                "a profile removed and added again"
+            }
+            _ => {
+                // The upkeep, for one of the accesses.
+                let access = accesses[dice.roll(accesses.len())].clone();
+                let everything = dice.roll(3) == 0;
+                catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
+                "kept again"
+            }
+        };
+        for p in PROFILES {
+            for access in &accesses {
+                compared += check(&catalog, p, access, step, what).await;
+            }
+        }
+    }
+    // Kept states were read and compared along the way, not only none.
+    assert!(compared > 500, "{compared} kept states compared");
+}
+
+#[tokio::test]
+async fn a_kept_state_goes_stale_when_an_episode_airs() {
+    let (_dir, db, catalog, clock) = setup().await;
+    let access = Access::everything();
+    let profile = PROFILES[0];
+    let stop = || false;
+    // Only tomorrow's episode is left of the first show to watch; the rest
+    // aired, in both libraries.
+    let tomorrow = episode_id(1, 1, 0);
+    run(&db, "UPDATE works SET date = ?1 WHERE kind = 'episode' AND root_id = ?2", &[text(&day(-5)), id(show_id(1))])
+        .await;
+    run(&db, "UPDATE works SET date = ?1 WHERE id = ?2", &[text(&day(1)), id(tomorrow)]).await;
+    let all = episodes(&db).await;
+    let marks: Vec<(Uuid, Mark)> =
+        all.iter().filter(|e| e.as_u128() / 1000 == 1 && **e != tomorrow).map(|e| (*e, Mark::Watched)).collect();
+    catalog.mark_many(profile, &marks).await.unwrap();
+    catalog.keep_watch_states(profile, &access, false, None, &stop).await.unwrap();
+    let before = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
+    assert!(catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
+
+    clock.advance(Duration::from_secs(86_400));
+    assert!(!catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)), "stale now");
+    let after: ShowWatch = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
+    assert_eq!(after.files, before.files + 1, "the episode aired counts");
+    assert_eq!(after.files_watched, before.files_watched);
+    assert_eq!(after, catalog.worked_out_watch_states(&access, profile).await.unwrap()[&show_id(1)]);
+}
+
+#[tokio::test]
+async fn a_kept_state_goes_when_an_episode_is_dated_ahead() {
+    let (_dir, db, catalog, _clock) = setup().await;
+    let access = Access::everything();
+    let profile = PROFILES[0];
+    let stop = || false;
+    let episode = episode_id(1, 1, 0);
+    run(&db, "UPDATE works SET date = ?1 WHERE kind = 'episode' AND root_id = ?2", &[text(&day(-5)), id(show_id(1))])
+        .await;
+    catalog.keep_watch_states(profile, &access, false, None, &stop).await.unwrap();
+    let before = catalog.kept_watch_states(&access, profile).await.unwrap()[&show_id(1)];
+    run(&db, "UPDATE works SET date = ?1 WHERE id = ?2", &[text(&day(2)), id(episode)]).await;
+    assert!(!catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
+    let after = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
+    assert_eq!(after.episodes + 1, before.episodes, "the episode no longer counts");
+}
+
+#[tokio::test]
+async fn a_pass_goes_on_after_the_show_it_stopped_after() {
+    let (_dir, db, catalog, _clock) = setup().await;
+    let access = Access::everything();
+    let profile = PROFILES[0];
+    let from = Some((profile, Some(show_id(2))));
+    catalog.keep_all_watch_states(&catalog::SeesEverything, false, from, &|| false).await.unwrap();
+    let kept = catalog.kept_watch_states(&access, profile).await.unwrap();
+    let mut shows: Vec<Uuid> = kept.keys().copied().collect();
+    shows.sort();
+    assert_eq!(shows, vec![show_id(3), show_id(4)], "only the shows after the second");
+    // A pass over every show goes on after it too, rewriting none before.
+    catalog.keep_watch_states(profile, &access, false, None, &|| false).await.unwrap();
+    run(&db, "UPDATE show_watch SET episodes = 99 WHERE profile_id = ?1", &[id(profile)]).await;
+    let pass = catalog.keep_watch_states(profile, &access, true, Some(show_id(2)), &|| false).await.unwrap();
+    assert_eq!(pass.written, 2, "the two after the second, which were wrong");
+    let kept = catalog.kept_watch_states(&access, profile).await.unwrap();
+    assert_eq!((kept[&show_id(1)].episodes, kept[&show_id(2)].episodes), (99, 99), "the first two left as they were");
+    assert!(kept[&show_id(3)].episodes != 99 && kept[&show_id(4)].episodes != 99);
+    // A pass stopped at once says where it was, to go on from.
+    let stopped = catalog.keep_all_watch_states(&catalog::SeesEverything, true, from, &|| true).await.unwrap();
+    assert_eq!(stopped.stopped_at, from);
+}

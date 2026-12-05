@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT show_id AS \"show!: Uuid\", episodes, episodes_watched, files, files_watched, seasons,\n                  times_watched, last_watched, last_played\n           FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3\n             AND k.worked_out_on <= date(?4, 'unixepoch')\n             AND (k.fresh_until IS NULL OR k.fresh_until > date(?4, 'unixepoch'))\n             AND (?5 IS NULL OR k.show_id IN (SELECT unhex(value) FROM json_each(?5)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "show_id"
+          }
+        }
+      },
+      {
+        "name": "episodes",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "episodes"
+          }
+        }
+      },
+      {
+        "name": "episodes_watched",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "episodes_watched"
+          }
+        }
+      },
+      {
+        "name": "files",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "files"
+          }
+        }
+      },
+      {
+        "name": "files_watched",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "files_watched"
+          }
+        }
+      },
+      {
+        "name": "seasons",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "seasons"
+          }
+        }
+      },
+      {
+        "name": "times_watched",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "times_watched"
+          }
+        }
+      },
+      {
+        "name": "last_watched",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "last_watched"
+          }
+        }
+      },
+      {
+        "name": "last_played",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "show_watch",
+            "name": "last_played"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "6fe58ec5c9f1bf41591e47a8f60341e3eb312de6a6be8e9dce4eec008e199613"
+}

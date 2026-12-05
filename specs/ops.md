@@ -706,6 +706,10 @@ Activity → Tasks lists a run that measured something, naming the tables.
 The queries are checked to stay quick with statistics and without, on a
 generated library (`crates/api/tests/it/bench.rs`, ignored by default:
 `cargo nextest run -p api --release --run-ignored only bench:: --no-capture`).
+It keeps the shows' watch states first, as the `background.watch_states`
+upkeep does on a running server ([catalog.md](catalog.md#a-shows-watch-state)),
+and `BOSH_BENCH_ANSWERS=<folder>` writes each call's answer there, to
+compare two builds.
 
 ## The command line
 

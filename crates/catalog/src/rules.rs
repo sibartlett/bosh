@@ -903,7 +903,7 @@ impl Catalog {
         offset: u32,
         limit: u32,
     ) -> Result<RuleFound, CatalogError> {
-        let matched = self.matching(profile, rule, scope).await?;
+        let matched = self.matching(access, profile, rule, scope).await?;
         let mut query = WorksQuery {
             kinds: vec![rule.kind.clone()],
             libraries: scope.libraries(),
@@ -1039,7 +1039,7 @@ impl Catalog {
             let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
             query.only = Some(chosen.items.iter().map(|w| w.id).collect());
         } else {
-            query.only = self.matching(profile, rule, scope).await?.map(|ids| ids.into_iter().collect());
+            query.only = self.matching(access, profile, rule, scope).await?.map(|ids| ids.into_iter().collect());
             query.at_most = (cap != u32::MAX).then_some(cap);
         }
         query.after = match after {
@@ -1062,6 +1062,7 @@ impl Catalog {
     /// conditions).
     async fn matching(
         &self,
+        access: &Access,
         profile: Uuid,
         rule: &SmartRule,
         scope: RuleScope,
@@ -1069,7 +1070,7 @@ impl Catalog {
         if rule.matching.clauses.is_empty() {
             return Ok(None);
         }
-        let mut cx = Evaluation { catalog: self, kind: &rule.kind, profile, scope, universe: None };
+        let mut cx = Evaluation { catalog: self, kind: &rule.kind, access, profile, scope, universe: None };
         cx.group(&rule.matching).await.map(Some)
     }
 }
@@ -1100,6 +1101,9 @@ fn shuffle<T>(items: &mut [T], seed: u64) {
 struct Evaluation<'a> {
     catalog: &'a Catalog,
     kind: &'a str,
+    /// What the profile sees: a show's watch state is of the episodes it
+    /// sees (catalog.md#a-shows-watch-state).
+    access: &'a Access,
     profile: Uuid,
     scope: RuleScope,
     /// Every work of the kind in the scope, read once a condition says
@@ -1379,8 +1383,62 @@ impl Evaluation<'_> {
         let db = self.catalog.db.read();
         // A show's episodes count only where the rule looks.
         let scope = self.scope.libraries().map(|l| as_json(&l));
+        let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
+        let today = crate::now_ms(&self.catalog.context) / 1000;
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid",
+            r#"WITH watch_shows AS MATERIALIZED (
+                 -- The shows in the rule's scope, when it reads their watch state.
+                 SELECT sh.id FROM works sh WHERE sh.kind = 'show' AND ?1 = 'show' AND ?2 IN ('watch_state')
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
+                               AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))),
+watch_kept AS MATERIALIZED (
+    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+           k.last_watched, k.last_played
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?3 AND k.show_id = x.id
+    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
+      AND (k.fresh_until IS NULL OR k.fresh_until > date(?6, 'unixepoch'))),
+watch_episodes AS MATERIALIZED (
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?6, 'unixepoch')) AS aired,
+           IFNULL(s."index", 0) > 0 AS numbered,
+           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?3 AND p.work_id = w.id) AS played
+    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    CROSS JOIN works s ON s.id = w.parent_id
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?3
+    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
+                  AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+      AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))),
+watch_run AS (
+    -- Counted: aired, with a copy. In the run: counted, and of the show's own
+    -- seasons when any counted episode is, else a special.
+    SELECT show_id, parent_id, date, aired, counted, file, watched, times_watched, last_watched, played,
+           counted AND numbered = MAX(counted AND numbered) OVER (PARTITION BY show_id) AS run
+    FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes)),
+watch_live AS (
+    SELECT show_id, SUM(run) AS episodes, SUM(run AND watched) AS episodes_watched, SUM(run AND file) AS files,
+           SUM(run AND file AND watched) AS files_watched,
+           COUNT(DISTINCT CASE WHEN counted THEN parent_id END) AS seasons,
+           SUM(CASE WHEN run AND file THEN times_watched ELSE 0 END) AS times_watched,
+           MAX(CASE WHEN run THEN last_watched END) AS last_watched, MAX(CASE WHEN run THEN played END) AS last_played,
+           -- The day the first episode not yet aired airs, which changes the counts.
+           MIN(CASE WHEN NOT aired THEN date END) AS fresh_until
+    FROM watch_run GROUP BY show_id),
+watch AS MATERIALIZED (
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_kept WHERE episodes > 0
+    UNION ALL
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_live WHERE episodes > 0)
+               SELECT w.id AS "id!: Uuid",
                       CASE ?2
                         WHEN 'title' THEN w.title
                         WHEN 'content_rating' THEN COALESCE(w.content_rating,
@@ -1391,19 +1449,15 @@ impl Evaluation<'_> {
                             SELECT group_concat(e.date, char(10)) FROM works e
                             WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date IS NOT NULL
                               AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
-                                          AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
+                                          AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7)))))
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL)
-                        WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN (
-                            SELECT CASE WHEN COUNT(*) > 0 AND SUM(IFNULL(st.watched, 0)) = COUNT(*) THEN 'watched'
-                                        WHEN SUM(IFNULL(st.watched, 0)) > 0
-                                             OR SUM(EXISTS (SELECT 1 FROM progress pr WHERE pr.profile_id = ?3
-                                                            AND pr.work_id = e.id)) > 0 THEN 'in_progress'
-                                        ELSE 'unwatched' END
-                            FROM works e LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?3
-                            WHERE e.root_id = w.id AND e.kind = 'episode'
-                              AND IFNULL((SELECT s."index" FROM works s WHERE s.id = e.parent_id), 0) > 0
-                              AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL))
+                        WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN
+                            IFNULL((SELECT CASE WHEN ws.files > 0 AND ws.files_watched >= ws.files THEN 'watched'
+                                                WHEN ws.files_watched > 0 OR ws.last_played IS NOT NULL
+                                                  THEN 'in_progress'
+                                                ELSE 'unwatched' END
+                                    FROM watch ws WHERE ws.show_id = w.id), 'unwatched')
                           ELSE CASE WHEN IFNULL((SELECT st.watched FROM work_states st
                                                  WHERE st.profile_id = ?3 AND st.work_id = w.id), 0) = 1 THEN 'watched'
                                     WHEN EXISTS (SELECT 1 FROM progress pr WHERE pr.profile_id = ?3
@@ -1414,6 +1468,9 @@ impl Evaluation<'_> {
             self.kind,
             field,
             self.profile,
+            libraries,
+            rules,
+            today,
             scope
         )
         .fetch_all(db)
@@ -1428,8 +1485,63 @@ impl Evaluation<'_> {
     /// milliseconds, durations in minutes.
     async fn numbers(&self, field: &str) -> Result<Vec<(Uuid, Option<f64>)>, CatalogError> {
         let db = self.catalog.db.read();
+        let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
+        let today = crate::now_ms(&self.catalog.context) / 1000;
+        let scope = self.scope.libraries().map(|l| as_json(&l));
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid",
+            r#"WITH watch_shows AS MATERIALIZED (
+                 -- The shows in the rule's scope, when it reads their watch state.
+                 SELECT sh.id FROM works sh WHERE sh.kind = 'show' AND ?1 = 'show' AND ?2 IN ('times_watched', 'last_watched')
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
+                               AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))),
+watch_kept AS MATERIALIZED (
+    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+           k.last_watched, k.last_played
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?3 AND k.show_id = x.id
+    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?6, 'unixepoch')
+      AND (k.fresh_until IS NULL OR k.fresh_until > date(?6, 'unixepoch'))),
+watch_episodes AS MATERIALIZED (
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?6, 'unixepoch')) AS aired,
+           IFNULL(s."index", 0) > 0 AS numbered,
+           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?3 AND p.work_id = w.id) AS played
+    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    CROSS JOIN works s ON s.id = w.parent_id
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?3
+    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
+                  AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+      AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))),
+watch_run AS (
+    -- Counted: aired, with a copy. In the run: counted, and of the show's own
+    -- seasons when any counted episode is, else a special.
+    SELECT show_id, parent_id, date, aired, counted, file, watched, times_watched, last_watched, played,
+           counted AND numbered = MAX(counted AND numbered) OVER (PARTITION BY show_id) AS run
+    FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes)),
+watch_live AS (
+    SELECT show_id, SUM(run) AS episodes, SUM(run AND watched) AS episodes_watched, SUM(run AND file) AS files,
+           SUM(run AND file AND watched) AS files_watched,
+           COUNT(DISTINCT CASE WHEN counted THEN parent_id END) AS seasons,
+           SUM(CASE WHEN run AND file THEN times_watched ELSE 0 END) AS times_watched,
+           MAX(CASE WHEN run THEN last_watched END) AS last_watched, MAX(CASE WHEN run THEN played END) AS last_played,
+           -- The day the first episode not yet aired airs, which changes the counts.
+           MIN(CASE WHEN NOT aired THEN date END) AS fresh_until
+    FROM watch_run GROUP BY show_id),
+watch AS MATERIALIZED (
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_kept WHERE episodes > 0
+    UNION ALL
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_live WHERE episodes > 0)
+               SELECT w.id AS "id!: Uuid",
                       CAST(CASE ?2
                         WHEN 'year' THEN w.year
                         WHEN 'decade' THEN (w.year / 10) * 10
@@ -1440,22 +1552,28 @@ impl Evaluation<'_> {
                                                       w.runtime) / 60000.0
                         WHEN 'added' THEN COALESCE((SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id),
                                                    w.added)
-                        WHEN 'times_watched' THEN (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
-                                                   JOIN works e ON e.id = st.work_id
-                                                   WHERE st.profile_id = ?3
-                                                     AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))
-                        WHEN 'last_watched' THEN NULLIF(max(
-                            (SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st JOIN works e ON e.id = st.work_id
-                             WHERE st.profile_id = ?3 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id))),
-                            (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr JOIN works e ON e.id = pr.work_id
-                             WHERE pr.profile_id = ?3 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))), 0)
+                        WHEN 'times_watched' THEN CASE WHEN w.kind = 'show'
+                          THEN IFNULL((SELECT ws.times_watched FROM watch ws WHERE ws.show_id = w.id), 0)
+                          ELSE (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
+                                WHERE st.profile_id = ?3 AND st.work_id = w.id) END
+                        WHEN 'last_watched' THEN CASE WHEN w.kind = 'show'
+                          THEN (SELECT NULLIF(max(IFNULL(ws.last_watched, 0), IFNULL(ws.last_played, 0)), 0)
+                                FROM watch ws WHERE ws.show_id = w.id)
+                          ELSE NULLIF(max((SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st
+                                           WHERE st.profile_id = ?3 AND st.work_id = w.id),
+                                          (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr
+                                           WHERE pr.profile_id = ?3 AND pr.work_id = w.id)), 0) END
                         WHEN 'my_rating' THEN (SELECT st.rating FROM work_states st
                                                WHERE st.profile_id = ?3 AND st.work_id = w.id)
                       END AS REAL) AS "value?: f64"
                FROM works w WHERE w.kind = ?1"#,
             self.kind,
             field,
-            self.profile
+            self.profile,
+            libraries,
+            rules,
+            today,
+            scope
         )
         .fetch_all(db)
         .await?;

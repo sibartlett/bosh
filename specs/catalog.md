@@ -670,9 +670,62 @@ Kept per profile, on works, never on copies or files:
   and logged, as the clock is more likely wrong. The server's own API and the Jellyfin-compatible API mark by
   the same path.
 - A show's progress is its episodes'; Continue Watching and Next Up come
-  from them.
+  from them, and its watch state by one rule ([below](#a-shows-watch-state)).
 - Removing a profile removes its data; it is never shared with a source
   server ([federation.md](federation.md)).
+
+### A show's watch state
+
+One rule says where a person is with a show, for everything that reads
+it: the Watch status filter, the watched counts and the Played badge, the
+times watched, last watched and watched sorts, smart rules' watch state,
+times watched and last watched, and the Jellyfin-compatible API's
+`IsPlayed`, `UnplayedItemCount` and `PlayCount`, `DatePlayed` and
+`IsPlayed` sorts.
+
+- **What counts**: the show's episodes the person sees aired (by today,
+  or with no date) with a copy in a library they see, that their limits
+  let them see. In every library they see, whichever is being browsed,
+  each episode once: browsing "TV 4K" sorts and filters a show by the
+  same counts its badge shows. Episodes not yet aired, with no copy, or
+  hidden from the person never count, for the filter's "started" too.
+- **Its run**: the counted episodes of its own seasons, or its specials
+  when none of its own are counted (a show with only specials here is
+  watched by them).
+- **Watched**: every episode of the run with a file of its own watched
+  (a double episode's second is in its first's file), and at least one.
+  **Started**: not watched, and one of those watched, or a place kept in
+  an episode of the run. **Not started**: neither.
+- **Times watched**: the run's files' times watched, added up. **Last
+  watched**: the latest an episode of the run was watched or had its
+  place kept. A movie or an episode has its own.
+- **Kept** per profile and show (`show_watch`), with the access it was
+  worked out for, so browsing a large library by what's watched doesn't
+  count every episode. A reader uses a kept state only for the same
+  access, and only until an episode with a copy here airs (its first air
+  date after the day it was worked out is kept with it); otherwise, or
+  with none kept, the query works the show out as it reads. Triggers
+  remove a show's kept state when anything it's worked out from changes:
+  a play, a place kept or a mark, history brought in, an episode's copies
+  added or gone in any library (a library removed too), an episode
+  added, dated, rated, labeled, moved to another show or gone, a season
+  renumbered, a profile removed. So a kept state, when read, is always
+  what would be worked out. The `background.watch_states` upkeep job keeps
+  them again for each profile, as its limits let it see: shows with none
+  kept every 5 minutes, and every show once a day, which finds every kept
+  state right unless a change was missed (it's logged, and put right).
+  Both are checks: a run that changed nothing isn't kept as a run, and
+  one that did is in Activity → Tasks' History as "Counting what's been
+  watched". A daily pass that's stopped goes on, next time, after the
+  last show it finished. A database from before has none until it first
+  runs, a minute after start; meanwhile every show is worked out as it's
+  read.
+- Built: `catalog::watch_state` (the rule's query, `WATCH_SQL`, which
+  every query that reads it has, a test holding them alike), the job, and
+  a test that runs a long random sequence of these changes and checks
+  every kept state, and the counts, filters and sorts read by it,
+  against the one worked out from nothing kept (`BOSH_WATCH_STEPS` runs
+  it longer).
 
 ## Collections and playlists
 
@@ -751,7 +804,9 @@ listed, so its works follow the library:
   between.
 - **The viewer's own data**: unwatched, in progress, watched, times
   watched, last watched, rated, in My List. These are evaluated for the
-  profile looking, so one collection shows each person their own.
+  profile looking, so one collection shows each person their own; a
+  show's by its watch state, of the episodes that person sees
+  ([A show's watch state](#a-shows-watch-state)).
 - **Groups**: conditions joined by *all* or *any*, nested, so "(drama or
   thriller) and unwatched" can be said.
 - **The kind it lists** (movies, shows, seasons, episodes, artists, albums,
@@ -1000,7 +1055,8 @@ From Pley's rules:
   a copy the person may play) has its specials as its order: they're
   next up, counted and marked with the show as its own episodes would be.
 - **Counts** of a show's episodes (watched, left, "12 of 24") are of its
-  aired episodes the person may play, specials apart. A season or an
+  aired episodes the person may play, specials apart: its watch state's
+  ([A show's watch state](#a-shows-watch-state)). A season or an
   episode a person may not see is left out of its show for them: its
   seasons, counts, Next up and queue, and it's never shown as missing.
 - **Removing** a movie or a show from Continue Watching hides it until the
@@ -1199,7 +1255,9 @@ number of one catalog counter (`catalog_seq`), so that:
   Counts that depend on the person (unwatched, in progress) are counted the
   same way, from the profile's data and what the person can see now, so
   they change when access or availability does, not only when the
-  profile's data does. The benchmark library checks it: with episodes 1–8
+  profile's data does: a show's are its watch state, kept per profile
+  only for the access it was worked out for
+  ([A show's watch state](#a-shows-watch-state)). The benchmark library checks it: with episodes 1–8
   in one library and 5–12 in another, someone who sees both has 12; losing
   either, 8; nothing watched changes.
 - **Sorting by language**: text sorts by the rules of the language

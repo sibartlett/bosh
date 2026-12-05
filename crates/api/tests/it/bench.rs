@@ -16,7 +16,9 @@
 //! the database without statistics there, to look at its plans with
 //! `EXPLAIN QUERY PLAN`. `BOSH_BENCH_FULL_ANALYZE=1` gathers the
 //! statistics with a full `ANALYZE` rather than the server's sampled one,
-//! to compare.
+//! to compare. The shows' watch states are kept first, as the upkeep keeps
+//! them on a running server. `BOSH_BENCH_ANSWERS=<folder>` writes each call's answer
+//! there, to compare two builds' answers.
 
 #![allow(clippy::unwrap_used, clippy::print_stdout, clippy::cast_precision_loss)]
 #![allow(clippy::disallowed_methods, reason = "a benchmark times real requests, on the real clock")]
@@ -739,6 +741,11 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
     let by_rating = json!({ "rule": { "version": 1, "kind": "movie",
         "match": { "all": [ { "field": "title", "op": "contains", "values": ["the"] } ] },
         "sort": { "by": "audience_rating", "descending": true } }, "library": films });
+    let shows_rule = |field: &str, sort: &str| {
+        json!({ "rule": { "version": 1, "kind": "show",
+            "match": { "all": [ { "field": field, "op": "is", "values": ["in_progress"] } ] },
+            "sort": { "by": sort, "descending": true } }, "library": tv })
+    };
     vec![
         Call::get("Home", "/api/v1/home".into()),
         Call::get("Home (another profile)", "/api/v1/home".into()).by(1),
@@ -758,6 +765,16 @@ async fn calls(api: &Router, lib: &Library) -> Vec<Call> {
             method: Method::POST,
             body: Some(by_rating),
             ..Call::get("Sort by rating (rule)", "/api/v1/rules/count".into())
+        },
+        Call {
+            method: Method::POST,
+            body: Some(shows_rule("watch_state", "last_watched")),
+            ..Call::get("Shows in progress, last watched (rule)", "/api/v1/rules/count".into())
+        },
+        Call {
+            method: Method::POST,
+            body: Some(shows_rule("watch_state", "times_watched")),
+            ..Call::get("Shows in progress, times watched (rule)", "/api/v1/rules/count".into())
         },
         Call::get("Collection's works", format!("/api/v1/collections/{picks}/works")),
         Call::get("Movie details", format!("/api/v1/works/{movie}")),
@@ -865,6 +882,11 @@ async fn main_pages_with_and_without_statistics() {
     .await
     .unwrap();
     println!("Made in {:.0} s: {counts:?}", started.elapsed().as_secs_f64());
+    // The shows' watch states, as the upkeep keeps them a minute after
+    // start (catalog.md#a-shows-watch-state): no profile here has limits.
+    let keeping = Instant::now();
+    let kept = lib.catalog.keep_all_watch_states(&catalog::SeesEverything, false, None, &|| false).await.unwrap();
+    println!("Watch states of {} shows kept in {:.0} ms", kept.shows, keeping.elapsed().as_secs_f64() * 1000.0);
     lib.db.close().await;
     if let Ok(keep) = std::env::var("BOSH_BENCH_KEEP") {
         let (db, _, _, _) = api(dir.path(), &lib.context).await;
@@ -925,4 +947,12 @@ async fn main_pages_with_and_without_statistics() {
     }
     println!("{table}");
     println!("Answers that differ with statistics: {differ:?}");
+    if let Ok(keep) = std::env::var("BOSH_BENCH_ANSWERS") {
+        // Each call's answer, to compare with another build's.
+        std::fs::create_dir_all(&keep).unwrap();
+        for (call, (_, _, body)) in calls.iter().zip(&after) {
+            let name: String = call.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            std::fs::write(Path::new(&keep).join(format!("{name}.json")), body).unwrap();
+        }
+    }
 }

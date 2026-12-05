@@ -11,4 +11,5 @@ mod ranks;
 mod search;
 mod shows;
 mod tracks;
+mod watch_states;
 mod watched;

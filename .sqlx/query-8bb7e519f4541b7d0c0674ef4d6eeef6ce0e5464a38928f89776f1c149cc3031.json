@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM show_watch WHERE profile_id = ?1 AND show_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8bb7e519f4541b7d0c0674ef4d6eeef6ce0e5464a38928f89776f1c149cc3031"
+}
