@@ -107,6 +107,13 @@ const OVER_ROWS = 6;
 const MINUTE = 60_000;
 /** A program shows its work's still where its cell is at least this wide (47 minutes on the desktop), so a half hour keeps its words. */
 const STILL_FROM = 240;
+/**
+ * How far the guide scrolls across before the cells near its left edge are
+ * marked again. Those from two steps behind to three ahead are marked, so a
+ * cell's words are sticky a step or more before they're needed, whichever way
+ * and however fast it's swiped.
+ */
+const STICK_STEP = 300;
 
 /** The one cell that holds the guide's tab stop, and the time it's at (null: the channel). */
 interface Active {
@@ -174,8 +181,6 @@ export function Guide(props: {
   const rowsBox = useRef<HTMLDivElement>(null);
   const [ppm, setPpm] = useState(pixelsAMinute);
   const [phone, setPhone] = useState(onPhone);
-  const phoneNow = useRef(phone);
-  phoneNow.current = phone;
   const [rowH, setRowH] = useState(64);
   const [headH, setHeadH] = useState(() => (filling() ? HEAD_H_FILLING : HEAD_H));
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -340,30 +345,46 @@ export function Guide(props: {
     return at ? rowOf(sections[at.section]!, at.index) : null;
   };
 
-  // ---- Scrolling: the window drawn follows; a program begun before the left edge keeps its title in view ----
-  const clipCells = () => {
+  // ---- Scrolling: the window drawn follows ----
+  // A program begun before the left edge keeps its words in view by itself
+  // (guide.css: they're sticky), so scrolling lays nothing out. Only cells
+  // near the left edge are marked to stick (data-edge): each sticky title is
+  // a layer, and a thousand of them slow every frame. They're marked again
+  // each STICK_STEP scrolled, not each frame, from where they're drawn, so
+  // a cell is sticky well before it reaches the edge. A cell's tags, which
+  // its words would slide over, hide while it runs past the edge
+  // (data-past). React leaves both attributes alone.
+  const markedAt = useRef<number | null>(null);
+  const markEdge = () => {
     const scroll = scroller.current;
     const box = rowsBox.current;
     if (!scroll || !box) return;
     const x0 = scroll.scrollLeft;
-    // Asked once, not for each cell: a media query asked after a style's set works the styles out again.
-    const keep = phoneNow.current ? 120 : 160;
-    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell")) {
-      const x = Number(cell.dataset.x);
-      const w = Number(cell.dataset.w);
-      const clip = Math.max(0, Math.min(x0 - x, w - 72));
-      const value = `${clip}px`;
-      if (cell.style.getPropertyValue("--clip") !== value) cell.style.setProperty("--clip", value);
-      // What's left of it in view; a phone keeps the time line down to 120px.
-      const clipped = clip > 0 && w - clip < keep;
-      if (cell.classList.contains("is-clipped") !== clipped) cell.classList.toggle("is-clipped", clipped);
+    if (markedAt.current === null || Math.abs(x0 - markedAt.current) >= STICK_STEP) markCells(box, x0);
+    for (const tags of box.querySelectorAll<HTMLElement>(".lv-cell-tags")) {
+      const cell = tags.parentElement!;
+      const past = x0 > Number(cell.dataset.x);
+      if (cell.hasAttribute("data-past") !== past) cell.toggleAttribute("data-past", past);
     }
   };
-  useLayoutEffect(clipCells);
+  const markCells = (box: HTMLElement, x0: number) => {
+    markedAt.current = x0;
+    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell:not(.is-short)")) {
+      const x = Number(cell.dataset.x);
+      const edge = x < x0 + 3 * STICK_STEP && x + Number(cell.dataset.w) > x0 - 2 * STICK_STEP;
+      if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
+    }
+  };
+  // Rows drawn since are marked too.
+  useLayoutEffect(() => {
+    markedAt.current = null;
+    markEdge();
+  });
   useEffect(() => {
     const scroll = scroller.current;
     if (!scroll) return;
     let frame = 0;
+    let left = scroll.scrollLeft;
     const scrolled = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -372,7 +393,10 @@ export function Guide(props: {
             ? v
             : { top: scroll.scrollTop, height: scroll.clientHeight || v.height },
         );
-        clipCells();
+        if (scroll.scrollLeft !== left) {
+          left = scroll.scrollLeft;
+          markEdge();
+        }
       });
     };
     scroll.addEventListener("scroll", scrolled, { passive: true });
@@ -830,6 +854,7 @@ const Row = memo(function Row(props: {
                 style={{ left: x, width: w }}
                 data-x={x}
                 data-w={w}
+                data-tags={(p.new || p.live) && w > 100 ? "" : undefined}
                 data-key={key(String(p.start))}
                 tabIndex={props.stop === key(String(p.start)) ? 0 : -1}
                 aria-label={words.join(", ")}

@@ -468,8 +468,11 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 0 10px;
-  overflow: hidden;
+  --pl: 10px;
+  --pr: 10px;
+  padding: 0 var(--pr) 0 var(--pl);
+  /* Clips without being a scroller, so its words can stick to the guide's (below). */
+  overflow: clip;
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--color-sunken);
@@ -811,13 +814,22 @@ dialog.lv-dialog p {
 .lv-cell {
   z-index: 1;
 }
-/* A program begun before the guide's left edge: its words slide in to stay readable (--clip) */
-.lv-cell {
-  padding-left: calc(10px + var(--clip, 0px));
+/* A program begun before the guide's left edge keeps its words in view: they
+   stick beside the channels and leave with the cell's end, holding at least
+   72px of it. Their width never changes as the guide scrolls, so nothing is
+   laid out again; the picture scrolls away under the channels. Only cells at
+   the edge or coming to it stick (data-edge, Guide.tsx), as each sticky title
+   is a layer. The tags, which the words would slide over, hide while the
+   program runs past the edge (data-past). */
+.lv-cell-text {
+  min-width: min(100%, 72px - var(--pl) - var(--pr));
 }
-.lv-cell.is-clipped .lv-cell-art,
-.lv-cell.is-clipped .lv-cell-tags {
-  display: none;
+.lv-cell[data-edge] .lv-cell-text {
+  position: sticky;
+  left: calc(var(--chw) + var(--pl));
+}
+.lv-cell[data-past] .lv-cell-tags {
+  visibility: hidden;
 }
 /* "No guide" keeps its words at the left of what's in view, however far the guide has scrolled. */
 .lv-noguide {
@@ -877,8 +889,8 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
     --logo-w: 48px;
   }
   .lv-cell {
-    padding: 0 6px 0 8px;
-    padding-left: calc(8px + var(--clip, 0px));
+    --pl: 8px;
+    --pr: 6px;
   }
   .lv-bar {
     gap: 8px;
@@ -921,7 +933,8 @@ html.tv .lv-times {
 }
 html.tv .lv-cell {
   gap: 14px;
-  padding: 0 14px 0 calc(14px + var(--clip, 0px));
+  --pl: 14px;
+  --pr: 14px;
 }
 html.tv .lv-cell:focus-visible {
   outline: 0;
@@ -1810,7 +1823,8 @@ html.tv .lv-cell.is-short {
 .lv-cell-run,
 html.tv .lv-cell-run {
   gap: 0;
-  padding: 0 4px 0 calc(4px + var(--clip, 0px));
+  --pl: 4px;
+  --pr: 4px;
   text-align: center;
 }
 .lv-cell.is-short:hover,
@@ -2199,11 +2213,11 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   .lv-cell-art {
     display: none;
   }
-  /* A narrow cell (or one begun before the left edge) gives the title the room: up to three lines, no time line. */
-  .lv-cell:is(.is-narrow, .is-clipped) small {
+  /* A narrow cell gives the title the room: up to three lines, no time line. */
+  .lv-cell.is-narrow small {
     display: none;
   }
-  .lv-cell:is(.is-narrow, .is-clipped) strong {
+  .lv-cell.is-narrow strong {
     -webkit-line-clamp: 3;
   }
   .lv-cell-run strong {

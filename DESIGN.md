@@ -2434,7 +2434,9 @@ ways inside itself, up to the window's height less the head.
   `tint-soft` reads weaker than the cells after it), the title in
   `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
-  slides its words in to stay readable. A conflict: a 1px `caution` inner
+  keeps its words beside the channels, at the width they had, until the
+  cell's end pushes them out; its picture scrolls away and its tags hide
+  while it runs past the edge. A conflict: a 1px `caution` inner
   edge. An offline channel's programs keep the panel's fill (`raised`)
   with a `line` edge, so the now line behind them doesn't cross their
   words.
