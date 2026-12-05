@@ -1469,9 +1469,9 @@ test("the play answer's markers: every intro, the last credits in the second hal
     { start_ms: 1_000, end_ms: 2_000 },
     { start_ms: 2_500_000, end_ms: 2_700_000 },
   ]);
-  // Chapters the file doesn't name, or only numbers, are called by their place.
-  expect(from.chapters.map((c) => c.name)).toEqual(["Start", "Middle", "Chapter 3", "Chapter 4"]);
-  expect(from.chapters.map((c) => !!c.numbered)).toEqual([false, false, true, true]);
+  // A chapter the file doesn't name is called by its place; one it numbers keeps the file's name (for the list).
+  expect(from.chapters.map((c) => c.name)).toEqual(["Start", "Middle", "Chapter 3", "Chapter 07"]);
+  expect(from.chapters.map((c) => !!c.numbered)).toEqual([false, false, true, false]);
   // Credits past the end don't hide those before.
   expect(
     markersFrom(
@@ -2365,13 +2365,23 @@ const film = markersFrom(
 );
 
 test("what's at a time: the intro or credits, then the chapter by its name or its place", () => {
-  expect(placeAt(film, 60_000)).toEqual({ marker: null, chapter: "The Heist" });
-  expect(placeAt(film, 1_500_000)).toEqual({ marker: null, chapter: "Chapter 2" });
-  expect(placeAt(film, 3_500_000)).toEqual({ marker: null, chapter: "The Getaway" });
-  // In the intro, a chapter the file names that began before it shows beside it.
-  expect(placeAt(film, 150_000)).toEqual({ marker: "intro", chapter: "The Heist" });
-  // In the credits, the credits' own chapter (starting with them) doesn't repeat them.
+  const named = (name: string, place: number) => ({ name, place });
+  const placed = (place: number) => ({ name: null, place });
+  expect(placeAt(film, 60_000)).toEqual({ marker: null, chapter: named("The Heist", 1) });
+  // Numbered by the file ("Chapter 2", or " 07 " there instead): by its place.
+  expect(placeAt(film, 1_500_000)).toEqual({ marker: null, chapter: placed(2) });
+  const odd = { ...film, chapters: film.chapters.map((c, i) => (i === 1 ? { ...c, name: " 07 " } : c)) };
+  expect(placeAt(odd, 1_500_000)).toEqual({ marker: null, chapter: placed(2) });
+  expect(placeAt(film, 3_500_000)).toEqual({ marker: null, chapter: named("The Getaway", 3) });
+  // In the intro, a chapter the file names that began well before it shows beside it.
+  expect(placeAt(film, 150_000)).toEqual({ marker: "intro", chapter: named("The Heist", 1) });
+  // In the credits, their own chapter (starting with them) doesn't repeat them.
   expect(placeAt(film, 5_500_000)).toEqual({ marker: "credits", chapter: null });
+  // Nor one named for them, a little off the marker (set by the owner, or Plex's).
+  const off = { ...film, credits: [{ start_ms: 5_300_000, end_ms: 6_000_000 }] };
+  expect(placeAt(off, 5_500_000)).toEqual({ marker: "credits", chapter: null });
+  // The very end is in credits that run to it.
+  expect(placeAt(film, 6_000_000, 6_000_000)).toEqual({ marker: "credits", chapter: null });
   // A numbered chapter never joins a marker.
   const numbered = { ...film, intros: [{ start_ms: 1_200_000, end_ms: 1_300_000 }] };
   expect(placeAt(numbered, 1_250_000)).toEqual({ marker: "intro", chapter: null });
@@ -2379,9 +2389,10 @@ test("what's at a time: the intro or credits, then the chapter by its name or it
   expect(placeAt({ ...film, chapters: [] }, 60_000)).toEqual({ marker: null, chapter: null });
   const one = markersFrom([], [{ start_ms: 0, name: "" }], 6_000_000, null, (n) => `Chapter ${n}`);
   expect(placeAt(one, 60_000)).toEqual({ marker: null, chapter: null });
-  // One chapter the file names keeps its name.
-  const named = markersFrom([], [{ start_ms: 0, name: "Feature" }], 6_000_000, null);
-  expect(placeAt(named, 60_000)).toEqual({ marker: null, chapter: "Feature" });
+  expect(placeAt({ ...one, chapters: [{ start_ms: 0, name: "Chapter 1" }] }, 60_000).chapter).toBeNull();
+  // One chapter the file names keeps its name, trimmed.
+  const single = markersFrom([], [{ start_ms: 0, name: " Feature " }], 6_000_000, null);
+  expect(placeAt(single, 60_000)).toEqual({ marker: null, chapter: named("Feature", 1) });
 });
 
 function bar(markers: Markers = NO_MARKERS) {

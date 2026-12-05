@@ -121,7 +121,9 @@
     "value": "{{at}} of {{length}}",
     "valueInChapter": "{{at}} of {{length}}, {{chapter}}",
     "intro": "Intro",
-    "credits": "Credits"
+    "credits": "Credits",
+    "markerInChapter": "{{marker}} · {{chapter}}",
+    "markerInChapterSpoken": "{{marker}}, {{chapter}}"
   },
   "speed": {
     "normal": "Normal",

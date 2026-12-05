@@ -1328,8 +1328,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   ("Chapter 6", the first chapter 1). A file without chapters, or of one
   chapter only numbered, shows no chapter. In an intro or the credits, a
   chapter the file names joins the marker ("Intro · The Heist") unless
-  it's the marker's own, starting where the marker does ("End Credits"),
-  which would only repeat it. Where the pointer isn't the thumb, a 2px `on-night` hairline
+  it's the marker's own, starting within 10 seconds of it or named for
+  it ("End Credits"), which would only repeat it. Where the pointer isn't the thumb, a 2px `on-night` hairline
   marks its place on the bar, so the picture is tied to a point. On phones it shows only while a
   finger drags, never on a tap; on a TV, while the bar has focus and
   Left and Right seek, it sits over the thumb. **Before the file's

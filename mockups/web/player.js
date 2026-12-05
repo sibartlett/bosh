@@ -609,7 +609,8 @@
   }
   // What's at a time on the seek bar: "Intro", "Credits", the chapter by
   // its name or its place, or the intro and a chapter the file names that
-  // isn't the intro's own ("Intro · Opening"). One chapter only numbered: none.
+  // isn't the marker's own: one starting within 10 s of it, or named for it
+  // ("Intro", "End Credits"). One chapter only numbered: none.
   function placeName(t, join) {
     const it = P.item;
     const intro = it.intro && t >= it.intro[0] && t < it.intro[1];
@@ -618,7 +619,8 @@
     const c = chapterAt(t);
     const numbered = /^(chapter\s*)?\d+$/i.test(c.name.trim());
     let chapter = numbered && it.chapters.length < 2 ? null : c.name;
-    if (start !== null && (numbered || Math.abs(c.at - start) <= 1)) chapter = null;
+    const own = intro ? /intro/i : /credits/i;
+    if (start !== null && (numbered || Math.abs(c.at - start) <= 10 || own.test(c.name))) chapter = null;
     return [intro ? "Intro" : credits ? "Credits" : null, chapter].filter(Boolean).join(join) || null;
   }
   function playingQuality() {

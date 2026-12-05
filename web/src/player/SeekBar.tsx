@@ -27,14 +27,21 @@ export function spoken(ms: number): string {
 }
 
 /**
- * What's at a time, in words: "Intro", "Credits", the chapter, or the
- * intro and a chapter the file names ("Intro · The Heist"), joined by
- * `join` (" · " for the eye, ", " for a screen reader). Null for nothing.
+ * What's at a time, in words: "Intro", "Credits", the chapter ("The
+ * Heist", "Chapter 6"), or a marker and a chapter the file names, "Intro ·
+ * The Heist" for the eye or, `spoken`, "Intro, The Heist" for a screen
+ * reader. Null for nothing.
  */
-export function placeName(markers: Markers, ms: number, join: string): string | null {
-  const { marker, chapter } = placeAt(markers, ms);
-  const parts = [marker && t(`player:seek.${marker}`), chapter].filter((x): x is string => !!x);
-  return parts.length > 0 ? parts.join(join) : null;
+export function placeName(markers: Markers, ms: number, length: number, spoken = false): string | null {
+  const { marker, chapter } = placeAt(markers, ms, length);
+  const markerName = marker && t(`player:seek.${marker}`);
+  const chapterName = chapter && (chapter.name ?? t("player:panels.chapterNumbered", { n: chapter.place }));
+  if (markerName && chapterName)
+    return t(spoken ? "player:seek.markerInChapterSpoken" : "player:seek.markerInChapter", {
+      marker: markerName,
+      chapter: chapterName,
+    });
+  return markerName || chapterName || null;
 }
 
 /**
@@ -171,8 +178,8 @@ export function SeekBar(props: {
 
   const spot = hover ?? (focused ? overThumb(shown) : null);
   const sprite = spot && markers.preview ? markers.preview(spot.at) : null;
-  const spotName = spot ? placeName(markers, spot.at, " · ") : null;
-  const here = placeName(markers, shown, ", ");
+  const spotName = spot ? placeName(markers, spot.at, length) : null;
+  const here = placeName(markers, shown, length, true);
   // Where the pointer is on the bar, when the preview isn't the thumb's.
   const pointer = hover && drag === null ? share(hover.at) : null;
   // The preview kept inside the bar's ends by half its own width, as drawn.
@@ -186,9 +193,9 @@ export function SeekBar(props: {
     el.style.left = `${Math.max(half, Math.min(outer.clientWidth - half, left))}px`;
     // A preview newly drawn (the length just known) is placed too.
   }, [left, pictured, length, spot !== null]);
-  const range = (r: Range, className: string) => (
+  const range = (r: Range, i: number, className: string) => (
     <span
-      key={`${className}-${r.start_ms}-${r.end_ms}`}
+      key={`${className}-${i}`}
       className={className}
       style={{ left: `${share(r.start_ms)}%`, width: `${share(r.end_ms) - share(r.start_ms)}%` }}
     />
@@ -232,8 +239,8 @@ export function SeekBar(props: {
         <div className="p-track">
           <span className="p-buffered" style={{ width: `${share(props.loadedTo ?? shown)}%` }} />
           <span className="p-played" style={{ width: `${share(shown)}%` }} />
-          {markers.intros.map((intro) => range(intro, "p-range"))}
-          {markers.credits.map((credits) => range(credits, "p-range p-range-credits"))}
+          {markers.intros.map((intro, i) => range(intro, i, "p-range"))}
+          {markers.credits.map((credits, i) => range(credits, i, "p-range p-range-credits"))}
           {markers.chapters.slice(1).map((c) => (
             <span key={c.start_ms} className="p-tick" style={{ left: `${share(c.start_ms)}%` }} />
           ))}
