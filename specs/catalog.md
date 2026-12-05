@@ -496,8 +496,9 @@ the administrator turns it off.
   ([api.md](api.md#media-addresses)): a grid's first screen is served
   those from the cache, not the whole picture, and not after waiting for
   them to be made. When more than 256 wait, or the cache of made pictures
-  is three quarters full, those fetched after are made when first asked
-  for, so copies made ahead never push out those asked for.
+  is nearly full (past 95%, above the 90% it's cleaned down to), those
+  fetched after are made when first asked for, so copies made ahead never
+  set off its cleaning themselves.
 - Fetching starts as works are matched, not after: each batch of works
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to

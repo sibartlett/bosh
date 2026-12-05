@@ -15,7 +15,8 @@ import type { components } from "../schema";
 import { Icon } from "../ui";
 import { episodeCode } from "./episodes";
 
-// A movie's card is drawn on its backdrop, wider than a poster's card.
+// A resume card (a movie's backdrop, an episode's still) is wider than a
+// poster's card.
 const resumeWidths = [240, 480, 720, 1080];
 
 type Episode = components["schemas"]["EpisodeCard"];

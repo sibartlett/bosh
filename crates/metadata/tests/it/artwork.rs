@@ -851,6 +851,19 @@ async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
     // And it waits only what's left of the outage's wait, not a new one.
     let held = fetcher.held_for();
     assert!(held <= metadata::OUTAGE_WAIT && held > metadata::OUTAGE_WAIT - Duration::from_secs(60), "{held:?}");
+    // With none still down, what was passed over is due in a minute.
+    let fresh = Fetcher::new(
+        s.catalog.clone(),
+        Blobs::new(s.dir.path().join("blobs")),
+        OutsideClient::new(
+            Context::system(),
+            Reach::Public,
+            Budget::new(Context::system(), roomy()),
+            Redactor::default(),
+        )
+        .unwrap(),
+    );
+    assert_eq!(fresh.held_for(), Duration::from_secs(60));
 }
 
 #[tokio::test]
