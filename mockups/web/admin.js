@@ -1535,45 +1535,194 @@
       ["summary", "Summary", film[4] || "", "TMDB"],
     ];
   };
-  function metaRow(film, [key, label, value, source, replaced, on]) {
+  // Edit details and Choose artwork change nothing until Save (DESIGN.md,
+  // Saving in a dialog): the dialog holds a draft, Save writes it, and
+  // backing out with something changed asks "Discard changes?" first.
+  let draft = null;
+  const savedMeta = (film, f) => {
+    const [key, , value, , replaced, on] = f;
     const o = S.meta[film[0]]?.[key];
-    const current = o ? o.value : replaced ? value : value;
-    const overridden = o ? o.override : Boolean(replaced);
-    const was = o ? o.was : replaced;
+    return o ? { ...o } : { value, override: Boolean(replaced), was: replaced || value, on };
+  };
+  const sameMeta = (a, b) => a.value === b.value && a.override === b.override;
+  function metaSource(film, f, st, saved) {
+    const [key, , , source] = f;
+    const from = esc(source.split(",")[0]);
+    if (st.override)
+      return `${svg("pencil")}<span>Your edit${st.on ? `, ${dayFmt.format(new Date(st.on + "T12:00"))}` : ""}. It replaced ${esc(source)}'s: “${esc(st.was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${from}'s</button>`;
+    if (saved.override)
+      return `<span>${from}'s: “${esc(st.was)}”. It goes back on Save.</span><button type="button" class="btn quiet" data-keep-mine="${key}">Keep mine</button>`;
+    return `<span>From ${esc(source)}</span>`;
+  }
+  function metaRow(film, f, st, saved) {
+    const [key, label] = f;
     const id = "meta-" + key;
     const input =
       key === "summary"
-        ? `<textarea id="${id}" rows="5" aria-describedby="${id}-src">${esc(current)}</textarea>`
-        : `<input id="${id}" value="${esc(current)}" aria-describedby="${id}-src"${key === "released" ? ' type="date"' : ""}>`;
+        ? `<textarea id="${id}" rows="5" aria-describedby="${id}-src">${esc(st.value)}</textarea>`
+        : `<input id="${id}" value="${esc(st.value)}" aria-describedby="${id}-src"${key === "released" ? ' type="date"' : ""}>`;
     return `<div class="field meta-field" data-key="${key}"><label for="${id}">${label}</label>${input}
-      <p class="source${overridden ? " is-override" : ""}" id="${id}-src">${
-        overridden
-          ? `${svg("pencil")}<span>Your edit${on || o?.on ? `, ${dayFmt.format(new Date((on || o.on) + "T12:00"))}` : ""}. It replaced ${esc(source)}'s: “${esc(was)}”</span><button type="button" class="btn quiet" data-revert="${key}">Use ${esc(source.split(",")[0])}'s</button>`
-          : `<span>From ${esc(source)}</span>`
-      }</p></div>`;
+      <p class="source${st.override ? " is-override" : ""}" id="${id}-src">${metaSource(film, f, st, saved)}</p></div>`;
   }
+  const saveFoot = (label = "Save") =>
+    `<div class="dialog-foot end dialog-save"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-save aria-disabled="true">${label}</button></div>`;
   function metaDialog(film) {
+    const fields = metaFields(film);
+    const saved = Object.fromEntries(fields.map((f) => [f[0], savedMeta(film, f)]));
+    draft = { kind: "meta", film, fields, saved, now: structuredClone(saved) };
     openDialog(`${closeX}<h2 id="adm-dialog-title">Edit details</h2>
       <p class="dialog-lede">Each field you change becomes your own and stays through refreshes. The value it replaced is kept, so you can go back to it.</p>
-      <form class="meta-form" novalidate>${metaFields(film)
-        .map((f) => metaRow(film, f))
-        .join("")}</form>
-      <div class="dialog-foot"><p class="saved-line" aria-live="polite">Changes save as you make them.</p><button type="button" class="btn primary" data-close>Done</button></div>`);
+      <form class="meta-form" novalidate>${fields.map((f) => metaRow(film, f, draft.now[f[0]], saved[f[0]])).join("")}</form>
+      ${saveFoot()}`);
+    dialog.querySelector("#meta-title").focus();
   }
-  function setMeta(film, key, value) {
-    const f = metaFields(film).find((x) => x[0] === key);
-    S.meta[film[0]] ||= {};
-    const prev = S.meta[film[0]][key];
-    const original = prev?.was ?? (f[4] || f[2]);
-    if (value === original) S.meta[film[0]][key] = { value, override: false, was: original };
-    else S.meta[film[0]][key] = { value, override: true, was: original, on: "2026-11-24" };
-    const row = dialog.querySelector(`.meta-field[data-key="${key}"]`);
-    const fresh = document.createElement("div");
-    fresh.innerHTML = metaRow(film, f);
-    row.querySelector(".source").replaceWith(fresh.querySelector(".source"));
-    dialog.querySelector(".saved-line").textContent = `Saved ${f[1].toLowerCase()}.`;
-    if (key === "title") view.querySelector(".sheet-info h1").textContent = value;
+  function redrawSource(key) {
+    const f = draft.fields.find((x) => x[0] === key);
+    const p = dialog.querySelector(`#meta-${key}-src`);
+    p.className = "source" + (draft.now[key].override ? " is-override" : "");
+    p.innerHTML = metaSource(draft.film, f, draft.now[key], draft.saved[key]);
   }
+  function editMeta(key, value) {
+    const st = draft.now[key];
+    st.value = value;
+    st.override = value !== st.was;
+    st.on = sameMeta(st, draft.saved[key]) ? draft.saved[key].on : undefined;
+    redrawSource(key);
+    clearFieldError(key);
+    refreshSave();
+  }
+  const isDirty = () =>
+    Boolean(draft) &&
+    (draft.kind === "meta"
+      ? draft.fields.some((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]))
+      : ["poster", "backdrop"].some((k) => draft.now[k] !== draft.saved[k]));
+  function refreshSave() {
+    dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
+  }
+  function clearFieldError(key) {
+    const input = dialog.querySelector("#meta-" + key);
+    if (!input || input.getAttribute("aria-invalid") !== "true") return;
+    input.removeAttribute("aria-invalid");
+    input.setAttribute("aria-describedby", `meta-${key}-src`);
+    dialog.querySelector(`#meta-${key}-error`)?.remove();
+  }
+  function saveDraft() {
+    if (!isDirty()) return;
+    const name = draft.film[1].replace(/ \(\d{4}\)$/, "");
+    if (draft.kind === "meta") {
+      if (!draft.now.title.value.trim()) {
+        const input = dialog.querySelector("#meta-title");
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "meta-title-error meta-title-src");
+        if (!dialog.querySelector("#meta-title-error"))
+          input.insertAdjacentHTML(
+            "afterend",
+            `<p class="field-error" id="meta-title-error">${svg("alert")}Give it a title. To use TMDB's, choose Use TMDB's.</p>`,
+          );
+        input.focus();
+        return;
+      }
+      const changed = draft.fields.filter((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]));
+      S.meta[draft.film[0]] ||= {};
+      for (const f of changed) {
+        const st = draft.now[f[0]];
+        S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
+      }
+      if (changed.some((f) => f[0] === "title"))
+        view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
+      const words = changed.map((f) => f[1].toLowerCase());
+      const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
+      const title = S.meta[draft.film[0]].title?.value || name;
+      draft = null;
+      dialog.close();
+      say(`Saved: ${title}'s ${list}.`);
+      return;
+    }
+    const kinds = ["poster", "backdrop"].filter((k) => draft.now[k] !== draft.saved[k]);
+    S.art[draft.film[0]] ||= {};
+    for (const k of kinds) S.art[draft.film[0]][k] = draft.now[k];
+    const poster = view.querySelector(".sheet-poster");
+    if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
+    draft = null;
+    dialog.close();
+    say(
+      kinds.length > 1
+        ? "Saved. This poster and backdrop show for everyone."
+        : `Saved. This ${kinds[0]} shows for everyone.`,
+    );
+  }
+
+  // Backing out: at once with nothing changed, else asked first.
+  const ask = document.createElement("dialog");
+  ask.className = "adm adm-dialog ask-discard";
+  ask.setAttribute("aria-labelledby", "ask-discard-title");
+  ask.setAttribute("aria-describedby", "ask-discard-body");
+  document.body.append(ask);
+  let askFocus = null;
+  function tryClose() {
+    if (!isDirty()) {
+      dialog.close();
+      return;
+    }
+    const name = draft.film[1].replace(/ \(\d{4}\)$/, "");
+    askFocus = document.activeElement;
+    ask.innerHTML = `<h2 id="ask-discard-title">Discard changes?</h2>
+      <p class="dialog-lede" id="ask-discard-body">Your changes to ${esc(name)}’s ${draft.kind === "meta" ? "details" : "artwork"} aren’t saved.</p>
+      <div class="dialog-foot end"><button type="button" class="btn quiet" data-ask-keep>Keep editing</button><button type="button" class="btn danger" data-ask-discard>Discard changes</button></div>`;
+    ask.showModal();
+    ask.querySelector("[data-ask-keep]").focus();
+  }
+  ask.addEventListener("click", (e) => {
+    if (e.target.closest("[data-ask-discard]")) {
+      draft = null;
+      askFocus = null;
+      ask.close();
+      dialog.close();
+    } else if (e.target.closest("[data-ask-keep]")) ask.close();
+  });
+  ask.addEventListener("close", () => {
+    if (askFocus?.isConnected) askFocus.focus();
+    askFocus = null;
+  });
+  // Escape asks the same way. Caught on keydown: a second Escape's cancel
+  // event can't be prevented in Chrome, so it would close without asking.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || e.repeat || e.isComposing || !dialog.open || ask.open || !isDirty()) return;
+      e.preventDefault();
+      tryClose();
+    },
+    true,
+  );
+  // A TV remote's Back sends cancel (tv.js), as Escape would.
+  dialog.addEventListener("cancel", (e) => {
+    if (!isDirty()) return;
+    e.preventDefault();
+    tryClose();
+  });
+  // A click outside the dialog backs out too: pressed and let go outside,
+  // so a drag that starts in a field and ends outside doesn't count.
+  const outside = (e) => {
+    const r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    downOutside = e.target === dialog && outside(e);
+  });
+  dialog.addEventListener("click", (e) => {
+    const wasOutside = downOutside;
+    downOutside = false;
+    if (e.target !== dialog || !draft || !wasOutside || !outside(e)) return;
+    tryClose();
+  });
+  // Closing or reloading the tab asks as the browser does.
+  addEventListener("beforeunload", (e) => {
+    if (!isDirty()) return;
+    e.preventDefault();
+    e.returnValue = "";
+  });
 
   function artDialog(film) {
     const n = NUM(film[0]);
@@ -1584,21 +1733,23 @@
     const poster = [[film.show?.poster || `${film[0]}.jpg`, "TMDB · English", "2000 × 3000"], ...grabbed];
     const provided = providerBackdrops[film[0]]?.src || film.show?.backdrop?.src;
     const backdrop = [...(provided ? [[provided, "TMDB · No text", "3840 × 2160"]] : []), ...grabbed];
+    const saved = { poster: chosen.poster || poster[0][0], backdrop: chosen.backdrop || backdrop[0]?.[0] };
+    draft = { kind: "art", film, saved, now: { ...saved } };
     const grid = (kind, opts) =>
       `<fieldset class="art-grid art-${kind}"><legend class="adm-sr">${cap(kind)}</legend>${opts
         .map(([src, from, size], i) => {
-          const on = chosen[kind] ? chosen[kind] === src : i === 0;
-          return `<label class="art-opt"><input type="radio" name="art-${kind}" value="${src}"${on ? " checked" : ""}><img src="${src}" alt="" loading="lazy"><span><strong>${from}</strong><small>${size}${i === 0 ? " · Automatic choice" : ""}</small></span></label>`;
+          const on = saved[kind] === src;
+          return `<label class="art-opt"><input type="radio" name="art-${kind}" value="${src}"${on ? " checked" : ""}><img src="${src}" alt="" loading="lazy"><span><strong>${from}</strong><small>${size}${i === 0 ? " · Automatic choice" : ""}${on ? " · Shown now" : ""}</small></span></label>`;
         })
         .join(
           "",
         )}<label class="art-opt add"><input type="file" accept="image/*" class="adm-sr" data-art-file="${kind}"><span class="add-tile">${svg("plus")}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>`;
     openDialog(`${closeX}<h2 id="adm-dialog-title">Choose artwork</h2>
-      <p class="dialog-lede">Without a choice, Bosh uses local artwork, then the file's own, then the provider's best in the library's language. A choice saves at once.</p>
+      <p class="dialog-lede">Without a choice, Bosh uses local artwork, then the file's own, then the provider's best in the library's language.</p>
       <div class="art-tabs" role="tablist" aria-label="Kind of picture"><button type="button" role="tab" id="tab-poster" aria-selected="true" aria-controls="panel-poster">Poster</button><button type="button" role="tab" id="tab-backdrop" aria-selected="false" aria-controls="panel-backdrop" tabindex="-1">Backdrop</button></div>
       <div role="tabpanel" id="panel-poster" aria-labelledby="tab-poster">${grid("poster", poster)}</div>
       <div role="tabpanel" id="panel-backdrop" aria-labelledby="tab-backdrop" hidden>${grid("backdrop", backdrop)}</div>
-      <div class="dialog-foot"><p class="saved-line" aria-live="polite"></p><button type="button" class="btn primary" data-close>Done</button></div>`);
+      ${saveFoot()}`);
   }
 
   // Asking first, for what can't be undone.
@@ -1623,7 +1774,12 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest(".adm-dialog [data-close]")) {
-      dialog.close();
+      if (draft && dialog.contains(t)) tryClose();
+      else t.closest("dialog").close();
+      return;
+    }
+    if (t.closest(".adm-dialog [data-save]")) {
+      saveDraft();
       return;
     }
     const reveal = t.closest(".adm .reveal");
@@ -1882,21 +2038,24 @@
       say("Scanning its folder.");
       return;
     }
+    // Use TMDB's and Keep mine change the form only; Save writes them.
     const revert = t.closest("[data-revert]");
-    if (revert) {
-      const key = revert.dataset.revert,
-        f = metaFields(dialogFilm).find((x) => x[0] === key);
-      const was = S.meta[dialogFilm[0]]?.[key]?.was ?? (f[4] || f[2]);
-      const input = dialog.querySelector("#meta-" + key);
-      input.value = was;
-      S.meta[dialogFilm[0]] ||= {};
-      S.meta[dialogFilm[0]][key] = { value: was, override: false, was };
-      const row = dialog.querySelector(`.meta-field[data-key="${key}"]`);
-      row.outerHTML = metaRow(dialogFilm, [f[0], f[1], was, f[3]]);
-      dialog.querySelector("#meta-" + key).focus();
-      dialog.querySelector(".saved-line").textContent =
-        `Saved: ${f[1].toLowerCase()} is ${f[3].split(",")[0]}'s again.`;
-      if (key === "title") view.querySelector(".sheet-info h1").textContent = was;
+    if (revert && draft?.kind === "meta") {
+      const key = revert.dataset.revert;
+      editMeta(key, draft.now[key].was);
+      dialog.querySelector("#meta-" + key).value = draft.now[key].value;
+      (dialog.querySelector(`#meta-${key}-src [data-keep-mine]`) || dialog.querySelector("#meta-" + key)).focus();
+      return;
+    }
+    const keep = t.closest("[data-keep-mine]");
+    if (keep && draft?.kind === "meta") {
+      const key = keep.dataset.keepMine;
+      draft.now[key] = { ...draft.saved[key] };
+      dialog.querySelector("#meta-" + key).value = draft.now[key].value;
+      redrawSource(key);
+      clearFieldError(key);
+      refreshSave();
+      dialog.querySelector(`#meta-${key}-src [data-revert]`)?.focus();
       return;
     }
     const tab = t.closest(".art-tabs [role=tab]");
@@ -1918,6 +2077,14 @@
     e.preventDefault();
     const tabs = [...dialog.querySelectorAll(".art-tabs [role=tab]")];
     selectArtTab(tabs[(tabs.indexOf(tab) + 1) % tabs.length]);
+  });
+
+  dialog.addEventListener("input", (e) => {
+    const field = e.target.closest(".meta-field");
+    if (field && draft?.kind === "meta") editMeta(field.dataset.key, e.target.value);
+  });
+  dialog.addEventListener("close", () => {
+    draft = null;
   });
 
   document.addEventListener("change", (e) => {
@@ -1969,21 +2136,13 @@
       );
       return;
     }
-    if (t.closest(".meta-form")) {
-      setMeta(dialogFilm, t.closest(".meta-field").dataset.key, t.value);
-      return;
-    }
-    if (t.name?.startsWith("art-")) {
-      const kind = t.name.slice(4);
-      S.art[dialogFilm[0]] ||= {};
-      S.art[dialogFilm[0]][kind] = t.value;
-      if (kind === "poster") view.querySelector(".sheet-poster").src = t.value;
-      dialog.querySelector(".saved-line").textContent = `Saved. This ${kind} shows for everyone.`;
+    if (t.name?.startsWith("art-") && draft?.kind === "art") {
+      draft.now[t.name.slice(4)] = t.value;
+      refreshSave();
       return;
     }
     if (t.dataset.artFile) {
-      dialog.querySelector(".saved-line").textContent =
-        `Uploading ${t.files[0]?.name || "the picture"}… (not in this mockup)`;
+      say(`Adding ${t.files[0]?.name || "the picture"} isn't in this mockup.`);
       return;
     }
     if (t.id === "sv-name") {
