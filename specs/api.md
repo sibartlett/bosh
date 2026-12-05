@@ -411,10 +411,12 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   none of them. Without `libraries` (a collection's rules changed), works
   in any library may have changed. Pages showing the works refresh:
   their titles, pictures and credits, and what's waiting for a match
-  ([scanning.md](scanning.md#progress)). `library_changed`,
-  `scan_started`, `scan_finished`, `scan_queued` and `works_changed`
-  go to those who see the library ([accounts.md](accounts.md#limits)),
-  read again as they come, so a change to limits applies at once.
+  ([scanning.md](scanning.md#progress)). An event naming one library
+  also has it as `library`, as before `libraries`. `library_changed`,
+  `scan_started`, `scan_finished` and `scan_queued` go to those who see
+  the library, and `works_changed` as said above
+  ([accounts.md](accounts.md#limits)); limits are read again as events
+  come, so a change to them applies at once.
 - When a box set changes (read from TMDB, its poster chosen or fetched,
   hidden or shown), everyone gets `box_set_changed` with its `box_set`; pages
   showing it ask for it again, and a profile that doesn't see it ignores

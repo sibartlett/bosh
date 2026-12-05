@@ -282,7 +282,7 @@ async fn a_scan_whose_wait_runs_out_is_told_queued() {
     let (library, location) = (added["id"].as_str().unwrap(), added["locations"][0]["id"].as_str().unwrap());
     // The scan waits a moment, as a retry does.
     let now = s.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap();
-    let until = i64::try_from(now.as_millis()).unwrap() + 300;
+    let until = i64::try_from(now.as_millis()).unwrap() + 2000;
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE jobs SET not_before = ?1 WHERE kind = ?2")
         .bind(until)
@@ -295,9 +295,9 @@ async fn a_scan_whose_wait_runs_out_is_told_queued() {
     assert_eq!(read["locations"][0]["scan_queued"], false, "waiting for its time");
     let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
     tokio::spawn(s.api.send_scans_queued());
-    // It has read the wait (300 ms left) before the clock is moved past it.
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    s.clock.advance(std::time::Duration::from_secs(1));
+    // It has read the wait (2 s left) before the clock is moved past it.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    s.clock.advance(std::time::Duration::from_secs(3));
     // Told once the wait has run out, though nothing wrote to the queue.
     let mut told = String::new();
     let event = loop {

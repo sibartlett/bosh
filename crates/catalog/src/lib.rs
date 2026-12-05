@@ -292,7 +292,8 @@ impl Catalog {
 
     /// The libraries that hold any of `works`, each once, in order, and
     /// whether any of `works` is in none (a film credited to someone, or
-    /// a box set's part, that's not in a library).
+    /// a box set's part, that's not in a library); works no longer there
+    /// count for neither.
     pub async fn libraries_holding(&self, works: &[Uuid]) -> Result<Holding, CatalogError> {
         if works.is_empty() {
             return Ok(Holding::default());
@@ -302,18 +303,21 @@ impl Catalog {
             works.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
         )
         .to_string();
+        // Each work still there, with each library holding it, or none: a
+        // work gone meanwhile (merged, removed) is in no page to refresh.
         let rows = sqlx::query!(
-            r#"SELECT library_id AS "library!: Uuid", work_id AS "work!: Uuid" FROM library_works
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            r#"SELECT library_works.library_id AS "library?: Uuid" FROM works
+               LEFT JOIN library_works ON library_works.work_id = works.id
+               WHERE works.id IN (SELECT unhex(value) FROM json_each(?1))"#,
             asked
         )
         .fetch_all(self.db.read())
         .await?;
-        let held: std::collections::HashSet<Uuid> = rows.iter().map(|r| r.work).collect();
-        let mut libraries: Vec<Uuid> = rows.iter().map(|r| r.library).collect();
+        let elsewhere = rows.iter().any(|r| r.library.is_none());
+        let mut libraries: Vec<Uuid> = rows.iter().filter_map(|r| r.library).collect();
         libraries.sort_unstable();
         libraries.dedup();
-        Ok(Holding { libraries, elsewhere: works.iter().any(|w| !held.contains(w)) })
+        Ok(Holding { libraries, elsewhere })
     }
 
     /// One library, with its locations in order.

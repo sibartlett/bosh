@@ -203,18 +203,18 @@ async fn scans_queued(state: &AppState, locations: &[Uuid]) -> Option<HashSet<Uu
 
 /// The scans waiting for a later time (a retry, or a wait their scan
 /// asked for), by location, with when each wait ends (by the clock's
-/// `elapsed`), soonest first; none known when the queue can't be read.
-async fn scans_waiting(state: &AppState) -> Vec<(Uuid, std::time::Duration)> {
+/// `elapsed`), soonest first; None when the queue can't be read.
+async fn scans_waiting(state: &AppState) -> Option<Vec<(Uuid, std::time::Duration)>> {
     match state.jobs.waits(scan::SCAN_LOCATION).await {
         Ok(waits) => {
             // A moment past the wait's end, so the queue, read then by its
             // own clock in whole milliseconds, finds it due.
             let now = state.context.clock().elapsed() + std::time::Duration::from_millis(10);
-            waits.into_iter().filter_map(|(subject, left)| Some((subject.parse().ok()?, now + left))).collect()
+            Some(waits.into_iter().filter_map(|(subject, left)| Some((subject.parse().ok()?, now + left))).collect())
         }
         Err(err) => {
             tracing::warn!("the scans waiting can't be read: {err}");
-            Vec::new()
+            None
         }
     }
 }
@@ -227,29 +227,47 @@ pub(crate) async fn send_scans_queued(
     mut changes: tokio::sync::mpsc::UnboundedReceiver<jobs::QueueChange>,
     state: AppState,
 ) {
-    let mut waiting = scans_waiting(&state).await;
+    let mut waiting = scans_waiting(&state).await.unwrap_or_default();
     loop {
         let left = waiting.first().map(|(_, at)| at.saturating_sub(state.context.clock().elapsed()));
-        let location = tokio::select! {
+        tokio::select! {
             change = changes.recv() => {
                 let Some(change) = change else { return };
-                if change.kind != scan::SCAN_LOCATION {
-                    continue;
+                if change.kind == scan::SCAN_LOCATION
+                    && let Ok(location) = change.subject.parse::<Uuid>()
+                {
+                    tell_scan_queued(&state, location, false).await;
                 }
-                let Ok(location) = change.subject.parse::<Uuid>() else { continue };
-                location
             }
-            // A wait ran out: the scan is due now.
-            () = tokio::time::sleep(left.unwrap_or_default()), if left.is_some() => waiting.remove(0).0,
-        };
-        tell_scan_queued(&state, location).await;
-        // A change may have set a wait, or ended one.
-        waiting = scans_waiting(&state).await;
+            // A wait ran out: told below.
+            () = tokio::time::sleep(left.unwrap_or_default()), if left.is_some() => {}
+        }
+        // Every wait run out by now, however many ended together: each
+        // scan due is told. One the queue doesn't find due yet (its clock
+        // and this timer's apart) is read again below, and waited for.
+        let now = state.context.clock().elapsed();
+        let ended = waiting.iter().take_while(|(_, at)| *at <= now).count();
+        for (location, _) in waiting.drain(..ended) {
+            tell_scan_queued(&state, location, true).await;
+        }
+        // A change may have set a wait, or ended one; unread, those known
+        // are kept.
+        if let Some(read) = scans_waiting(&state).await {
+            waiting = read;
+        }
     }
 }
 
-/// Sends `scan_queued` for `location`, as its scan is in the queue now.
-async fn tell_scan_queued(state: &AppState, location: Uuid) {
+/// Sends `scan_queued` for `location`, as its scan is in the queue now;
+/// `if_queued`, only if one is.
+async fn tell_scan_queued(state: &AppState, location: Uuid, if_queued: bool) {
+    let scanning =
+        state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location));
+    let queued =
+        if scanning { Some(true) } else { scans_queued(state, &[location]).await.map(|q| q.contains(&location)) };
+    if if_queued && queued != Some(true) {
+        return;
+    }
     let library = match state.catalog.library_of_location(location).await {
         Ok(Some(library)) => library,
         // Removed meanwhile: `library_changed` said so.
@@ -259,10 +277,6 @@ async fn tell_scan_queued(state: &AppState, location: Uuid) {
             return;
         }
     };
-    let scanning =
-        state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location));
-    let queued =
-        if scanning { Some(true) } else { scans_queued(state, &[location]).await.map(|q| q.contains(&location)) };
     state.hub.publish(Event::scan_queued(library, location, queued));
 }
 

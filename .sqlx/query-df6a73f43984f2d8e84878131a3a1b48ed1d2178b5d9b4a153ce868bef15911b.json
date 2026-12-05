@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_works.library_id AS \"library?: Uuid\" FROM works\n               LEFT JOIN library_works ON library_works.work_id = works.id\n               WHERE works.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "library?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "df6a73f43984f2d8e84878131a3a1b48ed1d2178b5d9b4a153ce868bef15911b"
+}

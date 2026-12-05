@@ -320,6 +320,13 @@ impl Event {
         }
         let mut data = Map::new();
         data.insert("libraries".to_owned(), libraries.iter().map(|l| Value::from(l.to_string())).collect());
+        // As before `libraries`, for a client that reads only `library`;
+        // one that finds neither refreshes every library's pages.
+        if let [library] = libraries
+            && !elsewhere
+        {
+            data.insert("library".to_owned(), Value::from(library.to_string()));
+        }
         let audience = Audience::Libraries { libraries: libraries.into(), everyone: elsewhere };
         Some(Self::new(EventType::WorksChanged, audience, data))
     }
@@ -423,7 +430,15 @@ impl Kept {
             }
             Value::Object(theirs).to_string()
         });
-        let object = matches!(event.audience, Audience::Libraries { .. }).then(|| data.clone());
+        // Only those who aren't administrators are told of fewer libraries:
+        // without what's for administrators alone.
+        let object = matches!(event.audience, Audience::Libraries { .. }).then(|| {
+            let mut theirs = data.clone();
+            for field in event.admins_only {
+                theirs.remove(*field);
+            }
+            theirs
+        });
         Self {
             seq,
             at_ms,

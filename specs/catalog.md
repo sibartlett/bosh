@@ -500,7 +500,7 @@ the administrator turns it off.
   Fetching isn't queued while it waits out an outage or a failure; it
   fetches what was matched meanwhile when the wait is over.
 - Pages showing works are told of their new pictures as they come: the
-  first at once, then at most every two seconds while a run goes on, and
+  first within a second, then at most every two seconds while a run goes on, and
   the rest at its end, so a grid fills in during a long first run rather
   than all at once when it ends. Each time is one `works_changed` naming
   every library the works are in, and pages showing works in no library
