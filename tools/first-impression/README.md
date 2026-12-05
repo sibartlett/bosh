@@ -64,7 +64,7 @@ removed with `run.py cleanup`, which removes only libraries with that name whose
 # Reads only: Home, the library, a title, search, the guide, the web app
 tools/first-impression/run.py run --commit <sha>
 
-# Everything, cold plays waiting for the disks to sleep (about 2–3 hours with 5 runs)
+# Everything, cold plays waiting for the disks to sleep (with 5 runs and DSM's 20-minute hibernation, 4 hours or more: every cold play waits)
 tools/first-impression/run.py run --commit <sha> \
   --scan-test-library --play-as-bench-user --watch-live-as-bench-user --wait-for-disk-sleep
 

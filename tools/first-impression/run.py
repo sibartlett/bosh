@@ -208,15 +208,19 @@ class Http:
                 conn.request(method, path, body=data, headers=h)
                 r = conn.getresponse()
             except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError):
-                # A kept connection the server closed while idle: once more on
-                # a new one, timed afresh.
+                # A kept connection the server closed while idle: a reading
+                # request once more on a new one, timed afresh. A change isn't
+                # sent twice, as the server may have made it.
                 self._drop()
-                if attempt:
+                if attempt or method not in ("GET", "HEAD"):
                     raise Failed(f"{method} {url.split('?')[0]}: the server closed the connection") from None
                 continue
             except (OSError, http.client.HTTPException) as e:
                 self._drop()
                 raise Failed(f"{method} {url.split('?')[0]}: {e.__class__.__name__}") from e
+            except BaseException:
+                self._drop()  # ^C mid-request: the next request needs a clean connection
+                raise
             try:
                 # The headers can come before the file is read: time the
                 # body's first byte, which can't.
@@ -229,6 +233,9 @@ class Http:
                 # A connection left mid-answer can't take another request.
                 self._drop()
                 raise Failed(f"{method} {url.split('?')[0]}: {e.__class__.__name__} reading the answer") from e
+            except BaseException:
+                self._drop()
+                raise
             if max_bytes is not None or r.getheader("connection", "").lower() == "close":
                 self._drop()
             heads = {k.lower(): v for k, v in r.getheaders()}
@@ -284,9 +291,7 @@ class Ssh:
     def enabled(self):
         return bool(self.target)
 
-    def run(self, cmd, timeout=30):
-        if not self.target:
-            return None
+    def options(self):
         # One connection kept open for the run: a new login can touch the
         # disks (on a Synology the system is on every disk), which would wake
         # them while waiting for them to sleep.
@@ -296,9 +301,14 @@ class Ssh:
             opts = ["-i", os.path.expanduser(self.cfg["key"]), "-o", "IdentitiesOnly=yes", *opts]
         if self.cfg.get("port"):
             opts += ["-p", str(self.cfg["port"])]
+        return opts
+
+    def run(self, cmd, timeout=30):
+        if not self.target:
+            return None
         try:
             r = subprocess.run(
-                ["ssh", *opts, self.target, cmd], capture_output=True, text=True, timeout=timeout, check=False
+                ["ssh", *self.options(), self.target, cmd], capture_output=True, text=True, timeout=timeout, check=False
             )
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -306,12 +316,8 @@ class Ssh:
 
     def close(self):
         if self.target:
-            self.run("true")  # nothing to do; then end the kept connection
-            subprocess.run(
-                ["ssh", "-o", "ControlPath=/tmp/bosh-fi-%C", "-O", "exit", self.target],
-                capture_output=True,
-                check=False,
-            )
+            # Ends the kept connection: the same options name the same socket.
+            subprocess.run(["ssh", *self.options(), "-O", "exit", self.target], capture_output=True, check=False)
 
     def facts(self):
         if not self.target:
@@ -807,7 +813,7 @@ class Run:
             home = self.bench.api("GET", "/api/v1/home").json()
             addrs = home_pictures(home)
             statuses, size = self.fetch_pictures(addrs)
-            r.add("posters.home", (time.perf_counter() - t0) * 1000, run=i + 1, posters=len(addrs), bytes=size, **cond)
+            r.add("posters.home", (time.perf_counter() - t0) * 1000, run=i + 1, pictures=len(addrs), bytes=size, **cond)
             if lib:
                 t0 = time.perf_counter()
                 works = self.bench.api("GET", f"/api/v1/libraries/{lib['id']}/works?limit=100").json()
@@ -922,27 +928,24 @@ class Run:
             for mode, pool in (("direct", direct), ("convert", to_convert)):
                 if mode == "convert" and convert_off:
                     continue
-                # The disks are waited for once a run; a title the server
-                # refuses is left, read now, and the next one tried.
-                idle = None
-                waited = False
+                # The disks are waited for before each cold play; a title the
+                # server refuses is left, read now, and the next one tried.
                 for _ in range(5):
                     work = next((w for w in pool if w["id"] not in self.read_this_run), None)
                     if work is None:
                         r.note(f"Play run {i + 1}, {mode}: no title left that this run hadn't read; skipped.")
                         break
                     self.log(f"play: {mode}, run {i + 1} of {self.runs}")
-                    if not waited and self.args.wait_for_disk_sleep and self.ssh.disks:
+                    idle = None
+                    if self.args.wait_for_disk_sleep and self.ssh.disks:
                         idle = self.ssh.wait_for_disks_idle(
                             disk.get("idle_seconds", 1260), disk.get("max_wait_seconds", 2400), self.log
                         )
-                        waited = True
                     try:
                         outcome = self.one_play(work, mode, "cold", i + 1, idle)
-                    except (Failed, OSError, ValueError) as e:
+                    except (Failed, OSError, ValueError, KeyError) as e:
                         r.note(f"Play run {i + 1}, {mode}: a title failed ({e}); another tried.")
                         outcome = "failed"
-                    idle = None  # a later try in this run follows a read: not waited for
                     if outcome == "original_only":
                         r.note("The server converts no video (Settings → Playback): conversions weren't timed.")
                         convert_off = True
@@ -951,7 +954,7 @@ class Run:
                         continue
                     try:
                         self.one_play(work, mode, "warm", i + 1, None)
-                    except (Failed, OSError, ValueError) as e:
+                    except (Failed, OSError, ValueError, KeyError) as e:
                         r.note(f"Play run {i + 1}, {mode} warm: failed: {e}")
                     break
         self.details["play"] = [self.cold_line(disk)]
@@ -1010,14 +1013,22 @@ class Run:
                 break
             body = {"work": w["id"], "copy": w["copies"][0]["id"], "device": self.devices["probe"]}
             body.update({"profile": BROWSER_PROFILE, "start_ms": 0, "quality": "original"})
-            a = self.bench.request("POST", "/api/v1/play", body=body)
-            d = a.json() if a.ok() else {}
-            if d.get("session"):
-                self.stop_play(d["session"])
+            try:
+                a = self.bench.request("POST", "/api/v1/play", body=body)
+                d = a.json() if a.ok() else {}
+                if d.get("session"):
+                    self.stop_play(d["session"])
+            except (Failed, ValueError) as e:
+                self.results.note(f"Asking how a title would play failed ({e}); it was left out.")
+                continue
             if d.get("method") == "direct":
                 found.append(w)
+            elif d.get("method"):
+                self.read_this_run.add(w["id"])  # remuxed or converted: its file is being read
             else:
-                self.read_this_run.add(w["id"])
+                self.results.note(
+                    f"Asking how a title would play answered {a.status}; it was left out of direct plays."
+                )
         return found
 
     def one_play(self, work, mode, temp, run, disk_idle):
@@ -1042,7 +1053,9 @@ class Run:
         t0 = time.perf_counter()
         decision = self.bench.api("POST", "/api/v1/play", body=body).json()
         decided = (time.perf_counter() - t0) * 1000
-        session = decision["session"]
+        session = decision.get("session")
+        if not session:
+            raise Failed("the play answer had no session")
         method = decision.get("method")
         cond["method"] = method
         if mode == "direct" and method != "direct":
@@ -1061,6 +1074,7 @@ class Run:
             cond["output"] = f"{v.get('codec')} {v.get('width')}x{v.get('height')} {v.get('kbps')} kbps"
         key = f"play.{mode}.{temp}"
         got = [(f"{key}.decision", decided, {})]
+        done = False
         try:
             if method == "direct":
                 url = (decision.get("parts") or [{}])[0].get("url") or decision["url"]
@@ -1075,8 +1089,11 @@ class Run:
             else:
                 self.first_segment(decision["url"], t0)
                 got.append((f"{key}.first_segment", (time.perf_counter() - t0) * 1000, {}))
+            done = True
         finally:
             self.stop_play(session)
+        # Kept only whole: a play that failed partway is tried on another title.
+        if done:
             load = self.ssh.load() if self.ssh.enabled() else None
             if load:
                 cond["load_after"] = " ".join(load)
@@ -1155,7 +1172,9 @@ class Run:
                 # The server ends the device's channel before as it starts
                 # this one (live.md), as a player's channel change does.
                 w = watch.json()
-                session = w["session"]
+                session = w.get("session") or session
+                if not w.get("stream") and not w.get("hls"):
+                    raise Failed("the watch answer had no stream")
                 cond["delivery"] = w.get("delivery")
                 if w.get("delivery") == "hls" and w.get("hls"):
                     self.first_segment(w["hls"], t0)
