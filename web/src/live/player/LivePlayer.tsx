@@ -736,6 +736,7 @@ export default function LivePlayer(props: {
         mini && "mini",
         paused && "is-paused",
         showing && "is-blocked",
+        card?.kind === "starting" && !mini && "is-tuning",
         idle && !mini && "p-idle",
       ]
         .filter(Boolean)
@@ -753,7 +754,10 @@ export default function LivePlayer(props: {
       >
         <video ref={video} playsInline aria-label={t("player:ui.video")} hidden={!watching || tsPaused} />
         <canvas ref={snapshot} className="lv-still" hidden={!tsPaused} aria-hidden="true" />
-        {!watching && !(card && card.kind !== "starting" && !mini) && (
+        {/* A card in the full player stands in for the plate, as the
+            mockup has it: Tuning's heading over the program's title would
+            have the two words drawn over each other. */}
+        {!watching && (mini || !card) && (
           <span className="p-noframe lv-plate" aria-hidden="true">
             <ChannelLogo {...logo} className="lv-plate-logo" />
             <span>{programTitle ?? name}</span>
