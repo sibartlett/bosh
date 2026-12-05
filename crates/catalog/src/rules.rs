@@ -58,6 +58,8 @@ pub const RULE_SORTS: &[&str] = &[
     "last_watched",
     "random",
 ];
+/// The fields only a rule listing shows has: about the show's episodes.
+pub const SHOW_FIELDS: &[&str] = &["episode_released"];
 /// What `in_last` counts in.
 pub const UNITS: &[&str] = &["days", "weeks", "months", "years"];
 
@@ -116,6 +118,8 @@ const FIELDS: &[FieldSpec] = &[
         viewer: false,
     },
     FieldSpec { name: "released", ops: WHEN_OPS, values: Values::Date, viewer: false },
+    // A show's: one of its episodes here was released then.
+    FieldSpec { name: "episode_released", ops: WHEN_OPS, values: Values::Date, viewer: false },
     FieldSpec { name: "added", ops: WHEN_OPS, values: Values::Moment, viewer: false },
     FieldSpec { name: "genre", ops: SET_OPS, values: Values::Tag(&["genre"]), viewer: false },
     FieldSpec { name: "label", ops: SET_OPS, values: Values::Tag(&["label"]), viewer: false },
@@ -285,6 +289,17 @@ impl SmartRule {
             Some(group) => parse_group(group, &mut Vec::new(), 1, &mut count)?,
             None => Group { any: false, clauses: Vec::new() },
         };
+        if kind != "show" {
+            let mut found = Vec::new();
+            walk(&matching, &mut Vec::new(), &mut found);
+            if let Some((at, c)) = found.into_iter().find(|(_, c)| SHOW_FIELDS.contains(&c.field.as_str())) {
+                return Err(RuleProblem::at(
+                    &at,
+                    "field",
+                    Text::new("catalog.rules.onlyShows").with("field", &c.field),
+                ));
+            }
+        }
         let (sort, descending) = match object.get("sort") {
             None | Some(Value::Null) => ("title".to_owned(), false),
             Some(Value::Object(sort)) => {
@@ -1330,8 +1345,9 @@ impl Evaluation<'_> {
                     self.texts(spec.name)
                         .await?
                         .into_iter()
+                        // Any of them: a show's episodes have one each.
                         .filter(|(_, v)| {
-                            v.first().is_some_and(|d| {
+                            v.iter().any(|d| {
                                 from.as_ref().is_none_or(|f| d.as_str() >= f.as_str())
                                     && to.as_ref().is_none_or(|t| d.as_str() <= t.as_str())
                             })
@@ -1365,6 +1381,10 @@ impl Evaluation<'_> {
                                                             (SELECT s.content_rating FROM works s WHERE s.id = w.root_id))
                         WHEN 'released' THEN COALESCE(w.date, CASE WHEN w.year IS NOT NULL
                                                                    THEN printf('%04d-01-01', w.year) END)
+                        WHEN 'episode_released' THEN (
+                            SELECT group_concat(e.date, char(10)) FROM works e
+                            WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date IS NOT NULL
+                              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0))
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL)
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN (

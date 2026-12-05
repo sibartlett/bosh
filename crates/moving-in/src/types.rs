@@ -557,7 +557,9 @@ pub struct NotKept {
     pub part: String,
     /// As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,
     /// `kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`,
-    /// `poster` (a collection's, which stays behind).
+    /// `poster` (a collection's, which stays behind), `order` (a smart
+    /// one's sort, which rules here don't have: it lists the same titles
+    /// by title).
     pub why: String,
     /// The same, in plain words.
     pub words: String,
@@ -621,6 +623,10 @@ pub struct CollectionBrought {
     /// run, once pointed at this server.
     #[serde(default)]
     pub by_a_tool: bool,
+    /// An ordinary one an earlier move made as Plex listed it, unchanged
+    /// here since, made smart in place now that its filter translates.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub made_smart: bool,
     /// The rows it's on, as it was promoted on Plex: `home`, `library`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<String>,

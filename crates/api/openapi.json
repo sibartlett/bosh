@@ -24783,6 +24783,10 @@
           "how": {
             "$ref": "#/components/schemas/BroughtAs"
           },
+          "made_smart": {
+            "type": "boolean",
+            "description": "An ordinary one an earlier move made as Plex listed it, unchanged\nhere since, made smart in place now that its filter translates."
+          },
           "not_found": {
             "type": "integer",
             "format": "int64",
@@ -30596,7 +30600,7 @@
           },
           "why": {
             "type": "string",
-            "description": "As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,\n`kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`,\n`poster` (a collection's, which stays behind)."
+            "description": "As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,\n`kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`,\n`poster` (a collection's, which stays behind), `order` (a smart\none's sort, which rules here don't have: it lists the same titles\nby title)."
           },
           "words": {
             "type": "string",

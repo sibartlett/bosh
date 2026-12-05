@@ -539,6 +539,7 @@ impl MovingIn {
             not_kept: Vec::new(),
             differs: None,
             by_a_tool: by_a_tool(item),
+            made_smart: false,
             rows: Vec::new(),
             problem: None,
         };
@@ -611,6 +612,34 @@ impl MovingIn {
         }
         match self.collection_here(run, here.library, &item.rating_key, &title).await? {
             Here::Found(earlier) => {
+                // Brought as Plex listed it by an earlier move, unchanged
+                // here since, and its filter translates now: made smart in
+                // place, keeping its id, its rows and its pins.
+                let unedited = item.smart && self.unedited_as_listed(run, &item.rating_key, &earlier).await?;
+                if unedited {
+                    let mut smart = outcome.clone();
+                    if let Some(rule) = self.collection_rule(server, token, here, item, tags, &mut smart).await? {
+                        let change = CollectionChange {
+                            rule: Some(Some(rule)),
+                            sort: Some("custom".to_owned()),
+                            by: Some(run.profile),
+                            ..CollectionChange::default()
+                        };
+                        match catalog.change_collection(earlier.id, change).await {
+                            Ok(Some(made)) => {
+                                smart.collection = Some(made.id);
+                                smart.how = BroughtAs::Smart;
+                                smart.made_smart = true;
+                                let works = (!unread).then_some(works.as_slice());
+                                return self.finish_collection(run, here, item, works, &made, smart).await;
+                            }
+                            // Removed meanwhile, or the rule refused (its
+                            // kind for this library): found again as it is.
+                            Ok(None) | Err(CatalogError::Rule(_)) => {}
+                            Err(err) => return Err(err.into()),
+                        }
+                    }
+                }
                 // Found again: it gets the titles it lacks, and nothing
                 // else changes.
                 outcome.collection = Some(earlier.id);
@@ -620,7 +649,13 @@ impl MovingIn {
                 } else if earlier.kind == CollectionKind::Manual {
                     self.add_works(earlier.id, &works, &mut outcome).await?;
                 }
-                self.set_made(run, "collection", &item.rating_key, earlier.id, here.library, &outcome, true).await?;
+                // Still as Plex listed it, and unchanged but for what this
+                // move added: a later move may make it smart.
+                let still = match unedited {
+                    true => catalog.collection(earlier.id).await?.map(|c| c.updated),
+                    false => None,
+                };
+                self.set_made_collection(run, &item.rating_key, earlier.id, here.library, &outcome, still).await?;
                 return Ok(outcome);
             }
             Here::Removed => {
@@ -636,21 +671,7 @@ impl MovingIn {
         }
         let mut rule = None;
         if item.smart {
-            match item.content.as_deref() {
-                Some(content) => {
-                    let filter = filters::read(content);
-                    let names = self.tags_for(server, token, &here.section, &filter, tags).await?;
-                    let collections = self.collections_by_title(here.library).await?;
-                    match filters::translate(&filter, &names, &collections, Some(&here.kind)) {
-                        Ok(json) => match SmartRule::parse(&json) {
-                            Ok(parsed) => rule = Some(parsed),
-                            Err(problem) => outcome.not_kept.push(not_kept("rule", "value", &problem.to_string())),
-                        },
-                        Err(problems) => outcome.not_kept.extend(problems),
-                    }
-                }
-                None => outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the collection's filter")),
-            }
+            rule = self.collection_rule(server, token, here, item, tags, &mut outcome).await?;
             outcome.how = if rule.is_some() { BroughtAs::Smart } else { BroughtAs::AsListed };
             // As Plex lists it needs what it lists.
             if unread && rule.is_none() {
@@ -688,6 +709,8 @@ impl MovingIn {
             // The rule refused as a whole (its kind for this library): the
             // collection comes as Plex lists it, if Plex lists it.
             Err(CatalogError::Rule(problem)) if rule.is_some() => {
+                // What the rule kept another way goes with it.
+                outcome.not_kept.retain(|n| n.why != "order");
                 outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
                 if unread {
                     outcome.how = BroughtAs::NotMade;
@@ -770,8 +793,102 @@ impl MovingIn {
         if let Some(sort_title) = &sort_title {
             catalog.set_collection_sort_title(made.id, sort_title).await?;
         }
-        self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, true).await?;
+        // One made as Plex lists it: when it last changed, so a later move
+        // can tell it's unchanged here and make it smart.
+        let unedited = match outcome.how {
+            BroughtAs::AsListed => catalog.collection(made.id).await?.map(|c| c.updated),
+            _ => None,
+        };
+        self.set_made_collection(run, &item.rating_key, made.id, here.library, &outcome, unedited).await?;
         Ok(outcome)
+    }
+
+    /// A smart Plex collection's rule, where its filter translates; what
+    /// of it isn't kept, or is kept another way, goes in `outcome`.
+    async fn collection_rule(
+        &self,
+        server: &PlexServer,
+        token: &Secret,
+        here: &Brought,
+        item: &Item,
+        tags: &mut HashMap<(String, String), HashMap<String, String>>,
+        outcome: &mut CollectionBrought,
+    ) -> Result<Option<SmartRule>, Halt> {
+        let Some(content) = item.content.as_deref() else {
+            outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the collection's filter"));
+            return Ok(None);
+        };
+        let filter = filters::read(content);
+        let names = self.tags_for(server, token, &here.section, &filter, tags).await?;
+        let collections = self.collections_by_title(here.library).await?;
+        match filters::translate(&filter, &names, &collections, Some(&here.kind)) {
+            Ok(translated) => match SmartRule::parse(&translated.rule) {
+                Ok(parsed) => {
+                    outcome.not_kept.extend(translated.notes);
+                    Ok(Some(parsed))
+                }
+                Err(problem) => {
+                    outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
+                    Ok(None)
+                }
+            },
+            Err(problems) => {
+                outcome.not_kept.extend(problems);
+                Ok(None)
+            }
+        }
+    }
+
+    /// Whether `collection` is one an earlier move made from Plex's `key`
+    /// as Plex listed it, and unchanged here since: its title, summary,
+    /// order and titles as that move left them.
+    async fn unedited_as_listed(&self, run: &Run, key: &str, collection: &Collection) -> Result<bool, Halt> {
+        // A tool's that the tool has taken over is the tool's.
+        if collection.kind != CollectionKind::Manual || collection.kept_by.is_some_and(|t| !t.is_nil()) {
+            return Ok(false);
+        }
+        let Some(earlier) = self.inner.store.brought_thing(&run.server_id, "collection", key).await? else {
+            return Ok(false);
+        };
+        if earlier.target != Some(collection.id) {
+            return Ok(false);
+        }
+        let Some(value) = earlier.value.and_then(|v| serde_json::from_str::<Value>(&v).ok()) else {
+            return Ok(false);
+        };
+        // Kept since moves have said: when it last changed by a move, for
+        // one still as Plex listed it.
+        if let Some(unedited) = value.get("unedited") {
+            return Ok(unedited.as_i64().is_some_and(|at| collection.updated <= at));
+        }
+        // Kept before: made as Plex listed it by that move, and unchanged
+        // since it ended.
+        if value["outcome"]["how"].as_str() != Some("as_listed") {
+            return Ok(false);
+        }
+        let Some(made_by) = value["run"].as_str().and_then(|r| r.parse::<Uuid>().ok()) else { return Ok(false) };
+        let Some(that) = self.inner.store.run(made_by).await? else { return Ok(false) };
+        Ok(that.ended.is_some_and(|ended| collection.created >= that.started && collection.updated <= ended))
+    }
+
+    /// [`Self::set_made`] for a collection, finished, with when it last
+    /// changed if it's still as Plex listed it (`unedited`).
+    async fn set_made_collection(
+        &self,
+        run: &Run,
+        key: &str,
+        target: Uuid,
+        library: Uuid,
+        outcome: &CollectionBrought,
+        unedited: Option<i64>,
+    ) -> Result<(), Halt> {
+        let value = json!({
+            "run": run.id.to_string(), "container": library.to_string(), "outcome": outcome, "done": true,
+            "unedited": unedited,
+        })
+        .to_string();
+        self.inner.store.set_brought(&run.server_id, "collection", key, Some(target), Some(&value)).await?;
+        Ok(())
     }
 
     /// The collections made from a library's, on the rows Plex promoted
@@ -785,7 +902,8 @@ impl MovingIn {
             .collections
             .iter()
             .filter(|c| c.section == here.section)
-            .filter(|c| matches!(c.how, BroughtAs::Manual | BroughtAs::Smart | BroughtAs::AsListed))
+            // Not one made smart in place: its rows are as they were here.
+            .filter(|c| matches!(c.how, BroughtAs::Manual | BroughtAs::Smart | BroughtAs::AsListed) && !c.made_smart)
             .filter_map(|c| Some((c.plex_key.clone(), c.collection?)))
             .collect();
         if made.is_empty() {
@@ -1112,8 +1230,11 @@ impl MovingIn {
         let names = self.tags_for(server, token, &section, filter, tags).await?;
         let collections = self.collections_by_title(library).await?;
         match filters::translate(filter, &names, &collections, Some(&kind)) {
-            Ok(json) => match SmartRule::parse(&json) {
-                Ok(rule) => Ok(Some(rule)),
+            Ok(translated) => match SmartRule::parse(&translated.rule) {
+                Ok(rule) => {
+                    outcome.not_kept.extend(translated.notes);
+                    Ok(Some(rule))
+                }
                 Err(problem) => {
                     outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
                     Ok(None)

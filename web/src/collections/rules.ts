@@ -73,6 +73,8 @@ export interface FieldSpec {
   viewer?: boolean;
   /** For a choice: what it may be. */
   choices?: readonly string[];
+  /** The kinds of rule it's for, when not every kind. */
+  kinds?: readonly string[];
 }
 
 const TEXT_OPS = ["is", "is_not", "contains", "not_contains"] as const;
@@ -98,6 +100,8 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: "year", ops: ["is", "is_not", "before", "after", "between", "at_least", "at_most"], values: "year" },
   { name: "decade", ops: SET_OPS, values: "decade" },
   { name: "released", ops: WHEN_OPS, values: "date" },
+  // A show's: one of its episodes was released then.
+  { name: "episode_released", ops: WHEN_OPS, values: "date", kinds: ["show"] },
   { name: "added", ops: WHEN_OPS, values: "date" },
   { name: "critic_rating", ops: RANGE_OPS, values: "rating" },
   { name: "audience_rating", ops: RANGE_OPS, values: "rating" },
@@ -127,7 +131,7 @@ export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[
     fields: ["title", "genre", "label", "collection", "studio", "network", "country", "content_rating", "edition"],
   },
   { name: "people", fields: ["actor", "director", "writer", "producer"] },
-  { name: "dates", fields: ["year", "decade", "released", "added"] },
+  { name: "dates", fields: ["year", "decade", "released", "episode_released", "added"] },
   { name: "ratings", fields: ["critic_rating", "audience_rating", "audience_votes"] },
   { name: "copy", fields: ["duration", "resolution", "hdr", "audio_language", "subtitle_language"] },
   { name: "viewer", fields: ["watch_state", "times_watched", "last_watched", "my_rating", "in_my_list"] },

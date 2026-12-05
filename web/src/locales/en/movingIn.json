@@ -499,6 +499,9 @@
       "byTool_one": "{{list}} was made by a tool; it keeps its titles, and the tool can keep it up to date here.",
       "byTool_other": "{{list}} were made by a tool; they keep their titles, and the tool can keep them up to date here.",
       "differs": "{{title}}: {{here}} only here, {{plex}} only on Plex.",
+      "madeSmart_one": "{{list}} came over before as it was listed, and is smart now.",
+      "madeSmart_other": "{{list}} came over before as they were listed, and are smart now.",
+      "order": "{{title}} lists by title: Plex's order isn't one Bosh has.",
       "notMade": "Not made",
       "removedHere": "Removed here, so not made again.",
       "playlists_one": "{{n}} playlist.",
@@ -631,6 +634,7 @@
     "tag_unknown": "{{part}}: that tag isn't here.",
     "other_libraries": "{{part}}: it reaches into libraries that didn't come.",
     "poster": "{{part}}: its poster isn't kept.",
+    "order": "{{part}}: it lists by title instead.",
     "other": "{{part}} isn't kept."
   },
   "ruleWhy": {

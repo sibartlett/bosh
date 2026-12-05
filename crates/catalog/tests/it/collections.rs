@@ -601,3 +601,83 @@ async fn replacing_a_playlists_entries_keeps_those_the_caller_doesnt_see_in_plac
     let works: Vec<Uuid> = f.catalog.playlist_entries(&all, &playlist).await.unwrap().iter().map(|e| e.work).collect();
     assert_eq!(works, [heat, paddington]);
 }
+
+#[tokio::test]
+async fn a_show_rule_finds_shows_by_their_episodes_release_dates() {
+    let f = fixture().await;
+    const TV: Uuid = Uuid::from_u128(1002);
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'TV', 'shows', 3, 'en', 'US', 0, 0)",
+    )
+    .bind(TV)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // Each show: premiered in 2001, one season; its episodes' dates, and
+    // whether each has a copy here. Now is 2026-11-16.
+    let shows: [(u128, &[(&str, i64)]); 3] = [
+        (100, &[("2001-01-01", 1), ("2026-11-12", 1)]),
+        (200, &[("2001-01-01", 1), ("2026-10-01", 1)]),
+        // Its new episode isn't here: Plex lists only what it has.
+        (300, &[("2001-01-01", 1), ("2026-11-14", 0)]),
+    ];
+    for (n, episodes) in shows {
+        let (show, season) = (Uuid::from_u128(n), Uuid::from_u128(n + 1));
+        let mut works =
+            vec![(show, "show", None, None, Some("2001-01-01"), 1), (season, "season", Some(show), Some(1), None, 1)];
+        for (i, (date, copies)) in episodes.iter().enumerate() {
+            let id = Uuid::from_u128(n + 2 + i as u128);
+            works.push((id, "episode", Some(season), Some(i as i64 + 1), Some(*date), *copies));
+        }
+        for (id, kind, parent, index, date, copies) in works {
+            sqlx::query(
+                r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", date, origin, seq)
+                   VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'title', ?5, ?6, 'provider', 0)"#,
+            )
+            .bind(id)
+            .bind(kind)
+            .bind(parent)
+            .bind(show)
+            .bind(index)
+            .bind(date)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .bind(TV)
+            .bind(id)
+            .bind(parent)
+            .bind(show)
+            .bind(kind)
+            .bind(copies)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    let all = Access::everything();
+    let scope = RuleScope::Library(TV);
+    let week = json!({ "version": 1, "kind": "show", "match": { "all": [
+        { "field": "episode_released", "op": "in_last", "values": [7], "unit": "days" } ] } });
+    assert_eq!(f.found(&all, week, scope).await, vec![Uuid::from_u128(100)]);
+    // Any of its episodes: each show has one from 2001.
+    let before = json!({ "version": 1, "kind": "show", "match": { "all": [
+        { "field": "episode_released", "op": "before", "values": ["2002-01-01"] } ] } });
+    assert_eq!(f.found(&all, before, scope).await.len(), 3);
+    // The show's own date isn't its episodes'.
+    let premiered = json!({ "version": 1, "kind": "show", "match": { "all": [
+        { "field": "released", "op": "in_last", "values": [7], "unit": "days" } ] } });
+    assert!(f.found(&all, premiered, scope).await.is_empty());
+    // Only rules finding shows have it.
+    let movies = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "episode_released", "op": "in_last", "values": [7], "unit": "days" } ] } });
+    let problem = SmartRule::parse(&movies).unwrap_err();
+    assert_eq!((problem.condition, problem.part), (vec![0], "field"));
+    assert_eq!(problem.why.key(), "catalog.rules.onlyShows");
+}

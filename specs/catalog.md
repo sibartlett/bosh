@@ -725,7 +725,8 @@ listed, so its works follow the library:
 
 - **Conditions** on any field listings filter on: title, year and decade,
   dates (released, added, last watched) absolute or relative ("in the last
-  30 days"), genre, label, collection, studio, network, country, credits
+  30 days"), for shows their episodes' release dates ("shows with an
+  episode released in the last 7 days", of the episodes here), genre, label, collection, studio, network, country, credits
   (actor, director, writer, producer), content rating, ratings (critics',
   audience's, the person's own), duration, resolution, HDR, edition, audio
   and subtitle languages; with is, is not, contains, before, after,

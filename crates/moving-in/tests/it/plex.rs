@@ -1866,3 +1866,104 @@ async fn a_plex_whose_history_ignores_when_is_read_by_place() {
     let history = fake.requests().iter().filter(|r| r.contains("/status/sessions/history/all")).count();
     assert!(history <= 5, "read {history} pages");
 }
+
+/// Moving in again makes smart, in place, a collection an earlier move
+/// brought as Plex listed it, once its filter translates and while it's
+/// unchanged here (moving-in.md#smart-collections-and-playlists); one
+/// changed here since stays as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moving_in_again_makes_an_unchanged_listed_collection_smart_in_place() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let first = s.until(MoveStateName::Finished).await.run.unwrap().id;
+    let films = s.library_named("Films").await;
+    let science = s.collections(films).await.into_iter().find(|c| c.title == "Science fiction").unwrap();
+    let listed = s.collections(films).await.into_iter().find(|c| c.title == "The T films").unwrap();
+
+    // As an earlier move that couldn't translate Science fiction's filter
+    // left it: ordinary, holding what Plex listed, recorded as brought so
+    // by a move from before moves kept when they last changed it; and on
+    // Home, pinned.
+    let change = catalog::CollectionChange { rule: Some(None), by: Some(s.profile), ..Default::default() };
+    s.catalog.change_collection(science.id, change).await.unwrap();
+    s.catalog.set_rows(catalog::RowPlace::Home, &[science.id]).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE moving_in_brought SET value = json_remove(json_set(value, '$.outcome.how', 'as_listed'), '$.unedited')
+         WHERE kind = 'collection' AND plex_key = '502'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // Made during the first move, which ended after.
+    sqlx::query("UPDATE collections SET created = ?2, updated = ?2 WHERE id = ?1")
+        .bind(science.id)
+        .bind(1_795_000_000_000_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE moving_in_runs SET started = ?2 - 1, ended = ?2 + 1 WHERE id = ?1")
+        .bind(first)
+        .bind(1_795_000_000_000_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // The T films' record says when the move last changed it.
+    let unedited: Option<i64> = sqlx::query_scalar(
+        "SELECT json_extract(value, '$.unedited') FROM moving_in_brought WHERE kind = 'collection' AND plex_key = '503'",
+    )
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(unedited, Some(listed.updated));
+
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let now = s.catalog.collection(science.id).await.unwrap().expect("the same collection");
+    assert_eq!(now.kind, catalog::CollectionKind::Smart, "made smart in place");
+    assert!(format!("{:?}", now.rule).contains("Science Fiction"));
+    assert_eq!(s.collections(films).await.len(), 3, "nothing added twice");
+    let home = s.catalog.row_collections(catalog::RowPlace::Home).await.unwrap();
+    assert_eq!(home.iter().map(|c| c.id).collect::<Vec<_>>(), [science.id], "its pin kept");
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    let brought = report["care"]["collections"].as_array().unwrap();
+    let outcome = |key: &str| brought.iter().find(|c| c["plex_key"] == key).unwrap().clone();
+    assert_eq!((outcome("502")["how"].as_str(), outcome("502")["made_smart"].as_bool()), (Some("smart"), Some(true)));
+    // Its filter still doesn't translate: found again, and still unchanged.
+    assert_eq!(outcome("503")["how"], "found_again");
+
+    // Changed here since the move: it stays ordinary.
+    let change = catalog::CollectionChange { rule: Some(None), by: Some(s.profile), ..Default::default() };
+    s.catalog.change_collection(science.id, change).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE moving_in_brought SET value = json_set(value, '$.outcome.how', 'as_listed', '$.unedited', 1)
+         WHERE kind = 'collection' AND plex_key = '502'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let now = s.catalog.collection(science.id).await.unwrap().unwrap();
+    assert_eq!(now.kind, catalog::CollectionKind::Manual, "changed here since: left as it is");
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    let science_brought =
+        report["care"]["collections"].as_array().unwrap().iter().find(|c| c["plex_key"] == "502").unwrap().clone();
+    assert_eq!(science_brought["how"], "found_again");
+}

@@ -407,15 +407,17 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 | Plex | Becomes |
 |---|---|
 | `type` (movie, show, season, episode, artist, album, track) | The kind it lists |
-| Tag fields by id (`genre`, `label`, `collection`, `actor`, `director`, `writer`, `producer`, `studio`, `country`, `network`, `contentRating`) | The same field by name: the ids are read from Plex's lists for that library and matched to this server's genres, labels, people and so on |
+| Tag fields by id (`genre`, `label`, `collection`, `actor`, `director`, `writer`, `producer`, `studio`, `country`, `network`, `contentRating`) | The same field by name: the ids are read from Plex's lists for that library and matched to this server's genres, labels, people and so on. A content rating's id is its text (`06`, `PG-13`), compared as Plex does, as text, whether or not Plex's list has it |
 | `title`, `year`, `decade`, `duration`, `resolution`, `hdr`, `audioLanguage`, `subtitleLanguage`, `editionTitle` | The same fields |
 | `addedAt`, `originallyAvailableAt`, `lastViewedAt`, absolute or relative (`>>=-30d`) | Dates, absolute or relative |
 | `rating`, `audienceRating`, `userRating` | Critics', audience's, the viewer's own rating |
 | `unwatched`, `inProgress`, `viewCount` | The viewer's own data, evaluated for each profile |
 | Operators (`=`, `!=`, `==`, `>>=`, `<<=`, contains, doesn't contain) | is, is not, contains, before or after, at least or at most |
-| Advanced filters (`push`, `pop`, `or`) | Nested *all* and *any* groups |
-| `show.`, `season.`, `episode.` prefixes on a show filter | Conditions on the show's seasons or episodes ("shows with an unwatched episode") |
-| `sort`, `limit` | The rule's sort and limit |
+| Advanced filters (`push`, `pop`, `or`, `and`) | Nested *all* and *any* groups; a group joining some conditions with `and` and others with `or` is ambiguous and isn't kept |
+| `show.` on a show filter (`episode.` on an episode filter) | The show's own field, as without the prefix |
+| `episode.originallyAvailableAt` on a show filter | Shows with an episode here released then ("an episode's release date is in the last 7 days"); "before" a date, but not "more than 7 days ago", which no one episode says |
+| Other `season.` and `episode.` conditions on a show filter | Not kept |
+| `sort`, `limit` | The rule's sort and limit. A sort rules don't have (`contentRating`) is kept only without a limit: the rule lists the same titles by title, and the report says so; with a limit it would choose others, so it isn't kept |
 
 - **People and tags** are matched by name and, for people, by their
   provider ids where Plex gives them; a tag the server doesn't have yet is
@@ -437,6 +439,14 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   the rule still makes the collection.
 - Collections Kometa keeps as smart collections in Plex come over as
   smart collections too.
+- **Moving in again** makes smart, in place, a collection an earlier move
+  brought as Plex listed it, when its filter translates now and it's
+  unchanged here since (its title, summary, order and titles as the move
+  left them): it keeps its id, its rows and its pins, and the report says
+  so. One changed here since stays as it is, gets the titles it lacks,
+  and can be made smart by hand. A move records when it last changed such
+  a collection; for one from a move before that was kept, unchanged means
+  made during that move and changed no later than its end.
 
 ## Progress and the report
 

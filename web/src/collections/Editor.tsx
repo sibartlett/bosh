@@ -189,6 +189,7 @@ function Editor(props: {
   const context: BuilderContext = {
     library: target.kind === "collection" ? target.library : undefined,
     labels: seesLabels(me),
+    kind: rule.kind,
     collections,
     problems,
   };

@@ -500,6 +500,20 @@ test("a member's smart playlist has no Label field", async () => {
   expect(within(field).getByRole("option", { name: "Genre" })).toBeTruthy();
 });
 
+test("an episode's release date is offered for rules finding shows only", async () => {
+  signedIn({
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+  });
+  const user = userEvent.setup();
+  start("/playlists/new");
+  await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
+  await user.click(screen.getByRole("button", { name: "Add a condition" }));
+  expect(within(screen.getByLabelText("Field")).queryByRole("option", { name: "Episode release date" })).toBeNull();
+  await user.selectOptions(screen.getByLabelText("It lists"), "show");
+  expect(within(screen.getByLabelText("Field")).getByRole("option", { name: "Episode release date" })).toBeTruthy();
+});
+
 test("Playlists lists the profile's own, and an empty one says what a playlist is", async () => {
   signedIn({
     "GET /api/v1/playlists": () => ({

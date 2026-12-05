@@ -208,6 +208,7 @@
       "tooMany": "A rule has at most {{most}} conditions.",
       "notACondition": "That isn't a condition.",
       "noSuchField": "There's no condition “{{field}}”.",
+      "onlyShows": "“{{field}}” is a condition for rules that find shows.",
       "noSuchOp": "“{{field}}” can't be compared with “{{op}}”.",
       "tooManyValues": "A condition has at most {{most}} values.",
       "valueMissing": "This condition needs a value.",
