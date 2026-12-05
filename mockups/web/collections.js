@@ -826,6 +826,7 @@
     ["released", "Release date, newest first"],
     ["title", "Title, A to Z"],
     ["audience", "Audience rating, highest first"],
+    ["contentRating", "Content rating, youngest first"],
     ["custom", "Their own order"],
   ];
   const LISTS = {
@@ -841,6 +842,7 @@
     released: "newest released first",
     title: "A to Z",
     audience: "highest rated first",
+    contentRating: "rated for the youngest first",
   };
   function ruleHtml(rule) {
     const top = rule.where,

@@ -375,7 +375,7 @@ function Editor(props: {
     (by): { by: string; descending: boolean }[] =>
       by === "random"
         ? [{ by, descending: false }]
-        : by === "title"
+        : by === "title" || by === "content_rating"
           ? [
               { by, descending: false },
               { by, descending: true },

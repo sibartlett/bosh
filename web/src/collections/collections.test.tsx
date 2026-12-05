@@ -116,6 +116,10 @@ test("a rule reads as a lead and a line for each condition, the viewer's as the 
     "the person looking hasn’t watched it",
   ]);
   expect(ruleWords(newRule("show")).lead).toBe("All shows, newest added first.");
+  const byRating = newRule("show");
+  byRating.sort = "content_rating";
+  byRating.descending = false;
+  expect(ruleWords(byRating).lead).toBe("All shows, rated for the youngest first.");
 });
 
 test("a rule goes to the server and back as it was, and a refusal finds its row", () => {

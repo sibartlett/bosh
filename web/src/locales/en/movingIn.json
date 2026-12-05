@@ -501,7 +501,7 @@
       "differs": "{{title}}: {{here}} only here, {{plex}} only on Plex.",
       "madeSmart_one": "{{list}} came over before as it was listed, and is smart now.",
       "madeSmart_other": "{{list}} came over before as they were listed, and are smart now.",
-      "order": "{{title}} lists by title: Plex's order isn't one Bosh has.",
+      "order": "{{title}}: sorted by title. Bosh can't sort by {{order}}, as Plex did.",
       "notMade": "Not made",
       "removedHere": "Removed here, so not made again.",
       "playlists_one": "{{n}} playlist.",
@@ -623,6 +623,19 @@
     "not_this_profile": "{{name}} joined a profile, which keeps its own PIN.",
     "other": "{{name}}'s PIN: check it in Users."
   },
+  "plexSorts": {
+    "userRating": "your rating",
+    "lastRatedAt": "when you rated it",
+    "mediaHeight": "resolution",
+    "mediaBitrate": "bitrate",
+    "studio": "studio",
+    "originalTitle": "original title",
+    "editionTitle": "edition",
+    "unviewedLeafCount": "unwatched episodes",
+    "viewOffset": "how far it's watched",
+    "episode_originallyAvailableAt": "its newest episode's release date",
+    "season_index": "season"
+  },
   "filterNotKept": {
     "no_such_field": "{{part}}: there's nothing like it here.",
     "no_such_comparison": "{{part}}: Bosh can't compare that way.",
@@ -634,7 +647,7 @@
     "tag_unknown": "{{part}}: that tag isn't here.",
     "other_libraries": "{{part}}: it reaches into libraries that didn't come.",
     "poster": "{{part}}: its poster isn't kept.",
-    "order": "{{part}}: it lists by title instead.",
+    "order": "its sort by {{part}}: it's sorted by title instead.",
     "other": "{{part}} isn't kept."
   },
   "ruleWhy": {

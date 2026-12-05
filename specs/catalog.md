@@ -738,7 +738,12 @@ listed, so its works follow the library:
   thriller) and unwatched" can be said.
 - **The kind it lists** (movies, shows, seasons, episodes, artists, albums,
   tracks), a **sort**, and an optional **limit** ("the 20 most recently
-  added").
+  added"). The sorts: title, year, released, added, audience and critic
+  rating, content rating, duration, times watched, last watched, random.
+  Content rating sorts by the age the rating stands for, as limits read
+  it (by the country it was given in; a bare age, "06", is 6;
+  [accounts.md](accounts.md#limits)): ascending is youngest first, and
+  unrated comes last either way; ties by title.
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.

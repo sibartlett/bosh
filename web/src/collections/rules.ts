@@ -148,6 +148,7 @@ export const SORTS = [
   "added",
   "audience_rating",
   "critic_rating",
+  "content_rating",
   "duration",
   "times_watched",
   "last_watched",

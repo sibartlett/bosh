@@ -746,7 +746,26 @@ test("the report: its sections, and the titles not found with why and what to do
         steps: [{ step: "backup", started: minutes(0), ended: minutes(1) }],
         bring: { watch_history: true, collections_and_playlists: true, matches_and_edits: true, recording_rules: true },
         care: {
-          collections: [],
+          collections: [
+            {
+              plex_key: "c1",
+              section: "1",
+              title: "Favourites",
+              how: "smart",
+              works: 12,
+              not_found: 0,
+              not_kept: [{ part: "userRating", why: "order", words: "Plex sorts by userRating" }],
+            },
+            {
+              plex_key: "c2",
+              section: "1",
+              title: "Odd",
+              how: "smart",
+              works: 3,
+              not_found: 0,
+              not_kept: [{ part: "somethingNew", why: "order", words: "Plex sorts by somethingNew" }],
+            },
+          ],
           playlists: [],
           recording_rules: [],
           edits: { fields: 0, works: 0, labeled: 0, kept_here: 0, not_kept: {} },
@@ -780,6 +799,9 @@ test("the report: its sections, and the titles not found with why and what to do
   expect(screen.getByText(/^Akira/)).toBeTruthy();
   expect(screen.getByText("Its file isn't in this library's folders here.")).toBeTruthy();
   expect(screen.getByText("Copy the file into the library's folders, then move in again.")).toBeTruthy();
+  // A sort Bosh lacks: what happened, and Plex's sort in words, or as Plex writes one not known yet.
+  expect(screen.getByText("Favourites: sorted by title. Bosh can't sort by your rating, as Plex did.")).toBeTruthy();
+  expect(screen.getByText("Odd: sorted by title. Bosh can't sort by somethingNew, as Plex did.")).toBeTruthy();
 });
 
 test("a report gone after its week says so", async () => {

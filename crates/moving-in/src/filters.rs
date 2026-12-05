@@ -293,13 +293,18 @@ pub fn translate(
             Some((by, dir)) => (by, dir == "desc"),
             None => (first, false),
         };
+        // The filter's own kind's field is its own (`show.titleSort`).
+        let by = own_prefix(filter.kind).and_then(|p| by.strip_prefix(p)).unwrap_or(by);
         let ours = match by {
             "titleSort" | "title" => Some("title"),
             "year" => Some("year"),
             "originallyAvailableAt" => Some("released"),
             "addedAt" => Some("added"),
+            // A show's added is when its newest episode came.
+            "episode.addedAt" if filter.kind == Some(2) => Some("added"),
             "audienceRating" => Some("audience_rating"),
             "rating" => Some("critic_rating"),
+            "contentRating" => Some("content_rating"),
             "duration" => Some("duration"),
             "viewCount" => Some("times_watched"),
             "lastViewedAt" => Some("last_watched"),
@@ -312,9 +317,10 @@ pub fn translate(
             None if filter.limit.is_some() => {
                 problems.push(not_kept("sort", "no_such_field", format!("Plex sorts by {by}, which rules here don't")))
             }
-            // Without one, it lists the same titles by title.
+            // Without one, it lists the same titles by title; the note
+            // names Plex's sort, for the report to say in words.
             None => notes.push(not_kept(
-                "sort",
+                by,
                 "order",
                 format!("Plex sorts by {by}, which rules here don't: it lists by title"),
             )),
@@ -881,8 +887,7 @@ mod tests {
     #[test]
     fn content_ratings_and_labels_in_nested_groups_translate() {
         // ((not 06 and not 05 and not 04 and not 03 and not Kids) or Adult),
-        // ordered by content rating, which rules here can't: by title,
-        // saying so.
+        // youngest first.
         let hidden = owners(
             "/library/sections/1/all?type=1&sort=contentRating&push=1&push=1&contentRating!=06&and=1\
              &contentRating!=05&and=1&contentRating!=04&and=1&contentRating!=03&and=1&label!=50521&pop=1\
@@ -896,11 +901,10 @@ mod tests {
                 { "all": [ rating("is_not", "06"), rating("is_not", "05"), rating("is_not", "04"),
                            rating("is_not", "03"), label("is_not", "Override: Kids") ] },
                 label("is", "Override: Adult") ] } ] },
-                "sort": { "by": "title", "descending": false } })
+                "sort": { "by": "content_rating", "descending": false } })
         );
-        assert_eq!(hidden.notes.len(), 1);
-        assert_eq!((hidden.notes[0].part.as_str(), hidden.notes[0].why.as_str()), ("sort", "order"));
-        // (06 or 05 or 04 or 03 or Kids) and not Adult.
+        assert!(hidden.notes.is_empty(), "Plex's order is kept: {:?}", hidden.notes);
+        // (06 or 05 or 04 or 03 or Kids) and not Adult, oldest first.
         let visible = owners(
             "/library/sections/1/all?type=1&sort=contentRating:desc&push=1&contentRating=06&or=1&contentRating=05\
              &or=1&contentRating=04&or=1&contentRating=03&or=1&label=50521&pop=1&and=1&label!=50522",
@@ -913,9 +917,9 @@ mod tests {
                 { "any": [ rating("is", "06"), rating("is", "05"), rating("is", "04"), rating("is", "03"),
                            label("is", "Override: Kids") ] },
                 label("is_not", "Override: Adult") ] },
-                "sort": { "by": "title", "descending": false } })
+                "sort": { "by": "content_rating", "descending": true } })
         );
-        assert_eq!(visible.notes.len(), 1);
+        assert!(visible.notes.is_empty());
     }
 
     #[test]
@@ -964,9 +968,9 @@ mod tests {
                 { "all": [ rating("is_not", "06"), rating("is_not", "05"), rating("is_not", "04"),
                            label("is_not", "Override: Kids") ] },
                 label("is", "Override: Adult") ] } ] },
-                "sort": { "by": "title", "descending": false } })
+                "sort": { "by": "content_rating", "descending": false } })
         );
-        assert_eq!(hidden.notes.len(), 1);
+        assert!(hidden.notes.is_empty());
         let visible = owners(
             "/library/sections/2/all?type=2&sort=contentRating:desc&push=1&show.contentRating=06&or=1\
              &show.contentRating=05&or=1&show.contentRating=04&or=1&show.label=50521&pop=1&and=1\
@@ -980,8 +984,9 @@ mod tests {
                 { "any": [ rating("is", "06"), rating("is", "05"), rating("is", "04"),
                            label("is", "Override: Kids") ] },
                 label("is_not", "Override: Adult") ] },
-                "sort": { "by": "title", "descending": false } })
+                "sort": { "by": "content_rating", "descending": true } })
         );
+        assert!(visible.notes.is_empty());
     }
 
     #[test]
@@ -1018,9 +1023,26 @@ mod tests {
 
     #[test]
     fn a_sort_rules_lack_with_a_limit_is_never_dropped() {
-        let filter = read("/library/sections/1/all?type=1&sort=contentRating&limit=10&label=86523");
+        let filter = read("/library/sections/1/all?type=1&sort=userRating&limit=10&label=86523");
         let problems = translate(&filter, &owners_tags(RATINGS), &Collections::new(), Some("movies")).unwrap_err();
         assert_eq!((problems[0].part.as_str(), problems[0].why.as_str()), ("sort", "no_such_field"));
+    }
+
+    #[test]
+    fn a_sort_rules_lack_without_a_limit_lists_by_title_naming_plexs() {
+        // Its own kind's prefix is its own; the note names the field.
+        let filter = read("/library/sections/2/all?type=2&sort=show.userRating:desc&label=86523");
+        let found = translate(&filter, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "title", "descending": false }));
+        assert_eq!(found.notes.len(), 1);
+        assert_eq!((found.notes[0].part.as_str(), found.notes[0].why.as_str()), ("userRating", "order"));
+        let titled = read("/library/sections/2/all?type=2&sort=show.titleSort:desc&label=86523");
+        let found = translate(&titled, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "title", "descending": true }));
+        assert!(found.notes.is_empty());
+        let newest = read("/library/sections/2/all?type=2&sort=episode.addedAt:desc&label=86523");
+        let found = translate(&newest, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "added", "descending": true }));
     }
 
     #[test]

@@ -438,6 +438,8 @@
       "audience_rating_asc": "lowest rated by audiences first",
       "critic_rating_desc": "best rated by critics first",
       "critic_rating_asc": "lowest rated by critics first",
+      "content_rating_asc": "rated for the youngest first",
+      "content_rating_desc": "rated for the oldest first",
       "duration_desc": "longest first",
       "duration_asc": "shortest first",
       "times_watched_desc": "most watched first",

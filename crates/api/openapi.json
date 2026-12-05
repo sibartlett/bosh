@@ -30596,7 +30596,7 @@
         "properties": {
           "part": {
             "type": "string",
-            "description": "The part, as Plex writes it (`show.unwatched`, `sort`, `limit`)."
+            "description": "The part, as Plex writes it (`show.unwatched`, `sort`, `limit`);\nfor `order`, the field Plex sorts by (`userRating`)."
           },
           "why": {
             "type": "string",

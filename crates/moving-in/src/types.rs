@@ -553,7 +553,8 @@ pub struct Care {
 /// (moving-in.md#smart-collections-and-playlists).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct NotKept {
-    /// The part, as Plex writes it (`show.unwatched`, `sort`, `limit`).
+    /// The part, as Plex writes it (`show.unwatched`, `sort`, `limit`);
+    /// for `order`, the field Plex sorts by (`userRating`).
     pub part: String,
     /// As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,
     /// `kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`,

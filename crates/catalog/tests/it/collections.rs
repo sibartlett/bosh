@@ -704,3 +704,64 @@ async fn a_show_rule_finds_shows_by_their_episodes_release_dates() {
     assert_eq!((problem.condition, problem.part), (vec![0], "field"));
     assert_eq!(problem.why.key(), "catalog.rules.onlyShows");
 }
+
+#[tokio::test]
+async fn a_rule_sorts_by_content_rating_as_the_age_it_stands_for() {
+    let mut f = fixture().await;
+    // Each: its rating, the country it was given in, and the age that
+    // makes it; a bare age is its number, and unrated has none.
+    let rated: [(&str, Option<&str>, Option<&str>); 7] = [
+        ("Bravo", Some("A"), Some("IN")),       // adults in India: 18
+        ("Alpha", Some("A"), Some("DK")),       // all ages in Denmark: 0
+        ("Delta", Some("06"), None),            // 6
+        ("Echo", None, None),                   // unrated
+        ("Charlie", Some("PG-13"), Some("US")), // 13
+        ("Foxtrot", Some("12"), Some("GB")),    // 12
+        ("Golf", Some("12A"), Some("GB")),      // 12, tied with Foxtrot
+    ];
+    let mut ids = Vec::new();
+    for (title, rating, country) in rated {
+        let id = f.movie(title, 2000, &[], 7.0, MOVIES, 1).await;
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE works SET content_rating = ?2, rating_country = ?3, min_age = NULL WHERE id = ?1")
+            .bind(id)
+            .bind(rating)
+            .bind(country)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        ids.push((title, id));
+    }
+    f.catalog.rate_all().await.unwrap();
+    let named = |found: Vec<Uuid>| -> Vec<&str> {
+        found.iter().map(|id| ids.iter().find(|(_, i)| i == id).unwrap().0).collect()
+    };
+    let all = Access::everything();
+    let rule = |descending: bool| {
+        json!({ "version": 1, "kind": "movie", "match": { "all": [] },
+                "sort": { "by": "content_rating", "descending": descending } })
+    };
+    // Youngest first, ties by title, unrated last.
+    let youngest = named(f.found(&all, rule(false), RuleScope::Library(MOVIES)).await);
+    assert_eq!(youngest, ["Alpha", "Delta", "Foxtrot", "Golf", "Charlie", "Bravo", "Echo"]);
+    // Oldest first, ties still by title, unrated still last.
+    let oldest = named(f.found(&all, rule(true), RuleScope::Library(MOVIES)).await);
+    assert_eq!(oldest, ["Bravo", "Charlie", "Foxtrot", "Golf", "Delta", "Alpha", "Echo"]);
+    // A page at a time agrees, unrated last too.
+    let rule = SmartRule::parse(&rule(true)).unwrap();
+    let (mut paged, mut after) = (Vec::new(), None);
+    loop {
+        let page = f
+            .catalog
+            .evaluate_rule_after(&all, PROFILE, &rule, RuleScope::Library(MOVIES), None, after.as_ref(), 2, 100)
+            .await
+            .unwrap();
+        paged.extend(page.items.iter().map(|w| w.id));
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(named(paged), oldest);
+}

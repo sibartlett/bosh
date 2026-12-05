@@ -49,6 +49,9 @@ pub enum WorksSort {
     Watched,
     /// Its age rating's age, unrated first.
     AgeRating,
+    /// Its age rating's age (the age a limit reads it as), unrated last
+    /// either way: a smart rule's "content rating".
+    RatingAge,
     /// Its first studio by name.
     Studio,
     /// Shows after movies and episodes, ascending, as Jellyfin's `IsFolder`
@@ -76,6 +79,7 @@ impl WorksSort {
             Self::LastPlayed => "played_at",
             Self::Watched => "watched",
             Self::AgeRating => "age",
+            Self::RatingAge => "rating_age",
             Self::Studio => "studio",
             Self::Folders => "folders",
             Self::Listed => "listed",
@@ -443,6 +447,7 @@ impl Catalog {
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
                                WHERE st.profile_id = ?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
+                       WHEN 'rating_age' THEN COALESCE(w.min_age, CASE WHEN ?20 = 1 THEN -1 ELSE 1000 END)
                        WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
                                            AND t.kind = 'studio')
                        WHEN 'folders' THEN w.kind = 'show'
