@@ -10,6 +10,7 @@ import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch }
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
 import { leaveThen } from "../collections/leaving";
 import { dropLook } from "./look";
+import { forgetScreens } from "../screens";
 
 type Role = keyof (typeof en)["common"]["roles"];
 
@@ -32,6 +33,8 @@ export function UserMenu({ me }: { me: Me }) {
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
       client.clear();
+      // The screens kept for them go too (screens.ts).
+      forgetScreens();
       dropLook();
       navigate("/sign-in", { replace: true });
     },

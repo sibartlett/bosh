@@ -113,6 +113,36 @@ async fn the_server_says_what_it_is_with_every_answers_headers() {
 }
 
 #[tokio::test]
+async fn browsings_larger_answers_are_gzipped_when_asked() {
+    let (_dir, api) = api().await;
+    let send = |uri: &str, coding: Option<&str>| {
+        let mut request = Request::builder().uri(uri);
+        if let Some(coding) = coding {
+            request = request.header("accept-encoding", coding);
+        }
+        api.router().oneshot(request.body(Body::empty()).unwrap())
+    };
+    let plain = send("/api/v1/openapi.json", None).await.unwrap();
+    assert!(plain.headers().get("content-encoding").is_none());
+    assert_eq!(plain.headers()["vary"], "accept-encoding");
+    let plain = plain.into_body().collect().await.unwrap().to_bytes();
+
+    let zipped = send("/api/v1/openapi.json", Some("gzip, deflate, br")).await.unwrap();
+    assert_eq!(zipped.status(), StatusCode::OK);
+    assert_eq!(zipped.headers()["content-encoding"], "gzip");
+    assert_eq!(zipped.headers()["cache-control"], "no-store", "headers stay");
+    let zipped = zipped.into_body().collect().await.unwrap().to_bytes();
+    assert!(zipped.len() < plain.len() / 3, "{} of {}", zipped.len(), plain.len());
+    let mut back = Vec::new();
+    std::io::Read::read_to_end(&mut flate2::read::GzDecoder::new(&zipped[..]), &mut back).unwrap();
+    assert_eq!(back, plain);
+
+    // Not a browsing route: as it is.
+    let other = send("/api/v1/server", Some("gzip")).await.unwrap();
+    assert!(other.headers().get("content-encoding").is_none());
+}
+
+#[tokio::test]
 async fn what_isnt_there_answers_in_the_error_shape() {
     let (_dir, api) = api().await;
     let missing = get(&api, "/api/v1/no-such-route").await;

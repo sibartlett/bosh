@@ -19,6 +19,7 @@ import { Face } from "./Face";
 import { dropLook } from "../shell/look";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
 import { lastUsedHere, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
+import { forgetScreens } from "../screens";
 
 export function WhoIsWatchingPage() {
   const { t } = useTranslation("profiles");
@@ -44,6 +45,8 @@ export function WhoIsWatchingPage() {
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
       client.clear();
+      // The screens kept for them go too (screens.ts).
+      forgetScreens();
       dropLook();
       navigate("/sign-in", { replace: true });
     },

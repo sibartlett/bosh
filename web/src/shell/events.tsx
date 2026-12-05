@@ -174,6 +174,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["libraries"] });
           void client.invalidateQueries({ queryKey: ["home"] });
           if (typeof library === "string") {
+            void client.invalidateQueries({ queryKey: ["library-home", library] });
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
             void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
           }
@@ -185,7 +186,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // every library when it names none; and each library's count of
           // works.
           void client.invalidateQueries({ queryKey: ["home"] });
+          // Shelves of collections, whose rules may now take them in or leave them out.
+          void client.invalidateQueries({ queryKey: ["collection-works"] });
           if (typeof library === "string") {
+            void client.invalidateQueries({ queryKey: ["library-home", library] });
             void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
             void client.invalidateQueries({ queryKey: ["works", library], exact: true });
             void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
@@ -195,6 +199,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
               predicate: (query) =>
                 query.queryKey[0] === "works" && (query.queryKey.length === 2 || query.queryKey[2] === "filtered"),
             });
+            void client.invalidateQueries({ queryKey: ["library-home"] });
             void client.invalidateQueries({ queryKey: ["scan"] });
           }
           void client.invalidateQueries({ queryKey: ["work"] });
@@ -259,6 +264,8 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           });
           // What it found is in the library now: every page loaded, once.
           void client.invalidateQueries({ queryKey: ["home"] });
+          void client.invalidateQueries({ queryKey: ["library-home", library] });
+          void client.invalidateQueries({ queryKey: ["collection-works"] });
           void client.invalidateQueries({ queryKey: ["works", library], exact: true });
           // A library's filtered pages ("works", id, "filtered", …) too.
           void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });

@@ -668,8 +668,19 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   carry an `ETag`; `If-None-Match` answers `304`. Changes that must not
   overwrite someone else's (editing metadata, settings) take `If-Match` and
   answer `412` when it no longer matches.
-- Text answers over 1 KiB are compressed when the request accepts it;
-  media, pictures and the event stream never are.
+- JSON answers of 1 KiB or more from the routes browsing reads (Home,
+  libraries, works, shows, people, search, My List, collections,
+  playlists, box sets, rows, Live TV's guide and channels, and the
+  OpenAPI document) are gzipped (a fast level) when the request accepts
+  it, with `Vary: Accept-Encoding`. Only answers whole when they're made:
+  media, pictures, downloads, the event stream, logs followed and any
+  other stream never are. Answers that carry secrets (keys, tokens,
+  codes, sessions, stream addresses: sign-in, the account, backups,
+  connections, the move from Plex, a work's seek previews) aren't either,
+  so the sizes of compressed answers can't be used to guess them beside
+  something a request reflects (BREACH). A route is compressed only once
+  it's listed. The web client's files come compressed from its build
+  ([ops.md](ops.md#the-web-client)).
 
 ## Limits
 

@@ -1,6 +1,7 @@
 //! What every request and answer goes through: its request id and log
 //! span, the security headers and `no-store`, the answer while the server
-//! stops, the time limit, and what its body sends, counted ([api.md](../../../specs/api.md#headers)).
+//! stops, the time limit, browsing's answers compressed, and what its body
+//! sends, counted ([api.md](../../../specs/api.md#headers)).
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -95,6 +96,17 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     let started = state.context.clock().elapsed();
     let path = request.uri().path().to_owned();
     let stopping = is_api(&path) && *state.stopping.borrow();
+    // A browsing answer is compressed if the request accepts it (compress.rs).
+    let compressed = is_api(&path) && crate::compress::may_compress(request.method(), &path);
+    let accepts: axum::http::HeaderMap = match compressed {
+        true => request
+            .headers()
+            .get_all(header::ACCEPT_ENCODING)
+            .iter()
+            .map(|v| (header::ACCEPT_ENCODING, v.clone()))
+            .collect(),
+        false => axum::http::HeaderMap::new(),
+    };
     // Only the API writes words; the web client's files have none. A
     // stopping server's database may be closing, so the request alone
     // says the language then.
@@ -117,6 +129,9 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     };
     if let Some(language) = language {
         response = language::localized_for(in_the_error_shape(response), language, Some(id));
+    }
+    if compressed {
+        response = crate::compress::json(response, &accepts).await;
     }
     // Until the answer's headers: a stream's body goes on after.
     let took = state.context.clock().elapsed().saturating_sub(started);

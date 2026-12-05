@@ -39,12 +39,20 @@ export function patchWork(
   client.setQueryData<WorkDetail>(["work", work], (was) => was && { ...was, ...patch });
 }
 
-/** What shows a work's place in My List: the list, Home, and its page. */
+/**
+ * What shows a work's place in My List: the list, Home, its page, and the
+ * lists whose cards' menus offer to add or remove it (pages kept a while,
+ * specs/web.md#caching, would otherwise offer the old choice).
+ */
 export function refreshList(client: QueryClient, work: string): Promise<unknown> {
   return Promise.all([
     client.invalidateQueries({ queryKey: myListKey }),
     client.invalidateQueries({ queryKey: ["home"] }),
     client.invalidateQueries({ queryKey: ["work", work] }),
+    client.invalidateQueries({ queryKey: ["library-home"] }),
+    client.invalidateQueries({ queryKey: ["works"] }),
+    client.invalidateQueries({ queryKey: ["collection-works"] }),
+    client.invalidateQueries({ queryKey: ["search"] }),
   ]);
 }
 
