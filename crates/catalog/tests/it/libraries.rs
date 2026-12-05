@@ -221,7 +221,7 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     }
     tx.commit().await.unwrap();
 
-    // Where works are held: each library once, in order; a work that's
+    // Where works are held: each library once, sorted by id; a work that's
     // gone (or never was) is in no page, so counts for nothing.
     let held = catalog.libraries_holding(&[heat, toy_story, extra]).await.unwrap();
     let mut both = vec![movies, kids];
@@ -254,6 +254,13 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     }
     let seen = catalog.sees_all(&Access::new(None, vec![age]), &works).await.unwrap();
     assert!(!seen.contains(&heat) && seen.contains(&toy_story));
+
+    // A work in no library: pages showing it refresh too.
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("DELETE FROM library_works WHERE work_id = ?1").bind(extra).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let alone = catalog.libraries_holding(&[extra]).await.unwrap();
+    assert_eq!((alone.libraries, alone.elsewhere), (Vec::new(), true), "a work in no library");
 }
 
 /// A work is in each library that holds it, as a row of its own: the

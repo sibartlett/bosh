@@ -438,7 +438,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   writes nothing to the queue), those who see the library get
   `scan_queued` with its `library` and `queued`, whether a scan of it
   waits or runs then (null when the queue can't be read: unknown, not
-  "not queued"), and administrators its `location`; a client reads the library's scan
+  "not queued"; a scan whose wait ran out then is asked about again
+  for about a minute, and told once it's found due), and administrators
+  its `location`; a client reads the library's scan
   again then, so no client asks on a timer to see whether one is still
   queued. A
   client asks again while a library is scanned, and stops at its end:
