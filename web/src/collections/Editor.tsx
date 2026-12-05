@@ -220,17 +220,19 @@ function Editor(props: {
   const shownProblems = { ...(countProblem && countKeyAt ? { [countKeyAt]: countProblem.message } : {}), ...problems };
   context.problems = shownProblems;
   const profiles = useQuery({ ...accountsQuery, enabled: isAdmin(me) && profilesWanted });
-  // Opening "See as" is the person asking: its read may ask for the password.
-  // Asked first, so the query's own read (which never asks) joins it; one of
-  // those already on its way is dropped for it.
+  // Focus reads the profiles without asking; opening "See as" is the person
+  // asking, so its read may ask for the password, once till it's left.
+  // Asked first, so the query's own read joins it; one of those already on
+  // its way is dropped for it.
+  const askedForProfiles = useRef(false);
   const wantProfiles = () => {
-    const key = askedAccountsQuery.queryKey;
-    if (!client.getQueryData(key)) {
-      if (client.isFetching({ queryKey: key }) > 0)
-        void client.cancelQueries({ queryKey: key }).then(() => client.prefetchQuery(askedAccountsQuery));
-      else void client.prefetchQuery(askedAccountsQuery);
-    }
     setProfilesWanted(true);
+    const key = askedAccountsQuery.queryKey;
+    if (askedForProfiles.current || client.getQueryData(key)) return;
+    askedForProfiles.current = true;
+    if (client.isFetching({ queryKey: key, exact: true }) > 0)
+      void client.cancelQueries({ queryKey: key, exact: true }).then(() => client.prefetchQuery(askedAccountsQuery));
+    else void client.prefetchQuery(askedAccountsQuery);
   };
   const profileName = seeAs
     ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "")
@@ -405,11 +407,12 @@ function Editor(props: {
           <select
             id={`${formId}-as`}
             value={seeAs}
+            onFocus={() => setProfilesWanted(true)}
+            onBlur={() => (askedForProfiles.current = false)}
             onPointerDown={wantProfiles}
             onKeyDown={(event) => {
-              // The keys that open the list; arrows alone change a closed one's choice.
-              if (event.key === " " || event.key === "Enter" || (event.altKey && event.key === "ArrowDown"))
-                wantProfiles();
+              // The keys that open a select, or move through one (opening it on a Mac).
+              if ([" ", "Enter", "ArrowDown", "ArrowUp", "F4"].includes(event.key)) wantProfiles();
             }}
             onChange={(event) => setSeeAs(event.target.value)}
           >

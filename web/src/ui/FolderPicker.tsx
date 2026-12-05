@@ -144,6 +144,9 @@ function useStart(near: string | undefined) {
     enabled: near !== undefined,
     staleTime: 0,
     gcTime: 0,
+    // Looked for as the picker opens, never again by itself: it may ask for the password.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async (): Promise<string | null> => {
       for (const path of parentsOf(near ?? "")) {
         try {
@@ -172,6 +175,8 @@ function Browser(props: {
   const start = useStart(props.near);
   const panel = useRef<HTMLElement>(null);
   const finding = props.near !== undefined && start.isPending;
+  // The password asked for and cancelled: said, with Try again, rather than asked again for the top.
+  const refused = start.error instanceof Failure && start.error.code === "confirmation_required" ? start.error : null;
   // On opening; and once the start is found, if focus went with the loading
   // row's Cancel, never taking it from somewhere else.
   const opened = useRef(false);
@@ -199,6 +204,13 @@ function Browser(props: {
       {finding ? (
         <div className="flex items-center justify-between gap-3">
           <Spinner />
+          <Button kind="quiet" onClick={props.onCancel}>
+            {t("folders.cancel")}
+          </Button>
+        </div>
+      ) : refused ? (
+        <div className="flex items-center justify-between gap-3">
+          <Problem error={refused} retry={() => void start.refetch()} />
           <Button kind="quiet" onClick={props.onCancel}>
             {t("folders.cancel")}
           </Button>
@@ -243,6 +255,7 @@ function Folders(props: {
     queryKey: ["folders", path ?? ""],
     queryFn: () => listFolders(path),
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const here = folders.data?.path ?? null;
   return (

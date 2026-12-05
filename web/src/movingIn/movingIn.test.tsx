@@ -359,6 +359,26 @@ test("a missing folder's picker starts at the deepest parent that's here, and cl
   expect(within(ask).getByRole("alert").textContent).toBe("Choose where its folder is, or turn Bring off.");
 });
 
+test("the password asked for while the picker finds its start, and cancelled, isn't asked again", async () => {
+  const sent = choosing({
+    "GET /api/v1/folders": () => ({
+      status: 403,
+      body: { code: "confirmation_required", message: "Confirm it's you." },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/libraries");
+  const ask = await screen.findByRole("group", { name: "Where is /data/anime on this server?" });
+  await user.click(within(ask).getByRole("button", { name: "Choose folder…" }));
+  const prompt = await screen.findByRole("dialog", { name: "Confirm it's you" });
+  await user.click(within(prompt).getByRole("button", { name: "Cancel" }));
+  const picker = await screen.findByRole("region", { name: "Where is /data/anime on this server?" });
+  // Said, with Try again: not one folder up, nor the top, asked about again.
+  expect(await within(picker).findByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).toBeNull();
+  expect(sentTo(sent, "GET /api/v1/folders")).toHaveLength(1);
+});
+
 test("Continue doesn't go on while a library is brought without its folder", async () => {
   choosing({ "GET /api/v1/folders": () => folderList(null, ["media"]) });
   const user = userEvent.setup();
