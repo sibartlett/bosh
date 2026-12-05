@@ -357,6 +357,7 @@ impl Catalog {
                  -- The shows a watch sort reads, in the libraries asked for.
                  SELECT sh.id FROM works sh
                  WHERE sh.kind = 'show' AND ?19 IN ('times', 'played_at', 'watched') AND ?18 IS NOT NULL
+                   AND 'show' IN (SELECT value FROM json_each(?1))
                    AND (?25 IS NULL OR sh.id IN (SELECT unhex(value) FROM json_each(?25)))
                    AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
                                AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))

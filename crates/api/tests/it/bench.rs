@@ -885,7 +885,7 @@ async fn main_pages_with_and_without_statistics() {
     // The shows' watch states, as the upkeep keeps them a minute after
     // start (catalog.md#a-shows-watch-state): no profile here has limits.
     let keeping = Instant::now();
-    let kept = lib.catalog.keep_all_watch_states(&catalog::SeesEverything, false, &|| false).await.unwrap();
+    let kept = lib.catalog.keep_all_watch_states(&catalog::SeesEverything, false, None, &|| false).await.unwrap();
     println!("Watch states of {} shows kept in {:.0} ms", kept.shows, keeping.elapsed().as_secs_f64() * 1000.0);
     lib.db.close().await;
     if let Ok(keep) = std::env::var("BOSH_BENCH_KEEP") {
@@ -950,9 +950,9 @@ async fn main_pages_with_and_without_statistics() {
     if let Ok(keep) = std::env::var("BOSH_BENCH_ANSWERS") {
         // Each call's answer, to compare with another build's.
         std::fs::create_dir_all(&keep).unwrap();
-        for (n, (call, (_, _, body))) in calls.iter().zip(&after).enumerate() {
-            let _ = call;
-            std::fs::write(Path::new(&keep).join(format!("{n:02}.json")), body).unwrap();
+        for (call, (_, _, body)) in calls.iter().zip(&after) {
+            let name: String = call.name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+            std::fs::write(Path::new(&keep).join(format!("{name}.json")), body).unwrap();
         }
     }
 }

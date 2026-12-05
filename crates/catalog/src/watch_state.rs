@@ -48,8 +48,12 @@ pub const WATCH_ALL: &str = "all";
 pub const WATCH_CHANGED_EVERY: Duration = Duration::from_secs(5 * 60);
 /// How often every show is.
 pub const WATCH_ALL_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
-/// Shows worked out in one write: one write at a time holds the database.
+/// Shows looked at for one write, at most: one write at a time holds the
+/// database.
 const SHOWS_PER_WRITE: i64 = 200;
+/// Episodes worked out in one write, about: a show longer than this is
+/// worked out alone.
+const EPISODES_PER_WRITE: i64 = 5_000;
 
 /// The rule's query, as common table expressions: after `WITH`, and a
 /// `watch_shows (id)` table of the shows wanted. It makes `watch`: a row
@@ -160,6 +164,9 @@ impl ShowWatch {
 pub struct WatchKept {
     pub profiles: u64,
     pub shows: u64,
+    /// Asked to stop before the end: the profile it was keeping, to go on
+    /// from.
+    pub stopped_at: Option<Uuid>,
 }
 
 impl Catalog {
@@ -185,38 +192,47 @@ impl Catalog {
 
     /// Works out and keeps `profile`'s watch state of the shows with none
     /// kept for `access`, or a stale one; with `everything`, of every show
-    /// again. A few hundred shows at a time, each in a write of its own;
-    /// `stop` is asked between them. How many states it changed: one
-    /// worked out again the same isn't counted, and one a reader would
-    /// have used that was wrong is logged.
+    /// again. A few thousand episodes at a time, each in a write of its
+    /// own; `stop` is asked between them. How many states it wrote that a
+    /// reader didn't have already (in a pass over every show, those that
+    /// differ: one a reader would have used that was wrong is logged), and
+    /// whether it was stopped before the end. A profile that's gone has
+    /// nothing kept.
     pub async fn keep_watch_states(
         &self,
         profile: Uuid,
         access: &Access,
         everything: bool,
         stop: &(dyn Fn() -> bool + Sync),
-    ) -> Result<u64, CatalogError> {
+    ) -> Result<(u64, bool), CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let mut written = 0u64;
         let mut after: Option<Uuid> = None;
         loop {
             if stop() {
-                break;
+                return Ok((written, true));
             }
             let today = now_ms(&self.context) / 1000;
             let mut tx = self.db.write().await?;
-            let shows: Vec<Uuid> = if everything {
-                sqlx::query_scalar!(
-                    r#"SELECT id AS "id!: Uuid" FROM works WHERE kind = 'show' AND (?1 IS NULL OR id > ?1)
-                       ORDER BY id LIMIT ?2"#,
+            let candidates: Vec<(Uuid, i64)> = if everything {
+                sqlx::query!(
+                    r#"SELECT w.id AS "id!: Uuid",
+                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id) AS "episodes!: i64"
+                       FROM works w WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
+                       ORDER BY w.id LIMIT ?2"#,
                     after,
                     SHOWS_PER_WRITE
                 )
                 .fetch_all(&mut *tx)
                 .await?
+                .into_iter()
+                .map(|r| (r.id, r.episodes))
+                .collect()
             } else {
-                sqlx::query_scalar!(
-                    r#"SELECT w.id AS "id!: Uuid" FROM works w
+                sqlx::query!(
+                    r#"SELECT w.id AS "id!: Uuid",
+                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id) AS "episodes!: i64"
+                       FROM works w
                        WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
                          AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.id
                                            AND k.libraries IS ?3 AND k.rules IS ?4
@@ -232,8 +248,23 @@ impl Catalog {
                 )
                 .fetch_all(&mut *tx)
                 .await?
+                .into_iter()
+                .map(|r| (r.id, r.episodes))
+                .collect()
             };
+            // As many shows as make a few thousand episodes, one at least.
+            let mut shows = Vec::new();
+            let mut episodes = 0i64;
+            for (show, count) in &candidates {
+                if !shows.is_empty() && episodes.saturating_add(*count) > EPISODES_PER_WRITE {
+                    break;
+                }
+                episodes = episodes.saturating_add(*count);
+                shows.push(*show);
+            }
             let Some(last) = shows.last().copied() else { break };
+            let more = shows.len() < candidates.len()
+                || i64::try_from(candidates.len()).unwrap_or(i64::MAX) >= SHOWS_PER_WRITE;
             let wanted = as_json(&shows);
             // What a reader would have used, to tell what changes.
             let before = if everything {
@@ -251,7 +282,7 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
             sqlx::query!(
-                r#"WITH watch_shows AS MATERIALIZED (SELECT unhex(value) AS id FROM json_each(?1)),
+                r#"WITH watch_shows AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
@@ -305,7 +336,8 @@ watch AS MATERIALIZED (
                SELECT ?2, x.id, ?4, ?5, IFNULL(l.episodes, 0), IFNULL(l.episodes_watched, 0), IFNULL(l.files, 0),
                       IFNULL(l.files_watched, 0), IFNULL(l.seasons, 0), IFNULL(l.times_watched, 0), l.last_watched,
                       l.last_played, date(?3, 'unixepoch'), l.fresh_until
-               FROM watch_shows x LEFT JOIN watch_live l ON l.show_id = x.id"#,
+               FROM watch_shows x LEFT JOIN watch_live l ON l.show_id = x.id
+               WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.id = ?2)"#,
                 wanted,
                 profile,
                 today,
@@ -329,25 +361,30 @@ watch AS MATERIALIZED (
             };
             tx.commit().await?;
             written += u64::try_from(changed).unwrap_or(u64::MAX);
-            if i64::try_from(shows.len()).unwrap_or(i64::MAX) < SHOWS_PER_WRITE {
+            if !more {
                 break;
             }
             after = Some(last);
         }
-        Ok(written)
+        Ok((written, false))
     }
 
     /// [`Catalog::keep_watch_states`] for every profile, each as `access`
-    /// says it sees.
+    /// says it sees, from the profile `from` on when it's some.
     pub async fn keep_all_watch_states(
         &self,
         access: &dyn ProfileAccess,
         everything: bool,
+        from: Option<Uuid>,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Result<WatchKept, CatalogError> {
         let mut kept = WatchKept::default();
         for profile in self.watch_profiles().await? {
+            if from.is_some_and(|from| profile < from) {
+                continue;
+            }
             if stop() {
+                kept.stopped_at = Some(profile);
                 break;
             }
             let seen = match access.access(profile).await {
@@ -358,10 +395,14 @@ watch AS MATERIALIZED (
                     continue;
                 }
             };
-            let shows = self.keep_watch_states(profile, &seen, everything, stop).await?;
+            let (shows, stopped) = self.keep_watch_states(profile, &seen, everything, stop).await?;
             if shows > 0 {
                 kept.profiles += 1;
                 kept.shows += shows;
+            }
+            if stopped {
+                kept.stopped_at = Some(profile);
+                break;
             }
         }
         Ok(kept)
@@ -453,7 +494,7 @@ async fn show_watch_in(
     let wanted = as_json(shows);
     let (libraries, rules) = (access.libraries_json(), access.rules_json());
     Ok(sqlx::query!(
-        r#"WITH watch_shows AS MATERIALIZED (SELECT unhex(value) AS id FROM json_each(?1)),
+        r#"WITH watch_shows AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
@@ -588,21 +629,26 @@ impl Handler for WatchStates {
                 WATCH_ALL => true,
                 _ => return Err(JobError::give_up("the subject isn't changed or all")),
             };
+            // A pass over every show goes on from the profile it stopped in;
+            // one over those with nothing kept starts again, finding only
+            // what's left.
+            let from = job.checkpoint.as_deref().filter(|_| everything).and_then(|c| Uuid::from_slice(c).ok());
             let kept = self
                 .catalog
-                .keep_all_watch_states(self.access.as_ref(), everything, &stop)
+                .keep_all_watch_states(self.access.as_ref(), everything, from, &stop)
                 .await
                 .map_err(|err| JobError::retry(err.to_string()))?;
             job.done(kept.shows);
             if kept.shows == 0 {
                 job.nothing_to_do();
             } else {
-                job.summary(format!("Watch states of {} shows worked out for {} profiles", kept.shows, kept.profiles));
+                job.summary(format!("Watch states of {} shows kept for {} profiles", kept.shows, kept.profiles));
                 tracing::debug!(profiles = kept.profiles, shows = kept.shows, "shows' watch states were kept");
             }
-            if job.should_stop() {
-                // A pass stopped part way goes again from the start: what it
-                // kept stays kept, so the next does only what's left.
+            if let Some(profile) = kept.stopped_at {
+                if everything {
+                    job.checkpoint(profile.as_bytes()).await?;
+                }
                 return Ok(Done::Stopped);
             }
             Ok(Done::Finished)
@@ -614,8 +660,7 @@ impl Handler for WatchStates {
 mod tests {
     use super::*;
 
-    /// `sql` with each run of white space as one space, and each parameter
-    /// (`?1`, `?P`) as `?N`.
+    /// `sql` with each run of white space as one space.
     fn squashed(sql: &str) -> String {
         let mut out = String::new();
         let mut chars = sql.chars().peekable();
@@ -625,16 +670,41 @@ mod tests {
                     chars.next();
                 }
                 out.push(' ');
-            } else if c == '?' && chars.peek().is_some_and(char::is_ascii_alphanumeric) {
-                while chars.peek().is_some_and(char::is_ascii_alphanumeric) {
-                    chars.next();
-                }
-                out.push_str("?N");
             } else {
                 out.push(c);
             }
         }
         out
+    }
+
+    /// Whether `source` starts with `canonical`, each `?P`, `?T`, `?L` and
+    /// `?R` there one parameter of `source`'s (`?10`), the same each time and
+    /// a different one for each letter: which, by letter.
+    fn alike(canonical: &str, source: &str) -> Option<HashMap<char, String>> {
+        let (mut c, mut s) = (canonical.chars().peekable(), source.chars().peekable());
+        let mut roles: HashMap<char, String> = HashMap::new();
+        while let Some(want) = c.next() {
+            let got = s.next()?;
+            if want == '?' && c.peek().is_some_and(char::is_ascii_uppercase) {
+                let role = c.next()?;
+                if got != '?' {
+                    return None;
+                }
+                let mut number = String::new();
+                while let Some(d) = s.next_if(char::is_ascii_digit) {
+                    number.push(d);
+                }
+                if roles.entry(role).or_insert_with(|| number.clone()) != &number || number.is_empty() {
+                    return None;
+                }
+            } else if want != got {
+                return None;
+            }
+        }
+        let mut numbers: Vec<&String> = roles.values().collect();
+        numbers.sort();
+        numbers.dedup();
+        (numbers.len() == roles.len()).then_some(roles)
     }
 
     #[test]
@@ -646,17 +716,35 @@ mod tests {
             include_str!(concat!("rules", ".rs")),
         ];
         let canonical = squashed(WATCH_SQL);
-        let start = squashed("watch_kept AS MATERIALIZED (");
-        let (mut uses, mut alike) = (0, 0);
+        let start = "watch_kept AS MATERIALIZED (";
+        let (mut uses, mut matched) = (0, 0);
         for source in sources {
             let source = squashed(source);
-            uses += source.matches(start.as_str()).count();
-            alike += source.matches(canonical.as_str()).count();
+            for (at, _) in source.match_indices(start) {
+                uses += 1;
+                if alike(&canonical, &source[at..]).is_some() {
+                    matched += 1;
+                }
+            }
         }
-        // This file's constant, its two queries, the filter's two, the sorts'
-        // and the rules' two; the test's own text is counted once.
-        assert!(uses >= 8, "{uses} found");
-        assert_eq!(alike + 1, uses, "a query works a show's watch state out differently from WATCH_SQL");
+        // Its two queries here, the filter's two, the sorts' and the rules'
+        // two; this file's constant and the test's own text start alike but
+        // name their parameters by letter.
+        assert_eq!(uses, 9, "{uses} found");
+        assert_eq!(matched + 2, uses, "a query works a show's watch state out differently from WATCH_SQL");
+    }
+
+    #[test]
+    fn a_copy_that_binds_a_parameter_in_the_wrong_place_differs() {
+        let canonical = squashed(WATCH_SQL);
+        let good = canonical.replace("?P", "?2").replace("?T", "?3").replace("?L", "?4").replace("?R", "?5");
+        assert!(alike(&canonical, &good).is_some());
+        // The rules bound where the libraries go, once.
+        let swapped = good.replacen("k.libraries IS ?4", "k.libraries IS ?5", 1);
+        assert!(alike(&canonical, &swapped).is_none());
+        // Two letters bound to one parameter.
+        let same = canonical.replace("?P", "?2").replace("?T", "?2").replace("?L", "?4").replace("?R", "?5");
+        assert!(alike(&canonical, &same).is_none());
     }
 
     #[test]

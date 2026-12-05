@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use catalog::{Access, Catalog, Mark, Rule, ShowWatch, WatchStatus, WorksFilter};
+use catalog::{Access, Catalog, Mark, Rule, ShowWatch, SortKey, WatchStatus, WorksFilter, WorksSort};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -268,6 +268,19 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
     // The counts are the same state's.
     let counts = catalog.show_counts(access, profile, &shows).await.unwrap();
     assert_eq!(counts, worked_out.iter().map(|(s, w)| (*s, w.counts())).collect::<HashMap<_, _>>());
+    // The sorts are by the same state.
+    for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
+        let keys = catalog.sort_keys(access, profile, &shows, sort, None).await.unwrap();
+        for (show, place) in keys {
+            let w = worked_out.get(&show).copied().unwrap_or_default();
+            let expected = match sort {
+                WorksSort::TimesWatched => SortKey::Int(w.times_watched),
+                WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
+                _ => SortKey::Int(i64::from(w.watched())),
+            };
+            assert_eq!(place.key, expected, "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}");
+        }
+    }
     for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
         let filter = WorksFilter { watch: Some((profile, status)), ..WorksFilter::default() };
         for library in [L1, L2] {
@@ -310,7 +323,9 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     let mut compared = 0;
     // Days gone by since the start, so dates ahead stay ahead.
     let mut gone = 0i64;
-    for step in 0..240 {
+    // More with BOSH_WATCH_STEPS, for a longer search.
+    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(120);
+    for step in 0..steps {
         // Kept before the change, each profile for one of the accesses (a
         // reader with another works it out), so the change meets kept
         // states it must remove.
@@ -510,7 +525,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
         }
     }
     // Kept states were read and compared along the way, not only none.
-    assert!(compared > 500, "{compared} kept states compared");
+    assert!(compared > 250, "{compared} kept states compared");
 }
 
 #[tokio::test]

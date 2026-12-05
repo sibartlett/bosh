@@ -1385,9 +1385,13 @@ impl Evaluation<'_> {
         let scope = self.scope.libraries().map(|l| as_json(&l));
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let today = crate::now_ms(&self.catalog.context) / 1000;
+        let scope = self.scope.libraries().map(|l| as_json(&l));
         let rows = sqlx::query!(
-            r#"WITH watch_shows AS MATERIALIZED (SELECT id FROM works WHERE kind = 'show' AND ?1 = 'show'
-                                         AND ?2 IN ('watch_state')),
+            r#"WITH watch_shows AS MATERIALIZED (
+                 -- The shows in the rule's scope, when it reads their watch state.
+                 SELECT sh.id FROM works sh WHERE sh.kind = 'show' AND ?1 = 'show' AND ?2 IN ('watch_state')
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
+                               AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
@@ -1484,9 +1488,13 @@ watch AS MATERIALIZED (
         let db = self.catalog.db.read();
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let today = crate::now_ms(&self.catalog.context) / 1000;
+        let scope = self.scope.libraries().map(|l| as_json(&l));
         let rows = sqlx::query!(
-            r#"WITH watch_shows AS MATERIALIZED (SELECT id FROM works WHERE kind = 'show' AND ?1 = 'show'
-                                         AND ?2 IN ('times_watched', 'last_watched')),
+            r#"WITH watch_shows AS MATERIALIZED (
+                 -- The shows in the rule's scope, when it reads their watch state.
+                 SELECT sh.id FROM works sh WHERE sh.kind = 'show' AND ?1 = 'show' AND ?2 IN ('times_watched', 'last_watched')
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = sh.id
+                               AND (?7 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?7))))),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
            k.last_watched, k.last_played
@@ -1565,7 +1573,8 @@ watch AS MATERIALIZED (
             self.profile,
             libraries,
             rules,
-            today
+            today,
+            scope
         )
         .fetch_all(db)
         .await?;
