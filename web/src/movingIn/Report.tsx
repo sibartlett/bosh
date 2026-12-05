@@ -33,6 +33,7 @@ import {
   personNotKept,
   personWhy,
   pinOutcome,
+  orderLine,
   ruleNotKept,
   ruleWhy,
   stepName,
@@ -359,6 +360,8 @@ function Collections({ report }: { report: Report }) {
   const again = of(cols, "found_again").length;
   const boxSets = of(cols, "box_set");
   const byTool = cols.filter((c) => c.by_a_tool);
+  const madeSmart = smart.filter((c) => (c as CollectionBrought).made_smart);
+  const reordered = [...smart, ...of(lists, "smart")].filter((c) => c.not_kept?.some((k) => k.why === "order"));
   const differs = smart.filter(
     (c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0),
   );
@@ -394,6 +397,16 @@ function Collections({ report }: { report: Report }) {
             </SumItem>
           );
         })}
+        {madeSmart.length > 0 && (
+          <SumItem icon="check">
+            {t("report.cols.madeSmart", { count: madeSmart.length, list: andList(madeSmart.map((c) => c.title)) })}
+          </SumItem>
+        )}
+        {reordered.map((c) => (
+          <SumItem key={`${c.plex_key}-o`} icon="info">
+            {orderLine(c.title, c.not_kept?.find((k) => k.why === "order")?.part)}
+          </SumItem>
+        ))}
         {byTool.length > 0 && (
           <SumItem icon="info">
             {t("report.cols.byTool", { count: byTool.length, list: andList(byTool.map((c) => c.title)) })}

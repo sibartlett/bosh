@@ -902,7 +902,7 @@
         }</section>
       <section class="pb-section mv-r" id="mv-r-cols" aria-labelledby="mv-r-cols-h"><h2 id="mv-r-cols-h">Collections and playlists</h2>
         <ul class="mv-sum-list"><li>${svg("mvStack")}<span>25 collections, in Plex's order, with their labels</span></li>
-        <li>${svg("check")}<span>5 smart collections, their rules translated and checked against what Plex lists. <em>Unwatched 4K</em> lists 3 fewer here: the 3 aren't found here.</span></li>
+        <li>${svg("check")}<span>5 smart collections, their rules translated and checked against what Plex lists. <em>Unwatched 4K</em> lists 3 fewer here: the 3 aren't found here. <em>Favourites</em>: sorted by title. Bosh can't sort by your rating, as Plex did.</span></li>
         ${problems ? `<li class="is-look">${svg("alert", "mv-caution")}<span><strong>Recently rated by me</strong> came as an ordinary collection of the 40 titles Plex lists in it now: its rule asks when you rated a title, which Bosh doesn't keep. <a href="#library/collections">Make it smart again</a> with another rule.</span></li>` : ""}
         <li>${svg("list")}<span>14 playlists, each its owner's; 2 smart ones as rules</span></li></ul></section>
       <section class="pb-section mv-r" id="mv-r-edits" aria-labelledby="mv-r-edits-h"><h2 id="mv-r-edits-h">Matches and edits</h2>

@@ -32,6 +32,17 @@ pub const TAG_FIELDS: &[&str] = &[
     "contentRating",
 ];
 
+/// The prefix a filter's conditions may give a field of what it lists
+/// itself (`show.contentRating` on a show filter is the show's).
+fn own_prefix(kind: Option<u8>) -> Option<&'static str> {
+    match kind {
+        Some(1) => Some("movie."),
+        Some(2) => Some("show."),
+        Some(4) => Some("episode."),
+        _ => None,
+    }
+}
+
 /// What a library's tags are called, by field and Plex's id.
 pub type Tags = HashMap<String, HashMap<String, String>>;
 
@@ -147,11 +158,15 @@ pub fn read(content: &str) -> Filter {
 impl Filter {
     /// The tag fields its conditions name, to read Plex's lists of.
     pub fn tag_fields(&self) -> Vec<String> {
+        let prefix = own_prefix(self.kind);
         let mut fields: Vec<String> = self
             .parts
             .iter()
             .filter_map(|p| match p {
-                Part::Condition { field, .. } if TAG_FIELDS.contains(&field.as_str()) => Some(field.clone()),
+                Part::Condition { field, .. } => {
+                    let field = prefix.and_then(|p| field.strip_prefix(p)).unwrap_or(field);
+                    TAG_FIELDS.contains(&field).then(|| field.to_owned())
+                }
                 _ => None,
             })
             .collect();
@@ -165,6 +180,14 @@ impl Filter {
 /// conditions: its id.
 pub type Collections = HashMap<String, String>;
 
+/// A filter as a rule: the rule, and what of Plex's it keeps another way
+/// without changing what it lists (its order, when it has no limit).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Translated {
+    pub rule: Value,
+    pub notes: Vec<NotKept>,
+}
+
 /// The rule a filter becomes, for a library of `library_kind` (`movies`,
 /// `shows`; `None` for a playlist, of any library), or every part that
 /// can't be kept.
@@ -173,8 +196,9 @@ pub fn translate(
     tags: &Tags,
     collections: &Collections,
     library_kind: Option<&str>,
-) -> Result<Value, Vec<NotKept>> {
+) -> Result<Translated, Vec<NotKept>> {
     let mut problems = Vec::new();
+    let mut notes = Vec::new();
     let kind = match filter.kind {
         Some(1) => "movie",
         Some(2) => "show",
@@ -269,13 +293,18 @@ pub fn translate(
             Some((by, dir)) => (by, dir == "desc"),
             None => (first, false),
         };
+        // The filter's own kind's field is its own (`show.titleSort`).
+        let by = own_prefix(filter.kind).and_then(|p| by.strip_prefix(p)).unwrap_or(by);
         let ours = match by {
             "titleSort" | "title" => Some("title"),
             "year" => Some("year"),
             "originallyAvailableAt" => Some("released"),
             "addedAt" => Some("added"),
+            // A show's added is when its newest episode came.
+            "episode.addedAt" if filter.kind == Some(2) => Some("added"),
             "audienceRating" => Some("audience_rating"),
             "rating" => Some("critic_rating"),
+            "contentRating" => Some("content_rating"),
             "duration" => Some("duration"),
             "viewCount" => Some("times_watched"),
             "lastViewedAt" => Some("last_watched"),
@@ -288,7 +317,13 @@ pub fn translate(
             None if filter.limit.is_some() => {
                 problems.push(not_kept("sort", "no_such_field", format!("Plex sorts by {by}, which rules here don't")))
             }
-            None => {}
+            // Without one, it lists the same titles by title; the note
+            // names Plex's sort, for the report to say in words.
+            None => notes.push(not_kept(
+                by,
+                "order",
+                format!("Plex sorts by {by}, which rules here don't: it lists by title"),
+            )),
         }
     }
     if let Some(limit) = &filter.limit {
@@ -306,7 +341,7 @@ pub fn translate(
     }
     // Checked by its shape, as the catalog keeps it.
     catalog::SmartRule::parse(&rule)
-        .map(|r| r.to_json())
+        .map(|r| Translated { rule: r.to_json(), notes })
         .map_err(|problem| vec![not_kept("rule", "value", format!("The rule made of it can't be kept: {problem}"))])
 }
 
@@ -357,29 +392,54 @@ fn condition(
     collections: &Collections,
 ) -> Result<Vec<Value>, NotKept> {
     let part = field;
-    let no_op = || not_kept(part, "no_such_comparison", format!("Plex compares {field} in a way rules here can't"));
-    let bad = |v: &str| not_kept(part, "value", format!("Plex's value for {field} ({v}) can't be kept"));
-    if field.contains('.') {
-        return Err(not_kept(
-            part,
-            "no_such_field",
-            format!("Plex's condition on a show's seasons or episodes ({field}) has no match here"),
-        ));
-    }
+    let no_op = || not_kept(part, "no_such_comparison", format!("Plex compares {part} in a way rules here can't"));
+    let bad = |v: &str| not_kept(part, "value", format!("Plex's value for {part} ({v}) can't be kept"));
+    // A field of what the filter lists itself (`show.label` on a show
+    // filter), or of a show's episodes, or of its seasons.
+    // The viewer's watching of a show, prefixed, is left as Plex lists it:
+    // whether Plex means "some episode" or "every episode" isn't known.
+    // Their rating of a show is the show's own.
+    const VIEWER: &[&str] = &["unwatched", "inProgress", "viewCount", "lastViewedAt"];
+    let (field, of_episodes) = match field.split_once('.') {
+        None => (field, false),
+        Some((prefix, rest)) if prefix == kind && !(kind == "show" && VIEWER.contains(&rest)) => (rest, false),
+        Some(("episode", rest)) if kind == "show" => (rest, true),
+        Some(("show", _)) if kind == "show" => {
+            return Err(not_kept(
+                part,
+                "no_such_field",
+                format!("Plex's {part} may mean some of a show's episodes or all of them; rules here can't tell"),
+            ));
+        }
+        Some(("season", _)) if kind == "show" => {
+            return Err(not_kept(
+                part,
+                "no_such_field",
+                format!("Plex's condition on a show's seasons or episodes ({part}) has no match here"),
+            ));
+        }
+        Some(_) => return Err(not_kept(part, "no_such_field", format!("Plex's condition {part} has no match here"))),
+    };
     if values.is_empty() {
         return Err(bad(""));
+    }
+    if of_episodes {
+        // Shows with an episode released then, of those Plex has.
+        return match field {
+            "originallyAvailableAt" => date_condition(part, "episode_released", op, &one_value(part, values)?, true),
+            _ => Err(not_kept(
+                part,
+                "no_such_field",
+                format!("Plex's condition on a show's episodes ({part}) has no match here"),
+            )),
+        };
     }
     let set_op = |op: Op| match op {
         Op::Is => Some("is"),
         Op::IsNot => Some("is_not"),
         _ => None,
     };
-    let one = |values: &[String]| -> Result<String, NotKept> {
-        match values {
-            [v] => Ok(v.clone()),
-            _ => Err(not_kept(part, "value", format!("Plex compares {field} with several values at once"))),
-        }
-    };
+    let one = |values: &[String]| one_value(part, values);
     let c = |field: &str, op: &str, values: Vec<Value>| json!({ "field": field, "op": op, "values": values });
     match field {
         "title" | "editionTitle" => {
@@ -414,14 +474,12 @@ fn condition(
             let mut named = Vec::new();
             for v in values {
                 let name = names.and_then(|n| n.get(v)).cloned();
-                // Content ratings and studios are often their own ids.
+                // Content ratings are their own ids, whatever they look
+                // like ("06" is a rating, not a number), and studios often.
                 let name = match name {
                     Some(name) => name,
-                    None if matches!(field, "contentRating" | "studio" | "country" | "network")
-                        && v.parse::<u64>().is_err() =>
-                    {
-                        v.clone()
-                    }
+                    None if field == "contentRating" => v.clone(),
+                    None if matches!(field, "studio" | "country" | "network") && v.parse::<u64>().is_err() => v.clone(),
                     None => {
                         return Err(not_kept(
                             part,
@@ -532,40 +590,7 @@ fn condition(
                 "originallyAvailableAt" => "released",
                 _ => "last_watched",
             };
-            let value = one(values)?;
-            if let Some(relative) = value.strip_prefix('-') {
-                let digits: String = relative.chars().take_while(char::is_ascii_digit).collect();
-                let unit = match &relative[digits.len()..] {
-                    "d" => "days",
-                    "w" => "weeks",
-                    "mon" => "months",
-                    "y" => "years",
-                    _ => {
-                        return Err(not_kept(
-                            part,
-                            "unit",
-                            format!("Plex counts {field} back in hours or minutes; rules here count days at least"),
-                        ));
-                    }
-                };
-                let n: u64 = digits.parse().map_err(|_| bad(&value))?;
-                if n == 0 {
-                    return Err(bad(&value));
-                }
-                let op = match op {
-                    Op::Greater => "in_last",
-                    Op::Less => "not_in_last",
-                    _ => return Err(no_op()),
-                };
-                return Ok(vec![json!({ "field": ours, "op": op, "values": [n], "unit": unit })]);
-            }
-            let day = day_of(&value).ok_or_else(|| bad(&value))?;
-            let op = match op {
-                Op::Greater => "after",
-                Op::Less => "before",
-                _ => return Err(no_op()),
-            };
-            Ok(vec![c(ours, op, vec![day.into()])])
+            date_condition(part, ours, op, &one(values)?, false)
         }
         "resolution" => {
             let op = set_op(op).ok_or_else(no_op)?;
@@ -615,6 +640,55 @@ fn condition(
     }
 }
 
+/// A condition's one value, or why several can't be kept.
+fn one_value(part: &str, values: &[String]) -> Result<String, NotKept> {
+    match values {
+        [v] => Ok(v.clone()),
+        _ => Err(not_kept(part, "value", format!("Plex compares {part} with several values at once"))),
+    }
+}
+
+/// A date condition, absolute or relative (`-30d`), as `ours`. Of a show's
+/// episodes (`any`), "any of them before" is kept, but not "none of them in
+/// the last…", which isn't what Plex's "one of them before then" says.
+fn date_condition(part: &str, ours: &str, op: Op, value: &str, any: bool) -> Result<Vec<Value>, NotKept> {
+    let no_op = || not_kept(part, "no_such_comparison", format!("Plex compares {part} in a way rules here can't"));
+    let bad = |v: &str| not_kept(part, "value", format!("Plex's value for {part} ({v}) can't be kept"));
+    if let Some(relative) = value.strip_prefix('-') {
+        let digits: String = relative.chars().take_while(char::is_ascii_digit).collect();
+        let unit = match &relative[digits.len()..] {
+            "d" => "days",
+            "w" => "weeks",
+            "mon" => "months",
+            "y" => "years",
+            _ => {
+                return Err(not_kept(
+                    part,
+                    "unit",
+                    format!("Plex counts {part} back in hours or minutes; rules here count days at least"),
+                ));
+            }
+        };
+        let n: u64 = digits.parse().map_err(|_| bad(value))?;
+        if n == 0 {
+            return Err(bad(value));
+        }
+        let op = match op {
+            Op::Greater => "in_last",
+            Op::Less if !any => "not_in_last",
+            _ => return Err(no_op()),
+        };
+        return Ok(vec![json!({ "field": ours, "op": op, "values": [n], "unit": unit })]);
+    }
+    let day = day_of(value).ok_or_else(|| bad(value))?;
+    let op = match op {
+        Op::Greater => "after",
+        Op::Less => "before",
+        _ => return Err(no_op()),
+    };
+    Ok(vec![json!({ "field": ours, "op": op, "values": [day] })])
+}
+
 /// A day as `YYYY-MM-DD`, from Plex's: the same, or seconds since 1970.
 fn day_of(value: &str) -> Option<String> {
     let value = value.trim();
@@ -659,7 +733,7 @@ mod tests {
         );
         assert_eq!(filter.section.as_deref(), Some("1"));
         assert_eq!(filter.tag_fields(), ["genre"]);
-        let rule = translate(&filter, &tags(), &Collections::new(), Some("movies")).unwrap();
+        let rule = translate(&filter, &tags(), &Collections::new(), Some("movies")).unwrap().rule;
         assert_eq!(rule["kind"], "movie");
         assert_eq!(rule["limit"], 20);
         assert_eq!(rule["sort"], json!({ "by": "added", "descending": true }));
@@ -701,7 +775,7 @@ mod tests {
             "/library/sections/1/all?type=1&collection=7&userRating%3E%3E=0&viewCount%3E%3E=2\
              &originallyAvailableAt%3C%3C=2000-01-01&duration%3E%3E=5400000&audioLanguage=fr",
         );
-        let rule = translate(&filter, &tags(), &collections, Some("movies")).unwrap();
+        let rule = translate(&filter, &tags(), &collections, Some("movies")).unwrap().rule;
         let all = rule["match"]["all"].as_array().unwrap();
         assert_eq!(all[0]["field"], "collection");
         assert_eq!(all[1], json!({ "field": "my_rating", "op": "set" }));
@@ -717,5 +791,268 @@ mod tests {
         assert_eq!(day_of("1700000000").as_deref(), Some("2023-11-14"));
         assert_eq!(day_of("2024-02-30").as_deref(), Some("2024-02-30"), "the catalog checks the day");
         assert_eq!(day_of("soon"), None);
+    }
+
+    /// Plex's lists for a library of movies or shows, as Plex Media Server
+    /// 1.43 gives them: labels by number, content ratings by their text.
+    fn owners_tags(ratings: &[&str]) -> Tags {
+        let mut tags = Tags::new();
+        let labels = [
+            ("48228", "Based on a Book"),
+            ("48231", "Based on a Comic"),
+            ("48233", "Based on a True Story"),
+            ("50521", "Override: Kids"),
+            ("50522", "Override: Adult"),
+            ("86523", "Christmas Movies"),
+        ];
+        tags.insert("label".into(), labels.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect());
+        tags.insert("contentRating".into(), ratings.iter().map(|r| ((*r).to_owned(), (*r).to_owned())).collect());
+        tags
+    }
+
+    fn owners(content: &str, library: &str, ratings: &[&str]) -> Translated {
+        let filter = read(content);
+        translate(&filter, &owners_tags(ratings), &Collections::new(), Some(library))
+            .unwrap_or_else(|problems| panic!("{content}: {problems:?}"))
+    }
+
+    const RATINGS: &[&str] = &["02", "03", "04", "05", "06", "07", "12", "15", "18"];
+
+    fn label(op: &str, name: &str) -> Value {
+        json!({ "field": "label", "op": op, "values": [name] })
+    }
+
+    fn rating(op: &str, age: &str) -> Value {
+        json!({ "field": "content_rating", "op": op, "values": [age] })
+    }
+
+    #[test]
+    fn labelled_movies_translate() {
+        let christmas = owners("/library/sections/1/all?type=1&sort=titleSort&label=86523", "movies", RATINGS);
+        assert_eq!(
+            christmas.rule,
+            json!({ "version": 1, "kind": "movie", "match": { "all": [label("is", "Christmas Movies")] },
+                    "sort": { "by": "title", "descending": false } })
+        );
+        assert!(christmas.notes.is_empty());
+        for (id, name) in
+            [("48228", "Based on a Book"), ("48231", "Based on a Comic"), ("48233", "Based on a True Story")]
+        {
+            let based = owners(
+                &format!("/library/sections/1/all?type=1&sort=originallyAvailableAt:desc&label={id}"),
+                "movies",
+                RATINGS,
+            );
+            assert_eq!(
+                based.rule,
+                json!({ "version": 1, "kind": "movie", "match": { "all": [label("is", name)] },
+                        "sort": { "by": "released", "descending": true } })
+            );
+        }
+    }
+
+    #[test]
+    fn newly_released_movies_translate() {
+        let newly = owners(
+            "/library/sections/1/all?type=1&sort=originallyAvailableAt:desc&push=1&originallyAvailableAt%3E%3E=-90d&pop=1",
+            "movies",
+            RATINGS,
+        );
+        assert_eq!(
+            newly.rule,
+            json!({ "version": 1, "kind": "movie",
+                    "match": { "all": [ { "all": [
+                        { "field": "released", "op": "in_last", "values": [90], "unit": "days" } ] } ] },
+                    "sort": { "by": "released", "descending": true } })
+        );
+    }
+
+    #[test]
+    fn the_best_of_each_decade_translates() {
+        for decade in [1980, 1990, 2000, 2010, 2020] {
+            let best = owners(
+                &format!("/library/sections/1/all?type=1&limit=100&sort=rating:desc&push=1&decade={decade}&pop=1"),
+                "movies",
+                RATINGS,
+            );
+            assert_eq!(
+                best.rule,
+                json!({ "version": 1, "kind": "movie",
+                        "match": { "all": [ { "all": [ { "field": "decade", "op": "is", "values": [decade] } ] } ] },
+                        "sort": { "by": "critic_rating", "descending": true }, "limit": 100 })
+            );
+        }
+    }
+
+    #[test]
+    fn content_ratings_and_labels_in_nested_groups_translate() {
+        // ((not 06 and not 05 and not 04 and not 03 and not Kids) or Adult),
+        // youngest first.
+        let hidden = owners(
+            "/library/sections/1/all?type=1&sort=contentRating&push=1&push=1&contentRating!=06&and=1\
+             &contentRating!=05&and=1&contentRating!=04&and=1&contentRating!=03&and=1&label!=50521&pop=1\
+             &or=1&label=50522&pop=1",
+            "movies",
+            RATINGS,
+        );
+        assert_eq!(
+            hidden.rule,
+            json!({ "version": 1, "kind": "movie", "match": { "all": [ { "any": [
+                { "all": [ rating("is_not", "06"), rating("is_not", "05"), rating("is_not", "04"),
+                           rating("is_not", "03"), label("is_not", "Override: Kids") ] },
+                label("is", "Override: Adult") ] } ] },
+                "sort": { "by": "content_rating", "descending": false } })
+        );
+        assert!(hidden.notes.is_empty(), "Plex's order is kept: {:?}", hidden.notes);
+        // (06 or 05 or 04 or 03 or Kids) and not Adult, oldest first.
+        let visible = owners(
+            "/library/sections/1/all?type=1&sort=contentRating:desc&push=1&contentRating=06&or=1&contentRating=05\
+             &or=1&contentRating=04&or=1&contentRating=03&or=1&label=50521&pop=1&and=1&label!=50522",
+            "movies",
+            RATINGS,
+        );
+        assert_eq!(
+            visible.rule,
+            json!({ "version": 1, "kind": "movie", "match": { "all": [
+                { "any": [ rating("is", "06"), rating("is", "05"), rating("is", "04"), rating("is", "03"),
+                           label("is", "Override: Kids") ] },
+                label("is_not", "Override: Adult") ] },
+                "sort": { "by": "content_rating", "descending": true } })
+        );
+        assert!(visible.notes.is_empty());
+    }
+
+    #[test]
+    fn a_content_rating_missing_from_plexs_list_is_its_own_text() {
+        // No movie rated 03 or 04 now: Plex leaves them out of its list,
+        // and the rating is still the text Plex compares.
+        let visible = owners(
+            "/library/sections/1/all?type=1&push=1&contentRating=06&or=1&contentRating=03&or=1&contentRating=04\
+             &pop=1",
+            "movies",
+            &["06"],
+        );
+        assert_eq!(
+            visible.rule["match"],
+            json!({ "all": [ { "any": [ rating("is", "06"), rating("is", "03"), rating("is", "04") ] } ] })
+        );
+        let unlisted = read("/library/sections/1/all?type=1&contentRating=06");
+        assert_eq!(unlisted.tag_fields(), ["contentRating"]);
+        let rule = translate(&unlisted, &Tags::new(), &Collections::new(), Some("movies")).unwrap().rule;
+        assert_eq!(rule["match"], json!({ "all": [rating("is", "06")] }));
+    }
+
+    #[test]
+    fn a_show_filters_show_fields_are_the_shows() {
+        let newly = owners(
+            "/library/sections/2/all?type=2&sort=originallyAvailableAt:desc&push=1\
+             &show.originallyAvailableAt%3E%3E=-90d&pop=1",
+            "shows",
+            RATINGS,
+        );
+        assert_eq!(
+            newly.rule,
+            json!({ "version": 1, "kind": "show",
+                    "match": { "all": [ { "all": [
+                        { "field": "released", "op": "in_last", "values": [90], "unit": "days" } ] } ] },
+                    "sort": { "by": "released", "descending": true } })
+        );
+        let hidden_content = "/library/sections/2/all?type=2&sort=contentRating&push=1&push=1\
+             &show.contentRating!=06&and=1&show.contentRating!=05&and=1&show.contentRating!=04&and=1\
+             &show.label!=50521&pop=1&or=1&show.label=50522&pop=1";
+        assert_eq!(read(hidden_content).tag_fields(), ["contentRating", "label"]);
+        let hidden = owners(hidden_content, "shows", RATINGS);
+        assert_eq!(
+            hidden.rule,
+            json!({ "version": 1, "kind": "show", "match": { "all": [ { "any": [
+                { "all": [ rating("is_not", "06"), rating("is_not", "05"), rating("is_not", "04"),
+                           label("is_not", "Override: Kids") ] },
+                label("is", "Override: Adult") ] } ] },
+                "sort": { "by": "content_rating", "descending": false } })
+        );
+        assert!(hidden.notes.is_empty());
+        let visible = owners(
+            "/library/sections/2/all?type=2&sort=contentRating:desc&push=1&show.contentRating=06&or=1\
+             &show.contentRating=05&or=1&show.contentRating=04&or=1&show.label=50521&pop=1&and=1\
+             &show.label!=50522",
+            "shows",
+            RATINGS,
+        );
+        assert_eq!(
+            visible.rule,
+            json!({ "version": 1, "kind": "show", "match": { "all": [
+                { "any": [ rating("is", "06"), rating("is", "05"), rating("is", "04"),
+                           label("is", "Override: Kids") ] },
+                label("is_not", "Override: Adult") ] },
+                "sort": { "by": "content_rating", "descending": true } })
+        );
+        assert!(visible.notes.is_empty());
+    }
+
+    #[test]
+    fn a_show_filters_episode_dates_are_its_episodes() {
+        let new_episodes = owners(
+            "/library/sections/2/all?type=2&sort=originallyAvailableAt:desc&push=1\
+             &episode.originallyAvailableAt%3E%3E=-7d&pop=1",
+            "shows",
+            RATINGS,
+        );
+        assert_eq!(
+            new_episodes.rule,
+            json!({ "version": 1, "kind": "show",
+                    "match": { "all": [ { "all": [
+                        { "field": "episode_released", "op": "in_last", "values": [7], "unit": "days" } ] } ] },
+                    "sort": { "by": "released", "descending": true } })
+        );
+        // One of its episodes before then, yes; "more than a week ago"
+        // can't be said of any one episode here.
+        let old = read("/library/sections/2/all?type=2&episode.originallyAvailableAt%3C%3C=2001-01-01");
+        let rule = translate(&old, &Tags::new(), &Collections::new(), Some("shows")).unwrap().rule;
+        assert_eq!(
+            rule["match"]["all"][0],
+            json!({ "field": "episode_released", "op": "before", "values": ["2001-01-01"] })
+        );
+        let longer = read("/library/sections/2/all?type=2&episode.originallyAvailableAt%3C%3C=-7d");
+        let problems = translate(&longer, &Tags::new(), &Collections::new(), Some("shows")).unwrap_err();
+        assert_eq!(problems[0].why, "no_such_comparison");
+        // A movie filter's isn't a show's.
+        let movies = read("/library/sections/1/all?type=1&episode.originallyAvailableAt%3E%3E=-7d");
+        let problems = translate(&movies, &Tags::new(), &Collections::new(), Some("movies")).unwrap_err();
+        assert_eq!(problems[0].why, "no_such_field");
+    }
+
+    #[test]
+    fn a_sort_rules_lack_with_a_limit_is_never_dropped() {
+        let filter = read("/library/sections/1/all?type=1&sort=userRating&limit=10&label=86523");
+        let problems = translate(&filter, &owners_tags(RATINGS), &Collections::new(), Some("movies")).unwrap_err();
+        assert_eq!((problems[0].part.as_str(), problems[0].why.as_str()), ("sort", "no_such_field"));
+    }
+
+    #[test]
+    fn a_sort_rules_lack_without_a_limit_lists_by_title_naming_plexs() {
+        // Its own kind's prefix is its own; the note names the field.
+        let filter = read("/library/sections/2/all?type=2&sort=show.userRating:desc&label=86523");
+        let found = translate(&filter, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "title", "descending": false }));
+        assert_eq!(found.notes.len(), 1);
+        assert_eq!((found.notes[0].part.as_str(), found.notes[0].why.as_str()), ("userRating", "order"));
+        let titled = read("/library/sections/2/all?type=2&sort=show.titleSort:desc&label=86523");
+        let found = translate(&titled, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "title", "descending": true }));
+        assert!(found.notes.is_empty());
+        let newest = read("/library/sections/2/all?type=2&sort=episode.addedAt:desc&label=86523");
+        let found = translate(&newest, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert_eq!(found.rule["sort"], json!({ "by": "added", "descending": true }));
+    }
+
+    #[test]
+    fn a_shows_own_rating_is_kept_but_not_its_watching() {
+        let rated = read("/library/sections/2/all?type=2&show.userRating%3E%3E=5");
+        let rule = translate(&rated, &Tags::new(), &Collections::new(), Some("shows")).unwrap().rule;
+        assert_eq!(rule["match"]["all"][0], json!({ "field": "my_rating", "op": "at_least", "values": [6] }));
+        let watched = read("/library/sections/2/all?type=2&show.inProgress=1&season.year=2001");
+        let problems = translate(&watched, &Tags::new(), &Collections::new(), Some("shows")).unwrap_err();
+        assert!(problems[0].words.contains("some of a show's episodes"), "{problems:?}");
+        assert!(problems[1].words.contains("seasons or episodes"), "{problems:?}");
     }
 }

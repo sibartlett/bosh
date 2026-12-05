@@ -45,6 +45,8 @@ export interface BuilderContext {
   library?: string;
   /** Labels are offered (administrators and an account's main profile). */
   labels: boolean;
+  /** The kind the rule finds: some fields are for one kind only. */
+  kind?: string;
   /** The library's collections, for "Collection is …". */
   collections: Collection[];
   /** What's wrong with a condition, by its key. */
@@ -64,7 +66,10 @@ function offered(context: BuilderContext): { name: string; fields: string[] }[] 
   return FIELD_GROUPS.map((group) => ({
     name: group.name,
     fields: group.fields.filter(
-      (field) => (field !== "label" || context.labels) && (field !== "collection" || !!context.library),
+      (field) =>
+        (field !== "label" || context.labels) &&
+        (field !== "collection" || !!context.library) &&
+        (fieldSpec(field)?.kinds?.includes(context.kind ?? "") ?? true),
     ),
   })).filter((group) => group.fields.length > 0);
 }

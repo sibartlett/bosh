@@ -1342,7 +1342,7 @@ impl Catalog {
         let sort = crate::rules::works_sort_named(sort);
         let mut keys = Vec::with_capacity(lists.len());
         for (library, works) in lists {
-            keys.push(self.sort_keys(access, profile, works, sort, Some(vec![*library])).await?);
+            keys.push(self.sort_keys(access, profile, works, (sort, descending), Some(vec![*library])).await?);
         }
         let before = |a: &WorksAfter, b: &WorksAfter| {
             let by_key = if descending { b.key.sql_cmp(&a.key) } else { a.key.sql_cmp(&b.key) };

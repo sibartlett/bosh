@@ -601,3 +601,172 @@ async fn replacing_a_playlists_entries_keeps_those_the_caller_doesnt_see_in_plac
     let works: Vec<Uuid> = f.catalog.playlist_entries(&all, &playlist).await.unwrap().iter().map(|e| e.work).collect();
     assert_eq!(works, [heat, paddington]);
 }
+
+#[tokio::test]
+async fn a_show_rule_finds_shows_by_their_episodes_release_dates() {
+    let f = fixture().await;
+    const TV: Uuid = Uuid::from_u128(1002);
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'TV', 'shows', 3, 'en', 'US', 0, 0)",
+    )
+    .bind(TV)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // Each show: premiered in 2001, one season; its episodes' dates, and
+    // whether each has a copy here. Now is 2026-11-16.
+    let shows: [(u128, &[(&str, i64)]); 3] = [
+        (100, &[("2001-01-01", 1), ("2026-11-12", 1)]),
+        (200, &[("2001-01-01", 1), ("2026-10-01", 1)]),
+        // Its new episode isn't here: Plex lists only what it has.
+        (300, &[("2001-01-01", 1), ("2026-11-14", 0)]),
+    ];
+    for (n, episodes) in shows {
+        let (show, season) = (Uuid::from_u128(n), Uuid::from_u128(n + 1));
+        let mut works =
+            vec![(show, "show", None, None, Some("2001-01-01"), 1), (season, "season", Some(show), Some(1), None, 1)];
+        for (i, (date, copies)) in episodes.iter().enumerate() {
+            let id = Uuid::from_u128(n + 2 + i as u128);
+            works.push((id, "episode", Some(season), Some(i as i64 + 1), Some(*date), *copies));
+        }
+        for (id, kind, parent, index, date, copies) in works {
+            sqlx::query(
+                r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", date, origin, seq)
+                   VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'title', ?5, ?6, 'provider', 0)"#,
+            )
+            .bind(id)
+            .bind(kind)
+            .bind(parent)
+            .bind(show)
+            .bind(index)
+            .bind(date)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .bind(TV)
+            .bind(id)
+            .bind(parent)
+            .bind(show)
+            .bind(kind)
+            .bind(copies)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+    }
+    // Show 300's new episode has a copy in another library.
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'More TV', 'shows', 4, 'en', 'US', 0, 0)",
+    )
+    .bind(Uuid::from_u128(1003))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+         VALUES (?1, ?2, ?3, ?4, 'episode', 1)",
+    )
+    .bind(Uuid::from_u128(1003))
+    .bind(Uuid::from_u128(303))
+    .bind(Uuid::from_u128(301))
+    .bind(Uuid::from_u128(300))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let all = Access::everything();
+    let scope = RuleScope::Library(TV);
+    let week = json!({ "version": 1, "kind": "show", "match": { "all": [
+        { "field": "episode_released", "op": "in_last", "values": [7], "unit": "days" } ] } });
+    assert_eq!(f.found(&all, week.clone(), scope).await, vec![Uuid::from_u128(100)], "only where it looks");
+    let mut everywhere = f.found(&all, week, RuleScope::Everywhere).await;
+    everywhere.sort();
+    assert_eq!(everywhere, vec![Uuid::from_u128(100), Uuid::from_u128(300)]);
+    // Any of its episodes: each show has one from 2001.
+    let before = json!({ "version": 1, "kind": "show", "match": { "all": [
+        { "field": "episode_released", "op": "before", "values": ["2002-01-01"] } ] } });
+    assert_eq!(f.found(&all, before, scope).await.len(), 3);
+    // The show's own date isn't its episodes'.
+    let premiered = json!({ "version": 1, "kind": "show", "match": { "all": [
+        { "field": "released", "op": "in_last", "values": [7], "unit": "days" } ] } });
+    assert!(f.found(&all, premiered, scope).await.is_empty());
+    // Only rules finding shows have it.
+    let movies = json!({ "version": 1, "kind": "movie", "match": { "all": [
+        { "field": "episode_released", "op": "in_last", "values": [7], "unit": "days" } ] } });
+    let problem = SmartRule::parse(&movies).unwrap_err();
+    assert_eq!((problem.condition, problem.part), (vec![0], "field"));
+    assert_eq!(problem.why.key(), "catalog.rules.onlyShows");
+}
+
+#[tokio::test]
+async fn a_rule_sorts_by_content_rating_as_the_age_it_stands_for() {
+    let mut f = fixture().await;
+    // Each: its rating, the country it was given in, and the age that
+    // makes it; a bare age is its number, and unrated has none.
+    let rated: [(&str, Option<&str>, Option<&str>); 7] = [
+        ("Bravo", Some("A"), Some("IN")),       // adults in India: 18
+        ("Alpha", Some("A"), Some("DK")),       // all ages in Denmark: 0
+        ("Delta", Some("06"), None),            // 6
+        ("Echo", None, None),                   // unrated
+        ("Charlie", Some("PG-13"), Some("US")), // 13
+        ("Foxtrot", Some("12"), Some("GB")),    // 12
+        ("Golf", Some("12A"), Some("GB")),      // 12, tied with Foxtrot
+    ];
+    let mut ids = Vec::new();
+    for (title, rating, country) in rated {
+        let id = f.movie(title, 2000, &[], 7.0, MOVIES, 1).await;
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query("UPDATE works SET content_rating = ?2, rating_country = ?3, min_age = NULL WHERE id = ?1")
+            .bind(id)
+            .bind(rating)
+            .bind(country)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        ids.push((title, id));
+    }
+    f.catalog.rate_all().await.unwrap();
+    let named = |found: Vec<Uuid>| -> Vec<&str> {
+        found.iter().map(|id| ids.iter().find(|(_, i)| i == id).unwrap().0).collect()
+    };
+    let all = Access::everything();
+    let rule = |descending: bool| {
+        json!({ "version": 1, "kind": "movie", "match": { "all": [] },
+                "sort": { "by": "content_rating", "descending": descending } })
+    };
+    // Youngest first, ties by title, unrated last.
+    let youngest = named(f.found(&all, rule(false), RuleScope::Library(MOVIES)).await);
+    assert_eq!(youngest, ["Alpha", "Delta", "Foxtrot", "Golf", "Charlie", "Bravo", "Echo"]);
+    // Oldest first, ties still by title, unrated still last.
+    let oldest = named(f.found(&all, rule(true), RuleScope::Library(MOVIES)).await);
+    assert_eq!(oldest, ["Bravo", "Charlie", "Foxtrot", "Golf", "Delta", "Alpha", "Echo"]);
+    // A page at a time agrees, unrated last too.
+    let rule = SmartRule::parse(&rule(true)).unwrap();
+    let (mut paged, mut after) = (Vec::new(), None);
+    loop {
+        let page = f
+            .catalog
+            .evaluate_rule_after(&all, PROFILE, &rule, RuleScope::Library(MOVIES), None, after.as_ref(), 2, 100)
+            .await
+            .unwrap();
+        paged.extend(page.items.iter().map(|w| w.id));
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(named(paged), oldest);
+    // Two lists merged, as a Home row shares them: unrated last still.
+    let id = |title: &str| ids.iter().find(|(t, _)| *t == title).unwrap().1;
+    let lists = [(MOVIES, vec![id("Bravo"), id("Delta"), id("Echo")]), (MOVIES, vec![id("Charlie"), id("Alpha")])];
+    let merged = f.catalog.merge_in_order(&all, PROFILE, &lists, ("content_rating", true)).await.unwrap();
+    assert_eq!(named(merged), ["Bravo", "Charlie", "Delta", "Alpha", "Echo"]);
+}

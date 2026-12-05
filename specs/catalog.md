@@ -743,7 +743,8 @@ listed, so its works follow the library:
 
 - **Conditions** on any field listings filter on: title, year and decade,
   dates (released, added, last watched) absolute or relative ("in the last
-  30 days"), genre, label, collection, studio, network, country, credits
+  30 days"), for shows their episodes' release dates ("shows with an
+  episode released in the last 7 days", of the episodes here), genre, label, collection, studio, network, country, credits
   (actor, director, writer, producer), content rating, ratings (critics',
   audience's, the person's own), duration, resolution, HDR, edition, audio
   and subtitle languages; with is, is not, contains, before, after,
@@ -755,7 +756,12 @@ listed, so its works follow the library:
   thriller) and unwatched" can be said.
 - **The kind it lists** (movies, shows, seasons, episodes, artists, albums,
   tracks), a **sort**, and an optional **limit** ("the 20 most recently
-  added").
+  added"). The sorts: title, year, released, added, audience and critic
+  rating, content rating, duration, times watched, last watched, random.
+  Content rating sorts by the age the rating stands for, as limits read
+  it (by the country it was given in; a bare age, "06", is 6;
+  [accounts.md](accounts.md#limits)): ascending is youngest first, and
+  unrated comes last either way; ties by title.
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.

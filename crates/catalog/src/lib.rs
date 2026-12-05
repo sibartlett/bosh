@@ -116,7 +116,7 @@ pub use ranks::{
 };
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
-    RulePlace, RuleProblem, RuleScope, SmartRule, UNITS, rule_fields,
+    RulePlace, RuleProblem, RuleScope, SHOW_FIELDS, SmartRule, UNITS, rule_fields,
 };
 pub use scanned::{
     FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,

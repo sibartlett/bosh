@@ -49,6 +49,9 @@ pub enum WorksSort {
     Watched,
     /// Its age rating's age, unrated first.
     AgeRating,
+    /// Its age rating's age (the age a limit reads it as), unrated last
+    /// either way: a smart rule's "content rating".
+    RatingAge,
     /// Its first studio by name.
     Studio,
     /// Shows after movies and episodes, ascending, as Jellyfin's `IsFolder`
@@ -76,6 +79,7 @@ impl WorksSort {
             Self::LastPlayed => "played_at",
             Self::Watched => "watched",
             Self::AgeRating => "age",
+            Self::RatingAge => "rating_age",
             Self::Studio => "studio",
             Self::Folders => "folders",
             Self::Listed => "listed",
@@ -271,7 +275,7 @@ fn list_json<T: Clone + Into<serde_json::Value>>(values: &[T]) -> Option<String>
 
 impl Catalog {
     /// Where each of `works` (movies, shows and episodes `access` sees, in
-    /// `libraries` when it's some) is in `sort` for `profile`, as listings
+    /// `libraries` when it's some) is in `sort`, either way, for `profile`, as listings
     /// sort them: its key (a show's watch counts by its episodes the
     /// profile sees), then its sort title and id. Others are left out.
     pub async fn sort_keys(
@@ -279,7 +283,7 @@ impl Catalog {
         access: &Access,
         profile: Uuid,
         works: &[Uuid],
-        sort: WorksSort,
+        (sort, descending): (WorksSort, bool),
         libraries: Option<Vec<Uuid>>,
     ) -> Result<HashMap<Uuid, WorksAfter>, CatalogError> {
         let mut keys = HashMap::with_capacity(works.len());
@@ -290,6 +294,9 @@ impl Catalog {
                 only: Some(chunk.to_vec()),
                 profile: Some(profile),
                 sort,
+                // A key can be the direction's: unrated content ratings
+                // come last either way.
+                descending,
                 limit: u32::try_from(chunk.len()).unwrap_or(QUERIED_AT_MOST),
                 ..WorksQuery::default()
             };
@@ -443,6 +450,7 @@ impl Catalog {
                          ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
                                WHERE st.profile_id = ?18 AND st.work_id = w.id) END
                        WHEN 'age' THEN COALESCE(w.min_age, -1)
+                       WHEN 'rating_age' THEN COALESCE(w.min_age, CASE WHEN ?20 = 1 THEN -1 ELSE 1000 END)
                        WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
                                            AND t.kind = 'studio')
                        WHEN 'folders' THEN w.kind = 'show'

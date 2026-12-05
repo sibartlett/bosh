@@ -189,6 +189,7 @@ function Editor(props: {
   const context: BuilderContext = {
     library: target.kind === "collection" ? target.library : undefined,
     labels: seesLabels(me),
+    kind: rule.kind,
     collections,
     problems,
   };
@@ -374,7 +375,7 @@ function Editor(props: {
     (by): { by: string; descending: boolean }[] =>
       by === "random"
         ? [{ by, descending: false }]
-        : by === "title"
+        : by === "title" || by === "content_rating"
           ? [
               { by, descending: false },
               { by, descending: true },
