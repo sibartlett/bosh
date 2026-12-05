@@ -19,9 +19,11 @@ work (its candidates by title or by id, `/api/v1/metadata/candidates`,
 with their posters served by Bosh, `/api/v1/metadata/posters/…`, shared
 with Needs a match; matching it by hand, `POST /works/{id}/match`, with
 the works named alike in its folder when it's waiting; its editable
-details, `GET` and `PATCH /works/{id}/fields`; its pictures to choose
+details, `GET` and `PATCH /works/{id}/fields` (every field sent written all or none); its pictures to choose
 from, `GET /works/{id}/artwork` and `/artwork/options/{option}`, and the
-choice, `PUT /works/{id}/artwork/{kind}`; and scanning its folder,
+choice, `PUT /works/{id}/artwork/{kind}`, or several kinds at once, all
+or none, `PATCH /works/{id}/artwork` with `{ "choose": { "poster": id |
+null, "backdrop": … } }`; and scanning its folder,
 `POST /works/{id}/scan`), a show with its facts, credits, order, air
 dates and seasons counted (`/api/v1/shows/{id}`) and a season's episodes,
 with their numbers, air dates, stills, copies and the profile's place

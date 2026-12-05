@@ -31,9 +31,10 @@ as watched or unwatched (said under the actions with Undo; a film marked
 watched part way through keeps its place, and Mark as unwatched says
 "Back to Resume" with the time left), and for administrators also
 Fix the match (the candidates with their scores and why, searching again,
-or an id from TMDB or IMDb), Edit details (each field saved as it's left,
-with the value it replaced and a way back), Choose artwork (poster and
-backdrop, each picture with its language, or the automatic choice) and
+or an id from TMDB or IMDb), Edit details (a draft of its fields, written together on Save,
+with the value each replaced and a way back), Choose artwork (poster and
+backdrop, each picture with its language, or the automatic choice,
+written together on Save) and
 Scan its folder, and Copies and files folded at the foot (each copy's
 files, and its seek previews: made, being made and how far, in line,
 not made yet (in the backlog), couldn't be made with Try again and then what came of it, off for its
@@ -533,9 +534,39 @@ What it shows and in what order comes with the work from the server:
   not chosen again; below them, searching again with another title or
   year, and entering an id (TMDB's, or IMDb's looked up on TMDB). A work
   matched to one already in the libraries joins it, and the page goes
-  there. Edit details saves each field as it's left. Choose artwork saves
-  a choice at once; the automatic choice gives it back to the server.
+  there. Edit details and Choose artwork hold a draft and write nothing
+  until Save (DESIGN.md#saving-in-a-dialog): Save is grayed out until
+  something changes, sends every change in one request (`PATCH
+  /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
+  picture), written all or none, and then the dialog closes, focus goes
+  back to More and the change is said quietly ("Saved: Tenet's title and
+  genres."). An empty title, or a value the server refuses, is said by its
+  field and nothing is saved. Enter in a one-line field is Save (not
+  while composing text); while it saves, the fields are read-only. A
+  field's Use TMDB's only puts the value it
+  replaced back in the form ("It goes back on Save."), with Keep mine to
+  undo it. In Choose artwork the automatic choice gives the picture back
+  to the server.
   Scan its folder scans the locations its files are in.
+
+## Dialogs that edit
+
+Every dialog that edits (Edit details, Choose artwork, a channel, a
+provider, an XMLTV guide, renaming a group, a recording rule, a PIN, the
+backups' passphrase, raising logging, setting a password, adding a
+profile, making an account, a new app) writes nothing until its Save, and
+is built on the shared `Dialog`'s `editor` (`web/src/ui/backOut.tsx`).
+Backing out (Cancel, Escape, the close button, a click pressed and let go
+outside it, a TV remote's Back) closes it at once when nothing changed,
+and otherwise asks **Discard changes?** in a small dialog over it, with
+Keep editing focused and Discard changes in danger text; Keep editing
+(or Escape or Back on the question) returns with focus where it was.
+Escape is caught on keydown, so a second Escape can't close it without
+asking; a held Escape, or one that ends composing text, is ignored. While
+it saves it can't be closed. Closing or reloading the tab while one has
+changes asks as the browser does. A dialog that keeps its values in its
+controls is changed when a control the person used differs from its
+value when it showed.
 
 ## A person's page
 
