@@ -1244,7 +1244,9 @@ where it is and the target growing around it.
   one, and a tap outside closes it without doing anything else.
 - Dialogs (`<dialog>`, modal) for questions and the administrator's
   editors: a `heading`, a line saying what will happen, the action named
-  for what it does ("Remove the library"), and Cancel.
+  for what it does ("Remove the library"), and Cancel. A dialog that
+  edits never saves on its own: nothing is written until its Save
+  ([Saving in a dialog](#saving-in-a-dialog)).
 
 ### Form fields and errors
 
@@ -3103,7 +3105,8 @@ says what it does and that no address leaves the server.
 
 ### Confirming before what can't be undone
 
-Undoable changes save on their own. Anything that can't be undone (the
+On a page, undoable changes save on their own; a dialog waits for its
+Save ([Saving in a dialog](#saving-in-a-dialog)). Anything that can't be undone (the
 files are gone, removing a library) asks first in a dialog naming the
 consequence, with the action named for what it does. Where files are
 involved, it says first that nothing on disk is touched ("Forget the 212
@@ -3210,10 +3213,61 @@ whether the device is in front of them; name the result in the button
 
 ### Saving on its own
 
-Settings fields save when they change and say "Saved" quietly beside
-themselves (`role="status"`); a wrong value shows its error and isn't
-saved; a change that needs a restart says so and offers it
-(`index.html#settings/playback`, `#settings/server`).
+On a page (Settings, Account, a profile's limits, Appearance, a box set's
+editor, Rows on Home), fields save when they change and say "Saved"
+quietly beside themselves (`role="status"`); a wrong value shows its error
+and isn't saved; a change that needs a restart says so and offers it
+(`index.html#settings/playback`, `#settings/server`). Only pages save on
+their own; a dialog never does.
+
+### Saving in a dialog
+
+A dialog is somewhere to decide, and people expect to be able to back out
+of one, so a dialog that edits (Edit details, Choose artwork, a channel,
+a provider, a recording rule) changes nothing until its Save
+(`#title/film-1538251548`, More → Edit details):
+
+- **The foot**: Cancel and the primary button at the right, the primary
+  last. It reads **Save**, or names what it does where that says more
+  ("Use this order", "Save the PIN"). A tall dialog's foot stays in view
+  while its body scrolls, as a recording rule's does; on phones the two
+  share the width, Save on the right.
+- **Nothing is written before Save.** Typing, choosing a tile, or a
+  field's own **Use TMDB's** (Edit details' way back to the value a field
+  replaced) only change the form: Use TMDB's fills the field and its line
+  reads "TMDB's: “Action, Thriller, Science Fiction”. It goes back on Save.",
+  with **Keep mine** to undo it. A field changed since the dialog opened
+  says nothing extra; its value is the change.
+- **Save is disabled until something changes** (`aria-disabled`, still
+  focusable, so the foot doesn't shift under a remote's focus), and again
+  when every change is put back by hand. Pressing it disabled does
+  nothing; the form already shows there's nothing new, so no note says
+  why.
+- **Errors**: Save checks first, then the server; each error is drawn on
+  its field ([Form fields and errors](#form-fields-and-errors)), focus goes
+  to the first, and nothing is saved, not even the fields that were
+  right. What the server refuses that isn't one field's is a `problem`
+  notice above the foot. The dialog stays open with every change kept.
+- **While it saves**, Save shows its spinner ("Saving…") and the dialog
+  can't be closed; Cancel waits.
+- **After Save** the dialog closes, focus goes back to what opened it
+  (More), and the page's polite live region says what changed, quietly:
+  "Saved: Tenet's title, genres." or "Saved. This poster shows for
+  everyone." The page itself shows the change (the new title, the new
+  poster), so there is no notice on it.
+- **Backing out**: Cancel, Escape, the close button, a TV remote's Back
+  and a click outside all close it. With nothing changed they close at
+  once. With something changed they ask first, in a small dialog over it
+  ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone),
+  as the editor's "Leave without saving?"): **Discard changes?**, "Your
+  changes to Tenet's details aren't saved.", **Discard changes** in
+  `danger` and **Keep editing**, which has focus. Keep editing (and
+  Escape or Back on the question) returns to the dialog as it was, focus
+  where it was; Discard closes both, writes nothing, and focus goes back
+  to what opened the dialog. Closing or reloading the tab asks as the
+  browser does.
+- A dialog that only asks a question (Delete, Stop, Restore) has no
+  changes to lose, so it never asks again.
 
 ### The administrator's indicator
 
@@ -3285,7 +3339,8 @@ What the mockup uses, and the rules for the client:
   (Remove from Continue Watching), Down goes back to the card. A text
   field keeps Left and Right until its caret reaches the end; radios and
   tabs keep Left and Right; a closed select keeps none (OK opens it).
-  Back closes a menu or dialog, else goes back a page; in the player it
+  Back closes a menu or dialog (one with changes asks "Discard changes?"
+  first), else goes back a page; in the player it
   does what Escape does, and from any of the player's buttons the arrows
   move between them (Left and Right on the seek bar still seek). A page
   opens with focus on its first action.
@@ -3438,6 +3493,10 @@ What the mockup uses, and the rules for the client:
   later phase, recorded under Later phases on today's pages.
 - **Touch targets** are 44px on touch screens; a switch's hint sits right
   under it; the no-keys list has bullets.
+- **Dialogs don't save on their own** (2026-12-05): a dialog that edits
+  writes nothing until Save, beside Cancel; backing out with changes asks
+  "Discard changes?" first. Pages (Settings, Account, a profile's limits)
+  keep saving on their own.
 - **Box sets are their own thing** (2026-12-01): TMDB's film series leave
   collections for a Box sets tab, a "Part of" strip and a page of their
   own; administrators choose only the poster and whether it shows; the
