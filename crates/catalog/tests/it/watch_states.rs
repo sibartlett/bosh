@@ -271,9 +271,9 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
     // The sorts are by the same state, in a library or not, and leave out
     // no show the plain sort lists.
     for scope in [None, Some(vec![L1]), Some(vec![L2])] {
-        let listed = catalog.sort_keys(access, profile, &shows, WorksSort::Name, scope.clone()).await.unwrap();
+        let listed = catalog.sort_keys(access, profile, &shows, (WorksSort::Name, false), scope.clone()).await.unwrap();
         for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
-            let keys = catalog.sort_keys(access, profile, &shows, sort, scope.clone()).await.unwrap();
+            let keys = catalog.sort_keys(access, profile, &shows, (sort, false), scope.clone()).await.unwrap();
             let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
             sorted.sort();
             let mut plain: Vec<Uuid> = listed.keys().copied().collect();

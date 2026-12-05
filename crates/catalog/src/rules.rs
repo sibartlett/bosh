@@ -1385,7 +1385,6 @@ impl Evaluation<'_> {
         let scope = self.scope.libraries().map(|l| as_json(&l));
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let today = crate::now_ms(&self.catalog.context) / 1000;
-        let scope = self.scope.libraries().map(|l| as_json(&l));
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
                  -- The shows in the rule's scope, when it reads their watch state.
