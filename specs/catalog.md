@@ -427,6 +427,42 @@ release date edited sets the year.
   been fetched, then theirs.
 - `owners_own` works are in the language the owner wrote them.
 
+### Content ratings
+
+A work takes one age rating, the same way from a provider's match and a
+local file's: the library's country's, else the United States', else an
+NFO's bare one (in the owner's own system, read as the server's
+country's), else that of the first country by its code, so the same
+ratings always give the same one. A rating is taken over one saying there's none ("NR"), taken
+only when there's nothing else; a blank one counts as none. It's kept with
+the country it came from (`rating_country`), never the library's in its
+place, so it's read by its own country's table
+([accounts.md](accounts.md#age-limits)): a show in a Canadian library
+that TMDB rates only in the US is TV-14 read as American. Every country's
+rating a provider gives is kept beside it (`details.content_ratings`),
+for profiles that use another system.
+
+- A refresh takes the rating the rule picks over one from the same
+  country or one the rule prefers less, never over one it prefers more: a
+  show rated in the library's country stays so if the provider stops
+  rating it there. A rating always replaces "NR", and "NR" never replaces
+  a rating. A rating kept without a country (from before they stood in)
+  counts as the library's country's. A rematch takes what the rule picks.
+- A rating the owner types has no country, so it's read as the server's
+  country's ([accounts.md](accounts.md#age-limits)), unless it's the
+  rating the work has; one a move from Plex brings with its country
+  (`gb/15`) is read as that country's. The provider's rating it replaced
+  is kept with its country, by the same rule, and taken back with it.
+- A rating the owner set or cleared, or a local file gave, outranks the
+  provider's ([Where values come from](#where-values-come-from)), and a
+  work whose refresh is locked keeps its own.
+- Works matched when only the library's country's was taken, unrated or
+  rated "NR", are given one at start from the ratings their match kept, by the same rule and
+  with the same exceptions, for the country of the first library they're
+  in, and their ages (and their seasons' and episodes') worked out again.
+  Movies still waiting for their credits are rated by that fetch
+  instead.
+
 ### Refreshing
 
 Works are refreshed from providers on a schedule that slows with age
@@ -483,10 +519,23 @@ the administrator turns it off.
   them), then posters of what holds others (seasons,
   albums, groups), then their other pictures, then the rest (episodes'
   stills, extras), each in the order recorded; people's photos come
-  after ([People](#people)). The list is read from the top whenever what
+  after ([People](#people)). Ahead of the rest of the first, a run fetches
+  the posters Home and library pages show first: in each library, the 48
+  latest to arrive (Home's Recently Added) and the first 48 by title (a
+  library's grid), read only while a first-tier poster waits. The list is read from the top whenever what
   was read runs out, so a show's poster recorded during a long run comes
   ahead of the stills it has left. One that fails in a run waits for a
   later run.
+- A poster or an episode's still is made at a card's widths (240 and 480
+  pixels, the web client's cards at 1x and 2x) as it's fetched, or read
+  beside a file by a scan, beside the run, one at a time and in a resize's turn as a request's
+  ([api.md](api.md#media-addresses)): a grid's first screen is served
+  those from the cache, not the whole picture, and not after waiting for
+  them to be made. When more than 256 wait, or the cache of made pictures
+  is nearly full (past 95%, above the 90% it's cleaned down to), those
+  fetched after are made when first asked for, so copies made ahead never
+  set off its cleaning themselves. After the server starts, the first waits for the
+  cache to be counted (cleaning it, or waiting for a request's cleaning).
 - Fetching starts as works are matched, not after: each batch of works
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
@@ -515,8 +564,11 @@ the administrator turns it off.
   pictures are passed over, by that run and those after it, not each
   tried and put off, while other servers' are still fetched; people's photos as well as works' pictures. Those passed over
   are counted as skipped. A run that found every server it needed down
-  waits as long before the next, rather than end at a cap and start
-  again every few minutes.
+  waits until the first of them is due to be tried again (at least a
+  minute, and a minute when none is still down), rather than end at a cap and start again every few minutes. A
+  run queued again while one is under way (by matching) starts as that one
+  ends, but passes over the servers still down: no outage's wait is cut
+  short.
 - Generated pictures (frame grabs, seek previews, chapter pictures) are
   named by the file's fingerprint together with its probe's duration and
   stream layout, not stored per work, so they follow a file that moves. A

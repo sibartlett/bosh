@@ -699,7 +699,9 @@ Wave 2 settled these:
   library. A member sees and changes only their own profile's rules and
   recordings; another's appears to them only as "another recording" when
   it is the reason for a conflict. Administrators see and change
-  everyone's.
+  everyone's. Each rule and recording carries its profile's name
+  (`profile_name`), so whose it is shows without an administration read;
+  a member is only ever given their own.
 - **Where**: recordings are written to the recordings folder (Settings →
   Live TV, beside the pause buffer), then imported into the rule's
   library as a copy.

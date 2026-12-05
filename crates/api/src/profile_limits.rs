@@ -814,7 +814,7 @@ pub(crate) struct LabelsRequest {
         (status = 404, description = "There's no such work, or it's an extra, which goes by its top-level work's labels", body = ApiError),
         (status = 422, description = "A label can't be used", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn set_work_labels(
     State(state): State<AppState>,

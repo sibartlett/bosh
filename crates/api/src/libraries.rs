@@ -442,7 +442,7 @@ pub(crate) struct NewLocationRequest {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "A field can't be used, or a folder can't be read; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn add(
     State(state): State<AppState>,
@@ -636,7 +636,7 @@ fn can_have_previews(kind: &str) -> bool {
         (status = 404, description = "There's no such library", body = ApiError),
         (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change(
     State(state): State<AppState>,
@@ -735,7 +735,7 @@ pub(crate) async fn change(
         (status = 404, description = "There's no such library", body = ApiError),
         (status = 422, description = "The folder can't be used or read; `details.fields` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn add_location(
     State(state): State<AppState>,
@@ -796,7 +796,7 @@ pub(crate) async fn add_location(
         (status = 404, description = "There's no such library or location", body = ApiError),
         (status = 409, description = "It's the library's last folder", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn remove_location(
     State(state): State<AppState>,
@@ -884,7 +884,7 @@ pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderM
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "It doesn't name every library once", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn order(
     State(state): State<AppState>,
@@ -936,7 +936,7 @@ pub(crate) const LIBRARIES_AT_MOST: usize = 1000;
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such library", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn remove(
     State(state): State<AppState>,
@@ -973,7 +973,7 @@ pub(crate) async fn remove(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such library", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn scan(
     State(state): State<AppState>,
@@ -1177,7 +1177,7 @@ fn status_of(running: &[scan::ScanProgress], now: i64, counts: catalog::LibraryC
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such library or location", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn scan_location(
     State(state): State<AppState>,
@@ -1239,7 +1239,7 @@ pub(crate) struct Forgotten {
         (status = 404, description = "There's no such library or location", body = ApiError),
         (status = 409, description = "The folder is online, or being scanned", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn forget_location(
     State(state): State<AppState>,
@@ -1711,7 +1711,7 @@ pub(crate) struct FolderInfo {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "That folder isn't there, or can't be read", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn folders(
     State(state): State<AppState>,

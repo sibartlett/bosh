@@ -16,6 +16,7 @@ import type { WorkInfo } from "../api";
 import { count } from "../format";
 import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
+import { sized } from "../pictures";
 import { Icon, kindIcon, VirtualList } from "../ui";
 
 /** A row's height before it's measured. */
@@ -62,7 +63,7 @@ function Art({ work }: { work: WorkInfo }) {
   return (
     <span className={still ? "ord-art still" : "ord-art"}>
       {picture ? (
-        <img src={picture.address} alt="" loading="lazy" decoding="async" />
+        <img src={picture.address} {...sized(picture, "auto, 88px")} alt="" loading="lazy" decoding="async" />
       ) : (
         <span className="placeholder">
           <Icon name={kindIcon(work.kind === "show" ? "shows" : "movies")} />

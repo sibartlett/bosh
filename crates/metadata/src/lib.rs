@@ -63,7 +63,7 @@ pub use crate::artwork::{
 };
 pub use crate::blobs::Blobs;
 pub use crate::refresh::{REFRESH, Refreshed, Refresher};
-pub use crate::resize::{Ask, Made, Resizer, Want, unchanged};
+pub use crate::resize::{Ask, CARD_WIDTHS, Made, Resizer, Want, unchanged};
 use crate::score::Decision;
 pub use metadata_api::picture_file;
 
@@ -856,8 +856,14 @@ fn candidate_with(scored: &score::Scored<'_>, runtime: Option<u32>) -> MatchCand
     }
 }
 
+/// The age rating a provider's work takes in `country`, with the country
+/// it was given in: `country`'s, else another's ([`catalog::ratings::choose`]).
+pub(crate) fn choose_rating(ratings: &[(String, String)], country: &str) -> Option<(String, String)> {
+    catalog::ratings::choose(ratings, country, |(c, _)| Some(c.as_str()), |(_, r)| r.as_str()).cloned()
+}
+
 /// A provider's movie, as the catalog writes it, with its age rating in
-/// `country`.
+/// `country`, or another country's when it has none there.
 pub fn metadata(movie: &Movie, country: &str) -> Metadata {
     Metadata {
         ids: movie.ids.iter().map(|(provider, id)| ((*provider).to_owned(), id.clone())).collect(),
@@ -878,11 +884,8 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
             .iter()
             .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
             .collect(),
-        content_rating: movie
-            .content_ratings
-            .iter()
-            .find(|(c, _)| c == country)
-            .map(|(c, rating)| (c.clone(), rating.clone())),
+        content_rating: choose_rating(&movie.content_ratings, country),
+        rating_wanted: Some(country.to_owned()),
         content_ratings: movie.content_ratings.clone(),
         credits: movie
             .credits

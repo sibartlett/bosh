@@ -102,7 +102,7 @@ pub(crate) struct SdAccount {
         (status = 422, description = "The service refused the account; `details.reason` says why, as a key the client words", body = ApiError),
         (status = 503, description = "The connection isn't open, or the service can't be reached; `details.reason` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn account(
     State(state): State<AppState>,
@@ -169,7 +169,7 @@ pub(crate) struct SdCountryList {
         (status = 422, description = "The service refused the account; `details.reason` says why", body = ApiError),
         (status = 503, description = "The connection isn't open, or the service can't be reached; `details.reason` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn countries(
     State(state): State<AppState>,
@@ -248,7 +248,7 @@ pub(crate) struct SdHeadendList {
         (status = 422, description = "The country or postal code was refused, or the account; `details.reason` says why", body = ApiError),
         (status = 503, description = "The connection isn't open, or the service can't be reached; `details.reason` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn headends(
     State(state): State<AppState>,
@@ -307,7 +307,7 @@ pub(crate) struct SdLineupChange {
         (status = 422, description = "The service refused it: `details.reason` says why (`schedulesdirect.lineups_full`, `.lineup_changes_used`, `.lineup_already_added`, `.no_such_lineup`…)", body = ApiError),
         (status = 503, description = "The connection isn't open, or the service can't be reached; `details.reason` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn add_lineup(
     State(state): State<AppState>,
@@ -335,7 +335,7 @@ pub(crate) async fn add_lineup(
         (status = 422, description = "The service refused it: `details.reason` says why (`schedulesdirect.lineup_changes_used`, `.no_such_lineup`…)", body = ApiError),
         (status = 503, description = "The connection isn't open, or the service can't be reached; `details.reason` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn remove_lineup(
     State(state): State<AppState>,
@@ -417,7 +417,7 @@ pub(crate) struct SdStationList {
         (status = 422, description = "The service refused the account; `details.reason` says why", body = ApiError),
         (status = 503, description = "The connection isn't open, or the service can't be reached; `details.reason` says why", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn stations(
     State(state): State<AppState>,

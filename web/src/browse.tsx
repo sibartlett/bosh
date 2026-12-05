@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Me, WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
 import { CardWithMenu, type CardHandlers } from "./collections/CardMenu";
+import { cardSizes, cardWidths, srcSet } from "./pictures";
 import { Icon, kindIcon, Skeleton, VirtualList } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
@@ -31,20 +32,32 @@ export function share(resume?: { position_ms: number; duration_ms?: number | nul
   return Math.min(1, Math.max(0, resume.position_ms / resume.duration_ms));
 }
 
-/** A picture that fades in over its color once it's loaded. */
+/**
+ * A picture that fades in over its color once it's loaded, offered at a
+ * card's widths (`widths`, laid out as `sizes`) when its own width is known:
+ * `width`, or `srcWidth` for one whose box isn't its shape.
+ */
 export function Picture(props: {
   src: string;
   className?: string;
   width?: number | null;
   height?: number | null;
+  srcWidth?: number | null;
+  widths?: readonly number[];
+  sizes?: string;
   eager?: boolean;
   onError?: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
+  // An eager picture is fetched before it's laid out: no `auto`.
+  const sizes = props.sizes ?? (props.eager ? cardSizes.replace(/^auto, /, "") : cardSizes);
+  const set = srcSet(props.src, props.srcWidth ?? props.width, props.widths ?? cardWidths);
   return (
     <img
       className={[props.className, loaded ? "loaded" : ""].filter(Boolean).join(" ")}
       src={props.src}
+      srcSet={set}
+      sizes={set ? sizes : undefined}
       alt=""
       width={props.width ?? undefined}
       height={props.height ?? undefined}

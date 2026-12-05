@@ -302,3 +302,172 @@ async fn a_show_the_provider_cant_tell_waits_with_its_episodes() {
     assert_eq!(matched.waiting, 1);
     assert_eq!(s.episodes().await, ["Nothing Like It | Season 1 | E3 Episode 3: 1"], "listed from its files");
 }
+
+impl Setup {
+    /// The library's country made `country`, as a library set to it.
+    async fn in_country(&self, country: &str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE libraries SET country = ?2, country_follows = 0 WHERE id = ?1")
+            .bind(self.library)
+            .bind(country)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
+    async fn show(&self, title: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show' AND title = ?1")
+            .bind(title)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    /// A show's rating, its country, and the ages of it and every season
+    /// and episode under it.
+    async fn rated(&self, show: Uuid) -> (Option<String>, Option<String>, Vec<Option<i64>>) {
+        let (rating, country): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT content_rating, rating_country FROM works WHERE id = ?1")
+                .bind(show)
+                .fetch_one(self.db.read())
+                .await
+                .unwrap();
+        let ages: Vec<Option<i64>> = sqlx::query_scalar("SELECT DISTINCT min_age FROM works WHERE root_id = ?1")
+            .bind(show)
+            .fetch_all(self.db.read())
+            .await
+            .unwrap();
+        (rating, country, ages)
+    }
+
+    async fn sql(&self, sql: &'static str, work: Uuid) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).bind(work).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+fn bluey() -> FakeShow {
+    FakeShow {
+        rating: "TV-Y",
+        ratings: &[("CA", "C")],
+        ..FakeShow::new(82728, "Bluey", "2018-10-01").with_season(1, 2)
+    }
+}
+
+#[tokio::test]
+async fn a_show_without_a_rating_in_the_librarys_country_takes_the_uss_read_as_the_uss() {
+    let s = setup().await;
+    s.in_country("CA").await;
+    s.numbered("Severance", "Severance", 1, 1).await;
+    s.run().await;
+    let show = s.show("Severance").await;
+    assert_eq!(
+        s.rated(show).await,
+        (Some("TV-MA".into()), Some("US".into()), vec![Some(17)]),
+        "the US's TV-MA, read by the US's table, for the show and its episodes"
+    );
+}
+
+#[tokio::test]
+async fn a_show_rated_in_the_librarys_country_keeps_that_rating() {
+    let s = setup().await;
+    s.in_country("CA").await;
+    s.fake.add_show(bluey());
+    s.numbered("Bluey", "Bluey", 1, 1).await;
+    s.run().await;
+    let show = s.show("Bluey").await;
+    assert_eq!(s.rated(show).await, (Some("C".into()), Some("CA".into()), vec![Some(0)]));
+
+    // A refresh that no longer lists Canada's doesn't put the US's in its
+    // place; one that does list it takes it.
+    let refresh = |rating: (&str, &str)| catalog::Metadata {
+        ids: vec![("tmdb".into(), "82728".into())],
+        title: "Bluey".into(),
+        content_rating: Some((rating.0.into(), rating.1.into())),
+        content_ratings: vec![(rating.0.into(), rating.1.into())],
+        rating_wanted: Some("CA".into()),
+        ..catalog::Metadata::default()
+    };
+    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
+    s.catalog.write_metadata(show, revision, "tmdb", &refresh(("US", "TV-MA")), false).await.unwrap();
+    assert_eq!(s.rated(show).await, (Some("C".into()), Some("CA".into()), vec![Some(0)]));
+    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
+    s.catalog.write_metadata(show, revision, "tmdb", &refresh(("CA", "PG")), false).await.unwrap();
+    assert_eq!(s.rated(show).await, (Some("PG".into()), Some("CA".into()), vec![Some(8)]), "Canada's PG on TV");
+
+    // The owner's rating keeps Canada's to go back to, through a refresh
+    // that offers only the US's.
+    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set("G".into()))]).await.unwrap();
+    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
+    s.catalog.write_metadata(show, revision, "tmdb", &refresh(("US", "TV-MA")), false).await.unwrap();
+    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Revert)]).await.unwrap();
+    assert_eq!(s.rated(show).await, (Some("PG".into()), Some("CA".into()), vec![Some(8)]));
+}
+
+#[tokio::test]
+async fn shows_matched_before_get_their_rating_from_what_the_match_kept() {
+    let s = setup().await;
+    s.in_country("CA").await;
+    s.fake.add_show(bluey());
+    s.numbered("Severance", "Severance", 1, 1).await;
+    s.numbered("Bluey", "Bluey", 1, 1).await;
+    s.run().await;
+    let (severance, bluey) = (s.show("Severance").await, s.show("Bluey").await);
+    // As matched before: Severance left unrated, the providers' ratings
+    // kept. Bluey's refresh is locked.
+    s.sql(
+        "UPDATE works SET content_rating = NULL, rating_country = NULL, min_age = NULL WHERE root_id = ?1",
+        severance,
+    )
+    .await;
+    s.sql("UPDATE works SET content_rating = NULL, rating_country = NULL, min_age = NULL WHERE root_id = ?1", bluey)
+        .await;
+    s.sql("UPDATE works SET refresh_locked = 1 WHERE id = ?1", bluey).await;
+    let before = s.catalog.change_number().await.unwrap();
+
+    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 1);
+    assert_eq!(s.rated(severance).await, (Some("TV-MA".into()), Some("US".into()), vec![Some(17)]));
+    assert_eq!(s.rated(bluey).await, (None, None, vec![None]), "its refresh is locked");
+    assert!(s.catalog.change_number().await.unwrap() > before, "told as a change");
+    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0, "once");
+
+    // Rated "NR" in the library's country, with the US's rating kept: the
+    // US's is taken.
+    s.sql("UPDATE works SET content_rating = 'NR', rating_country = 'CA', min_age = NULL WHERE id = ?1", severance)
+        .await;
+    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 1);
+    assert_eq!(s.rated(severance).await, (Some("TV-MA".into()), Some("US".into()), vec![Some(17)]));
+}
+
+#[tokio::test]
+async fn a_rating_the_owner_set_or_cleared_isnt_filled_or_replaced() {
+    let s = setup().await;
+    s.in_country("CA").await;
+    s.numbered("Severance", "Severance", 1, 1).await;
+    s.run().await;
+    let show = s.show("Severance").await;
+    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set("14+".into()))]).await.unwrap();
+    let rated = s.rated(show).await;
+    assert_eq!(rated.0.as_deref(), Some("14+"));
+    assert_eq!(rated.1, None, "typed by hand: read as the server's country's, not the US's TV-MA's");
+    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0);
+    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
+    let found = catalog::Metadata {
+        ids: vec![("tmdb".into(), "95396".into())],
+        title: "Severance".into(),
+        content_rating: Some(("US".into(), "TV-MA".into())),
+        content_ratings: vec![("US".into(), "TV-MA".into())],
+        rating_wanted: Some("CA".into()),
+        ..catalog::Metadata::default()
+    };
+    s.catalog.write_metadata(show, revision, "tmdb", &found, false).await.unwrap();
+    assert_eq!(s.rated(show).await, rated, "a refresh keeps the owner's");
+
+    // Cleared by the owner: left unrated.
+    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set(serde_json::Value::Null))]).await.unwrap();
+    assert_eq!(s.rated(show).await.0, None);
+    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0);
+    assert_eq!(s.rated(show).await.0, None);
+}

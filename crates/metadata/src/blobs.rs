@@ -58,6 +58,15 @@ impl Blobs {
         self.resizer.made(hash, ask, self.read(hash)).await
     }
 
+    /// Makes the blob with `hash`, seen `width` by `height`, at each of
+    /// `widths` beside the requests, as [`Resizer::prepare`] does: a card's
+    /// copies, made as its picture is fetched.
+    pub fn prepare(&self, hash: &str, width: u32, height: u32, widths: &'static [u32]) {
+        let blobs = self.clone();
+        let read = hash.to_owned();
+        self.resizer.prepare(hash, (width, height), widths, move || async move { blobs.read(&read).await });
+    }
+
     /// Stores `bytes`, if they aren't already, and answers their hash.
     pub async fn put(&self, bytes: Vec<u8>) -> io::Result<String> {
         let root = self.root.clone();

@@ -141,6 +141,10 @@ pub struct ArtworkSidecar {
     pub hash: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// Which reading of pictures read it: one read by an older reading
+    /// (sizes not turned as the EXIF says, before 1) is read again at the
+    /// next scan (scanning.md#sidecars).
+    pub reader: i64,
 }
 
 impl ArtworkSidecar {
@@ -155,6 +159,7 @@ impl ArtworkSidecar {
         entry.insert("hash".into(), self.hash.clone().into());
         entry.insert("width".into(), self.width.into());
         entry.insert("height".into(), self.height.into());
+        entry.insert("reader".into(), self.reader.into());
         Value::Object(entry)
     }
 
@@ -172,6 +177,7 @@ impl ArtworkSidecar {
             hash,
             width: entry.get("width").and_then(Value::as_i64),
             height: entry.get("height").and_then(Value::as_i64),
+            reader: entry.get("reader").and_then(Value::as_i64).unwrap_or(0),
         })
     }
 }
@@ -465,7 +471,8 @@ impl Catalog {
     /// file in `location` (by path), at `local` rank, ahead of the rest of
     /// what NFOs say ([`Catalog::set_nfo`], at the end of the scan), so a
     /// title isn't shown unrated before then: the rating for the library's
-    /// country, else the United States', else the first. Only where the
+    /// country, else the United States', else another's
+    /// ([`crate::ratings::choose`]). Only where the
     /// file's copy is its work's only one; with others, their NFOs may say
     /// otherwise, and the end settles it. One transaction for them all.
     pub async fn set_nfo_ratings(&self, location: Uuid, rated: &[(&str, &LocalFields)]) -> Result<(), CatalogError> {
@@ -488,9 +495,7 @@ impl Catalog {
             .fetch_optional(&mut *tx)
             .await?;
             let Some(row) = row.filter(|r| r.copies == 1) else { continue };
-            let of = |c: &str| fields.content_ratings.iter().find(|(country, _)| country.as_deref() == Some(c));
-            let Some((country, rating)) = of(&row.country).or_else(|| of("US")).or(fields.content_ratings.first())
-            else {
+            let Some((country, rating)) = choose_local(&fields.content_ratings, &row.country) else {
                 continue;
             };
             let current = sqlx::query_scalar!("SELECT field_sources FROM works WHERE id = ?1", row.work)
@@ -872,9 +877,15 @@ fn gives_of(fields: &LocalFields) -> Vec<String> {
     given.into_iter().filter(|(_, given)| *given).map(|(field, _)| field.to_owned()).collect()
 }
 
+/// The rating an NFO's give a work in a library of `country`
+/// ([`crate::ratings::choose`]).
+fn choose_local<'a>(ratings: &'a [(Option<String>, String)], country: &str) -> Option<&'a (Option<String>, String)> {
+    crate::ratings::choose(ratings, country, |(c, _)| c.as_deref(), |(_, r)| r.as_str())
+}
+
 /// Writes `fields` on `work` at `local` rank, where what's there came from
 /// a source `local` outranks or equals; the rating for `country`, else the
-/// United States', else the first. A field an NFO gave before and this one
+/// United States', else another's ([`crate::ratings::choose`]). A field an NFO gave before and this one
 /// doesn't is forgotten ([`forget`]), unless another of the work's files'
 /// NFOs gives it. It's locked when this NFO or another of its files' says
 /// so.
@@ -887,10 +898,7 @@ async fn write_local(
     name_of: NameOf<'_>,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    let content = {
-        let of = |c: &str| fields.content_ratings.iter().find(|(country, _)| country.as_deref() == Some(c));
-        of(country).or_else(|| of("US")).or(fields.content_ratings.first())
-    };
+    let content = choose_local(&fields.content_ratings, country);
     let given = |field: &str| match field {
         "title" => fields.title.is_some(),
         "original_title" => fields.original_title.is_some(),
@@ -1253,16 +1261,22 @@ async fn own_artwork(
         }
     }
     let had = sqlx::query!(
-        r#"SELECT kind, blob AS "blob!" FROM artwork WHERE work_id = ?1 AND source = 'local' AND blob IS NOT NULL
-           ORDER BY kind"#,
+        r#"SELECT kind, blob AS "blob!", width, height FROM artwork
+           WHERE work_id = ?1 AND source = 'local' AND blob IS NOT NULL ORDER BY kind"#,
         work
     )
     .fetch_all(&mut **tx)
     .await?;
     let blob = |p: &ArtworkSidecar| p.hash.as_ref().map(|h| format!("blob:{h}")).unwrap_or_default();
-    let mut now: Vec<(String, String)> = wanted.iter().map(|p| (p.kind.clone(), blob(p))).collect();
+    let mut now: Vec<(String, String, Option<i64>, Option<i64>)> =
+        wanted.iter().map(|p| (p.kind.clone(), blob(p), p.width, p.height)).collect();
     now.sort();
-    let before: Vec<(String, String)> = had.into_iter().map(|r| (r.kind, r.blob)).collect();
+    // Its size too: a picture read again turned as its EXIF says keeps its
+    // blob, and takes its new size.
+    let before: Vec<(String, String, Option<i64>, Option<i64>)> =
+        had.into_iter().map(|r| (r.kind, r.blob, r.width, r.height)).collect();
+    let mut before = before;
+    before.sort();
     let mut changed = before != now;
     if changed {
         sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND source = 'local'", work).execute(&mut **tx).await?;

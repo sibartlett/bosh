@@ -43,8 +43,6 @@ export function RuleDialog(props: {
   opening: RuleOpening;
   /** The profile signed in, and whether it's an administrator's. */
   me: { profile: string; admin: boolean };
-  /** Profiles' names, for an administrator opening another's rule. */
-  names: ReadonlyMap<string, string>;
   onClose: () => void;
   /** Done: what to say, and the rule made or changed (none once stopped). */
   onDone: (words: string, rule: Rule | null) => void;
@@ -103,7 +101,7 @@ export function RuleDialog(props: {
     };
   }, []);
 
-  const owner = rule && rule.profile !== props.me.profile ? (props.names.get(rule.profile) ?? t("rec.someone")) : null;
+  const owner = rule && rule.profile !== props.me.profile ? rule.profile_name || t("rec.someone") : null;
   const save = useMutation({
     mutationFn: async (): Promise<Rule> => {
       const keepLatest = keep === "latest" ? latest : null;

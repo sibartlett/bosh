@@ -59,8 +59,12 @@ pub struct Metadata {
     pub rating: Option<f64>,
     pub votes: Option<i64>,
     pub artwork: Vec<NewArtwork>,
-    /// Its age rating in the library's country: (`US`, `R`).
+    /// The age rating it takes, with the country it was given in: the
+    /// library's, or another's when it has none there (`US`, `R`).
     pub content_rating: Option<(String, String)>,
+    /// The country it was fetched for (the library's), when known: a
+    /// rating from another stands in until it has one there.
+    pub rating_wanted: Option<String>,
     /// Its age ratings in every country the provider has, kept for
     /// profiles that use another system.
     pub content_ratings: Vec<(String, String)>,
@@ -1092,20 +1096,34 @@ pub(crate) async fn apply(
         Some(Value::Object(map)) => map,
         _ => Map::new(),
     };
+    // The provider's rating kept for an owner's rating, when one is kept,
+    // with its country (none for one kept before its country was).
+    let kept_rating = match replaced.get("content_rating") {
+        Some(Value::Object(entry)) => entry
+            .get("value")
+            .and_then(Value::as_str)
+            .map(|rating| (entry.get("country").and_then(Value::as_str).map(str::to_owned), rating.to_owned())),
+        _ => None,
+    };
     // Only where the provider may write it: a value kept from an NFO or the
     // file outranks it. A refresh with nothing for it keeps what was kept,
-    // as a field that isn't edited keeps its value.
-    let mut keep_for_owner = |field: &str, value: Value, sources: &Map<String, Value>| {
-        let empty = value.is_null() || value.as_array().is_some_and(Vec::is_empty);
-        if sources.get(field).and_then(Value::as_str) == Some("owner")
-            && !(empty && !replace)
-            && let Some(Value::Object(entry)) = replaced.get_mut(field)
-            && rank(entry.get("source").and_then(Value::as_str).unwrap_or("provider")) >= rank("provider")
-        {
-            entry.insert("value".into(), value);
-            entry.insert("source".into(), "provider".into());
-        }
-    };
+    // as a field that isn't edited keeps its value. A rating is kept with
+    // its country (`rating_country`).
+    let mut keep_for_owner =
+        |field: &str, value: Value, rating_country: Option<Value>, sources: &Map<String, Value>| {
+            let empty = value.is_null() || value.as_array().is_some_and(Vec::is_empty);
+            if sources.get(field).and_then(Value::as_str) == Some("owner")
+                && !(empty && !replace)
+                && let Some(Value::Object(entry)) = replaced.get_mut(field)
+                && rank(entry.get("source").and_then(Value::as_str).unwrap_or("provider")) >= rank("provider")
+            {
+                entry.insert("value".into(), value);
+                entry.insert("source".into(), "provider".into());
+                if let Some(country) = rating_country {
+                    entry.insert("country".into(), country);
+                }
+            }
+        };
     // Whether the provider may write `field`, and if so, it becomes the
     // provider's (a field not named in `field_sources` is). A title and
     // year read from a file's name are `generated`, which a provider
@@ -1125,7 +1143,7 @@ pub(crate) async fn apply(
         if may(field, sources) {
             if replace { new.clone() } else { new.clone().or(old) }
         } else {
-            keep_for_owner(field, new.clone().map_or(Value::Null, Value::String), sources);
+            keep_for_owner(field, new.clone().map_or(Value::Null, Value::String), None, sources);
             old
         }
     };
@@ -1157,19 +1175,44 @@ pub(crate) async fn apply(
         (current.audience_rating, current.audience_votes)
     };
     let new_rating = found.content_rating.as_ref().map(|(_, rating)| rating.clone());
+    // A refresh takes the provider's rating over one from a country the
+    // rule prefers less, or from the same country; not over one from a
+    // country it prefers more, so a work rated in the library's country
+    // stays so when the provider stops rating it there
+    // (catalog.md#content-ratings). Where the country wanted isn't known,
+    // it's taken.
+    let takes = |current: Option<(Option<&str>, &str)>| match (&found.content_rating, current) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some((country, rating)), Some(current)) => found
+            .rating_wanted
+            .as_deref()
+            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted)),
+    };
+    let found_country = found.content_rating.as_ref().map(|(country, _)| country.clone());
     let (content_rating, rating_country) = if may("content_rating", &mut sources) {
-        if replace || new_rating.is_some() {
-            (new_rating, found.content_rating.as_ref().map(|(country, _)| country.clone()))
+        let current_rated = current.content_rating.as_deref().map(|rating| (current.rating_country.as_deref(), rating));
+        if replace || takes(current_rated) {
+            (new_rating, found_country)
         } else {
             (current.content_rating, current.rating_country)
         }
     } else {
-        keep_for_owner("content_rating", new_rating.map_or(Value::Null, Value::String), &sources);
+        let kept = kept_rating.as_ref().map(|(country, rating)| (country.as_deref(), rating.as_str()));
+        if replace || new_rating.is_none() || takes(kept) {
+            let country = found_country.map_or(Value::Null, Value::String);
+            keep_for_owner("content_rating", new_rating.map_or(Value::Null, Value::String), Some(country), &sources);
+        }
         (current.content_rating, current.rating_country)
     };
     let genres_ok = may("genres", &mut sources);
     if !genres_ok {
-        keep_for_owner("genres", Value::Array(found.genres.iter().cloned().map(Value::String).collect()), &sources);
+        keep_for_owner(
+            "genres",
+            Value::Array(found.genres.iter().cloned().map(Value::String).collect()),
+            None,
+            &sources,
+        );
     }
     // A sort title the owner set keeps, as the way back, the one the title
     // gives now (catalog.md#where-values-come-from).

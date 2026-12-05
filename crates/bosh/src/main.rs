@@ -386,6 +386,11 @@ fn run_once(
         // The server's numbers for Activity, read every 10 seconds
         // (ops.md#metrics).
         let machine = playback::Machine::new(playback.clone(), folder.path().to_path_buf());
+        // Ratings for works matched when only the library's country's was
+        // taken, from those their match kept.
+        if let Err(err) = catalog.fill_ratings().await {
+            tracing::error!("works' ratings can't be filled in from their matches: {err}");
+        }
         // Works' ages from their ratings, for age limits: those written
         // before ratings were read, or since the table changed.
         if let Err(err) = catalog.rate_all().await {

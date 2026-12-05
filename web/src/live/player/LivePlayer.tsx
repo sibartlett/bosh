@@ -726,6 +726,10 @@ export default function LivePlayer(props: {
       </div>
     );
   const showing = overlay && card?.kind !== "starting";
+  // A card drawn in the full player (the guide band hides it) stands in for
+  // the plate, as the mockup has it: Tuning's heading over the program's
+  // title would have the two drawn over each other.
+  const covered = !mini && !!overlay && panel !== "guide";
 
   return (
     <section
@@ -736,6 +740,7 @@ export default function LivePlayer(props: {
         mini && "mini",
         paused && "is-paused",
         showing && "is-blocked",
+        covered && card?.kind === "starting" && "is-tuning",
         idle && !mini && "p-idle",
       ]
         .filter(Boolean)
@@ -753,7 +758,7 @@ export default function LivePlayer(props: {
       >
         <video ref={video} playsInline aria-label={t("player:ui.video")} hidden={!watching || tsPaused} />
         <canvas ref={snapshot} className="lv-still" hidden={!tsPaused} aria-hidden="true" />
-        {!watching && !(card && card.kind !== "starting" && !mini) && (
+        {!watching && !covered && (
           <span className="p-noframe lv-plate" aria-hidden="true">
             <ChannelLogo {...logo} className="lv-plate-logo" />
             <span>{programTitle ?? name}</span>

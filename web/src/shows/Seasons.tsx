@@ -354,7 +354,12 @@ function EpisodeRow(props: {
   const art = (
     <>
       {episode.still ? (
-        <Picture src={episode.still.address} width={episode.still.width} height={episode.still.height} />
+        <Picture
+          src={episode.still.address}
+          width={episode.still.width}
+          height={episode.still.height}
+          sizes="auto, (max-width: 680px) 40vw, 220px"
+        />
       ) : (
         // No still yet (to come, or a show waiting for its details): its number on the well.
         <span className="still-number" aria-hidden="true">

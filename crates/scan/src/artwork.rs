@@ -4,7 +4,9 @@
 //! beside it, and its season's and show's in their folders, which it
 //! carries for them as `season.poster`, `show.backdrop` and so on. A picture is read when it comes
 //! or changes, checked to be one by its own bytes, and stored in the blob
-//! store; what was read is kept in the file's `sidecars`.
+//! store; what was read is kept in the file's `sidecars`. A poster's or an
+//! episode's still's card copies are made as it's stored
+//! (catalog.md#artwork).
 
 use std::collections::{HashMap, HashSet};
 
@@ -19,6 +21,10 @@ use crate::kinds::Kind;
 
 /// Picture files read, in lower case.
 pub const EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
+
+/// How pictures are read now: a sidecar read by an older reading is read
+/// again at the next scan. 1 turns sizes as the EXIF says.
+pub const READER: i64 = 1;
 
 /// How big a picture may be; one bigger isn't read.
 const AT_MOST: u64 = metadata::artwork::PICTURE_AT_MOST as u64;
@@ -207,12 +213,19 @@ fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
     found
 }
 
-/// Whether `had` is the picture `entry` as last read.
+/// Whether `had` is the picture `entry` as last read: the file hasn't
+/// changed since.
 pub fn same(had: &ArtworkSidecar, entry: &Entry) -> bool {
     had.path == entry.path.as_str()
         && had.size == size_of(entry)
         && had.modified == entry.modified
         && had.version == entry.version
+}
+
+/// Whether what was read of `entry` stands: the file hasn't changed, and
+/// it was read as pictures are read now ([`READER`]).
+pub fn current(had: &ArtworkSidecar, entry: &Entry) -> bool {
+    same(had, entry) && had.reader >= READER
 }
 
 fn size_of(entry: &Entry) -> i64 {
@@ -241,7 +254,17 @@ impl Pictures {
         let key = entry.path.as_str().to_owned();
         if !self.read.contains_key(&key) {
             let read = match read_picture(source, blobs, entry).await {
-                Ok(read) => Some(read),
+                Ok(read) => {
+                    // A poster's or an episode's still's card copies are made
+                    // beside the scan, as a fetched one's are.
+                    if let (Some(hash), Some(width), Some(height)) = (&read.hash, read.width, read.height)
+                        && (kind == "thumb" || kind.ends_with("poster"))
+                        && let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height))
+                    {
+                        blobs.prepare(hash, width, height, metadata::CARD_WIDTHS);
+                    }
+                    Some(read)
+                }
                 Err(err) => {
                     tracing::warn!(path = %entry.path, "a picture can't be read: {err}");
                     None
@@ -268,6 +291,7 @@ async fn read_picture(source: &dyn Source, blobs: &Blobs, entry: &Entry) -> Resu
         size: size_of(entry),
         modified: entry.modified,
         version: entry.version.clone(),
+        reader: READER,
         ..ArtworkSidecar::default()
     };
     let mut bytes = Vec::new();

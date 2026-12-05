@@ -461,7 +461,10 @@ Read beside the file, and in its folder for the folder's work:
   `thumb`. Each is checked to be a picture by its own bytes, at most
   20 MiB, and stored in the blob store; what was read is kept in the
   file's `sidecars`, so it's read again only when its size or time
-  changes, and one still being written waits. The work's first copy's
+  changes, or when pictures are read differently now (its size is that
+  seen, turned as its EXIF says, since reader 1: one read before is read
+  again at its location's next scan, taking its new size), and one still
+  being written waits. The work's first copy's
   picture of each kind is its `local` one (a missing file's only where no
   file there has one), chosen unless the owner chose another; when it
   goes, the provider's is chosen again. A picture whose blob is lost is
@@ -806,8 +809,10 @@ For an identified work, in the library's language and country
 - **Fields** the provider has, written where their current value comes
   from a source the provider outranks or equals
   ([catalog.md](catalog.md#where-values-come-from)).
-- **Content ratings** in the library's country, with the provider's
-  others kept for profiles that use another system.
+- **Content ratings** in the library's country, else the United
+  States', else another's, by [catalog.md](catalog.md#content-ratings)'s
+  rule, with the provider's others kept for profiles that use another
+  system.
 - **People** with their roles and pictures, merged by provider id
   ([catalog.md](catalog.md#people)).
 - **Artwork**: each kind's candidates, in the library's language first,

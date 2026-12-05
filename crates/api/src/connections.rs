@@ -129,7 +129,7 @@ async fn view(state: &AppState, language: Lang, info: ConnectionInfo) -> Connect
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
@@ -187,7 +187,7 @@ pub(crate) struct AddedConnection {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn add(
     State(state): State<AppState>,
@@ -321,7 +321,7 @@ pub(crate) struct ConnectionChangeRequest {
         (status = 409, description = "It's this computer's, which doesn't change", body = ApiError),
         (status = 422, description = "A field can't be used, or it didn't open; `details.reason` says why it didn't, as a key the client words, with `details.reason_values`", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change(
     State(state): State<AppState>,
@@ -418,7 +418,7 @@ pub(crate) struct IntegrationList {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn integrations(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
@@ -476,7 +476,7 @@ fn worded(schema: serde_json::Value, language: Lang) -> serde_json::Value {
         (status = 404, description = "There's no such connection", body = ApiError),
         (status = 409, description = "It's this computer's, which stays", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn remove(
     State(state): State<AppState>,

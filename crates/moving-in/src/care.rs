@@ -184,6 +184,13 @@ fn locked(item: &Item) -> HashSet<&str> {
     item.fields.iter().filter(|f| f.locked).map(|f| f.name.as_str()).collect()
 }
 
+/// The country of a rating Plex gives with one (`gb/15`): two letters
+/// before a slash.
+fn plex_rating_country(rating: &str) -> Option<&str> {
+    let (country, _) = rating.split_once('/')?;
+    (country.len() == 2 && country.bytes().all(|b| b.is_ascii_alphabetic())).then_some(country)
+}
+
 /// A picture as kept: its hash, and its size where it can be read.
 type Picture = (String, Option<u32>, Option<u32>);
 
@@ -1281,6 +1288,12 @@ impl MovingIn {
             let text = json!({ "run": this_run, "value": value }).to_string();
             if current.source == "owner" {
                 if current.value == value {
+                    // Its country too, should it have been missed.
+                    if field == "content_rating"
+                        && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                    {
+                        catalog.set_rating_country(work, country).await?;
+                    }
                     if by_this_move {
                         run.progress.care.edits.fields += 1;
                         any = true;
@@ -1304,6 +1317,13 @@ impl MovingIn {
             }
             match catalog.edit_work(work, &[(field.to_owned(), Edit::Set(value.clone()))]).await {
                 Ok(Some(_)) => {
+                    // A rating Plex gives with its country (`gb/15`) is read
+                    // by that country's table.
+                    if field == "content_rating"
+                        && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                    {
+                        catalog.set_rating_country(work, country).await?;
+                    }
                     run.progress.care.edits.fields += 1;
                     any = true;
                     self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
@@ -1572,5 +1592,18 @@ impl MovingIn {
         let copies = run.progress.care.markers.copies;
         brought(run, "copies", copies);
         Ok(Step::Next)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plex_rating_names_its_country_before_a_slash() {
+        assert_eq!(plex_rating_country("gb/15"), Some("gb"));
+        assert_eq!(plex_rating_country("us/TV-MA"), Some("us"));
+        assert_eq!(plex_rating_country("TV-MA"), None);
+        assert_eq!(plex_rating_country("1/2"), None);
     }
 }

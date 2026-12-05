@@ -52,6 +52,22 @@ export function settleConfirmation(confirmedNow: boolean) {
   changed();
 }
 
+/** The page shown, as the prompt in it hears it. */
+let shown = globalThis.location?.pathname ?? "";
+
+/** The pages where administration is done: Settings (its users, moving in), Activity and setting up. */
+const ADMINISTRATION = /^\/(settings|activity|setup)(\/|$)/;
+
+/** The page shown now, from the prompt in it. */
+export function pageShown(pathname: string) {
+  shown = pathname;
+}
+
+/** Whether the page shown is one where administration is done: where a read may ask too. */
+export function administering(): boolean {
+  return ADMINISTRATION.test(shown);
+}
+
 /** Whether a request is waiting on the password. */
 export function isAsking(): boolean {
   return asking !== null;

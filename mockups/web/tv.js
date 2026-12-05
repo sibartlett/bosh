@@ -244,7 +244,8 @@
       const open = [...document.querySelectorAll("[popover]:popover-open")].pop();
       const dialog = [...document.querySelectorAll("dialog[open]")].pop();
       if (open) open.hidePopover();
-      else if (dialog) dialog.close();
+      // As Escape does: a dialog with changes asks before it closes.
+      else if (dialog && dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
       else history.back();
       return;
     }
