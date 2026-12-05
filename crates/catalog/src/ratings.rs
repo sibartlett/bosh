@@ -362,6 +362,22 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_age_is_that_age_however_written() {
+        // As a Plex owner types them, without a country: read as the
+        // server's (Canada's has no bare numbers), so by their number.
+        for (rating, age) in
+            [("05", 5), ("06", 6), ("07", 7), ("08", 8), ("12", 12), ("13", 13), ("16", 16), ("17", 17)]
+        {
+            assert_eq!(age_of(rating, None, "CA", "movie"), Some(age), "{rating}");
+            assert_eq!(age_of(rating, None, "CA", "show"), Some(age), "{rating}");
+            assert_eq!(age_of(rating, Some("US"), "CA", "movie"), Some(age), "{rating}");
+        }
+        // Where the table has the number, its age is the same.
+        assert_eq!(age_of("06", None, "DE", "movie"), Some(6));
+        assert_eq!(age_of("16", None, "DE", "movie"), Some(16));
+    }
+
+    #[test]
     fn unrated_and_unreadable_ratings_have_no_age() {
         assert_eq!(age_of("NR", Some("US"), "US", "movie"), None);
         assert_eq!(age_of("Not Rated", Some("US"), "US", "movie"), None);
