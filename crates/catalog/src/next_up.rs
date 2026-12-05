@@ -660,8 +660,8 @@ impl Catalog {
 
     /// How many of each of `shows`' own episodes (specials apart, unless
     /// they're all it has) have aired with a copy here, as `access` sees
-    /// them, and how many of those `profile` has watched
-    /// (catalog.md#next-up, its counts). A show with none is left out.
+    /// them, and how many of those `profile` has watched: its watch state
+    /// (catalog.md#a-shows-watch-state). A show with none is left out.
     /// Whether it sees the shows is the caller's check.
     pub async fn show_counts(
         &self,
@@ -669,58 +669,7 @@ impl Catalog {
         profile: Uuid,
         shows: &[Uuid],
     ) -> Result<HashMap<Uuid, ShowCounts>, CatalogError> {
-        let today = now_ms(&self.context) / 1000;
-        let wanted = as_json(shows);
-        let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        Ok(sqlx::query!(
-            r#"WITH e AS MATERIALIZED (
-                   SELECT w.root_id, w.parent_id, s."index" AS season, COALESCE(st.watched, 0) AS watched,
-                          -- Whether it has a file of its own, not only part of another's: read
-                          -- for these episodes alone, not for every copy on the server.
-                          (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS yes
-                   FROM works w JOIN works s ON s.id = w.parent_id
-                   LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
-                   WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'
-                     AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))
-                     AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
-                       AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))
-                     AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               )
-               SELECT e.root_id AS "show!: Uuid", COUNT(*) AS "all!: i64",
-                      SUM(e.watched) AS "all_watched!: i64",
-                      SUM(e.season > 0) AS "run!: i64",
-                      SUM(e.season > 0 AND e.watched = 1) AS "run_watched!: i64",
-                      SUM(e.yes) AS "all_files!: i64",
-                      SUM(e.yes AND e.watched = 1) AS "all_files_watched!: i64",
-                      SUM(e.yes AND e.season > 0) AS "run_files!: i64",
-                      SUM(e.yes AND e.season > 0 AND e.watched = 1) AS "run_files_watched!: i64",
-                      COUNT(DISTINCT e.parent_id) AS "seasons!: i64"
-               FROM e WHERE e.yes IS NOT NULL
-               GROUP BY e.root_id"#,
-            wanted,
-            profile,
-            today,
-            libraries,
-            rules
-        )
-        .fetch_all(self.db.read())
-        .await?
-        .into_iter()
-        .map(|r| {
-            let run = r.run > 0;
-            let (episodes, episodes_watched) = if run { (r.run, r.run_watched) } else { (r.all, r.all_watched) };
-            let (here, watched) =
-                if run { (r.run_files, r.run_files_watched) } else { (r.all_files, r.all_files_watched) };
-            (r.show, ShowCounts { episodes, episodes_watched, here, watched, seasons: r.seasons })
-        })
-        .collect())
+        Ok(self.show_watch(access, profile, shows).await?.into_iter().map(|(show, w)| (show, w.counts())).collect())
     }
 
     /// The show `season` is of, and its number; `None` when it isn't a

@@ -1,0 +1,673 @@
+//! A show's watch state for a profile ([catalog.md](../../../specs/catalog.md#a-shows-watch-state)):
+//! one rule for the Watch status filter, the watched counts and badges, the
+//! times watched, last watched and watched sorts, smart rules, and the
+//! Jellyfin-compatible API's equivalents.
+//!
+//! - **What counts**: the show's episodes the person sees aired (by today,
+//!   or with no date), with a copy in a library they see, let through by
+//!   their limits; in every library they see, whichever is browsed, each
+//!   episode once.
+//! - **Its run**: those of its own seasons, or its specials when it has
+//!   none of its own here.
+//! - **Watched**: every episode of the run with a file of its own (a
+//!   double episode's second is in its first's) watched, and at least one.
+//!   **Started**: not watched, and one of those watched, or a place kept
+//!   in an episode of the run. **Not started**: neither.
+//! - **Times watched**: the run's files', added up. **Last watched**: the
+//!   latest watched or place kept in an episode of the run.
+//!
+//! [`WATCH_SQL`] works it out, as text every query that needs it has (a
+//! test compares them). Each profile's state of each show is kept in
+//! `show_watch`, for the access it was worked out for, so a library of
+//! shows is browsed without counting every episode: the query reads a kept
+//! row where there's one for the same access that's still fresh (no
+//! episode with a copy here has aired since), and works out the rest. The
+//! migration's triggers remove a row whenever anything it was worked out
+//! from changes, so a row read is the answer it would work out. The
+//! [`WATCH_STATES`] job fills them again.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
+use uuid::Uuid;
+
+use crate::played::as_json;
+use crate::ranks::ProfileAccess;
+use crate::{Access, Catalog, CatalogError, ShowCounts, WatchStatus, now_ms};
+
+/// The job that keeps each profile's show watch states: its subject is
+/// [`WATCH_CHANGED`] or [`WATCH_ALL`].
+pub const WATCH_STATES: &str = "background.watch_states";
+/// Works out the shows with no kept state, or a stale one.
+pub const WATCH_CHANGED: &str = "changed";
+/// Works out every show again, as a check on the kept states.
+pub const WATCH_ALL: &str = "all";
+/// How often the shows with no kept state are worked out.
+pub const WATCH_CHANGED_EVERY: Duration = Duration::from_secs(5 * 60);
+/// How often every show is.
+pub const WATCH_ALL_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Shows worked out in one write: one write at a time holds the database.
+const SHOWS_PER_WRITE: i64 = 200;
+
+/// The rule's query, as common table expressions: after `WITH`, and a
+/// `watch_shows (id)` table of the shows wanted. It makes `watch`: a row
+/// for each wanted show with an episode counted, kept or worked out now
+/// (`watch_live` has those worked out now, with when the state goes stale,
+/// `watch_kept` those read). Its parameters, each its number in place of
+/// its letter: `?P` the profile, `?T` today (seconds since 1970), `?L` and
+/// `?R` the access's libraries and rules.
+pub const WATCH_SQL: &str = r#"watch_kept AS MATERIALIZED (
+    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+           k.last_watched, k.last_played
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?P AND k.show_id = x.id
+    WHERE k.libraries IS ?L AND k.rules IS ?R AND k.worked_out_on <= date(?T, 'unixepoch')
+      AND (k.fresh_until IS NULL OR k.fresh_until > date(?T, 'unixepoch'))),
+watch_episodes AS MATERIALIZED (
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?T, 'unixepoch')) AS aired,
+           IFNULL(s."index", 0) > 0 AS numbered,
+           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?P AND p.work_id = w.id) AS played
+    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    CROSS JOIN works s ON s.id = w.parent_id
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?P
+    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
+                  AND (?L IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?L))))
+      AND (?R IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?R) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))),
+watch_run AS (
+    -- Counted: aired, with a copy. In the run: counted, and of the show's own
+    -- seasons when any counted episode is, else a special.
+    SELECT show_id, parent_id, date, aired, counted, file, watched, times_watched, last_watched, played,
+           counted AND numbered = MAX(counted AND numbered) OVER (PARTITION BY show_id) AS run
+    FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes)),
+watch_live AS (
+    SELECT show_id, SUM(run) AS episodes, SUM(run AND watched) AS episodes_watched, SUM(run AND file) AS files,
+           SUM(run AND file AND watched) AS files_watched,
+           COUNT(DISTINCT CASE WHEN counted THEN parent_id END) AS seasons,
+           SUM(CASE WHEN run AND file THEN times_watched ELSE 0 END) AS times_watched,
+           MAX(CASE WHEN run THEN last_watched END) AS last_watched, MAX(CASE WHEN run THEN played END) AS last_played,
+           -- The day the first episode not yet aired airs, which changes the counts.
+           MIN(CASE WHEN NOT aired THEN date END) AS fresh_until
+    FROM watch_run GROUP BY show_id),
+watch AS MATERIALIZED (
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_kept WHERE episodes > 0
+    UNION ALL
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_live WHERE episodes > 0)"#;
+
+/// A show's watch state for a profile, as [`WATCH_SQL`] works it out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ShowWatch {
+    /// The run's episodes, each of a double episode's two.
+    pub episodes: i64,
+    pub episodes_watched: i64,
+    /// The run's episodes with a file of their own.
+    pub files: i64,
+    pub files_watched: i64,
+    /// Seasons with an episode counted, specials too.
+    pub seasons: i64,
+    /// The run's files' times watched, added up.
+    pub times_watched: i64,
+    /// Milliseconds since 1970: the run's last watched, and last place
+    /// kept.
+    pub last_watched: Option<i64>,
+    pub last_played: Option<i64>,
+}
+
+impl ShowWatch {
+    /// Every file of the run watched, and at least one.
+    pub fn watched(&self) -> bool {
+        self.files > 0 && self.files_watched >= self.files
+    }
+
+    /// Where the profile is with the show, as the Watch status filter has
+    /// it.
+    pub fn status(&self) -> WatchStatus {
+        if self.watched() {
+            WatchStatus::Watched
+        } else if self.files_watched > 0 || self.last_played.is_some() {
+            WatchStatus::Started
+        } else {
+            WatchStatus::NotStarted
+        }
+    }
+
+    /// Its counts, for a show's card and page.
+    pub fn counts(&self) -> ShowCounts {
+        ShowCounts {
+            episodes: self.episodes,
+            episodes_watched: self.episodes_watched,
+            here: self.files,
+            watched: self.files_watched,
+            seasons: self.seasons,
+        }
+    }
+}
+
+/// What a pass over the shows changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WatchKept {
+    pub profiles: u64,
+    pub shows: u64,
+}
+
+impl Catalog {
+    /// The watch state of each of `shows` for `profile`, as `access` sees
+    /// it; a show with no episode counted is left out. Whether it sees the
+    /// shows is the caller's check.
+    pub async fn show_watch(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        shows: &[Uuid],
+    ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
+        let mut read = self.db.read().acquire().await?;
+        show_watch_in(&mut read, access, profile, shows, now_ms(&self.context) / 1000).await
+    }
+
+    /// The profiles there are, whose show watch states are kept.
+    pub async fn watch_profiles(&self) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM profiles ORDER BY id"#)
+            .fetch_all(self.db.read())
+            .await?)
+    }
+
+    /// Works out and keeps `profile`'s watch state of the shows with none
+    /// kept for `access`, or a stale one; with `everything`, of every show
+    /// again. A few hundred shows at a time, each in a write of its own;
+    /// `stop` is asked between them. How many states it changed: one
+    /// worked out again the same isn't counted, and one a reader would
+    /// have used that was wrong is logged.
+    pub async fn keep_watch_states(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        everything: bool,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<u64, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let mut written = 0u64;
+        let mut after: Option<Uuid> = None;
+        loop {
+            if stop() {
+                break;
+            }
+            let today = now_ms(&self.context) / 1000;
+            let mut tx = self.db.write().await?;
+            let shows: Vec<Uuid> = if everything {
+                sqlx::query_scalar!(
+                    r#"SELECT id AS "id!: Uuid" FROM works WHERE kind = 'show' AND (?1 IS NULL OR id > ?1)
+                       ORDER BY id LIMIT ?2"#,
+                    after,
+                    SHOWS_PER_WRITE
+                )
+                .fetch_all(&mut *tx)
+                .await?
+            } else {
+                sqlx::query_scalar!(
+                    r#"SELECT w.id AS "id!: Uuid" FROM works w
+                       WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
+                         AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.id
+                                           AND k.libraries IS ?3 AND k.rules IS ?4
+                                           AND k.worked_out_on <= date(?5, 'unixepoch')
+                                           AND (k.fresh_until IS NULL OR k.fresh_until > date(?5, 'unixepoch')))
+                       ORDER BY w.id LIMIT ?6"#,
+                    after,
+                    profile,
+                    libraries,
+                    rules,
+                    today,
+                    SHOWS_PER_WRITE
+                )
+                .fetch_all(&mut *tx)
+                .await?
+            };
+            let Some(last) = shows.last().copied() else { break };
+            let wanted = as_json(&shows);
+            // What a reader would have used, to tell what changes.
+            let before = if everything {
+                kept_in(&mut tx, profile, access, today, Some(&wanted)).await?
+            } else {
+                HashMap::new()
+            };
+            // Worked out again from nothing kept, in this write, so what's
+            // kept is what it reads.
+            sqlx::query!(
+                "DELETE FROM show_watch WHERE profile_id = ?1 AND show_id IN (SELECT unhex(value) FROM json_each(?2))",
+                profile,
+                wanted
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                r#"WITH watch_shows AS MATERIALIZED (SELECT unhex(value) AS id FROM json_each(?1)),
+watch_kept AS MATERIALIZED (
+    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+           k.last_watched, k.last_played
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?2 AND k.show_id = x.id
+    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
+      AND (k.fresh_until IS NULL OR k.fresh_until > date(?3, 'unixepoch'))),
+watch_episodes AS MATERIALIZED (
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?3, 'unixepoch')) AS aired,
+           IFNULL(s."index", 0) > 0 AS numbered,
+           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?2 AND p.work_id = w.id) AS played
+    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    CROSS JOIN works s ON s.id = w.parent_id
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
+    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
+                  AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+      AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))),
+watch_run AS (
+    -- Counted: aired, with a copy. In the run: counted, and of the show's own
+    -- seasons when any counted episode is, else a special.
+    SELECT show_id, parent_id, date, aired, counted, file, watched, times_watched, last_watched, played,
+           counted AND numbered = MAX(counted AND numbered) OVER (PARTITION BY show_id) AS run
+    FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes)),
+watch_live AS (
+    SELECT show_id, SUM(run) AS episodes, SUM(run AND watched) AS episodes_watched, SUM(run AND file) AS files,
+           SUM(run AND file AND watched) AS files_watched,
+           COUNT(DISTINCT CASE WHEN counted THEN parent_id END) AS seasons,
+           SUM(CASE WHEN run AND file THEN times_watched ELSE 0 END) AS times_watched,
+           MAX(CASE WHEN run THEN last_watched END) AS last_watched, MAX(CASE WHEN run THEN played END) AS last_played,
+           -- The day the first episode not yet aired airs, which changes the counts.
+           MIN(CASE WHEN NOT aired THEN date END) AS fresh_until
+    FROM watch_run GROUP BY show_id),
+watch AS MATERIALIZED (
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_kept WHERE episodes > 0
+    UNION ALL
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_live WHERE episodes > 0)
+               INSERT INTO show_watch (profile_id, show_id, libraries, rules, episodes, episodes_watched, files,
+                                       files_watched, seasons, times_watched, last_watched, last_played,
+                                       worked_out_on, fresh_until)
+               SELECT ?2, x.id, ?4, ?5, IFNULL(l.episodes, 0), IFNULL(l.episodes_watched, 0), IFNULL(l.files, 0),
+                      IFNULL(l.files_watched, 0), IFNULL(l.seasons, 0), IFNULL(l.times_watched, 0), l.last_watched,
+                      l.last_played, date(?3, 'unixepoch'), l.fresh_until
+               FROM watch_shows x LEFT JOIN watch_live l ON l.show_id = x.id"#,
+                wanted,
+                profile,
+                today,
+                libraries,
+                rules
+            )
+            .execute(&mut *tx)
+            .await?;
+            let changed = if everything {
+                let after = kept_in(&mut tx, profile, access, today, Some(&wanted)).await?;
+                let differ = after.iter().filter(|(show, state)| before.get(show) != Some(state)).count();
+                let wrong = after.iter().filter(|(show, state)| before.get(show).is_some_and(|b| b != *state)).count();
+                if wrong > 0 {
+                    // A kept state a reader would have used, not what it
+                    // works out: a change the triggers missed.
+                    tracing::warn!(shows = wrong, "kept watch states were wrong and are put right");
+                }
+                differ
+            } else {
+                shows.len()
+            };
+            tx.commit().await?;
+            written += u64::try_from(changed).unwrap_or(u64::MAX);
+            if i64::try_from(shows.len()).unwrap_or(i64::MAX) < SHOWS_PER_WRITE {
+                break;
+            }
+            after = Some(last);
+        }
+        Ok(written)
+    }
+
+    /// [`Catalog::keep_watch_states`] for every profile, each as `access`
+    /// says it sees.
+    pub async fn keep_all_watch_states(
+        &self,
+        access: &dyn ProfileAccess,
+        everything: bool,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<WatchKept, CatalogError> {
+        let mut kept = WatchKept::default();
+        for profile in self.watch_profiles().await? {
+            if stop() {
+                break;
+            }
+            let seen = match access.access(profile).await {
+                Ok(seen) => seen,
+                Err(err) => {
+                    // Its shows are worked out as they're read meanwhile.
+                    tracing::warn!("a profile's limits can't be read to keep its shows' watch states: {err}");
+                    continue;
+                }
+            };
+            let shows = self.keep_watch_states(profile, &seen, everything, stop).await?;
+            if shows > 0 {
+                kept.profiles += 1;
+                kept.shows += shows;
+            }
+        }
+        Ok(kept)
+    }
+
+    /// The states kept for `profile` that a reader with `access` would use
+    /// now, by show: for tests that hold them to [`Catalog::worked_out_watch_states`].
+    #[doc(hidden)]
+    pub async fn kept_watch_states(
+        &self,
+        access: &Access,
+        profile: Uuid,
+    ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
+        let mut read = self.db.read().acquire().await?;
+        kept_in(&mut read, profile, access, now_ms(&self.context) / 1000, None).await
+    }
+
+    /// Every show's state for `profile` as `access` sees it, worked out
+    /// from nothing kept (left out where no episode counts): for tests.
+    #[doc(hidden)]
+    pub async fn worked_out_watch_states(
+        &self,
+        access: &Access,
+        profile: Uuid,
+    ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
+        let today = now_ms(&self.context) / 1000;
+        // In a write that's never kept: the kept states are set aside.
+        let mut tx = self.db.write().await?;
+        sqlx::query!("DELETE FROM show_watch WHERE profile_id = ?1", profile).execute(&mut *tx).await?;
+        let shows = sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM works WHERE kind = 'show'"#)
+            .fetch_all(&mut *tx)
+            .await?;
+        let states = show_watch_in(&mut tx, access, profile, &shows, today).await?;
+        tx.rollback().await?;
+        Ok(states)
+    }
+}
+
+/// The states kept for `profile` that a reader with `access` would use on
+/// `today` (seconds since 1970), of `shows` (a JSON array) or every show.
+async fn kept_in(
+    conn: &mut sqlx::SqliteConnection,
+    profile: Uuid,
+    access: &Access,
+    today: i64,
+    shows: Option<&str>,
+) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
+    let (libraries, rules) = (access.libraries_json(), access.rules_json());
+    Ok(sqlx::query!(
+        r#"SELECT show_id AS "show!: Uuid", episodes, episodes_watched, files, files_watched, seasons,
+                  times_watched, last_watched, last_played
+           FROM show_watch k WHERE k.profile_id = ?1 AND k.libraries IS ?2 AND k.rules IS ?3
+             AND k.worked_out_on <= date(?4, 'unixepoch')
+             AND (k.fresh_until IS NULL OR k.fresh_until > date(?4, 'unixepoch'))
+             AND (?5 IS NULL OR k.show_id IN (SELECT unhex(value) FROM json_each(?5)))"#,
+        profile,
+        libraries,
+        rules,
+        today,
+        shows
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| {
+        let watch = ShowWatch {
+            episodes: r.episodes,
+            episodes_watched: r.episodes_watched,
+            files: r.files,
+            files_watched: r.files_watched,
+            seasons: r.seasons,
+            times_watched: r.times_watched,
+            last_watched: r.last_watched,
+            last_played: r.last_played,
+        };
+        (r.show, watch)
+    })
+    .collect())
+}
+
+/// [`Catalog::show_watch`] on `conn`, `today` in seconds since 1970.
+async fn show_watch_in(
+    conn: &mut sqlx::SqliteConnection,
+    access: &Access,
+    profile: Uuid,
+    shows: &[Uuid],
+    today: i64,
+) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
+    let wanted = as_json(shows);
+    let (libraries, rules) = (access.libraries_json(), access.rules_json());
+    Ok(sqlx::query!(
+        r#"WITH watch_shows AS MATERIALIZED (SELECT unhex(value) AS id FROM json_each(?1)),
+watch_kept AS MATERIALIZED (
+    SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
+           k.last_watched, k.last_played
+    FROM watch_shows x CROSS JOIN show_watch k ON k.profile_id = ?2 AND k.show_id = x.id
+    WHERE k.libraries IS ?4 AND k.rules IS ?5 AND k.worked_out_on <= date(?3, 'unixepoch')
+      AND (k.fresh_until IS NULL OR k.fresh_until > date(?3, 'unixepoch'))),
+watch_episodes AS MATERIALIZED (
+    SELECT w.root_id AS show_id, w.parent_id, w.date, (w.date IS NULL OR w.date <= date(?3, 'unixepoch')) AS aired,
+           IFNULL(s."index", 0) > 0 AS numbered,
+           (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS file,
+           IFNULL(st.watched, 0) AS watched, IFNULL(st.times_watched, 0) AS times_watched, st.last_watched,
+           (SELECT MAX(p.updated) FROM progress p WHERE p.profile_id = ?2 AND p.work_id = w.id) AS played
+    FROM watch_shows x CROSS JOIN works w ON w.root_id = x.id AND w.kind = 'episode'
+    CROSS JOIN works s ON s.id = w.parent_id
+    LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
+    WHERE x.id NOT IN (SELECT show_id FROM watch_kept)
+      AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.copies > 0
+                  AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+      AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))),
+watch_run AS (
+    -- Counted: aired, with a copy. In the run: counted, and of the show's own
+    -- seasons when any counted episode is, else a special.
+    SELECT show_id, parent_id, date, aired, counted, file, watched, times_watched, last_watched, played,
+           counted AND numbered = MAX(counted AND numbered) OVER (PARTITION BY show_id) AS run
+    FROM (SELECT *, aired AND file IS NOT NULL AS counted FROM watch_episodes)),
+watch_live AS (
+    SELECT show_id, SUM(run) AS episodes, SUM(run AND watched) AS episodes_watched, SUM(run AND file) AS files,
+           SUM(run AND file AND watched) AS files_watched,
+           COUNT(DISTINCT CASE WHEN counted THEN parent_id END) AS seasons,
+           SUM(CASE WHEN run AND file THEN times_watched ELSE 0 END) AS times_watched,
+           MAX(CASE WHEN run THEN last_watched END) AS last_watched, MAX(CASE WHEN run THEN played END) AS last_played,
+           -- The day the first episode not yet aired airs, which changes the counts.
+           MIN(CASE WHEN NOT aired THEN date END) AS fresh_until
+    FROM watch_run GROUP BY show_id),
+watch AS MATERIALIZED (
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_kept WHERE episodes > 0
+    UNION ALL
+    SELECT show_id, episodes, episodes_watched, files, files_watched, seasons, times_watched, last_watched,
+           last_played FROM watch_live WHERE episodes > 0)
+           SELECT show_id AS "show!: Uuid", episodes AS "episodes!: i64", episodes_watched AS "episodes_watched!: i64",
+                  files AS "files!: i64", files_watched AS "files_watched!: i64", seasons AS "seasons!: i64",
+                  times_watched AS "times_watched!: i64", last_watched AS "last_watched?: i64",
+                  last_played AS "last_played?: i64"
+           FROM watch"#,
+        wanted,
+        profile,
+        today,
+        libraries,
+        rules
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| {
+        let watch = ShowWatch {
+            episodes: r.episodes,
+            episodes_watched: r.episodes_watched,
+            files: r.files,
+            files_watched: r.files_watched,
+            seasons: r.seasons,
+            times_watched: r.times_watched,
+            last_watched: r.last_watched,
+            last_played: r.last_played,
+        };
+        (r.show, watch)
+    })
+    .collect())
+}
+
+/// Keeps the profiles' show watch states ([`WATCH_STATES`]): those with
+/// none kept or a stale one, or every show again.
+pub struct WatchStates {
+    catalog: Catalog,
+    access: Arc<dyn ProfileAccess>,
+}
+
+impl WatchStates {
+    pub fn new(catalog: Catalog, access: Arc<dyn ProfileAccess>) -> Arc<Self> {
+        Arc::new(Self { catalog, access })
+    }
+
+    /// Its schedules, in the Upkeep class, both checks: the shows with no
+    /// state kept every five minutes, every show once a day (which usually
+    /// finds every kept state right).
+    pub fn schedules() -> [Schedule; 2] {
+        [
+            Schedule {
+                name: format!("{WATCH_STATES}.{WATCH_CHANGED}"),
+                every: WATCH_CHANGED_EVERY,
+                kind: WATCH_STATES,
+                subject: WATCH_CHANGED.to_owned(),
+                class: Class::Upkeep,
+                check: true,
+            },
+            Schedule {
+                name: format!("{WATCH_STATES}.{WATCH_ALL}"),
+                every: WATCH_ALL_EVERY,
+                kind: WATCH_STATES,
+                subject: WATCH_ALL.to_owned(),
+                class: Class::Upkeep,
+                // A check too: a pass that finds every kept state right
+                // changes nothing, and isn't kept as a run.
+                check: true,
+            },
+        ]
+    }
+}
+
+impl Handler for WatchStates {
+    fn kind(&self) -> &'static str {
+        WATCH_STATES
+    }
+
+    /// One at a time, whichever its subject.
+    fn claims(&self, _subject: &str) -> Vec<Claim> {
+        vec![Claim::new(WATCH_STATES, 1)]
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let stop = || job.should_stop();
+            let everything = match job.subject.as_str() {
+                WATCH_CHANGED => false,
+                WATCH_ALL => true,
+                _ => return Err(JobError::give_up("the subject isn't changed or all")),
+            };
+            let kept = self
+                .catalog
+                .keep_all_watch_states(self.access.as_ref(), everything, &stop)
+                .await
+                .map_err(|err| JobError::retry(err.to_string()))?;
+            job.done(kept.shows);
+            if kept.shows == 0 {
+                job.nothing_to_do();
+            } else {
+                job.summary(format!("Watch states of {} shows worked out for {} profiles", kept.shows, kept.profiles));
+                tracing::debug!(profiles = kept.profiles, shows = kept.shows, "shows' watch states were kept");
+            }
+            if job.should_stop() {
+                // A pass stopped part way goes again from the start: what it
+                // kept stays kept, so the next does only what's left.
+                return Ok(Done::Stopped);
+            }
+            Ok(Done::Finished)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `sql` with each run of white space as one space, and each parameter
+    /// (`?1`, `?P`) as `?N`.
+    fn squashed(sql: &str) -> String {
+        let mut out = String::new();
+        let mut chars = sql.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c.is_whitespace() {
+                while chars.peek().is_some_and(|c| c.is_whitespace()) {
+                    chars.next();
+                }
+                out.push(' ');
+            } else if c == '?' && chars.peek().is_some_and(char::is_ascii_alphanumeric) {
+                while chars.peek().is_some_and(char::is_ascii_alphanumeric) {
+                    chars.next();
+                }
+                out.push_str("?N");
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_query_works_a_shows_watch_state_out_alike() {
+        let sources = [
+            include_str!(concat!("watch_state", ".rs")),
+            include_str!(concat!("filtered", ".rs")),
+            include_str!(concat!("queried", ".rs")),
+            include_str!(concat!("rules", ".rs")),
+        ];
+        let canonical = squashed(WATCH_SQL);
+        let start = squashed("watch_kept AS MATERIALIZED (");
+        let (mut uses, mut alike) = (0, 0);
+        for source in sources {
+            let source = squashed(source);
+            uses += source.matches(start.as_str()).count();
+            alike += source.matches(canonical.as_str()).count();
+        }
+        // This file's constant, its two queries, the filter's two, the sorts'
+        // and the rules' two; the test's own text is counted once.
+        assert!(uses >= 8, "{uses} found");
+        assert_eq!(alike + 1, uses, "a query works a show's watch state out differently from WATCH_SQL");
+    }
+
+    #[test]
+    fn a_shows_status_follows_its_run() {
+        let none = ShowWatch::default();
+        assert_eq!(none.status(), WatchStatus::NotStarted);
+        let begun = ShowWatch { files: 3, last_played: Some(1), ..ShowWatch::default() };
+        assert_eq!(begun.status(), WatchStatus::Started);
+        let some = ShowWatch { files: 3, files_watched: 1, ..ShowWatch::default() };
+        assert_eq!(some.status(), WatchStatus::Started);
+        let all = ShowWatch { files: 3, files_watched: 3, last_played: Some(1), ..ShowWatch::default() };
+        assert_eq!(all.status(), WatchStatus::Watched);
+    }
+}

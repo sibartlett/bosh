@@ -44,6 +44,7 @@ mod show_pages;
 mod shows;
 mod tracks;
 mod wants;
+mod watch_state;
 mod watched;
 
 pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
@@ -127,6 +128,10 @@ pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_title};
 pub use tracks::{SubtitleChoice, TrackLike};
 pub use wants::{NewWant, WANT_STATES};
+pub use watch_state::{
+    ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,
+    WatchStates,
+};
 pub use watched::{DataField, Mark, Marked, PeopleChange, TIMES_AT_MOST, WatchedMark};
 
 /// The kinds a library can be (catalog.md#libraries).

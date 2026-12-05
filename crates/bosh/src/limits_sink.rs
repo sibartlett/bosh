@@ -64,8 +64,9 @@ fn db_error(err: LimitsError) -> DbError {
 }
 
 /// What each profile sees, for the ranking of background work's Next up
-/// (scanning.md#the-order): its limits within its main profile's, as its
-/// own requests see.
+/// (scanning.md#the-order) and its shows' kept watch states
+/// (catalog.md#a-shows-watch-state): its limits within its main profile's,
+/// as its own requests see.
 pub struct RankAccess(pub Seer);
 
 impl catalog::ProfileAccess for RankAccess {

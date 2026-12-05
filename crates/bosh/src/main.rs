@@ -477,6 +477,7 @@ fn run_once(
         }
         // The order per-file background work goes in (scanning.md#the-order).
         let [rank_changed, rank_all] = catalog::Ranks::schedules();
+        let [watch_changed, watch_all] = catalog::WatchStates::schedules();
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .cpu(cpu)
             .handler(moving_in.handler())
@@ -510,6 +511,11 @@ fn run_once(
             .handler(catalog::Ranks::new(catalog.clone(), Arc::new(limits_sink::RankAccess(seer.clone()))))
             .schedule(rank_changed)
             .schedule(rank_all)
+            // Each profile's shows' watch states, kept for browsing by what's
+            // watched (catalog.md#a-shows-watch-state).
+            .handler(catalog::WatchStates::new(catalog.clone(), Arc::new(limits_sink::RankAccess(seer.clone()))))
+            .schedule(watch_changed)
+            .schedule(watch_all)
             .handler(previews.clone())
             .schedule(playback::Previews::schedule())
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
