@@ -305,7 +305,7 @@ class Ssh:
         # disks (on a Synology the system is on every disk), which would wake
         # them while waiting for them to sleep.
         opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
-        opts += ["-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/bosh-fi-%C", "-o", "ControlPersist=15m"]
+        opts += ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/bosh-fi-%C", "-o", "ControlPersist=15m"]
         if self.cfg.get("key"):
             opts = ["-i", os.path.expanduser(self.cfg["key"]), "-o", "IdentitiesOnly=yes", *opts]
         if self.cfg.get("port"):
@@ -622,7 +622,7 @@ class Run:
             target.split("@")[-1],
         ]
         found = {x: "<server>" for x in scrub if len(x) > 2}
-        found.update({x: "<folder>" for x in [folder] if x})
+        found.update({x: "<folder>" for x in [folder, posixpath.normpath(folder) if folder else ""] if x})
         found.update({x: "<name>" for x in names if x})
         self.results.scrub = sorted(found.items(), key=lambda kv: len(kv[0]), reverse=True)
         for text in self.args.note or []:
