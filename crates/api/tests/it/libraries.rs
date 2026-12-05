@@ -37,6 +37,7 @@ struct Server {
     jobs: jobs::Jobs,
     scanner: Arc<scan::Scanner>,
     context: Context,
+    clock: Arc<ManualClock>,
 }
 
 impl Drop for Server {
@@ -49,7 +50,8 @@ async fn server(viewer: Option<Viewer>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
-    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
     let connections = integrations::Connections::new(
@@ -87,7 +89,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     std::fs::write(&film, vec![7; 4096]).unwrap();
     let file = std::fs::File::options().write(true).open(&film).unwrap();
     file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
-    Server { _dir: dir, media, db, api, jobs, scanner, context }
+    Server { _dir: dir, media, db, api, jobs, scanner, context, clock }
 }
 
 impl Server {
@@ -269,6 +271,67 @@ async fn a_scan_joining_or_leaving_the_queue_is_told_to_who_sees_its_library() {
     assert!(event.contains(&format!("\"library\":\"{library}\"")), "{event}");
     let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{library}"), None).await).await;
     assert_eq!(read["locations"][0]["scan_queued"], false, "the folder reads as the event said");
+}
+
+#[tokio::test]
+async fn a_scan_whose_wait_runs_out_is_told_queued() {
+    let s = server(Some(OWNER)).await;
+    s.jobs.pause(scan::SCAN_LOCATION, None).await.unwrap();
+    let locations = json!([{ "root": s.root("Movies") }]);
+    let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
+    let (library, location) = (added["id"].as_str().unwrap(), added["locations"][0]["id"].as_str().unwrap());
+    // The scan waits a moment, as a retry does.
+    let now = s.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    let until = i64::try_from(now.as_millis()).unwrap() + 300;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE jobs SET not_before = ?1 WHERE kind = ?2")
+        .bind(until)
+        .bind(scan::SCAN_LOCATION)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{library}"), None).await).await;
+    assert_eq!(read["locations"][0]["scan_queued"], false, "waiting for its time");
+    let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
+    tokio::spawn(s.api.send_scans_queued());
+    // It has read the wait (300 ms left) before the clock is moved past it.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    s.clock.advance(std::time::Duration::from_secs(1));
+    // Told once the wait has run out, though nothing wrote to the queue.
+    let mut told = String::new();
+    let event = loop {
+        if let Some(end) = told.find("\n\n") {
+            let event: String = told.drain(..end + 2).collect();
+            if event.contains("event: scan_queued\n") {
+                break event;
+            }
+            continue;
+        }
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), events.frame()).await.unwrap();
+        told.push_str(&String::from_utf8_lossy(&frame.unwrap().unwrap().into_data().unwrap_or_default()));
+    };
+    assert!(event.contains("\"queued\":true"), "{event}");
+    assert!(event.contains(&format!("\"location\":\"{location}\"")), "{event}");
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{library}"), None).await).await;
+    assert_eq!(read["locations"][0]["scan_queued"], true, "the folder reads as the event said");
+}
+
+#[tokio::test]
+async fn a_queue_that_cant_be_read_leaves_whether_a_scan_is_queued_unknown() {
+    let s = server(Some(OWNER)).await;
+    s.jobs.pause(scan::SCAN_LOCATION, None).await.unwrap();
+    let locations = json!([{ "root": s.root("Movies") }]);
+    let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
+    let library = added["id"].as_str().unwrap();
+    s.jobs.stop();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("ALTER TABLE jobs RENAME TO jobs_away").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{library}"), None).await).await;
+    assert_eq!(read["locations"][0]["scan_queued"], Value::Null, "unknown, not \"not queued\": {read}");
+    let status = json(s.send(Method::GET, &format!("/api/v1/libraries/{library}/scan"), None).await).await;
+    assert_eq!(status["queued"], Value::Null, "{status}");
 }
 
 #[tokio::test]

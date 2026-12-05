@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library!: Uuid\", work_id AS \"work!: Uuid\" FROM library_works\n               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5f392d85c409567370f0c6f05acbe216499c7904d1234b3be9cd2087fa737e3c"
+}

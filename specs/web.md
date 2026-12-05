@@ -46,7 +46,7 @@ people and box sets, with the recent searches (kept in the browser for now) and
 the libraries to browse; the event stream, for libraries changed, their
 works changed after a scan (`works_changed`: matched, their pictures
 fetched or refreshed in another language, asked for again wherever they
-show), the profile's own marks and place on a work (`work_changed`, from
+show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half
 minute), and scans' starts and ends, told apart by each scan's number

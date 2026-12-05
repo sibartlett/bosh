@@ -651,6 +651,20 @@ impl Jobs {
         store::due(&self.inner.db, kind, subjects, self.now()).await
     }
 
+    /// The jobs of `kind` waiting for a later time (a retry's, or
+    /// [`Done::After`]'s), not running: each one's subject and how long its
+    /// wait has left, soonest first. The queue isn't written as a wait
+    /// runs out, so [`Jobs::changes`] doesn't tell of it: a listener that
+    /// cares sets its own timer by these.
+    pub async fn waits(&self, kind: &str) -> Result<Vec<(String, Duration)>, DbError> {
+        let now = self.now();
+        Ok(store::waits(&self.inner.db, kind, now)
+            .await?
+            .into_iter()
+            .map(|(subject, at)| (subject, Duration::from_millis(u64::try_from(at.saturating_sub(now)).unwrap_or(0))))
+            .collect())
+    }
+
     /// Of `subjects`, those with a job of `kind` waiting its turn now, at
     /// `class` or better: not running, not paused, with no wait left.
     pub async fn waiting(&self, kind: &str, subjects: &[String], class: Class) -> Result<Vec<String>, DbError> {
