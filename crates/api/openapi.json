@@ -9521,6 +9521,16 @@
             }
           },
           {
+            "name": "channel",
+            "in": "query",
+            "description": "Only this channel's row.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -24460,6 +24470,7 @@
         "required": [
           "id",
           "name",
+          "twin",
           "logo",
           "favorite",
           "offline"
@@ -24485,7 +24496,8 @@
             "description": "Whether it has a logo, at `/live/channels/{id}/logo`."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Its name as people see it: cleaned of the region its provider\nprefixed (\"CA| A&E HD\" is \"A&E HD\"), or as an administrator named it."
           },
           "number": {
             "type": [
@@ -24503,6 +24515,17 @@
               "null"
             ],
             "description": "Its best feed's: `sd`, `hd`, `fhd`, `uhd`."
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The region cleaned off its name (\"CA\"); null when there was none, or\nan administrator renamed it."
+          },
+          "twin": {
+            "type": "boolean",
+            "description": "Another shown channel has its name from another region (\"BBC 1 HD\"\nfrom UK and from CA): show `region` beside the name, except under a\nheading of that region."
           }
         }
       },
@@ -26291,6 +26314,7 @@
         "required": [
           "id",
           "name",
+          "twin",
           "shown",
           "hidden",
           "offline",
@@ -26347,7 +26371,8 @@
             "type": "boolean"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "As people see it: cleaned of its region, or as renamed. Its feeds\nkeep their providers' names."
           },
           "number": {
             "type": [
@@ -26358,6 +26383,13 @@
           "offline": {
             "type": "boolean"
           },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The region cleaned off its name; null when there was none, or it\nwas renamed."
+          },
           "set": {
             "type": "array",
             "items": {
@@ -26367,6 +26399,10 @@
           },
           "shown": {
             "type": "boolean"
+          },
+          "twin": {
+            "type": "boolean",
+            "description": "Another shown channel has its name from another region."
           }
         }
       },

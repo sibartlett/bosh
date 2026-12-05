@@ -2602,7 +2602,13 @@ channels) or every group.
   heads and the picker, but not inside a region's own list, where it goes
   without saying. A channel's name loses its region prefix the same way
   ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
-  in the lineup.
+  in the lineup. When two channels' cleaned names are the same from
+  different regions ("BBC 1 HD" from UK and CA), each wears its region
+  tag before its name in guide rows, channel cards and the player's top
+  line, except under its own region's heading. Over the picture the tag
+  is white at 18% on the scrim. The lineup editor (Settings → Live TV →
+  Channels) is the exception: it lists hidden channels and every region,
+  so each channel with a region wears its tag there.
 - **The picker** (`dialog.lv-picker-dlg`, a sheet on phones):
   - **Groups**, and a search, "Find a group or a region".
   - Your channels, Favorites and Every channel ("1,653, by number").

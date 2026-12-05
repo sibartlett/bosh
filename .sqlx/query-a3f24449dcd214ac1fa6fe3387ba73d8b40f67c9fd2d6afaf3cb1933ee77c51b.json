@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_channels (id, name, region, search_name, created) VALUES (?1, ?2, ?3, ?4, ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "a3f24449dcd214ac1fa6fe3387ba73d8b40f67c9fd2d6afaf3cb1933ee77c51b"
+}

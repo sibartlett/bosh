@@ -48,6 +48,7 @@ import {
   type Provider,
 } from "./data";
 import { ChannelLogo, Chevron, kindIcon, LiveTabs, Pill, Sent, useTyped } from "./parts";
+import { RegionTag, regionedName } from "./region";
 import { NoProvider } from "./Providers";
 
 type State = Filter["state"];
@@ -514,6 +515,8 @@ function ChannelRow(props: {
   const { t } = useTranslation("live");
   const c = props.channel;
   const hidden = !c.shown;
+  // The editor lists hidden channels too: every region is said, twin or not.
+  const spoken = regionedName(c.name, c.region);
   return (
     <li className={cx("live-row", props.picked && "bg-tint-soft")}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-1 pl-1">
@@ -524,12 +527,13 @@ function ChannelRow(props: {
             onChange={(e) => props.onPick(e.target.checked)}
             className="size-5 accent-primary"
           />
-          <span className="sr-only">{t("channels.pick", { name: c.name })}</span>
+          <span className="sr-only">{t("channels.pick", { name: spoken })}</span>
         </label>
         <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} />
         <span className={cx("grid min-w-0 flex-[1_1_12rem] leading-snug", hidden && "text-muted")}>
           <strong className="font-medium">
             {c.number && <b className="mr-1.5 font-semibold tabular-nums">{c.number}</b>}
+            <RegionTag region={c.region} className="mr-1.5" />
             {c.name}
           </strong>
           <small className="truncate text-sm text-muted">{props.group?.name ?? t("channels.noGroup")}</small>
@@ -568,7 +572,7 @@ function ChannelRow(props: {
         </Button>
         <IconButton
           icon="pencil"
-          label={t("channels.edit", { name: c.name })}
+          label={t("channels.edit", { name: spoken })}
           onClick={props.onEdit}
           className="pointer-coarse:size-11"
         />

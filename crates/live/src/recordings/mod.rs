@@ -592,7 +592,7 @@ impl Recordings {
                       r.library_id AS "library: Uuid", r.kind,
                       r.title, r.only_channel AS "only_channel: Uuid", r.padding_before, r.padding_after, r.keep,
                       r.keep_count, r.priority, r.created,
-                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),
+                      COALESCE((SELECT CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END FROM live_channels c WHERE c.id = r.only_channel),
                                (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id
                                 AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')
                                 ORDER BY x.start DESC LIMIT 1)) AS channel_name,

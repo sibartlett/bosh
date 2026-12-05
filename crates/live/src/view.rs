@@ -57,13 +57,24 @@ pub struct Filter {
     pub watched_most: bool,
     /// Channels whose name holds this, or whose number it is.
     pub q: Option<String>,
+    /// Only this channel: the player reads its own row by id.
+    pub channel: Option<Uuid>,
 }
 
 /// A channel, as a profile sees it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ChannelView {
     pub id: Uuid,
+    /// Its name as people see it: cleaned of the region its provider
+    /// prefixed ("CA| A&E HD" is "A&E HD"), or as an administrator named it.
     pub name: String,
+    /// The region cleaned off its name ("CA"); null when there was none, or
+    /// an administrator renamed it.
+    pub region: Option<String>,
+    /// Another shown channel has its name from another region ("BBC 1 HD"
+    /// from UK and from CA): show `region` beside the name, except under a
+    /// heading of that region.
+    pub twin: bool,
     pub number: Option<String>,
     /// Its group; null for a provider's channels without one.
     pub group: Option<Uuid>,
@@ -174,7 +185,7 @@ fn search_of(q: Option<&str>) -> (Option<String>, Option<String>) {
     let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) else { return (None, None) };
     let q: String = q.chars().take(100).collect();
     let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-    (Some(format!("%{escaped}%")), Some(q))
+    (Some(format!("%{}%", escaped.to_lowercase())), Some(q))
 }
 
 impl Live {
@@ -222,8 +233,8 @@ impl Live {
         let (favorites, recent, most) = (filter.favorites, filter.recent, filter.watched_most);
         let week = (self.now() - RECENT_FOR).div_euclid(DAY_MS);
         let rows = sqlx::query!(
-            r#"SELECT c.id AS "id: Uuid", c.name, c.number, c.group_id AS "group_id: Uuid", c.quality,
-                      c.logo_url IS NOT NULL AS "logo!: bool", c.offline,
+            r#"SELECT c.id AS "id: Uuid", c.name, c.region, c.twin, c.number, c.group_id AS "group_id: Uuid",
+                      c.quality, c.logo_url IS NOT NULL AS "logo!: bool", c.offline,
                       EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)
                           AS "favorite!: bool"
                FROM live_channels c
@@ -232,8 +243,9 @@ impl Live {
                  AND (?3 IS NULL OR c.group_id = ?3)
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
-                 AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\' OR c.number = ?8)
+                 AND (?7 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?7 ESCAPE '\' OR c.number = ?8)
                  AND (?11 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?12))
+                 AND (?13 IS NULL OR c.id = ?13)
                ORDER BY CASE WHEN ?5 = 1 THEN
                             -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)
                         WHEN ?11 = 1 THEN
@@ -251,7 +263,8 @@ impl Live {
             limit,
             offset,
             most,
-            week
+            week,
+            filter.channel
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -262,8 +275,9 @@ impl Live {
                  AND (?3 IS NULL OR c.group_id = ?3)
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
-                 AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\' OR c.number = ?8)
-                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))"#,
+                 AND (?7 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?7 ESCAPE '\' OR c.number = ?8)
+                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))
+                 AND (?11 IS NULL OR c.id = ?11)"#,
             seeing.profile,
             groups,
             filter.group,
@@ -273,7 +287,8 @@ impl Live {
             like,
             number,
             most,
-            week
+            week,
+            filter.channel
         )
         .fetch_one(self.0.db.read())
         .await?;
@@ -282,6 +297,8 @@ impl Live {
             .map(|c| ChannelView {
                 id: c.id,
                 name: c.name,
+                region: c.region,
+                twin: c.twin != 0,
                 number: c.number,
                 group: c.group_id,
                 quality: c.quality,

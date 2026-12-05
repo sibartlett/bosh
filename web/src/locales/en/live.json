@@ -26,7 +26,8 @@
     "down": "Move {{name}} down"
   },
   "region": {
-    "none": "No region"
+    "none": "No region",
+    "twin": "{{name}}, {{region}}"
   },
   "none": {
     "title": "Set up Live TV",

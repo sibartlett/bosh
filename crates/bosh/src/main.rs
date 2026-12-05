@@ -518,6 +518,16 @@ fn run_once(
         // Which disks the libraries' folders are on, for previews' turns;
         // off the start, as a share may be slow to answer.
         tokio::spawn(previews.clone().find_storages_once_up());
+        // Channels made before their names were cleaned of regions are made
+        // again once (live.md#channels-and-feeds), off the start.
+        tokio::spawn({
+            let live = live.clone();
+            async move {
+                if let Err(err) = live.clean_names_once().await {
+                    tracing::warn!("Live TV's channel names can't be cleaned of their regions yet: {err}");
+                }
+            }
+        });
         moving_in.set_jobs(jobs.clone());
         places.set_jobs(jobs.clone());
         if let Err(err) = previews.forget_now(&jobs).await {

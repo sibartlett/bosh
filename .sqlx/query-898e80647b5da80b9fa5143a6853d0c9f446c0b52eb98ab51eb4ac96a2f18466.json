@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"channel: Uuid\", c.name AS channel_name, c.group_id AS \"group_id: Uuid\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.series_id, p.episode_id, p.original_air_date, p.new, p.work_id AS \"work: Uuid\"\n               FROM live_programs p JOIN live_channels c ON c.guide = p.guide AND c.guide_channel = p.channel\n               WHERE (p.title = ?1 COLLATE NOCASE OR (?2 IS NOT NULL AND p.series_id = ?2))\n                 AND p.stop > ?3 AND c.shown = 1\n               ORDER BY p.start, c.rank\n               LIMIT 5000",
+  "query": "SELECT c.id AS \"channel: Uuid\", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END\n                          AS \"channel_name!: String\", c.group_id AS \"group_id: Uuid\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.series_id, p.episode_id, p.original_air_date, p.new, p.work_id AS \"work: Uuid\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.start = ?2 AND c.shown = 1",
   "describe": {
     "columns": [
       {
@@ -15,15 +15,10 @@
         }
       },
       {
-        "name": "channel_name",
+        "name": "channel_name!: String",
         "ordinal": 1,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "live_channels",
-            "name": "name"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "group_id: Uuid",
@@ -192,11 +187,11 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 2
     },
     "nullable": [
       false,
-      false,
+      true,
       true,
       false,
       false,
@@ -214,5 +209,5 @@
       true
     ]
   },
-  "hash": "bbeaccebdeb484eed6ad5a545938c481708fb13285145c42daa6f870647e08ab"
+  "hash": "898e80647b5da80b9fa5143a6853d0c9f446c0b52eb98ab51eb4ac96a2f18466"
 }

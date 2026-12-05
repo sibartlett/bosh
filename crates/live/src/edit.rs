@@ -64,7 +64,14 @@ pub struct EditorFeed {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct EditorChannel {
     pub id: Uuid,
+    /// As people see it: cleaned of its region, or as renamed. Its feeds
+    /// keep their providers' names.
     pub name: String,
+    /// The region cleaned off its name; null when there was none, or it
+    /// was renamed.
+    pub region: Option<String>,
+    /// Another shown channel has its name from another region.
+    pub twin: bool,
     pub number: Option<String>,
     pub group: Option<Uuid>,
     pub shown: bool,
@@ -231,7 +238,7 @@ impl<'a> Bound<'a> {
             Some(q) => {
                 let q: String = q.chars().take(100).collect();
                 let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-                (Some(format!("%{escaped}%")), Some(q))
+                (Some(format!("%{}%", escaped.to_lowercase())), Some(q))
             }
             None => (None, None),
         };
@@ -324,7 +331,7 @@ impl Live {
                           OR (?4 = 'hidden' AND c.shown = 0 AND c.offline = 0)
                           OR (?4 = 'no_guide' AND c.guide IS NULL)
                           OR (?4 = 'offline' AND c.offline = 1))
-                     AND (?5 IS NULL OR c.name LIKE ?5 ESCAPE '\' OR c.number = ?6)
+                     AND (?5 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?5 ESCAPE '\' OR c.number = ?6)
                    ORDER BY c.rank LIMIT ?7 OFFSET ?8"#,
                 f.provider,
                 f.region,
@@ -343,7 +350,7 @@ impl Live {
                 r#"SELECT c.id AS "id: Uuid" FROM live_channels c
                    WHERE c.shown = ?2 AND (?2 = 1 OR c.offline = 0)
                      AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
-                     AND (?3 IS NULL OR c.name LIKE ?3 ESCAPE '\' OR c.number = ?4)
+                     AND (?3 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?3 ESCAPE '\' OR c.number = ?4)
                    ORDER BY c.rank LIMIT ?5 OFFSET ?6"#,
                 f.provider,
                 shown,
@@ -363,7 +370,7 @@ impl Live {
                           OR (?2 = 'hidden' AND c.shown = 0 AND c.offline = 0)
                           OR (?2 = 'no_guide' AND c.guide IS NULL)
                           OR (?2 = 'offline' AND c.offline = 1))
-                     AND (?3 IS NULL OR c.name LIKE ?3 ESCAPE '\' OR c.number = ?4)
+                     AND (?3 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?3 ESCAPE '\' OR c.number = ?4)
                    ORDER BY c.rank LIMIT ?5 OFFSET ?6"#,
                 f.provider,
                 f.state,
@@ -393,7 +400,7 @@ impl Live {
                                            AND (?6 = 0 OR g.region IS NULL))
                           OR (?6 = 1 AND ?3 IS NULL AND c.group_id IS NULL))
                      AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
-                     AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\' OR c.number = ?5)
+                     AND (?4 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?4 ESCAPE '\' OR c.number = ?5)
                    GROUP BY c.shown, c.offline"#,
                 f.provider,
                 f.region,
@@ -422,7 +429,7 @@ impl Live {
                 r#"SELECT c.shown, c.offline, COUNT(*) AS "n!: i64", COUNT(c.guide) AS "guided!: i64"
                    FROM live_channels c
                    WHERE (?1 IS NULL OR c.id IN (SELECT f.channel_id FROM live_feeds f WHERE f.provider = ?1))
-                     AND (?2 IS NULL OR c.name LIKE ?2 ESCAPE '\' OR c.number = ?3)
+                     AND (?2 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?2 ESCAPE '\' OR c.number = ?3)
                    GROUP BY c.shown, c.offline"#,
                 f.provider,
                 f.like,
@@ -464,7 +471,7 @@ impl Live {
         let db = self.0.db.read();
         let list = id_list(ids);
         let rows = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", name, number, group_id AS "group_id: Uuid", shown, hidden, offline,
+            r#"SELECT id AS "id: Uuid", name, region, twin, number, group_id AS "group_id: Uuid", shown, hidden, offline,
                       guide AS "guide: Uuid", guide_channel, set_name, set_number, set_group AS "set_group: Uuid",
                       set_guide AS "set_guide: Uuid", logo_url IS NOT NULL AS "logo!: bool"
                FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
@@ -525,6 +532,8 @@ impl Live {
                 EditorChannel {
                     id: c.id,
                     name: c.name,
+                    region: c.region,
+                    twin: c.twin != 0,
                     number: c.number,
                     group: c.group_id,
                     shown: c.shown != 0,
@@ -723,10 +732,13 @@ impl Live {
         .await?
         .ok_or(LiveError::NotFound("feed"))?;
         let search_name = name.to_lowercase();
+        let (cleaned, region) = crate::names::clean_channel(&name);
+        let name = if cleaned.is_empty() { name } else { cleaned };
         sqlx::query!(
-            "INSERT INTO live_channels (id, name, search_name, created) VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO live_channels (id, name, region, search_name, created) VALUES (?1, ?2, ?3, ?4, ?5)",
             id,
             name,
+            region,
             search_name,
             now
         )

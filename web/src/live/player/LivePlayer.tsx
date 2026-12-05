@@ -18,6 +18,7 @@ import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/sock
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { casts, castsChannels, channelDevices, takeHandedOver } from "../cast";
 import { ChannelLogo } from "../logo";
+import { RegionTag, twinRegion } from "../region";
 import {
   askSmaller,
   channelLabel,
@@ -103,8 +104,7 @@ export default function LivePlayer(props: {
   const [state, setState] = useState<SessionState | null>(null);
   // What's known of the channel: the guide's row (its logo, group, now and next).
   const brief = state?.channel.id === channel ? state.channel : null;
-  const term = props.opened?.number || props.opened?.name || brief?.number || brief?.name || null;
-  const info = useQuery({ ...channelQuery(channel, term), retry: false });
+  const info = useQuery({ ...channelQuery(channel), retry: false });
   const view = info.data?.channel;
   const neighbors = useQuery({
     ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? brief?.number ?? null),
@@ -793,6 +793,7 @@ export default function LivePlayer(props: {
                   <RecordingPill channel={view} program={now.now} />
                 </h2>
                 <p>
+                  <RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />
                   {[
                     label,
                     now.now ? programLine(now.now) : null,
