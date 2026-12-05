@@ -263,8 +263,9 @@ each Plex title among the server's works:
   `label!=` labels become "never shown". A `label=` label in a part of its
   own becomes "only show works with these labels" (Instead of the rest),
   exact for Plex's "only titles with these labels"; a rating that must hold
-  too (`label=Kids&contentRating=G`) isn't kept exactly, since only these
-  labels shows a labeled work whatever its rating, and it's said. One
+  too, in that filter or the other kind's (`label=Kids&contentRating=G`),
+  isn't kept exactly, since only these labels shows a labeled work whatever
+  its rating, and it's said. One
   beside a rating in the same part (`contentRating=G,PG|label=Kids`: what
   the ratings allow, or what has the label) becomes "also show works with
   these labels" (As well as the rest), with the age read from the ratings,
@@ -276,8 +277,9 @@ each Plex title among the server's works:
   alone, the stricter, said; as well as the rest shows labeled works past
   the age in every library, so a filter limiting ratings without the same
   labels beside them is said. A plan saved before it read the difference
-  shows its labels alone, as it did then. More than 50 labels never shown
-  keep the first 50, said. A part
+  shows its labels alone, as it did then. Labels match without ASCII case,
+  so one written two ways keeps its first spelling. More than 50 labels
+  never shown keep the first 50, said. A part
   naming a field there's no match for (`genre!=Horror`) is said; alone,
   every title had to pass it, so it's age 0.
 

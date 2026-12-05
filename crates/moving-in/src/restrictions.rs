@@ -164,10 +164,11 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
             note(&mut out.not_kept, "other_filter");
         }
     }
-    // Plex matches labels whatever their case: the first spelling of each.
+    // Labels match without ASCII case, as the catalog's do: the first
+    // spelling of each.
     for list in [&mut out.shown, &mut out.hidden] {
-        list.sort_by_key(|l| l.to_lowercase());
-        list.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
+        list.sort_by_key(|l| l.to_ascii_lowercase());
+        list.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     }
     // A label never shown, left out, would show its titles; one shown
     // alone, left out, only shows less.
@@ -182,10 +183,10 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
     out.show =
         if shows.iter().any(|(mode, _)| *mode == ShowMode::Instead) { ShowMode::Instead } else { ShowMode::AsWell };
     let same_labels = |r: &Rule| {
-        let mut own: Vec<String> = r.beside.iter().map(|l| l.to_lowercase()).collect();
+        let mut own: Vec<String> = r.beside.iter().map(|l| l.to_ascii_lowercase()).collect();
         own.sort();
         own.dedup();
-        own == out.shown.iter().map(|l| l.to_lowercase()).collect::<Vec<_>>()
+        own == out.shown.iter().map(|l| l.to_ascii_lowercase()).collect::<Vec<_>>()
     };
     // Instead of the rest shows a labeled title whatever its rating: a
     // rating in either filter isn't kept exactly.

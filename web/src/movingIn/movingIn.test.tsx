@@ -525,6 +525,14 @@ test("people: labels show alone, or as well as what the age allows", async () =>
         kind: "managed",
         limits: { age: null, hidden: [], shown: ["Cartoons"], show: "instead", not_kept: [], sections: null },
       });
+      // With no age, labels shown as well change nothing.
+      body.plan.people.push(
+        person({
+          plex_user: "u-idle",
+          name: "Idle",
+          limits: { age: null, hidden: [], shown: ["Kids"], show: "as_well", not_kept: [], sections: null },
+        }),
+      );
       return { status: 200, body };
     },
   });
@@ -534,6 +542,12 @@ test("people: labels show alone, or as well as what the age allows", async () =>
   expect(within(robin).queryByText(/^Only/)).toBeNull();
   const kids = screen.getByRole("list", { name: "Kids's limits from Plex" });
   expect(within(kids).getByText("Only Cartoons")).toBeTruthy();
+  const idle = screen.getByRole("list", { name: "Idle's limits from Plex" });
+  expect(
+    within(idle)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual(["No limits"]);
 });
 
 test("people: limits Plex wouldn't say keep their own line", async () => {
