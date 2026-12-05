@@ -1564,6 +1564,15 @@ confirmed web-client session:
   to another profile or account. Signing out, switching profile (here or
   in another tab), a session that ends (`401`) or an account removed
   forgets them, as does a password that must change first.
+- Kept under the limits they were seen by: `/me` carries a fingerprint of
+  what the profile's limits let it see (`profile.limits`; its libraries,
+  ages and labels, within its main profile's), and it's part of whose they
+  are. Limits changed since, its own or its main profile's, and nothing
+  kept is shown, not even for a moment: it's forgotten when Bosh next
+  opens. An open page is told at once (`profile_changed` with
+  `"limits": true`), asks `/me` again, and forgets what it kept and what
+  it holds in memory alike, asking each screen afresh. Without the
+  fingerprint nothing is kept.
 - Never kept: who's signed in, sessions, tokens, PINs, settings,
   administration, Activity, Live TV, or anything outside the screens
   above. Answers asked as the profile before a switch aren't kept as the

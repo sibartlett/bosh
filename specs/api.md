@@ -169,7 +169,9 @@ questions](#open-questions)
 - Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
   answer) carries the profile's picture, and the server as they see it:
   the owner's name, for the words that name who runs it, and its country,
-  where age ratings' countries start.
+  where age ratings' countries start. It carries a fingerprint of what
+  the profile's limits let it see, too (`profile.limits`), which changes
+  whenever they do ([web.md](web.md#kept-screens)).
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 
@@ -445,7 +447,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   picture is set or removed, that profile alone gets `profile_changed`,
   with the `profile` and what changed: its whole `appearance`, or its
   `picture`'s address (null without one), so its other open browsers
-  redraw at once ([accounts.md](accounts.md#appearance)).
+  redraw at once ([accounts.md](accounts.md#appearance)). When what a
+  profile's limits let it see changes (its own limits, or its main
+  profile's, which cap them), each profile touched gets `profile_changed`
+  with `"limits": true`: its clients ask `/me` again, and drop what they
+  showed under the limits before ([web.md](web.md#kept-screens)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

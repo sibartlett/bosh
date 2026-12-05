@@ -358,6 +358,17 @@ impl Event {
         }
         Self::new(EventType::ProfileChanged, Audience::Profile(profile), data)
     }
+
+    /// What a profile's limits let it see changed (its own, or its main
+    /// profile's): `profile_changed` with `"limits": true`, to that
+    /// profile alone, so its open clients ask who they are again and keep
+    /// nothing seen under the limits before (web.md#kept-screens).
+    pub(crate) fn limits_changed(profile: Uuid) -> Self {
+        let mut data = Map::new();
+        data.insert("profile".to_owned(), Value::from(profile.to_string()));
+        data.insert("limits".to_owned(), Value::Bool(true));
+        Self::new(EventType::ProfileChanged, Audience::Profile(profile), data)
+    }
 }
 
 /// An event as kept: its number, when, and its data written once for

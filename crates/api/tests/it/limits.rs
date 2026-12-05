@@ -449,6 +449,78 @@ async fn limits_set_end_what_they_no_longer_let_through() {
     assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
 }
 
+/// What an event stream says until it has said `event`.
+async fn told_until(body: &mut Body, event: &str) -> String {
+    let mut told = String::new();
+    while !told.contains(event) {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
+        told.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
+    }
+    told
+}
+
+#[tokio::test]
+async fn a_profiles_open_clients_are_told_when_its_limits_change() {
+    let s = server().await;
+    let mut kids = s.send("kid", Method::GET, "/api/v1/events", None).await.into_body();
+    let mut sams = s.send("sam", Method::GET, "/api/v1/events", None).await.into_body();
+    // Its own limits: it alone is told.
+    assert_eq!(s.limit_kid(json!({ "libraries": [s.kids] })).await.0, StatusCode::OK);
+    let told = told_until(&mut kids, "event: profile_changed\n").await;
+    assert!(told.contains(&format!(r#""limits":true,"profile":"{}""#, KID.profile)), "{told}");
+    let elsewhere = tokio::time::timeout(Duration::from_millis(200), sams.frame()).await;
+    assert!(elsewhere.is_err(), "Sam's limits didn't change");
+    // Its main profile's: both are, as the main profile's cap the kid's.
+    let sams_limits = format!("/api/v1/profiles/{}/limits", SAM.profile);
+    let set = s.send("owner", Method::PUT, &sams_limits, Some(json!({ "age": { "how": "age", "age": 12 } }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let told = told_until(&mut sams, "event: profile_changed\n").await;
+    assert!(told.contains(&format!(r#""limits":true,"profile":"{}""#, SAM.profile)), "{told}");
+    let told = told_until(&mut kids, "event: profile_changed\n").await;
+    assert!(told.contains(&format!(r#""limits":true,"profile":"{}""#, KID.profile)), "{told}");
+}
+
+#[tokio::test]
+async fn who_is_signed_in_says_when_what_their_limits_let_them_see_changes() {
+    let s = server().await;
+    let limits = |who: &'static str| {
+        let s = &s;
+        async move {
+            let (status, me) = s.get(who, "/api/v1/me").await;
+            assert_eq!(status, StatusCode::OK, "{me}");
+            me["profile"]["limits"].as_str().unwrap().to_owned()
+        }
+    };
+    let open = limits("kid").await;
+    assert_eq!(open, limits("sam").await, "no limits: the same as any profile that sees everything");
+    assert_eq!(open, limits("owner").await);
+
+    let (status, _) = s.limit_kid(json!({ "libraries": [s.kids] })).await;
+    assert_eq!(status, StatusCode::OK);
+    let one_library = limits("kid").await;
+    assert_ne!(one_library, open);
+    assert_eq!(limits("sam").await, open, "only the kid's changed");
+
+    let (status, _) = s.limit_kid(json!({ "libraries": [s.kids], "age": { "how": "age", "age": 12 } })).await;
+    assert_eq!(status, StatusCode::OK);
+    let aged = limits("kid").await;
+    assert_ne!(aged, one_library);
+
+    // Its main profile's limits are its ceiling: they change it too.
+    let sams = format!("/api/v1/profiles/{}/limits", SAM.profile);
+    let set = s.send("owner", Method::PUT, &sams, Some(json!({ "age": { "how": "age", "age": 7 } }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    assert_ne!(limits("kid").await, aged);
+
+    // The same limits again, the same fingerprint.
+    let set = s.send("owner", Method::PUT, &sams, Some(json!({}))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    assert_eq!(limits("kid").await, aged);
+    let (status, _) = s.limit_kid(json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(limits("kid").await, open);
+}
+
 #[tokio::test]
 async fn a_main_profile_is_told_only_of_the_libraries_it_sees() {
     let s = server().await;

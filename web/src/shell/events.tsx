@@ -307,6 +307,9 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["profile", data.profile] });
           // The switcher's faces, and the account's page.
           if ("picture" in data) void client.invalidateQueries({ queryKey: ["account", "picks"] });
+          // What its limits let it see changed: who's signed in is asked again, and
+          // what was shown under the limits before goes (screens.ts).
+          if (data.limits === true) void client.invalidateQueries({ queryKey: ["me"] });
           return;
         }
         case "activity_session":

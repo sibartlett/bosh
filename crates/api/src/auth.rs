@@ -301,6 +301,13 @@ pub(crate) struct ProfileInfo {
     appearance: crate::household::AppearanceView,
     /// How it plays: its autoplay (playback.md#the-queue).
     playing: crate::household::PlayingView,
+    /// A fingerprint of what its limits let it see (its libraries, ages
+    /// and labels, within its main profile's): it changes whenever they
+    /// do, so a client keeps what it showed only for the limits it showed
+    /// it under (web.md#kept-screens). Left out while the limits can't be
+    /// read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limits: Option<String>,
 }
 
 /// The server, as someone signed in to it sees it.
@@ -368,7 +375,22 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             accounts::household::Playing::default()
         })
     };
-    let (owner, country, playing) = tokio::join!(owner, country, playing);
+    // What its limits let it see, fingerprinted: left out if they can't be read.
+    // Waited on no longer than the server's facts, like them.
+    let limits = async {
+        match tokio::time::timeout(SERVER_FACTS_WAIT, state.seer.effective(me.profile, me.role.is_admin())).await {
+            Ok(Ok(effective)) => Some(crate::profile_limits::fingerprint(&effective.access)),
+            Ok(Err(err)) => {
+                tracing::error!("a profile's limits can't be read: {err}");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("a profile's limits took too long to read");
+                None
+            }
+        }
+    };
+    let (owner, country, playing, limits) = tokio::join!(owner, country, playing, limits);
     MeInfo {
         account: AccountInfo {
             id: me.account,
@@ -383,6 +405,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             picture: crate::household::picture_address(me.profile, me.picture),
             appearance: me.appearance.into(),
             playing: playing.into(),
+            limits,
         },
         server: MeServer { owner, country },
     }

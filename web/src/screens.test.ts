@@ -5,10 +5,10 @@ import { forgetScreens, isKept, KEEP_AFTER, KEPT_FOR, keepScreens } from "./scre
 
 const KEY = "bosh-screens";
 
-function me(account: string, profile: string, extra: Partial<Me["account"]> = {}): Me {
+function me(account: string, profile: string, extra: Partial<Me["account"]> = {}, limits: string | null = "open"): Me {
   return {
     account: { id: account, name: account, password_change_needed: false, ...extra },
-    profile: { id: profile, name: profile, role: "member", main: true, appearance: null, playing: null },
+    profile: { id: profile, name: profile, role: "member", main: true, appearance: null, playing: null, limits },
     server: {},
   } as unknown as Me;
 }
@@ -61,7 +61,7 @@ describe("the last screens", () => {
     await ask(first, ["home"], { rows: ["kept"] });
     await ask(first, ["work", "w1"], { title: "Arrival" });
     vi.advanceTimersByTime(KEEP_AFTER);
-    expect(kept()?.owner).toBe("a1/p1");
+    expect(kept()?.owner).toBe("a1/p1/open");
     expect(keys()).toEqual(expect.arrayContaining([["home"], ["work", "w1"]]));
 
     const again = page();
@@ -89,6 +89,37 @@ describe("the last screens", () => {
     expect(stranger.getQueryData(["home"])).toBeUndefined();
   });
 
+  it("are never shown under other limits than they were seen by, and are forgotten when the limits change", async () => {
+    const first = page();
+    await signIn(first, me("a1", "p1", {}, "open"));
+    await ask(first, ["home"], { rows: ["everything"] });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(kept()).not.toBeNull();
+
+    // Limited since: what it saw before isn't shown, even for a moment.
+    const limited = page();
+    await signIn(limited, me("a1", "p1", {}, "kids"));
+    expect(limited.getQueryData(["home"])).toBeUndefined();
+    expect(kept()).toBeNull();
+
+    // Limited while the page is open: forgotten at once.
+    await ask(limited, ["home"], { rows: ["kids'"] });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(kept()?.owner).toBe("a1/p1/kids");
+    limited.setQueryData(["me"], me("a1", "p1", {}, "younger"));
+    expect(kept()).toBeNull();
+    // And what it showed before is dropped from memory too.
+    expect(limited.getQueryData(["home"])).toBeUndefined();
+    expect(limited.getQueryData(["me"])).toEqual(me("a1", "p1", {}, "younger"));
+
+    // Limits that couldn't be read: nothing kept, nothing shown.
+    const unknown = page();
+    await signIn(unknown, me("a1", "p1", {}, null));
+    await ask(unknown, ["home"], {});
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(kept()).toBeNull();
+  });
+
   it("are forgotten on switching profile, and the one before's answers aren't kept as the new one's", async () => {
     const client = page();
     await signIn(client, me("a1", "p1"));
@@ -105,7 +136,7 @@ describe("the last screens", () => {
 
     await ask(client, ["home"], { rows: ["p2's"] });
     vi.advanceTimersByTime(KEEP_AFTER);
-    expect(kept()?.owner).toBe("a1/p2");
+    expect(kept()?.owner).toBe("a1/p2/open");
     expect(kept()?.state.queries).toHaveLength(1);
   });
 

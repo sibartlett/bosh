@@ -2,11 +2,12 @@
 // the browsing pages last showed (Home, a library, a title, My List and the
 // like) is kept for whoever saw it, so opening Bosh again shows it at once
 // while it's asked for afresh. Kept for one profile of one account at a
-// time, and only once the server has said who's signed in: never before,
-// never for another. Signing out, switching profile, or a session that
-// ends forgets it; so does a new build of the client, whose answers may
-// differ, and a few days' wait. Where the browser keeps nothing (a private
-// window, storage turned off), nothing is kept and pages ask as before.
+// time, under the limits it was seen by, and only once the server has said
+// who's signed in: never before, never for another. Signing out, switching
+// profile, a change to its limits, or a session that ends forgets it; so
+// does a new build of the client, whose answers may differ, and a few
+// days' wait. Where the browser keeps nothing (a private window, storage
+// turned off), nothing is kept and pages ask as before.
 import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient } from "@tanstack/react-query";
 import { Failure, type Me } from "./api";
 
@@ -114,12 +115,28 @@ export function forgetScreens() {
   }
 }
 
-/** Whose screens a `me` answer makes them: its account and profile, or no one's while a password must change first. */
+/**
+ * Whose screens a `me` answer makes them: its account and profile, under
+ * the limits it sees by (their fingerprint), so a profile whose limits
+ * change never sees what it saw before; or no one's while a password must
+ * change first, or the limits couldn't be read.
+ */
 function ownerOf(me: Me): string | null {
-  return me.account.password_change_needed === true ? null : `${me.account.id}/${me.profile.id}`;
+  const limits = me.profile.limits;
+  if (me.account.password_change_needed === true || !limits) return null;
+  return `${me.account.id}/${me.profile.id}/${limits}`;
 }
 
 type Owner = string | null | undefined;
+
+/** The same profile of the same account, whatever its limits: `account/profile/limits`. */
+function sameProfile(one: string, other: string): boolean {
+  const profile = (owner: string) => owner.slice(0, owner.lastIndexOf("/"));
+  return profile(one) === profile(other);
+}
+
+/** What stays known when a profile's limits change: who's signed in, and the server (as session.ts's switch). */
+const STAYS = new Set(["me", "setup", "server"]);
 
 /**
  * Who the cache's `me` says is signed in: someone, no one (signed out), or
@@ -218,14 +235,22 @@ export function keepScreens(client: QueryClient): () => void {
   const follow = () => {
     const now = signedIn(cache.find({ queryKey: ["me"], exact: true }), owner);
     if (now === undefined || now === owner) return;
-    const known = owner !== undefined;
+    const before = owner;
     owner = now;
     round += 1;
     clearTimeout(timer);
     timer = undefined;
     // No one, or someone else: what was kept was the one before's.
-    if (now === null || known) forgetScreens();
+    if (now === null || before !== undefined) forgetScreens();
     else restore(now);
+    // The same profile under other limits: what it was shown before goes
+    // from memory too, so nothing they now hide shows, even for a moment.
+    // (A switch of profile drops it in session.ts.)
+    if (typeof before === "string" && typeof now === "string" && sameProfile(before, now)) {
+      const stale = (query: Query) => !STAYS.has(String(query.queryKey[0]));
+      void client.cancelQueries({ predicate: stale });
+      void client.resetQueries({ predicate: stale });
+    }
   };
 
   const unsubscribe = cache.subscribe((event) => {
