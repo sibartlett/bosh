@@ -355,7 +355,9 @@ watch AS MATERIALIZED (
                       IFNULL(l.files_watched, 0), IFNULL(l.seasons, 0), IFNULL(l.times_watched, 0), l.last_watched,
                       l.last_played, date(?3, 'unixepoch'), l.fresh_until
                FROM watch_shows x LEFT JOIN watch_live l ON l.show_id = x.id
-               WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.id = ?2)"#,
+               WHERE EXISTS (SELECT 1 FROM profiles p WHERE p.id = ?2)
+                 -- A show gone since it was picked has nothing kept.
+                 AND EXISTS (SELECT 1 FROM works s WHERE s.id = x.id AND s.kind = 'show')"#,
                 wanted,
                 profile,
                 today,
@@ -654,10 +656,7 @@ impl Handler for WatchStates {
             // A pass over every show goes on after the show it stopped
             // after, in the profile it stopped in; one over those with
             // nothing kept starts again, finding only what's left.
-            let from = job.checkpoint.as_deref().filter(|_| everything).and_then(|c| {
-                let profile = Uuid::from_slice(c.get(..16)?).ok()?;
-                Some((profile, c.get(16..).and_then(|show| Uuid::from_slice(show).ok())))
-            });
+            let from = job.checkpoint.as_deref().filter(|_| everything).and_then(from_checkpoint);
             let kept = self
                 .catalog
                 .keep_all_watch_states(self.access.as_ref(), everything, from, &stop)
@@ -672,9 +671,7 @@ impl Handler for WatchStates {
             }
             if let Some((profile, show)) = kept.stopped_at {
                 if everything {
-                    let mut checkpoint = profile.as_bytes().to_vec();
-                    checkpoint.extend(show.iter().flat_map(|s| *s.as_bytes()));
-                    job.checkpoint(&checkpoint).await?;
+                    job.checkpoint(&checkpoint(profile, show)).await?;
                 }
                 return Ok(Done::Stopped);
             }
@@ -683,9 +680,30 @@ impl Handler for WatchStates {
     }
 }
 
+/// Where a stopped pass goes on: the profile's id, then the last show's
+/// when there's one.
+fn checkpoint(profile: Uuid, show: Option<Uuid>) -> Vec<u8> {
+    let mut bytes = profile.as_bytes().to_vec();
+    bytes.extend(show.iter().flat_map(|s| *s.as_bytes()));
+    bytes
+}
+
+fn from_checkpoint(bytes: &[u8]) -> Option<(Uuid, Option<Uuid>)> {
+    let profile = Uuid::from_slice(bytes.get(..16)?).ok()?;
+    Some((profile, bytes.get(16..).and_then(|show| Uuid::from_slice(show).ok())))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_checkpoint_reads_back_as_written() {
+        let (profile, show) = (Uuid::from_u128(7), Uuid::from_u128(9));
+        assert_eq!(from_checkpoint(&checkpoint(profile, Some(show))), Some((profile, Some(show))));
+        assert_eq!(from_checkpoint(&checkpoint(profile, None)), Some((profile, None)));
+        assert_eq!(from_checkpoint(&[1, 2, 3]), None, "garbled: from the start");
+    }
 
     /// `sql` with each run of white space as one space.
     fn squashed(sql: &str) -> String {

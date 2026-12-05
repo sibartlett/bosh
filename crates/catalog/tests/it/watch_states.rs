@@ -584,7 +584,7 @@ async fn a_kept_state_goes_when_an_episode_is_dated_ahead() {
 
 #[tokio::test]
 async fn a_pass_goes_on_after_the_show_it_stopped_after() {
-    let (_dir, _db, catalog, _clock) = setup().await;
+    let (_dir, db, catalog, _clock) = setup().await;
     let access = Access::everything();
     let profile = PROFILES[0];
     let from = Some((profile, Some(show_id(2))));
@@ -593,6 +593,14 @@ async fn a_pass_goes_on_after_the_show_it_stopped_after() {
     let mut shows: Vec<Uuid> = kept.keys().copied().collect();
     shows.sort();
     assert_eq!(shows, vec![show_id(3), show_id(4)], "only the shows after the second");
+    // A pass over every show goes on after it too, rewriting none before.
+    catalog.keep_watch_states(profile, &access, false, None, &|| false).await.unwrap();
+    run(&db, "UPDATE show_watch SET episodes = 99 WHERE profile_id = ?1", &[id(profile)]).await;
+    let pass = catalog.keep_watch_states(profile, &access, true, Some(show_id(2)), &|| false).await.unwrap();
+    assert_eq!(pass.written, 2, "the two after the second, which were wrong");
+    let kept = catalog.kept_watch_states(&access, profile).await.unwrap();
+    assert_eq!((kept[&show_id(1)].episodes, kept[&show_id(2)].episodes), (99, 99), "the first two left as they were");
+    assert!(kept[&show_id(3)].episodes != 99 && kept[&show_id(4)].episodes != 99);
     // A pass stopped at once says where it was, to go on from.
     let stopped = catalog.keep_all_watch_states(&catalog::SeesEverything, true, from, &|| true).await.unwrap();
     assert_eq!(stopped.stopped_at, from);
