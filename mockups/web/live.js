@@ -1774,7 +1774,7 @@
         pct = now ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
       const art =
         wk && w >= 240
-          ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`
+          ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.classList.remove('has-art');this.remove()">`
           : "";
       const rec =
         isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? "Recording now" : "Will record"}"></i>` : "";
@@ -1838,7 +1838,6 @@
   // Where today's guide opens and where Now goes back to: the half hour at least 30 minutes before now;
   // on a phone the half hour at or before it, so what's on starts at the left with its title.
   const nowLeft = () => (Math.floor((NOW - (isPhone() ? 0 : 30)) / 30) * 30 - FROM) * PPM();
-  let keepTitles = () => {};
   // The guide's height on phones and short windows: one handler, for whichever guide is drawn.
   let fillGuide = () => {};
   addEventListener("resize", () => fillGuide());
@@ -1889,19 +1888,16 @@
       }
     }
     // A program that began before the left edge keeps its title in view, as a TV guide's does: its words
-    // are sticky (live.css), so scrolling needs nothing here but the rows drawn.
-    const keep = () => {};
-    keepTitles = keep;
+    // are sticky (live.css), so scrolling needs only the rows drawn.
     let raf = 0;
     sc.addEventListener(
       "scroll",
       () => {
         cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => keep(fillWindow()));
+        raf = requestAnimationFrame(() => fillWindow());
       },
       { passive: true },
     );
-    keep(true);
     const cells = [...g.querySelectorAll(".lv-cell, .lv-chan-link")];
     const first =
       (focusId && g.querySelector(`[data-lv-program="${focusId}"]`)) ||
@@ -1929,7 +1925,7 @@
       const sel = cellKey(from);
       const sc = g.querySelector(".lv-guide-scroll");
       sc.scrollTop += step * 4 * V.rh;
-      keepTitles(fillWindow(true));
+      fillWindow(true);
       from = (sel && g.querySelector(sel)) || from;
       row = from.closest(".lv-row");
       rows = [...g.querySelectorAll(".lv-row")];
@@ -2012,7 +2008,7 @@
     if (V) {
       const i = V.flat.findIndex((x) => x.c === c);
       sc.scrollTop = Math.max(0, V.off[i] - 2 * V.rh);
-      keepTitles(fillWindow(true));
+      fillWindow(true);
     }
     const link = g.querySelector(`.lv-chan-link[data-lv-watch="${CSS.escape(c.id)}"]`),
       to = link?.closest(".lv-row")?.querySelector(".lv-cell.is-now") || link;
@@ -3238,7 +3234,7 @@
       const ns = view.querySelector(".lv-guide-scroll");
       if (ns && y) {
         ns.scrollTop = y;
-        if (V) keepTitles(fillWindow(true));
+        if (V) fillWindow(true);
       }
     } else if (view.querySelector(".lv-cards")) view.innerHTML = channelsPage();
     document.scrollingElement.scrollTop = pageY;

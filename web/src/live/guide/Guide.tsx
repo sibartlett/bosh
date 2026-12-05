@@ -700,6 +700,8 @@ const Row = memo(function Row(props: {
   watchTo: string | null;
 }) {
   const { t } = useTranslation("live");
+  // The works whose pictures wouldn't load: their cells give the words the picture's room.
+  const [noArt, setNoArt] = useState<ReadonlySet<string>>(() => new Set());
   const { data, window, ppm } = props;
   if (!data)
     return (
@@ -816,6 +818,8 @@ const Row = memo(function Row(props: {
             const x = xOf(Math.max(p.start, window.from));
             const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
             const short = w + 2 < SHORT_PX;
+            // The words' width counts on the picture's room (guide.css, --art).
+            const art = !!p.work && w >= STILL_FROM && !noArt.has(p.work);
             const past = props.now >= p.stop;
             const on = p.start <= props.now && props.now < p.stop;
             const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
@@ -835,7 +839,7 @@ const Row = memo(function Row(props: {
                 role="gridcell"
                 className={[
                   "lv-cell",
-                  p.work && w >= STILL_FROM && "has-art",
+                  art && "has-art",
                   on && "is-now",
                   cast && "is-cast",
                   past && "is-past",
@@ -857,14 +861,13 @@ const Row = memo(function Row(props: {
                 onFocus={() => props.onFocusKey(key(String(p.start)))}
                 onClick={() => props.onProgram(channel, p)}
               >
-                {p.work && w >= STILL_FROM && (
+                {art && (
                   <ProgramPicture
                     work={p.work}
                     movie={p.movie}
                     width={72}
                     className="lv-cell-art"
-                    // One that won't load keeps its room, which the words' width counts on.
-                    fallback={<span className="lv-cell-art is-none" />}
+                    onNone={() => setNoArt((had) => new Set(had).add(p.work!))}
                   />
                 )}
                 <span className="lv-cell-words">

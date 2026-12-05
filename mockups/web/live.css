@@ -2577,9 +2577,11 @@ html.tv .lv-cell-words {
   gap: 14px;
 }
 .lv-cell-run .lv-cell-words {
+  flex: 0 1 auto;
   justify-content: center;
   width: auto;
   min-width: min(100%, 72px - var(--pl) - var(--pr));
+  max-width: 100%;
   margin-right: 0;
 }
 .lva-sec .pb-head {

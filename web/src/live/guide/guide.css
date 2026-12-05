@@ -826,9 +826,6 @@ dialog.lv-dialog p {
 .lv-cell.has-art {
   --art: 82px;
 }
-.lv-cell-art.is-none {
-  visibility: hidden;
-}
 html.tv .lv-cell.has-art {
   --art: 86px;
 }
@@ -850,9 +847,11 @@ html.tv .lv-cell-words {
 /* A run's label is as wide as itself (at least 72px of the cell), centred,
    and leaves at the cell's end. */
 .lv-cell-run .lv-cell-words {
+  flex: 0 1 auto;
   justify-content: center;
   width: auto;
   min-width: min(100%, 72px - var(--pl) - var(--pr));
+  max-width: 100%;
   margin-right: 0;
 }
 /* "No guide" keeps its words at the left of what's in view, however far the guide has scrolled. */
