@@ -127,6 +127,8 @@ pub struct Scanned {
     pub holding: bool,
     /// It stopped early, as asked.
     pub stopped: bool,
+    /// It was its location's first scan, and read it to the end.
+    pub first: bool,
 }
 
 /// A scan wrote what NFOs say (a work's rating among it), by its location
@@ -278,6 +280,10 @@ pub enum FollowUp {
     Library(&'static str),
     /// A job of the whole server's, without a subject.
     Server(&'static str),
+    /// A job of the whole server's, without a subject, queued as upkeep
+    /// once a location's first scan reads it to the end: measuring the
+    /// database again, which the scan has filled.
+    AfterFirst(&'static str),
 }
 
 /// Scans locations, and runs [`SCAN_LOCATION`] jobs.
@@ -419,6 +425,10 @@ impl Scanner {
             {
                 tracing::error!(%location, kind, "a scan's follow-up can't be hurried: {err}");
             }
+            // Queued only as a first scan ends, below.
+            if matches!(follow_up, FollowUp::AfterFirst(_)) {
+                continue;
+            }
             if !files && !matches!(follow_up, FollowUp::Server(_)) {
                 continue;
             }
@@ -428,10 +438,22 @@ impl Scanner {
             let (kind, subject) = match follow_up {
                 FollowUp::Location(kind) => (kind, location.to_string()),
                 FollowUp::Library(kind) => (kind, library.to_string()),
-                FollowUp::Server(kind) => (kind, String::new()),
+                FollowUp::Server(kind) | FollowUp::AfterFirst(kind) => (kind, String::new()),
             };
             if let Err(err) = job.queue(kind, &subject, Class::New).await {
                 tracing::error!(%location, kind, "a scan's follow-up can't be queued: {err}");
+            }
+        }
+    }
+
+    /// Queues the follow-ups of a location's first scan, read to the end,
+    /// as upkeep. A failure is logged: their own schedules catch up.
+    async fn after_first(&self, job: &JobCx, location: Uuid) {
+        for follow_up in &self.follow_ups {
+            if let FollowUp::AfterFirst(kind) = follow_up
+                && let Err(err) = job.queue(kind, "", Class::Upkeep).await
+            {
+                tracing::error!(%location, kind, "a first scan's follow-up can't be queued: {err}");
             }
         }
     }
@@ -1044,6 +1066,7 @@ impl Scanner {
         }
         // Read to the end: its first scan, if it was, is done.
         self.catalog.set_scanned(location, started).await?;
+        scanned.first = first;
         Ok(())
     }
 
@@ -1239,6 +1262,9 @@ impl Handler for Scanner {
             let pictures = files || scanned.artwork > 0 || scanned.missing > 0 || scanned.removed > 0;
             if files || pictures {
                 self.follow_up(&job, location, files, false).await;
+            }
+            if scanned.first {
+                self.after_first(&job, location).await;
             }
             if scanned.stopped {
                 // Nothing to go on from: the next run compares again, and

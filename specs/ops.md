@@ -30,6 +30,7 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 [Upgrades](#upgrades) · [Starting and stopping](#starting-and-stopping) ·
 [Logs](#logs) · [Health](#health) · [Metrics](#metrics) ·
 [Disk space](#disk-space) · [Clean-up](#clean-up) ·
+[The database's statistics](#the-databases-statistics) ·
 [The command line](#the-command-line) · [Support bundles](#support-bundles) ·
 [Telemetry](#telemetry) · [Errors](#errors) · [Limits](#limits) ·
 [Security](#security) · [Testing](#testing) · [Open questions](#open-questions)
@@ -677,6 +678,28 @@ As Pley's: after scans that removed something, once a day, and on demand
   ([jellyfin.md](jellyfin.md#pictures)).
 - `transcode/` is the transcoder's to prune
   ([playback.md](playback.md#the-transcoder)).
+
+## The database's statistics
+
+SQLite plans each query from statistics about its tables and indexes
+(`sqlite_stat1`). Without them it guesses, and on a large library some
+of its guesses cost hundreds of milliseconds where the right plan costs
+a few. So the server gathers them as upkeep, in a `db.statistics` job:
+
+- **Hourly**, on its schedule, as a check: it measures only the tables
+  never measured, or whose rows grew or shrank tenfold since
+  (`PRAGMA optimize`), so most runs do nothing and aren't kept as runs
+  ([overview.md](overview.md#work-and-the-scheduler)).
+- **After a location's first scan** reads it to the end, and **after a
+  move in** finishes: the times the tables grow most.
+- **Cheap on a large database**: each index is read only so far (1,000
+  rows, `PRAGMA analysis_limit`), so a run takes milliseconds. It holds
+  the writer while it runs, never a request.
+
+Activity → Tasks lists a run that measured something, naming the tables.
+The queries are checked to stay quick with statistics and without, on a
+generated library (`crates/api/tests/it/bench.rs`, ignored by default:
+`cargo nextest run -p api --release --run-ignored only bench::`).
 
 ## The command line
 

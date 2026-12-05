@@ -14,6 +14,7 @@ pub mod cpu;
 mod pick;
 pub mod runs;
 pub mod schedule;
+pub mod statistics;
 mod store;
 
 use std::collections::{HashMap, HashSet};

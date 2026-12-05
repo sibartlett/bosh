@@ -128,6 +128,11 @@ impl Setup {
         found.into_iter().map(|j| (j.kind, j.subject)).collect()
     }
 
+    /// The class of the job of `kind` waiting.
+    async fn db_class(&self, kind: &str) -> i64 {
+        sqlx::query_scalar("SELECT class FROM jobs WHERE kind = ?1").bind(kind).fetch_one(self.db.read()).await.unwrap()
+    }
+
     async fn scan(&self) -> Scanned {
         self.scanner.scan(self.location, || false).await.unwrap()
     }
@@ -1976,6 +1981,24 @@ async fn a_change_of_pictures_alone_queues_only_fetching() {
         ])
         .await;
     assert_eq!(queued, [("fetch".to_owned(), String::new())]);
+}
+
+#[tokio::test]
+async fn a_first_scan_read_to_the_end_queues_its_follow_ups_as_upkeep_and_later_ones_dont() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    let follow_ups = || vec![scan::FollowUp::Library("match"), scan::FollowUp::AfterFirst("statistics")];
+    let queued = s.scan_as_job(follow_ups()).await;
+    assert!(queued.contains(&("statistics".to_owned(), String::new())), "{queued:?}");
+    let class = s.db_class("statistics").await;
+    assert_eq!(class, jobs::Class::Upkeep.number());
+
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    s.file("Alien (1979)/Alien (1979).mkv", 300_000);
+    let queued = s.scan_as_job(follow_ups()).await;
+    assert_eq!(queued, [("match".to_owned(), s.library.to_string())], "not its first");
 }
 
 #[cfg(unix)]
