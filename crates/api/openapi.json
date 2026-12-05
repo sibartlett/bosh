@@ -4045,7 +4045,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "post": {
         "tags": [
@@ -4115,7 +4115,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}": {
@@ -4182,7 +4182,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "patch": {
         "tags": [
@@ -4284,7 +4284,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct": {
@@ -4368,7 +4368,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/countries": {
@@ -4452,7 +4452,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/headends": {
@@ -4564,7 +4564,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/lineups/{lineup}": {
@@ -4657,7 +4657,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "delete": {
         "tags": [
@@ -4748,7 +4748,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/stations": {
@@ -4832,7 +4832,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/events": {
@@ -4955,7 +4955,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/home": {
@@ -5029,7 +5029,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/invitations": {
@@ -6067,7 +6067,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/background": {
@@ -6865,7 +6865,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/problems": {
@@ -7114,7 +7114,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "patch": {
         "tags": [
@@ -7206,7 +7206,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/background/{kind}": {
@@ -7787,7 +7787,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/locations/{location}": {
@@ -7864,7 +7864,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/locations/{location}/forget": {
@@ -7948,7 +7948,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/locations/{location}/scan": {
@@ -8015,7 +8015,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/rows": {
@@ -8280,7 +8280,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/libraries/{id}/works": {
@@ -13700,7 +13700,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/network/airplay-pairings/{device_id}": {
@@ -13756,7 +13756,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/network/devices": {
@@ -13801,7 +13801,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "post": {
         "tags": [
@@ -13871,7 +13871,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/network/devices/{id}": {
@@ -13928,7 +13928,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/network/places": {
@@ -13980,7 +13980,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "patch": {
         "tags": [
@@ -14050,7 +14050,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/network/places/update": {
@@ -14102,7 +14102,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/network/settings": {
@@ -14144,7 +14144,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "patch": {
         "tags": [
@@ -14204,7 +14204,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/openapi.json": {
@@ -14671,7 +14671,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "patch": {
         "tags": [
@@ -14751,7 +14751,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/playback/{id}/report": {
@@ -17943,7 +17943,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "post": {
         "tags": [
@@ -17976,7 +17976,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/server/backups/passphrase": {
@@ -18212,7 +18212,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/server/backups/uploads": {
@@ -18373,7 +18373,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/server/history": {
@@ -19175,7 +19175,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "patch": {
         "tags": [
@@ -19245,7 +19245,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/server/setup": {
@@ -20570,7 +20570,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/works/{id}/match": {
@@ -34305,6 +34305,7 @@
         "required": [
           "id",
           "profile",
+          "profile_name",
           "library",
           "channel",
           "channel_name",
@@ -34376,6 +34377,10 @@
           "profile": {
             "type": "string",
             "format": "uuid"
+          },
+          "profile_name": {
+            "type": "string",
+            "description": "That profile's name: whose it is, to an administrator seeing\neveryone's."
           },
           "program_start": {
             "type": "integer",
@@ -35279,6 +35284,7 @@
         "required": [
           "id",
           "profile",
+          "profile_name",
           "library",
           "kind",
           "title",
@@ -35360,6 +35366,10 @@
             "type": "string",
             "format": "uuid",
             "description": "The profile it's of."
+          },
+          "profile_name": {
+            "type": "string",
+            "description": "That profile's name: whose it is, to an administrator seeing\neveryone's."
           },
           "reason": {
             "oneOf": [

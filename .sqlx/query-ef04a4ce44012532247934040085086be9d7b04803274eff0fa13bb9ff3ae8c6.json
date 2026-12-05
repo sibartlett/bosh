@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.rule_id AS \"rule: Uuid\", r.profile_id AS \"profile: Uuid\",\n                      r.library_id AS \"library: Uuid\", r.work_id AS \"work: Uuid\", r.channel_id AS \"channel: Uuid\",\n                      r.channel_name, r.program_start, r.program_stop, r.start, r.stop, r.title, r.subtitle,\n                      r.description, r.season, r.episode, r.year, r.state, r.reason, r.conflicts,\n                      r.shares AS \"shares: Uuid\", r.moved_from, r.incomplete, r.size, r.copy_id AS \"copy: Uuid\"\n               FROM json_each(?1) j JOIN live_recordings r ON r.id = unhex(j.value)\n               WHERE ?2 OR r.profile_id = ?3\n               ORDER BY j.key",
+  "query": "SELECT r.id AS \"id: Uuid\", r.rule_id AS \"rule: Uuid\", r.profile_id AS \"profile: Uuid\",\n                      p.name AS profile_name, r.library_id AS \"library: Uuid\", r.work_id AS \"work: Uuid\", r.channel_id AS \"channel: Uuid\",\n                      r.channel_name, r.program_start, r.program_stop, r.start, r.stop, r.title, r.subtitle,\n                      r.description, r.season, r.episode, r.year, r.state, r.reason, r.conflicts,\n                      r.shares AS \"shares: Uuid\", r.moved_from, r.incomplete, r.size, r.copy_id AS \"copy: Uuid\"\n               FROM json_each(?1) j JOIN live_recordings r ON r.id = unhex(j.value)\n               JOIN profiles p ON p.id = r.profile_id\n               WHERE ?2 OR r.profile_id = ?3\n               ORDER BY j.key",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,19 @@
         }
       },
       {
-        "name": "library: Uuid",
+        "name": "profile_name",
         "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 4,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "work: Uuid",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "channel: Uuid",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "channel_name",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "program_start",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "program_stop",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "start",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "stop",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "title",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "subtitle",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -148,7 +159,7 @@
       },
       {
         "name": "description",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -159,7 +170,7 @@
       },
       {
         "name": "season",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -170,7 +181,7 @@
       },
       {
         "name": "episode",
-        "ordinal": 15,
+        "ordinal": 16,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -181,7 +192,7 @@
       },
       {
         "name": "year",
-        "ordinal": 16,
+        "ordinal": 17,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -192,7 +203,7 @@
       },
       {
         "name": "state",
-        "ordinal": 17,
+        "ordinal": 18,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -203,7 +214,7 @@
       },
       {
         "name": "reason",
-        "ordinal": 18,
+        "ordinal": 19,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -214,7 +225,7 @@
       },
       {
         "name": "conflicts",
-        "ordinal": 19,
+        "ordinal": 20,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -225,7 +236,7 @@
       },
       {
         "name": "shares: Uuid",
-        "ordinal": 20,
+        "ordinal": 21,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -236,7 +247,7 @@
       },
       {
         "name": "moved_from",
-        "ordinal": 21,
+        "ordinal": 22,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -247,7 +258,7 @@
       },
       {
         "name": "incomplete",
-        "ordinal": 22,
+        "ordinal": 23,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -258,7 +269,7 @@
       },
       {
         "name": "size",
-        "ordinal": 23,
+        "ordinal": 24,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -269,7 +280,7 @@
       },
       {
         "name": "copy: Uuid",
-        "ordinal": 24,
+        "ordinal": 25,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -285,6 +296,7 @@
     "nullable": [
       false,
       true,
+      false,
       false,
       false,
       true,
@@ -310,5 +322,5 @@
       true
     ]
   },
-  "hash": "851f8f4142ddc1e3cb8d2648ed5964f090e440a3bfd71ebbc98565e7ad1e526b"
+  "hash": "ef04a4ce44012532247934040085086be9d7b04803274eff0fa13bb9ff3ae8c6"
 }

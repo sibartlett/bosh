@@ -83,6 +83,7 @@ const libraries = [
 const rule = (more: Record<string, unknown> = {}) => ({
   id: "r1",
   profile: "p",
+  profile_name: "Sam",
   library: "lib-tv",
   kind: "program",
   title: "Silo",
@@ -101,6 +102,7 @@ const rule = (more: Record<string, unknown> = {}) => ({
 const recording = (more: Record<string, unknown> = {}) => ({
   id: "rec1",
   profile: "p",
+  profile_name: "Sam",
   library: "lib-tv",
   channel: "ch101",
   channel_name: "Seven",
@@ -142,12 +144,10 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/recordings": () => ({ status: 200, body: { items: [] } }),
+    // Administration, whose confirmation has lapsed: Live TV never asks for it.
     "GET /api/v1/accounts": () => ({
-      status: 200,
-      body: [
-        { id: "a", name: "Sam", profiles: [{ id: "p", name: "Sam" }] },
-        { id: "b", name: "Priya", profiles: [{ id: "q", name: "Priya" }] },
-      ],
+      status: 403,
+      body: { code: "confirmation_required", message: "Confirm it's you." },
     }),
     "GET /api/v1/works/w-silo-2-7": () => ({
       status: 404,
@@ -387,20 +387,43 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   ).toBe("true");
 });
 
+test("an administrator's guide, with the confirmation lapsed, asks for no password and reads no accounts", async () => {
+  const theirs = recording({ id: "rec3", profile: "q", profile_name: "Priya", rule: "r3" });
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({
+      status: 200,
+      body: { items: [rule(), rule({ id: "r3", profile: "q", profile_name: "Priya" })] },
+    }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), theirs] } }),
+  });
+  const dialog = await openSilo();
+  expect(await within(dialog).findByRole("button", { name: /Recording options/ })).toBeTruthy();
+  await userEvent.click(within(dialog).getByRole("button", { name: /Recording options/ }));
+  expect(await screen.findByRole("dialog", { name: "Recording rule" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).toBeNull();
+  expect(sent.some((s) => s.route === "GET /api/v1/accounts")).toBe(false);
+});
+
 test("an administrator sees everyone's recordings and rules, with whose they are, and may add a connection", async () => {
   const theirs = recording({
     id: "rec3",
     profile: "q",
+    profile_name: "Priya",
     rule: "r3",
     title: "Ted Lasso",
     state: "conflict",
     reason: "conflict",
     conflicts: [{ recording: "rec1", title: "Silo", channel_name: "Seven", yours: false }],
   });
-  signedIn({
+  const sent = signedIn({
     "GET /api/v1/live/rules": () => ({
       status: 200,
-      body: { items: [rule(), rule({ id: "r3", profile: "q", title: "Ted Lasso", kind: "series", priority: "low" })] },
+      body: {
+        items: [
+          rule(),
+          rule({ id: "r3", profile: "q", profile_name: "Priya", title: "Ted Lasso", kind: "series", priority: "low" }),
+        ],
+      },
     }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), theirs] } }),
   });
@@ -420,6 +443,9 @@ test("an administrator sees everyone's recordings and rules, with whose they are
   const editor = await screen.findByRole("dialog", { name: "Recording rule" });
   expect(within(editor).getByText("Priya’s rule. As an administrator, you can change it.")).toBeTruthy();
   expect(within(editor).getByRole("radio", { name: /^Each until Priya has watched it/ })).toBeTruthy();
+  // Named from the answers: the accounts, an administration read, are never asked for.
+  expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).toBeNull();
+  expect(sent.some((s) => s.route === "GET /api/v1/accounts")).toBe(false);
 });
 
 test("a rule is changed from the rules list, and stopped after asking in place", async () => {

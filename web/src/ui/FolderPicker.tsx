@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api, call } from "../api";
+import { api, ASKS, call, Failure } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
@@ -17,8 +17,11 @@ const row = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm p
 
 type Listing = Awaited<ReturnType<typeof listFolders>>;
 
+/** Browsing is the person asking: a lapsed confirmation asks for the password, wherever the picker is. */
 function listFolders(path: string | undefined) {
-  return call(api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } } }));
+  return call(
+    api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } }, headers: { [ASKS]: "1" } }),
+  );
 }
 
 /** The folders above `path`, deepest first, short of the top. */
@@ -141,13 +144,18 @@ function useStart(near: string | undefined) {
     enabled: near !== undefined,
     staleTime: 0,
     gcTime: 0,
+    // Looked for as the picker opens, never again by itself: it may ask for the password.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async (): Promise<string | null> => {
       for (const path of parentsOf(near ?? "")) {
         try {
           const listed: Listing = await listFolders(path);
           client.setQueryData(["folders", path], listed);
           return path;
-        } catch {
+        } catch (error) {
+          // Refused for confirming (and cancelled): the same answer one up, so it's the answer.
+          if (error instanceof Failure && error.code === "confirmation_required") throw error;
           // Not here: one up.
         }
       }
@@ -167,6 +175,8 @@ function Browser(props: {
   const start = useStart(props.near);
   const panel = useRef<HTMLElement>(null);
   const finding = props.near !== undefined && start.isPending;
+  // The password asked for and cancelled: said, with Try again, rather than asked again for the top.
+  const refused = start.error instanceof Failure && start.error.code === "confirmation_required" ? start.error : null;
   // On opening; and once the start is found, if focus went with the loading
   // row's Cancel, never taking it from somewhere else.
   const opened = useRef(false);
@@ -194,6 +204,13 @@ function Browser(props: {
       {finding ? (
         <div className="flex items-center justify-between gap-3">
           <Spinner />
+          <Button kind="quiet" onClick={props.onCancel}>
+            {t("folders.cancel")}
+          </Button>
+        </div>
+      ) : refused ? (
+        <div className="flex items-center justify-between gap-3">
+          <Problem error={refused} retry={() => void start.refetch()} />
           <Button kind="quiet" onClick={props.onCancel}>
             {t("folders.cancel")}
           </Button>
@@ -232,7 +249,14 @@ function Folders(props: {
     setBefore((was) => was.slice(0, -1));
     props.onMove();
   };
-  const folders = useQuery({ queryKey: ["folders", path ?? ""], queryFn: () => listFolders(path) });
+  // Read as the person opens the picker or a folder (asking, where it must),
+  // never again by itself: coming back to the window doesn't ask.
+  const folders = useQuery({
+    queryKey: ["folders", path ?? ""],
+    queryFn: () => listFolders(path),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
   const here = folders.data?.path ?? null;
   return (
     <>
