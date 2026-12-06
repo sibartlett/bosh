@@ -1522,8 +1522,8 @@
 /* ---- A collection's cover (DESIGN.md → A collection's cover) ----
    Chosen: the picture whole, nothing over it. Automatic: its first works'
    posters on a field of the front poster's colour, dark in both themes as
-   art is; fanned (three) or, as the other option, stacked (four, their tops
-   showing). Empty: the same frames drawn, on one of the theme's dark fields. */
+   art is. Offered: a tight fan (fan2), three strips (strips), the front
+   poster whole with slivers of the next two (peek), and the first fan (fan). Empty: the same frames drawn, on one of the theme's dark fields. */
 .cc-chosen:after {
   background: none;
 }
@@ -1623,28 +1623,92 @@
 .entry:focus-visible .fan.n3 .cc-2 {
   transform: rotate(9deg);
 }
-/* Stacked: up to four, the first in front, the rest behind and above it, their tops showing. */
-.stack .cc-card {
-  left: 14%;
+/* A2 · Tight fan: the front poster large, the two behind running off the edges. */
+.fan2 .cc-card {
+  left: 8%;
   bottom: 6%;
-  width: 72%;
-  transform-origin: 50% 0;
+  width: 84%;
+  transform-origin: 50% 130%;
 }
-.stack .cc-1 {
-  transform: translateY(-8%) scale(0.92);
-  filter: brightness(0.78);
+.fan2 .cc-1 {
+  transform: translateX(-17%) rotate(-8deg);
 }
-.stack .cc-2 {
-  transform: translateY(-16%) scale(0.84);
-  filter: brightness(0.62);
+.fan2 .cc-2 {
+  transform: translateX(17%) rotate(8deg);
 }
-.stack .cc-3 {
-  z-index: 0;
-  transform: translateY(-24%) scale(0.76);
-  filter: brightness(0.5);
+.fan2.n2 .cc-0 {
+  transform: translateX(6%) rotate(3deg);
 }
-.stack .cc-ghost {
-  transform: translateY(-8%) scale(0.92);
+.fan2.n2 .cc-1 {
+  transform: translateX(-14%) rotate(-7deg);
+}
+.fan2 .cc-ghost {
+  transform: translateX(-17%) rotate(-8deg);
+}
+.entry:hover .fan2.n3 .cc-1,
+.entry:focus-visible .fan2.n3 .cc-1 {
+  transform: translateX(-19%) rotate(-9.5deg);
+}
+.entry:hover .fan2.n3 .cc-2,
+.entry:focus-visible .fan2.n3 .cc-2 {
+  transform: translateX(19%) rotate(9.5deg);
+}
+/* C · Strips: three slices filling the cover, the first half its width. */
+.cover.strips {
+  display: flex;
+  gap: 2px;
+}
+.collection-cover.strips .cc-card {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: 100%;
+  aspect-ratio: auto;
+  flex: 1 1 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+.collection-cover.strips .cc-0 {
+  flex-grow: 2;
+}
+.collection-cover.strips.n2 .cc-0 {
+  flex-grow: 1.5;
+}
+/* D · Fill and peek: the front poster whole, the next two as slivers at its right edge. */
+.peek .cc-card {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 88%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: 1.5cqi 0 4cqi color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.peek .cc-1 {
+  left: 6%;
+  filter: brightness(0.75);
+}
+.peek .cc-2 {
+  left: 12%;
+  filter: brightness(0.55);
+}
+.peek.n2 .cc-0,
+.peek.n1 .cc-0 {
+  width: 94%;
+}
+.peek.n2 .cc-1,
+.peek .cc-ghost {
+  left: 6%;
+  width: 94%;
+}
+.peek .cc-card img {
+  object-position: left center;
+}
+.peek .cc-1 img,
+.peek .cc-2 img {
+  object-position: right center;
 }
 /* Empty: the frames drawn, dashed, on one of four dark fields picked by the collection. */
 .cover.cc-empty {
@@ -1667,8 +1731,11 @@
 .cc-empty .cc-0 {
   background: color-mix(in srgb, var(--color-night) 45%, transparent);
 }
-.cc-empty.stack .cc-card {
+.cc-empty:is(.peek, .strips) .cc-card {
   filter: none;
+}
+.cc-empty.strips .cc-card {
+  border-radius: 2px;
 }
 /* Small covers (the rows page, pickers) keep the fan, a little tighter. */
 .rows-art .cc-card,
@@ -1682,6 +1749,14 @@
   .entry:hover .fan.n3 .cc-1,
   .entry:focus-visible .fan.n3 .cc-1 {
     transform: rotate(-6.5deg);
+  }
+  .entry:hover .fan2.n3 .cc-1,
+  .entry:focus-visible .fan2.n3 .cc-1 {
+    transform: translateX(-17%) rotate(-8deg);
+  }
+  .entry:hover .fan2.n3 .cc-2,
+  .entry:focus-visible .fan2.n3 .cc-2 {
+    transform: translateX(17%) rotate(8deg);
   }
   .entry:hover .fan.n3 .cc-2,
   .entry:focus-visible .fan.n3 .cc-2 {

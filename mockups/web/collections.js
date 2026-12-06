@@ -503,10 +503,14 @@
   // collection's cover): the poster an administrator chose, or brought from
   // Plex, shown whole with no name over it; otherwise an automatic cover, its
   // first works' posters fanned on a field of the front poster's colour; and
-  // only an empty collection gets a drawn one: the fan's empty frames. Nothing
-  // on a cover says how the collection is made. ?cover=stack shows the other
-  // arrangement offered (the posters stacked, their tops showing).
-  const coverStyle = new URLSearchParams(location.search).get("cover") === "stack" ? "stack" : "fan";
+  // only an empty collection gets a drawn one: the same frames, empty. Nothing
+  // on a cover says how the collection is made. The arrangements offered:
+  // fan2 (a tight fan, the front poster large and the two behind bleeding off
+  // the edges), strips (three slices edge to edge), peek (the front poster
+  // whole, the next two as slivers at its edge), and the first fan (fan).
+  // ?cover= shows another across the mockup.
+  const COVER_STYLES = ["fan2", "strips", "peek", "fan"];
+  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "fan2";
   const tones = ["forest", "deep", "night", "primary"];
   const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
   // Posters that haven't arrived, for the sample that shows one passed over.
@@ -518,7 +522,7 @@
       ? `<span class="cc-card cc-${i}"><img src="${id}.jpg" alt=""></span>`
       : `<span class="cc-card cc-${i} cc-none"><span>${id ? esc(bareTitle(film(id)?.[1] || "", film(id)?.[2])) : ""}</span></span>`;
   // The works a cover shows: the first ones with a poster (one without is
-  // passed over), three in a fan, four in a stack.
+  // passed over), three of them.
   // In one grid or shelf no two covers lead with the same poster: one whose
   // first poster already leads a cover before it leads with its next one
   // (of its first eight), so Recently Added and Recently Released don't
@@ -534,7 +538,7 @@
     }
   };
   function coverWorks(ids, style) {
-    const most = style === "stack" ? 4 : 3;
+    const most = 3;
     let withPoster = ids.filter((id) => !noPoster.has(id));
     const fresh = led ? withPoster.slice(0, 8).findIndex((id) => !led.has(id)) : 0;
     if (fresh > 0) withPoster = [withPoster[fresh], ...withPoster.filter((_, i) => i !== fresh)];
@@ -544,7 +548,7 @@
   }
   function autoCover(ids, cls, style = coverStyle, key = "") {
     if (!ids.length)
-      // Empty: the fan's frames, drawn, on one of the theme's dark fields.
+      // Empty: the arrangement's frames, drawn, on one of the theme's dark fields.
       return `<span class="cover collection-cover cc-auto cc-empty ${style} n3 tone-${toneOf(key || "x")} ${cls}"><span class="cc-card cc-0"></span><span class="cc-card cc-1"></span><span class="cc-card cc-2"></span></span>`;
     const shown = coverWorks(ids, style);
     const color = window.boshCoverColor?.(shown[0]) || "";
@@ -2722,16 +2726,41 @@
           .join("")}</div></section>`;
       return `<h1 class="cc-sheet-title">Automatic covers in every theme</h1><div class="cc-themes">${PALETTES.map((p) => panel(p, "light") + panel(p, "dark")).join("")}</div>`;
     }
-    return `<h1 class="cc-sheet-title">A collection’s automatic cover: two arrangements</h1>
-  <section class="cc-sheet"><h2>A · Fanned <span>(recommended)</span></h2><p>Its first three films, the first upright in front, the next two behind it either side. Reads as a hand of films at any size.</p>${sheetRow("fan")}</section>
-  <section class="cc-sheet"><h2>B · Stacked</h2><p>Its first four, the first in front, the rest behind and above it with their tops showing.</p>${sheetRow("stack")}</section>
-  <section class="cc-sheet"><h2>Beside a film, a box set and a playlist</h2><p>A film is one poster; a box set is its own poster on two blank edges; a playlist is square.</p><div class="cc-sheet-row">${sheetCard("A film", `<span class="cover"><img src="film-6791110621.jpg" alt=""></span>`)}${sheetCard("A box set", `<span class="bs-stack"><span class="cover bs-art"><img src="forest.jpg" alt=""><span class="bs-art-name" aria-hidden="true">Toy Story Collection</span></span></span>`)}${sheetCard("A collection (A)", autoCover(sheetCases[2][1], "", "fan"))}${sheetCard("A collection (B)", autoCover(sheetCases[3][1], "", "stack"))}${sheetCard(
-    "A playlist",
-    `<span class="pl-cover four">${sheetCases[3][1]
+    const opts = [
+      [
+        "fan2",
+        "A2 · Tight fan",
+        "recommended",
+        "The front poster at 84 % of the cover’s height; the next two lean out behind it and run off its edges. Only the top corners show the field.",
+      ],
+      [
+        "strips",
+        "C · Strips",
+        "",
+        "Three slices edge to edge, the first half the width, with hairline gaps. No field at all.",
+      ],
+      [
+        "peek",
+        "D · Fill and peek",
+        "",
+        "The front poster fills the cover, as a film’s does; the next two show as slivers down its right edge.",
+      ],
+      ["fan", "A · The first fan", "for reference", "As first drawn: the front poster at 62 % of the width."],
+    ];
+    const film1 = `<span class="cover"><img src="film-6791110621.jpg" alt=""></span>`;
+    const boxSet = `<span class="bs-stack"><span class="cover bs-art"><img src="forest.jpg" alt=""><span class="bs-art-name" aria-hidden="true">Toy Story Collection</span></span></span>`;
+    const playlist = `<span class="pl-cover four">${sheetCases[3][1]
       .slice(0, 4)
       .map((id) => `<img src="${id}.jpg" alt="">`)
-      .join("")}</span>`,
-  )}</div></section>`;
+      .join("")}</span>`;
+    return `<h1 class="cc-sheet-title">A collection’s automatic cover</h1>
+  ${opts
+    .map(
+      ([style, name, tag, line]) =>
+        `<section class="cc-sheet"><h2>${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p>${sheetRow(style)}
+    <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
+    )
+    .join("")}`;
   }
   extraPages.covers = {
     title: () => "Collection covers",
@@ -2771,7 +2800,9 @@
   <a href="${go("", "#collection/top-unwatched")}">Top Unwatched</a>
   <a href="${go("", "#covers")}">Covers: the two arrangements</a>
   <a href="${go("sheet=themes", "#covers")}">Covers in every theme</a>
-  <a href="${go("cover=stack", "#library/collections")}">Movies → Collections, stacked covers</a>
+  <a href="${go("cover=strips", "#library/collections")}">Movies → Collections, strips (C)</a>
+  <a href="${go("cover=peek", "#library/collections")}">Movies → Collections, fill and peek (D)</a>
+  <a href="${go("cover=fan", "#library/collections")}">Movies → Collections, the first fan (A)</a>
   <a href="${go("", "#collection/oscar-nights")}">A chosen poster and backdrop</a>
   <a href="${go("", "#collection/animation")}">No backdrop: the plain head</a>
   <a href="${go("", "#collection/shelved")}">An empty collection</a>

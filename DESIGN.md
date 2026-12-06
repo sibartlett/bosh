@@ -842,22 +842,27 @@ by a rule, so a cover never tells anyone how a collection is made
    collection nearly always carries its title, so Bosh adds no name, as a
    box set's adds none (the mockup's stock pictures are lettered to stand
    in for that title).
-2. **Otherwise, an automatic cover**: its first works' posters, **fanned**
-   (`.cc-auto.fan`). The first stands upright in front, 62 % of the
-   cover's width; the second and third lean out behind it, 6.5° either
-   way about a point below the cover, so their outer edges show. They sit
-   on a field of the front poster's own dominant color mixed 55 % into
-   `night` (with a faint light at the top), dark in both themes, as art
-   is. Each poster has a 3 % corner, a hairline of `on-night` at 12 % and
-   a shadow, so it reads as a card on the field. Two works lean apart, 3°
-   and 6°; one stands in front of a blank card leaning behind it
-   (`on-night` at 10 %), so a collection of one still reads as a group.
-   A work without a poster yet is passed over for the next that has one;
-   only when none of the first has one does the front show the poster's
-   placeholder, its title in the display face on `tint-soft`. Posters are
-   cropped to 2:3 as everywhere. On hover, and on a TV with focus, the
-   two behind lean out 2° further (none with reduced motion); the TV's
-   scale and ring are the poster's.
+2. **Otherwise, an automatic cover**: its first three works' posters in a
+   **tight fan** (`.cc-auto.fan2`), filling the cover. The first stands
+   upright in front, 84 % of the cover's width and height, its foot 6 %
+   from the cover's; the second and third lean out behind it, 8° either
+   way about a point below the cover and moved out by a sixth of their
+   width, so they run off the cover's edges and are clipped by it. Only
+   the top corners and a strip at the foot show the field: the front
+   poster's own dominant color mixed 55 % into `night` (with a faint light
+   at the top), dark in both themes, as art is. Each poster has a 3 %
+   corner, a hairline of `on-night` at 12 % and a shadow, so it reads as a
+   card. Two works lean apart, 3° and 7°; one stands in front of a blank
+   card leaning out behind it (`on-night` at 10 %), so a collection of one
+   still reads as a group. A work without a poster yet is passed over for
+   the next that has one; only when none of the first has one does the
+   front show the poster's placeholder, its title in the display face on
+   `tint-soft`. Posters are cropped to 2:3 as everywhere. On hover, and on
+   a TV with focus, the two behind lean out 1.5° further (none with
+   reduced motion); the TV's scale and ring are the poster's. The other
+   arrangements weighed are on `#covers`: three strips edge to edge, the
+   front poster whole with slivers of the next two, and the first, looser
+   fan.
    - **Each viewer's own**: a collection made for whoever is looking
      fans the works that viewer sees, so it differs by profile, as its
      grid does; one that leaves a viewer nothing fans what it would hold.
@@ -867,7 +872,7 @@ by a rule, so a cover never tells anyone how a collection is made
      Trending don't open on the same newest film. The field follows the
      poster that leads.
 3. **Only an empty collection gets a drawn cover**: the fan's three
-   frames, dashed in `on-night` at 45 %, on one of four dark fields mixed
+   frames, in the tight fan's places, dashed in `on-night` at 45 %, on one of four dark fields mixed
    from `night` with `forest` or a profile color, picked by the
    collection, with an `on-night` hairline so it holds on dark paper. No
    rule's mark, and no name.
@@ -876,8 +881,8 @@ It stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is its own poster on two blank
 edges, its films behind it; a playlist's cover is square, four posters in
 a 2×2. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
-48px; a picker's row) the fan keeps its shape and the posters
-stay posters. Administrators also read what keeps it, under the cover
+48px; a picker's row) the front poster stays a poster, whole and
+large enough to know, with the two behind it at its sides. Administrators also read what keeps it, under the cover
 ("Smart · 12 films"). Nobody else sees how a collection is made.
 
 **A collection's page** (`#collection/late-night`):
@@ -3753,13 +3758,13 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **A collection's cover** (#485, waiting on the owner): fanned or
-  stacked (`#covers`; fanned recommended); the cover's field from its
-  front poster's color (recommended) or the theme's four dark fields;
-  no two covers in a grid leading with the same poster (recommended); an
-  automatic backdrop from the first work, with None to opt out
-  (recommended) or none unless chosen; a card menu on collections for
-  administrators only (recommended) or Play and Shuffle for everyone too.
-
+- **A collection's cover** (#485, waiting on the owner): a tight fan,
+  three strips, or the front poster with slivers (`#covers`; the tight fan
+  recommended); the cover's field from its front poster's color
+  (recommended) or the theme's four dark fields; no two covers in a grid
+  leading with the same poster (recommended); an automatic backdrop from
+  the first work, with None to opt out (recommended) or none unless
+  chosen; a card menu on collections for administrators only
+  (recommended) or Play and Shuffle for everyone too.
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.
