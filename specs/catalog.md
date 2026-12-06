@@ -812,6 +812,26 @@ picture is its first work's poster, and the web client draws a playlist's
   looking, say) share one picture, and it's remade only when one of those
   posters or the layout changes. Keys no collection or playlist still
   names are cleaned with the blob store's unreferenced pictures.
+- **Derived, so not backed up**: a composed cover is made from what the
+  server has, like a resized copy, so it isn't kept. Its key records live
+  in their own table (`composed_covers`: key, blob hash), never among a
+  work's or a collection's chosen pictures. Backups add only the pictures
+  the catalog lists as uploads (`uploaded_pictures`, an allow list), so a
+  blob that only that table names is never added, and the backup empties
+  the table in its copy of the database, as it overwrites sessions. After
+  a restore, or when a key's blob is missing from the blob store (deleted,
+  or a damaged disk), the cover counts as not made: the next request
+  queues it and is served the stand-in, as a missing resized copy is made
+  again when asked for. A collection's chosen poster and backdrop
+  (uploaded, fetched from a link, or brought from Plex) are uploads, and
+  so in every backup; one picked from a work's pictures is that work's
+  picture, fetched again as the work's are.
+- **Safe to clear**: emptying `composed_covers` and removing the blobs
+  nothing else names loses nothing: every cover is made again when next
+  asked for. A blob that's also another picture (the same bytes) stays,
+  as the blob store's cleaning removes only what nothing names. A "clear
+  the cache" action (none in the interface yet), a layout version bump
+  and a restore all rely on this.
 - **Served as any picture**: at the collection's poster address, keyed
   and by hash ([api.md](api.md#media-addresses)), at the widths pictures
   come in. A collection's `poster` in the API is it.
