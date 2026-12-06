@@ -1514,11 +1514,11 @@
     say(`Matched to ${c.title} (${c.year}). Bosh is fetching its details.`);
     flashOnPage(`Matched to <strong>${esc(c.title)} (${c.year})</strong>. Bosh is fetching its details and artwork.`);
   }
-  // A work's card on this page, by its ⋯.
-  const cardOf = (id) =>
+  // A work's cards on this page (it may be in more than one shelf), by their ⋯.
+  const cardsOf = (id) =>
     [...view.querySelectorAll(".card :is([data-card-more], [data-show-card-more])")]
-      .find((b) => (b.dataset.cardMore || b.dataset.showCardMore) === id)
-      ?.closest(".card");
+      .filter((b) => (b.dataset.cardMore || b.dataset.showCardMore) === id)
+      .map((b) => b.closest(".card"));
   // An item chosen in a card's ⋯: its menu closes and focus goes back to the ⋯,
   // so a dialog opened from it returns there too.
   function fromCard(el) {
@@ -1664,7 +1664,13 @@
       if (changed.some((f) => f[0] === "title")) {
         view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
         // Chosen from a card's ⋯: its card shows the new title at once.
-        cardOf(draft.film[0])?.querySelector(".entry strong")?.replaceChildren(draft.now.title.value);
+        const was = draft.saved.title.value,
+          now = draft.now.title.value;
+        for (const card of cardsOf(draft.film[0])) {
+          card.querySelector(".entry strong")?.replaceChildren(now);
+          for (const el of card.querySelectorAll("[aria-label]"))
+            el.setAttribute("aria-label", el.getAttribute("aria-label").replace(was, now));
+        }
       }
       const words = changed.map((f) => f[1].toLowerCase());
       const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
@@ -1680,8 +1686,11 @@
     const poster = view.querySelector(".sheet-poster");
     if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
     // Chosen from a card's ⋯: the card shows it at once, in place.
-    const img = kinds.includes("poster") && cardOf(draft.film[0])?.querySelector(".cover img");
-    if (img) img.src = draft.now.poster;
+    if (kinds.includes("poster"))
+      for (const card of cardsOf(draft.film[0])) {
+        const img = card.querySelector(".cover img");
+        if (img) img.src = draft.now.poster;
+      }
     draft = null;
     dialog.close();
     say(

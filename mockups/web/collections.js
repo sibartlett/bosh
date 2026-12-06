@@ -2719,7 +2719,7 @@
     } else {
       m.setAttribute("aria-label", `More for ${st.title}`);
       m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(st.title)}</h2>${done}</div>${st.items.replace("<!--rate-->", st.rate ? rateItem(st.rate) : "")}${
-        st.manage ? `<hr>${levelItem("manage", `${ic("edit")}<span>Manage</span>`)}` : ""
+        st.manage ? `${st.items.trim() ? "<hr>" : ""}${levelItem("manage", `${ic("edit")}<span>Manage</span>`)}` : ""
       }`;
     }
     placeCardMenu();
@@ -2883,7 +2883,7 @@
   // The show page's More, as a film card's is its page's: Play next and Add to
   // queue while something plays, Play or Resume its next episode, My List,
   // Add to a playlist, Mark all as watched (not for a limited profile) and
-  // Follow; then the administrators' two fixes.
+  // Follow; then Manage, the page's items for administrators.
   const baseShowEntry = showEntry;
   showEntry = function (show) {
     const html = chosenArt(baseShowEntry(show), show.id);
@@ -3000,11 +3000,13 @@
         ? `<a href="#play/${first}/start">${ic("play")}<span>Play</span></a><a href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}<span>Shuffle</span></a>`
         : "";
       const onHome = rows.home.includes(c.id);
-      // Manage: its page's More's items for administrators, in its order.
+      // Manage: its page's More's items for administrators, in its order: Edit,
+      // Show as a row on Home, Choose artwork. Change the order, its library's
+      // row and Delete stay on the page (DESIGN.md › From a card).
       const manage = mock.admin
         ? `<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
-    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
-    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>`
+    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>
+    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>`
         : "";
       if (!play && !manage) return;
       openCardMenu(b, c.name, play, { manage });

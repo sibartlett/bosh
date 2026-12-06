@@ -1183,7 +1183,7 @@ with focus, which is tinted.
     Resume, My List, Rate, Add to a playlist (and Add to a collection for
     administrators), Mark as watched (not for a limited profile), then
     Manage: Fix the match, Edit details, Choose artwork, Scan its folder.
-    An administrator's has 8 items, Manage last; a member's 5.
+    An administrator's has 7 items, Manage last; a member's 5.
   - **A show**: the same, Mark all as watched in its place, and Follow;
     Manage adds Episode order after Fix the match. Chosen from a card it
     opens over the grid as the others do; its "Bosh is numbering its
@@ -1194,8 +1194,9 @@ with focus, which is tinted.
     show) and My List; Manage holds Choose the match (while it waits) and
     Scan its folder.
   - **A collection**: Play and Shuffle; Manage holds Edit (or Edit the
-    rule), **Choose artwork** and **Show as a row on Home**, a check with
-    where it sits.
+    rule), **Show as a row on Home** (a check with where it sits) and
+    **Choose artwork**, in its page's order; Change the order, the row on
+    its library's home and Delete stay on the page.
   - **A box set**: Play, from the first film here the person hasn't
     watched, named as on its page; Manage holds Edit, where its poster and
     backdrop are chosen. No Shuffle.
