@@ -141,14 +141,11 @@
   const backdropOf = (b) => {
     const on = chosenBackdrop[b.id];
     if (on === "none") return "";
-    return (
-      on ||
-      b.backdrop ||
-      had(b)
-        .map(([id]) => window.boshFilmBackdrop(id))
-        .find(Boolean) ||
-      ""
-    );
+    const first = had(b)
+      .map(([id]) => window.boshFilmBackdrop(id))
+      .find(Boolean);
+    if (on === "auto") return first || "";
+    return on || b.backdrop || first || "";
   };
   window.boxSetPoster = (b) =>
     `<a class="entry${b.hidden ? " bs-is-hidden" : ""}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ", hidden" : ""}">${cover(b)}<strong>${esc(b.name)}</strong><small>${countLine(b)}</small></a>`;
@@ -254,7 +251,7 @@
       ...(firstBackdrop
         ? [
             [
-              b.backdrop ? firstBackdrop : "",
+              b.backdrop ? "auto" : "",
               `<img src="${firstBackdrop}" alt="">`,
               "Automatic",
               "Its first film’s, kept up to date",

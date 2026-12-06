@@ -964,10 +964,11 @@ movies belong to.
   3. the automatic cover the server composes from its films here: four
      whole posters (Q), or with one film here, its poster on its own blur.
      The same rules as a collection's: composed once and shared, its
-     cover works picked so the library's box sets and collections don't
-     repeat a film where they can avoid it, only films the viewer may see
+     first films in release order, only films the viewer may see
      ([Who sees a box set](#who-sees-a-box-set)), and none when it sees
-     none (rare: one is listed only from two films).
+     none (rare: one is listed only from two films). A box set's films
+     are its own series, so it isn't in the collections' pass that keeps
+     their covers from repeating a film.
 
   Its backdrop is the one chosen, else TMDB's, else its first film's here,
   or none when an administrator chose None. There are no stacked edges or
@@ -981,9 +982,10 @@ movies belong to.
   name, summary and parts come in the language of the first movie
   library holding one of its films, as that library's metadata does
   ([Languages](#languages)).
-- **Administrators** (`manage`) choose its poster and backdrop in the
-  same dialog as a collection's (TMDB's, the automatic cover, a film's,
-  an upload or a link, as [Artwork](#artwork) keeps choices), and hide it. Nothing
+- **Administrators** (`manage`) choose its poster and backdrop on its
+  editor page, from the choices a collection's dialog offers (TMDB's in
+  place of Plex's, the automatic one, a film's, or an upload, as
+  [Artwork](#artwork) keeps choices), and hide it. Nothing
   else is edited: its name, summary, films and order are TMDB's, so there
   are no rules, ordering or deleting. A hidden box set is
   kept, as is its poster, and comes back as it was when shown again.

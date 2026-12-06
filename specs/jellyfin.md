@@ -1116,8 +1116,8 @@ As Pley does it:
     `404`, as Jellyfin's does for an item without one.
   - **Without one, with a `tag`** that names a cover composed for this
     collection or playlist: that cover. A listing gives the tag
-    (`ImageTags.Primary`) to a profile that sees every work in it, and the
-    tag is opaque (keyed with `secret.key` over the cover's key,
+    (`ImageTags.Primary`) for the cover composed for that profile, which
+    holds only works it sees, and the tag is opaque (keyed with `secret.key` over the cover's key,
     [ops.md](ops.md#keys)), so it can't be worked out from posters one
     already has. This is how an app's grid, listed with a token and loaded
     without one, shows each profile its own cover.
@@ -1133,6 +1133,11 @@ As Pley does it:
   - **A box set** answers the same way ([Box sets](#box-sets)), with TMDB's
     poster after the chosen one: chosen, else TMDB's, else a cover of
     films every profile sees, else none.
+  - **Backdrops** (`/Items/{id}/Images/Backdrop`) of a collection or box
+    set follow the same rule: with a token, the one chosen, else (a box
+    set) TMDB's, else the first film that profile sees; without one, the
+    first film every profile sees in its place; else none (`404`). An
+    automatic backdrop never shows a film the viewer can't see.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover
     could show a child's profile a work it can't see; and none at all

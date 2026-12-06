@@ -656,7 +656,7 @@
   collectionPoster = function (c) {
     const n = allOf(c).length;
     const what = c.kind === "smart" && mock.admin ? "Smart · " : "";
-    const card = `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${what}${plural(n, "film")}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, "film")}</small></a>`;
+    const card = `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${what ? "Smart, " : ""}${plural(n, "film")}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, "film")}</small></a>`;
     // Administrators' cards have a menu (not on a TV): what the page's More has for the card.
     if (!mock.admin || isTV()) return card;
     return `<div class="card">${card}<button type="button" class="card-more" data-cl-card-more="${c.id}" aria-label="More for ${esc(c.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
@@ -1185,11 +1185,10 @@
   let artSampled = false;
   function artSampleState() {
     const st = new URLSearchParams(location.search).get("art");
-    if (artSampled) return;
-    artSampled = Boolean(st);
-    if (!st || !location.hash.startsWith("#collection/")) return;
+    if (artSampled || !st || !location.hash.startsWith("#collection/")) return;
     const c = byId(location.hash.slice(1).split("/")[1]);
     if (!c) return;
+    artSampled = true;
     openArt(c, { tab: st.startsWith("backdrop") ? "backdrop" : "poster" });
     if (st === "link" || st === "linkerror") {
       art.linkOpen = "poster";

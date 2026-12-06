@@ -348,11 +348,6 @@
   gap: 1px;
   background: var(--color-line);
 }
-.pl-cover.empty .cl-icon {
-  width: 40%;
-  height: 40%;
-  stroke-width: 1.4;
-}
 .pl-head :is(.pl-cover, .cover.cc-sq) {
   box-shadow: var(--shadow-md);
 }
