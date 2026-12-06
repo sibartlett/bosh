@@ -1119,9 +1119,9 @@ As Pley does it:
     already has. This is how an app's grid, listed with a token and loaded
     without one, shows each profile its own cover.
   - **Without either**: the chosen poster; else a cover composed only from
-    works every profile on the server sees (its front work as
-    [catalog.md](catalog.md#a-collections-cover) picks it, where that's
-    one of them); else none, and the app draws its own. Not the drawn
+    works every profile on the server sees (its works as
+    [catalog.md](catalog.md#a-collections-cover) picks them, where they're
+    among those); else none, and the app draws its own. Not the drawn
     empty cover, which would say the collection is empty.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover

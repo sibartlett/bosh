@@ -842,32 +842,33 @@ by a rule, so a cover never tells anyone how a collection is made
    collection nearly always carries its title, so Bosh adds no name, as a
    box set's adds none (the mockup's stock pictures are lettered to stand
    in for that title).
-2. **Otherwise, an automatic cover**: its first three works' posters,
-   **framed by the next two** (`.cc-auto.frame`), so no flat color shows
-   anywhere. The second and third fill the cover behind, the left half
-   and the right half, upright, each cropped to its inner part
-   (`object-fit: cover`, held to the side that meets the other) and
-   dimmed to 60 % brightness, with a 2 px seam of `night` between them. The first
-   stands whole and upright in front, 76 % of the cover's width, 2:3, its
-   foot 12 % from the cover's and centered, with a 3 % corner, a hairline
-   of `on-night` at 14 % and a deep shadow of `night`, so its title reads
-   and nothing is cropped from it. Two works: the second fills both
-   halves. One work: it stands in the same place on its own poster,
-   enlarged, blurred and darkened, so a collection of one is never a
-   bare film. A work without a poster yet is passed over for the next
-   that has one; only when none of the first has one does the front show
-   the poster's placeholder, its title in the display face on
-   `tint-soft`. Posters are cropped to 2:3 as everywhere. A TV's scale
-   and ring are the poster's. The other arrangements weighed are on
-   `#covers`: a tight fan on a field of its front poster's color, the
-   same fan on its own blur, the front poster in the middle with the next
-   two as wings, and three strips edge to edge.
+2. **Otherwise, an automatic cover**: its first four works' posters,
+   **four whole posters** (`.cc-auto.quad`), so no flat color shows and
+   no film leads. The cover is a 2×2 of cells, each itself 2:3 (half the
+   cover's width and height, less a 2 px seam of `night`), so every
+   poster is whole, uncropped and the same size. Three works: the first
+   two above, the third across the foot, cropped to its middle. Two:
+   side by side, each cropped to a strip. One: it stands whole in the
+   middle, 76 % of the width, on its own poster enlarged, blurred and
+   darkened, so a collection of one is never a bare film. A work without
+   a poster yet is passed over for the next that has one; only when none
+   of the first has one does the cover show the poster's placeholder, its
+   title in the display face on `tint-soft`. A TV's scale and ring are
+   the poster's. It stays apart from a playlist by its shape: a
+   playlist's 2×2 is square, a collection's 2:3. What it costs: each film
+   is half a poster's width, so at a phone's two-across grid a title is
+   still known, but on a shelf at 120 px or the rows page's 48 px no
+   single film is. The other arrangements weighed are on `#covers`: the
+   front poster framed by the next two (F, the runner-up when one film
+   should lead), the same balanced (F2), three in a row overlapping (G),
+   a tight fan on a field of its front poster's color or on its own blur,
+   the front poster with the next two as wings, and three strips.
    - **Each viewer's own**: a collection made for whoever is looking
      shows the works that viewer sees, so it differs by profile, as its
      grid does; one that leaves a viewer nothing shows what it would hold.
-   - **No two alike in a library**: each collection's front work is
-     picked once by the server, so a library's collections don't lead
-     with the same poster where they can avoid it (Recently Added,
+   - **No two alike in a library**: each collection's four works are
+     picked once by the server, so a library's collections don't show the
+     same posters where they can avoid it (Recently Added,
      Recently Released and Trending don't all open on the newest film);
      the rule is [catalog.md](specs/catalog.md#a-collections-cover). It
      doesn't depend on what's beside a cover, so one picture serves every
@@ -877,9 +878,9 @@ by a rule, so a cover never tells anyone how a collection is made
      address like any other, so the web client and Jellyfin's apps show
      the same cover. The mockup draws it in CSS only to show the layout;
      the web client draws nothing but the picture. Until it's made (the
-     first time it's asked for), the front work's poster stands in.
-3. **Only an empty collection gets a drawn cover**: the two halves and
-   the front frame, in their places, dashed in `on-night` at 45 %, on one of four dark fields mixed
+     first time it's asked for), its first work's poster stands in.
+3. **Only an empty collection gets a drawn cover**: the four cells,
+   dashed in `on-night` at 45 %, on one of four dark fields mixed
    from `night` with `forest` or a profile color, picked by the
    collection, with an `on-night` hairline so it holds on dark paper. No
    rule's mark, and no name.
@@ -3765,15 +3766,15 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **A collection's cover** (#485, waiting on the owner): framed by the
-  next two (recommended), center and wings, a tight fan on its own blur,
-  a tight fan on a flat field, or three strips (`#covers`); the server
-  composes whichever is chosen, so the blur costs a client nothing. With
-  two films, the second fills both halves (recommended) or one panel. A
-  library's collections not leading with the same poster, picked once on
-  the server (recommended) or dropped; an automatic backdrop from the
-  first work, with None to opt out (recommended) or none unless chosen; a
-  card menu on collections for administrators only (recommended) or Play
-  and Shuffle for everyone too.
+- **A collection's cover** (#485, waiting on the owner): four whole
+  posters (recommended), framed by the next two (F), F balanced (F2),
+  three in a row (G), center and wings, a tight fan on its own blur or a
+  flat field, or three strips (`#covers`); the server composes whichever
+  is chosen. A playlist keeps its square 2×2 (recommended), apart from a
+  collection's 2:3 by shape. A library's collections not showing the
+  same posters, picked once on the server (recommended) or dropped; an
+  automatic backdrop from the first work, with None to opt out
+  (recommended) or none unless chosen; a card menu on collections for
+  administrators only (recommended) or Play and Shuffle for everyone too.
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

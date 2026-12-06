@@ -511,8 +511,8 @@
   // side), frame (the front poster whole, over the next two filling the
   // cover), and strips (three slices edge to edge).
   // ?cover= shows another across the mockup.
-  const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "strips"];
-  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "frame";
+  const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "frame2", "quad", "row3", "strips"];
+  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "quad";
   const tones = ["forest", "deep", "night", "primary"];
   const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
   // Posters that haven't arrived, for the sample that shows one passed over.
@@ -525,55 +525,68 @@
       : `<span class="cc-card cc-${i} cc-none"><span>${id ? esc(bareTitle(film(id)?.[1] || "", film(id)?.[2])) : ""}</span></span>`;
   // The works a cover shows: the first ones with a poster (one without is
   // passed over), three of them.
-  // Each collection's front work is picked once for its library, not per
-  // page (specs/catalog.md → A collection's cover): oldest first, each
-  // leads with the first of its first eight that no collection before it
-  // leads with, so Recently Added and Recently Released don't look alike.
-  let fronts = null;
-  function frontOf(c) {
-    if (!fronts) {
-      fronts = new Map();
+  // Each collection's cover works are picked once for its library, not per
+  // page (specs/catalog.md → A collection's cover): oldest first, each takes
+  // from its first eight the works no collection before it shows, in order,
+  // then tops up with the rest, so Recently Added and Recently Released don't
+  // look alike.
+  let picks = null;
+  function picksOf(c) {
+    if (!picks) {
+      picks = new Map();
       const taken = new Map();
       for (const x of collections) {
         if (x.poster) continue;
-        const ids = allOf(x).filter((id) => !noPoster.has(id));
+        const ids = allOf(x)
+          .filter((id) => !noPoster.has(id))
+          .slice(0, 8);
         if (!taken.has(x.library)) taken.set(x.library, new Set());
-        const led = taken.get(x.library);
-        const front = ids.slice(0, 8).find((id) => !led.has(id)) || ids[0];
-        if (front) {
-          led.add(front);
-          fronts.set(x.id, front);
-        }
+        const shown = taken.get(x.library);
+        const mine = [...ids.filter((id) => !shown.has(id)), ...ids.filter((id) => shown.has(id))].slice(0, 4);
+        mine.forEach((id) => shown.add(id));
+        picks.set(x.id, mine);
       }
     }
-    return fronts.get(c.id);
+    return picks.get(c.id) || [];
   }
-  function coverWorks(ids, front) {
-    const most = 3;
-    let withPoster = ids.filter((id) => !noPoster.has(id));
-    if (front && withPoster.includes(front)) withPoster = [front, ...withPoster.filter((id) => id !== front)];
-    const shown = withPoster.slice(0, most);
+  function coverWorks(ids, picked = [], most = 3) {
+    const withPoster = ids.filter((id) => !noPoster.has(id));
+    const first = picked.filter((id) => withPoster.includes(id));
+    const shown = [...first, ...withPoster.filter((id) => !first.includes(id))].slice(0, most);
     return shown.length ? shown : ids.slice(0, 1);
   }
-  function autoCover(ids, cls, style = coverStyle, key = "", front = null) {
-    if (!ids.length)
+  function autoCover(ids, cls, style = coverStyle, key = "", picked = []) {
+    const framed = style === "frame" || style === "frame2";
+    if (!ids.length) {
       // Empty: the arrangement's frames, drawn, on one of the theme's dark fields.
-      return `<span class="cover collection-cover cc-auto cc-empty ${style} n3 tone-${toneOf(key || "x")} ${cls}"><span class="cc-card cc-0"></span><span class="cc-card cc-1"></span><span class="cc-card cc-2"></span></span>`;
-    const shown = coverWorks(ids, front);
+      const frames = style === "quad" ? 4 : 3;
+      return `<span class="cover collection-cover cc-auto cc-empty ${style} n${frames} tone-${toneOf(key || "x")} ${cls}">${Array.from({ length: frames }, (_, i) => `<span class="cc-card cc-${i}"></span>`).join("")}</span>`;
+    }
+    // Four whole posters on Q; G takes a fourth to fill its open corners.
+    const all = coverWorks(ids, picked, style === "quad" || style === "row3" ? 4 : 3);
+    const shown = style === "row3" ? all.slice(0, 3) : all;
     const n = shown.length;
     const color = window.boshCoverColor?.(shown[0]) || "";
     // The front poster itself, enlarged and blurred, as the field: always on
-    // fan3; on wings and frame only for a lone film, which has nothing beside it.
+    // fan3; on the others that fill the cover only for a lone film, which has
+    // nothing beside it.
     const blur =
-      !noPoster.has(shown[0]) && (style === "fan3" || (n === 1 && (style === "wings" || style === "frame")))
+      !noPoster.has(shown[0]) &&
+      (style === "fan3" || (n === 1 && (style === "wings" || framed || style === "quad" || style === "row3")))
         ? `<span class="cc-blur" aria-hidden="true"><img src="${shown[0]}.jpg" alt=""></span>`
+        : "";
+    // G's open corners show the next poster, dimmed, filling the cover.
+    const fillId = style === "row3" && n > 1 ? all[3] || shown[1] : null;
+    const fill =
+      fillId && !noPoster.has(fillId)
+        ? `<span class="cc-fill" aria-hidden="true"><img src="${fillId}.jpg" alt=""></span>`
         : "";
     // Wings and frame fill both sides: with two films, the second takes both,
     // unless one wing is asked for (a wider front).
-    const sided = (style === "wings" || style === "frame") && n === 2 && !cls.includes("onewing");
+    const sided = (style === "wings" || framed) && n === 2 && !cls.includes("onewing");
     const cards = sided ? [shown[0], shown[1], shown[1]] : shown;
     const ghost = n === 1 && !blur ? '<span class="cc-card cc-ghost"></span>' : "";
-    return `<span class="cover collection-cover cc-auto ${style} n${n}${sided ? " sided" : ""} ${cls}"${color ? ` style="--field:${color}"` : ""}>${blur}${cards.map(card).join("")}${ghost}</span>`;
+    return `<span class="cover collection-cover cc-auto ${style} n${n}${sided ? " sided" : ""} ${cls}"${color ? ` style="--field:${color}"` : ""}>${blur}${fill}${cards.map(card).join("")}${ghost}</span>`;
   }
   // A chosen poster. The mockup's stock pictures (not a film's poster, an
   // upload or a link) are lettered with the name to stand in for a poster's
@@ -586,7 +599,7 @@
     // Each viewer's own works: one made for whoever is looking shows theirs.
     // Empty for this profile (all watched): the first it would hold.
     const ids = allOf(c).length ? allOf(c) : (c.pickAll?.() || []).filter(seen);
-    return autoCover(ids, cls, style, c.id, frontOf(c));
+    return autoCover(ids, cls, style, c.id, picksOf(c));
   }
   function mosaic(specs, cls = "") {
     // Each picture once: two episodes of one show give its poster once.
@@ -2742,7 +2755,7 @@
     `<div class="entry cc-sheet-card">${html}<strong>${esc(label)}</strong>${sub ? `<small>${sub}</small>` : ""}</div>`;
   function sheetRow(style) {
     const cases = [...sheetCases];
-    if (style === "wings" || style === "frame") {
+    if (style === "wings" || style === "frame" || style === "frame2") {
       cases.splice(1, 1, ["2 films, both wings", sheetCases[1][1]], ["2 films, one wing", sheetCases[1][1], "onewing"]);
     }
     return `<div class="cc-sheet-row${cases.length >= 7 ? " cc-eight" : ""}">${cases
@@ -2790,8 +2803,26 @@
       [
         "frame",
         "F · Framed by the next two",
-        "recommended",
+        "",
         "The front poster whole and upright at 76 %, over the next two, which fill the cover behind it, half each, dimmed. Nothing is cropped from the front poster, and no flat color shows. A lone film stands on its own blur.",
+      ],
+      [
+        "frame2",
+        "F2 · Balanced frame",
+        "",
+        "F with the front poster at 62 % and the two behind at 88 % brightness, so they read as films too, not as a frame.",
+      ],
+      [
+        "quad",
+        "Q · Four whole posters",
+        "recommended",
+        "Four posters, each 2:3 at half size, whole and equal, with hairline gaps. Three: two above and the third across the foot, cropped to its middle. Two: side by side, cropped. Apart from a playlist by its shape: a playlist is square.",
+      ],
+      [
+        "row3",
+        "G · Three in a row",
+        "",
+        "Three equal upright posters at 60 %, stepping up from bottom left to top right, each in front of the one before; every title shows at its foot. The open corners show the next poster, dimmed.",
       ],
       [
         "strips",
@@ -2858,6 +2889,9 @@
   <a href="${go("cover=fan3", "#library/collections")}">Movies → Collections, tight fan on its own blur (A3)</a>
   <a href="${go("cover=wings", "#library/collections")}">Movies → Collections, center and wings (E)</a>
   <a href="${go("cover=fan2", "#library/collections")}">Movies → Collections, tight fan (A2)</a>
+  <a href="${go("cover=frame2", "#library/collections")}">Movies → Collections, balanced frame (F2)</a>
+  <a href="${go("cover=frame", "#library/collections")}">Movies → Collections, framed by the next two (F)</a>
+  <a href="${go("cover=row3", "#library/collections")}">Movies → Collections, three in a row (G)</a>
   <a href="${go("sheet=perf&cover=fan3", "#covers")}">60 covers, for scrolling (try each ?cover=)</a>
   <a href="${go("", "#collection/oscar-nights")}">A chosen poster and backdrop</a>
   <a href="${go("", "#collection/animation")}">No backdrop: the plain head</a>

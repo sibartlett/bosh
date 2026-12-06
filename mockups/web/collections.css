@@ -1550,8 +1550,8 @@
 }
 /* The arrangements that fill the cover show no field: night, for the seams
    and the blur's edge. */
-.cover.cc-auto:is(.fan3, .wings, .frame),
-.entry .cover.cc-auto:is(.fan3, .wings, .frame)[style] {
+.cover.cc-auto:is(.fan3, .wings, .frame, .frame2, .quad, .row3),
+.entry .cover.cc-auto:is(.fan3, .wings, .frame, .frame2, .quad, .row3)[style] {
   background: var(--color-night);
 }
 .cc-card {
@@ -1748,6 +1748,145 @@
   aspect-ratio: 2/3;
   border-radius: max(3px, 3cqi);
 }
+/* F2 · Balanced frame: F's halves, brighter, under a smaller front poster. */
+.frame2 .cc-card {
+  top: 0;
+  bottom: auto;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+.frame2 .cc-1,
+.frame2 .cc-2 {
+  width: calc(50% - 1px);
+  filter: brightness(0.88);
+}
+.frame2 .cc-1 {
+  left: 0;
+}
+.frame2 .cc-2 {
+  left: calc(50% + 1px);
+}
+.frame2 .cc-1 img {
+  object-position: right center;
+}
+.frame2 .cc-2 img {
+  object-position: left center;
+}
+.frame2.n2.onewing .cc-1 {
+  width: 100%;
+}
+.collection-cover.frame2 .cc-0 {
+  top: auto;
+  bottom: 19%;
+  left: 19%;
+  width: 62%;
+  height: auto;
+  aspect-ratio: 2/3;
+  border-radius: max(3px, 3cqi);
+  box-shadow:
+    0 1.5cqi 6cqi color-mix(in srgb, var(--color-night) 60%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--color-night) 35%, transparent);
+}
+.collection-cover.frame2.n1 .cc-0 {
+  bottom: 12%;
+  left: 12%;
+  width: 76%;
+}
+/* Q · Four whole posters: 2×2, each cell 2:3. */
+.quad .cc-card {
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  width: calc(50% - 1px);
+  height: calc(50% - 1px);
+  aspect-ratio: auto;
+  bottom: auto;
+}
+.quad .cc-0 {
+  top: 0;
+  left: 0;
+}
+.quad .cc-1 {
+  top: 0;
+  left: calc(50% + 1px);
+}
+.quad .cc-2 {
+  top: calc(50% + 1px);
+  left: 0;
+}
+.quad .cc-3 {
+  top: calc(50% + 1px);
+  left: calc(50% + 1px);
+}
+.quad.n3 .cc-2 {
+  width: 100%;
+}
+.quad.n3 .cc-2 img {
+  object-position: center 40%;
+}
+.quad.n2 .cc-card {
+  top: 0;
+  height: 100%;
+}
+.collection-cover.quad.n1 .cc-0,
+.collection-cover.row3.n1 .cc-0 {
+  top: auto;
+  bottom: 12%;
+  left: 12%;
+  width: 76%;
+  height: auto;
+  aspect-ratio: 2/3;
+  border-radius: max(3px, 3cqi);
+  box-shadow: 0 2cqi 8cqi color-mix(in srgb, var(--color-night) 75%, transparent);
+}
+/* G · Three in a row: equal, upright, stepping up to the right, the first in front. */
+.cc-fill {
+  position: absolute;
+  inset: 0;
+  filter: brightness(0.5) saturate(0.9);
+}
+.collection-cover .cc-fill img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: none;
+}
+.row3 .cc-card {
+  width: 60%;
+  transform: none;
+  border-radius: max(2px, 2cqi);
+  box-shadow:
+    -1cqi 1cqi 5cqi color-mix(in srgb, var(--color-night) 65%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 12%, transparent);
+}
+.row3 .cc-0 {
+  left: 40%;
+  bottom: 40%;
+  z-index: 3;
+}
+.row3 .cc-1 {
+  left: 20%;
+  bottom: 20%;
+  z-index: 2;
+}
+.row3 .cc-2 {
+  left: 0;
+  bottom: 0;
+  z-index: 1;
+}
+.row3.n2 .cc-0 {
+  left: 30%;
+  bottom: 30%;
+}
+.row3.n2 .cc-1 {
+  left: 10%;
+  bottom: 10%;
+}
 /* Two films filling both sides: the second's own left edge on the left. */
 .collection-cover.sided .cc-1 img {
   object-position: left center;
@@ -1813,10 +1952,10 @@
 .cc-empty .cc-0 {
   background: color-mix(in srgb, var(--color-night) 45%, transparent);
 }
-.cc-empty:is(.wings, .frame, .strips) .cc-card {
+.cc-empty:is(.wings, .frame, .frame2, .quad, .strips) .cc-card {
   filter: none;
 }
-.collection-cover.cc-empty.frame .cc-0 {
+.collection-cover.cc-empty:is(.frame, .frame2, .row3) .cc-0 {
   box-shadow: none;
 }
 .cc-empty.strips .cc-card {
@@ -1827,8 +1966,10 @@
 .pick-art .cc-card {
   border-radius: 2px;
 }
-.rows-art :is(.wings, .frame) .cc-card:not(.cc-0),
-.pick-art :is(.wings, .frame) .cc-card:not(.cc-0),
+.rows-art :is(.wings, .frame, .frame2, .quad) .cc-card:not(.cc-0),
+.pick-art :is(.wings, .frame, .frame2, .quad) .cc-card:not(.cc-0),
+.rows-art .quad .cc-0,
+.pick-art .quad .cc-0,
 .rows-art .wings .cc-0,
 .pick-art .wings .cc-0 {
   border-radius: 0;

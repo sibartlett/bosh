@@ -838,27 +838,28 @@ picture is its first work's poster, and the web client draws a playlist's
 - **Made on the processor pool, in the background**: the first time a
   cover is asked for (and ahead, when a collection's first works or their
   posters change), its making is queued on the processor pool, at most two
-  at once, beside resizes. Until it's made, the poster of the work it will
-  lead with is served in its place: for a profile, the first it sees; with
-  no profile, the first every profile sees, else none (never the empty
+  at once, beside resizes. Until it's made, the poster of its first work
+  is served in its place: for a profile, the first it sees; with no
+  profile, the first every profile sees, else none (never the empty
   cover, which would say the collection is empty), and a `works_changed` for its library brings the
   composed one when it's ready. Made with the crates resizing already
   uses (`image` to decode, place and encode; `fast_image_resize` to scale,
   as `metadata::resize` does), from a copy of each poster at least as wide
-  as its place: the front poster's (730 of 960 pixels) and a playlist's
-  quarters (720) from the poster as stored, the halves behind from their
-  480-pixel card copies. Three decodes, a few scaled copies and one
-  encode: tens of milliseconds on one core. A lone work's blurred field is its
+  as its place: a collection's four cells are 479 pixels wide, so its
+  posters' 480-pixel card copies serve as they are; a lone work's poster
+  (730 pixels) and a playlist's quarters (720) come from the poster as
+  stored. Four small decodes, a few scaled copies and one encode: tens of
+  milliseconds on one core. A lone work's blurred field is its
   poster scaled down to 32 pixels wide and back up, not a blur filter.
-- **The front work**: each collection's front work is picked once, not per
-  page, so a library's collections don't lead with the same poster where
-  they can avoid it. When a collection's first works change, the server
-  goes through the library's collections without a chosen poster, oldest
-  first, and gives each the first of its first eight works (as everyone
-  would see them) that no collection before it leads with, else its first;
-  it's stored with the collection. A profile's cover leads with that work
-  where the profile sees it, else with its own first. What's beside a cover
-  on a page never changes it, so one picture serves every page.
+- **Its works**: each collection's cover works (four) are picked once,
+  not per page, so a library's collections don't show the same posters
+  where they can avoid it. When a collection's first works change, the
+  server goes through the library's collections without a chosen poster,
+  oldest first, and gives each, from its first eight works (as everyone
+  would see them), those no collection before it shows, in order, topped
+  up with the rest; they're stored with the collection. A profile's cover
+  takes those it sees, in that order, then its own next. What's beside a
+  cover on a page never changes it, so one picture serves every page.
 - **Never a work the viewer can't see**: composed for a profile, a cover
   holds only works that profile sees; without one (a Jellyfin app loading
   a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
