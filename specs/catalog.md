@@ -789,6 +789,95 @@ times watched and last watched, and the Jellyfin-compatible API's
   takes its id as the queue's source.
 
 
+### A collection's cover
+
+What a collection or a playlist shows as its picture, the same in the web
+client and through the Jellyfin-compatible API (the look is DESIGN.md's,
+"A collection's cover"). Not built yet (batch K2): today a collection's
+picture is its first work's poster, and the web client draws a playlist's
+2×2 itself.
+
+- **Chosen first**: a collection's chosen poster (uploaded, fetched from a
+  link, picked from its works', or brought from Plex) is its picture.
+  Otherwise the server **composes** one from the posters of its cover works
+  ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of has
+  **no picture** ([below](#a-collections-cover)). A playlist has no chosen
+  poster: its four first works' posters make a square 2×2, or its first
+  alone, and an empty one has none.
+- **Composed once, shared**: the composed picture is one JPEG (2:3 at
+  960×1440 for a collection, 1440 square for a playlist), stored in the
+  blob store by its SHA-256 like any picture, and recorded under a key:
+  the layout's version and the hashes of the posters it was made from, in
+  order. Asked again with the same key, it's served, not made again, so
+  profiles left the same first works (a collection made for whoever is
+  looking, say) share one picture, and it's remade only when one of those
+  posters or the layout changes. Keys no collection or playlist still
+  names are cleaned with the blob store's unreferenced pictures.
+- **Derived, so not backed up**: a composed cover is made from what the
+  server has, like a resized copy, so it isn't kept. Its key records live
+  in their own table (`composed_covers`: key, blob hash), never among a
+  work's or a collection's chosen pictures. Backups add only the pictures
+  the catalog lists as uploads (`uploaded_pictures`, an allow list), so a
+  blob that only that table names is never added, and the backup empties
+  the table in its copy of the database, as it overwrites sessions. After
+  a restore, or when a key's blob is missing from the blob store (deleted,
+  or a damaged disk), the cover counts as not made: the next request
+  queues it and is served the stand-in, as a missing resized copy is made
+  again when asked for. A collection's chosen poster and backdrop
+  (uploaded, fetched from a link, or brought from Plex) are uploads, and
+  so in every backup; one picked from a work's pictures is that work's
+  picture, fetched again as the work's are.
+- **Safe to clear**: emptying `composed_covers` and removing the blobs
+  nothing else names loses nothing: every cover is made again when next
+  asked for. A blob that's also another picture (the same bytes) stays,
+  as the blob store's cleaning removes only what nothing names. A "clear
+  the cache" action (none in the interface yet), a layout version bump
+  and a restore all rely on this.
+- **Served as any picture**: at the collection's poster address, keyed
+  and by hash ([api.md](api.md#media-addresses)), at the widths pictures
+  come in. A collection's `poster` in the API is it.
+- **Made on the processor pool, in the background**: the first time a
+  cover is asked for (and ahead, when a collection's first works or their
+  posters change), its making is queued on the processor pool, at most two
+  at once, beside resizes. Until it's made, the poster of its first cover
+  work (the top-left cell's) is served in its place: for a profile, the
+  first of them it sees; with no profile, the first every profile sees,
+  else none, and a `works_changed` for its library brings the
+  composed one when it's ready. Made with the crates resizing already
+  uses (`image` to decode, place and encode; `fast_image_resize` to scale,
+  as `metadata::resize` does), from a copy of each poster at least as wide
+  as its place: with four works, a collection's cells are 479 pixels wide,
+  so its posters' 480-pixel card copies serve as they are (four small
+  decodes); the wider places, the third work across the foot (960), two
+  works' full-height strips (cut from 960-wide), a lone work (730) and a
+  playlist's quarters (720), come from the poster as stored. A few decodes,
+  scaled copies and one encode: tens of milliseconds on one core. A lone work's blurred field is its
+  poster scaled down to 32 pixels wide and back up, not a blur filter.
+- **Its works**: each collection's cover works (four) are picked once,
+  not per page, so a library's collections don't show the same posters
+  where they can avoid it. When a collection's first works change, the
+  server goes through the library's collections without a chosen poster,
+  oldest first, and gives each, from its first eight works with a poster
+  (as everyone would see them), those no collection before it shows, in order, topped
+  up with the rest; they're stored with the collection. A profile's cover
+  takes those it sees, in that order, then its own next. What's beside a
+  cover on a page never changes it, so one picture serves every page.
+- **Never a work the viewer can't see**: composed for a profile, a cover
+  holds only works that profile sees; without one (a Jellyfin app loading
+  a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
+  only works every profile on the server sees.
+
+- **Empty: no picture**: a collection or playlist the profile sees no
+  work of has none, as Jellyfin's own server gives an empty collection
+  none: `poster` is null in `/api/v1`, and the Jellyfin-compatible API
+  gives the item no Primary image tag, so each app draws its own
+  placeholder. The web client draws its empty cover itself, as it draws
+  its loading card (DESIGN.md, "A collection's cover"). Nothing is drawn,
+  bundled, stored or cached on the server for one: no fonts, no hash of
+  the id, no `composed_covers` row. Per viewer, as the rest: a collection
+  can be empty for one profile (its works hidden by limits or libraries)
+  and have a cover for another.
+
 ### Smart rules
 
 A smart collection or playlist is a rule the server evaluates when it is
@@ -865,12 +954,26 @@ movies belong to.
   whole server, whatever libraries its films are in.
 - **Its name** is TMDB's as given, "Collection" and all ("The Hunger
   Games Collection"): nothing strips a word from it.
-- **Its pictures** are its own, as a work's are ([Artwork](#artwork)):
-  the poster and backdrop TMDB gives for the set (`/collection/{id}`'s
-  `poster_path` and `backdrop_path`), fetched as other artwork is and
-  chosen as a work's are. Without a poster from TMDB (or one an
-  administrator chose), its cover is the poster of the first of its films
-  here; without a backdrop, its page has none.
+- **Its pictures**: the poster and backdrop TMDB gives for the set
+  (`/collection/{id}`'s `poster_path` and `backdrop_path`), fetched as
+  other artwork is ([Artwork](#artwork)). Its cover is chosen and made as
+  [a collection's](#a-collections-cover) is, TMDB's poster standing where
+  a collection's brought from Plex does:
+  1. a poster an administrator chose;
+  2. TMDB's poster for the set;
+  3. the automatic cover the server composes from its films here: four
+     whole posters (Q), or with one film here, its poster on its own blur.
+     The same rules as a collection's: composed once and shared, its
+     first films with a poster, in release order, only films the viewer may see
+     ([Who sees a box set](#who-sees-a-box-set)), and none when it sees
+     none (rare: one is listed only from two films). A box set's films
+     are its own series, so it isn't in the collections' pass that keeps
+     their covers from repeating a film.
+
+  Its backdrop is the one chosen, else TMDB's, else its first film's here
+  (an administrator can choose Automatic, the first film's, over TMDB's),
+  or none when an administrator chose None. There are no stacked edges or
+  other marks: a box set's card is drawn as a collection's.
 - **Kept up to date**: made when a movie's metadata first names its set
   (`work_box_sets`, as now), and its parts fetched from TMDB's collection
   then and at each refresh of its films, on the films' schedule
@@ -880,9 +983,10 @@ movies belong to.
   name, summary and parts come in the language of the first movie
   library holding one of its films, as that library's metadata does
   ([Languages](#languages)).
-- **Administrators** (`manage`) choose its poster (the set's own from
-  TMDB, a film's, or their own, as [Artwork](#artwork) keeps choices)
-  and hide it. Nothing
+- **Administrators** (`manage`) choose its poster and backdrop on its
+  editor page, from the choices a collection's dialog offers (TMDB's in
+  place of Plex's, the automatic one, a film's, or an upload, as
+  [Artwork](#artwork) keeps choices), and hide it. Nothing
   else is edited: its name, summary, films and order are TMDB's, so there
   are no rules, ordering or deleting. A hidden box set is
   kept, as is its poster, and comes back as it was when shown again.

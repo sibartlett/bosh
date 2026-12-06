@@ -152,12 +152,13 @@
   const clock = (iso) =>
     new Intl.DateTimeFormat("en-US", { timeStyle: "short", timeZone: "UTC" }).format(new Date(iso + "Z"));
 
-  // ---- The poster placeholder: a ticket stub with the title from the path ----
+  // ---- The poster placeholder: missing art, the kind's icon (index.html) ----
   // Bosh's ticket mark, drawn as a line, for works the scan has just let in.
   const ticketMark =
     "M3 6h18v3.75a2.25 2.25 0 0 0 0 4.5V18H3v-3.75a2.25 2.25 0 0 0 0-4.5z M12 7.5c-.375 2.625-1.5 3.75-4.125 4.5 2.625.375 3.75 1.875 4.125 4.5.75-2.625 1.875-4.125 4.125-4.5-2.25-.75-3.375-1.875-4.125-4.5z";
-  function placeholderArt(title, year, symbol = movieIcon) {
-    return `<span class="placeholder-art" aria-hidden="true">${draw(symbol, symbol === ticketMark ? "placeholder-icon ticket" : "placeholder-icon")}<span class="placeholder-title">${escapeText(title)}</span>${year ? `<span class="placeholder-year">${year}</span>` : ""}</span>`;
+  // No title or year on it: they're under the card, or beside it on a page.
+  function placeholderArt(symbol = movieIcon) {
+    return `<span class="missing-glow"></span><span class="missing-grain"></span>${draw(symbol, symbol === ticketMark ? "missing-icon ticket" : "missing-icon")}`;
   }
   const badge = (kind) =>
     kind === "match"
@@ -173,7 +174,7 @@
     const note = kind === "match" ? "Not matched yet" : kind === "arriving" ? "Just found" : "Details on the way";
     const href = show ? `#show/${id}` : `#title/${id}`;
     return `<a class="entry is-raw" href="${href}" data-work="${id}" aria-label="${escapeText(title)}${year ? ", " + year : ""}, ${note.toLowerCase()}">
-    <span class="cover placeholder">${placeholderArt(title, year, kind === "arriving" ? ticketMark : show ? paths.tv : movieIcon)}${badge(kind)}</span>
+    <span class="cover placeholder missing-art" aria-hidden="true">${placeholderArt(kind === "arriving" ? ticketMark : show ? paths.tv : movieIcon)}${badge(kind)}</span>
     <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span> · ` : ""}${note}</small></a>`;
   }
 
@@ -213,6 +214,8 @@
 
   // Posters: the colour first, a mark where the work can't play, and the
   // placeholder where there's no artwork yet.
+  // The tight fan's field takes its front poster's colour (collections.js).
+  window.boshCoverColor = (id) => coverColors[id];
   const baseEntry = entry;
   entry = function (film) {
     if (!film) return "";
@@ -279,6 +282,15 @@
       );
     return baseShowDetails(show, season);
   };
+  // A work shown as a placeholder: waiting for a match, its details on the
+  // way, or just found by the first scan. Its card's ⋯ holds what its page has.
+  window.boshPlaceholderKind = (id) => raws.get(id)?.kind || (scan && !scan.fetched(id) ? "arriving" : null);
+  // The name its card shows: from the path, as Bosh has nothing else yet.
+  window.boshPlaceholderTitle = (id) => {
+    if (raws.get(id)) return raws.get(id).title;
+    const film = scan && !scan.fetched(id) && films.find((f) => f[0] === id);
+    return film ? scan.parsedTitle(film) : null;
+  };
   function rawPage(raw, show) {
     const isShow = raw.library === "shows";
     const library = accessibleLibraries.find((l) => l.id === raw.library) || { id: "library", name: "Movies" };
@@ -299,7 +311,7 @@
       .join('<span aria-hidden="true">·</span>');
     return `<div class="film-banner poster-only"><a href="#${library.id}" class="back">← ${escapeText(library.name)}</a></div>
   <section class="film-sheet raw-sheet">
-  <aside class="sheet-side"><span class="sheet-poster cover placeholder">${placeholderArt(raw.title, raw.year, scan ? ticketMark : isShow ? paths.tv : movieIcon)}</span>
+  <aside class="sheet-side"><span class="sheet-poster cover placeholder missing-art" aria-hidden="true">${placeholderArt(scan ? ticketMark : isShow ? paths.tv : movieIcon)}</span>
    <dl>${mock.admin ? `<dt>${isShow ? "Folder" : "File"}</dt><dd class="raw-path">${escapeText(isShow ? raw.path.split("/").slice(0, -2).join("/") : fileName(raw.path)).replace(/\//g, "/<wbr>")}</dd>` : ""}<dt>${isShow ? "Episodes" : "Copy"}</dt><dd>${isShow ? (show ? show.seasons[0].episodes.length : "Some") : resolutionOf(raw.path)}</dd></dl></aside>
   <div class="sheet-main"><div class="sheet-info"><h1>${escapeText(raw.title)}</h1><div class="sheet-facts">${facts}</div></div>
   <div class="sheet-actions"><button class="action" data-play="${raw.id}"><i></i>${isShow ? "Play episode 1" : "Play"}</button>
@@ -784,11 +796,18 @@
   }
 
   // ---- The mockup's controls for these states ----
+  // Keeps the mockup's other query settings, adding ?still=none.
+  function stillHref() {
+    const q = new URLSearchParams(location.search);
+    q.set("still", "none");
+    return `?${q}#home`;
+  }
   const links = [
     ["#library", "Movies, with marked posters"],
     ["#title/raw-sinners", "A movie without details yet"],
     ["#title/nm-beast", "A movie waiting for a match"],
     ["#show/nm-severance", "A show waiting for a match"],
+    [stillHref(), "Continue Watching, a show without a still"],
     ["#title/film-6830390267", "An unavailable movie"],
   ];
   const group = addMock(
@@ -802,6 +821,9 @@
   );
   let connection = null;
   group.addEventListener("click", (e) => {
+    // Built when it's followed, as other pages rewrite the query meanwhile.
+    const still = e.target.closest(`a[href$="#home"][href*="still=none"]`);
+    if (still) still.href = stillHref();
     if (e.target.closest("[data-skip]")) scan.skip();
     if (e.target.closest("[data-finish]")) scan.finish();
     if (e.target.closest("[data-loaded]")) {

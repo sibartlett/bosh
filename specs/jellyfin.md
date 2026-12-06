@@ -1088,8 +1088,11 @@ As Pley does it:
   something. `/Items?ParentId=` a view, a box set or a playlist lists it
   (a box set in its order, a playlist's entries with their
   `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
-  alone; a box set's or playlist's `Primary` picture is its first work's
-  poster. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
+  alone. A box set's or playlist's `Primary` picture is the one the web
+  client shows: its chosen poster, else the cover the server composes
+  ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
+  `Primary` image tag, as on Jellyfin's own server, and the app draws its
+  own placeholder. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
   /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
   `204`); until tokens have scopes (phase 1c) they take an
   administrator's profile's token, and a collection made here is kept by
@@ -1103,6 +1106,48 @@ As Pley does it:
   `UpdatePlaylistDto` replaces the entries the token sees, the new ones
   taking their places in order: entries hidden from it stay where they
   were among them.
+- **Collection and playlist pictures without a token**: apps load
+  pictures without one, and a work's id then opens its pictures
+  ([Pictures](#pictures)), but a composed cover shows several works and
+  must never show one the viewer can't see, so `/Items/{id}/Images/Primary`
+  for a box set or a playlist answers:
+  - **With a token**: the cover composed from the works that profile sees;
+    when it sees none, the listing gave no tag and the picture answers
+    `404`, as Jellyfin's does for an item without one.
+  - **Without one, with a `tag`** that names a cover composed for this
+    collection or playlist: that cover. A listing gives the tag
+    (`ImageTags.Primary`) for the cover composed for that profile, which
+    holds only works it sees, and the tag is opaque (keyed with `secret.key` over the cover's key,
+    [ops.md](ops.md#keys)), so it can't be worked out from posters one
+    already has. This is how an app's grid, listed with a token and loaded
+    without one, shows each profile its own cover.
+  - **Without either**: the chosen poster; else a cover composed only from
+    works every profile on the server sees (its works as
+    [catalog.md](catalog.md#a-collections-cover) picks them, where they're
+    among those); else no picture (`404`). An id opens pictures only once
+    the server has given it out, and it's given out only in a listing to a
+    token whose profile sees the collection. A playlist is its profile's
+    alone, so its id is too, and only that profile's apps can ask for its
+    picture. A `404` says nothing of the works, nor that the collection is
+    empty for anyone, only that no work in it is one every profile sees.
+  - **A box set** answers the same way ([Box sets](#box-sets)), with TMDB's
+    poster after the chosen one: chosen, else TMDB's, else a cover of
+    films every profile sees, else none.
+  - **Backdrops** (`/Items/{id}/Images/Backdrop`) of a collection or box
+    set: a chosen backdrop, or a box set's TMDB backdrop (unless Automatic
+    was chosen over it), is served with or without a token, as a chosen
+    poster is. An automatic one, the first film's, is the first film that
+    profile sees with a token, and without one the first film every
+    profile sees (no `tag` path: an app that loads pictures without a
+    token shows that one); else none (`404`). It never shows a film the
+    viewer can't see.
+  - Why not always the profile's cover, or always none: without a token
+    the server doesn't know whose request it is, so a profile's cover
+    could show a child's profile a work it can't see; and none at all
+    would leave most apps, which load pictures without a token, with no
+    covers. What every profile sees is safe for anyone holding the id.
+    Today's first-work poster without a token took every work into
+    account, which this closes. Not built yet (batch K2).
 - Metadata and pictures are edited only with a `manage` token, each edit
   saved as an `owner` value, so refreshes keep it
   ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep
@@ -1122,9 +1167,12 @@ collection view:
   Its own id, fixed per server, so an app's `OrderedViews` and
   `MyMediaExcludes` keep it apart from Collections.
 - **Its items**: each box set the profile sees, as a `BoxSet` with its
-  name (TMDB's, as given), summary, `Primary` picture (its chosen poster,
-  else its own from TMDB, else its first film's here), `Backdrop` (its own
-  from TMDB, where it has one) and `ChildCount`, sorted by name. A box set
+  name (TMDB's, as given), summary, `Primary` picture (its cover as the
+  web client shows it, [catalog.md](catalog.md#box-sets): its chosen
+  poster, else its own from TMDB, else the cover composed from its films
+  here; none, with no tag, when the profile sees none), `Backdrop` (the
+  chosen one, else its own from TMDB, else its first film's here; none
+  when chosen so) and `ChildCount`, sorted by name. A box set
   is listed here as in the web client's Box sets
   ([catalog.md](catalog.md#who-sees-a-box-set)): with two films the
   profile may see; a hidden one never.

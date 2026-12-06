@@ -357,6 +357,14 @@
     historyKept: () => S.server.history,
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
+    // Draws a dialog's contents anew while it stays open, keeping where focus goes back to.
+    redrawDialog: (html) => {
+      dialog.innerHTML = html;
+    },
+    // For a dialog another file draws: { dirty, what, closed }, or null.
+    setOtherDraft: (d) => {
+      otherDraft = d;
+    },
     closeDialog: () => dialog.close(),
     dialogEl: () => dialog,
     closeX: () => closeX,
@@ -1294,7 +1302,6 @@
     // For administrators: Manage's items at the foot of the work's More menu,
     // and each copy's files. A work waiting for a match, or still being
     // fetched, has no match to fix yet.
-    const unmatched = [...serverSample.needsMatch, ...serverSample.noMetadata].some((n) => n.id === id);
     const more =
       view.querySelector("#more-menu") ||
       (() => {
@@ -1309,19 +1316,7 @@
       })();
     more.insertAdjacentHTML(
       "beforeend",
-      `${more.children.length ? "<hr>" : ""}<div class="adm-items">
-        <p class="menu-head">For administrators</p>
-        ${
-          unmatched
-            ? serverSample.needsMatch.some((n) => n.id === id)
-              ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
-              : ""
-            : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
-        <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
-        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>`
-        }
-        <button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button>
-      </div>`,
+      `${more.children.length ? "<hr>" : ""}<div class="adm-items"><p class="menu-head">For administrators</p>${adminItems(id)}</div>`,
     );
     const files = document.createElement("section");
     files.className = "adm adm-files";
@@ -1349,6 +1344,30 @@
         .join("")}</ul></details>`;
     view.append(files);
   }
+  // A work's items for administrators, in the order its page's More has
+  // them: the match (Choose the match while it waits for one), Episode order
+  // for a show, Edit details, Choose artwork, then Scan its folder. A work
+  // without its details (waiting for a match, on the way, or just found) has
+  // no match to fix yet. A card's ⋯ holds the same behind Manage
+  // (collections.js), each marked with its work so it opens over the grid.
+  function adminItems(id) {
+    const show = shows.find((x) => x.id === id);
+    const placeholder =
+      Boolean(window.boshPlaceholderKind?.(id)) ||
+      [...serverSample.needsMatch, ...serverSample.noMetadata].some((n) => n.id === id);
+    const waiting = serverSample.needsMatch.some((n) => n.id === id) && !S.matched[id];
+    const scan = `<button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button>`;
+    if (placeholder)
+      return `${waiting ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>` : ""}${scan}`;
+    return `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
+        ${show ? `<button type="button" data-open="order">${svg("list")}<span>Episode order<small>${orderNames[showOrders[id] || "aired"]}</small></span></button>` : ""}
+        <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
+        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>
+        ${scan}`;
+  }
+  window.boshCardManage = (id) =>
+    mock.admin ? `<div class="adm-items" data-work-id="${esc(id)}">${adminItems(id)}</div>` : "";
+  window.boshChosenPoster = (id) => S.art[id]?.poster;
   // A sample TMDB id for each work: Tenet's and Slow Horses' real ones, else made from the id.
   const tmdbOf = (id) =>
     id === "film-1538251548"
@@ -1376,28 +1395,19 @@
     if (!mock.admin) return;
     if (show.raw) {
       // A show waiting for a match: its More holds the administrators' items alone.
-      const waiting = serverSample.needsMatch.some((n) => n.id === show.id);
-      view.querySelector(".sheet-actions").insertAdjacentHTML(
-        "beforeend",
-        `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon("more")}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for ${esc(show.title)}"><div class="adm-items">
-        <p class="menu-head">For administrators</p>
-        ${waiting ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>` : ""}
-        <button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button></div></div>`,
-      );
+      view
+        .querySelector(".sheet-actions")
+        .insertAdjacentHTML(
+          "beforeend",
+          `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon("more")}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for ${esc(show.title)}"><div class="adm-items"><p class="menu-head">For administrators</p>${adminItems(show.id)}</div></div>`,
+        );
       return;
     }
     const more = view.querySelector("#more-menu");
     if (!more) return;
     more.insertAdjacentHTML(
       "beforeend",
-      `<hr><div class="adm-items">
-        <p class="menu-head">For administrators</p>
-        <button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(show.id)}</small></span></button>
-        <button type="button" data-open="order">${svg("list")}<span>Episode order<small>${orderNames[showOrders[show.id] || "aired"]}</small></span></button>
-        <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
-        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>
-        <button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button>
-      </div>`,
+      `<hr><div class="adm-items"><p class="menu-head">For administrators</p>${adminItems(show.id)}</div>`,
     );
   }
   function showFixDialog(work) {
@@ -1466,7 +1476,10 @@
     dialog.showModal();
   }
   dialog.addEventListener("close", () => {
-    returnFocus?.focus?.();
+    const back = otherDraft?.returnTo?.();
+    otherDraft?.closed?.();
+    otherDraft = null;
+    (back || returnFocus)?.focus?.();
   });
   const closeX = `<button type="button" class="icon-btn dialog-x" data-close aria-label="Close">${svg("close")}</button>`;
 
@@ -1500,6 +1513,21 @@
     dialog.close();
     say(`Matched to ${c.title} (${c.year}). Bosh is fetching its details.`);
     flashOnPage(`Matched to <strong>${esc(c.title)} (${c.year})</strong>. Bosh is fetching its details and artwork.`);
+  }
+  // A work's cards on this page (it may be in more than one shelf), by their ⋯.
+  const cardsOf = (id) =>
+    [...view.querySelectorAll(".card :is([data-card-more], [data-show-card-more])")]
+      .filter((b) => (b.dataset.cardMore || b.dataset.showCardMore) === id)
+      .map((b) => b.closest(".card"));
+  // An item chosen in a card's ⋯: its menu closes and focus goes back to the ⋯,
+  // so a dialog opened from it returns there too.
+  function fromCard(el) {
+    const card = el.closest("#card-menu");
+    if (!card) return false;
+    const trigger = document.querySelector(".card-more[aria-expanded=true]");
+    card.hidePopover();
+    trigger?.focus();
+    return true;
   }
   function flashOnPage(html) {
     view.querySelector(".page-flash")?.remove();
@@ -1591,11 +1619,16 @@
     clearFieldError(key);
     refreshSave();
   }
+  // A dialog another file draws (a collection's Choose artwork) says whether
+  // it has changes, and what they're to, so backing out asks the same way.
+  let otherDraft = null; // { dirty: () => boolean, what: "Oscar Nights’ artwork" }
   const isDirty = () =>
-    Boolean(draft) &&
-    (draft.kind === "meta"
-      ? draft.fields.some((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]))
-      : ["poster", "backdrop"].some((k) => draft.now[k] !== draft.saved[k]));
+    otherDraft
+      ? otherDraft.dirty()
+      : Boolean(draft) &&
+        (draft.kind === "meta"
+          ? draft.fields.some((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]))
+          : ["poster", "backdrop"].some((k) => draft.now[k] !== draft.saved[k]));
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
@@ -1628,8 +1661,25 @@
         const st = draft.now[f[0]];
         S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
       }
-      if (changed.some((f) => f[0] === "title"))
+      if (changed.some((f) => f[0] === "title")) {
         view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
+        // Chosen from a card's ⋯: that work's cards show the new title at once
+        // (in the <bdi> a title in another script has), and their names say it:
+        // the link's starts with it, the ⋯'s ("More for …") ends with it.
+        const now = draft.now.title.value.trim();
+        for (const card of cardsOf(draft.film[0])) {
+          const strong = card.querySelector(".entry strong"),
+            text = strong?.querySelector("bdi") || strong,
+            was = text?.textContent;
+          if (!was) continue;
+          text.replaceChildren(now);
+          const link = card.querySelector(".entry"),
+            more = card.querySelector(".card-more");
+          const l = link?.getAttribute("aria-label");
+          if (l?.startsWith(was)) link.setAttribute("aria-label", now + l.slice(was.length));
+          more?.setAttribute("aria-label", `More for ${now}`);
+        }
+      }
       const words = changed.map((f) => f[1].toLowerCase());
       const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
       const title = S.meta[draft.film[0]].title?.value || name;
@@ -1643,6 +1693,12 @@
     for (const k of kinds) S.art[draft.film[0]][k] = draft.now[k];
     const poster = view.querySelector(".sheet-poster");
     if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
+    // Chosen from a card's ⋯: the card shows it at once, in place.
+    if (kinds.includes("poster"))
+      for (const card of cardsOf(draft.film[0])) {
+        const img = card.querySelector(".cover img");
+        if (img) img.src = draft.now.poster;
+      }
     draft = null;
     dialog.close();
     say(
@@ -1664,10 +1720,12 @@
       dialog.close();
       return;
     }
-    const name = draft.film[1].replace(/ \(\d{4}\)$/, "");
+    const what = otherDraft
+      ? otherDraft.what
+      : `${esc(draft.film[1].replace(/ \(\d{4}\)$/, ""))}’s ${draft.kind === "meta" ? "details" : "artwork"}`;
     askFocus = document.activeElement;
     ask.innerHTML = `<h2 id="ask-discard-title">Discard changes?</h2>
-      <p class="dialog-lede" id="ask-discard-body">Your changes to ${esc(name)}’s ${draft.kind === "meta" ? "details" : "artwork"} aren’t saved.</p>
+      <p class="dialog-lede" id="ask-discard-body">Your changes to ${what} aren’t saved.</p>
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-ask-keep>Keep editing</button><button type="button" class="btn danger" data-ask-discard>Discard changes</button></div>`;
     ask.showModal();
     ask.querySelector("[data-ask-keep]").focus();
@@ -1714,7 +1772,7 @@
   dialog.addEventListener("click", (e) => {
     const wasOutside = downOutside;
     downOutside = false;
-    if (e.target !== dialog || !draft || !wasOutside || !outside(e)) return;
+    if (e.target !== dialog || !(draft || otherDraft) || !wasOutside || !outside(e)) return;
     tryClose();
   });
   // Closing or reloading the tab asks as the browser does.
@@ -1774,7 +1832,7 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest(".adm-dialog [data-close]")) {
-      if (draft && dialog.contains(t)) tryClose();
+      if ((draft || otherDraft) && dialog.contains(t)) tryClose();
       else t.closest("dialog").close();
       return;
     }
@@ -1996,7 +2054,9 @@
     const opener = t.closest(".more-menu [data-open]");
     if (opener) {
       document.getElementById("more-menu")?.hidePopover();
-      const workId = location.hash.split("/")[1];
+      // From a card's ⋯: its work, and focus goes back to that ⋯ on close.
+      fromCard(opener);
+      const workId = opener.closest("[data-work-id]")?.dataset.workId || location.hash.split("/")[1];
       if (opener.dataset.open === "choose") {
         chooseDialog(workId);
         return;
@@ -2017,6 +2077,12 @@
       dialog.close();
       if (value === was) return;
       showOrders[id] = value;
+      // Chosen from a card: nothing on the grid is renumbered, so it's said,
+      // and focus stays on the card's ⋯.
+      if (!view.querySelector(".film-sheet")) {
+        say(`${show.title} now goes by ${orderInLine[value]}. Bosh is numbering its seasons and episodes again.`);
+        return;
+      }
       route();
       flashOnPage(
         `${esc(show.title)} now goes by ${orderInLine[value]}. Bosh is numbering its seasons and episodes again.`,
@@ -2034,6 +2100,11 @@
     }
     if (t.closest("[data-scan-folder]")) {
       document.getElementById("more-menu")?.hidePopover();
+      // From a card's ⋯ (Manage): said, and focus back to that ⋯.
+      if (fromCard(t)) {
+        say("Scanning its folder. Its card changes when it’s done.");
+        return;
+      }
       flashOnPage("Scanning its folder. Changes show here when it’s done.");
       say("Scanning its folder.");
       return;

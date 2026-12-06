@@ -19,6 +19,7 @@
       "M3 3l18 18 M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-2.6 3.2 M6.4 7.6C4.2 9.2 3 12 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1 M10 10a3 3 0 0 0 4 4",
     check: "M5 12.5l4.5 4.5L19 7.5",
     plus: "M12 5v14M5 12h14",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
   };
   const ic = (name, cls = "cl-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
@@ -46,7 +47,8 @@
   // TMDB's title, the year]. In release order, as TMDB keeps them. `art` and
   // `backdrop` stand in for the set's own poster and backdrop from TMDB (the
   // mockup's stock pictures, lettered as a set's poster is); Toy Story has
-  // neither, so its cover falls back to its first film's poster.
+  // neither, so its cover is the automatic one, from the films here, and its
+  // backdrop its first film's.
   const bsState = new URLSearchParams(location.search).get("bs") || "";
   const sets =
     bsState === "none"
@@ -97,8 +99,11 @@
             ],
           },
         ];
-  // The poster an administrator chose, by box set.
+  // The poster and backdrop an administrator chose, by box set: a picture,
+  // "auto" for the automatic cover over TMDB's poster, or "none" for no
+  // backdrop.
   const chosenPoster = {};
+  const chosenBackdrop = {};
 
   // What a profile sees of a box set: the films it may see, and, only for a
   // profile that sees the whole server, the ones the server doesn't have. A
@@ -116,21 +121,40 @@
     accessibleLibraries.find((l) => l.id === "library" && had(b, l).length) ||
     accessibleLibraries.find((l) => l.items && had(b, l).length);
   const sortName = (n) => n.replace(/^(the|a|an) /i, "");
-  // Its own poster from TMDB, lettered with its name as a set's poster is; else
-  // its first film's here.
-  const tmdbArt = (b) =>
-    b.art
-      ? `<span class="cover bs-art"><img src="${b.art}" alt=""><span class="bs-art-name" aria-hidden="true">${esc(b.name)}</span></span>`
-      : `<span class="cover"><img src="${had(b)[0][0]}.jpg" alt=""></span>`;
-  const posterArt = (b) =>
-    chosenPoster[b.id] ? `<span class="cover"><img src="${chosenPoster[b.id]}" alt=""></span>` : tmdbArt(b);
-
-  // Its poster card: the set's poster, on the edges of the films behind it,
-  // then its name and how many.
+  // Its cover, as a collection's (catalog.md → A box set's cover): the poster
+  // an administrator chose; else its own poster from TMDB (lettered with its
+  // name, as a set's poster is), where a collection has the one brought from
+  // Plex; else the automatic cover, built from the films here that this
+  // profile may see: four whole posters, or one on its own blur.
+  const tmdbPoster = (b, cls = "") =>
+    `<span class="cover bs-art ${cls}"><img src="${b.art}" alt=""><span class="bs-art-name" aria-hidden="true">${esc(b.name)}</span></span>`;
+  const autoArt = (b, cls = "") =>
+    window.boshAutoCover(
+      had(b).map(([id]) => id),
+      cls,
+    );
   function cover(b, cls = "") {
-    return `<span class="bs-stack ${cls}">${posterArt(b)}</span>`;
+    const on = chosenPoster[b.id];
+    if (on && on !== "auto") return `<span class="cover ${cls}"><img src="${on}" alt=""></span>`;
+    return b.art && on !== "auto" ? tmdbPoster(b, cls) : autoArt(b, cls);
   }
-  window.boxSetPoster = (b) =>
+  // Its backdrop: the one chosen, else TMDB's, else its first film's here; none when chosen so.
+  const backdropOf = (b) => {
+    const on = chosenBackdrop[b.id];
+    if (on === "none") return "";
+    const first = had(b)
+      .map(([id]) => window.boshFilmBackdrop(id))
+      .find(Boolean);
+    if (on === "auto") return first || "";
+    return on || b.backdrop || first || "";
+  };
+  // Its card has ⋯ (not on a TV), as a film's: what its page has.
+  window.boxSetPoster = (b) => {
+    const card = boxSetEntry(b);
+    if (isTV()) return card;
+    return `<div class="card">${card}<button type="button" class="card-more" data-bs-card-more="${b.id}" aria-label="More for ${esc(b.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
+  };
+  const boxSetEntry = (b) =>
     `<a class="entry${b.hidden ? " bs-is-hidden" : ""}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ", hidden" : ""}">${cover(b)}<strong>${esc(b.name)}</strong><small>${countLine(b)}</small></a>`;
   // Search finds the ones listed somewhere for the profile.
   window.boshBoxSets = () =>
@@ -182,6 +206,30 @@
     const watched = formats[id]?.[0] === "Watched";
     return `<li><a class="entry" href="#title/${id}" aria-label="${esc(bareTitle(film(id)[1], year))}, ${year}${watched ? ", watched" : ""}"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span>${watched ? " · Watched" : ""}</small></a></li>`;
   }
+  // Play as its page has it: from the first film here not watched, named
+  // once the person has watched one before it.
+  function playOf(b) {
+    const mine = had(b),
+      next = nextUp(b),
+      started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === "Watched");
+    return { next, label: started ? `Play ${ownTitle(b, bareTitle(film(next[0])[1], next[2]))}` : "Play" };
+  }
+  // A box set card's menu: Play, then Manage (Edit) for administrators. Its
+  // page has no Shuffle, no queue items and no Choose artwork (that's in Edit),
+  // so neither has this.
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest?.("[data-bs-card-more]");
+    if (!t) return;
+    e.preventDefault();
+    const b = sets.find((x) => x.id === t.dataset.bsCardMore);
+    if (!b || !had(b).length) return; // listed only with two or more here
+    const { next, label } = playOf(b);
+    window.boshOpenCardMenu(t, b.name, `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>`, {
+      manage: mock.admin
+        ? `<a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>`
+        : "",
+    });
+  });
   function boxSetView(b) {
     const lib = libFor(b),
       mine = had(b),
@@ -190,41 +238,67 @@
       span = Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
     const mins = mine.reduce((t, [id]) => t + (filmCredits[id]?.minutes || 0), 0);
     // Named only once the person has watched a film before it: then Play goes on with the series.
-    const next = nextUp(b),
-      started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === "Watched");
-    const nextName = ownTitle(b, bareTitle(film(next[0])[1], next[2]));
+    const { next, label } = playOf(b);
     const hiddenLine =
       b.hidden && mock.admin
         ? `<div class="cl-source">${ic("hidden")}<p><span class="cl-source-name">Hidden</span> Nobody else sees it. <a href="#box-set/${b.id}/edit">Show it again</a></p></div>`
         : "";
-    // TMDB's backdrop for the set behind the head, as a title page's; without one, the plain back link.
+    // Its backdrop behind the head, as a title page's; with none, the plain back link.
     const back = `<a class="back" href="#${lib.id}/box-sets">← ${poss(lib.name)} box sets</a>`;
-    return `<div class="film-banner bs-banner${b.backdrop ? "" : " poster-only"}">${b.backdrop ? `<img src="${b.backdrop}" alt="">` : ""}${back}</div>
+    const backdrop = backdropOf(b);
+    return `<div class="film-banner bs-banner${backdrop ? "" : " poster-only"}">${backdrop ? `<img src="${backdrop}" alt="">` : ""}${back}</div>
   <div class="cl-head">${cover(b, "cl-head-art")}<div class="cl-head-text">
     <h1>${esc(b.name)}</h1>
     <p class="cl-facts">${countLine(b)} <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>
     ${b.summary ? `<p class="cl-summary">${esc(b.summary)}</p>` : ""}${hiddenLine}
-    <div class="cl-actions"><a class="action cl-play" href="#play/${next[0]}/start">${ic("play")}${started ? `Play ${esc(nextName)}` : "Play"}</a>${mock.admin && !isTV() ? `<a class="sheet-secondary" href="#box-set/${b.id}/edit">${ic("edit")}Edit</a>` : ""}</div>
+    <div class="cl-actions"><a class="action cl-play" href="#play/${next[0]}/start">${ic("play")}${esc(label)}</a>${mock.admin && !isTV() ? `<a class="sheet-secondary" href="#box-set/${b.id}/edit">${ic("edit")}Edit</a>` : ""}</div>
   </div></div>
   <ol class="grid bs-grid" aria-label="${esc(b.name)}, in release order">${shown.map((p) => part(p)).join("")}</ol>`;
   }
 
-  /* ---------- The administrators' editor: its poster, and hiding it ---------- */
+  /* ---------- The administrators' editor: its poster and backdrop, and hiding it ---------- */
+  // The same choices as a collection's poster and backdrop: TMDB's picture
+  // stands where a collection's from Plex does.
   function editorView(b) {
-    // Automatic is the set's own poster from TMDB; without one, its first film's.
-    const own = (b.art ? had(b) : had(b).slice(1)).map(([id, , year]) => [
+    const own = had(b).map(([id, , year]) => [
       `${id}.jpg`,
       `<img src="${id}.jpg" alt="">`,
       bareTitle(film(id)[1], year),
       "Its film’s poster",
     ]);
-    const options = [["", tmdbArt(b), "Automatic", b.art ? "From TMDB" : "Its first film’s poster"], ...own];
+    const options = [
+      ...(b.art ? [["", tmdbPoster(b), "From TMDB", "Its own poster"]] : []),
+      [b.art ? "auto" : "", autoArt(b), "Automatic", "Its films’ posters, kept up to date"],
+      ...own,
+    ];
     const on = chosenPoster[b.id] || "";
+    const firstBackdrop = had(b)
+      .map(([id]) => window.boshFilmBackdrop(id))
+      .find(Boolean);
+    const backdrops = [
+      ...(b.backdrop ? [["", `<img src="${b.backdrop}" alt="">`, "From TMDB", "Its own backdrop"]] : []),
+      ...(firstBackdrop
+        ? [
+            [
+              b.backdrop ? "auto" : "",
+              `<img src="${firstBackdrop}" alt="">`,
+              "Automatic",
+              "Its first film’s, kept up to date",
+            ],
+          ]
+        : []),
+      ["none", `<span class="add-tile cc-no-backdrop">No backdrop</span>`, "None", "The plain head"],
+    ];
+    const onBackdrop = chosenBackdrop[b.id] || "";
     return `<a class="back" href="#box-set/${b.id}">← ${esc(b.name)}</a>
   <div class="adm bs-editor"><h1>Edit ${esc(b.name)}</h1>
     <p class="bs-ed-lede">Its films and their order follow TMDB.</p>
     <section class="bs-ed-part" aria-labelledby="bs-poster-h"><div class="bs-ed-head"><h2 id="bs-poster-h">Poster</h2><span class="saved-note" id="bs-saved-poster" hidden>${ic("check", "adm-icon")}Saved</span></div>
       <fieldset class="art-grid"><legend class="adm-sr">Poster</legend>${options.map(([src, art, from, what]) => `<label class="art-opt"><input type="radio" name="bs-poster" value="${src}"${src === on ? " checked" : ""}>${art}<span><strong>${esc(from)}</strong><small>${what}</small></span></label>`).join("")}
+      <label class="art-opt add"><input type="file" accept="image/*" class="adm-sr"><span class="add-tile">${ic("plus")}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>
+    </section>
+    <section class="bs-ed-part" aria-labelledby="bs-backdrop-h"><div class="bs-ed-head"><h2 id="bs-backdrop-h">Backdrop</h2><span class="saved-note" id="bs-saved-backdrop" hidden>${ic("check", "adm-icon")}Saved</span></div>
+      <fieldset class="art-grid art-backdrop"><legend class="adm-sr">Backdrop</legend>${backdrops.map(([src, art, from, what]) => `<label class="art-opt"><input type="radio" name="bs-backdrop" value="${src}"${src === onBackdrop ? " checked" : ""}>${art}<span><strong>${esc(from)}</strong><small>${what}</small></span></label>`).join("")}
       <label class="art-opt add"><input type="file" accept="image/*" class="adm-sr"><span class="add-tile">${ic("plus")}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>
     </section>
     <section class="bs-ed-part" aria-labelledby="bs-show-h"><div class="bs-ed-head"><h2 id="bs-show-h">Who sees it</h2><span class="saved-note" id="bs-saved-show" hidden>${ic("check", "adm-icon")}Saved</span></div>
@@ -241,6 +315,11 @@
       chosenPoster[b.id] = t.value || undefined;
       view.querySelector("#bs-saved-poster").hidden = false;
       say("Poster saved.");
+    }
+    if (t.name === "bs-backdrop") {
+      chosenBackdrop[b.id] = t.value || undefined;
+      view.querySelector("#bs-saved-backdrop").hidden = false;
+      say("Backdrop saved.");
     }
     if (t.matches("[data-bs-show]")) {
       b.hidden = !t.checked;
@@ -305,10 +384,10 @@
     `
   <a href="${go("", "#library/box-sets")}">Movies → Box sets</a>
   <a href="${go("", "#box-set/hunger-games")}">A box set: 2 of 6 films here</a>
-  <a href="${go("", "#box-set/toy-story")}">A box set with no TMDB poster or backdrop</a>
+  <a href="${go("", "#box-set/toy-story")}">No TMDB poster or backdrop: the automatic cover, its film’s backdrop</a>
   <a href="${go("", "#title/film-521035514")}">A film’s page: Part of The Hunger Games</a>
   <a href="${go("", "#title/film-6791110621")}">A film’s page: the only film of its set here</a>
-  <a href="${go("", "#box-set/hunger-games/edit")}">The editor: poster and Show</a>
+  <a href="${go("", "#box-set/hunger-games/edit")}">The editor: poster, backdrop and Show</a>
   <a href="${go("bs=hidden", "#library/box-sets")}">A hidden box set, as an administrator</a>
   <a href="${go("bs=hidden", "#box-set/home-alone")}">A hidden box set’s page</a>
   <a href="${go("bs=none", "#library/box-sets")}">No box sets yet</a>
