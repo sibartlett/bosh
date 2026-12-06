@@ -537,7 +537,7 @@
       led = null;
     }
   };
-  function coverWorks(ids, style) {
+  function coverWorks(ids) {
     const most = 3;
     let withPoster = ids.filter((id) => !noPoster.has(id));
     const fresh = led ? withPoster.slice(0, 8).findIndex((id) => !led.has(id)) : 0;
@@ -550,7 +550,7 @@
     if (!ids.length)
       // Empty: the arrangement's frames, drawn, on one of the theme's dark fields.
       return `<span class="cover collection-cover cc-auto cc-empty ${style} n3 tone-${toneOf(key || "x")} ${cls}"><span class="cc-card cc-0"></span><span class="cc-card cc-1"></span><span class="cc-card cc-2"></span></span>`;
-    const shown = coverWorks(ids, style);
+    const shown = coverWorks(ids);
     const color = window.boshCoverColor?.(shown[0]) || "";
     return `<span class="cover collection-cover cc-auto ${style} n${shown.length} ${cls}"${color ? ` style="--field:${color}"` : ""}>${shown.map(card).join("")}${shown.length === 1 ? '<span class="cc-card cc-ghost"></span>' : ""}</span>`;
   }
@@ -2699,7 +2699,7 @@
   renderHooks.push(() => setTimeout(artSampleState, 50));
 
   /* ---------- A sheet of covers, for deciding (#covers) ---------- */
-  // The two arrangements side by side across what a cover must hold; with
+  // The arrangements offered, one above another, across what a cover must hold; with
   // ?sheet=themes, the chosen one in every theme, light and dark.
   const sheetCases = [
     ["1 film", ["film-6788867495"]],
@@ -2758,6 +2758,7 @@
     .map(
       ([style, name, tag, line]) =>
         `<section class="cc-sheet"><h2>${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p>${sheetRow(style)}
+    <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
     .join("")}`;
@@ -2798,7 +2799,7 @@
   <a href="${go("cl=loading", "#collection/late-night")}">A collection loading</a>
   <a href="${go("cl=error", "#collection/late-night")}">A collection out of date</a>
   <a href="${go("", "#collection/top-unwatched")}">Top Unwatched</a>
-  <a href="${go("", "#covers")}">Covers: the two arrangements</a>
+  <a href="${go("", "#covers")}">Covers: the arrangements offered</a>
   <a href="${go("sheet=themes", "#covers")}">Covers in every theme</a>
   <a href="${go("cover=strips", "#library/collections")}">Movies → Collections, strips (C)</a>
   <a href="${go("cover=peek", "#library/collections")}">Movies → Collections, fill and peek (D)</a>

@@ -1637,7 +1637,7 @@
   transform: translateX(17%) rotate(8deg);
 }
 .fan2.n2 .cc-0 {
-  transform: translateX(6%) rotate(3deg);
+  transform: translateX(3%) rotate(1deg);
 }
 .fan2.n2 .cc-1 {
   transform: translateX(-14%) rotate(-7deg);
@@ -1703,12 +1703,17 @@
   left: 6%;
   width: 94%;
 }
-.peek .cc-card img {
-  object-position: left center;
+.collection-cover.peek .cc-0 img {
+  object-position: center;
 }
 .peek .cc-1 img,
 .peek .cc-2 img {
   object-position: right center;
+}
+/* The blank card behind a lone film keeps its edge in every arrangement. */
+.collection-cover.strips .cc-ghost,
+.collection-cover.peek .cc-ghost {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 22%, transparent);
 }
 /* Empty: the frames drawn, dashed, on one of four dark fields picked by the collection. */
 .cover.cc-empty {
@@ -1934,6 +1939,14 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin-top: 16px;
+}
+.cc-beside {
+  margin-top: 8px;
+}
+.cc-beside-label {
+  margin: 20px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
 }
 .cc-theme {
   padding: 16px;

@@ -852,7 +852,7 @@ by a rule, so a cover never tells anyone how a collection is made
    poster's own dominant color mixed 55 % into `night` (with a faint light
    at the top), dark in both themes, as art is. Each poster has a 3 %
    corner, a hairline of `on-night` at 12 % and a shadow, so it reads as a
-   card. Two works lean apart, 3° and 7°; one stands in front of a blank
+   card. Two works lean apart, 1° and 7°; one stands in front of a blank
    card leaning out behind it (`on-night` at 10 %), so a collection of one
    still reads as a group. A work without a poster yet is passed over for
    the next that has one; only when none of the first has one does the
