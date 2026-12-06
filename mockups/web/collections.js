@@ -2920,17 +2920,98 @@
     <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
-    .join("")}${emptySheet()}`;
+    .join("")}${emptySheet()}${lightsVariants()}`;
   }
   // The empty cover, each way, on each of the four fields.
-  function emptySheet() {
-    // Ids that land on four different fields.
+  // Ids that land on four different fields, for the sheet's empty covers.
+  function sampleKeys() {
     const keys = [];
     for (let i = 4; keys.length < 4 && i < 64; i++) {
       const k = `0193a1c2-7e4f-7b3a-9c1d-${String(i).padStart(12, "0")}`;
       if (!keys.some((x) => toneOf(x) === toneOf(k))) keys.push(k);
     }
-    const names = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
+    return keys;
+  }
+  const SAMPLE_NAMES = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
+  // Two lights, made richer (A), behind fluted glass (B) or behind frosted
+  // tiles (C), against the current version; each as the server would draw it
+  // with the image crate (specs/catalog.md#a-collections-cover).
+  function variantCover(how, key, square) {
+    const tone = `tone-${toneOf(key)}`;
+    const shape = square ? " cc-sq" : "";
+    if (how === "base") return emptyCover("quad", key, "", square ? "cc-sq" : "", "aurora");
+    const pos = lightsOf(key);
+    const lights = (extra = "") => `<span class="cc-v-lights" style="${pos}${extra}"></span>`;
+    let inner = lights();
+    if (how === "flute") {
+      const ribs = 7;
+      inner = Array.from(
+        { length: ribs },
+        (_, i) => `<span class="cc-v-rib" style="--i:${i};--n:${ribs}">${lights(`;--n:${ribs};--i:${i}`)}</span>`,
+      ).join("");
+    }
+    if (how === "tiles") {
+      const cols = 3;
+      const rows = square ? 3 : 4;
+      // Each tile's pane is set a little off, by the id, as hand-laid glass.
+      let h = 0;
+      for (const ch of key) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+      inner = Array.from({ length: cols * rows }, (_, t) => {
+        const c = t % cols;
+        const r = Math.floor(t / cols);
+        h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+        const dx = ((h & 0xff) / 255 - 0.5) * 6;
+        const dy = (((h >>> 8) & 0xff) / 255 - 0.5) * 6;
+        return `<span class="cc-v-tile" style="--c:${c};--r:${r};--cols:${cols};--rows:${rows}">${lights(`;--dx:${dx.toFixed(1)}%;--dy:${dy.toFixed(1)}%`)}</span>`;
+      }).join("");
+    }
+    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-${how}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
+  }
+  function lightsVariants() {
+    const keys = sampleKeys();
+    const ways = [
+      [
+        "base",
+        "Current two lights (baseline)",
+        "Mid-grey fields, the lights at 70–75 %, no grain. About 15 ms to draw and encode; about 23 KB.",
+      ],
+      [
+        "rich",
+        "A · Richer lights",
+        "Deeper fields, saturated lights with a bright core, added to the field (screen), and a faint grain (±2 levels) so the fades don’t band. Each pixel: two ellipses, a screen blend and a hashed noise. About 18 ms; at quality 85 the grain doubles the JPEG (about 45 KB, not 23).",
+      ],
+      [
+        "flute",
+        "B · A behind fluted glass",
+        "Seven vertical ribs. Each shows a wider slice of A squeezed into it (sampled at 1.8× around the rib’s center) and blurred, with a highlight on its left edge and a shade on its right. A blurred copy of A (scaled down 8× and back up) and one remapped sample per pixel. About 25 ms; about 75 KB.",
+      ],
+      [
+        "tiles",
+        "C · A behind frosted tiles",
+        "A grid of glass tiles, 3×4 (3×3 square), each showing A blurred and set a little off, by the id, with a thin bright edge. The same blurred copy, one offset sample per pixel and the edges. About 25 ms; about 65 KB.",
+      ],
+    ];
+    const small = (how) =>
+      `<div class="cc-v-small"><span class="cc-v-at">At the phone grid’s width (170 px) and a playlist row’s (64 px):</span>${keys
+        .map(
+          (k) =>
+            `<span class="cc-v-170">${variantCover(how, k, false)}</span><span class="cc-v-64">${variantCover(how, k, true)}</span>`,
+        )
+        .join("")}</div>`;
+    return `<div class="cc-variants">${ways
+      .map(
+        ([how, name, line]) =>
+          `<section class="cc-sheet cc-variant"><h2>Lights · ${name}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
+            .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, false), "Collection"))
+            .join("")}${keys
+            .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, true), "Playlist"))
+            .join("")}</div>${small(how)}</section>`,
+      )
+      .join("")}</div>`;
+  }
+  function emptySheet() {
+    const keys = sampleKeys();
+    const names = SAMPLE_NAMES;
     const ways = [
       [
         "aurora",
