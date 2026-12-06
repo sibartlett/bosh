@@ -800,10 +800,10 @@ picture is its first work's poster, and the web client draws a playlist's
 - **Chosen first**: a collection's chosen poster (uploaded, fetched from a
   link, picked from its works', or brought from Plex) is its picture.
   Otherwise the server **composes** one from the posters of its cover works
-  ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of gets **two
-  lights** ([below](#a-collections-cover)). A playlist has no chosen
+  ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of has
+  **no picture** ([below](#a-collections-cover)). A playlist has no chosen
   poster: its four first works' posters make a square 2×2, or its first
-  alone, and an empty one two lights, square.
+  alone, and an empty one has none.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
   960×1440 for a collection, 1440 square for a playlist), stored in the
   blob store by its SHA-256 like any picture, and recorded under a key:
@@ -842,7 +842,7 @@ picture is its first work's poster, and the web client draws a playlist's
   at once, beside resizes. Until it's made, the poster of its first cover
   work (the top-left cell's) is served in its place: for a profile, the
   first of them it sees; with no profile, the first every profile sees,
-  else two lights, and a `works_changed` for its library brings the
+  else none, and a `works_changed` for its library brings the
   composed one when it's ready. Made with the crates resizing already
   uses (`image` to decode, place and encode; `fast_image_resize` to scale,
   as `metadata::resize` does), from a copy of each poster at least as wide
@@ -867,53 +867,16 @@ picture is its first work's poster, and the web client draws a playlist's
   a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
   only works every profile on the server sees.
 
-- **Two lights** (an empty collection's or playlist's, as the profile
-  sees it): drawn by the server into one JPEG the size of a composed cover
-  (960×1440, or 1440 square), so the web client and Jellyfin's apps show
-  the same picture, and the web client draws none. No text on it, so no
-  fonts in the build and no language treated worse than another.
-  - **Its colors**: one of four fields, picked from the collection's id as
-    the web client's `toneOf` (`web/src/collections/covers.tsx`) does, the
-    sum of its characters' codes modulo 4. Fixed sRGB values, the same
-    whatever theme, since one picture serves every viewer: field
-    `#244236`, `#565d5f`, `#495a59` or `#4f584c`; first light `#63b376`,
-    `#bf85cd`, `#45aade` or `#ce9042` at 75 %; second light `#ac7d1b`,
-    `#c46668`, `#8678c9` or `#c4685a` at 70 %. The fields are mid-dark
-    (relative luminance 0.045 to 0.11) and the lights brighter: against a
-    Jellyfin app's black or near-black page the lights carry the card,
-    and against a light page (6.7:1 and more against white) the field does, with nothing
-    at the edge that an app's own rounding could cut.
-  - **Where the lights fall**: from the id as `/api/v1` writes it (the
-    lowercase UUID with its dashes, not Jellyfin's 32 hex characters),
-    FNV-1a (32-bit) over its ASCII bytes, then MurmurHash3's 32-bit finalizer, so
-    ids a character apart land apart. Its four bytes, low first, place
-    them: the first light's center at 5 % plus the byte modulo 91 across,
-    and 5 % plus modulo 41 down; the second's at 5 % plus modulo 91
-    across, 55 % plus modulo 41 down. Each is an ellipse whose radii are 55 %
-    of the width and 40 % of the height for the first, 60 % and 45 % for
-    the second, its color fading linearly to nothing at its edge: the second laid over
-    the field, then the first over both, blended in gamma-encoded sRGB (as
-    a browser draws the mockup's gradients), not in linear light.
-  - **Drawn with what's already there**: a loop over the pixels with the
-    `image` crate, a few lines of the server's own, then one JPEG encode;
-    a few milliseconds on the processor pool, as composing is. No new
-    crate and no fonts.
-  - **Never waits**: it takes a few milliseconds and needs no poster, so
-    when it isn't made yet (a new collection, after a restore or a
-    cleared cache) the request that finds it missing makes it there and
-    then, on the processor pool, and is answered with it; there's no
-    stand-in.
-  - **Made once, kept for good**: everything it shows comes from the id,
-    so its key in `composed_covers` is the layout's version, the shape
-    (2:3 or square) and the id; it's never remade, on a rename or
-    anything else, until the layout's version changes, and served with
-    the long cache a keyed picture gets. Derived, so not backed up, and
-    safe to clear, as above.
-  - **Per viewer**: a collection can be empty for one profile and not for
-    another (its works hidden by limits or libraries); each profile's is
-    two lights when it sees none of its works, the composed cover
-    otherwise. Two lights show nothing of the collection but its id's
-    colors.
+- **Empty: no picture**: a collection or playlist the profile sees no
+  work of has none, as Jellyfin's own server gives an empty collection
+  none: `poster` is null in `/api/v1`, and the Jellyfin-compatible API
+  gives the item no Primary image tag, so each app draws its own
+  placeholder. The web client draws its empty cover itself, as it draws
+  its loading card (DESIGN.md, "A collection's cover"). Nothing is drawn,
+  bundled, stored or cached on the server for one: no fonts, no hash of
+  the id, no `composed_covers` row. Per viewer, as the rest: a collection
+  can be empty for one profile (its works hidden by limits or libraries)
+  and have a cover for another.
 
 ### Smart rules
 
@@ -991,12 +954,24 @@ movies belong to.
   whole server, whatever libraries its films are in.
 - **Its name** is TMDB's as given, "Collection" and all ("The Hunger
   Games Collection"): nothing strips a word from it.
-- **Its pictures** are its own, as a work's are ([Artwork](#artwork)):
-  the poster and backdrop TMDB gives for the set (`/collection/{id}`'s
-  `poster_path` and `backdrop_path`), fetched as other artwork is and
-  chosen as a work's are. Without a poster from TMDB (or one an
-  administrator chose), its cover is the poster of the first of its films
-  here; without a backdrop, its page has none.
+- **Its pictures**: the poster and backdrop TMDB gives for the set
+  (`/collection/{id}`'s `poster_path` and `backdrop_path`), fetched as
+  other artwork is ([Artwork](#artwork)). Its cover is chosen and made as
+  [a collection's](#a-collections-cover) is, TMDB's poster standing where
+  a collection's brought from Plex does:
+  1. a poster an administrator chose;
+  2. TMDB's poster for the set;
+  3. the automatic cover the server composes from its films here: four
+     whole posters (Q), or with one film here, its poster on its own blur.
+     The same rules as a collection's: composed once and shared, its
+     cover works picked so the library's box sets and collections don't
+     repeat a film where they can avoid it, only films the viewer may see
+     ([Who sees a box set](#who-sees-a-box-set)), and none when it sees
+     none (rare: one is listed only from two films).
+
+  Its backdrop is the one chosen, else TMDB's, else its first film's here,
+  or none when an administrator chose None. There are no stacked edges or
+  other marks: a box set's card is drawn as a collection's.
 - **Kept up to date**: made when a movie's metadata first names its set
   (`work_box_sets`, as now), and its parts fetched from TMDB's collection
   then and at each refresh of its films, on the films' schedule
@@ -1006,9 +981,9 @@ movies belong to.
   name, summary and parts come in the language of the first movie
   library holding one of its films, as that library's metadata does
   ([Languages](#languages)).
-- **Administrators** (`manage`) choose its poster (the set's own from
-  TMDB, a film's, or their own, as [Artwork](#artwork) keeps choices)
-  and hide it. Nothing
+- **Administrators** (`manage`) choose its poster and backdrop in the
+  same dialog as a collection's (TMDB's, the automatic cover, a film's,
+  an upload or a link, as [Artwork](#artwork) keeps choices), and hide it. Nothing
   else is edited: its name, summary, films and order are TMDB's, so there
   are no rules, ordering or deleting. A hidden box set is
   kept, as is its poster, and comes back as it was when shown again.

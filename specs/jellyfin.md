@@ -1090,8 +1090,9 @@ As Pley does it:
   `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
   alone. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
-  ([catalog.md](catalog.md#a-collections-cover)), else two lights (an
-  empty one). `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
+  ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
+  `Primary` image tag, as on Jellyfin's own server, and the app draws its
+  own placeholder. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
   /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
   `204`); until tokens have scopes (phase 1c) they take an
   administrator's profile's token, and a collection made here is kept by
@@ -1110,8 +1111,9 @@ As Pley does it:
   ([Pictures](#pictures)), but a composed cover shows several works and
   must never show one the viewer can't see, so `/Items/{id}/Images/Primary`
   for a box set or a playlist answers:
-  - **With a token**: the cover composed from the works that profile sees,
-    or two lights when it sees none.
+  - **With a token**: the cover composed from the works that profile sees;
+    when it sees none, the listing gave no tag and the picture answers
+    `404`, as Jellyfin's does for an item without one.
   - **Without one, with a `tag`** that names a cover composed for this
     collection or playlist: that cover. A listing gives the tag
     (`ImageTags.Primary`) to a profile that sees every work in it, and the
@@ -1122,15 +1124,15 @@ As Pley does it:
   - **Without either**: the chosen poster; else a cover composed only from
     works every profile on the server sees (its works as
     [catalog.md](catalog.md#a-collections-cover) picks them, where they're
-    among those); else two lights
-    ([catalog.md](catalog.md#a-collections-cover)), which show no text and
-    no work, only colors taken from the id. That leaks nothing: an id
-    opens pictures only once the server has given it out, and it's given
-    out only in a listing to a token whose profile sees the collection. A
-    playlist is its profile's alone, so its id is too, and only that
-    profile's apps can ask for its picture. Two lights say nothing of the
-    works, nor that the collection is empty for anyone, only that no work
-    in it is one every profile sees.
+    among those); else no picture (`404`). An id opens pictures only once
+    the server has given it out, and it's given out only in a listing to a
+    token whose profile sees the collection. A playlist is its profile's
+    alone, so its id is too, and only that profile's apps can ask for its
+    picture. A `404` says nothing of the works, nor that the collection is
+    empty for anyone, only that no work in it is one every profile sees.
+  - **A box set** answers the same way ([Box sets](#box-sets)), with TMDB's
+    poster after the chosen one: chosen, else TMDB's, else a cover of
+    films every profile sees, else none.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover
     could show a child's profile a work it can't see; and none at all
@@ -1157,9 +1159,12 @@ collection view:
   Its own id, fixed per server, so an app's `OrderedViews` and
   `MyMediaExcludes` keep it apart from Collections.
 - **Its items**: each box set the profile sees, as a `BoxSet` with its
-  name (TMDB's, as given), summary, `Primary` picture (its chosen poster,
-  else its own from TMDB, else its first film's here), `Backdrop` (its own
-  from TMDB, where it has one) and `ChildCount`, sorted by name. A box set
+  name (TMDB's, as given), summary, `Primary` picture (its cover as the
+  web client shows it, [catalog.md](catalog.md#box-sets): its chosen
+  poster, else its own from TMDB, else the cover composed from its films
+  here; none, with no tag, when the profile sees none), `Backdrop` (the
+  chosen one, else its own from TMDB, else its first film's here; none
+  when chosen so) and `ChildCount`, sorted by name. A box set
   is listed here as in the web client's Box sets
   ([catalog.md](catalog.md#who-sees-a-box-set)): with two films the
   profile may see; a hidden one never.

@@ -882,25 +882,33 @@ by a rule, so a cover never tells anyone how a collection is made
      the same cover. The mockup draws it in CSS only to show the layout;
      the web client draws nothing but the picture. Until it's made (the
      first time it's asked for), the poster in its first cell stands in.
-3. **An empty collection gets two lights**, made by the server as the
-   automatic cover is (one 2:3 JPEG at the poster address, so Jellyfin's
-   apps show it too, and the web client shows that picture, drawing
-   nothing): two soft lights in its field's pair of hues, on one of four
-   mid-dark fields, the first light in the upper half, the second in the
-   lower, each placed by the collection's id, so no two look alike and a
-   rename never moves them. **No text at all**, no name and no letter: a
-   single letter doesn't work across scripts (Arabic letters change shape
-   by position; Chinese, Japanese and Korean names would get only an
-   icon), so some languages would be treated worse than others, and a
-   cover with no text treats every one alike. The name is under the card,
-   in the web client and in Jellyfin's apps. An empty **playlist** gets the
-   same, square. The other ways weighed are on `#covers`: a spotlight on an
-   empty stage, a title card, and the dashed cells first drawn (a big
-   initial was weighed and dropped, for the reason above).
+3. **An empty collection gets the empty cover (H1)**, drawn by the web
+   client itself, as it draws the loading card: `forest` taken 38 % toward
+   `night`, a fine grain, and one low, soft glow of `spring` rising from
+   below its foot, with a Q card's radius and `shadow-sm` and no line
+   (`.cc-empty`). It is the same on every empty collection: the name under
+   the card tells them apart. Its tokens follow the palette, as the
+   loading card's do, so it sits in every theme; it's darker than the
+   loading card's plain `forest` and lit from below where the loading
+   card's shade falls, so the two are never taken for each other (`#covers`
+   shows them side by side). No text: a name or a letter on it would treat
+   some scripts worse than others. An empty **playlist** gets the same,
+   square. The server sends no picture for an empty one: Jellyfin's apps
+   draw their own placeholder, as for an empty collection on Jellyfin's
+   own server ([catalog.md](specs/catalog.md#a-collections-cover)).
+   Weighed and dropped: a picture of its own drawn by the server for each
+   empty collection (two soft lights placed by its id, in several palettes
+   and strengths, with and without frosted glass, with the Bosh mark
+   etched in it, and shapes from the ticket), a big initial (one letter
+   doesn't work across scripts), a spotlight, a title card, dashed cells,
+   and one shared picture as a ticket band or an empty frame. Each either
+   looked like a stock gradient or a placeholder, competed with real
+   posters, or cost the server drawing, storage and a hash for a card that
+   says only "nothing here yet".
 
 It stays apart from its neighbors while plainly of their family: a
-film is one poster; a [box set](#box-sets) is its own poster on two blank
-edges, its films behind it; a playlist's cover is square, four posters in
+film is one poster; a [box set](#box-sets) is drawn as a collection is, its
+own poster from TMDB or the same automatic cover; a playlist's cover is square, four posters in
 a 2×2, which the server composes too. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
 48px; a picker's row) the four stay whole, too small to tell one film by,
 but plainly a collection of films. Administrators also read what keeps it, under the cover
@@ -1064,7 +1072,7 @@ collection.
 
 **Playlists** (`#playlists`, the sidebar's Playlists): one list, each row
 a square cover (`clamp(64px, 8vw, 88px)`; four posters in a 2×2 when it
-has four, else its first; two lights, square, when empty),
+has four, else its first; the empty cover, square, when empty),
 the name in the display face at `subheading`, and "5 titles · 7 h 8 min"
 ("Updates itself · …" with the rule icon for a smart one). **New
 playlist** at the head. Empty: "No playlists yet", what a playlist is
@@ -1227,13 +1235,20 @@ collections" never show one. Drawn in `box-sets.js` and `box-sets.css`
 **The name** is TMDB's as given, "Collection" and all ("The Hunger Games
 Collection").
 
-**The cover**: the set's own poster from TMDB, or the one an
-administrator chose; without either, the poster of its first film here.
+**The cover** is a collection's card, drawn exactly as one is, with
+nothing behind it ([A collection's cover](#collections-and-playlists)):
+1. the poster an administrator chose;
+2. else the set's own poster from TMDB, where a collection has one brought
+   from Plex;
+3. else the automatic cover from its films here that the person may see:
+   four whole posters, or one film's on its own blur.
+
 No lettering is drawn over it: a set's poster carries its own title, as a
 film's does (the mockup's stock pictures are lettered with the name to
-stand in for one). Behind it, two edges offset up and to the right (4px and
-8px, `sunken` then `well`, a `line-strong` hairline): the films behind the
-first, so a box set never reads as a film in a grid or in search.
+stand in for one). What keeps it from reading as a film is where it is and
+what's under it: the Box sets tab holds only box sets, search heads them
+**Box sets**, and the line under each says "2 of 6 films". Empty (rare: a
+set is listed only from two films) it gets the empty cover.
 
 **A movie library's Box sets tab** (`#library/box-sets`), after
 Collections in the section links; a show library has none. One grid of
@@ -1251,14 +1266,16 @@ they're gathered here.", and Browse Movies (`?bs=none`).
 ([Collections and playlists](#collections-and-playlists)) without what
 people make.
 
-- **The banner**: the set's own backdrop from TMDB, as a title page's
+- **The banner**: its backdrop (the one an administrator chose, else the
+  set's own from TMDB, else its first film's here), as a title page's
   ([Hero and banner](#hero-and-banner)): 2.7:1 on a desk (at most 44 % of
   the window's height), 16:9 on a phone, `radius-lg` on `forest`, with
   "← Movies’ box sets" on its `night` pill at the top left. The cover
   overlaps its foot by 40px (28px on a phone) with a `paper` edge, and
-  the head sits inset under it. Without a backdrop it's the plain back
-  link every other page uses, and the head starts under it
-  (`#box-set/toy-story`).
+  the head sits inset under it. With None chosen, it's the plain back
+  link every other page uses, and the head starts under it.
+  (`#box-set/toy-story` has no TMDB poster or backdrop: its cover is the
+  automatic one, its banner its film's backdrop.)
 - The head: the cover, the name at `title`,
   the facts line ("2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
   span, the running time of those here), TMDB's summary, and the actions:
@@ -1296,13 +1313,16 @@ films", and opens the page with the rest as missing
 **The editor** (`#box-set/hunger-games/edit`; administrators, not on a
 TV): a page like a collection's editor, its title at `heading` ("Edit The
 Hunger Games Collection"), one line, "Its films and their order follow
-TMDB.", then two parts under rules, each saving on its own with
+TMDB.", then three parts under rules, each saving on its own with
 "Saved" by its heading ([Saving on its own](#saving-on-its-own)):
 
-- **Poster**: Choose artwork's tiles, on the page: the set's own poster
-  from TMDB, "Automatic · From TMDB", first (for a set TMDB has no poster
-  for, its first film's, "Automatic · Its first film’s poster"); each film
-  here's poster; Add a picture. Choosing one saves it.
+- **Poster**: a collection's Choose artwork tiles, on the page: the set's
+  own poster, "From TMDB · Its own poster", first where TMDB has one;
+  "Automatic · Its films’ posters, kept up to date" (the automatic cover);
+  each film here's poster; Add a picture. Choosing one saves it.
+- **Backdrop**: the same, as a collection's: "From TMDB · Its own
+  backdrop" where TMDB has one; "Automatic · Its first film’s, kept up to
+  date"; **None** ("The plain head"); Add a picture.
 - **Who sees it**: the switch **Show this box set**, on unless hidden.
   Under it, "When it’s off, nobody sees it. Its films stay." Hiding isn't
   asked about first: the same switch brings it back.
@@ -3779,15 +3799,5 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **A collection's cover** (#485, waiting on the owner): four whole
-  posters (chosen), a poster wall (set aside), framed by the next two (F), F balanced (F2),
-  three in a row (G), center and wings, a tight fan on its own blur or a
-  flat field, or three strips (`#covers`); the server composes whichever
-  is chosen. An empty one as two lights with no text, made by the server (chosen); how they look (`#covers`): as now, richer (A), behind fluted glass (B), behind one frosted pane (C), C made quieter (C1 quiet; C2 quieter; C3 near-still), C1 without the glass (E), E with its fields lifted a step so its edge holds on black (E′), E′ in Bosh's own palette (lights F: six fixed pairs, a field of forest, sky, sand or heather, or moss, and two lights picked by the id), or one picture shared by every empty collection, and one square by every empty playlist, the name under the card telling them apart (H, the recommendation candidate: a deep forest night `#1e382d`, 1.66:1 against black, with grain and one low, soft spring glow rising from below its foot (H1, recommended), a faint band along a cropped ticket outline (H2) or a faint hairline frame set in (H3)), or C with the Bosh mark etched in it, centered (D) or in the corner (D2), both not recommended. A playlist keeps its square 2×2 (recommended), apart from a
-  collection's 2:3 by shape. A library's collections not showing the
-  same posters, picked once on the server (recommended) or dropped; an
-  automatic backdrop from the first work, with None to opt out
-  (recommended) or none unless chosen; a card menu on collections for
-  administrators only (recommended) or Play and Shuffle for everyone too.
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.
