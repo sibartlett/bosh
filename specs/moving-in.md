@@ -372,9 +372,12 @@ finds Plex's shows and seasons through their episodes found.
   summary, sort title and order (Plex's by release or by title, else its
   own order as Plex lists it), holding movies, shows and episodes (a
   season Plex holds stays behind, as collections here hold none). A
-  poster chosen on Plex stays behind, as collections here show their
-  first title's poster; the report says so (collections are read whole
-  for their locks and labels, as edits are). Plex's
+  poster and a background chosen or uploaded on Plex (locked there) come
+  too, as the collection's own poster and backdrop, shown unless an
+  administrator chose another here since; moving in again brings them
+  to collections an earlier move made, as Plex has them then, and keeps
+  a choice made here (collections are read whole for their locks and
+  labels, as edits are). Plex's
   visibility becomes rows: *Recommended in library* puts it on its
   library's home, *Home* (the owner's or shared) on Home, after the rows
   there, within the 50 rows a place holds. A collection a tool keeps on

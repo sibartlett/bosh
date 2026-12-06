@@ -793,9 +793,9 @@ times watched and last watched, and the Jellyfin-compatible API's
 
 What a collection or a playlist shows as its picture, the same in the web
 client and through the Jellyfin-compatible API (the look is DESIGN.md's,
-"A collection's cover"). Not built yet (batch K2): today a collection's
-picture is its first work's poster, and the web client draws a playlist's
-2×2 itself.
+"A collection's cover"). Built for collections and box sets; a
+playlist's square 2×2 is still drawn by the web client from its first
+works' posters (not yet composed by the server).
 
 - **Chosen first**: a collection's chosen poster (uploaded, fetched from a
   link, picked from its works', or brought from Plex) is its picture.
@@ -811,19 +811,21 @@ picture is its first work's poster, and the web client draws a playlist's
   order. Asked again with the same key, it's served, not made again, so
   profiles left the same first works (a collection made for whoever is
   looking, say) share one picture, and it's remade only when one of those
-  posters or the layout changes. Keys no collection or playlist still
-  names are cleaned with the blob store's unreferenced pictures.
+  posters or the layout changes. (The blob store has no cleaning of
+  unreferenced pictures yet; when it has, keys no collection still names
+  go with it.)
 - **Derived, so not backed up**: a composed cover is made from what the
   server has, like a resized copy, so it isn't kept. Its key records live
-  in their own table (`composed_covers`: key, blob hash), never among a
+  in their own table (`composed_covers`: key, the posters' hashes, and
+  the blob once made), never among a
   work's or a collection's chosen pictures. Backups add only the pictures
   the catalog lists as uploads (`uploaded_pictures`, an allow list), so a
   blob that only that table names is never added, and the backup empties
   the table in its copy of the database, as it overwrites sessions. After
   a restore, or when a key's blob is missing from the blob store (deleted,
   or a damaged disk), the cover counts as not made: the next request
-  queues it and is served the stand-in, as a missing resized copy is made
-  again when asked for. A collection's chosen poster and backdrop
+  makes it again, as a missing resized copy is made again when asked
+  for. A collection's chosen poster and backdrop
   (uploaded, fetched from a link, or brought from Plex) are uploads, and
   so in every backup; one picked from a work's pictures is that work's
   picture, fetched again as the work's are.
@@ -836,14 +838,11 @@ picture is its first work's poster, and the web client draws a playlist's
 - **Served as any picture**: at the collection's poster address, keyed
   and by hash ([api.md](api.md#media-addresses)), at the widths pictures
   come in. A collection's `poster` in the API is it.
-- **Made on the processor pool, in the background**: the first time a
-  cover is asked for (and ahead, when a collection's first works or their
-  posters change), its making is queued on the processor pool, at most two
-  at once, beside resizes. Until it's made, the poster of its first cover
-  work (the top-left cell's) is served in its place: for a profile, the
-  first of them it sees; with no profile, the first every profile sees,
-  else none, and a `works_changed` for its library brings the
-  composed one when it's ready. Made with the crates resizing already
+- **Made on the processor pool, when first asked for**: a listing
+  records each composed cover's key and posters; the first request for
+  its picture makes it on the processor pool, at most two at once beside
+  resizes, and waits for it (tens of milliseconds), so no stand-in is
+  ever served. Made with the crates resizing already
   uses (`image` to decode, place and encode; `fast_image_resize` to scale,
   as `metadata::resize` does), from a copy of each poster at least as wide
   as its place: with four works, a collection's cells are 479 pixels wide,
@@ -859,13 +858,33 @@ picture is its first work's poster, and the web client draws a playlist's
   server goes through the library's collections without a chosen poster,
   oldest first, and gives each, from its first eight works with a poster
   (as everyone would see them), those no collection before it shows, in order, topped
-  up with the rest; they're stored with the collection. A profile's cover
-  takes those it sees, in that order, then its own next. What's beside a
-  cover on a page never changes it, so one picture serves every page.
+  up with the rest. The picks are kept in memory for the library, for a
+  minute at most, and made again at once when any of its collections
+  changes (their count or latest change), so nothing is stored for them.
+  A profile's cover takes those of its first sixteen works it sees, in
+  that order, then its own next. What's beside a cover on a page never
+  changes it, so one picture serves every page.
 - **Never a work the viewer can't see**: composed for a profile, a cover
   holds only works that profile sees; without one (a Jellyfin app loading
   a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
   only works every profile on the server sees.
+- **Its backdrop**: the one an administrator chose (uploaded, fetched
+  from a link, picked from a work's, or brought from Plex), else its first
+  work's (the first of its first eight with one, in the collection's own
+  order, as the profile sees them), or none when an administrator chose
+  None.
+- **Choosing**: administrators (`manage`) read a collection's choices at
+  `GET /api/v1/collections/{id}/artwork` and choose with `PATCH` there
+  (`poster`, `backdrop`: `automatic`, `none` for a backdrop, `plex` where
+  a move brought one, `work`, or `picture`, an added picture's hash). A
+  picture is added first, uploaded to `POST /api/v1/artwork/pictures` (a
+  JPEG, PNG or WebP of at most 20 MiB) or fetched from a link by
+  `POST /api/v1/artwork/pictures/link` (http or https, public addresses
+  only, as metadata fetches are), and seen before it's chosen at
+  `/api/v1/artwork/pictures/{hash}`. Choosing Automatic is kept as a
+  choice, so a later move from Plex doesn't put Plex's back over it.
+  Viewers load the pictures at `/api/v1/collections/{id}/artwork/{kind}`,
+  as they see the collection.
 
 - **Empty: no picture**: a collection or playlist the profile sees no
   work of has none, as Jellyfin's own server gives an empty collection

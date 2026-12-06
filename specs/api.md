@@ -759,11 +759,12 @@ none answers `404`, as a work it can't see does
 
 | Route | Does |
 |---|---|
-| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) by name, with `total`. Each: `id`, `name` (TMDB's, as given), `poster` (the chosen one, else the set's own from TMDB, else its first film's here), `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
-| `GET /box-sets/{id}` | One box set: the fields above, `summary`, `backdrop` (the set's own from TMDB, or none), and `parts` in release order. A part here is `{ "work": {…the work's card} }`; one the server doesn't have, given only to a profile that sees the whole server, is `{ "missing": { "title", "year" } }`, TMDB's, with no picture |
+| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) by name, with `total`. Each: `id`, `name` (TMDB's, as given), `poster` (the chosen one, else the set's own from TMDB, else the cover the server composes from its films the profile may see), `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
+| `GET /box-sets/{id}` | One box set: the fields above, `summary`, `backdrop` (the chosen one, else the set's own from TMDB, else its first film's here, or none when None was chosen), and `parts` in release order. A part here is `{ "work": {…the work's card} }`; one the server doesn't have, given only to a profile that sees the whole server, is `{ "missing": { "title", "year" } }`, TMDB's, with no picture |
 | `GET /works/{id}/box-set` | The box set a movie is in, as above with its `parts` trimmed to the works here, and `current` marking this one; `204` when it's in none, or the profile sees no other of its films and doesn't see the whole server; a hidden one is `204` to everyone |
-| `PATCH /box-sets/{id}` | Administrators (`manage`): `{ "poster": "<artwork id>" \| null, "hidden": true \| false }`, either or both; `null` gives the poster back to the set's own from TMDB. Answers the box set. Its films and order aren't fields: sending them is `400`, naming them |
-| `GET /box-sets/{id}/posters` | Administrators: the poster choices (the set's own from TMDB, each film's here), as a work's artwork choices are; an upload goes through `/artwork` as a work's does |
+| `PATCH /box-sets/{id}` | Administrators (`manage`): `poster`, `backdrop` (each a pick: `{ "kind": "tmdb" }`, `automatic`, `none` for a backdrop, `{ "kind": "work", "work" }` for a poster, or `{ "kind": "picture", "picture": "<hash>" }`, one added at `/artwork/pictures`) and `hidden`, any of them. Answers the box set. Its films and order aren't fields: sending them is `400`, naming them |
+| `GET /box-sets/{id}/artwork` | Administrators: its poster's and backdrop's choices and what's chosen (TMDB's, the automatic one, each film's poster, the picture of its own) |
+| `GET /box-sets/{id}/artwork/{kind}` | Its poster or backdrop as the profile sees it |
 
 - **Playing one**: `POST /play` with `{ "box_set": "<id>" }` queues its
   films the profile may see in release order, from the first it hasn't
@@ -788,6 +789,19 @@ none answers `404`, as a work it can't see does
   those whose name holds its words in order, accents and case aside, a
   built-in one's by the name in the request's language; up to 200
   characters. An order there isn't, or a longer `q`, is `422`.
+- **A collection's artwork**: each collection's `poster` (the one
+  chosen, else the cover the server composes from its first works the
+  profile sees, else none) and `backdrop` (the one chosen, else its first
+  work's, else none) are served at `/collections/{id}/artwork/{kind}`.
+  Administrators read the choices at `GET /collections/{id}/artwork` and
+  choose with `PATCH` there (`poster`, `backdrop`: picks as a box set's,
+  with `plex` for one a move brought and no `tmdb`). A picture to choose
+  is added first: uploaded to `POST /artwork/pictures` (the picture as
+  the body, a JPEG, PNG or WebP of at most 20 MiB) or fetched by
+  `POST /artwork/pictures/link` (`{ "url" }`, http or https on the public
+  internet), each answering `{ hash, address, width, height }`; it's seen
+  at `/artwork/pictures/{hash}` and a composed cover at
+  `/artwork/covers/{key}` (administrators).
 - **A collection's works**: `GET /collections/{id}/works` is a listing
   ([Listings](#listings)), in the collection's order or by `sort`; the
   offset it once took is gone.
