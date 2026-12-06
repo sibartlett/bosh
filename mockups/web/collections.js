@@ -659,7 +659,8 @@
     const card = `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${what ? "Smart, " : ""}${plural(n, "film")}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, "film")}</small></a>`;
     // Every card has ⋯ (not on a TV): what its page has, Play and Shuffle,
     // then for administrators what the page's More has for the card.
-    if (isTV()) return card;
+    // None where it would be empty: a watcher's collection with nothing for them.
+    if (isTV() || (!n && !mock.admin)) return card;
     return `<div class="card">${card}<button type="button" class="card-more" data-cl-card-more="${c.id}" aria-label="More for ${esc(c.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   playlistRow = function (p) {
@@ -2650,8 +2651,16 @@
       m.addEventListener("toggle", (ev) => {
         cardTrigger?.setAttribute("aria-expanded", String(ev.newState === "open"));
         if (ev.newState !== "closed") return;
+        // The browser may hand focus back to the card's link (opened by
+        // Shift+F10 there); the ⋯ is where it goes.
         const a = document.activeElement;
-        if (!a || a === document.body || m.contains(a)) cardTrigger?.focus();
+        if (
+          !a ||
+          a === document.body ||
+          m.contains(a) ||
+          a === cardTrigger?.closest(".card")?.querySelector(".entry, .pl-row")
+        )
+          cardTrigger?.focus();
       });
     }
     return m;
@@ -2662,6 +2671,8 @@
     const m = cardMenu();
     m.setAttribute("aria-label", `More for ${title}`);
     m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(title)}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>${items}`;
+    // Another card's menu still open: its ⋯ is no longer expanded.
+    if (cardTrigger && cardTrigger !== b) cardTrigger.setAttribute("aria-expanded", "false");
     pickTrigger = cardTrigger = b;
     m.showPopover();
     b.setAttribute("aria-expanded", "true");

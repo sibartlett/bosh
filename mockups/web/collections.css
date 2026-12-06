@@ -399,10 +399,12 @@
 .pl-card .pl-row {
   padding-right: 48px;
 }
-.pl-row:hover {
+.pl-row:hover,
+.pl-card:has(.card-more:hover) .pl-row {
   background: var(--color-sunken);
 }
-.pl-row:hover strong {
+.pl-row:hover strong,
+.pl-card:has(.card-more:hover) .pl-row strong {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -1455,16 +1457,6 @@
 /* ---- TV ---- */
 .tv .cl-head {
   grid-template-columns: clamp(150px, 13vw, 200px) minmax(0, 1fr);
-}
-.tv /* A playlist row's ⋯ sits at its end, centred, as a card's sits on its caption line. */
-.pl-card .card-more {
-  top: 50%;
-  bottom: auto;
-  right: 0;
-  translate: 0 -50%;
-}
-.pl-card .pl-row {
-  padding-right: 48px;
 }
 /* Selects draw their own chevron, over .adm's field background. */
 .adm.cl-editor select,
