@@ -512,8 +512,12 @@
   // cover), frame2 (the same, balanced), quad (four whole posters), row3
   // (three in a row, overlapping), and strips (three slices edge to edge).
   // ?cover= shows another across the mockup.
-  const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "frame2", "quad", "row3", "strips"];
-  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "quad";
+  const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "frame2", "quad", "wall", "row3", "strips"];
+  // The empty cover: the name set as a title card (the recommended), four
+  // quiet tiles, or the collection's mark on a glow (?empty=).
+  const EMPTY_STYLES = ["tiles", "title", "glow", "dashed"];
+  const emptyStyle = EMPTY_STYLES.find((k) => k === new URLSearchParams(location.search).get("empty")) || "title";
+  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "wall";
   const tones = ["forest", "deep", "night", "primary"];
   const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
   // Posters that haven't arrived, for the sample that shows one passed over.
@@ -543,7 +547,7 @@
           .slice(0, 8);
         if (!taken.has(x.library)) taken.set(x.library, new Set());
         const shown = taken.get(x.library);
-        const mine = [...ids.filter((id) => !shown.has(id)), ...ids.filter((id) => shown.has(id))].slice(0, 4);
+        const mine = [...ids.filter((id) => !shown.has(id)), ...ids.filter((id) => shown.has(id))].slice(0, 5);
         mine.forEach((id) => shown.add(id));
         picks.set(x.id, mine);
       }
@@ -556,15 +560,31 @@
     const shown = [...first, ...withPoster.filter((id) => !first.includes(id))].slice(0, most);
     return shown.length ? shown : ids.slice(0, 1);
   }
-  function autoCover(ids, cls, style = coverStyle, key = "", picked = []) {
+  // An empty collection's cover, drawn by the client (the server has no
+  // picture for it): on one of four dark fields picked by the collection.
+  function emptyCover(style, key, name, cls, how = emptyStyle) {
+    const tone = `tone-${toneOf(key || "x")}`;
+    if (how === "tiles")
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-tiles ${tone} ${cls}"><span></span><span></span><span></span><span></span></span>`;
+    if (how === "title")
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-title ${tone} ${cls}"><span class="cc-e-name" aria-hidden="true">${esc(name || "Untitled")}</span></span>`;
+    if (how === "glow")
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-glow ${tone} ${cls}">${ic("collection", "cc-e-mark")}</span>`;
+    return null;
+  }
+  function autoCover(ids, cls, style = coverStyle, key = "", picked = [], name = "") {
     const framed = style === "frame" || style === "frame2";
     if (!ids.length) {
+      const drawn = emptyCover(style, key, name, cls);
+      if (drawn) return drawn;
       // Empty: the arrangement's frames, drawn, on one of the theme's dark fields.
       const frames = style === "quad" ? 4 : 3;
       return `<span class="cover collection-cover cc-auto cc-empty ${style} n${frames} tone-${toneOf(key || "x")} ${cls}">${Array.from({ length: frames }, (_, i) => `<span class="cc-card cc-${i}"></span>`).join("")}</span>`;
     }
     // Four whole posters on Q; G takes a fourth to fill its open corners.
-    const all = coverWorks(ids, picked, style === "quad" || style === "row3" ? 4 : 3);
+    let all = coverWorks(ids, picked, style === "wall" ? 5 : style === "quad" || style === "row3" ? 4 : 3);
+    // The wall needs five; with fewer it's the 2×2.
+    if (style === "wall" && all.length < 5) style = "quad";
     const shown = style === "row3" ? all.slice(0, 3) : all;
     const n = shown.length;
     const color = window.boshCoverColor?.(shown[0]) || "";
@@ -602,7 +622,7 @@
     // Each viewer's own works: one made for whoever is looking shows theirs.
     // Empty for this profile (all watched): the first it would hold.
     const ids = allOf(c).length ? allOf(c) : (c.pickAll?.() || []).filter(seen);
-    return autoCover(ids, cls, style, c.id, picksOf(c));
+    return autoCover(ids, cls, style, c.id, picksOf(c), c.name);
   }
   function mosaic(specs, cls = "") {
     // Each picture once: two episodes of one show give its poster once.
@@ -2762,7 +2782,9 @@
       cases.splice(1, 1, ["2 films, both wings", sheetCases[1][1]], ["2 films, one wing", sheetCases[1][1], "onewing"]);
     }
     return `<div class="cc-sheet-row${cases.length >= 7 ? " cc-eight" : ""}">${cases
-      .map(([label, ids, extra], i) => sheetCard(label, autoCover(ids, extra || "", style, `sheet-${i}`)))
+      .map(([label, ids, extra], i) =>
+        sheetCard(label, autoCover(ids, extra || "", style, `sheet-${i}`, [], "Shelved for Later")),
+      )
       .join("")}${sheetCard("Chosen", chosenCover("city.jpg", "Oscar Nights", ""), "No name drawn over it")}</div>`;
   }
   const PALETTES = ["bosh", "tide", "plum", "cocoa", "slate"];
@@ -2818,8 +2840,14 @@
       [
         "quad",
         "Q · Four whole posters",
-        "recommended",
+        "",
         "Four posters, each 2:3 at half size, whole and equal, with hairline gaps. Three: two above and the third across the foot, cropped to its middle. Two: side by side, cropped. Apart from a playlist by its shape: a playlist is square.",
+      ],
+      [
+        "wall",
+        "Q2 · Poster wall",
+        "recommended",
+        "Q with five: the left column two whole posters, the right one set half a poster lower, so a whole poster sits between two halves, as on a wall of them. Three whole, two halves; with fewer than five, Q.",
       ],
       [
         "row3",
@@ -2848,7 +2876,44 @@
     <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
-    .join("")}`;
+    .join("")}${emptySheet()}`;
+  }
+  // The empty cover, each way, on each of the four fields.
+  function emptySheet() {
+    const keys = [];
+    for (const k of "abcdefghijklmnop") if (!keys.some((x) => toneOf(x) === toneOf(k))) keys.push(k);
+    const names = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
+    const ways = [
+      [
+        "tiles",
+        "Quiet tiles",
+        "",
+        "The 2×2’s four cells, filled in the field’s own tones and lit from the top left: the shape of posters still to come. No name, no mark.",
+      ],
+      [
+        "title",
+        "Title card",
+        "recommended",
+        "The name set at the foot in the display face, under a hairline, like a book’s cover. The name is under the card too, so it says it twice.",
+      ],
+      ["glow", "Mark on a glow", "", "The collection’s mark, large and quiet, on a soft glow of the field."],
+      ["dashed", "Dashed frames (before)", "", "The four cells dashed, as before."],
+    ];
+    return ways
+      .map(
+        ([how, name, tag, line]) =>
+          `<section class="cc-sheet cc-empties"><h2>Empty · ${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p><div class="cc-sheet-row">${keys
+            .map((k, i) =>
+              sheetCard(
+                names[i],
+                emptyCover("quad", k, names[i], "", how) ||
+                  `<span class="cover collection-cover cc-auto cc-empty quad n4 tone-${toneOf(k)}">${[0, 1, 2, 3].map((j) => `<span class="cc-card cc-${j}"></span>`).join("")}</span>`,
+                "0 films",
+              ),
+            )
+            .join("")}</div></section>`,
+      )
+      .join("");
   }
   extraPages.covers = {
     title: () => "Collection covers",
@@ -2894,6 +2959,9 @@
   <a href="${go("cover=fan2", "#library/collections")}">Movies → Collections, tight fan (A2)</a>
   <a href="${go("cover=frame2", "#library/collections")}">Movies → Collections, balanced frame (F2)</a>
   <a href="${go("cover=frame", "#library/collections")}">Movies → Collections, framed by the next two (F)</a>
+  <a href="${go("cover=quad", "#library/collections")}">Movies → Collections, four whole posters (Q)</a>
+  <a href="${go("empty=tiles", "#library/collections")}">The empty cover as quiet tiles</a>
+  <a href="${go("empty=glow", "#library/collections")}">The empty cover as a mark on a glow</a>
   <a href="${go("cover=row3", "#library/collections")}">Movies → Collections, three in a row (G)</a>
   <a href="${go("sheet=perf&cover=fan3", "#covers")}">60 covers, for scrolling (try each ?cover=)</a>
   <a href="${go("", "#collection/oscar-nights")}">A chosen poster and backdrop</a>

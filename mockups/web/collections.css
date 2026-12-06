@@ -1551,8 +1551,8 @@
 }
 /* The arrangements that fill the cover show no field: night, for the seams
    and the blur's edge. */
-.cover.cc-auto:is(.fan3, .wings, .frame, .frame2, .quad, .row3),
-.entry .cover.cc-auto:is(.fan3, .wings, .frame, .frame2, .quad, .row3)[style] {
+.cover.cc-auto:is(.fan3, .wings, .frame, .frame2, .quad, .wall, .row3),
+.entry .cover.cc-auto:is(.fan3, .wings, .frame, .frame2, .quad, .wall, .row3)[style] {
   background: var(--color-night);
 }
 .cc-card {
@@ -1961,6 +1961,98 @@
 }
 .cc-empty.strips .cc-card {
   border-radius: 2px;
+}
+/* Empty, three ways. Tiles: the 2×2's four cells, filled in the field's own
+   tones, lit from the top left, as posters waiting to come. */
+.cover.cc-e-tiles {
+  display: grid;
+  grid-template: 1fr 1fr / 1fr 1fr;
+  gap: 2px;
+}
+.cc-e-tiles > span {
+  background:
+    linear-gradient(170deg, color-mix(in srgb, var(--color-on-night) 10%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-on-night) 4%, transparent);
+}
+.cc-e-tiles > span:nth-child(2),
+.cc-e-tiles > span:nth-child(3) {
+  background:
+    linear-gradient(170deg, color-mix(in srgb, var(--color-on-night) 7%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-night) 18%, transparent);
+}
+.cc-e-tiles > span:nth-child(4) {
+  background:
+    linear-gradient(170deg, color-mix(in srgb, var(--color-on-night) 5%, transparent), transparent 60%),
+    color-mix(in srgb, var(--color-night) 32%, transparent);
+}
+/* Title: the name set as a title card, in the display face at the foot. */
+.cover.cc-e-title {
+  background-image: radial-gradient(
+    120% 80% at 20% 10%,
+    color-mix(in srgb, var(--color-on-night) 12%, transparent),
+    transparent 70%
+  );
+}
+.cc-e-name {
+  position: absolute;
+  left: 9%;
+  right: 9%;
+  bottom: 8%;
+  font: var(--font-display-weight) 13cqi/1.02 var(--font-display);
+  letter-spacing: calc(-0.03em * var(--font-display-tracking));
+  color: var(--color-on-night);
+  text-wrap: balance;
+  border-top: 1px solid color-mix(in srgb, var(--color-on-night) 40%, transparent);
+  padding-top: 4cqi;
+}
+/* Glow: the collection's mark, large and quiet, on a glow of its field. */
+.cover.cc-e-glow {
+  display: grid;
+  place-items: center;
+  background-image: radial-gradient(
+    70% 50% at 50% 45%,
+    color-mix(in srgb, var(--color-on-night) 14%, transparent),
+    transparent 70%
+  );
+}
+.cc-e-mark {
+  width: 34cqi;
+  height: 34cqi;
+  fill: none;
+  stroke: color-mix(in srgb, var(--color-on-night) 55%, transparent);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Q2 · Poster wall: Q's left column, and a right column half a poster lower. */
+.wall .cc-card {
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  width: calc(50% - 1px);
+  height: calc(50% - 1px);
+  aspect-ratio: auto;
+  bottom: auto;
+}
+.wall .cc-0 {
+  top: 0;
+  left: 0;
+}
+.wall .cc-2 {
+  top: calc(50% + 1px);
+  left: 0;
+}
+.wall .cc-1 {
+  top: calc(-25% - 1px);
+  left: calc(50% + 1px);
+}
+.wall .cc-3 {
+  top: 25%;
+  left: calc(50% + 1px);
+}
+.wall .cc-4 {
+  top: calc(75% + 1px);
+  left: calc(50% + 1px);
 }
 /* Small covers (the rows page, pickers): smaller corners; panels stay square. */
 .rows-art .cc-card,
