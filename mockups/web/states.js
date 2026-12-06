@@ -213,6 +213,8 @@
 
   // Posters: the colour first, a mark where the work can't play, and the
   // placeholder where there's no artwork yet.
+  // A collection's automatic cover takes its field from its front poster's colour (collections.js).
+  window.boshCoverColor = (id) => coverColors[id];
   const baseEntry = entry;
   entry = function (film) {
     if (!film) return "";

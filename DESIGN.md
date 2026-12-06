@@ -815,7 +815,7 @@ library's home is how it's highlighted; the tab doesn't group them. Above
 the grid, the bar the Library tab has (`.tools`, ruled above and below):
 
 - **Sort**, a select: A to Z (by sort title, so "The" doesn't count),
-  Recently added, Recently updated (its name, summary, rule, order or
+  Recently added, Recently updated (its name, summary, artwork, rule, order or
   works last changed). The order stays in the address (`?sort=added`;
   the mockup's `?order=`), so Back returns to it.
 - **Find a collection**, a search field with the search icon inside it
@@ -831,21 +831,69 @@ the grid, the bar the Library tab has (`.tools`, ruled above and below):
   line in the grid's place says so.
 - For administrators, **New collection** at the bar's end.
 
-A collection's poster is 2:3 like a film's,
-with its name over it in the display face (`.collection-cover`), and under
-it the name and how many ("12 films"). The picture is the artwork an
-administrator chose; otherwise one made by hand shows its first work's
-poster. A smart collection has no first poster to
-lean on (it changes, and it's the first card under it anyway), so Bosh
-draws one: the rule's mark (a person, where it's different for each
-person) at 55 % `on-night` in the top corner, on one of four dark fields
-mixed from `night` with `forest` or a profile color, picked by the
-collection so a grid of them isn't one cover four times.
-Administrators also read what keeps it ("Smart · 12 films"). Nobody else
-sees how a collection is made.
+**A collection's cover** is 2:3 like a film's (`.collection-cover`), with
+the name under it, never over it, and how many ("12 films"); the name is
+the card's accessible name too. One rule for every collection, by hand or
+by a rule, so a cover never tells anyone how a collection is made
+(`#covers` lays out every case):
+
+1. **A poster an administrator chose**, or one brought from Plex: the
+   picture whole, with nothing drawn over it. A poster made for a
+   collection nearly always carries its title, so Bosh adds no name, as a
+   box set's adds none (the mockup's stock pictures are lettered to stand
+   in for that title).
+2. **Otherwise, an automatic cover**: its first works' posters, **fanned**
+   (`.cc-auto.fan`). The first stands upright in front, 62 % of the
+   cover's width; the second and third lean out behind it, 6.5° either
+   way about a point below the cover, so their outer edges show. They sit
+   on a field of the front poster's own dominant color mixed 55 % into
+   `night` (with a faint light at the top), dark in both themes, as art
+   is. Each poster has a 3 % corner, a hairline of `on-night` at 12 % and
+   a shadow, so it reads as a card on the field. Two works lean apart, 3°
+   and 6°; one stands in front of a blank card leaning behind it
+   (`on-night` at 10 %), so a collection of one still reads as a group.
+   A work without a poster yet is passed over for the next that has one;
+   only when none of the first has one does the front show the poster's
+   placeholder, its title in the display face on `tint-soft`. Posters are
+   cropped to 2:3 as everywhere. On hover, and on a TV with focus, the
+   two behind lean out 2° further (none with reduced motion); the TV's
+   scale and ring are the poster's.
+   - **Each viewer's own**: a collection made for whoever is looking
+     fans the works that viewer sees, so it differs by profile, as its
+     grid does; one that leaves a viewer nothing fans what it would hold.
+   - **No two alike side by side**: in one grid or shelf, a cover whose
+     front poster already leads a cover before it leads with its next
+     (of its first eight), so Recently Added, Recently Released and
+     Trending don't open on the same newest film. The field follows the
+     poster that leads.
+3. **Only an empty collection gets a drawn cover**: the fan's three
+   frames, dashed in `on-night` at 45 %, on one of four dark fields mixed
+   from `night` with `forest` or a profile color, picked by the
+   collection, with an `on-night` hairline so it holds on dark paper. No
+   rule's mark, and no name.
+
+It stays apart from its neighbors while plainly of their family: a
+film is one poster; a [box set](#box-sets) is its own poster on two blank
+edges, its films behind it; a playlist's cover is square, four posters in
+a 2×2. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
+48px; a picker's row) the fan keeps its shape and the posters
+stay posters. Administrators also read what keeps it, under the cover
+("Smart · 12 films"). Nobody else sees how a collection is made.
 
 **A collection's page** (`#collection/late-night`):
 
+- **The backdrop**, when it has one: the one an administrator chose, else
+  its first work's (the first of its first eight with one, each viewer's
+  own). It's a work's banner ([Hero and banner](#hero-and-banner)): 2.7:1
+  on a desk, the banner and the head sharing a width of at most 1120px,
+  narrowed on short windows so the banner takes at most 40 % of their
+  height; 16:9 on a phone; `radius-lg` on `forest`, with "← Movies’
+  collections" on its `night` pill at the top left. The cover overlaps
+  its foot by 32px (16px on a phone) with a `paper` edge, and the head
+  sits inset under it (`#collection/oscar-nights`). The grid below keeps
+  the page's width. Without one, or with **No backdrop** chosen, the
+  plain back link every other page uses, and the head under it
+  (`#collection/animation`).
 - "← Movies’ collections", then the head: the cover (`clamp(112px, 15vw,
   200px)`, `shadow-md`) beside the name at `title`, then a facts line
   (how many, the years they span, how long they run, tabular), the
@@ -881,7 +929,8 @@ sees how a collection is made.
 - **More** (administrators): Edit (or Edit the rule), Change the order (a
   collection by hand in its own order), then under "Show as a row on",
   **Home** and **Movies’ home** as checks, each saying where it sits
-  ("Row 3 of 4, for everyone"); Choose artwork; **Delete the collection**
+  ("Row 3 of 4, for everyone"); **Choose artwork** ("Its poster and
+  backdrop", [below](#choosing-a-collections-artwork)); **Delete the collection**
   in `danger`, saying the films stay. Deleting asks first, naming the rows
   it leaves; a built-in one says New collection can make it again. Pinning or unpinning
   says so under the actions with Undo, and where to arrange the rows.
@@ -898,7 +947,12 @@ sees how a collection is made.
 has the room it needs and a phone gets the whole screen. Its title at
 `heading` ("New collection in Movies", "Edit Late Night"), then:
 
-- Name; for a collection, Summary (optional).
+- Name; for a collection, Summary (optional), then **Artwork**: the
+  cover at 72px, a line saying what it shows ("A cover made from its
+  first films, with its first film’s backdrop.", "A chosen poster, with
+  no backdrop.") and **Choose artwork**, the same dialog, whose primary
+  reads **Use these**: the choice joins the editor's other changes and is
+  written by its Save, and Cancel drops it with the rest.
 - **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
   rule finds*, with a line under it saying what that means.
 - **The rule**, under a rule (`line`), headed at `subheading`:
@@ -999,6 +1053,52 @@ poster in the still's width and "2026 · Action & Adventure"; a show as
 its poster and how many seasons, playing on from the profile's next
 episode. A smart playlist's entries are numbered rows without Move or
 Remove, its rule in words above them.
+
+#### Choosing a collection's artwork
+
+The work's **Choose artwork** ([Saving in a dialog](#saving-in-a-dialog)),
+for a collection (administrators; not on a TV), reached from three
+places: the collection's More, its card's ⋯ in a grid or shelf, and the
+editor's Artwork (`?art=poster#collection/oscar-nights`). A wide dialog,
+"Choose artwork", one line, "Without a choice, Bosh makes them from Oscar
+Nights’s first films.", then **Poster** and **Backdrop** tabs, each a grid
+of tiles with a radio (posters at 2:3, backdrops at 16:9), the one shown
+now checked:
+
+- **Automatic** first, its tile the automatic cover itself (or the first
+  film's backdrop): "Its first films’ posters, kept up to date".
+- **Your choice**, "Shown now", when the picture chosen is none of the
+  others (one uploaded or fetched before).
+- **From Plex**, with its size, when the move brought one
+  (`?art=poster#collection/holiday-favorites`).
+- **Its films' pictures**: the posters (or backdrops) of its first eight,
+  each named by its film, "Its film’s poster".
+- **Add a picture**, "From this computer · JPEG, PNG or WebP": the file
+  picker; the picture becomes a tile, checked.
+- **From a link**, "A picture on the web": the tile opens a field under
+  the grid (on `sunken`), "A link to the picture", with **Fetch it** and
+  "Bosh keeps its own copy, so the picture stays if the link goes."
+  (`?art=link`). Fetched, it becomes a tile, checked, and the field
+  closes. One that isn't a picture says so on the field: "That link isn’t
+  a picture Bosh can read. Use a link that ends in the picture itself:
+  JPEG, PNG or WebP." (`?art=linkerror`).
+- On Backdrop, **None**, "The plain head", after Automatic.
+
+Save is disabled until something changes; Cancel and the rest back out
+as every dialog does, asking first with changes ("Your changes to Oscar
+Nights’s artwork aren’t saved."). After Save the dialog closes, focus goes
+back to More (or the card's ⋯) and the page says quietly "Saved. This
+poster shows for everyone.", "Saved. Bosh makes the cover from its first
+films again." or "Saved. This backdrop shows for everyone." Uploads and
+fetched pictures are kept by the server, so a chosen poster or backdrop
+is in every [backup](specs/ops.md#backups) and survives its link
+going.
+
+**A collection's card menu** (administrators, desk and phone): the ⋯ a
+work's card has ([Adding to a playlist](#adding-to-a-playlist)), the same
+way to open it, holding Edit (or Edit the rule), **Choose artwork** and
+**Show as a row on Home** as a check with where it sits. Others' cards
+have none: a collection's page has the rest.
 
 #### Reordering a list
 
@@ -2288,7 +2388,12 @@ every state below.
 - **What to bring** (`…/plan/bring`): hairline rows, a
   `tint-soft` icon chip, a switch, and under it what was found in counts
   (watched, resume points, ratings, plays; collections and smart ones,
-  playlists; matches, edits, chosen posters; recording rules).
+  with the posters and backgrounds chosen for them, playlists; matches,
+  edits, chosen posters; recording rules). Collections' own pictures come
+  with collections, not with Matches and edits: "31 collections, 6 of them
+  smart, with the posters and backgrounds chosen for 9 of them, and 14
+  playlists." Comes over says "31 collections, 9 with their own posters,
+  and 14 playlists".
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
   behind** as icon lists built from the choices (the libraries and people
   coming by name, the first three and "N more" past four), then a
@@ -2335,12 +2440,20 @@ every state below.
 - **The report** (`…/report`, kept a week): a jump line, then People (each
   card with its limits and what couldn't be kept), Libraries (a table of
   titles found and not found, then a fold of the titles not found with
-  why and what to do, and Copy the list), Collections and playlists,
-  Matches and edits, Recording rules, How long each step took.
+  why and what to do, and Copy the list), Collections and playlists (with
+  "9 collections' own posters and 2 backgrounds, as chosen in Plex. The
+  rest show their first films' posters."), Matches and edits, Recording
+  rules, How long each step took.
 - **Moving in again** (`…/plan/check` after **Move in again**, which signs
   in first): "Catch up with Plex", **New since last time**, and the same
   what-happens block, its backup "so the catch-up can be undone on its
-  own"; no steps, since the earlier choices hold. Picking up a stopped
+  own"; no steps, since the earlier choices hold. A collection an earlier
+  move brought without its Plex poster (before Bosh kept them) gets it
+  now, unless a poster was chosen for it here since:
+  "Posters for 9 collections brought before, and backgrounds for 2. A
+  collection whose poster was chosen here since keeps it." A poster
+  chosen in Plex since the last move comes too, on the same terms.
+  Picking up a stopped
   move (the same page, "Pick up the move") lists what's still to come
   from the step it stopped on, naming the people chosen on People, and
   makes no backup of its own.
@@ -3634,6 +3747,14 @@ What the mockup uses, and the rules for the client:
   them.
 
 ## Open questions
+
+- **A collection's cover** (#485, waiting on the owner): fanned or
+  stacked (`#covers`; fanned recommended); the cover's field from its
+  front poster's color (recommended) or the theme's four dark fields;
+  no two covers in a grid leading with the same poster (recommended); an
+  automatic backdrop from the first work, with None to opt out
+  (recommended) or none unless chosen; a card menu on collections for
+  administrators only (recommended) or Play and Shuffle for everyone too.
 
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

@@ -1519,39 +1519,174 @@
   }
 }
 
-/* Drawn covers for smart collections: the mark on a dark field from the theme. */
-.collection-cover.drawn {
+/* ---- A collection's cover (DESIGN.md → A collection's cover) ----
+   Chosen: the picture whole, nothing over it. Automatic: its first works'
+   posters on a field of the front poster's colour, dark in both themes as
+   art is; fanned (three) or, as the other option, stacked (four, their tops
+   showing). Empty: the same frames drawn, on one of the theme's dark fields. */
+.cc-chosen:after {
+  background: none;
+}
+/* The mockup's stand-in for the title a chosen poster carries in its art. */
+.cc-art-name {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  padding: 0 9cqi 10cqi;
+  color: var(--color-on-night);
+  font: var(--font-display-weight) 12.5cqi/1 var(--font-display);
+  letter-spacing: calc(-0.03em * var(--font-display-tracking));
+  text-wrap: balance;
+  text-shadow: 0 1px 12px color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.cover.cc-auto,
+.entry .cover.cc-auto[style] {
+  background:
+    radial-gradient(110% 70% at 50% 0%, color-mix(in srgb, var(--color-on-night) 9%, transparent), transparent 70%),
+    color-mix(in srgb, var(--field, var(--color-forest)) 55%, var(--color-night));
+}
+.cc-auto:after {
+  display: none;
+}
+.cc-card {
+  position: absolute;
+  left: 19%;
+  bottom: 14%;
+  width: 62%;
+  aspect-ratio: 2/3;
+  overflow: hidden;
+  border-radius: max(3px, 3cqi);
+  background: var(--color-forest);
+  box-shadow:
+    0 1.5cqi 5cqi color-mix(in srgb, var(--color-night) 55%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 12%, transparent);
+  transform-origin: 50% 150%;
+  transition: transform 0.3s ease-out;
+}
+.collection-cover .cc-card img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: none;
+}
+.cc-card.cc-0 {
+  z-index: 3;
+}
+.cc-card.cc-1 {
+  z-index: 2;
+}
+.cc-card.cc-2 {
+  z-index: 1;
+}
+/* A poster that hasn't come: its title in the display face, as a poster's placeholder. */
+.cc-none {
+  display: grid;
+  align-items: end;
+  background: var(--color-tint-soft);
+  color: var(--color-ink);
+}
+.cc-none span {
+  padding: 0 8cqi 9cqi;
+  font: var(--font-display-weight) 9cqi/1.05 var(--font-display);
+  letter-spacing: calc(-0.02em * var(--font-display-tracking));
+  overflow-wrap: anywhere;
+}
+/* With one work: a blank card behind it, so it still reads as a group. */
+.cc-ghost {
+  z-index: 0;
+  background: color-mix(in srgb, var(--color-on-night) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 22%, transparent);
+}
+/* Fanned: the first in front, upright; the second and third behind it, either side. */
+.fan .cc-1 {
+  transform: rotate(-6.5deg);
+}
+.fan .cc-2 {
+  transform: rotate(6.5deg);
+}
+.fan.n2 .cc-0 {
+  transform: rotate(3deg) translateX(5%);
+}
+.fan.n2 .cc-1 {
+  transform: rotate(-6deg) translateX(-5%);
+}
+.fan .cc-ghost {
+  transform: rotate(-6.5deg);
+}
+.entry:hover .fan.n3 .cc-1,
+.entry:focus-visible .fan.n3 .cc-1 {
+  transform: rotate(-9deg);
+}
+.entry:hover .fan.n3 .cc-2,
+.entry:focus-visible .fan.n3 .cc-2 {
+  transform: rotate(9deg);
+}
+/* Stacked: up to four, the first in front, the rest behind and above it, their tops showing. */
+.stack .cc-card {
+  left: 14%;
+  bottom: 6%;
+  width: 72%;
+  transform-origin: 50% 0;
+}
+.stack .cc-1 {
+  transform: translateY(-8%) scale(0.92);
+  filter: brightness(0.78);
+}
+.stack .cc-2 {
+  transform: translateY(-16%) scale(0.84);
+  filter: brightness(0.62);
+}
+.stack .cc-3 {
+  z-index: 0;
+  transform: translateY(-24%) scale(0.76);
+  filter: brightness(0.5);
+}
+.stack .cc-ghost {
+  transform: translateY(-8%) scale(0.92);
+}
+/* Empty: the frames drawn, dashed, on one of four dark fields picked by the collection. */
+.cover.cc-empty {
   background: var(--color-forest);
 }
-.collection-cover.drawn.tone-deep {
+.cover.cc-empty.tone-deep {
   background: color-mix(in srgb, var(--color-profile-heather) 34%, var(--color-night));
 }
-.collection-cover.drawn.tone-night {
+.cover.cc-empty.tone-night {
   background: color-mix(in srgb, var(--color-profile-sky) 30%, var(--color-night));
 }
-.collection-cover.drawn.tone-primary {
+.cover.cc-empty.tone-primary {
   background: color-mix(in srgb, var(--color-profile-sand) 30%, var(--color-night));
 }
-.collection-cover.drawn:after {
-  background: radial-gradient(
-    120% 80% at 90% 0%,
-    color-mix(in srgb, var(--color-on-night) 10%, transparent),
-    transparent 60%
-  );
+.cc-empty .cc-card {
+  background: color-mix(in srgb, var(--color-night) 30%, transparent);
+  box-shadow: none;
+  border: 1.5px dashed color-mix(in srgb, var(--color-on-night) 45%, transparent);
 }
-.cl-cover-mark {
-  position: absolute;
-  z-index: 1;
-  top: 9%;
-  left: 8%;
-  width: 22cqw;
-  height: 22cqw;
-  fill: none;
-  stroke: var(--color-on-night);
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.55;
+.cc-empty .cc-0 {
+  background: color-mix(in srgb, var(--color-night) 45%, transparent);
+}
+.cc-empty.stack .cc-card {
+  filter: none;
+}
+/* Small covers (the rows page, pickers) keep the fan, a little tighter. */
+.rows-art .cc-card,
+.pick-art .cc-card {
+  border-radius: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-card {
+    transition: none;
+  }
+  .entry:hover .fan.n3 .cc-1,
+  .entry:focus-visible .fan.n3 .cc-1 {
+    transform: rotate(-6.5deg);
+  }
+  .entry:hover .fan.n3 .cc-2,
+  .entry:focus-visible .fan.n3 .cc-2 {
+    transform: rotate(6.5deg);
+  }
 }
 /* The rule in words: a lead and a short list. */
 .cl-source-body {
@@ -1687,4 +1822,239 @@
   .flyout .pick-new-go {
     min-height: 48px;
   }
+}
+
+/* ---- The mockup's sheet of covers (#covers), for deciding ---- */
+.cc-sheet-title {
+  margin: 0 0 8px;
+  font: var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);
+}
+.cc-sheet {
+  margin-top: 32px;
+}
+.cc-sheet h2,
+.cc-theme h2 {
+  margin: 0;
+  font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
+}
+.cc-sheet h2 span {
+  color: var(--color-primary-strong);
+  font: 500 var(--text-sm) var(--font-sans);
+}
+.cc-sheet p {
+  margin: 4px 0 16px;
+  color: var(--color-ink-soft);
+  max-width: 70ch;
+}
+.cc-sheet-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-grid);
+}
+.cc-sheet-card .pl-cover {
+  aspect-ratio: 1;
+}
+.cc-themes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.cc-theme {
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  border: 1px solid var(--color-line);
+}
+.cc-theme h2 {
+  margin-bottom: 12px;
+  font-size: var(--text-md);
+}
+.cc-theme .cc-sheet-row {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+.cc-theme .entry small {
+  color: var(--color-muted);
+}
+@media (max-width: 680px) {
+  .cc-themes {
+    grid-template-columns: 1fr;
+  }
+  .cc-sheet-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---- A collection's head with a backdrop, fitted as a work's banner ---- */
+.cl-top.has-banner {
+  max-width: min(1120px, 108dvh);
+  margin-inline: auto;
+}
+.cl-banner {
+  position: relative;
+  aspect-ratio: 27/10;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background: var(--color-forest);
+}
+.cl-banner img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cl-page .cl-banner .back {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  margin: 0;
+  padding: 8px 16px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-night) 87%, transparent);
+  color: var(--color-on-night);
+  font-size: var(--text-sm);
+}
+.has-banner .cl-head {
+  padding-inline: clamp(12px, 2vw, 30px);
+}
+.has-banner .cl-head-art {
+  position: relative;
+  margin-top: -32px;
+}
+.has-banner .cl-head-art.cover {
+  outline: 3px solid var(--color-paper);
+}
+.has-banner .cl-head-text {
+  padding-top: 24px;
+}
+@media (max-width: 680px) {
+  .cl-top.has-banner {
+    max-width: none;
+  }
+  .cl-banner {
+    aspect-ratio: 16/9;
+    border-radius: var(--radius-md);
+  }
+  .cl-page .cl-banner .back {
+    top: 10px;
+    left: 10px;
+  }
+  .has-banner .cl-head {
+    padding-inline: 4px;
+  }
+  .has-banner .cl-head-art {
+    margin-top: -16px;
+  }
+  .has-banner .cl-head-text {
+    padding-top: 0;
+  }
+  .has-banner .cl-head h1 {
+    padding-top: 12px;
+  }
+}
+
+/* ---- Choose artwork for a collection ---- */
+.cl-art-grid .art-opt .cover {
+  width: 100%;
+  box-shadow: var(--shadow-sm);
+}
+.art-opt:has(:checked) .cover {
+  outline: 3px solid var(--color-primary-soft);
+  outline-offset: 2px;
+}
+.art-opt:has(:focus-visible) .cover {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.cl-art-grid .add-tile .cl-icon,
+.cl-art-link-tile .cl-icon {
+  width: 22px;
+  height: 22px;
+}
+.cl-art-link-tile {
+  width: 100%;
+  cursor: pointer;
+  font: 500 var(--text-sm) var(--font-sans);
+}
+.cl-art-link-tile:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.cl-art-link-tile[aria-expanded="true"] {
+  border-style: solid;
+  border-color: var(--color-primary-soft);
+  color: var(--color-primary-strong);
+}
+.cc-no-backdrop {
+  aspect-ratio: 16/9;
+}
+.cl-art-link {
+  margin-top: 16px;
+  padding: 16px;
+  border-radius: var(--radius-md);
+  background: var(--color-sunken);
+}
+.cl-art-link .field {
+  margin: 0;
+}
+.cl-art-link-row {
+  display: flex;
+  gap: 8px;
+}
+.cl-art-link-row input {
+  flex: 1;
+  min-width: 0;
+}
+.cl-art-link .hint {
+  margin: 6px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+/* ---- The editor's artwork field ---- */
+.cl-ed-label {
+  display: block;
+  font-weight: 500;
+  font-size: var(--text-sm);
+  margin-bottom: 8px;
+}
+.cl-ed-cover-row {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.cl-ed-art {
+  width: 72px;
+  flex: none;
+}
+.cl-ed-cover-row p {
+  margin: 0 0 8px;
+  color: var(--color-ink-soft);
+  font-size: var(--text-sm);
+}
+
+/* The empty cover keeps an edge, so it reads on dark paper too. */
+.cover.cc-empty {
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 14%, transparent);
+}
+@media (min-width: 681px) {
+  .cc-sheet-row {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+}
+.cl-art-link-tile {
+  box-sizing: border-box;
+  padding: 0;
+}
+.cl-art-grid .add-tile {
+  max-width: 100%;
+  padding: 0;
+}
+.cl-art-grid .art-opt {
+  grid-template-columns: minmax(0, 1fr);
 }
