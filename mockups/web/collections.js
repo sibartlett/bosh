@@ -966,7 +966,8 @@
 
   /* ---------- A collection's backdrop ---------- */
   // c.backdrop: a picture chosen, "none", or unset for automatic: its first
-  // film's backdrop (of its first eight; each viewer's own works).
+  // film's backdrop in the collection's own order, not the viewer's sort (of
+  // its first eight; each viewer's own works), as its cover is.
   const filmBackdrop = (id) => (typeof providerBackdrops === "object" ? providerBackdrops[id]?.src : "") || "";
   function backdropOf(c, ids) {
     if (c.backdrop === "none") return "";
@@ -1019,14 +1020,14 @@
         "Your choice",
         "Shown now",
       ]);
-    if (art?.uploaded?.[kind])
+    if (art?.uploaded?.[kind] && !opts.some(([v]) => v === art.uploaded[kind]))
       opts.push([
         art.uploaded[kind],
         `<img src="${art.uploaded[kind]}" alt="">`,
         "From this computer",
         kind === "poster" ? "1400 × 2100" : "2560 × 1440",
       ]);
-    if (art?.linked?.[kind])
+    if (art?.linked?.[kind] && !opts.some(([v]) => v === art.linked[kind]))
       opts.push([
         art.linked[kind],
         `<img src="${art.linked[kind]}" alt="">`,
@@ -1097,6 +1098,9 @@
       closed: () => {
         art = null;
       },
+      // Opened from a card's ⋯ (hidden once its menu closes): back to the card.
+      returnTo: () =>
+        from ? view.querySelector(`[data-cl-card-more="${from}"]`)?.closest(".card")?.querySelector(".entry") : null,
     });
     drawArt();
   }
@@ -1192,7 +1196,9 @@
             ? "The page shows no backdrop."
             : now.backdrop
               ? "This backdrop shows for everyone."
-              : "Bosh uses its first film’s backdrop again.",
+              : backdropOf(c, allOf(c))
+                ? "Bosh uses its first film’s backdrop again."
+                : "The page shows no backdrop.",
         );
       say(words.join(" "));
       return;
@@ -2667,7 +2673,7 @@
     const a = e.target.closest?.("[data-cl-card-art]");
     if (a) {
       cardMenu().hidePopover();
-      // Focus goes back to this card's ⋯ after Save.
+      // Focus goes back to this card when the dialog closes.
       openArt(byId(a.dataset.clCardArt), { from: a.dataset.clCardArt });
       return;
     }

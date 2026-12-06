@@ -1474,9 +1474,10 @@
     dialog.showModal();
   }
   dialog.addEventListener("close", () => {
+    const back = otherDraft?.returnTo?.();
     otherDraft?.closed?.();
     otherDraft = null;
-    returnFocus?.focus?.();
+    (back || returnFocus)?.focus?.();
   });
   const closeX = `<button type="button" class="icon-btn dialog-x" data-close aria-label="Close">${svg("close")}</button>`;
 
@@ -1603,7 +1604,7 @@
   }
   // A dialog another file draws (a collection's Choose artwork) says whether
   // it has changes, and what they're to, so backing out asks the same way.
-  let otherDraft = null; // { dirty: () => boolean, what: "Oscar Nights’s artwork" }
+  let otherDraft = null; // { dirty: () => boolean, what: "Oscar Nights’ artwork" }
   const isDirty = () =>
     otherDraft
       ? otherDraft.dirty()
@@ -1692,7 +1693,6 @@
   ask.addEventListener("click", (e) => {
     if (e.target.closest("[data-ask-discard]")) {
       draft = null;
-      otherDraft = null;
       askFocus = null;
       ask.close();
       dialog.close();

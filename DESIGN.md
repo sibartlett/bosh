@@ -883,8 +883,9 @@ stay posters. Administrators also read what keeps it, under the cover
 **A collection's page** (`#collection/late-night`):
 
 - **The backdrop**, when it has one: the one an administrator chose, else
-  its first work's (the first of its first eight with one, each viewer's
-  own). It's a work's banner ([Hero and banner](#hero-and-banner)): 2.7:1
+  its first work's (the first of its first eight with one, in the
+  collection's own order whatever the grid's sort, as its cover is; each
+  viewer's own). It's a work's banner ([Hero and banner](#hero-and-banner)): 2.7:1
   on a desk, the banner and the head sharing a width of at most 1120px,
   narrowed on short windows so the banner takes at most 40 % of their
   height; 16:9 on a phone; `radius-lg` on `forest`, with "← Movies’
@@ -1087,9 +1088,13 @@ now checked:
 Save is disabled until something changes; Cancel and the rest back out
 as every dialog does, asking first with changes ("Your changes to Oscar
 Nights’ artwork aren’t saved."). After Save the dialog closes, focus goes
-back to More (or to the card whose ⋯ opened it) and the page says quietly "Saved. This
-poster shows for everyone.", "Saved. Bosh makes the cover from its first
-films again." or "Saved. This backdrop shows for everyone." Uploads and
+back to More (or to the card whose ⋯ opened it) and the page says quietly what changed: "Saved." then, for the
+poster, "This poster shows for everyone." or "Bosh makes the cover from
+its first films again.", and for the backdrop, "This backdrop shows for
+everyone.", "Bosh uses its first film’s backdrop again." or "The page
+shows no backdrop." (None chosen, or Automatic with no film's backdrop to
+take); both when both change. Backing out from a card's ⋯ returns focus
+to that card too. Uploads and
 fetched pictures are kept by the server, so a chosen poster or backdrop
 is in every [backup](specs/ops.md#backups) and survives its link
 going.
