@@ -26,77 +26,8 @@
   opacity: 1;
 }
 
-/* The placeholder poster: a ticket stub with the title from the path. Its
-   padding and title shrink with the poster, so a word like "Severence" stays
-   whole on the show page's 78px poster on phones. */
-.entry .cover.placeholder,
-.sheet-poster.placeholder {
-  background: var(--color-tint-soft);
-  box-shadow: var(--shadow-xs);
-}
-.cover.placeholder::after {
-  display: none;
-}
-.placeholder-art {
-  position: absolute;
-  inset: 8px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 16px clamp(3px, 5cqi, 12px);
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-xs);
-  color: var(--color-primary-strong);
-  text-align: center;
-}
-.placeholder-art:before,
-.placeholder-art:after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  margin-top: -8px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-full);
-  background: var(--color-tint-soft);
-}
-.placeholder-art:before {
-  left: -8px;
-  clip-path: inset(0 0 0 50%);
-}
-.placeholder-art:after {
-  right: -8px;
-  clip-path: inset(0 50% 0 0);
-}
-.placeholder-icon {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  fill: none;
-  stroke: var(--color-primary-soft);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.placeholder-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  max-width: 100%;
-  font: var(--font-display-weight) clamp(10px, 13cqi, 28px)/1.1 var(--font-display);
-  letter-spacing: calc(-0.02em * var(--font-display-tracking));
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.placeholder-year {
-  font: 500 var(--text-xs)/1 var(--font-sans);
-  color: var(--color-ink-soft);
-  font-variant-numeric: tabular-nums;
-}
+/* The placeholder poster is index.html's missing art (.missing-art): the
+   kind's icon, small and faint, and no title or year. */
 .sheet-poster.placeholder {
   display: block;
   position: relative;
@@ -966,10 +897,11 @@
   color: var(--color-spring);
   border-color: var(--color-spring);
 }
-/* Just found: Bosh's ticket mark, as if the work had just been let in */
-.placeholder-icon.ticket {
-  width: 30px;
-  height: 30px;
+/* Just found: Bosh's ticket mark, as if the work had just been let in,
+   tilted as in the logo, on the same missing art. */
+.missing-icon.ticket {
+  width: clamp(18px, 18cqi, 38px);
+  height: clamp(18px, 18cqi, 38px);
   rotate: -9deg;
   stroke-width: 1.3;
 }

@@ -419,7 +419,8 @@ time left on the end's status.
   administrators, who can match it, and to others such a work's details
   are on the way.
 - **Posters** show the work's dominant color until the picture loads; a
-  work without artwork yet shows a drawn placeholder with its title.
+  work without artwork yet shows the missing art: the empty collection's
+  surface with the kind's icon, and no title on it.
 - **Collections** and their pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
   with a rule builder (conditions, *all* and *any* groups, the viewer's

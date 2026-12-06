@@ -556,7 +556,7 @@
     return `${A.areaHead("moving-in", { title: "What to bring", back: [at, "Moving in"] })}${stepper("bring")}${flash()}${forgotNotice()}
       <ul class="mv-parts">
         ${row("history", "mvPlayed", "Watch history", `${num(c.watched)} watched, ${num(c.resume)} resume points, ${num(c.ratings)} ratings and ${num(c.plays)} plays, for the ${c.people.length} people coming. A resume point goes to the copy it was on.`)}
-        ${row("collections", "mvStack", "Collections and playlists", `31 collections, 6 of them smart, and ${c.playlists} playlists. Smart ones keep their rules where Bosh can; 1 can't, and comes as an ordinary collection of what it lists now.`)}
+        ${row("collections", "mvStack", "Collections and playlists", `31 collections, 6 of them smart, with the posters chosen for 9 of them and backdrops for 2, and ${c.playlists} playlists. Smart ones keep their rules where Bosh can; 1 can't, and comes as an ordinary collection of what it lists now.`)}
         ${row("edits", "mvPen", "Matches and edits", "23 titles Plex matched differently, 418 edited details, and 61 posters and backgrounds someone chose. 12 posters a tool drew on stay behind, so it can draw them again here.")}
         ${row("rules", "mvRec", "Recording rules", "12 rules. 10 have their channel in Live TV here; the other 2 are listed in the report until their channels are added.")}
       </ul>
@@ -601,6 +601,10 @@
             ["mvPlayed", "38 plays and 6 newly watched since November 23, and 4 resume points further on"],
             ["mvStack", "1 new playlist (Alex: Rainy Sunday), and 3 titles added to Plex collections"],
             ["mvPen", "2 posters chosen in Plex since"],
+            [
+              "mvStack",
+              "Posters for 9 collections brought before, and backdrops for 2. A collection whose poster was chosen here since keeps it.",
+            ],
             ["mvTag", "Nothing twice: what was brought before, and what changed here since, stays as it is"],
           ]
         : [
@@ -613,7 +617,9 @@
                   `${num(c.watched)} watched, ${num(c.resume)} resume points, ${num(c.ratings)} ratings, ${num(c.plays)} plays`,
                 ]
               : null,
-            M.bring.collections ? ["mvStack", `31 collections and ${c.playlists} playlists`] : null,
+            M.bring.collections
+              ? ["mvStack", `31 collections, 9 with their own posters, and ${c.playlists} playlists`]
+              : null,
             M.bring.edits ? ["mvPen", "23 matches, 418 edited details, 61 chosen posters and backgrounds"] : null,
             M.bring.rules ? ["mvRec", "12 recording rules"] : null,
           ].filter(Boolean);
@@ -902,6 +908,7 @@
         }</section>
       <section class="pb-section mv-r" id="mv-r-cols" aria-labelledby="mv-r-cols-h"><h2 id="mv-r-cols-h">Collections and playlists</h2>
         <ul class="mv-sum-list"><li>${svg("mvStack")}<span>25 collections, in Plex's order, with their labels</span></li>
+        <li>${svg("image")}<span>9 collections' own posters and 2 backdrops, as chosen in Plex. The rest show their first films' posters.</span></li>
         <li>${svg("check")}<span>5 smart collections, their rules translated and checked against what Plex lists. <em>Unwatched 4K</em> lists 3 fewer here: the 3 aren't found here. <em>Favourites</em>: sorted by title. Bosh can't sort by your rating, as Plex did.</span></li>
         ${problems ? `<li class="is-look">${svg("alert", "mv-caution")}<span><strong>Recently rated by me</strong> came as an ordinary collection of the 40 titles Plex lists in it now: its rule asks when you rated a title, which Bosh doesn't keep. <a href="#library/collections">Make it smart again</a> with another rule.</span></li>` : ""}
         <li>${svg("list")}<span>14 playlists, each its owner's; 2 smart ones as rules</span></li></ul></section>
