@@ -800,9 +800,10 @@ picture is its first work's poster, and the web client draws a playlist's
 - **Chosen first**: a collection's chosen poster (uploaded, fetched from a
   link, picked from its works', or brought from Plex) is its picture.
   Otherwise the server **composes** one from the posters of its cover works
-  ([Its works](#a-collections-cover), below) as the profile sees them; an empty one has none (clients draw the empty
-  cover). A playlist has no chosen poster: its four first works' posters
-  make a square 2×2, or its first alone.
+  ([Its works](#a-collections-cover), below) as the profile sees them; one the profile sees no work of gets a **big
+  initial** ([below](#a-collections-cover)). A playlist has no chosen
+  poster: its four first works' posters make a square 2×2, or its first
+  alone, and an empty one a square big initial.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
   960×1440 for a collection, 1440 square for a playlist), stored in the
   blob store by its SHA-256 like any picture, and recorded under a key:
@@ -841,8 +842,7 @@ picture is its first work's poster, and the web client draws a playlist's
   at once, beside resizes. Until it's made, the poster of its first cover
   work (the top-left cell's) is served in its place: for a profile, the
   first of them it sees; with no profile, the first every profile sees,
-  else none (never the empty
-  cover, which would say the collection is empty), and a `works_changed` for its library brings the
+  else the big initial, and a `works_changed` for its library brings the
   composed one when it's ready. Made with the crates resizing already
   uses (`image` to decode, place and encode; `fast_image_resize` to scale,
   as `metadata::resize` does), from a copy of each poster at least as wide
@@ -866,6 +866,72 @@ picture is its first work's poster, and the web client draws a playlist's
   holds only works that profile sees; without one (a Jellyfin app loading
   a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
   only works every profile on the server sees.
+
+- **The big initial** (an empty collection's or playlist's, as the
+  profile sees it): the first letter of its name, drawn by the server
+  into one JPEG the same size as a composed cover, so the web client and
+  Jellyfin's apps show the same picture, and the web client draws none.
+  - **The letter**: from the name, leading spaces, punctuation and
+    symbols (whatever isn't a letter or a digit: quotes, brackets, `#`,
+    `¿`, emoji) are skipped; then a leading English "The", "A" or "An"
+    and a space, when more follows ("The 'Burbs" is B, "A" is A), and
+    what's skipped after it; then the first grapheme cluster (Unicode
+    extended graphemes, `unicode-segmentation`), in NFC
+    (`unicode-normalization`), so "É" written as E and an accent is one
+    letter. A digit counts ("2001 Picks" is 2). It's upper-cased when
+    that gives one character (not "ß" to "SS"). Other languages' articles
+    aren't skipped yet: a list per language can come with translations.
+    No letter at all (a name of only symbols), or a letter neither
+    bundled face has (below): the collection's mark, centered, instead.
+  - **Drawn with `ab_glyph`** (Apache-2.0, over `ttf-parser`, MIT or
+    Apache-2.0) onto the `image` crate's canvas: the glyph's outline gives
+    each pixel's coverage, and the server fills it with the gradient and
+    lays it over the field and its glow, all in a few lines of its own.
+    One glyph needs no text layout, so not `resvg` with an SVG: that would
+    bring `usvg`, `tiny-skia`, `fontdb` and `rustybuzz` (all permissive,
+    but several times the code) to set one letter. The mark is two
+    rounded rectangles, filled the same way. About 5 ms on one core at
+    960×1440, on the processor pool as composing is.
+  - **The faces, in the binary**: Newsreader (the display face of
+    DESIGN.md's default theme, SIL OFL 1.1, no reserved font name, the
+    files the web client serves from `web/src/fonts/`), as a static
+    instance at weight 400 and its largest optical size (72), as TTF:
+    `ttf-parser` reads plain TrueType or OpenType, not WOFF2's compressed
+    files, and a static instance (instead of the variable font and
+    `ab_glyph`'s `set_variation`) keeps the file small and the letter
+    fixed. The repository keeps that subset, Latin, Latin Extended and
+    Vietnamese (about 120 KB), beside the web client's. Then Noto Serif
+    (OFL 1.1), static Regular, Greek and Cyrillic only (about 90 KB).
+    Both are `include_bytes!`, with their OFL texts in the server's
+    notices; the OFL allows bundling with software and subsetting when no
+    reserved name is declared. `cargo deny` checks crates, not fonts, and
+    every crate above is on its list. Chinese, Japanese and Korean faces
+    (Noto Serif CJK is 10 MB or more per language) and color emoji
+    aren't bundled: those get the mark.
+  - **Its color**: one of four fields, picked from the collection's id as
+    the web client's `toneOf` (`web/src/collections/covers.tsx`) does,
+    the sum of its characters' codes modulo 4, so it never changes, even
+    on a rename, and matches what the web client drew before. Fixed sRGB
+    values, the same whatever theme, since one picture serves every
+    viewer: field `#244236`, `#565d5f`, `#495a59` or `#4f584c`; letter from
+    `#ace0b6` to `#a27825`, `#e9c1f2` to `#b96365`, `#9ddafe` to `#8074bd`,
+    or `#f3c898` to `#b96558` (top to foot); a glow at the foot of
+    `#488055`, `#896092`, `#347a9f` or `#936831`. The fields are mid-dark
+    (relative luminance 0.045 to 0.1): against a Jellyfin app's black or
+    near-black page the letter's light carries the card, and against a
+    light page (10:1 and more) the field does; nothing at the edge is
+    needed, so an app's own rounding cuts nothing that matters.
+  - **Kept as composed covers are**: in `composed_covers`, under a key of
+    the layout's version, the shape (2:3 or square), the letter (or the
+    mark), the field and the faces' version, so collections with the same
+    letter and field share one picture, a rename makes a new one only
+    when the letter changes, and a new face or layout remakes them all.
+    Derived, so not backed up, and safe to clear, as above.
+  - **Per viewer**: a collection can be empty for one profile and not for
+    another (its works hidden by limits or libraries); each profile's is
+    the big initial when it sees none of its works, the composed cover
+    otherwise. The letter shows only the name, which every profile that
+    sees the collection already sees.
 
 ### Smart rules
 

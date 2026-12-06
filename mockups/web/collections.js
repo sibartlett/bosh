@@ -561,6 +561,21 @@
     const shown = [...first, ...withPoster.filter((id) => !first.includes(id))].slice(0, most);
     return shown.length ? shown : ids.slice(0, 1);
   }
+  // The big initial's letter, as the server picks it: leading punctuation,
+  // symbols and spaces skipped, then a leading English article ("The", "A",
+  // "An") if more follows, then the first grapheme, upper-cased when that's
+  // one letter. Empty when the bundled faces lack it (Newsreader for Latin
+  // and Vietnamese, Noto Serif for Greek and Cyrillic): the mark is drawn.
+  function initialOf(name) {
+    const bare = (t) => t.replace(/^[^\p{L}\p{N}]+/u, "");
+    let t = bare(name || "");
+    const rest = bare(t.replace(/^(the|a|an)\s+/i, ""));
+    if (rest) t = rest;
+    const first = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)][0]?.segment || "";
+    if (!/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]/u.test(first)) return "";
+    const up = first.normalize("NFC").toUpperCase();
+    return [...up].length === [...first.normalize("NFC")].length ? up : first;
+  }
   // An empty collection's cover, drawn by the client (the server has no
   // picture for it): on one of four dark fields picked by the collection.
   function emptyCover(style, key, name, cls, how = emptyStyle) {
@@ -571,8 +586,13 @@
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-title ${tone} ${cls}"><span class="cc-e-name" aria-hidden="true">${esc(name || "Untitled")}</span></span>`;
     const label = esc(name || "Untitled");
     if (how === "monogram") {
-      const initial = esc([...(name || "U").replace(/^(the|a|an)\s+/i, "").trim()][0]?.toUpperCase() || "U");
-      return `<span class="cover collection-cover cc-auto cc-empty cc-e-mono ${tone} ${cls}"><span class="cc-e-letter" aria-hidden="true">${initial}</span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
+      // The server draws this one (specs/catalog.md#a-collections-cover):
+      // the first letter, else the collection's mark.
+      const initial = initialOf(name);
+      const inner = initial
+        ? `<span class="cc-e-letter" aria-hidden="true">${esc(initial)}</span>`
+        : ic("collection", "cc-e-mark");
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-mono${initial ? "" : " cc-e-marked"} ${tone} ${cls}">${inner}</span>`;
     }
     if (how === "spotlight")
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-spot ${tone} ${cls}"><span class="cc-e-beam"></span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
@@ -639,7 +659,7 @@
     const ids = allOf(c).length ? allOf(c) : (c.pickAll?.() || []).filter(seen);
     return autoCover(ids, cls, style, c.id, picksOf(c), c.name);
   }
-  function mosaic(specs, cls = "") {
+  function mosaic(specs, cls = "", name = "", key = "") {
     // Each picture once: two episodes of one show give its poster once.
     const arts = [
       ...new Set(
@@ -648,7 +668,7 @@
           .map((i) => (i.kind === "episode" ? shows.find((x) => x.id === i.id.split("/")[0]).poster : i.art)),
       ),
     ].slice(0, 4);
-    if (!arts.length) return `<span class="pl-cover empty ${cls}" aria-hidden="true">${ic("playlist")}</span>`;
+    if (!arts.length) return emptyCover("quad", key, name, `cc-sq ${cls}`, "monogram");
     if (arts.length < 4) return `<span class="pl-cover ${cls}" aria-hidden="true"><img src="${arts[0]}" alt=""></span>`;
     return `<span class="pl-cover four ${cls}" aria-hidden="true">${arts.map((a) => `<img src="${a}" alt="">`).join("")}</span>`;
   }
@@ -665,7 +685,7 @@
   };
   playlistRow = function (p) {
     const items = plItems(p);
-    return `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span>${ic("more", "cl-icon chevron")}</a>`;
+    return `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items, "", p.name, p.id)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span>${ic("more", "cl-icon chevron")}</a>`;
   };
   collectionPage = function (id) {
     if (id) {
@@ -1749,7 +1769,7 @@
         ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
         : orderList(infos);
     view.innerHTML = `${outOfDate()}<a class="back" href="#playlists">← Playlists</a>
-  <div class="cl-head pl-head">${mosaic(items, "cl-head-art")}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
+  <div class="cl-head pl-head">${mosaic(items, "cl-head-art", p.name, p.id)}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
   <p class="cl-facts">${owner} <span aria-hidden="true">·</span> ${plural(items.length, kindsOf(items))}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>${rule}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>${body}`;
   }
   extraPages.playlists = {
@@ -2515,6 +2535,8 @@
             : mosaic(
                 p.items.filter((s) => entryInfo(s)),
                 "pick-art",
+                p.name,
+                p.id,
               )
         }<span><strong>${esc(p.name)}</strong><small>${plural(p.items.filter((s) => entryInfo(s)).length, "title")}</small></span>${ic("check", "cl-icon pick-tick")}</label>`;
       })
@@ -2903,7 +2925,7 @@
         "monogram",
         "Big initial",
         "recommended",
-        "The name’s first letter, huge in the display face and cropped by the edge, lit in the field’s own hue, with the name small at the top. Each collection gets its own letter and color, like a book jacket.",
+        "The name’s first letter, huge in the display face and cropped by the edge, lit in the field’s own hue. Each collection gets its own letter and color, like a book jacket. The server draws it, so Jellyfin’s apps show it too; the name is under the card, not on it.",
       ],
       [
         "spotlight",
@@ -2920,6 +2942,18 @@
       ["title", "Title card (before)", "", "The name at the foot in the display face, under a hairline."],
       ["dashed", "Dashed frames (first)", "", "The four cells dashed, as first drawn."],
     ];
+    const edges = [
+      ["The ’Burbs", "Article and quote skipped: B"],
+      ["2001 Picks", "A digit is a letter here"],
+      ["Кино по пятницам", "Cyrillic, from Noto Serif"],
+      ["東京物語", "No bundled face has it: the mark"],
+      ["🎄 Christmas", "The emoji skipped: C"],
+    ];
+    const edgeRow = `<section class="cc-sheet cc-empties"><h2>Empty · Big initial, edge cases</h2><p>How the letter is picked, a name no bundled face covers, and an empty playlist (square).</p><div class="cc-sheet-row">${edges
+      .map(([n, why], i) => sheetCard(n, emptyCover("quad", keys[i % keys.length], n, "", "monogram"), why))
+      .join(
+        "",
+      )}${sheetCard("Saturday Night", emptyCover("quad", keys[1], "Saturday Night", "cc-sq", "monogram"), "An empty playlist")}</div></section>`;
     return ways
       .map(
         ([how, name, tag, line]) =>
@@ -2934,7 +2968,8 @@
             )
             .join("")}</div></section>`,
       )
-      .join("");
+      .join("")
+      .replace("</section>", `</section>${edgeRow}`);
   }
   extraPages.covers = {
     title: () => "Collection covers",

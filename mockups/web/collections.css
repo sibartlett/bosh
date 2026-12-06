@@ -2064,15 +2064,17 @@
   background-clip: text;
   color: transparent;
 }
-.cc-e-aurora .cc-e-label,
-.cc-e-mono .cc-e-label {
+.cc-e-aurora .cc-e-label {
   z-index: 1;
 }
-.cc-e-mono .cc-e-label {
-  left: 9%;
-  right: 25%;
-  top: 8%;
-  font-size: 10cqi;
+/* No bundled face has its first letter: the collection's mark instead. */
+.cover.cc-e-marked {
+  display: grid;
+  place-items: center;
+}
+/* An empty playlist's: the same, square. */
+.cover.cc-sq {
+  aspect-ratio: 1;
 }
 /* Spotlight: a beam from above onto an empty stage, the name in its pool. */
 .cover.cc-e-spot {

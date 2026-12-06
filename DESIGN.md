@@ -882,21 +882,28 @@ by a rule, so a cover never tells anyone how a collection is made
      the same cover. The mockup draws it in CSS only to show the layout;
      the web client draws nothing but the picture. Until it's made (the
      first time it's asked for), the poster in its first cell stands in.
-3. **Only an empty collection gets a drawn cover**, by the client (the
-   server has no picture for it): a **big initial**. The first letter of
-   its name (after a leading "The", "A" or "An"), in the display face at
-   1.5 times the cover's width, set from the right edge and 30 % below the
+3. **An empty collection gets a big initial**, made by the server as
+   the automatic cover is (one 2:3 JPEG at the poster address, so
+   Jellyfin's apps show it too, and the web client shows that picture,
+   drawing nothing): the first letter of its name (picked as
+   [catalog.md](specs/catalog.md#a-collections-cover) says: punctuation,
+   symbols and a leading "The", "A" or "An" skipped), in Newsreader at 1.5
+   times the cover's width, set from the right edge and 30 % below the
    foot so the edges crop it; filled with a light of the field's own hue
-   fading into a second, and a glow of that hue behind it at the foot.
-   The name, small (10 % of the width) in the display face, `on-night`,
-   at the top left. On one of four dark fields mixed from `night` with
-   `forest` or a profile color, picked by the collection, each with its
-   own pair of hues, and an `on-night` hairline edge so it holds on dark
-   paper. No rule's mark. Each empty collection gets its own letter and
-   color, like a book jacket, so a new one looks made, not missing; the
-   letter crops away the moment it holds a film. The other ways weighed
-   are on `#covers`: a spotlight on an empty stage, two soft lights placed
-   by the name, a title card, and the dashed cells first drawn.
+   at the top fading into a second hue at the foot, with a glow of the
+   first behind it at the foot. On one of four fields, picked by the
+   collection as `toneOf` picks one in the web client, each with its pair
+   of hues. No name on it: the name is under the card in the web client
+   and in Jellyfin's apps, and a name set by the server would need every
+   script's faces and shaping. A letter no bundled face has (Chinese,
+   Japanese, Korean, Arabic, Hebrew, Indic scripts; emoji are skipped as
+   symbols) gives the collection's mark, centered, in its place. Each
+   empty collection gets its own letter and color, like a book jacket, so
+   a new one looks made, not missing. It's a picture, so it keeps
+   Newsreader in every theme, as a printed jacket would. An empty
+   **playlist** gets the same, square. The other ways weighed are on
+   `#covers`: a spotlight on an empty stage, two soft lights placed by the
+   name, a title card, and the dashed cells first drawn.
 
 It stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is its own poster on two blank
@@ -1064,7 +1071,7 @@ collection.
 
 **Playlists** (`#playlists`, the sidebar's Playlists): one list, each row
 a square cover (`clamp(64px, 8vw, 88px)`; four posters in a 2×2 when it
-has four, else its first; a drawn list icon on `tint-soft` when empty),
+has four, else its first; the big initial, square, when empty),
 the name in the display face at `subheading`, and "5 titles · 7 h 8 min"
 ("Updates itself · …" with the rule icon for a smart one). **New
 playlist** at the head. Empty: "No playlists yet", what a playlist is
@@ -3783,8 +3790,9 @@ What the mockup uses, and the rules for the client:
   posters (chosen), a poster wall (set aside), framed by the next two (F), F balanced (F2),
   three in a row (G), center and wings, a tight fan on its own blur or a
   flat field, or three strips (`#covers`); the server composes whichever
-  is chosen. An empty one as a big initial (recommended), a spotlight,
-  two lights placed by the name, a title card, or dashed cells. A playlist keeps its square 2×2 (recommended), apart from a
+  is chosen. An empty one as a big initial made by the server (recommended), a spotlight,
+  two lights placed by the name, a title card, or dashed cells; the big
+  initial's name left off the picture (recommended) or set on it. A playlist keeps its square 2×2 (recommended), apart from a
   collection's 2:3 by shape. A library's collections not showing the
   same posters, picked once on the server (recommended) or dropped; an
   automatic backdrop from the first work, with None to opt out
