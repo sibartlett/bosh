@@ -357,6 +357,14 @@
     historyKept: () => S.server.history,
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
+    // Draws a dialog's contents anew while it stays open, keeping where focus goes back to.
+    redrawDialog: (html) => {
+      dialog.innerHTML = html;
+    },
+    // For a dialog another file draws: { dirty, what, closed }, or null.
+    setOtherDraft: (d) => {
+      otherDraft = d;
+    },
     closeDialog: () => dialog.close(),
     dialogEl: () => dialog,
     closeX: () => closeX,
@@ -1466,6 +1474,8 @@
     dialog.showModal();
   }
   dialog.addEventListener("close", () => {
+    otherDraft?.closed?.();
+    otherDraft = null;
     returnFocus?.focus?.();
   });
   const closeX = `<button type="button" class="icon-btn dialog-x" data-close aria-label="Close">${svg("close")}</button>`;
@@ -1591,11 +1601,16 @@
     clearFieldError(key);
     refreshSave();
   }
+  // A dialog another file draws (a collection's Choose artwork) says whether
+  // it has changes, and what they're to, so backing out asks the same way.
+  let otherDraft = null; // { dirty: () => boolean, what: "Oscar Nights’s artwork" }
   const isDirty = () =>
-    Boolean(draft) &&
-    (draft.kind === "meta"
-      ? draft.fields.some((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]))
-      : ["poster", "backdrop"].some((k) => draft.now[k] !== draft.saved[k]));
+    otherDraft
+      ? otherDraft.dirty()
+      : Boolean(draft) &&
+        (draft.kind === "meta"
+          ? draft.fields.some((f) => !sameMeta(draft.now[f[0]], draft.saved[f[0]]))
+          : ["poster", "backdrop"].some((k) => draft.now[k] !== draft.saved[k]));
   function refreshSave() {
     dialog.querySelector("[data-save]")?.setAttribute("aria-disabled", String(!isDirty()));
   }
@@ -1664,10 +1679,12 @@
       dialog.close();
       return;
     }
-    const name = draft.film[1].replace(/ \(\d{4}\)$/, "");
+    const what = otherDraft
+      ? otherDraft.what
+      : `${esc(draft.film[1].replace(/ \(\d{4}\)$/, ""))}’s ${draft.kind === "meta" ? "details" : "artwork"}`;
     askFocus = document.activeElement;
     ask.innerHTML = `<h2 id="ask-discard-title">Discard changes?</h2>
-      <p class="dialog-lede" id="ask-discard-body">Your changes to ${esc(name)}’s ${draft.kind === "meta" ? "details" : "artwork"} aren’t saved.</p>
+      <p class="dialog-lede" id="ask-discard-body">Your changes to ${what} aren’t saved.</p>
       <div class="dialog-foot end"><button type="button" class="btn quiet" data-ask-keep>Keep editing</button><button type="button" class="btn danger" data-ask-discard>Discard changes</button></div>`;
     ask.showModal();
     ask.querySelector("[data-ask-keep]").focus();
@@ -1675,6 +1692,7 @@
   ask.addEventListener("click", (e) => {
     if (e.target.closest("[data-ask-discard]")) {
       draft = null;
+      otherDraft = null;
       askFocus = null;
       ask.close();
       dialog.close();
@@ -1714,7 +1732,7 @@
   dialog.addEventListener("click", (e) => {
     const wasOutside = downOutside;
     downOutside = false;
-    if (e.target !== dialog || !draft || !wasOutside || !outside(e)) return;
+    if (e.target !== dialog || !(draft || otherDraft) || !wasOutside || !outside(e)) return;
     tryClose();
   });
   // Closing or reloading the tab asks as the browser does.
@@ -1774,7 +1792,7 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (t.closest(".adm-dialog [data-close]")) {
-      if (draft && dialog.contains(t)) tryClose();
+      if ((draft || otherDraft) && dialog.contains(t)) tryClose();
       else t.closest("dialog").close();
       return;
     }

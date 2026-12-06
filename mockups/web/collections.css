@@ -1882,7 +1882,8 @@
   .cc-themes {
     grid-template-columns: 1fr;
   }
-  .cc-sheet-row {
+  .cc-sheet-row,
+  .cc-theme .cc-sheet-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

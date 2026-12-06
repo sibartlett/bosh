@@ -182,7 +182,7 @@
       plexWhy: "its Plex filter used “Unmatched”, which Bosh doesn’t have",
       // Its poster came from Plex with it (the mockup's stand-in picture).
       poster: "forest.jpg",
-      posterFrom: "plex",
+      plexPoster: "forest.jpg",
       items: ["film-344796733", "film-581019360", "film-1440401528", "film-286621192", "film-1592867461"],
     },
     {
@@ -986,13 +986,7 @@
   function artOptions(c, kind, ids) {
     const opts = [];
     if (kind === "poster") {
-      if (c.posterFrom === "plex" && c.plexPoster !== false)
-        opts.push([
-          c.plexPosterSrc || c.poster || "forest.jpg",
-          chosenCover(c.plexPosterSrc || c.poster || "forest.jpg", c.name, ""),
-          "From Plex",
-          "1000 × 1500",
-        ]);
+      if (c.plexPoster) opts.push([c.plexPoster, chosenCover(c.plexPoster, c.name, ""), "From Plex", "1000 × 1500"]);
       ids
         .slice(0, 8)
         .forEach((id) =>
@@ -1024,6 +1018,13 @@
         kind === "poster" ? chosenCover(saved, c.name, "") : `<img src="${saved}" alt="">`,
         "Your choice",
         "Shown now",
+      ]);
+    if (art?.uploaded?.[kind])
+      opts.push([
+        art.uploaded[kind],
+        `<img src="${art.uploaded[kind]}" alt="">`,
+        "From this computer",
+        kind === "poster" ? "1400 × 2100" : "2560 × 1440",
       ]);
     if (art?.linked?.[kind])
       opts.push([
@@ -1062,18 +1063,20 @@
       ${art.linkError === kind ? `<p class="field-error" id="cl-art-url-err-${kind}">${A.svg("alert")}That link isn’t a picture Bosh can read. Use a link that ends in the picture itself: JPEG, PNG or WebP.</p>` : `<p class="hint">Bosh keeps its own copy, so the picture stays if the link goes.</p>`}</div>
     </form>`;
   }
-  function drawArt() {
+  const artDirty = () =>
+    Boolean(art) && (art.now.poster !== art.saved.poster || art.now.backdrop !== art.saved.backdrop);
+  function drawArt(redraw = false) {
     const c = art.c;
     const tab = art.tab || "poster";
-    const dirty = art.now.poster !== art.saved.poster || art.now.backdrop !== art.saved.backdrop;
-    A.openDialog(`${A.closeX()}<h2 id="adm-dialog-title">Choose artwork</h2>
-      <p class="dialog-lede">Without a choice, Bosh makes them from ${esc(c.name)}’s first films.</p>
+    const dirty = artDirty();
+    (redraw ? A.redrawDialog : A.openDialog)(`${A.closeX()}<h2 id="adm-dialog-title">Choose artwork</h2>
+      <p class="dialog-lede">Without a choice, Bosh makes them from ${poss(c.name)} first films.</p>
       <div class="art-tabs" role="tablist" aria-label="Kind of picture"><button type="button" role="tab" id="tab-poster" aria-selected="${tab === "poster"}" aria-controls="panel-poster"${tab === "poster" ? "" : ' tabindex="-1"'}>Poster</button><button type="button" role="tab" id="tab-backdrop" aria-selected="${tab === "backdrop"}" aria-controls="panel-backdrop"${tab === "backdrop" ? "" : ' tabindex="-1"'}>Backdrop</button></div>
       <div role="tabpanel" id="panel-poster" aria-labelledby="tab-poster"${tab === "poster" ? "" : " hidden"}>${artGrid(c, "poster")}</div>
       <div role="tabpanel" id="panel-backdrop" aria-labelledby="tab-backdrop"${tab === "backdrop" ? "" : " hidden"}>${artGrid(c, "backdrop")}</div>
       <div class="dialog-foot end dialog-save"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn primary" data-cl-art-save aria-disabled="${!dirty}">${art.inEditor ? "Use these" : "Save"}</button></div>`);
   }
-  function openArt(c, { inEditor = false, tab = "poster" } = {}) {
+  function openArt(c, { inEditor = false, tab = "poster", from = "" } = {}) {
     const saved = inEditor
       ? { poster: draft.poster ?? (c?.poster || ""), backdrop: draft.backdrop ?? (c?.backdrop || "") }
       : { poster: c.poster || "", backdrop: c.backdrop || "" };
@@ -1084,8 +1087,17 @@
       inEditor,
       tab,
       linked: {},
+      uploaded: {},
       url: {},
+      from,
     };
+    A.setOtherDraft({
+      dirty: artDirty,
+      what: `${poss(art.c.name)} artwork`,
+      closed: () => {
+        art = null;
+      },
+    });
     drawArt();
   }
   // The sample states open the dialog on a tab, or with the link field open.
@@ -1102,17 +1114,18 @@
       art.linkOpen = "poster";
       art.url.poster = st === "linkerror" ? "https://example.com/oscar-nights" : "https://example.com/oscar-nights.jpg";
       if (st === "linkerror") art.linkError = "poster";
-      drawArt();
+      drawArt(true);
     }
     if (st === "chosen") {
       art.now.poster = `${allOf(c)[1]}.jpg`;
-      drawArt();
+      drawArt(true);
     }
   }
   const redrawArt = (focusSel) => {
     const dialog = A.dialogEl();
     const top = dialog.scrollTop;
-    drawArt();
+    art.tab = dialog.querySelector(".art-tabs [aria-selected=true]")?.id === "tab-backdrop" ? "backdrop" : "poster";
+    drawArt(true);
     dialog.scrollTop = top;
     if (focusSel) dialog.querySelector(focusSel)?.focus();
   };
@@ -1128,8 +1141,8 @@
     const f = e.target.closest?.("[data-cl-art-file]");
     if (f && f.files.length) {
       const kind = f.dataset.clArtFile;
-      art.linked[kind] = kind === "poster" ? "tide.jpg" : "north.jpg";
-      art.now[kind] = art.linked[kind];
+      art.uploaded[kind] = kind === "poster" ? "tide.jpg" : "north.jpg";
+      art.now[kind] = art.uploaded[kind];
       redrawArt(`input[name='cl-art-${kind}'][value='${art.now[kind]}']`);
       A.say("Added. It’s chosen; Save to use it.");
     }
@@ -1147,8 +1160,9 @@
     if (t.closest?.("[data-cl-art-save]")) {
       const b = t.closest("[data-cl-art-save]");
       if (b.getAttribute("aria-disabled") === "true") return;
-      const { c, now, inEditor } = art;
+      const { c, now, saved, inEditor, from } = art;
       art = null;
+      A.setOtherDraft(null);
       A.closeDialog();
       if (inEditor) {
         draft.poster = now.poster;
@@ -1158,23 +1172,31 @@
         say("The cover changes when you save the collection.");
         return;
       }
-      const changedPoster = (c.poster || "") !== now.poster;
       c.poster = now.poster || undefined;
       c.backdrop = now.backdrop || undefined;
       route();
-      view.querySelector(".sheet-more")?.focus();
-      say(
-        changedPoster
-          ? now.poster
-            ? "Saved. This poster shows for everyone."
-            : "Saved. Bosh makes the cover from its first films again."
-          : now.backdrop === "none"
-            ? "Saved. The page shows no backdrop."
-            : "Saved. This backdrop shows for everyone.",
+      // Back to the card it was opened from (its ⋯ shows only on hover), else
+      // More; after the dialog's own close has run.
+      setTimeout(() =>
+        (from
+          ? view.querySelector(`[data-cl-card-more="${from}"]`)?.closest(".card")?.querySelector(".entry")
+          : view.querySelector(".sheet-more")
+        )?.focus(),
       );
+      const words = ["Saved."];
+      if (now.poster !== saved.poster)
+        words.push(now.poster ? "This poster shows for everyone." : "Bosh makes the cover from its first films again.");
+      if (now.backdrop !== saved.backdrop)
+        words.push(
+          now.backdrop === "none"
+            ? "The page shows no backdrop."
+            : now.backdrop
+              ? "This backdrop shows for everyone."
+              : "Bosh uses its first film’s backdrop again.",
+        );
+      say(words.join(" "));
       return;
     }
-    if (t.closest?.(".adm-dialog [data-close]")) art = null;
   });
   document.addEventListener("submit", (e) => {
     const form = e.target.closest?.("[data-cl-art-link-form]");
@@ -1235,7 +1257,7 @@
 
     // The backdrop behind the head, fitted as a work's: the one chosen, else
     // its first film's; without one (or with None chosen), the plain back link.
-    const backdrop = backdropOf(c, sortedIds || ids);
+    const backdrop = backdropOf(c, ids);
     const back = `<a class="back" href="#${lib.id}/collections">← ${poss(lib.name)} collections</a>`;
     return `<div class="cl-top${backdrop ? " has-banner" : ""}">${backdrop ? `<div class="cl-banner"><img src="${backdrop}" alt="">${back}</div>` : back}
   <div class="cl-head">${coverArt(c, "cl-head-art")}<div class="cl-head-text">
@@ -2645,7 +2667,8 @@
     const a = e.target.closest?.("[data-cl-card-art]");
     if (a) {
       cardMenu().hidePopover();
-      openArt(byId(a.dataset.clCardArt));
+      // Focus goes back to this card's ⋯ after Save.
+      openArt(byId(a.dataset.clCardArt), { from: a.dataset.clCardArt });
       return;
     }
     const h = e.target.closest?.("[data-cl-card-home]");

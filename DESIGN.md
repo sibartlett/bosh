@@ -1061,7 +1061,7 @@ for a collection (administrators; not on a TV), reached from three
 places: the collection's More, its card's ⋯ in a grid or shelf, and the
 editor's Artwork (`?art=poster#collection/oscar-nights`). A wide dialog,
 "Choose artwork", one line, "Without a choice, Bosh makes them from Oscar
-Nights’s first films.", then **Poster** and **Backdrop** tabs, each a grid
+Nights’ first films.", then **Poster** and **Backdrop** tabs, each a grid
 of tiles with a radio (posters at 2:3, backdrops at 16:9), the one shown
 now checked:
 
@@ -1086,8 +1086,8 @@ now checked:
 
 Save is disabled until something changes; Cancel and the rest back out
 as every dialog does, asking first with changes ("Your changes to Oscar
-Nights’s artwork aren’t saved."). After Save the dialog closes, focus goes
-back to More (or the card's ⋯) and the page says quietly "Saved. This
+Nights’ artwork aren’t saved."). After Save the dialog closes, focus goes
+back to More (or to the card whose ⋯ opened it) and the page says quietly "Saved. This
 poster shows for everyone.", "Saved. Bosh makes the cover from its first
 films again." or "Saved. This backdrop shows for everyone." Uploads and
 fetched pictures are kept by the server, so a chosen poster or backdrop
