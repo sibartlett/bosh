@@ -2392,3 +2392,51 @@
   grid-template-columns: repeat(auto-fill, minmax(240px, 305px));
   margin-top: var(--space-grid);
 }
+
+/* ---- A card's menu: its second level (Rate, Manage) ---- */
+/* The item that opens one ends with a chevron; the level's top has a back
+   step named for the card, and Done, as the first level has. */
+.card-menu [data-card-level] .menu-chev {
+  margin-inline-start: auto;
+  align-self: center;
+  margin-top: 0;
+  color: var(--color-muted);
+}
+.card-menu [data-card-level] > span {
+  flex: 1;
+}
+.card-menu .menu-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-inline-start: 4px;
+  font-weight: 600;
+}
+.card-menu .menu-back > svg {
+  margin-top: 0;
+}
+.card-menu .menu-back > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-menu .menu-top {
+  gap: 12px;
+}
+@media (max-width: 680px) {
+  .card-rate .my-stars {
+    justify-content: center;
+  }
+  .card-rate .star {
+    --d: 40px;
+    --p: 8px;
+  }
+  .card-rate .rate-value {
+    text-align: center;
+  }
+}
+/* Clear rating waits until there's a rating, as in the page's menu. */
+.card-rate [hidden] {
+  display: none;
+}

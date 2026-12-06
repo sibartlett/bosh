@@ -9650,25 +9650,6 @@
         setTimeout(() => (note.textContent = `Stopped on ${name}.`), 60);
         return;
       }
-      const stars = e.target.closest("[data-stars]");
-      if (stars) {
-        const star = e.target.closest(".star");
-        if (!star) return;
-        const i = [...stars.querySelectorAll(".star")].indexOf(star),
-          b = star.getBoundingClientRect();
-        const left = document.dir === "rtl" ? e.clientX > b.left + b.width / 2 : e.clientX < b.left + b.width / 2;
-        const n = i * 2 + (left ? 1 : 2),
-          id = stars.dataset.stars;
-        setRating(id, ratings[id] === n ? 0 : n);
-        if (e.detail) setTimeout(() => document.getElementById("rate-menu")?.hidePopover(), 350);
-        return;
-      }
-      const clearRate = e.target.closest("[data-rate-clear]");
-      if (clearRate) {
-        setRating(clearRate.dataset.rateClear, 0);
-        view.querySelector("[data-stars]")?.focus();
-        return;
-      }
       const seen = e.target.closest("[data-ep-seen]");
       if (seen) {
         const on = seen.getAttribute("aria-pressed") !== "true",
@@ -9802,18 +9783,53 @@
         setTimeout(() => (note.textContent = message), 60);
       }
     }
+    // The page's rating menu, and a card's (collections.js), wherever they're open.
     function setRating(id, n) {
       if (n) ratings[id] = n;
       else delete ratings[id];
-      const menu = document.getElementById("rate-menu"),
-        chip = view.querySelector(".rate-chip");
+      const chip = view.querySelector(".rate-chip");
       const had = document.activeElement?.matches?.("[data-stars]");
-      menu.innerHTML = rateBody(id);
-      chip.innerHTML = chipInner(n);
-      chip.setAttribute("aria-label", chipLabel(n));
-      chip.classList.toggle("is-rated", !!n);
-      if (had) menu.querySelector("[data-stars]").focus();
+      const bodies = [document.getElementById("rate-menu"), ...document.querySelectorAll(`[data-rate-for="${id}"]`)];
+      for (const body of bodies.filter(Boolean)) body.innerHTML = rateBody(id);
+      if (chip) {
+        chip.innerHTML = chipInner(n);
+        chip.setAttribute("aria-label", chipLabel(n));
+        chip.classList.toggle("is-rated", !!n);
+      }
+      if (had)
+        bodies
+          .find((x) => x?.matches(":popover-open, [data-rate-for]"))
+          ?.querySelector("[data-stars]")
+          ?.focus();
     }
+    window.boshSetRating = setRating;
+    // Its menu closes after a click or Enter: the page's popover, or a card's
+    // rating level going back to its menu (collections.js sets boshRated).
+    const rated = (stars) =>
+      stars.closest("[data-rate-for]")
+        ? window.boshRated?.(stars.dataset.stars)
+        : document.getElementById("rate-menu")?.hidePopover();
+    // A star: its left half is one point, its right half two.
+    document.addEventListener("click", (e) => {
+      const stars = e.target.closest?.("[data-stars]");
+      if (stars) {
+        const star = e.target.closest(".star");
+        if (!star) return;
+        const i = [...stars.querySelectorAll(".star")].indexOf(star),
+          b = star.getBoundingClientRect();
+        const left = document.dir === "rtl" ? e.clientX > b.left + b.width / 2 : e.clientX < b.left + b.width / 2;
+        const n = i * 2 + (left ? 1 : 2),
+          id = stars.dataset.stars;
+        setRating(id, ratings[id] === n ? 0 : n);
+        if (e.detail) setTimeout(() => rated(stars), 350);
+        return;
+      }
+      const clearRate = e.target.closest?.("[data-rate-clear]");
+      if (clearRate) {
+        setRating(clearRate.dataset.rateClear, 0);
+        (clearRate.closest("[data-rate-for]") || view).querySelector("[data-stars]")?.focus();
+      }
+    });
     // Closing the rating's menu, however it closes, gives focus back to its chip.
     view.addEventListener(
       "toggle",
@@ -9830,12 +9846,12 @@
     );
     // Keys: Right and Up add half a star, Left and Down take one away; Home or
     // 0 clears, End gives five; 1 to 5 give that many stars. Enter closes the menu.
-    view.addEventListener("keydown", (e) => {
+    document.addEventListener("keydown", (e) => {
       const stars = e.target.closest?.("[data-stars]");
       if (!stars) return;
       if (e.key === "Enter") {
         e.preventDefault();
-        document.getElementById("rate-menu")?.hidePopover();
+        rated(stars);
         return;
       }
       const id = stars.dataset.stars,
@@ -9857,7 +9873,7 @@
       setRating(id, n);
     });
     // Hovering shows what a click would give.
-    view.addEventListener("pointermove", (e) => {
+    document.addEventListener("pointermove", (e) => {
       const stars = e.target.closest?.("[data-stars]");
       if (!stars) return;
       const star = e.target.closest(".star");
@@ -9873,7 +9889,7 @@
         .forEach((s, k) => s.style.setProperty("--h", Math.max(0, Math.min(2, n - k * 2)) * 50));
       stars.classList.add("is-hover");
     });
-    view.addEventListener("pointerout", (e) => {
+    document.addEventListener("pointerout", (e) => {
       const stars = e.target.closest?.("[data-stars]");
       if (stars && !stars.contains(e.relatedTarget)) stars.classList.remove("is-hover");
     });

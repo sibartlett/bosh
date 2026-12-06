@@ -1302,7 +1302,6 @@
     // For administrators: Manage's items at the foot of the work's More menu,
     // and each copy's files. A work waiting for a match, or still being
     // fetched, has no match to fix yet.
-    const unmatched = [...serverSample.needsMatch, ...serverSample.noMetadata].some((n) => n.id === id);
     const more =
       view.querySelector("#more-menu") ||
       (() => {
@@ -1317,19 +1316,7 @@
       })();
     more.insertAdjacentHTML(
       "beforeend",
-      `${more.children.length ? "<hr>" : ""}<div class="adm-items">
-        <p class="menu-head">For administrators</p>
-        ${
-          unmatched
-            ? serverSample.needsMatch.some((n) => n.id === id) && !S.matched[id]
-              ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
-              : ""
-            : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
-        <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
-        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>`
-        }
-        <button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button>
-      </div>`,
+      `${more.children.length ? "<hr>" : ""}<div class="adm-items"><p class="menu-head">For administrators</p>${adminItems(id)}</div>`,
     );
     const files = document.createElement("section");
     files.className = "adm adm-files";
@@ -1357,23 +1344,29 @@
         .join("")}</ul></details>`;
     view.append(files);
   }
-  // A card's ⋯, for administrators: at most two fixes, as its page has them
-  // (DESIGN.md › From a card): the match (Choose the match while it waits for
-  // one) and the artwork. A work still being fetched has neither yet. Edit
-  // details, Episode order and Scan its folder stay in the page's More.
-  window.boshCardAdminItems = (id) => {
-    if (!mock.admin) return "";
-    const kind = window.boshPlaceholderKind?.(id);
-    if (kind === "fetching" || kind === "arriving") return "";
-    // Once matched, its details are on the way: no fix yet, as on its page.
-    if (kind === "match" && S.matched[id]) return "";
-    const waiting = kind === "match";
-    const items = waiting
-      ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
-      : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
-        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>`;
-    return `<hr><div class="adm-items" data-work-id="${esc(id)}"><p class="menu-head">For administrators</p>${items}</div>`;
-  };
+  // A work's items for administrators, in the order its page's More has
+  // them: the match (Choose the match while it waits for one), Episode order
+  // for a show, Edit details, Choose artwork, then Scan its folder. A work
+  // without its details (waiting for a match, on the way, or just found) has
+  // no match to fix yet. A card's ⋯ holds the same behind Manage
+  // (collections.js), each marked with its work so it opens over the grid.
+  function adminItems(id) {
+    const show = shows.find((x) => x.id === id);
+    const placeholder =
+      Boolean(window.boshPlaceholderKind?.(id)) ||
+      [...serverSample.needsMatch, ...serverSample.noMetadata].some((n) => n.id === id);
+    const waiting = serverSample.needsMatch.some((n) => n.id === id) && !S.matched[id];
+    const scan = `<button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button>`;
+    if (placeholder)
+      return `${waiting ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>` : ""}${scan}`;
+    return `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
+        ${show ? `<button type="button" data-open="order">${svg("list")}<span>Episode order<small>${orderNames[showOrders[id] || "aired"]}</small></span></button>` : ""}
+        <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
+        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>
+        ${scan}`;
+  }
+  window.boshCardManage = (id) =>
+    mock.admin ? `<div class="adm-items" data-work-id="${esc(id)}">${adminItems(id)}</div>` : "";
   window.boshChosenPoster = (id) => S.art[id]?.poster;
   // A sample TMDB id for each work: Tenet's and Slow Horses' real ones, else made from the id.
   const tmdbOf = (id) =>
@@ -1402,28 +1395,19 @@
     if (!mock.admin) return;
     if (show.raw) {
       // A show waiting for a match: its More holds the administrators' items alone.
-      const waiting = serverSample.needsMatch.some((n) => n.id === show.id) && !S.matched[show.id];
-      view.querySelector(".sheet-actions").insertAdjacentHTML(
-        "beforeend",
-        `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon("more")}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for ${esc(show.title)}"><div class="adm-items">
-        <p class="menu-head">For administrators</p>
-        ${waiting ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>` : ""}
-        <button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button></div></div>`,
-      );
+      view
+        .querySelector(".sheet-actions")
+        .insertAdjacentHTML(
+          "beforeend",
+          `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon("more")}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for ${esc(show.title)}"><div class="adm-items"><p class="menu-head">For administrators</p>${adminItems(show.id)}</div></div>`,
+        );
       return;
     }
     const more = view.querySelector("#more-menu");
     if (!more) return;
     more.insertAdjacentHTML(
       "beforeend",
-      `<hr><div class="adm-items">
-        <p class="menu-head">For administrators</p>
-        <button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(show.id)}</small></span></button>
-        <button type="button" data-open="order">${svg("list")}<span>Episode order<small>${orderNames[showOrders[show.id] || "aired"]}</small></span></button>
-        <button type="button" data-open="meta">${svg("pencil")}<span>Edit details<small>Title, summary, genres and more</small></span></button>
-        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>
-        <button type="button" data-scan-folder>${svg("scan")}<span>Scan its folder<small>Look for changed or new files now</small></span></button>
-      </div>`,
+      `<hr><div class="adm-items"><p class="menu-head">For administrators</p>${adminItems(show.id)}</div>`,
     );
   }
   function showFixDialog(work) {
@@ -1529,6 +1513,21 @@
     dialog.close();
     say(`Matched to ${c.title} (${c.year}). Bosh is fetching its details.`);
     flashOnPage(`Matched to <strong>${esc(c.title)} (${c.year})</strong>. Bosh is fetching its details and artwork.`);
+  }
+  // A work's card on this page, by its ⋯.
+  const cardOf = (id) =>
+    [...view.querySelectorAll(".card :is([data-card-more], [data-show-card-more])")]
+      .find((b) => (b.dataset.cardMore || b.dataset.showCardMore) === id)
+      ?.closest(".card");
+  // An item chosen in a card's ⋯: its menu closes and focus goes back to the ⋯,
+  // so a dialog opened from it returns there too.
+  function fromCard(el) {
+    const card = el.closest("#card-menu");
+    if (!card) return false;
+    const trigger = document.querySelector(".card-more[aria-expanded=true]");
+    card.hidePopover();
+    trigger?.focus();
+    return true;
   }
   function flashOnPage(html) {
     view.querySelector(".page-flash")?.remove();
@@ -1662,8 +1661,11 @@
         const st = draft.now[f[0]];
         S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
       }
-      if (changed.some((f) => f[0] === "title"))
+      if (changed.some((f) => f[0] === "title")) {
         view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
+        // Chosen from a card's ⋯: its card shows the new title at once.
+        cardOf(draft.film[0])?.querySelector(".entry strong")?.replaceChildren(draft.now.title.value);
+      }
       const words = changed.map((f) => f[1].toLowerCase());
       const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
       const title = S.meta[draft.film[0]].title?.value || name;
@@ -1678,13 +1680,8 @@
     const poster = view.querySelector(".sheet-poster");
     if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
     // Chosen from a card's ⋯: the card shows it at once, in place.
-    if (kinds.includes("poster"))
-      view.querySelectorAll(`.card :is([data-card-more], [data-show-card-more])`).forEach((b) => {
-        if ((b.dataset.cardMore || b.dataset.showCardMore) === draft.film[0]) {
-          const img = b.closest(".card").querySelector(".cover img");
-          if (img) img.src = draft.now.poster;
-        }
-      });
+    const img = kinds.includes("poster") && cardOf(draft.film[0])?.querySelector(".cover img");
+    if (img) img.src = draft.now.poster;
     draft = null;
     dialog.close();
     say(
@@ -2041,12 +2038,7 @@
     if (opener) {
       document.getElementById("more-menu")?.hidePopover();
       // From a card's ⋯: its work, and focus goes back to that ⋯ on close.
-      const card = opener.closest("#card-menu");
-      if (card) {
-        const trigger = document.querySelector(".card-more[aria-expanded=true]");
-        card.hidePopover();
-        trigger?.focus();
-      }
+      fromCard(opener);
       const workId = opener.closest("[data-work-id]")?.dataset.workId || location.hash.split("/")[1];
       if (opener.dataset.open === "choose") {
         chooseDialog(workId);
@@ -2068,6 +2060,12 @@
       dialog.close();
       if (value === was) return;
       showOrders[id] = value;
+      // Chosen from a card: nothing on the grid is renumbered, so it's said,
+      // and focus stays on the card's ⋯.
+      if (!view.querySelector(".film-sheet")) {
+        say(`${show.title} now goes by ${orderInLine[value]}. Bosh is numbering its seasons and episodes again.`);
+        return;
+      }
       route();
       flashOnPage(
         `${esc(show.title)} now goes by ${orderInLine[value]}. Bosh is numbering its seasons and episodes again.`,
@@ -2085,6 +2083,11 @@
     }
     if (t.closest("[data-scan-folder]")) {
       document.getElementById("more-menu")?.hidePopover();
+      // From a card's ⋯ (Manage): said, and focus back to that ⋯.
+      if (fromCard(t)) {
+        say("Scanning its folder. Its card changes when it’s done.");
+        return;
+      }
       flashOnPage("Scanning its folder. Changes show here when it’s done.");
       say("Scanning its folder.");
       return;

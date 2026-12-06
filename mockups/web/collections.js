@@ -31,6 +31,9 @@
     close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
     plus: "M12 5v14M5 12h14",
     more: "M5 12h.01M12 12h.01M19 12h.01",
+    back: "M14.5 6l-6 6 6 6",
+    forward: "M9.5 6l6 6-6 6",
+    star: "M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z",
     bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0",
     bellOff: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0 M4 4l16 16",
     check: "M5 12.5l4.5 4.5L19 7.5",
@@ -2673,12 +2676,68 @@
     }
     return m;
   }
-  // Opens a card's menu under its ⋯ (a sheet on phones): `title` heads it,
-  // `items` are what the card's page has for it.
-  function openCardMenu(b, title, items) {
+  // A card's menu holds what its page's More holds (DESIGN.md › From a card).
+  // Two items open a second level inside it, with a back step (Escape too),
+  // a sheet on phones as the first is: **Rate**, the page's five stars, and
+  // **Manage** (administrators), the page's "For administrators" items.
+  let cardState = null;
+  const levelItem = (name, label) =>
+    `<button type="button" data-card-level="${name}" aria-haspopup="true">${label}${ic("forward", "cl-icon menu-chev")}</button>`;
+  const rateItem = (id) => {
+    const r = ratings[id] || 0;
+    return levelItem(
+      "rate",
+      `${ic("star")}<span>${r ? `Rated ${starShort(r)}<small>${starWords(r)}</small>` : "Rate"}</span>`,
+    );
+  };
+  function placeCardMenu() {
+    const m = cardMenu(),
+      b = cardTrigger;
+    if (phone() || !b?.isConnected) {
+      m.style.cssText = "";
+      return;
+    }
+    const r = b.getBoundingClientRect(),
+      w = m.offsetWidth,
+      h = m.offsetHeight;
+    m.style.inset = "auto";
+    m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
+    m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
+  }
+  function drawCardMenu(focus) {
+    const m = cardMenu(),
+      st = cardState;
+    const done = `<button type="button" class="menu-done" data-card-done>Done</button>`;
+    m.dataset.level = st.level || "";
+    if (st.level === "manage" || st.level === "rate") {
+      m.setAttribute("aria-label", `${st.level === "rate" ? "Your rating" : "Manage"}, ${st.title}`);
+      m.innerHTML = `<div class="menu-top"><button type="button" class="menu-back" data-card-back aria-label="Back to More for ${esc(st.title)}">${ic("back")}<span>${esc(st.title)}</span></button>${done}</div>${
+        st.level === "rate"
+          ? `<div class="card-rate" data-rate-for="${st.rate}">${rateBody(st.rate)}</div>`
+          : `<p class="menu-head">Manage</p>${st.manage}`
+      }`;
+    } else {
+      m.setAttribute("aria-label", `More for ${st.title}`);
+      m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(st.title)}</h2>${done}</div>${st.items.replace("<!--rate-->", st.rate ? rateItem(st.rate) : "")}${
+        st.manage ? `<hr>${levelItem("manage", `${ic("edit")}<span>Manage</span>`)}` : ""
+      }`;
+    }
+    placeCardMenu();
+    setTimeout(
+      () =>
+        (
+          (focus && m.querySelector(focus)) ||
+          m.querySelector("[data-stars]") ||
+          m.querySelector("a, button:not([data-card-done], [data-card-back])")
+        )?.focus(),
+      30,
+    );
+  }
+  // Opens a card's menu under its ⋯: `title` heads it, `items` are its page's
+  // (`<!--rate-->` where Rate goes, for `rate`, the work's id), and `manage`
+  // the page's items for administrators, behind Manage.
+  function openCardMenu(b, title, items, { manage = "", rate = null } = {}) {
     const m = cardMenu();
-    m.setAttribute("aria-label", `More for ${title}`);
-    m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(title)}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>${items}`;
     // Another card's menu still open: close it first, so the browser takes
     // this card as the one to hand focus back to, and its ⋯ isn't expanded.
     if (m.matches(":popover-open") && cardTrigger !== b) {
@@ -2688,19 +2747,45 @@
       m.hidePopover();
       was?.focus();
     }
+    cardState = { title, items, manage, rate, level: "" };
     pickTrigger = cardTrigger = b;
     m.showPopover();
     b.setAttribute("aria-expanded", "true");
-    if (!phone()) {
-      const r = b.getBoundingClientRect(),
-        w = m.offsetWidth,
-        h = m.offsetHeight;
-      m.style.inset = "auto";
-      m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
-      m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
-    } else m.style.cssText = "";
-    setTimeout(() => m.querySelector("a, button:not([data-card-done])")?.focus(), 30);
+    drawCardMenu();
   }
+  // A star chosen, or Enter on them (index.html): back to the menu, its Rate
+  // showing the rating.
+  window.boshRated = () => {
+    if (cardState?.level !== "rate") return;
+    cardState.level = "";
+    drawCardMenu('[data-card-level="rate"]');
+  };
+  document.addEventListener("click", (e) => {
+    const lv = e.target.closest?.("#card-menu [data-card-level]");
+    if (lv) {
+      cardState.level = lv.dataset.cardLevel;
+      drawCardMenu();
+      return;
+    }
+    if (e.target.closest?.("#card-menu [data-card-back]")) {
+      const was = cardState.level;
+      cardState.level = "";
+      drawCardMenu(`[data-card-level="${was}"]`);
+    }
+  });
+  // Escape in a second level steps back, as its back control does.
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !cardState?.level || !e.target.closest?.("#card-menu")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const was = cardState.level;
+      cardState.level = "";
+      drawCardMenu(`[data-card-level="${was}"]`);
+    },
+    true,
+  );
   window.boshOpenCardMenu = openCardMenu;
   document.addEventListener(
     "click",
@@ -2716,7 +2801,8 @@
           b,
           window.boshPlaceholderTitle?.(id) || bareTitle(f[1], f[2]),
           `<a href="#play/${id}/start">${ic("play")}<span>Play</span></a>
-    <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>${window.boshCardAdminItems?.(id) || ""}`,
+    <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>`,
+          { manage: window.boshCardManage?.(id) },
         );
         return;
       }
@@ -2727,8 +2813,9 @@
         `${window.queueMenuItems?.(id) || ""}
     <a href="#play/${id}/${watchState(id) === "In progress" ? "resume" : "start"}">${ic("play")}<span>${watchState(id) === "In progress" ? "Resume" : "Play"}</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
-    ${window.playlistMenuItems(id, "film")}
-    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}${window.boshCardAdminItems?.(id) || ""}`,
+    <!--rate-->${window.playlistMenuItems(id, "film")}
+    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}`,
+        { manage: window.boshCardManage?.(id), rate: id },
       );
     },
     true,
@@ -2811,7 +2898,8 @@
         b,
         show.title,
         `<a href="#play/${show.id}/1/${show.seasons[0].episodes[0][0]}/start">${ic("play")}<span>Play episode 1</span></a>
-    <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
+    <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>`,
+        { manage: window.boshCardManage?.(show.id) },
       );
       return;
     }
@@ -2829,9 +2917,10 @@
       `${window.queueMenuItems?.(next ? `${show.id}/${next.season}/${next.ep[0]}` : "") || ""}
     <a href="#play/${play}">${ic("play")}<span>${next?.state.kind === "playing" ? "Resume" : "Play"}<small>${epCode(show, next ? next.season : first.number, next ? next.ep : first.episodes[0])}</small></span></a>
     <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
-    ${window.playlistMenuItems(show.id, "show")}
+    <!--rate-->${window.playlistMenuItems(show.id, "show")}
     ${limited ? "" : `<button type="button" data-show-card-watched="${show.id}" data-watched="${watched}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark all as unwatched<small>Every episode shows as not seen</small>" : `Mark all as watched<small>All ${sum.aired.length} episodes out so far</small>`}</span></button>`}
-    <button type="button" data-show-card-follow="${show.id}">${ic(follows ? "bellOff" : "bell")}<span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
+    <button type="button" data-show-card-follow="${show.id}">${ic(follows ? "bellOff" : "bell")}<span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>`,
+      { manage: window.boshCardManage?.(show.id), rate: show.id },
     );
   }
   document.addEventListener("click", (e) => {
@@ -2894,10 +2983,9 @@
   });
 
   /* ---------- A collection's and a playlist's card menu ---------- */
-  // What the card's page has, nothing more: its viewing actions, and at most
-  // two fixes for administrators (DESIGN.md › From a card). A collection's
-  // Play and Shuffle, then Edit and Choose artwork; Show as a row on Home is
-  // its page's alone. A playlist's Play, Shuffle (with two or more) and its edit.
+  // What the card's page has, nothing more (DESIGN.md › From a card): a
+  // collection's Play and Shuffle, then Manage (Edit, Choose artwork, Show as
+  // a row on Home); a playlist's Play, Shuffle (with two or more) and its edit.
   // A page's Play next and Add to queue aren't there, so neither is here.
   document.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-cl-card-more]");
@@ -2911,12 +2999,15 @@
       const play = ids.length
         ? `<a href="#play/${first}/start">${ic("play")}<span>Play</span></a><a href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}<span>Shuffle</span></a>`
         : "";
-      const admin = mock.admin
-        ? `${play ? "<hr>" : ""}<p class="menu-head">For administrators</p><a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
-    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>`
+      const onHome = rows.home.includes(c.id);
+      // Manage: its page's More's items for administrators, in its order.
+      const manage = mock.admin
+        ? `<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
+    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
+    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>`
         : "";
-      if (!play && !admin) return;
-      openCardMenu(b, c.name, play + admin);
+      if (!play && !manage) return;
+      openCardMenu(b, c.name, play, { manage });
       return;
     }
     const pb = e.target.closest?.("[data-pl-card-more]");
@@ -2934,6 +3025,16 @@
         p.name,
         `${play}<a href="#playlists/${p.id}/edit">${ic("edit")}<span>${p.kind === "smart" ? "Edit the rule<small>Its name and rule</small>" : "Rename<small>Its name</small>"}</span></a>`,
       );
+      return;
+    }
+    const h = e.target.closest?.("[data-cl-card-home]");
+    if (h) {
+      const id = h.dataset.clCardHome;
+      const on = rows.home.includes(id);
+      rows.home = on ? rows.home.filter((x) => x !== id) : [...rows.home, id];
+      cardMenu().hidePopover();
+      pickTrigger?.focus();
+      say(on ? "Taken off Home." : `On Home, as row ${rows.home.length}, for everyone.`);
       return;
     }
     const a = e.target.closest?.("[data-cl-card-art]");

@@ -1168,37 +1168,43 @@ with focus, which is tinted.
   stop of its own, or a grid would have twice as many: the context-menu
   key or Shift+F10 on a card opens it, as a long-press does, and a screen
   reader reaches it as a button. Backing out returns focus to it. It
-  opens the card's menu. **A card's ⋯ holds its page's viewing actions,
-  plus at most two administrator fixes (the match or the details, and the
-  artwork). Everything else is on the page.** The fixes sit under a rule
-  headed "For administrators" and open the same dialog as on the page,
-  over the grid; closing it returns focus to the ⋯, and the card changes
-  in place (a new poster at once). A limited profile's menu leaves out
-  what its page leaves out, and nothing is in a card's menu that its page
-  doesn't have:
-  - **A film or show**: Play next and Add to queue while something
-    plays, Play or Resume (a show's next episode), My List, Add to a
-    playlist (and, for administrators, Add to a collection, as on the
-    page), Mark as watched (Mark all as watched for a show; not on a
-    limited profile's cards, though its page's More still has it), and a
-    show's Follow. For administrators: **Fix the match** and **Choose
-    artwork**; on a work waiting for a match, **Choose the match** alone,
-    and on one still being fetched, neither. A work shown as a placeholder (waiting for a
-    match, or its details on the way) has what its page has: Play (Play
-    episode 1 for a show) and My List, then that fix.
-  - **A collection**: Play and Shuffle; for administrators, Edit (or Edit
-    the rule) and **Choose artwork**.
+  opens the card's menu. **A card's ⋯ holds what its page's More holds,
+  with the administrators' items behind Manage.** Two items open a second
+  level inside the menu, ending in a chevron: **Rate**, the page's five
+  stars ("Rated 4½" once rated), which goes back to the menu once a star
+  is chosen; and **Manage**, after a rule with a pencil, for administrators
+  only, holding exactly the page's "For administrators" items in its
+  order. A level has a back step named for the card at its top (Escape
+  too), which returns focus to the item that opened it; on phones it's the
+  same sheet. Its dialogs open over the grid, and closing one returns
+  focus to the ⋯; the card changes in place (a new poster or title at
+  once). A limited profile's menu leaves out what its page leaves out:
+  - **A film**: Play next and Add to queue while something plays, Play or
+    Resume, My List, Rate, Add to a playlist (and Add to a collection for
+    administrators), Mark as watched (not for a limited profile), then
+    Manage: Fix the match, Edit details, Choose artwork, Scan its folder.
+    An administrator's has 8 items, Manage last; a member's 5.
+  - **A show**: the same, Mark all as watched in its place, and Follow;
+    Manage adds Episode order after Fix the match. Chosen from a card it
+    opens over the grid as the others do; its "Bosh is numbering its
+    seasons and episodes again" is said, as nothing on a grid is
+    renumbered.
+  - **A work shown as a placeholder** (waiting for a match, its details on
+    the way, or just found): what its page has, Play (Play episode 1 for a
+    show) and My List; Manage holds Choose the match (while it waits) and
+    Scan its folder.
+  - **A collection**: Play and Shuffle; Manage holds Edit (or Edit the
+    rule), **Choose artwork** and **Show as a row on Home**, a check with
+    where it sits.
   - **A box set**: Play, from the first film here the person hasn't
-    watched, named as on its page; for administrators, Edit, where its
-    poster and backdrop are chosen (its page has no Choose artwork of its
-    own). No Shuffle.
+    watched, named as on its page; Manage holds Edit, where its poster and
+    backdrop are chosen. No Shuffle.
   - **A playlist**: Play, Shuffle (with two or more), and Rename (Edit
-    the rule for a smart one), as its page's More.
-  Page-only: Edit details, Scan its folder, Episode order, Show as a row
-  on Home, Change the order and the Delete items. A collection's, box
-  set's or playlist's page has no Play next or Add to queue, so their
-  menus don't either. A watcher's collection with nothing in it for them
-  has no ⋯. A TV has none: OK opens the page, where More is.
+    the rule for a smart one), as its page's More: they're the owner's,
+    not administrators', so there's no Manage.
+  A collection's, box set's or playlist's page has no Play next or Add to
+  queue, so their menus don't either. A watcher's collection with nothing
+  in it for them has no ⋯. A TV has none: OK opens the page, where More is.
 - **From the player**: the queue's Now playing row has **Add to a
   playlist** (a list with a plus); Up next's head adds **Save as a
   playlist** beside Shuffle and Clear, with two or more, which names it

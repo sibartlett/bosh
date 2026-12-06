@@ -214,9 +214,9 @@
       started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === "Watched");
     return { next, label: started ? `Play ${ownTitle(b, bareTitle(film(next[0])[1], next[2]))}` : "Play" };
   }
-  // A box set card's menu: Play, then Edit for administrators. Its page has
-  // no Shuffle, no queue items and no Choose artwork (that's in Edit), so
-  // neither has this.
+  // A box set card's menu: Play, then Manage (Edit) for administrators. Its
+  // page has no Shuffle, no queue items and no Choose artwork (that's in Edit),
+  // so neither has this.
   document.addEventListener("click", (e) => {
     const t = e.target.closest?.("[data-bs-card-more]");
     if (!t) return;
@@ -224,11 +224,11 @@
     const b = sets.find((x) => x.id === t.dataset.bsCardMore);
     if (!b || !had(b).length) return; // listed only with two or more here
     const { next, label } = playOf(b);
-    window.boshOpenCardMenu(
-      t,
-      b.name,
-      `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>${mock.admin ? `<hr><p class="menu-head">For administrators</p><a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>` : ""}`,
-    );
+    window.boshOpenCardMenu(t, b.name, `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>`, {
+      manage: mock.admin
+        ? `<a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>`
+        : "",
+    });
   });
   function boxSetView(b) {
     const lib = libFor(b),
