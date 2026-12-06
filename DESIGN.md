@@ -843,12 +843,8 @@ by a rule, so a cover never tells anyone how a collection is made
    box set's adds none (the mockup's stock pictures are lettered to stand
    in for that title).
 2. **Otherwise, an automatic cover**: the posters of its cover works
-   (picked as below) as a **poster wall** (`.cc-auto.wall`), so no flat
-   color shows and no film leads. With five or more: the left column two
-   whole posters, the right column set half a poster lower, so its middle
-   poster stands whole between the foot of one above and the head of one
-   below (three whole, two halves), as on a wall of them. With four or
-   fewer it's **four whole posters** (`.cc-auto.quad`), as follows. The cover is a 2×2 of cells, each itself 2:3 (half the
+   (picked as below) as **four whole posters** (`.cc-auto.quad`), so no
+   flat color shows and no film leads. The cover is a 2×2 of cells, each itself 2:3 (half the
    cover's width and height, less a 2 px seam of `night`), so every
    poster is whole, uncropped and the same size. Three works: the first
    two above, the third across the foot, cropped to a band 40 % down it. Two:
@@ -862,12 +858,14 @@ by a rule, so a cover never tells anyone how a collection is made
    playlist's 2×2 is square, a collection's 2:3. What it costs: each film
    is half a poster's width, so at a phone's two-across grid a title is
    still known, but on a shelf at 120 px or the rows page's 48 px no
-   single film is. The other arrangements weighed are on `#covers`: four
-   whole posters always (Q, the plainest), the front poster framed by the
-   next two (F, the runner-up when one film
-   should lead), the same balanced (F2), three in a row overlapping (G),
-   a tight fan on a field of its front poster's color or on its own blur,
-   the front poster with the next two as wings, and three strips.
+   single film is. The other arrangements weighed are on `#covers`: a
+   poster wall of five, the right column half a poster lower (Q2, set
+   aside: its halves crop titles at the edges, and next to Q's fallback a
+   grid shows two patterns), the front poster framed by the next two (F,
+   the runner-up when one film should lead), the same balanced (F2),
+   three in a row overlapping (G), a tight fan on a field of its front
+   poster's color or on its own blur, the front poster with the next two
+   as wings, and three strips.
    - **Each viewer's own**: a collection made for whoever is looking
      shows the works that viewer sees, so it differs by profile, as its
      grid does; one that leaves a viewer nothing shows what it would hold.
@@ -885,17 +883,20 @@ by a rule, so a cover never tells anyone how a collection is made
      the web client draws nothing but the picture. Until it's made (the
      first time it's asked for), the poster in its first cell stands in.
 3. **Only an empty collection gets a drawn cover**, by the client (the
-   server has no picture for it): a **title card**. Its name in the
-   display face, `on-night`, set at the foot (9 % in from the sides, 8 %
-   up) under a hairline of `on-night` at 40 %, on one of four dark fields
-   mixed from `night` with `forest` or a profile color, picked by the
-   collection, with a soft light from the top left and an `on-night`
-   hairline edge so it holds on dark paper. No rule's mark. It says the
-   name twice (it's under the card too), and that's the point: a
-   collection with nothing in it yet is still a thing of its own, as a
-   chosen poster carrying its title is. The other ways weighed are on
-   `#covers`: the 2×2's four cells as quiet tiles, the collection's mark on
-   a glow, and the dashed cells before.
+   server has no picture for it): a **big initial**. The first letter of
+   its name (after a leading "The", "A" or "An"), in the display face at
+   1.5 times the cover's width, set from the right edge and 30 % below the
+   foot so the edges crop it; filled with a light of the field's own hue
+   fading into a second, and a glow of that hue behind it at the foot.
+   The name, small (10 % of the width) in the display face, `on-night`,
+   at the top left. On one of four dark fields mixed from `night` with
+   `forest` or a profile color, picked by the collection, each with its
+   own pair of hues, and an `on-night` hairline edge so it holds on dark
+   paper. No rule's mark. Each empty collection gets its own letter and
+   color, like a book jacket, so a new one looks made, not missing; the
+   letter crops away the moment it holds a film. The other ways weighed
+   are on `#covers`: a spotlight on an empty stage, two soft lights placed
+   by the name, a title card, and the dashed cells first drawn.
 
 It stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is its own poster on two blank
@@ -3778,12 +3779,12 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **A collection's cover** (#485, waiting on the owner): a poster wall,
-  four whole posters below five (recommended), four whole posters always, framed by the next two (F), F balanced (F2),
+- **A collection's cover** (#485, waiting on the owner): four whole
+  posters (chosen), a poster wall (set aside), framed by the next two (F), F balanced (F2),
   three in a row (G), center and wings, a tight fan on its own blur or a
   flat field, or three strips (`#covers`); the server composes whichever
-  is chosen. An empty one as a title card (recommended), quiet tiles, a
-  mark on a glow, or dashed cells. A playlist keeps its square 2×2 (recommended), apart from a
+  is chosen. An empty one as a big initial (recommended), a spotlight,
+  two lights placed by the name, a title card, or dashed cells. A playlist keeps its square 2×2 (recommended), apart from a
   collection's 2:3 by shape. A library's collections not showing the
   same posters, picked once on the server (recommended) or dropped; an
   automatic backdrop from the first work, with None to opt out

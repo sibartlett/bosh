@@ -513,11 +513,12 @@
   // (three in a row, overlapping), and strips (three slices edge to edge).
   // ?cover= shows another across the mockup.
   const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "frame2", "quad", "wall", "row3", "strips"];
-  // The empty cover: the name set as a title card (the recommended), four
+  // The empty cover: the name's first letter, huge and cropped (the
+  // recommended), a spotlight, two lights placed by the name, a title card,
   // quiet tiles, or the collection's mark on a glow (?empty=).
-  const EMPTY_STYLES = ["tiles", "title", "glow", "dashed"];
-  const emptyStyle = EMPTY_STYLES.find((k) => k === new URLSearchParams(location.search).get("empty")) || "title";
-  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "wall";
+  const EMPTY_STYLES = ["monogram", "spotlight", "aurora", "title", "tiles", "glow", "dashed"];
+  const emptyStyle = EMPTY_STYLES.find((k) => k === new URLSearchParams(location.search).get("empty")) || "monogram";
+  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "quad";
   const tones = ["forest", "deep", "night", "primary"];
   const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
   // Posters that haven't arrived, for the sample that shows one passed over.
@@ -568,6 +569,20 @@
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-tiles ${tone} ${cls}"><span></span><span></span><span></span><span></span></span>`;
     if (how === "title")
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-title ${tone} ${cls}"><span class="cc-e-name" aria-hidden="true">${esc(name || "Untitled")}</span></span>`;
+    const label = esc(name || "Untitled");
+    if (how === "monogram") {
+      const initial = esc([...(name || "U").replace(/^(the|a|an)\s+/i, "").trim()][0]?.toUpperCase() || "U");
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-mono ${tone} ${cls}"><span class="cc-e-letter" aria-hidden="true">${initial}</span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
+    }
+    if (how === "spotlight")
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-spot ${tone} ${cls}"><span class="cc-e-beam"></span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
+    if (how === "aurora") {
+      // Where the two lights fall comes from the name, so no two look alike.
+      const h = [...(name || key || "x")].reduce((t, ch) => (t * 31 + ch.charCodeAt(0)) >>> 0, 7);
+      const at = (n, lo, hi) => lo + (n % (hi - lo));
+      const pos = `--x1:${at(h, 5, 60)}%;--y1:${at(h >>> 5, 5, 45)}%;--x2:${at(h >>> 10, 40, 95)}%;--y2:${at(h >>> 15, 35, 75)}%`;
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-aurora ${tone} ${cls}"><span class="cc-e-lights" style="${pos}"></span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
+    }
     if (how === "glow")
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-glow ${tone} ${cls}">${ic("collection", "cc-e-mark")}</span>`;
     return null;
@@ -2840,14 +2855,14 @@
       [
         "quad",
         "Q · Four whole posters",
-        "",
+        "chosen",
         "Four posters, each 2:3 at half size, whole and equal, with hairline gaps. Three: two above and the third across the foot, cropped to its middle. Two: side by side, cropped. Apart from a playlist by its shape: a playlist is square.",
       ],
       [
         "wall",
         "Q2 · Poster wall",
-        "recommended",
-        "Q with five: the left column two whole posters, the right one set half a poster lower, so a whole poster sits between two halves, as on a wall of them. Three whole, two halves; with fewer than five, Q.",
+        "",
+        "Q with five: the left column two whole posters, the right one set half a poster lower, so a whole poster sits between two halves. Set aside: the halves crop titles at the edges, and beside Q’s fallback a grid shows two patterns.",
       ],
       [
         "row3",
@@ -2885,19 +2900,25 @@
     const names = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
     const ways = [
       [
-        "tiles",
-        "Quiet tiles",
-        "",
-        "The 2×2’s four cells, filled in the field’s own tones and lit from the top left: the shape of posters still to come. No name, no mark.",
+        "monogram",
+        "Big initial",
+        "recommended",
+        "The name’s first letter, huge in the display face and cropped by the edge, lit in the field’s own hue, with the name small at the top. Each collection gets its own letter and color, like a book jacket.",
       ],
       [
-        "title",
-        "Title card",
-        "recommended",
-        "The name set at the foot in the display face, under a hairline, like a book’s cover. The name is under the card too, so it says it twice.",
+        "spotlight",
+        "Spotlight",
+        "",
+        "A beam from above onto an empty stage, the name in its pool of light: nothing showing yet.",
       ],
-      ["glow", "Mark on a glow", "", "The collection’s mark, large and quiet, on a soft glow of the field."],
-      ["dashed", "Dashed frames (before)", "", "The four cells dashed, as before."],
+      [
+        "aurora",
+        "Two lights",
+        "",
+        "Two soft lights in the field’s hues, placed by the name so no two collections match, and the name at the foot.",
+      ],
+      ["title", "Title card (before)", "", "The name at the foot in the display face, under a hairline."],
+      ["dashed", "Dashed frames (first)", "", "The four cells dashed, as first drawn."],
     ];
     return ways
       .map(
@@ -2960,8 +2981,9 @@
   <a href="${go("cover=frame2", "#library/collections")}">Movies → Collections, balanced frame (F2)</a>
   <a href="${go("cover=frame", "#library/collections")}">Movies → Collections, framed by the next two (F)</a>
   <a href="${go("cover=quad", "#library/collections")}">Movies → Collections, four whole posters (Q)</a>
-  <a href="${go("empty=tiles", "#library/collections")}">The empty cover as quiet tiles</a>
-  <a href="${go("empty=glow", "#library/collections")}">The empty cover as a mark on a glow</a>
+  <a href="${go("empty=spotlight", "#library/collections")}">The empty cover as a spotlight</a>
+  <a href="${go("empty=aurora", "#library/collections")}">The empty cover as two lights</a>
+  <a href="${go("empty=title", "#library/collections")}">The empty cover as a title card</a>
   <a href="${go("cover=row3", "#library/collections")}">Movies → Collections, three in a row (G)</a>
   <a href="${go("sheet=perf&cover=fan3", "#covers")}">60 covers, for scrolling (try each ?cover=)</a>
   <a href="${go("", "#collection/oscar-nights")}">A chosen poster and backdrop</a>

@@ -1934,16 +1934,16 @@
 }
 /* Empty: the frames drawn, dashed, on one of four dark fields picked by the collection. */
 .cover.cc-empty {
-  background: var(--color-forest);
+  background-color: var(--color-forest);
 }
 .cover.cc-empty.tone-deep {
-  background: color-mix(in srgb, var(--color-profile-heather) 34%, var(--color-night));
+  background-color: color-mix(in srgb, var(--color-profile-heather) 34%, var(--color-night));
 }
 .cover.cc-empty.tone-night {
-  background: color-mix(in srgb, var(--color-profile-sky) 30%, var(--color-night));
+  background-color: color-mix(in srgb, var(--color-profile-sky) 30%, var(--color-night));
 }
 .cover.cc-empty.tone-primary {
-  background: color-mix(in srgb, var(--color-profile-sand) 30%, var(--color-night));
+  background-color: color-mix(in srgb, var(--color-profile-sand) 30%, var(--color-night));
 }
 .cc-empty .cc-card {
   background: color-mix(in srgb, var(--color-night) 30%, transparent);
@@ -2023,6 +2023,99 @@
   stroke-width: 1.2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+/* The empty covers' light: one hue per field, the same in light and dark. */
+.cover.cc-empty {
+  --e-hue: 150;
+  --e-hue2: 80;
+}
+.cover.cc-empty.tone-deep {
+  --e-hue: 320;
+  --e-hue2: 20;
+}
+.cover.cc-empty.tone-night {
+  --e-hue: 235;
+  --e-hue2: 290;
+}
+.cover.cc-empty.tone-primary {
+  --e-hue: 70;
+  --e-hue2: 30;
+}
+.cc-e-label {
+  position: absolute;
+  font: var(--font-display-weight) 11cqi/1.05 var(--font-display);
+  letter-spacing: calc(-0.02em * var(--font-display-tracking));
+  color: var(--color-on-night);
+  text-wrap: balance;
+}
+/* Big initial: the name's first letter, huge and cropped, lit in the field's hue. */
+.cover.cc-e-mono {
+  overflow: hidden;
+  background-image: radial-gradient(90% 70% at 85% 95%, oklch(0.55 0.09 var(--e-hue) / 0.45), transparent 70%);
+}
+.cc-e-letter {
+  position: absolute;
+  right: -10%;
+  bottom: -30%;
+  font: var(--font-display-weight) 150cqi/1 var(--font-display);
+  letter-spacing: -0.04em;
+  background: linear-gradient(160deg, oklch(0.86 0.08 var(--e-hue)), oklch(0.6 0.11 var(--e-hue2) / 0.55) 80%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.cc-e-aurora .cc-e-label,
+.cc-e-mono .cc-e-label {
+  z-index: 1;
+}
+.cc-e-mono .cc-e-label {
+  left: 9%;
+  right: 25%;
+  top: 8%;
+  font-size: 10cqi;
+}
+/* Spotlight: a beam from above onto an empty stage, the name in its pool. */
+.cover.cc-e-spot {
+  overflow: hidden;
+  background-image:
+    radial-gradient(46% 6% at 50% 80%, oklch(0.92 0.05 var(--e-hue) / 0.5), transparent 100%),
+    linear-gradient(to bottom, transparent 80%, color-mix(in srgb, var(--color-night) 55%, transparent) 80.5%);
+}
+.cc-e-beam {
+  position: absolute;
+  inset: -4% 0 20% 0;
+  clip-path: polygon(46% 0, 54% 0, 96% 100%, 4% 100%);
+  background: linear-gradient(
+    to bottom,
+    oklch(0.95 0.04 var(--e-hue) / 0.42),
+    oklch(0.9 0.05 var(--e-hue) / 0.1) 70%,
+    oklch(0.9 0.05 var(--e-hue) / 0.18)
+  );
+  filter: blur(6px);
+}
+.cc-e-spot .cc-e-label {
+  left: 8%;
+  right: 8%;
+  bottom: 5%;
+  text-align: center;
+  font-size: 9cqi;
+}
+/* Two lights: soft lights in the field's hues, placed by the name. */
+.cover.cc-e-aurora {
+  overflow: hidden;
+}
+.cc-e-lights {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(55% 40% at var(--x1, 30%) var(--y1, 25%), oklch(0.7 0.12 var(--e-hue) / 0.75), transparent 100%),
+    radial-gradient(60% 45% at var(--x2, 70%) var(--y2, 60%), oklch(0.62 0.12 var(--e-hue2) / 0.7), transparent 100%),
+    linear-gradient(to top, color-mix(in srgb, var(--color-night) 70%, transparent), transparent 45%);
+}
+.cc-e-aurora .cc-e-label {
+  left: 9%;
+  right: 9%;
+  bottom: 8%;
 }
 /* Q2 · Poster wall: Q's left column, and a right column half a poster lower. */
 .wall .cc-card {
