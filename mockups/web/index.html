@@ -6204,7 +6204,7 @@
     const accessibleLibraries = [
       { id: "library", name: "Movies", items: films, icon: movieIcon },
       { id: "kids-movies", name: "Kids Movies", items: [], icon: movieIcon },
-      { id: "shows", name: "TV Shows", icon: "M3 7h18v13H3z M8 2l4 5 4-5" },
+      { id: "shows", name: "TV Shows", icon: tvIcon },
       { id: "playlists", name: "Playlists", icon: "M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z" },
     ];
     const playlists = [
@@ -6296,7 +6296,7 @@
     window.addEventListener("resize", positionDevicePicker);
     document.addEventListener("scroll", positionDevicePicker, true);
     function updateDevices() {
-      const symbols = { TV: "M3 7h18v13H3z M8 2l4 5 4-5", Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
+      const symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
       const playing = (i) =>
         !casts.has(i)
           ? ""
@@ -6476,7 +6476,7 @@
         search: "M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0",
         movie: movieIcon,
         filters: "M3 6h18 M6 12h12 M10 18h4",
-        tv: "M3 7h18v13H3z M8 2l4 5 4-5",
+        tv: tvIcon,
         collection: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
       };
       return `<section class="empty-state"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[symbol]}"/></svg><${level}>${escapeText(title)}</${level}><p>${escapeText(description)}</p>${action}</section>`;
@@ -8175,7 +8175,7 @@
         menu = document.getElementById("play-where");
       if (!where || !menu) return;
       const verb = where.dataset.verb,
-        symbols = { TV: "M3 7h18v13H3z M8 2l4 5 4-5", Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
+        symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
       const playing = (i) =>
         !casts.has(i)
           ? ""

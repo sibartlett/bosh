@@ -812,6 +812,9 @@
   );
   let connection = null;
   group.addEventListener("click", (e) => {
+    // Built when it's followed, as other pages rewrite the query meanwhile.
+    const still = e.target.closest(`a[href$="#home"][href*="still=none"]`);
+    if (still) still.href = stillHref();
     if (e.target.closest("[data-skip]")) scan.skip();
     if (e.target.closest("[data-finish]")) scan.finish();
     if (e.target.closest("[data-loaded]")) {
