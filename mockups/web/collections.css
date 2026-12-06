@@ -2793,3 +2793,47 @@
 .cover.cc-v.cc-v-lift.tone-primary {
   --v-field: #413322;
 }
+/* H: one empty cover shared by every empty collection (and one square for
+   every empty playlist): a deep forest night, 1.66:1 against black, with
+   the grain; a Q card's edge and shadow. */
+.cover.cc-v.cc-h {
+  --v-field: #1e382d;
+  /* Spring as a fixed value: one picture for everyone, never the profile's
+     palette. */
+  --h-spring: #c3e2a4;
+}
+.cc-h-art {
+  position: absolute;
+  inset: 0;
+}
+/* H1: one low, soft glow of spring, rising from below the card's foot. */
+.cc-h1 .cc-h-art {
+  background: radial-gradient(
+    90% 58% at 50% 112%,
+    color-mix(in oklab, var(--h-spring) 40%, var(--v-field)) 0%,
+    color-mix(in oklab, var(--h-spring) 15%, var(--v-field)) 48%,
+    transparent 100%
+  );
+}
+/* H2: a faint band along the ticket's outline (brand/icon.svg), far larger
+   than the card and cropped to one notched side and a corner; softened
+   inside its mask, as a filter on the element would blur before the mask
+   cuts it. */
+.cc-h2 .cc-h-art {
+  inset: auto;
+  left: -150cqi;
+  top: -18cqi;
+  width: 230cqi;
+  height: calc(230cqi * 36 / 52);
+  rotate: -9deg;
+  background: color-mix(in oklab, var(--h-spring) 10%, transparent);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='6 14 52 36'%3E%3Cfilter id='s'%3E%3CfeGaussianBlur stdDeviation='.35'/%3E%3C/filter%3E%3Cpath filter='url(%23s)' fill='none' stroke='%23000' stroke-width='2.2' d='M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z'/%3E%3C/svg%3E")
+    0 0 / 100% 100% no-repeat;
+}
+/* H3: the flat night, and a faint hairline frame set in from the edge: an
+   empty frame, a screen before the film. */
+.cc-h3 .cc-h-art {
+  inset: 7cqi;
+  border-radius: 2cqi;
+  box-shadow: inset 0 0 0 max(1px, 0.5cqi) color-mix(in oklab, var(--h-spring) 16%, transparent);
+}

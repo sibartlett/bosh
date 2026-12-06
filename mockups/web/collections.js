@@ -2924,7 +2924,7 @@
     <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
-    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}${glassOrNot()}${boshPalette()}`;
+    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}${glassOrNot()}${boshPalette()}${sharedEmpties()}`;
   }
   // Ids that land on four different fields, for the sheet's empty covers.
   function sampleKeys() {
@@ -2963,6 +2963,7 @@
   // (D, D2), against the current version; each as the server would draw it
   // with the image crate (specs/catalog.md#a-collections-cover).
   function variantCover(how, key, square) {
+    if (/^h[123]$/.test(how)) return sharedEmpty(how, square);
     const tone = `tone-${toneOf(key)}`;
     const shape = square ? " cc-sq" : "";
     if (how === "base") return emptyCover("quad", key, "", square ? "cc-sq" : "", "aurora");
@@ -3156,7 +3157,7 @@
         "bare-q1-lift-bosh",
         "F · E′ in Bosh’s palette",
         `E′ exactly (no glass, the same strength, softness, grain and edge), its colors from Bosh’s own palette only, never a profile’s theme, as the server draws one picture for everyone. ${BOSH_PAIRS.length} pairs, each a field (forest, moss, sky, sand or heather: dark tokens, or night tinted toward a light; 1.6–1.9:1 against black) and two lights (spring, accent, sky, sand, heather, and gold: caution’s dark value); the id picks one, from the hash that places the lights, taken over the id followed by “:pair”.`,
-        "recommended",
+        "set aside for H",
       ],
     ];
     const sheet = ([how, name, line, tag]) => {
@@ -3193,6 +3194,55 @@
       .join(
         "",
       )}<section class="cc-sheet cc-bosh-cutout"><h2>As Jellyfin’s apps show it · E′ and F</h2><p>The picture alone, a small rounding and no shadow, beside a Q cover, on a black page and on a white one.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
+  }
+  // H: one empty cover for every empty collection, and one square for every
+  // empty playlist; the name under the card tells them apart. No id, so the
+  // server has no drawing to do for one.
+  const BEST_H = "h1";
+  function sharedEmpty(how, square) {
+    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-bare cc-h cc-${how}${square ? " cc-sq" : ""}"><span class="cc-h-art"></span><span class="cc-v-grain"></span></span>`;
+  }
+  function sharedEmpties() {
+    const sketches = [
+      [
+        "h1",
+        "H1 · A low glow",
+        "A deep forest night (#1e382d, 1.66:1 against black), the grain, and one low, soft glow of spring rising from below the card’s foot.",
+      ],
+      [
+        "h2",
+        "H2 · A band from the ticket",
+        "The same night with a faint band along the ticket’s outline, far larger than the card and cropped to one notched side and a corner.",
+      ],
+      [
+        "h3",
+        "H3 · An empty frame",
+        "The flat night with the grain and a faint hairline frame set in from the edge, like an empty frame or a screen before the film.",
+      ],
+    ];
+    const keys = sampleKeys();
+    const names = SAMPLE_NAMES;
+    const sheet = ([how, name, line]) =>
+      `<section class="cc-sheet cc-variant"><h2>One shared empty cover · ${name}${how === BEST_H ? " <span>(recommended)</span>" : ""}</h2><p>${line} No text, no glass, a Q card’s edge and shadow. The same picture on every empty collection, so four in a row look alike; only the names differ.</p><div class="cc-sheet-row cc-eight">${names
+        .map((n) => sheetCard(n, sharedEmpty(how, false), "Collection"))
+        .join("")}${names.map((n) => sheetCard(n, sharedEmpty(how, true), "Playlist")).join("")}</div></section>`;
+    const grid = (empties) => {
+      const [n, html] = contextGrid(BEST_H, keys, empties);
+      return `<section class="cc-sheet cc-shared-grid"><h2>In a library’s grid · ${BEST_H.toUpperCase()}, ${empties.length} empty</h2><p>${n} collections, ${empties.length} of them empty, every one the same picture.</p>${html}</section>`;
+    };
+    const q =
+      visible().find((c) => c.library === "library" && !c.poster && allOf(c).length >= 4) ||
+      visible().find((c) => !c.poster && allOf(c).length);
+    const jf = (html) => html.replace('class="cover ', 'class="cover cc-jf ');
+    const cut = (bg, label) =>
+      `<div class="cc-jf-page cc-jf-${bg}"><span class="cc-jf-label">${label}</span>${[
+        ...(q ? [["Q cover", coverArt(q, "cc-jf", "quad")]] : []),
+        ...sketches.map(([how]) => [how.toUpperCase(), jf(sharedEmpty(how, false))]),
+        [`${BEST_H.toUpperCase()}, square`, jf(sharedEmpty(BEST_H, true))],
+      ]
+        .map(([n, html]) => `<figure>${html}<figcaption>${n}</figcaption></figure>`)
+        .join("")}</div>`;
+    return `<div class="cc-shared"><div class="cc-shared-levels">${sketches.map(sheet).join("")}</div>${grid(CONTEXT_EMPTIES)}${grid(MORE_EMPTIES)}<section class="cc-sheet cc-shared-cutout"><h2>As Jellyfin’s apps show it · H1, H2 and H3</h2><p>The picture alone, a small rounding and no shadow, beside a Q cover, on a black page and on a white one.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
   }
   // C made quieter, the pane unchanged: C1 quiet, C2 quieter, C3
   // near-still;
