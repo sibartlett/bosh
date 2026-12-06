@@ -2656,7 +2656,8 @@
       document.body.append(m);
       // Backing out (Escape, or a press outside) returns focus to the card's ⋯.
       m.addEventListener("toggle", (ev) => {
-        cardTrigger?.setAttribute("aria-expanded", String(ev.newState === "open"));
+        if (cardTrigger?.matches(".card-more"))
+          cardTrigger.setAttribute("aria-expanded", String(ev.newState === "open"));
         if (ev.newState !== "closed") return;
         // The browser may hand focus back to the card's link (opened by
         // Shift+F10 there); the ⋯ is where it goes.
@@ -2709,6 +2710,16 @@
       e.preventDefault();
       const id = b.dataset.cardMore,
         f = film(id);
+      // A placeholder's page has Play and My List, and its fixes.
+      if (window.boshPlaceholderKind?.(id)) {
+        openCardMenu(
+          b,
+          bareTitle(f[1], f[2]),
+          `<a href="#play/${id}/start">${ic("play")}<span>Play</span></a>
+    <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>${window.boshCardAdminItems?.(id) || ""}`,
+        );
+        return;
+      }
       const watched = watchState(id) === "Watched";
       openCardMenu(
         b,
@@ -2795,7 +2806,7 @@
   function showMenu(b, show) {
     // A placeholder's page has Play episode 1 and My List, and its fixes.
     if (window.boshPlaceholderKind?.(show.id)) {
-      const first = show.seasons[0];
+      const first = seasonOrder(show)[0];
       openCardMenu(
         b,
         show.title,
@@ -2841,13 +2852,16 @@
       });
       // Its card may leave the shelf (Start Something New): then the card now
       // in its place in that shelf, else the page's heading.
-      const shelves = () => [...view.querySelectorAll(".poster-row, .grid")];
+      // A shelf is known by its heading, as the rows around it may come and go.
       const shelf = cardTrigger?.closest(".poster-row, .grid");
-      const at = shelves().indexOf(shelf),
-        pos = [...(shelf?.querySelectorAll(".card-more") || [])].indexOf(cardTrigger);
+      const named = shelf?.closest("section")?.querySelector("h2")?.textContent;
+      const pos = [...(shelf?.querySelectorAll(".card-more") || [])].indexOf(cardTrigger);
       cardMenu().hidePopover();
       route();
-      const left = [...(shelves()[at]?.querySelectorAll(".card-more") || [])];
+      const again = named
+        ? [...view.querySelectorAll("section h2")].find((h) => h.textContent === named)?.closest("section")
+        : view;
+      const left = [...(again?.querySelectorAll(".card-more") || [])];
       const back =
         view.querySelector(`[data-show-card-more="${id}"]`) ||
         left[Math.min(pos, left.length - 1)] ||

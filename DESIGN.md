@@ -1183,7 +1183,9 @@ with focus, which is tinted.
     limited profile's cards, though its page's More still has it), and a
     show's Follow. For administrators: **Fix the match** and **Choose
     artwork**; on a work waiting for a match, **Choose the match** alone,
-    and on one still being fetched, neither.
+    and on one still being fetched, neither. A work shown as a placeholder (waiting for a
+    match, or its details on the way) has what its page has: Play (Play
+    episode 1 for a show) and My List, then that fix.
   - **A collection**: Play and Shuffle; for administrators, Edit (or Edit
     the rule) and **Choose artwork**.
   - **A box set**: Play, from the first film here the person hasn't

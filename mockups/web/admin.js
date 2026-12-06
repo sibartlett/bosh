@@ -1321,7 +1321,7 @@
         <p class="menu-head">For administrators</p>
         ${
           unmatched
-            ? serverSample.needsMatch.some((n) => n.id === id)
+            ? serverSample.needsMatch.some((n) => n.id === id) && !S.matched[id]
               ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
               : ""
             : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
@@ -1365,7 +1365,9 @@
     if (!mock.admin) return "";
     const kind = window.boshPlaceholderKind?.(id);
     if (kind === "fetching" || kind === "arriving") return "";
-    const waiting = kind === "match" && !S.matched[id];
+    // Once matched, its details are on the way: no fix yet, as on its page.
+    if (kind === "match" && S.matched[id]) return "";
+    const waiting = kind === "match";
     const items = waiting
       ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
       : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
@@ -1400,7 +1402,7 @@
     if (!mock.admin) return;
     if (show.raw) {
       // A show waiting for a match: its More holds the administrators' items alone.
-      const waiting = serverSample.needsMatch.some((n) => n.id === show.id);
+      const waiting = serverSample.needsMatch.some((n) => n.id === show.id) && !S.matched[show.id];
       view.querySelector(".sheet-actions").insertAdjacentHTML(
         "beforeend",
         `<button type="button" class="sheet-secondary sheet-more" popovertarget="more-menu">${icon("more")}More</button><div class="flyout more-menu" id="more-menu" popover aria-label="More for ${esc(show.title)}"><div class="adm-items">
