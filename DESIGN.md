@@ -1177,8 +1177,8 @@ with focus, which is tinted.
   them, but for a collection's, as below). A level has a back step named for the card at its top (Escape
   too), which returns focus to the item that opened it; on phones it's the
   same sheet. Its dialogs open over the grid, and closing one returns
-  focus to the ⋯; the card changes in place (a new poster or title at
-  once). A limited profile's menu leaves out what its page leaves out:
+  focus to the ⋯; the card changes in place (a new poster, or its new
+  title, at once). A limited profile's menu leaves out what its page leaves out:
   - **A film**: Play next and Add to queue while something plays, Play or
     Resume, My List, Rate, Add to a playlist (and Add to a collection for
     administrators), Mark as watched (not for a limited profile), then

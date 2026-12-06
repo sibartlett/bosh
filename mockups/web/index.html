@@ -9844,8 +9844,9 @@
       },
       true,
     );
-    // Keys: Right and Up add half a star, Left and Down take one away; Home or
-    // 0 clears, End gives five; 1 to 5 give that many stars. Enter closes the menu.
+    // Keys: Right and Up add half a star, Left and Down take one away (on a TV,
+    // Up and Down move focus instead); Home or 0 clears, End gives five; 1 to 5
+    // give that many stars. Enter closes the menu.
     document.addEventListener("keydown", (e) => {
       // A TV's arrows that leave the stars (tv.js) have been taken already.
       const stars = e.target.closest?.("[data-stars]");

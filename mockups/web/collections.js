@@ -2638,21 +2638,17 @@
   // Shift+F10 on the card opens it, as a long-press does. A limited profile's
   // menu has no Mark as watched. A TV has none: OK opens the page, where More is.
   // A poster an administrator chose (admin.js) shows on its cards too.
-  // And a title an administrator edited (admin.js) is the card's, its name's
-  // and its menu's.
-  const chosenArt = (html, id, title) => {
+  const chosenArt = (html, id) => {
     const src = window.boshChosenPoster?.(id);
-    if (src)
-      html = html.replace(/(<span class="cover[^"]*"[^>]*><img[^>]*?src=")[^"]*"/, (m, head) => `${head}${src}"`);
-    const own = window.boshTitleOf?.(id);
-    return own && title && own !== title ? html.split(esc(title)).join(esc(own)) : html;
+    return src
+      ? html.replace(/(<span class="cover[^"]*"[^>]*><img[^>]*?src=")[^"]*"/, (m, head) => `${head}${src}"`)
+      : html;
   };
-  const titleOf = (id, fallback) => window.boshTitleOf?.(id) || fallback;
   const baseEntry = entry;
   entry = function (f) {
-    const html = f ? chosenArt(baseEntry(f), f[0], bareTitle(f[1], f[2])) : baseEntry(f);
+    const html = f ? chosenArt(baseEntry(f), f[0]) : baseEntry(f);
     if (!f || isTV() || !films.some((x) => x[0] === f[0])) return html;
-    return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(titleOf(f[0], bareTitle(f[1], f[2])))}" title="More" tabindex="-1">${ic("more")}</button></div>`;
+    return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   let cardTrigger = null;
   function cardMenu() {
@@ -2805,7 +2801,7 @@
       if (window.boshPlaceholderKind?.(id)) {
         openCardMenu(
           b,
-          window.boshPlaceholderTitle?.(id) || titleOf(id, bareTitle(f[1], f[2])),
+          window.boshPlaceholderTitle?.(id) || bareTitle(f[1], f[2]),
           `<a href="#play/${id}/start">${ic("play")}<span>Play</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>`,
           { manage: window.boshCardManage?.(id) },
@@ -2815,7 +2811,7 @@
       const watched = watchState(id) === "Watched";
       openCardMenu(
         b,
-        titleOf(id, bareTitle(f[1], f[2])),
+        bareTitle(f[1], f[2]),
         `${window.queueMenuItems?.(id) || ""}
     <a href="#play/${id}/${watchState(id) === "In progress" ? "resume" : "start"}">${ic("play")}<span>${watchState(id) === "In progress" ? "Resume" : "Play"}</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
@@ -2839,7 +2835,7 @@
       if (myList.has(id)) myList.delete(id);
       else myList.add(id);
       const f = film(id),
-        name = titleOf(id, f ? bareTitle(f[1], f[2]) : shows.find((x) => x.id === id)?.title || "it");
+        name = f ? bareTitle(f[1], f[2]) : shows.find((x) => x.id === id)?.title || "it";
       cardMenu().hidePopover();
       say(myList.has(id) ? `Added ${name} to My List.` : `Took ${name} off My List.`);
       pickTrigger?.focus();
@@ -2892,9 +2888,9 @@
   // Follow; then Manage, the page's items for administrators.
   const baseShowEntry = showEntry;
   showEntry = function (show) {
-    const html = chosenArt(baseShowEntry(show), show.id, show.title);
+    const html = chosenArt(baseShowEntry(show), show.id);
     if (isTV()) return html;
-    return `<div class="card">${html}<button type="button" class="card-more" data-show-card-more="${show.id}" aria-label="More for ${esc(titleOf(show.id, show.title))}" title="More" tabindex="-1">${ic("more")}</button></div>`;
+    return `<div class="card">${html}<button type="button" class="card-more" data-show-card-more="${show.id}" aria-label="More for ${esc(show.title)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   function showMenu(b, show) {
     // A placeholder's page has Play episode 1 and My List, and its fixes.
@@ -2902,7 +2898,7 @@
       // As its page: its first listed season, numbered 1 there.
       openCardMenu(
         b,
-        titleOf(show.id, show.title),
+        show.title,
         `<a href="#play/${show.id}/1/${show.seasons[0].episodes[0][0]}/start">${ic("play")}<span>Play episode 1</span></a>
     <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>`,
         { manage: window.boshCardManage?.(show.id) },
@@ -2919,7 +2915,7 @@
       follows = following.has(show.id);
     openCardMenu(
       b,
-      titleOf(show.id, show.title),
+      show.title,
       `${window.queueMenuItems?.(next ? `${show.id}/${next.season}/${next.ep[0]}` : "") || ""}
     <a href="#play/${play}">${ic("play")}<span>${next?.state.kind === "playing" ? "Resume" : "Play"}<small>${epCode(show, next ? next.season : first.number, next ? next.ep : first.episodes[0])}</small></span></a>
     <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
