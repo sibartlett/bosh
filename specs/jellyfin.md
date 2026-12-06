@@ -1090,7 +1090,7 @@ As Pley does it:
   `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
   alone. A box set's or playlist's `Primary` picture is the one the web
   client shows: its chosen poster, else the cover the server composes
-  ([catalog.md](catalog.md#a-collections-cover)), else the big initial (an
+  ([catalog.md](catalog.md#a-collections-cover)), else two lights (an
   empty one). `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
   /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
   `204`); until tokens have scopes (phase 1c) they take an
@@ -1111,7 +1111,7 @@ As Pley does it:
   must never show one the viewer can't see, so `/Items/{id}/Images/Primary`
   for a box set or a playlist answers:
   - **With a token**: the cover composed from the works that profile sees,
-    or the big initial when it sees none.
+    or two lights when it sees none.
   - **Without one, with a `tag`** that names a cover composed for this
     collection or playlist: that cover. A listing gives the tag
     (`ImageTags.Primary`) to a profile that sees every work in it, and the
@@ -1122,15 +1122,12 @@ As Pley does it:
   - **Without either**: the chosen poster; else a cover composed only from
     works every profile on the server sees (its works as
     [catalog.md](catalog.md#a-collections-cover) picks them, where they're
-    among those); else the big initial
-    ([catalog.md](catalog.md#a-collections-cover)), which shows only the
-    first letter of the name. That leaks nothing: an id opens pictures
-    only once the server has given it out, and it's given out only in a
-    listing to a token whose profile sees the collection, with its name;
-    the name itself (`/Items/{id}`) needs a token. It says nothing of the
-    works, and not that the collection is empty for anyone, only that no
-    work in it is one every profile sees. A playlist is its profile's
-    alone, so its id is too.
+    among those); else two lights
+    ([catalog.md](catalog.md#a-collections-cover)), which show no text and
+    no work, only colors taken from the id. That leaks nothing: an id
+    opens pictures only once the server has given it out, and it says
+    nothing of the works, nor that the collection is empty for anyone,
+    only that no work in it is one every profile sees.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover
     could show a child's profile a work it can't see; and none at all

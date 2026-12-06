@@ -513,11 +513,11 @@
   // (three in a row, overlapping), and strips (three slices edge to edge).
   // ?cover= shows another across the mockup.
   const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "frame2", "quad", "wall", "row3", "strips"];
-  // The empty cover: the name's first letter, huge and cropped (the
-  // recommended), a spotlight, two lights placed by the name, a title card,
-  // quiet tiles, or the collection's mark on a glow (?empty=).
-  const EMPTY_STYLES = ["monogram", "spotlight", "aurora", "title", "tiles", "glow", "dashed"];
-  const emptyStyle = EMPTY_STYLES.find((k) => k === new URLSearchParams(location.search).get("empty")) || "monogram";
+  // The empty cover: two lights placed by the id, no text (chosen), a
+  // spotlight, a title card, quiet tiles, or the collection's mark on a glow
+  // (?empty=).
+  const EMPTY_STYLES = ["aurora", "spotlight", "title", "tiles", "glow", "dashed"];
+  const emptyStyle = EMPTY_STYLES.find((k) => k === new URLSearchParams(location.search).get("empty")) || "aurora";
   const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "quad";
   const tones = ["forest", "deep", "night", "primary"];
   const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
@@ -577,24 +577,23 @@
     const shown = [...first, ...withPoster.filter((id) => !first.includes(id))].slice(0, most);
     return shown.length ? shown : ids.slice(0, 1);
   }
-  // The big initial's letter, as the server picks it: leading punctuation,
-  // symbols and spaces skipped, then a leading English article ("The", "A",
-  // "An") if more follows, then the first grapheme, upper-cased when that's
-  // one letter. Empty when the bundled faces lack it (Newsreader for Latin
-  // and Vietnamese, Noto Serif for Greek and Cyrillic): the mark is drawn.
-  function initialOf(name) {
-    const bare = (t) => t.replace(/^[^\p{L}\p{Nd}]+/u, "");
-    let t = bare(name || "");
-    const rest = bare(t.replace(/^(the|a|an)\s+/i, ""));
-    if (rest) t = rest;
-    const first = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)][0]?.segment || "";
-    if (!/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]/u.test(first)) return "";
-    const nfc = first.normalize("NFC");
-    const up = nfc.toUpperCase();
-    return [...up].length === [...nfc].length ? up : nfc;
+  // Where an empty cover's two lights fall, from the collection's id (as
+  // the server picks them, specs/catalog.md#a-collections-cover): FNV-1a
+  // over the id, mixed, a byte of it for each coordinate, so a rename never
+  // moves them.
+  function lightsOf(id) {
+    let h = 0x811c9dc5;
+    for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+    // MurmurHash3's finalizer, so ids that differ by a character land apart.
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+    h = (h ^ (h >>> 16)) >>> 0;
+    const at = (byte, lo, span) => lo + (((h >>> (8 * byte)) & 0xff) % span);
+    return `--x1:${at(0, 5, 91)}%;--y1:${at(1, 5, 41)}%;--x2:${at(2, 5, 91)}%;--y2:${at(3, 55, 41)}%`;
   }
-  // An empty collection's cover, drawn by the client (the server has no
-  // picture for it): on one of four dark fields picked by the collection.
+  // An empty collection's or playlist's cover. The chosen one, two lights,
+  // is made by the server like a composed cover; the others were weighed.
+  // On one of four dark fields picked by the collection.
   function emptyCover(style, key, name, cls, how = emptyStyle) {
     const tone = `tone-${toneOf(key || "x")}`;
     if (how === "tiles")
@@ -602,24 +601,11 @@
     if (how === "title")
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-title ${tone} ${cls}"><span class="cc-e-name" aria-hidden="true">${esc(name || "Untitled")}</span></span>`;
     const label = esc(name || "Untitled");
-    if (how === "monogram") {
-      // The server draws this one (specs/catalog.md#a-collections-cover):
-      // the first letter, else the collection's mark.
-      const initial = initialOf(name);
-      const inner = initial
-        ? `<span class="cc-e-letter" aria-hidden="true">${esc(initial)}</span>`
-        : ic("collection", "cc-e-mark");
-      return `<span class="cover collection-cover cc-auto cc-empty cc-e-mono${initial ? "" : " cc-e-marked"} ${tone} ${cls}">${inner}</span>`;
-    }
     if (how === "spotlight")
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-spot ${tone} ${cls}"><span class="cc-e-beam"></span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
-    if (how === "aurora") {
-      // Where the two lights fall comes from the name, so no two look alike.
-      const h = [...(name || key || "x")].reduce((t, ch) => (t * 31 + ch.charCodeAt(0)) >>> 0, 7);
-      const at = (n, lo, hi) => lo + (n % (hi - lo));
-      const pos = `--x1:${at(h, 5, 60)}%;--y1:${at(h >>> 5, 5, 45)}%;--x2:${at(h >>> 10, 40, 95)}%;--y2:${at(h >>> 15, 35, 75)}%`;
-      return `<span class="cover collection-cover cc-auto cc-empty cc-e-aurora ${tone} ${cls}"><span class="cc-e-lights" style="${pos}"></span><span class="cc-e-label" aria-hidden="true">${label}</span></span>`;
-    }
+    if (how === "aurora")
+      // No text at all, so every language is treated alike.
+      return `<span class="cover collection-cover cc-auto cc-empty cc-e-aurora ${tone} ${cls}"><span class="cc-e-lights" style="${lightsOf(key || "x")}"></span></span>`;
     if (how === "glow")
       return `<span class="cover collection-cover cc-auto cc-empty cc-e-glow ${tone} ${cls}">${ic("collection", "cc-e-mark")}</span>`;
     return null;
@@ -688,7 +674,7 @@
           .map((i) => (i.kind === "episode" ? shows.find((x) => x.id === i.id.split("/")[0]).poster : i.art)),
       ),
     ].slice(0, 4);
-    if (!arts.length) return emptyCover("quad", key, name, `cc-sq ${cls}`, "monogram");
+    if (!arts.length) return emptyCover("quad", key, name, `cc-sq ${cls}`, "aurora");
     if (arts.length < 4) return `<span class="pl-cover ${cls}" aria-hidden="true"><img src="${arts[0]}" alt=""></span>`;
     return `<span class="pl-cover four ${cls}" aria-hidden="true">${arts.map((a) => `<img src="${a}" alt="">`).join("")}</span>`;
   }
@@ -2938,15 +2924,19 @@
   }
   // The empty cover, each way, on each of the four fields.
   function emptySheet() {
+    // Ids that land on four different fields.
     const keys = [];
-    for (const k of "abcdefghijklmnop") if (!keys.some((x) => toneOf(x) === toneOf(k))) keys.push(k);
+    for (let i = 4; keys.length < 4 && i < 64; i++) {
+      const k = `0193a1c2-7e4f-7b3a-9c1d-${String(i).padStart(12, "0")}`;
+      if (!keys.some((x) => toneOf(x) === toneOf(k))) keys.push(k);
+    }
     const names = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
     const ways = [
       [
-        "monogram",
-        "Big initial",
-        "recommended",
-        "The name’s first letter, huge in the display face and cropped by the edge, lit in the field’s own hue. Each collection gets its own letter and color, like a book jacket. The server draws it, so Jellyfin’s apps show it too; the name is under the card, not on it.",
+        "aurora",
+        "Two lights",
+        "chosen",
+        "Two soft lights in the field’s hues, placed by the collection’s id so no two match, and no text at all, so no language is treated worse than another. The server makes it, so Jellyfin’s apps show it too; the name is under the card.",
       ],
       [
         "spotlight",
@@ -2954,27 +2944,12 @@
         "",
         "A beam from above onto an empty stage, the name in its pool of light: nothing showing yet.",
       ],
-      [
-        "aurora",
-        "Two lights",
-        "",
-        "Two soft lights in the field’s hues, placed by the name so no two collections match, and the name at the foot.",
-      ],
-      ["title", "Title card (before)", "", "The name at the foot in the display face, under a hairline."],
+      ["title", "Title card", "", "The name at the foot in the display face, under a hairline."],
       ["dashed", "Dashed frames (first)", "", "The four cells dashed, as first drawn."],
     ];
-    const edges = [
-      ["The ’Burbs", "Article and quote skipped: B"],
-      ["2001 Picks", "A digit is a letter here"],
-      ["Кино по пятницам", "Cyrillic, from Noto Serif"],
-      ["東京物語", "No bundled face has it: the mark"],
-      ["🎄 Christmas", "The emoji skipped: C"],
-    ];
-    const edgeRow = `<section class="cc-sheet cc-empties"><h2>Empty · Big initial, edge cases</h2><p>How the letter is picked, a name no bundled face covers, and an empty playlist (square).</p><div class="cc-sheet-row">${edges
-      .map(([n, why], i) => sheetCard(n, emptyCover("quad", keys[i % keys.length], n, "", "monogram"), why))
-      .join(
-        "",
-      )}${sheetCard("Saturday Night", emptyCover("quad", keys[1], "Saturday Night", "cc-sq", "monogram"), "An empty playlist")}</div></section>`;
+    const square = `<section class="cc-sheet cc-empties"><h2>Empty · Two lights, a playlist</h2><p>An empty playlist’s: the same, square.</p><div class="cc-sheet-row">${keys
+      .map((k, i) => sheetCard(names[i], emptyCover("quad", k, names[i], "cc-sq", "aurora"), "0 titles"))
+      .join("")}</div></section>`;
     return ways
       .map(
         ([how, name, tag, line]) =>
@@ -2990,7 +2965,7 @@
             .join("")}</div></section>`,
       )
       .join("")
-      .replace("</section>", `</section>${edgeRow}`);
+      .replace("</section>", `</section>${square}`);
   }
   extraPages.covers = {
     title: () => "Collection covers",
@@ -3038,7 +3013,6 @@
   <a href="${go("cover=frame", "#library/collections")}">Movies → Collections, framed by the next two (F)</a>
   <a href="${go("cover=quad", "#library/collections")}">Movies → Collections, four whole posters (Q)</a>
   <a href="${go("empty=spotlight", "#library/collections")}">The empty cover as a spotlight</a>
-  <a href="${go("empty=aurora", "#library/collections")}">The empty cover as two lights</a>
   <a href="${go("empty=title", "#library/collections")}">The empty cover as a title card</a>
   <a href="${go("cover=row3", "#library/collections")}">Movies → Collections, three in a row (G)</a>
   <a href="${go("sheet=perf&cover=fan3", "#covers")}">60 covers, for scrolling (try each ?cover=)</a>

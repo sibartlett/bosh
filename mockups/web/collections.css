@@ -2048,31 +2048,7 @@
   color: var(--color-on-night);
   text-wrap: balance;
 }
-/* Big initial: the name's first letter, huge and cropped, lit in the field's hue. */
-.cover.cc-e-mono {
-  overflow: hidden;
-  background-image: radial-gradient(90% 70% at 85% 95%, oklch(0.55 0.09 var(--e-hue) / 0.45), transparent 70%);
-}
-.cc-e-letter {
-  position: absolute;
-  right: -10%;
-  bottom: -30%;
-  font: var(--font-display-weight) 150cqi/1 var(--font-display);
-  letter-spacing: -0.04em;
-  background: linear-gradient(160deg, oklch(0.86 0.08 var(--e-hue)), oklch(0.6 0.11 var(--e-hue2) / 0.55) 80%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-.cc-e-aurora .cc-e-label {
-  z-index: 1;
-}
-/* No bundled face has its first letter: the collection's mark instead. */
-.cover.cc-e-marked {
-  display: grid;
-  place-items: center;
-}
-/* An empty playlist's: the same, square. */
+/* An empty playlist's two lights: square. */
 .cover.cc-sq {
   aspect-ratio: 1;
 }
@@ -2102,7 +2078,7 @@
   text-align: center;
   font-size: 9cqi;
 }
-/* Two lights: soft lights in the field's hues, placed by the name. */
+/* Two lights: soft lights in the field's hues, placed by the id; no text. */
 .cover.cc-e-aurora {
   overflow: hidden;
 }
@@ -2111,13 +2087,7 @@
   inset: 0;
   background-image:
     radial-gradient(55% 40% at var(--x1, 30%) var(--y1, 25%), oklch(0.7 0.12 var(--e-hue) / 0.75), transparent 100%),
-    radial-gradient(60% 45% at var(--x2, 70%) var(--y2, 60%), oklch(0.62 0.12 var(--e-hue2) / 0.7), transparent 100%),
-    linear-gradient(to top, color-mix(in srgb, var(--color-night) 70%, transparent), transparent 45%);
-}
-.cc-e-aurora .cc-e-label {
-  left: 9%;
-  right: 9%;
-  bottom: 8%;
+    radial-gradient(60% 45% at var(--x2, 70%) var(--y2, 60%), oklch(0.62 0.12 var(--e-hue2) / 0.7), transparent 100%);
 }
 /* Q2 · Poster wall: Q's left column, and a right column half a poster lower. */
 .wall .cc-card {
