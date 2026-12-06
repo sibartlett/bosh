@@ -1169,13 +1169,14 @@ with focus, which is tinted.
   key or Shift+F10 on a card opens it, as a long-press does, and a screen
   reader reaches it as a button. Backing out returns focus to it. It
   opens the card's menu. **A card's ⋯ holds what its page's More holds,
-  with the administrators' items behind Manage.** Two items open a second
+  with the administrators' items behind Manage, but for Change the order,
+  which needs the page to see the order.** Two items open a second
   level inside the menu, ending in a chevron: **Rate**, the page's five
   stars ("Rated 4½" once rated), which goes back to the menu once a star
   is chosen; and **Manage**, after a rule with a pencil, for administrators
-  only, holding the page's "For administrators" items in its order (all of
-  them, but for a collection's, as below). A level has a back step named for the card at its top (Escape
-  too), which returns focus to the item that opened it; on phones it's the
+  only, holding the page's "For administrators" items in its order. A level
+  has a back step named for the card at its top (Escape too), which returns
+  focus to the item that opened it; on phones it's the
   same sheet. Its dialogs open over the grid, and closing one returns
   focus to the ⋯; the card changes in place (a new poster, or its new
   title, at once). A limited profile's menu leaves out what its page leaves out:
@@ -1194,9 +1195,13 @@ with focus, which is tinted.
     show) and My List; Manage holds Choose the match (while it waits) and
     Scan its folder.
   - **A collection**: Play and Shuffle; Manage holds Edit (or Edit the
-    rule), **Show as a row on Home** (a check with where it sits) and
-    **Choose artwork**, in its page's order; Change the order, the row on
-    its library's home and Delete stay on the page.
+    rule), **Show as a row on Home** and **on its library's home** (each a
+    check with where it sits; said as the page says it, with no Undo, as
+    the check takes it back), **Choose artwork** and **Delete the
+    collection**. Delete asks the page's question over the grid; once done,
+    the card leaves the grid, focus moves to the next card (the one before
+    if it was last; with none left, Clear the search, the empty state's New collection, else the page's heading) and "Deleted" with its name is said. As on the page, there's no
+    Undo.
   - **A box set**: Play, from the first film here the person hasn't
     watched, named as on its page; Manage holds Edit, where its poster and
     backdrop are chosen. No Shuffle.

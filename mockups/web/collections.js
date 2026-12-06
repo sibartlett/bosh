@@ -1373,6 +1373,24 @@
   <hr><button type="button" data-cl-art>${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
   <button type="button" data-cl-delete class="cl-danger">${ic("trash")}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button></div>`;
   }
+  // Deleting a collection, from its page's More or its card's Manage: the same question.
+  function askDelete(c, done) {
+    const placed = ["home", c.library]
+      .filter((w) => (rows[w] || []).includes(c.id))
+      .map((w) => (w === "home" ? "Home" : `${poss(libOf(c).name)} home`));
+    A.askFirst({
+      title: `Delete ${esc(c.name)}?`,
+      confirm: "Delete the collection",
+      body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(" and ")}` : ""}. Its ${plural(allOf(c).length, "film")} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? "<p>It’s one of the four Bosh starts with: New collection can make it again.</p>" : "<p>This can’t be undone.</p>"}`,
+      onConfirm: () => {
+        const i = collections.indexOf(c);
+        if (i < 0) return;
+        collections.splice(i, 1);
+        for (const k in rows) rows[k] = rows[k].filter((x) => x !== c.id);
+        done();
+      },
+    });
+  }
   // A collection's works in an order: its own (the rule's, or as made), or by title, release or arrival.
   function sortedBy(ids, sortKey) {
     const sorted = [...ids];
@@ -1636,20 +1654,9 @@
     if (t.closest("[data-cl-delete]")) {
       const c = byId(location.hash.slice(1).split("/")[1]);
       document.getElementById("cl-more")?.hidePopover();
-      const placed = ["home", c.library]
-        .filter((w) => (rows[w] || []).includes(c.id))
-        .map((w) => (w === "home" ? "Home" : `${poss(libOf(c).name, false)} home`));
-      return A.askFirst({
-        title: `Delete ${esc(c.name)}?`,
-        confirm: "Delete the collection",
-        body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(" and ")}` : ""}. Its ${plural(allOf(c).length, "film")} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? "<p>It’s one of the four Bosh starts with: New collection can make it again.</p>" : "<p>This can’t be undone.</p>"}`,
-        onConfirm: () => {
-          const lib = c.library;
-          collections.splice(collections.indexOf(c), 1);
-          for (const k in rows) rows[k] = rows[k].filter((x) => x !== c.id);
-          location.hash = `#${lib}/collections`;
-          setTimeout(() => say(`Deleted ${c.name}.`), 100);
-        },
+      return askDelete(c, () => {
+        location.hash = `#${c.library}/collections`;
+        setTimeout(() => say(`Deleted ${c.name}.`), 100);
       });
     }
     if (t.closest("[data-cl-art]")) {
@@ -2986,8 +2993,8 @@
 
   /* ---------- A collection's and a playlist's card menu ---------- */
   // What the card's page has, nothing more (DESIGN.md › From a card): a
-  // collection's Play and Shuffle, then Manage (Edit, Show as a row on Home,
-  // Choose artwork); a playlist's Play, Shuffle (with two or more) and its edit.
+  // collection's Play and Shuffle, then Manage (all its page's administrators'
+  // items but Change the order); a playlist's Play, Shuffle (with two or more) and its edit.
   // A page's Play next and Add to queue aren't there, so neither is here.
   document.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-cl-card-more]");
@@ -3001,14 +3008,17 @@
       const play = ids.length
         ? `<a href="#play/${first}/start">${ic("play")}<span>Play</span></a><a href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}<span>Shuffle</span></a>`
         : "";
-      const onHome = rows.home.includes(c.id);
-      // Manage: its page's More's items for administrators, in its order: Edit,
-      // Show as a row on Home, Choose artwork. Change the order, its library's
-      // row and Delete stay on the page (DESIGN.md › From a card).
+      const onHome = rows.home.includes(c.id),
+        onLib = (rows[c.library] || []).includes(c.id),
+        lib = libOf(c);
+      // Manage: its page's More's items for administrators, in its order, but
+      // Change the order, which needs the page (DESIGN.md › From a card).
       const manage = mock.admin
-        ? `<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
-    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>
-    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>`
+        ? `<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}<small>${c.from === "tool" ? `${c.tool ? toolName(c) : "The tool"} puts it back at its next run` : c.kind === "smart" ? "Its name and rule" : "Its name and summary"}</small></span></a>
+    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-pin="home" data-cl-card-id="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>
+    <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-card-pin="${esc(c.library)}" data-cl-card-id="${c.id}">${ic(onLib ? "check" : "library")}<span>Show as a row on ${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : "In Recommended"}</small></span></button>
+    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
+    <button type="button" data-cl-card-delete="${c.id}" class="cl-danger">${ic("trash")}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button>`
         : "";
       if (!play && !manage) return;
       openCardMenu(b, c.name, play, { manage });
@@ -3031,14 +3041,58 @@
       );
       return;
     }
-    const h = e.target.closest?.("[data-cl-card-home]");
+    const h = e.target.closest?.("[data-cl-card-pin]");
     if (h) {
-      const id = h.dataset.clCardHome;
-      const on = rows.home.includes(id);
-      rows.home = on ? rows.home.filter((x) => x !== id) : [...rows.home, id];
+      const id = h.dataset.clCardId,
+        where = h.dataset.clCardPin;
+      const c = byId(id);
+      if (!c) return;
+      rows[where] ||= [];
+      const on = rows[where].includes(id);
+      rows[where] = on ? rows[where].filter((x) => x !== id) : [...rows[where], id];
+      const place = where === "home" ? "Home" : `${poss(libOf(c).name, false)} home`;
       cardMenu().hidePopover();
       pickTrigger?.focus();
-      say(on ? "Taken off Home." : `On Home, as row ${rows.home.length}, for everyone.`);
+      // As its page says it; its check in this menu takes it back.
+      say(
+        on
+          ? `Taken off ${place}.`
+          : `On ${place}, as its last row. Arrange the rows from ${where === "home" ? "Home’s foot" : "Recommended"}.`,
+      );
+      return;
+    }
+    const del = e.target.closest?.("[data-cl-card-delete]");
+    if (del) {
+      const c = byId(del.dataset.clCardDelete);
+      if (!c) return;
+      // The cards on screen, in order, so focus can go to the next (or the one before).
+      const shown = [
+        ...((del.closest("#card-menu") && pickTrigger?.closest(".grid, .poster-row")) || view).querySelectorAll(
+          "[data-cl-card-more]",
+        ),
+      ].map((x) => x.dataset.clCardMore);
+      cardMenu().hidePopover();
+      pickTrigger?.focus();
+      askDelete(c, () => {
+        const i = shown.indexOf(c.id),
+          rest = shown.filter((x) => x !== c.id),
+          next = rest[i] ?? rest[i - 1];
+        // Drawn whole, so the tab's Find, its count and its empty state are as they'd load.
+        route();
+        // After the dialog has given focus back to the (now gone) ⋯.
+        setTimeout(() => {
+          const card = next && view.querySelector(`[data-cl-card-more="${CSS.escape(next)}"]`)?.closest(".card");
+          const to =
+            card?.querySelector(".entry") ||
+            view.querySelector("[data-cl-results] a, [data-cl-results] button") ||
+            view.querySelector(".empty-state a, .empty-state button") ||
+            view.querySelector(".cl-tabtools .adm") ||
+            view.querySelector("h1");
+          if (to?.matches("h1")) to.tabIndex = -1;
+          to?.focus();
+          say(`Deleted ${c.name}.`);
+        });
+      });
       return;
     }
     const a = e.target.closest?.("[data-cl-card-art]");
