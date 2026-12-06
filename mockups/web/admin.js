@@ -1368,6 +1368,7 @@
   window.boshCardManage = (id) =>
     mock.admin ? `<div class="adm-items" data-work-id="${esc(id)}">${adminItems(id)}</div>` : "";
   window.boshChosenPoster = (id) => S.art[id]?.poster;
+  window.boshTitleOf = (id) => S.meta[id]?.title?.value;
   // A sample TMDB id for each work: Tenet's and Slow Horses' real ones, else made from the id.
   const tmdbOf = (id) =>
     id === "film-1538251548"
@@ -1664,12 +1665,18 @@
       if (changed.some((f) => f[0] === "title")) {
         view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
         // Chosen from a card's ⋯: its card shows the new title at once.
-        const was = draft.saved.title.value,
-          now = draft.now.title.value;
+        const now = draft.now.title.value;
         for (const card of cardsOf(draft.film[0])) {
-          card.querySelector(".entry strong")?.replaceChildren(now);
-          for (const el of card.querySelectorAll("[aria-label]"))
-            el.setAttribute("aria-label", el.getAttribute("aria-label").replace(was, now));
+          const strong = card.querySelector(".entry strong"),
+            was = strong?.textContent;
+          strong?.replaceChildren(now);
+          // Its names start with the title, as shown ("Tenet, 2020, …", "More for Tenet").
+          if (was)
+            for (const el of card.querySelectorAll("[aria-label]")) {
+              const label = el.getAttribute("aria-label");
+              const at = label.indexOf(was);
+              if (at > -1) el.setAttribute("aria-label", label.slice(0, at) + now + label.slice(at + was.length));
+            }
         }
       }
       const words = changed.map((f) => f[1].toLowerCase());

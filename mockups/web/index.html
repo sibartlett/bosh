@@ -9850,6 +9850,8 @@
       // A TV's arrows that leave the stars (tv.js) have been taken already.
       const stars = e.target.closest?.("[data-stars]");
       if (!stars || e.defaultPrevented) return;
+      // On a TV, Up and Down move between controls (tv.js), never the rating.
+      if (document.documentElement.classList.contains("tv") && (e.key === "ArrowUp" || e.key === "ArrowDown")) return;
       if (e.key === "Enter") {
         e.preventDefault();
         rated(stars.closest("[data-rate-for]"));

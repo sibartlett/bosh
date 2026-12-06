@@ -1173,8 +1173,8 @@ with focus, which is tinted.
   level inside the menu, ending in a chevron: **Rate**, the page's five
   stars ("Rated 4½" once rated), which goes back to the menu once a star
   is chosen; and **Manage**, after a rule with a pencil, for administrators
-  only, holding exactly the page's "For administrators" items in its
-  order. A level has a back step named for the card at its top (Escape
+  only, holding the page's "For administrators" items in its order (all of
+  them, but for a collection's, as below). A level has a back step named for the card at its top (Escape
   too), which returns focus to the item that opened it; on phones it's the
   same sheet. Its dialogs open over the grid, and closing one returns
   focus to the ⋯; the card changes in place (a new poster or title at
