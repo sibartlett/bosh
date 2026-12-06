@@ -842,12 +842,13 @@ by a rule, so a cover never tells anyone how a collection is made
    collection nearly always carries its title, so Bosh adds no name, as a
    box set's adds none (the mockup's stock pictures are lettered to stand
    in for that title).
-2. **Otherwise, an automatic cover**: its first four works' posters,
+2. **Otherwise, an automatic cover**: the posters of its four cover
+   works (picked as below),
    **four whole posters** (`.cc-auto.quad`), so no flat color shows and
    no film leads. The cover is a 2×2 of cells, each itself 2:3 (half the
    cover's width and height, less a 2 px seam of `night`), so every
    poster is whole, uncropped and the same size. Three works: the first
-   two above, the third across the foot, cropped to its middle. Two:
+   two above, the third across the foot, cropped to a band 40 % down it. Two:
    side by side, each cropped to a strip. One: it stands whole in the
    middle, 76 % of the width, on its own poster enlarged, blurred and
    darkened, so a collection of one is never a bare film. A work without
@@ -878,7 +879,7 @@ by a rule, so a cover never tells anyone how a collection is made
      address like any other, so the web client and Jellyfin's apps show
      the same cover. The mockup draws it in CSS only to show the layout;
      the web client draws nothing but the picture. Until it's made (the
-     first time it's asked for), its first work's poster stands in.
+     first time it's asked for), the poster in its first cell stands in.
 3. **Only an empty collection gets a drawn cover**: the four cells,
    dashed in `on-night` at 45 %, on one of four dark fields mixed
    from `night` with `forest` or a profile color, picked by the
@@ -889,8 +890,8 @@ It stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is its own poster on two blank
 edges, its films behind it; a playlist's cover is square, four posters in
 a 2×2, which the server composes too. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
-48px; a picker's row) the front poster stays a poster, whole and
-large enough to know, with the two behind it at its sides. Administrators also read what keeps it, under the cover
+48px; a picker's row) the four stay whole, too small to tell one film by,
+but plainly a collection of films. Administrators also read what keeps it, under the cover
 ("Smart · 12 films"). Nobody else sees how a collection is made.
 
 **A collection's page** (`#collection/late-night`):

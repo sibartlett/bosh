@@ -502,14 +502,15 @@
   // One rule for every collection, by hand or by a rule (DESIGN.md → A
   // collection's cover): the poster an administrator chose, or brought from
   // Plex, shown whole with no name over it; otherwise an automatic cover, its
-  // first works' posters, the front one whole over the next two; and
+  // cover works' posters, four whole in a 2×2 (quad); and
   // only an empty collection gets a drawn one: the same frames, empty. Nothing
   // on a cover says how the collection is made. The arrangements offered:
   // fan2 (a tight fan, the front poster large and the two behind bleeding off
   // the edges), fan3 (the same on its own front poster, blurred), wings (the
   // front poster full height in the middle, the next two as panels either
   // side), frame (the front poster whole, over the next two filling the
-  // cover), and strips (three slices edge to edge).
+  // cover), frame2 (the same, balanced), quad (four whole posters), row3
+  // (three in a row, overlapping), and strips (three slices edge to edge).
   // ?cover= shows another across the mockup.
   const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "frame2", "quad", "row3", "strips"];
   const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "quad";
@@ -524,7 +525,7 @@
       ? `<span class="cc-card cc-${i}"><img src="${id}.jpg" alt=""></span>`
       : `<span class="cc-card cc-${i} cc-none"><span>${id ? esc(bareTitle(film(id)?.[1] || "", film(id)?.[2])) : ""}</span></span>`;
   // The works a cover shows: the first ones with a poster (one without is
-  // passed over), three of them.
+  // passed over), three of them, four on quad and row3.
   // Each collection's cover works are picked once for its library, not per
   // page (specs/catalog.md → A collection's cover): oldest first, each takes
   // from its first eight the works no collection before it shows, in order,
@@ -572,11 +573,13 @@
     // nothing beside it.
     const blur =
       !noPoster.has(shown[0]) &&
-      (style === "fan3" || (n === 1 && (style === "wings" || framed || style === "quad" || style === "row3")))
+      (style === "fan3" ||
+        (style === "row3" && !all[3]) ||
+        (n === 1 && (style === "wings" || framed || style === "quad")))
         ? `<span class="cc-blur" aria-hidden="true"><img src="${shown[0]}.jpg" alt=""></span>`
         : "";
     // G's open corners show the next poster, dimmed, filling the cover.
-    const fillId = style === "row3" && n > 1 ? all[3] || shown[1] : null;
+    const fillId = style === "row3" ? all[3] : null;
     const fill =
       fillId && !noPoster.has(fillId)
         ? `<span class="cc-fill" aria-hidden="true"><img src="${fillId}.jpg" alt=""></span>`
@@ -2770,7 +2773,7 @@
       return `<h1 class="cc-sheet-title">Sixty covers (${coverStyle})</h1><div class="grid cl-tab">${Array.from(
         { length: 60 },
         (_, i) =>
-          sheetCard(`Collection ${i + 1}`, autoCover(pool.slice(i % 30, (i % 30) + 3), "", coverStyle, `p${i}`)),
+          sheetCard(`Collection ${i + 1}`, autoCover(pool.slice(i % 30, (i % 30) + 5), "", coverStyle, `p${i}`)),
       ).join("")}</div>`;
     }
     if (new URLSearchParams(location.search).get("sheet") === "themes") {
@@ -2822,7 +2825,7 @@
         "row3",
         "G · Three in a row",
         "",
-        "Three equal upright posters at 60 %, stepping up from bottom left to top right, each in front of the one before; every title shows at its foot. The open corners show the next poster, dimmed.",
+        "Three equal upright posters at 60 %, stepping up from bottom left to top right, each in front of the one before; every title shows at its foot. The open corners show a fourth poster, dimmed, else the front one blurred.",
       ],
       [
         "strips",

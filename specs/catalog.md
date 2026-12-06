@@ -799,8 +799,8 @@ picture is its first work's poster, and the web client draws a playlist's
 
 - **Chosen first**: a collection's chosen poster (uploaded, fetched from a
   link, picked from its works', or brought from Plex) is its picture.
-  Otherwise the server **composes** one from the posters of its first works
-  as the profile sees them; an empty one has none (clients draw the empty
+  Otherwise the server **composes** one from the posters of its cover works
+  ([Its works](#a-collections-cover), below) as the profile sees them; an empty one has none (clients draw the empty
   cover). A playlist has no chosen poster: its four first works' posters
   make a square 2×2, or its first alone.
 - **Composed once, shared**: the composed picture is one JPEG (2:3 at
@@ -838,25 +838,27 @@ picture is its first work's poster, and the web client draws a playlist's
 - **Made on the processor pool, in the background**: the first time a
   cover is asked for (and ahead, when a collection's first works or their
   posters change), its making is queued on the processor pool, at most two
-  at once, beside resizes. Until it's made, the poster of its first work
-  is served in its place: for a profile, the first it sees; with no
-  profile, the first every profile sees, else none (never the empty
+  at once, beside resizes. Until it's made, the poster of its first cover
+  work (the top-left cell's) is served in its place: for a profile, the
+  first of them it sees; with no profile, the first every profile sees,
+  else none (never the empty
   cover, which would say the collection is empty), and a `works_changed` for its library brings the
   composed one when it's ready. Made with the crates resizing already
   uses (`image` to decode, place and encode; `fast_image_resize` to scale,
   as `metadata::resize` does), from a copy of each poster at least as wide
-  as its place: a collection's four cells are 479 pixels wide, so its
-  posters' 480-pixel card copies serve as they are; a lone work's poster
-  (730 pixels) and a playlist's quarters (720) come from the poster as
-  stored. Four small decodes, a few scaled copies and one encode: tens of
-  milliseconds on one core. A lone work's blurred field is its
+  as its place: with four works, a collection's cells are 479 pixels wide,
+  so its posters' 480-pixel card copies serve as they are (four small
+  decodes); the wider places, the third work across the foot (960), two
+  works' full-height strips (cut from 960-wide), a lone work (730) and a
+  playlist's quarters (720), come from the poster as stored. A few decodes,
+  scaled copies and one encode: tens of milliseconds on one core. A lone work's blurred field is its
   poster scaled down to 32 pixels wide and back up, not a blur filter.
 - **Its works**: each collection's cover works (four) are picked once,
   not per page, so a library's collections don't show the same posters
   where they can avoid it. When a collection's first works change, the
   server goes through the library's collections without a chosen poster,
-  oldest first, and gives each, from its first eight works (as everyone
-  would see them), those no collection before it shows, in order, topped
+  oldest first, and gives each, from its first eight works with a poster
+  (as everyone would see them), those no collection before it shows, in order, topped
   up with the rest; they're stored with the collection. A profile's cover
   takes those it sees, in that order, then its own next. What's beside a
   cover on a page never changes it, so one picture serves every page.

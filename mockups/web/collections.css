@@ -1523,7 +1523,8 @@
    Chosen: the picture whole, nothing over it. Automatic: its first works'
    posters, dark in both themes as art is. Offered: a tight fan on a field of
    the front poster's colour (fan2), the same on its own blur (fan3), centre
-   and wings (wings), framed by the next two (frame), and three strips (strips). Empty: the same frames drawn, on one of the theme's dark fields. */
+   and wings (wings), framed by the next two (frame), balanced (frame2), four
+   whole posters (quad), three in a row (row3), and three strips (strips). Empty: the same frames drawn, on one of the theme's dark fields. */
 .cc-chosen:after {
   background: none;
 }
@@ -1796,7 +1797,7 @@
   width: 76%;
 }
 /* Q · Four whole posters: 2×2, each cell 2:3. */
-.quad .cc-card {
+.quad .cc-card:not(.cc-ghost) {
   border-radius: 0;
   box-shadow: none;
   transform: none;
