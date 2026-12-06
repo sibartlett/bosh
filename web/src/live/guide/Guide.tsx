@@ -107,6 +107,13 @@ const OVER_ROWS = 6;
 const MINUTE = 60_000;
 /** A program shows its work's still where its cell is at least this wide (47 minutes on the desktop), so a half hour keeps its words. */
 const STILL_FROM = 240;
+/**
+ * How far the guide scrolls across before the cells near its left edge are
+ * marked again. Those from two steps behind to three ahead are marked, so a
+ * cell's words are sticky a step or more before they're needed, whichever way
+ * and however fast it's swiped.
+ */
+const STICK_STEP = 300;
 
 /** The one cell that holds the guide's tab stop, and the time it's at (null: the channel). */
 interface Active {
@@ -174,8 +181,6 @@ export function Guide(props: {
   const rowsBox = useRef<HTMLDivElement>(null);
   const [ppm, setPpm] = useState(pixelsAMinute);
   const [phone, setPhone] = useState(onPhone);
-  const phoneNow = useRef(phone);
-  phoneNow.current = phone;
   const [rowH, setRowH] = useState(64);
   const [headH, setHeadH] = useState(() => (filling() ? HEAD_H_FILLING : HEAD_H));
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -340,30 +345,41 @@ export function Guide(props: {
     return at ? rowOf(sections[at.section]!, at.index) : null;
   };
 
-  // ---- Scrolling: the window drawn follows; a program begun before the left edge keeps its title in view ----
-  const clipCells = () => {
+  // ---- Scrolling: the window drawn follows ----
+  // A program begun before the left edge keeps its words in view by itself
+  // (guide.css: they're sticky), so scrolling lays nothing out. Only cells
+  // near the left edge are marked to stick (data-edge, an attribute React
+  // leaves alone): each sticky title is a layer, and a thousand of them slow
+  // every frame. The mark moves each STICK_STEP scrolled across, not each
+  // frame, so a cell is sticky well before it reaches the edge; each render
+  // checks the cells against it too, as rows are drawn and cells reused.
+  // (A fling of more than two steps while the page is too busy to draw a
+  // frame can reach a cell not yet marked: its words scroll with it until
+  // the next frame.)
+  const markedAt = useRef<number | null>(null);
+  const markEdge = (scrolled: boolean) => {
     const scroll = scroller.current;
     const box = rowsBox.current;
     if (!scroll || !box) return;
     const x0 = scroll.scrollLeft;
-    // Asked once, not for each cell: a media query asked after a style's set works the styles out again.
-    const keep = phoneNow.current ? 120 : 160;
+    if (markedAt.current === null || Math.abs(x0 - markedAt.current) >= STICK_STEP) markedAt.current = x0;
+    else if (scrolled) return;
+    const at = markedAt.current;
     for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell")) {
+      // A short cell has no words to hold, and may have had them before the scale changed.
       const x = Number(cell.dataset.x);
-      const w = Number(cell.dataset.w);
-      const clip = Math.max(0, Math.min(x0 - x, w - 72));
-      const value = `${clip}px`;
-      if (cell.style.getPropertyValue("--clip") !== value) cell.style.setProperty("--clip", value);
-      // What's left of it in view; a phone keeps the time line down to 120px.
-      const clipped = clip > 0 && w - clip < keep;
-      if (cell.classList.contains("is-clipped") !== clipped) cell.classList.toggle("is-clipped", clipped);
+      const edge =
+        !cell.classList.contains("is-short") &&
+        x < at + 3 * STICK_STEP &&
+        x + Number(cell.dataset.w) > at - 2 * STICK_STEP;
+      if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
     }
   };
-  useLayoutEffect(clipCells);
   useEffect(() => {
     const scroll = scroller.current;
     if (!scroll) return;
     let frame = 0;
+    let left = scroll.scrollLeft;
     const scrolled = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
@@ -372,7 +388,10 @@ export function Guide(props: {
             ? v
             : { top: scroll.scrollTop, height: scroll.clientHeight || v.height },
         );
-        clipCells();
+        if (scroll.scrollLeft !== left) {
+          left = scroll.scrollLeft;
+          markEdge(true);
+        }
       });
     };
     scroll.addEventListener("scroll", scrolled, { passive: true });
@@ -400,6 +419,12 @@ export function Guide(props: {
     const scroll = scroller.current;
     if (scroll) scroll.scrollLeft = openingLeft();
   }, [props.window.from, ppm]);
+  // Cells move when the scale or the day does: the mark starts again, after
+  // the opening place above is set, so the first frame holds the right words.
+  useLayoutEffect(() => {
+    markedAt.current = null;
+  }, [ppm, props.window.from]);
+  useLayoutEffect(() => markEdge(false));
 
   // ---- The tab stop, and moving it ----
   const [active, setActive] = useState<Active | null>(null);
@@ -796,6 +821,7 @@ const Row = memo(function Row(props: {
             const x = xOf(Math.max(p.start, window.from));
             const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
             const short = w + 2 < SHORT_PX;
+            const art = !!p.work && w >= STILL_FROM;
             const past = props.now >= p.stop;
             const on = p.start <= props.now && props.now < p.stop;
             const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
@@ -824,6 +850,8 @@ const Row = memo(function Row(props: {
                   short && mark && mark.state !== "conflict" && "is-rec",
                   // A narrow one on a phone gives its title the time line's room.
                   !short && props.phone && w < 120 && "is-narrow",
+                  // Too narrow for its words to move as it goes by: they keep the cell's inset, unfaded (guide.css).
+                  !short && w <= 72 && "is-tight",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -836,26 +864,26 @@ const Row = memo(function Row(props: {
                 onFocus={() => props.onFocusKey(key(String(p.start)))}
                 onClick={() => props.onProgram(channel, p)}
               >
-                {p.work && w >= STILL_FROM && (
-                  <ProgramPicture work={p.work} movie={p.movie} width={72} className="lv-cell-art" />
-                )}
-                <span className="lv-cell-text">
-                  <strong>
-                    {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
-                    {cast && <Icon name="cast" className="lv-cell-cast" />}
-                    {p.title}
-                  </strong>
-                  <small>
-                    {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
-                    {line && w > 120 ? ` · ${line}` : ""}
-                  </small>
-                </span>
-                {(p.new || p.live) && w > 100 && (
-                  <span className="lv-cell-tags">
-                    {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
-                    {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
+                {art && <ProgramPicture work={p.work} movie={p.movie} width={72} className="lv-cell-art" />}
+                <span className="lv-cell-clip">
+                  <span className="lv-cell-words">
+                    <strong>
+                      {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
+                      {cast && <Icon name="cast" className="lv-cell-cast" />}
+                      {p.title}
+                    </strong>
+                    <small>
+                      {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
+                      {line && w > 120 ? ` · ${line}` : ""}
+                    </small>
+                    {(p.new || p.live) && w > 100 && (
+                      <span className="lv-cell-tags">
+                        {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
+                        {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
+                      </span>
+                    )}
                   </span>
-                )}
+                </span>
                 {on && (
                   <span
                     className="lv-cell-progress"
@@ -952,12 +980,14 @@ function RunCell(props: {
       onFocus={() => props.onFocusKey(props.cellKey)}
       onClick={() => props.onRun(channel, unit.programs)}
     >
-      <span className="lv-cell-text">
-        <strong>
-          {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}
-          {cast && <Icon name="cast" className="lv-cell-cast" />}+{unit.programs.length}
-        </strong>
-        <small>{timeOfDay(a)}</small>
+      <span className="lv-cell-words">
+        <span className="lv-cell-text">
+          <strong>
+            {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}
+            {cast && <Icon name="cast" className="lv-cell-cast" />}+{unit.programs.length}
+          </strong>
+          <small>{timeOfDay(a)}</small>
+        </span>
       </span>
       {on && <span className="lv-cell-progress" style={{ width: `${((props.now - a) / (b - a)) * 100}%` }} />}
     </button>

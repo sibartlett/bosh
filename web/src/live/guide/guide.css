@@ -468,8 +468,12 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 0 10px;
+  --pl: 10px;
+  --pr: 10px;
+  padding: 0 var(--pr) 0 var(--pl);
+  /* Clips without being a scroller, so its words can stick to the guide's (below). */
   overflow: hidden;
+  overflow: clip;
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--color-sunken);
@@ -811,13 +815,83 @@ dialog.lv-dialog p {
 .lv-cell {
   z-index: 1;
 }
-/* A program begun before the guide's left edge: its words slide in to stay readable (--clip) */
-.lv-cell {
-  padding-left: calc(10px + var(--clip, 0px));
+/* A program begun before the guide's left edge keeps its words in view. The
+   words (the title, the time line and the tags) take the room after the
+   picture, the clip box, and keep that width always; they stick beside the
+   channels while the cell goes by. Their margin box is 72px of the cell, so
+   they stop there and leave with it. The clip box runs to the cell's edge,
+   and its last --fade fades out what crosses it; the words keep that much
+   clear at their end, so only words carried past it as they stick, the tags
+   first, fade. The fade is a mask, drawn and never laid out, on the clip box,
+   which doesn't move. Every cell has it: masking only the cells that stick
+   would add and drop masks as the mark moves, which halved the frame rate.
+   Nothing changes width as the guide scrolls, so nothing is laid out again;
+   the picture scrolls away under the channels. Only cells at the edge or
+   coming to it stick (data-edge, Guide.tsx), as each sticky title is a
+   layer. */
+.lv-cell-clip {
+  --fade: 24px;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  margin-right: calc(-1 * var(--pr));
+  display: flex;
+  align-items: center;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
 }
-.lv-cell.is-clipped .lv-cell-art,
-.lv-cell.is-clipped .lv-cell-tags {
-  display: none;
+html.tv .lv-cell-clip {
+  --fade: 32px;
+}
+/* A cell 72px wide or less never moves its words (their margin box fills
+   it), so they keep its own inset and nothing fades. */
+.lv-cell.is-tight .lv-cell-clip {
+  margin-right: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.lv-cell.is-tight .lv-cell-words {
+  padding-right: 0;
+}
+/* The title over the time line, the tags beside both (a column of their
+   own only where there are some). */
+.lv-cell-words {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  line-height: 1.3;
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: var(--fade);
+  margin-right: calc(72px - var(--pl) - 100%);
+}
+.lv-cell-words > :is(strong, small) {
+  grid-column: 1;
+}
+.lv-cell-words > .lv-cell-tags {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+html.tv .lv-cell-words {
+  gap: 0 14px;
+}
+.lv-cell[data-edge] .lv-cell-words {
+  position: sticky;
+  left: calc(var(--chw) + var(--pl));
+}
+/* A run's label is as wide as itself (at least 72px of the cell), centred,
+   and leaves at the cell's end. */
+.lv-cell-run .lv-cell-words {
+  flex: 0 1 auto;
+  display: flex;
+  justify-content: center;
+  width: auto;
+  min-width: min(100%, 72px - var(--pl) - var(--pr));
+  max-width: 100%;
+  padding-right: 0;
+  margin-right: 0;
 }
 /* "No guide" keeps its words at the left of what's in view, however far the guide has scrolled. */
 .lv-noguide {
@@ -877,8 +951,8 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
     --logo-w: 48px;
   }
   .lv-cell {
-    padding: 0 6px 0 8px;
-    padding-left: calc(8px + var(--clip, 0px));
+    --pl: 8px;
+    --pr: 6px;
   }
   .lv-bar {
     gap: 8px;
@@ -921,7 +995,8 @@ html.tv .lv-times {
 }
 html.tv .lv-cell {
   gap: 14px;
-  padding: 0 14px 0 calc(14px + var(--clip, 0px));
+  --pl: 14px;
+  --pr: 14px;
 }
 html.tv .lv-cell:focus-visible {
   outline: 0;
@@ -1810,7 +1885,8 @@ html.tv .lv-cell.is-short {
 .lv-cell-run,
 html.tv .lv-cell-run {
   gap: 0;
-  padding: 0 4px 0 calc(4px + var(--clip, 0px));
+  --pl: 4px;
+  --pr: 4px;
   text-align: center;
 }
 .lv-cell.is-short:hover,
@@ -1830,7 +1906,7 @@ html.tv .lv-cell-run {
 .lv-cell-run.is-clash {
   box-shadow: inset 0 0 0 1px var(--color-caution);
 }
-.lv-cell.is-short .lv-cell-text,
+.lv-cell.is-short .lv-cell-clip,
 .lv-cell.is-short .lv-cell-art,
 .lv-cell.is-short .lv-cell-tags {
   position: absolute;
@@ -2199,11 +2275,11 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   .lv-cell-art {
     display: none;
   }
-  /* A narrow cell (or one begun before the left edge) gives the title the room: up to three lines, no time line. */
-  .lv-cell:is(.is-narrow, .is-clipped) small {
+  /* A narrow cell gives the title the room: up to three lines, no time line. */
+  .lv-cell.is-narrow small {
     display: none;
   }
-  .lv-cell:is(.is-narrow, .is-clipped) strong {
+  .lv-cell.is-narrow strong {
     -webkit-line-clamp: 3;
   }
   .lv-cell-run strong {

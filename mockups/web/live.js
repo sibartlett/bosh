@@ -1779,8 +1779,8 @@
       const rec =
         isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? "Recording now" : "Will record"}"></i>` : "";
       const label = `${esc(p.title)}${progLine(p) ? ", " + esc(progLine(p)) : ""}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ""}${p.fresh ? ", new" : ""}${p.live ? ", live" : ""}${isRecorded(p) && !past ? (recNow(p) ? ", recording now" : ", will record") : ""}${now && on !== null ? `, playing on ${esc(devName(on))}` : ""}`;
-      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${art ? " has-art" : ""}${clashP === p ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
-        ${art}<span class="lv-cell-text"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}
+      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}${w <= 72 ? " is-tight" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
+        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
     // Programs too short for words: a run of two or more is one cell, "+3", that lists them;
@@ -1795,7 +1795,7 @@
       const names = ps.map((p) => esc(p.title)).join(", ");
       const rec = !past && ps.some(isRecorded),
         clash = ps.includes(clashP);
-      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="${ps.length} short programs, ${span(a, b)}: ${names}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong><small>${clock(a)}</small></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
+      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="${ps.length} short programs, ${span(a, b)}: ${names}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong><small>${clock(a)}</small></span></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
     };
     const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
     const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;
@@ -1838,7 +1838,6 @@
   // Where today's guide opens and where Now goes back to: the half hour at least 30 minutes before now;
   // on a phone the half hour at or before it, so what's on starts at the left with its title.
   const nowLeft = () => (Math.floor((NOW - (isPhone() ? 0 : 30)) / 30) * 30 - FROM) * PPM();
-  let keepTitles = () => {};
   // The guide's height on phones and short windows: one handler, for whichever guide is drawn.
   let fillGuide = () => {};
   addEventListener("resize", () => fillGuide());
@@ -1888,34 +1887,17 @@
         fillWindow(true);
       }
     }
-    // A program that began before the left edge keeps its title in view, as a TV guide's does.
-    let tiles = [];
-    const keep = (re) => {
-      if (re)
-        tiles = [...g.querySelectorAll(".lv-cell")].map((c) => [
-          c,
-          parseFloat(c.style.left),
-          parseFloat(c.style.width),
-        ]);
-      const x0 = sc.scrollLeft;
-      for (const [c, x, w] of tiles) {
-        const clip = Math.max(0, Math.min(x0 - x, w - 72));
-        c.style.setProperty("--clip", clip + "px");
-        // What's left of it in view; a phone keeps the time line down to 120px.
-        c.classList.toggle("is-clipped", clip > 0 && w - clip < (isPhone() ? 120 : 160));
-      }
-    };
-    keepTitles = keep;
+    // A program that began before the left edge keeps its title in view, as a TV guide's does: its words
+    // are sticky (live.css), so scrolling needs only the rows drawn.
     let raf = 0;
     sc.addEventListener(
       "scroll",
       () => {
         cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => keep(fillWindow()));
+        raf = requestAnimationFrame(() => fillWindow());
       },
       { passive: true },
     );
-    keep(true);
     const cells = [...g.querySelectorAll(".lv-cell, .lv-chan-link")];
     const first =
       (focusId && g.querySelector(`[data-lv-program="${focusId}"]`)) ||
@@ -1943,7 +1925,7 @@
       const sel = cellKey(from);
       const sc = g.querySelector(".lv-guide-scroll");
       sc.scrollTop += step * 4 * V.rh;
-      keepTitles(fillWindow(true));
+      fillWindow(true);
       from = (sel && g.querySelector(sel)) || from;
       row = from.closest(".lv-row");
       rows = [...g.querySelectorAll(".lv-row")];
@@ -2026,7 +2008,7 @@
     if (V) {
       const i = V.flat.findIndex((x) => x.c === c);
       sc.scrollTop = Math.max(0, V.off[i] - 2 * V.rh);
-      keepTitles(fillWindow(true));
+      fillWindow(true);
     }
     const link = g.querySelector(`.lv-chan-link[data-lv-watch="${CSS.escape(c.id)}"]`),
       to = link?.closest(".lv-row")?.querySelector(".lv-cell.is-now") || link;
@@ -3252,7 +3234,7 @@
       const ns = view.querySelector(".lv-guide-scroll");
       if (ns && y) {
         ns.scrollTop = y;
-        if (V) keepTitles(fillWindow(true));
+        if (V) fillWindow(true);
       }
     } else if (view.querySelector(".lv-cards")) view.innerHTML = channelsPage();
     document.scrollingElement.scrollTop = pageY;
