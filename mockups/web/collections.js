@@ -2952,7 +2952,9 @@
     }
     // C and D: one pane of frosted glass the size of the cover; D etches the
     // Bosh mark (the ticket, brand/icon.svg, never the wordmark) into it.
-    // C1–C3 are C with a quieter level, as a class of its own.
+    // C1–C3 are C at a quieter level (pane-q1…), E is C1 without the glass
+    // (bare-q1), and E′ is E with its fields lifted (bare-q1-lift); each
+    // part becomes a class of its own.
     const [, kind, level, lift] = /^(pane|bare)-(q[123])(-lift)?$/.exec(how) || [];
     if (level) how = kind;
     if (how === "pane" || how === "etch" || how === "etch-corner") {
@@ -3048,18 +3050,27 @@
   function glassOrNot() {
     const keys = sampleKeys();
     const pair = [
-      ["pane-q1", "C1 · Quiet, on glass", "The pane: bright edge, bevel, sheen, inner shadow."],
+      ["pane-q1", "C1 · Quiet, on glass", "The pane: bright edge, bevel, sheen, inner shadow.", ""],
       [
         "bare-q1",
         "E · C1 without the glass",
         "The same lights, strength, fields, grain and blur, and no glass: its edge is a Q cover’s, the card’s radius and small shadow, nothing drawn on the picture. About 20 ms.",
+        "",
+      ],
+      [
+        "bare-q1-lift",
+        "E′ · E with its fields lifted",
+        "E with the four fields a step lighter (#2a4337, #3a2d42, #25364b, #413322), so its edge holds on a black page: 1.6–2:1 against black, from 1.3–1.5:1. Nothing drawn at the edge. About 20 ms.",
+        "recommended",
       ],
     ];
-    const q = visible().find((c) => c.library === "library" && !c.poster && allOf(c).length >= 4);
+    const q =
+      visible().find((c) => c.library === "library" && !c.poster && allOf(c).length >= 4) ||
+      visible().find((c) => !c.poster && allOf(c).length);
     const cut = (bg, label) =>
       `<div class="cc-jf-page cc-jf-${bg}"><span class="cc-jf-label">${label}</span>${[
-        ["Q cover", coverArt(q, "cc-jf", "quad")],
-        ...[...pair, ["bare-q1-lift", "E′ · fields lifted"]].flatMap(([how, name]) =>
+        ...(q ? [["Q cover", coverArt(q, "cc-jf", "quad")]] : []),
+        ...pair.flatMap(([how, name]) =>
           keys
             .slice(0, 2)
             .map((k) => [
@@ -3072,8 +3083,8 @@
         .join("")}</div>`;
     return `<div class="cc-glass"><div class="cc-glass-levels">${pair
       .map(
-        ([how, name, line]) =>
-          `<section class="cc-sheet cc-variant"><h2>Glass or not · ${name}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
+        ([how, name, line, tag]) =>
+          `<section class="cc-sheet cc-variant"><h2>Glass or not · ${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
             .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, false), "Collection"))
             .join("")}${keys
             .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, true), "Playlist"))
@@ -3086,10 +3097,10 @@
       })
       .join(
         "",
-      )}<section class="cc-sheet cc-glass-cutout"><h2>As Jellyfin’s apps show it</h2><p>The server’s picture alone, with the small rounding an app gives it and no shadow, beside a Q cover, on a black page and on a white one. E′ is the smallest fix for E’s edge on black: the four fields lifted a step (#2a4337, #3a2d42, #25364b, #413322; 1.6–2:1 against black, from 1.3–1.5:1), nothing drawn at the edge.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
+      )}<section class="cc-sheet cc-glass-cutout"><h2>As Jellyfin’s apps show it</h2><p>The server’s picture alone, with the small rounding an app gives it and no shadow, beside a Q cover, on a black page and on a white one. E′ is the smallest fix for E’s edge on black.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
   }
-  // C made quieter, the pane unchanged: C1 quiet (recommended), C2 quieter,
-  // C3 near-still;
+  // C made quieter, the pane unchanged: C1 quiet, C2 quieter, C3
+  // near-still;
   // each beside the same four, then in a library's grid of twelve, three of
   // them empty, the rest real automatic covers.
   function quietPane() {

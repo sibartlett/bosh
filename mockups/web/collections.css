@@ -2752,7 +2752,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 20px;
-  padding: 24px;
+  padding: clamp(12px, 3vw, 24px);
   margin-top: 12px;
 }
 .cc-jf-black {
@@ -2769,13 +2769,13 @@
 }
 .cc-jf-page figure {
   margin: 0;
-  width: 150px;
+  width: min(150px, calc(50% - 10px));
 }
 .cc-jf-page figcaption {
   margin-top: 6px;
   font-size: var(--text-sm);
 }
-.cc-jf-page .cover.cc-jf {
+.cc-jf-page .cover.cc-jf.cc-jf.cc-jf {
   display: block;
   border-radius: 4px;
   box-shadow: none;
