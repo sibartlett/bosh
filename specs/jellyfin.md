@@ -1134,10 +1134,13 @@ As Pley does it:
     poster after the chosen one: chosen, else TMDB's, else a cover of
     films every profile sees, else none.
   - **Backdrops** (`/Items/{id}/Images/Backdrop`) of a collection or box
-    set follow the same rule: with a token, the one chosen, else (a box
-    set) TMDB's, else the first film that profile sees; without one, the
-    first film every profile sees in its place; else none (`404`). An
-    automatic backdrop never shows a film the viewer can't see.
+    set: a chosen backdrop, or a box set's TMDB backdrop (unless Automatic
+    was chosen over it), is served with or without a token, as a chosen
+    poster is. An automatic one, the first film's, is the first film that
+    profile sees with a token, and without one the first film every
+    profile sees (no `tag` path: an app that loads pictures without a
+    token shows that one); else none (`404`). It never shows a film the
+    viewer can't see.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover
     could show a child's profile a work it can't see; and none at all

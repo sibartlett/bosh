@@ -964,13 +964,14 @@ movies belong to.
   3. the automatic cover the server composes from its films here: four
      whole posters (Q), or with one film here, its poster on its own blur.
      The same rules as a collection's: composed once and shared, its
-     first films in release order, only films the viewer may see
+     first films with a poster, in release order, only films the viewer may see
      ([Who sees a box set](#who-sees-a-box-set)), and none when it sees
      none (rare: one is listed only from two films). A box set's films
      are its own series, so it isn't in the collections' pass that keeps
      their covers from repeating a film.
 
-  Its backdrop is the one chosen, else TMDB's, else its first film's here,
+  Its backdrop is the one chosen, else TMDB's, else its first film's here
+  (an administrator can choose Automatic, the first film's, over TMDB's),
   or none when an administrator chose None. There are no stacked edges or
   other marks: a box set's card is drawn as a collection's.
 - **Kept up to date**: made when a movie's metadata first names its set

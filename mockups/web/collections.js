@@ -1185,7 +1185,12 @@
   let artSampled = false;
   function artSampleState() {
     const st = new URLSearchParams(location.search).get("art");
-    if (artSampled || !st || !location.hash.startsWith("#collection/")) return;
+    if (artSampled || !st) return;
+    // Used up on the first page drawn, so it never opens later on another.
+    if (!location.hash.startsWith("#collection/")) {
+      artSampled = true;
+      return;
+    }
     const c = byId(location.hash.slice(1).split("/")[1]);
     if (!c) return;
     artSampled = true;
