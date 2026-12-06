@@ -1932,18 +1932,19 @@
 .collection-cover.strips .cc-ghost {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 22%, transparent);
 }
-/* Empty: the frames drawn, dashed, on one of four dark fields picked by the collection. */
+/* The fields are the server's fixed colors (specs/catalog.md), the same in
+   every theme, as its picture is. */
 .cover.cc-empty {
-  background-color: var(--color-forest);
+  background-color: #244236;
 }
 .cover.cc-empty.tone-deep {
-  background-color: color-mix(in srgb, var(--color-profile-heather) 34%, var(--color-night));
+  background-color: #565d5f;
 }
 .cover.cc-empty.tone-night {
-  background-color: color-mix(in srgb, var(--color-profile-sky) 30%, var(--color-night));
+  background-color: #495a59;
 }
 .cover.cc-empty.tone-primary {
-  background-color: color-mix(in srgb, var(--color-profile-sand) 30%, var(--color-night));
+  background-color: #4f584c;
 }
 .cc-empty .cc-card {
   background: color-mix(in srgb, var(--color-night) 30%, transparent);
@@ -2028,18 +2029,26 @@
 .cover.cc-empty {
   --e-hue: 150;
   --e-hue2: 80;
+  --e-light1: #63b376;
+  --e-light2: #ac7d1b;
 }
 .cover.cc-empty.tone-deep {
   --e-hue: 320;
   --e-hue2: 20;
+  --e-light1: #bf85cd;
+  --e-light2: #c46668;
 }
 .cover.cc-empty.tone-night {
   --e-hue: 235;
   --e-hue2: 290;
+  --e-light1: #45aade;
+  --e-light2: #8678c9;
 }
 .cover.cc-empty.tone-primary {
   --e-hue: 70;
   --e-hue2: 30;
+  --e-light1: #ce9042;
+  --e-light2: #c4685a;
 }
 .cc-e-label {
   position: absolute;
@@ -2086,8 +2095,8 @@
   position: absolute;
   inset: 0;
   background-image:
-    radial-gradient(55% 40% at var(--x1, 30%) var(--y1, 25%), oklch(0.7 0.12 var(--e-hue) / 0.75), transparent 100%),
-    radial-gradient(60% 45% at var(--x2, 70%) var(--y2, 60%), oklch(0.62 0.12 var(--e-hue2) / 0.7), transparent 100%);
+    radial-gradient(55% 40% at var(--x1, 30%) var(--y1, 25%), rgb(from var(--e-light1) r g b / 0.75), transparent 100%),
+    radial-gradient(60% 45% at var(--x2, 70%) var(--y2, 60%), rgb(from var(--e-light2) r g b / 0.7), transparent 100%);
 }
 /* Q2 · Poster wall: Q's left column, and a right column half a poster lower. */
 .wall .cc-card {

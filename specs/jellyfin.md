@@ -1125,9 +1125,12 @@ As Pley does it:
     among those); else two lights
     ([catalog.md](catalog.md#a-collections-cover)), which show no text and
     no work, only colors taken from the id. That leaks nothing: an id
-    opens pictures only once the server has given it out, and it says
-    nothing of the works, nor that the collection is empty for anyone,
-    only that no work in it is one every profile sees.
+    opens pictures only once the server has given it out, and it's given
+    out only in a listing to a token whose profile sees the collection. A
+    playlist is its profile's alone, so its id is too, and only that
+    profile's apps can ask for its picture. Two lights say nothing of the
+    works, nor that the collection is empty for anyone, only that no work
+    in it is one every profile sees.
   - Why not always the profile's cover, or always none: without a token
     the server doesn't know whose request it is, so a profile's cover
     could show a child's profile a work it can't see; and none at all

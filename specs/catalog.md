@@ -879,23 +879,30 @@ picture is its first work's poster, and the web client draws a playlist's
     `#244236`, `#565d5f`, `#495a59` or `#4f584c`; first light `#63b376`,
     `#bf85cd`, `#45aade` or `#ce9042` at 75 %; second light `#ac7d1b`,
     `#c46668`, `#8678c9` or `#c4685a` at 70 %. The fields are mid-dark
-    (relative luminance 0.045 to 0.1) and the lights brighter: against a
+    (relative luminance 0.045 to 0.11) and the lights brighter: against a
     Jellyfin app's black or near-black page the lights carry the card,
-    and against a light page (10:1 and more) the field does, with nothing
+    and against a light page (6.7:1 and more against white) the field does, with nothing
     at the edge that an app's own rounding could cut.
-  - **Where the lights fall**: from the id as written in the API, FNV-1a
-    (32-bit) over its characters, then MurmurHash3's 32-bit finalizer, so
+  - **Where the lights fall**: from the id as `/api/v1` writes it (the
+    lowercase UUID with its dashes, not Jellyfin's 32 hex characters),
+    FNV-1a (32-bit) over its ASCII bytes, then MurmurHash3's 32-bit finalizer, so
     ids a character apart land apart. Its four bytes, low first, place
     them: the first light's center at 5 % plus the byte modulo 91 across,
     and 5 % plus modulo 41 down; the second's at 5 % plus modulo 91
     across, 55 % plus modulo 41 down. Each is an ellipse whose radii are 55 %
     of the width and 40 % of the height for the first, 60 % and 45 % for
-    the second, its color fading linearly to nothing at its edge, laid over
-    the field in turn.
+    the second, its color fading linearly to nothing at its edge: the second laid over
+    the field, then the first over both, blended in gamma-encoded sRGB (as
+    a browser draws the mockup's gradients), not in linear light.
   - **Drawn with what's already there**: a loop over the pixels with the
     `image` crate, a few lines of the server's own, then one JPEG encode;
     a few milliseconds on the processor pool, as composing is. No new
     crate and no fonts.
+  - **Never waits**: it takes a few milliseconds and needs no poster, so
+    when it isn't made yet (a new collection, after a restore or a
+    cleared cache) the request that finds it missing makes it there and
+    then, on the processor pool, and is answered with it; there's no
+    stand-in.
   - **Made once, kept for good**: everything it shows comes from the id,
     so its key in `composed_covers` is the layout's version, the shape
     (2:3 or square) and the id; it's never remade, on a rename or
