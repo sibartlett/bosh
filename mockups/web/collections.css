@@ -2231,7 +2231,7 @@
 }
 /* C: one pane of frosted glass the size of the cover: A blurred behind it,
    a thin bright edge and an inner bevel, a diagonal sheen, an inner shadow. */
-.cover.cc-v:is(.cc-v-is-pane, .cc-v-is-etch, .cc-v-is-etch-corner) .cc-v-lights {
+.cover.cc-v:is(.cc-v-is-pane, .cc-v-is-bare, .cc-v-is-etch, .cc-v-is-etch-corner) .cc-v-lights {
   inset: -6%;
   filter: blur(3.2cqi);
 }
@@ -2739,4 +2739,57 @@
 }
 .cl-art-grid .art-opt {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* E: C1 without the glass. Its edge is a Q cover's, exactly: the card's
+   radius and small shadow, no hairline (the empty covers' inset line off). */
+.cover.cc-empty.cc-v.cc-v-is-bare {
+  box-shadow: var(--shadow-sm);
+}
+/* As Jellyfin's apps show a picture: the picture alone, a small rounding,
+   no shadow, on a black page and on a white one. */
+.cc-jf-page {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 24px;
+  margin-top: 12px;
+}
+.cc-jf-black {
+  background: #000;
+  color: #ddd;
+}
+.cc-jf-white {
+  background: #fff;
+  color: #333;
+}
+.cc-jf-label {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+}
+.cc-jf-page figure {
+  margin: 0;
+  width: 150px;
+}
+.cc-jf-page figcaption {
+  margin-top: 6px;
+  font-size: var(--text-sm);
+}
+.cc-jf-page .cover.cc-jf {
+  display: block;
+  border-radius: 4px;
+  box-shadow: none;
+}
+/* E′: E with its fields lifted a step, so its edge holds on a black page. */
+.cover.cc-v.cc-v-lift {
+  --v-field: #2a4337;
+}
+.cover.cc-v.cc-v-lift.tone-deep {
+  --v-field: #3a2d42;
+}
+.cover.cc-v.cc-v-lift.tone-night {
+  --v-field: #25364b;
+}
+.cover.cc-v.cc-v-lift.tone-primary {
+  --v-field: #413322;
 }

@@ -2920,7 +2920,7 @@
     <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
-    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}`;
+    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}${glassOrNot()}`;
   }
   // Ids that land on four different fields, for the sheet's empty covers.
   function sampleKeys() {
@@ -2953,8 +2953,8 @@
     // C and D: one pane of frosted glass the size of the cover; D etches the
     // Bosh mark (the ticket, brand/icon.svg, never the wordmark) into it.
     // C1–C3 are C with a quieter level, as a class of its own.
-    const level = /^pane-(q[123])$/.exec(how)?.[1];
-    if (level) how = "pane";
+    const [, kind, level, lift] = /^(pane|bare)-(q[123])(-lift)?$/.exec(how) || [];
+    if (level) how = kind;
     if (how === "pane" || how === "etch" || how === "etch-corner") {
       const mark =
         how === "pane"
@@ -2962,7 +2962,7 @@
           : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
       inner = `${lights()}<span class="cc-v-pane"></span>${mark}`;
     }
-    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${level ? ` cc-v-${level}` : ""}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
+    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${level ? ` cc-v-${level}` : ""}${lift ? " cc-v-lift" : ""}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
   }
   function lightsVariants() {
     const keys = sampleKeys();
@@ -3022,6 +3022,72 @@
       )
       .join("")}</div>`;
   }
+  // A library's grid of twelve for judging an empty cover in context: nine
+  // real automatic covers and three empty ones, sorted in by name.
+  const CONTEXT_EMPTIES = ["Shelved for Later", "Rainy Sundays", "New This Winter"];
+  function contextGrid(how, keys) {
+    const real = visible()
+      .filter((c) => c.library === "library" && !c.poster && allOf(c).length)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 9);
+    const cards = [
+      ...real.map((c) => [
+        c.name,
+        `<span class="entry">${coverArt(c, "", "quad")}<strong>${esc(c.name)}</strong><small>${plural(allOf(c).length, "film")}</small></span>`,
+      ]),
+      ...CONTEXT_EMPTIES.map((n, i) => [
+        n,
+        `<span class="entry">${variantCover(how, keys[i], false)}<strong>${n}</strong><small>0 films</small></span>`,
+      ]),
+    ].sort((a, b) => a[0].localeCompare(b[0]));
+    return [cards.length, `<div class="grid cl-tab">${cards.map(([, html]) => html).join("")}</div>`];
+  }
+  // E: C1's lights, strength, fields, grain and blur, without the glass:
+  // drawn as any card is, against C1, in a grid and as Jellyfin's apps
+  // show a picture, on black and on white.
+  function glassOrNot() {
+    const keys = sampleKeys();
+    const pair = [
+      ["pane-q1", "C1 · Quiet, on glass", "The pane: bright edge, bevel, sheen, inner shadow."],
+      [
+        "bare-q1",
+        "E · C1 without the glass",
+        "The same lights, strength, fields, grain and blur, and no glass: its edge is a Q cover’s, the card’s radius and small shadow, nothing drawn on the picture. About 20 ms.",
+      ],
+    ];
+    const q = visible().find((c) => c.library === "library" && !c.poster && allOf(c).length >= 4);
+    const cut = (bg, label) =>
+      `<div class="cc-jf-page cc-jf-${bg}"><span class="cc-jf-label">${label}</span>${[
+        ["Q cover", coverArt(q, "cc-jf", "quad")],
+        ...[...pair, ["bare-q1-lift", "E′ · fields lifted"]].flatMap(([how, name]) =>
+          keys
+            .slice(0, 2)
+            .map((k) => [
+              name.split(" · ")[0],
+              variantCover(how, k, false).replace('class="cover ', 'class="cover cc-jf '),
+            ]),
+        ),
+      ]
+        .map(([n, html]) => `<figure>${html}<figcaption>${n}</figcaption></figure>`)
+        .join("")}</div>`;
+    return `<div class="cc-glass"><div class="cc-glass-levels">${pair
+      .map(
+        ([how, name, line]) =>
+          `<section class="cc-sheet cc-variant"><h2>Glass or not · ${name}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
+            .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, false), "Collection"))
+            .join("")}${keys
+            .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, true), "Playlist"))
+            .join("")}</div></section>`,
+      )
+      .join("")}</div>${pair
+      .map(([how, name]) => {
+        const [n, html] = contextGrid(how, keys);
+        return `<section class="cc-sheet cc-glass-grid"><h2>In a library’s grid · ${name}</h2><p>${n} collections, ${CONTEXT_EMPTIES.length} of them empty.</p>${html}</section>`;
+      })
+      .join(
+        "",
+      )}<section class="cc-sheet cc-glass-cutout"><h2>As Jellyfin’s apps show it</h2><p>The server’s picture alone, with the small rounding an app gives it and no shadow, beside a Q cover, on a black page and on a white one. E′ is the smallest fix for E’s edge on black: the four fields lifted a step (#2a4337, #3a2d42, #25364b, #413322; 1.6–2:1 against black, from 1.3–1.5:1), nothing drawn at the edge.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
+  }
   // C made quieter, the pane unchanged: C1 quiet (recommended), C2 quieter,
   // C3 near-still;
   // each beside the same four, then in a library's grid of twelve, three of
@@ -3032,7 +3098,7 @@
       [
         "pane-q1",
         "C1 · Quiet",
-        "recommended",
+        "",
         "The lights at about half strength (mixed toward black in OKLab, so screened onto the field they fade evenly): clearly colored, softer and less saturated. Fields lighter than A’s near-black. The same pane and grain. About 25 ms.",
       ],
       ["pane-q2", "C2 · Quieter", "", "Mostly the field, the lights a low glow (about a third). About 25 ms."],
@@ -3043,25 +3109,8 @@
         "Barely tinted glass: a hint of where the lights fall (about a sixth). About 25 ms.",
       ],
     ];
-    const real = visible()
-      .filter((c) => c.library === "library" && !c.poster && allOf(c).length)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, 9);
-    const empties = ["Shelved for Later", "Rainy Sundays", "New This Winter"];
-    // The empty ones sorted in among the rest by name, as the grid sorts.
-    const grid = (how) => {
-      const cards = [
-        ...real.map((c) => [
-          c.name,
-          `<span class="entry">${coverArt(c, "", "quad")}<strong>${esc(c.name)}</strong><small>${plural(allOf(c).length, "film")}</small></span>`,
-        ]),
-        ...empties.map((n, i) => [
-          n,
-          `<span class="entry">${variantCover(how, keys[i], false)}<strong>${n}</strong><small>0 films</small></span>`,
-        ]),
-      ].sort((a, b) => a[0].localeCompare(b[0]));
-      return [cards.length, `<div class="grid cl-tab">${cards.map(([, html]) => html).join("")}</div>`];
-    };
+    const empties = CONTEXT_EMPTIES;
+    const grid = (how) => contextGrid(how, keys);
     return `<div class="cc-quiet"><div class="cc-quiet-levels">${levels
       .map(
         ([how, name, tag, line]) =>
