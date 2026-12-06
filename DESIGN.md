@@ -865,10 +865,19 @@ by a rule, so a cover never tells anyone how a collection is made
    - **Each viewer's own**: a collection made for whoever is looking
      shows the works that viewer sees, so it differs by profile, as its
      grid does; one that leaves a viewer nothing shows what it would hold.
-   - **No two alike side by side**: in one grid or shelf, a cover whose
-     front poster already leads a cover before it leads with its next
-     (of its first eight), so Recently Added, Recently Released and
-     Trending don't open on the same newest film.
+   - **No two alike in a library**: each collection's front work is
+     picked once by the server, so a library's collections don't lead
+     with the same poster where they can avoid it (Recently Added,
+     Recently Released and Trending don't all open on the newest film);
+     the rule is [catalog.md](specs/catalog.md#a-collections-cover). It
+     doesn't depend on what's beside a cover, so one picture serves every
+     page. (The mockup approximates it in each grid.)
+   - **Made by the server**: the build composes the automatic cover on
+     the server, into one 2:3 picture served at the collection's poster
+     address like any other, so the web client and Jellyfin's apps show
+     the same cover. The mockup draws it in CSS only to show the layout;
+     the web client draws nothing but the picture. Until it's made (the
+     first time it's asked for), the front work's poster stands in.
 3. **Only an empty collection gets a drawn cover**: the two halves and
    the front frame, in their places, dashed in `on-night` at 45 %, on one of four dark fields mixed
    from `night` with `forest` or a profile color, picked by the
@@ -878,7 +887,7 @@ by a rule, so a cover never tells anyone how a collection is made
 It stays apart from its neighbors while plainly of their family: a
 film is one poster; a [box set](#box-sets) is its own poster on two blank
 edges, its films behind it; a playlist's cover is square, four posters in
-a 2×2. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
+a 2×2, which the server composes too. At the smallest sizes (a shelf on a phone, about 120px; the rows page's
 48px; a picker's row) the front poster stays a poster, whole and
 large enough to know, with the two behind it at its sides. Administrators also read what keeps it, under the cover
 ("Smart · 12 films"). Nobody else sees how a collection is made.
@@ -2396,10 +2405,10 @@ every state below.
 - **What to bring** (`…/plan/bring`): hairline rows, a
   `tint-soft` icon chip, a switch, and under it what was found in counts
   (watched, resume points, ratings, plays; collections and smart ones,
-  with the posters and backgrounds chosen for them, playlists; matches,
+  with the posters and backdrops chosen for them, playlists; matches,
   edits, chosen posters; recording rules). Collections' own pictures come
   with collections, not with Matches and edits: "31 collections, 6 of them
-  smart, with the posters and backgrounds chosen for 9 of them, and 14
+  smart, with the posters and backdrops chosen for 9 of them, and 14
   playlists." Comes over says "31 collections, 9 with their own posters,
   and 14 playlists".
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
@@ -2449,7 +2458,7 @@ every state below.
   card with its limits and what couldn't be kept), Libraries (a table of
   titles found and not found, then a fold of the titles not found with
   why and what to do, and Copy the list), Collections and playlists (with
-  "9 collections' own posters and 2 backgrounds, as chosen in Plex. The
+  "9 collections' own posters and 2 backdrops, as chosen in Plex. The
   rest show their first films' posters."), Matches and edits, Recording
   rules, How long each step took.
 - **Moving in again** (`…/plan/check` after **Move in again**, which signs
@@ -2458,7 +2467,7 @@ every state below.
   own"; no steps, since the earlier choices hold. A collection an earlier
   move brought without its Plex poster (before Bosh kept them) gets it
   now, unless a poster was chosen for it here since:
-  "Posters for 9 collections brought before, and backgrounds for 2. A
+  "Posters for 9 collections brought before, and backdrops for 2. A
   collection whose poster was chosen here since keeps it." A poster
   chosen in Plex since the last move comes too, on the same terms.
   Picking up a stopped
@@ -3758,13 +3767,13 @@ What the mockup uses, and the rules for the client:
 
 - **A collection's cover** (#485, waiting on the owner): framed by the
   next two (recommended), center and wings, a tight fan on its own blur,
-  a tight fan on a flat field, or three strips (`#covers`). If a blur
-  stays (a lone film, or the fan on its blur), the build serves a small
-  pre-blurred copy of the poster from the server rather than a CSS
-  filter; no two covers in a grid
-  leading with the same poster (recommended); an automatic backdrop from
-  the first work, with None to opt out (recommended) or none unless
-  chosen; a card menu on collections for administrators only
-  (recommended) or Play and Shuffle for everyone too.
+  a tight fan on a flat field, or three strips (`#covers`); the server
+  composes whichever is chosen, so the blur costs a client nothing. With
+  two films, the second fills both halves (recommended) or one panel. A
+  library's collections not leading with the same poster, picked once on
+  the server (recommended) or dropped; an automatic backdrop from the
+  first work, with None to opt out (recommended) or none unless chosen; a
+  card menu on collections for administrators only (recommended) or Play
+  and Shuffle for everyone too.
 - **Picture in picture** couldn't be shown with a still; it's the
   browser's own window.

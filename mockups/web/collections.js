@@ -525,34 +525,41 @@
       : `<span class="cc-card cc-${i} cc-none"><span>${id ? esc(bareTitle(film(id)?.[1] || "", film(id)?.[2])) : ""}</span></span>`;
   // The works a cover shows: the first ones with a poster (one without is
   // passed over), three of them.
-  // In one grid or shelf no two covers lead with the same poster: one whose
-  // first poster already leads a cover before it leads with its next one
-  // (of its first eight), so Recently Added and Recently Released don't
-  // look alike side by side. `led` holds the posters leading, while a grid
-  // or shelf is drawn.
-  let led = null;
-  const withLeads = (draw) => {
-    led = new Set();
-    try {
-      return draw();
-    } finally {
-      led = null;
+  // Each collection's front work is picked once for its library, not per
+  // page (specs/catalog.md → A collection's cover): oldest first, each
+  // leads with the first of its first eight that no collection before it
+  // leads with, so Recently Added and Recently Released don't look alike.
+  let fronts = null;
+  function frontOf(c) {
+    if (!fronts) {
+      fronts = new Map();
+      const taken = new Map();
+      for (const x of collections) {
+        if (x.poster) continue;
+        const ids = allOf(x).filter((id) => !noPoster.has(id));
+        if (!taken.has(x.library)) taken.set(x.library, new Set());
+        const led = taken.get(x.library);
+        const front = ids.slice(0, 8).find((id) => !led.has(id)) || ids[0];
+        if (front) {
+          led.add(front);
+          fronts.set(x.id, front);
+        }
+      }
     }
-  };
-  function coverWorks(ids) {
+    return fronts.get(c.id);
+  }
+  function coverWorks(ids, front) {
     const most = 3;
     let withPoster = ids.filter((id) => !noPoster.has(id));
-    const fresh = led ? withPoster.slice(0, 8).findIndex((id) => !led.has(id)) : 0;
-    if (fresh > 0) withPoster = [withPoster[fresh], ...withPoster.filter((_, i) => i !== fresh)];
+    if (front && withPoster.includes(front)) withPoster = [front, ...withPoster.filter((id) => id !== front)];
     const shown = withPoster.slice(0, most);
-    if (led && shown[0]) led.add(shown[0]);
     return shown.length ? shown : ids.slice(0, 1);
   }
-  function autoCover(ids, cls, style = coverStyle, key = "") {
+  function autoCover(ids, cls, style = coverStyle, key = "", front = null) {
     if (!ids.length)
       // Empty: the arrangement's frames, drawn, on one of the theme's dark fields.
       return `<span class="cover collection-cover cc-auto cc-empty ${style} n3 tone-${toneOf(key || "x")} ${cls}"><span class="cc-card cc-0"></span><span class="cc-card cc-1"></span><span class="cc-card cc-2"></span></span>`;
-    const shown = coverWorks(ids);
+    const shown = coverWorks(ids, front);
     const n = shown.length;
     const color = window.boshCoverColor?.(shown[0]) || "";
     // The front poster itself, enlarged and blurred, as the field: always on
@@ -568,16 +575,18 @@
     const ghost = n === 1 && !blur ? '<span class="cc-card cc-ghost"></span>' : "";
     return `<span class="cover collection-cover cc-auto ${style} n${n}${sided ? " sided" : ""} ${cls}"${color ? ` style="--field:${color}"` : ""}>${blur}${cards.map(card).join("")}${ghost}</span>`;
   }
-  // A chosen poster. The mockup's stock pictures are lettered with the name to
-  // stand in for a poster's own title, as box sets' are; Bosh draws nothing over it.
+  // A chosen poster. The mockup's stock pictures (not a film's poster, an
+  // upload or a link) are lettered with the name to stand in for a poster's
+  // own title, as box sets' are; Bosh draws nothing over it.
+  const stock = (src) => /^[a-z]+\.jpg$/.test(src) && !src.startsWith("film");
   const chosenCover = (src, name, cls) =>
-    `<span class="cover collection-cover cc-chosen ${cls}"><img src="${src}" alt=""><span class="cc-art-name" aria-hidden="true">${esc(name)}</span></span>`;
+    `<span class="cover collection-cover cc-chosen ${cls}"><img src="${src}" alt="">${stock(src) ? `<span class="cc-art-name" aria-hidden="true">${esc(name)}</span>` : ""}</span>`;
   function coverArt(c, cls = "", style = coverStyle) {
     if (c.poster) return chosenCover(c.poster, c.name, cls);
     // Each viewer's own works: one made for whoever is looking shows theirs.
     // Empty for this profile (all watched): the first it would hold.
     const ids = allOf(c).length ? allOf(c) : (c.pickAll?.() || []).filter(seen);
-    return autoCover(ids, cls, style, c.id);
+    return autoCover(ids, cls, style, c.id, frontOf(c));
   }
   function mosaic(specs, cls = "") {
     // Each picture once: two episodes of one show give its poster once.
@@ -655,7 +664,7 @@
     const found = tabList(lib);
     if (!found.length)
       return `<div class="cl-nothing-found"><p>No collection’s name has “${esc(tabFind.trim())}” in it.</p><button type="button" class="link-button" data-cl-clear>Clear the search</button></div>`;
-    return `<div class="grid cl-tab">${withLeads(() => found.map(collectionPoster).join(""))}</div>`;
+    return `<div class="grid cl-tab">${found.map(collectionPoster).join("")}</div>`;
   }
   const tabCount = (n) => (tabFind.trim() ? `${n} found` : plural(n, "collection"));
   function collectionsTab(lib) {
@@ -767,7 +776,7 @@
     if (!ins.length) return;
     view.insertAdjacentHTML(
       "beforeend",
-      `<section class="movie-shelf cl-in"><div class="heading"><h2>In ${ins.length === 1 ? "a collection" : "collections"}</h2></div><div class="poster-row">${withLeads(() => ins.map(collectionPoster).join(""))}</div></section>`,
+      `<section class="movie-shelf cl-in"><div class="heading"><h2>In ${ins.length === 1 ? "a collection" : "collections"}</h2></div><div class="poster-row">${ins.map(collectionPoster).join("")}</div></section>`,
     );
   });
 
@@ -1007,6 +1016,7 @@
     if (kind === "poster") {
       if (c.plexPoster) opts.push([c.plexPoster, chosenCover(c.plexPoster, c.name, ""), "From Plex", "1000 × 1500"]);
       ids
+        .filter((id) => !noPoster.has(id))
         .slice(0, 8)
         .forEach((id) =>
           opts.push([
@@ -1845,7 +1855,12 @@
       ...(item || { id: "new", name: d.name, items: [], kind: "manual" }),
       poster: d.poster || undefined,
     };
-    const words = d.poster ? "A chosen poster" : "A cover made from its first films";
+    const empty = !d.poster && !(item && allOf(item).length);
+    const words = d.poster
+      ? "A chosen poster"
+      : empty
+        ? "An empty cover until it holds films; then one made from its first"
+        : "A cover made from its first films";
     const back = d.backdrop === "none" ? "no backdrop" : d.backdrop ? "a chosen backdrop" : "its first film’s backdrop";
     return `<div class="field cl-ed-cover"><span class="cl-ed-label" id="cl-cover-l">Artwork</span><div class="cl-ed-cover-row">${coverArt(shown, "cl-ed-art")}<div><p id="cl-cover-d">${words}, with ${back}.</p><button type="button" class="btn secondary" data-cl-art-ed aria-describedby="cl-cover-l cl-cover-d">${ic("art", "adm-icon")}Choose artwork</button></div></div></div>`;
   }
@@ -2672,7 +2687,7 @@
       const onHome = rows.home.includes(c.id);
       m.setAttribute("aria-label", `More for ${c.name}`);
       m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>
-    <a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}</span></a>
+    <a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
     <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
     <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>`;
       pickTrigger = b;

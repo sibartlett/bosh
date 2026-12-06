@@ -789,6 +789,61 @@ times watched and last watched, and the Jellyfin-compatible API's
   takes its id as the queue's source.
 
 
+### A collection's cover
+
+What a collection or a playlist shows as its picture, the same in the web
+client and through the Jellyfin-compatible API (the look is DESIGN.md's,
+"A collection's cover"). Not built yet (batch K2): today a collection's
+picture is its first work's poster, and the web client draws a playlist's
+2×2 itself.
+
+- **Chosen first**: a collection's chosen poster (uploaded, fetched from a
+  link, picked from its works', or brought from Plex) is its picture.
+  Otherwise the server **composes** one from the posters of its first works
+  as the profile sees them; an empty one has none (clients draw the empty
+  cover). A playlist has no chosen poster: its four first works' posters
+  make a square 2×2, or its first alone.
+- **Composed once, shared**: the composed picture is one JPEG (2:3 at
+  960×1440 for a collection, 1440 square for a playlist), stored in the
+  blob store by its SHA-256 like any picture, and recorded under a key:
+  the layout's version and the hashes of the posters it was made from, in
+  order. Asked again with the same key, it's served, not made again, so
+  profiles left the same first works (a collection made for whoever is
+  looking, say) share one picture, and it's remade only when one of those
+  posters or the layout changes. Keys no collection or playlist still
+  names are cleaned with the blob store's unreferenced pictures.
+- **Served as any picture**: at the collection's poster address, keyed
+  and by hash ([api.md](api.md#media-addresses)), at the widths pictures
+  come in. A collection's `poster` in the API is it.
+- **Made on the processor pool, in the background**: the first time a
+  cover is asked for (and ahead, when a collection's first works or their
+  posters change), its making is queued on the processor pool, at most two
+  at once, beside resizes. Until it's made, the poster of the work it will
+  lead with is served in its place: for a profile, the first it sees; with
+  no profile, the first every profile sees, else none (never the empty
+  cover, which would say the collection is empty), and a `works_changed` for its library brings the
+  composed one when it's ready. Made with the crates resizing already
+  uses (`image` to decode, place and encode; `fast_image_resize` to scale,
+  as `metadata::resize` does), from a copy of each poster at least as wide
+  as its place: the front poster's (730 of 960 pixels) and a playlist's
+  quarters (720) from the poster as stored, the halves behind from their
+  480-pixel card copies. Three decodes, a few scaled copies and one
+  encode: tens of milliseconds on one core. A lone work's blurred field is its
+  poster scaled down to 32 pixels wide and back up, not a blur filter.
+- **The front work**: each collection's front work is picked once, not per
+  page, so a library's collections don't lead with the same poster where
+  they can avoid it. When a collection's first works change, the server
+  goes through the library's collections without a chosen poster, oldest
+  first, and gives each the first of its first eight works (as everyone
+  would see them) that no collection before it leads with, else its first;
+  it's stored with the collection. A profile's cover leads with that work
+  where the profile sees it, else with its own first. What's beside a cover
+  on a page never changes it, so one picture serves every page.
+- **Never a work the viewer can't see**: composed for a profile, a cover
+  holds only works that profile sees; without one (a Jellyfin app loading
+  a picture without a token, [jellyfin.md](jellyfin.md#collections-playlists-and-editing)),
+  only works every profile on the server sees.
+
 ### Smart rules
 
 A smart collection or playlist is a rule the server evaluates when it is

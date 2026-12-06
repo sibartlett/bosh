@@ -1088,8 +1088,10 @@ As Pley does it:
   something. `/Items?ParentId=` a view, a box set or a playlist lists it
   (a box set in its order, a playlist's entries with their
   `PlaylistItemId`), as does `IncludeItemTypes=BoxSet` or `Playlist`
-  alone; a box set's or playlist's `Primary` picture is its first work's
-  poster. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
+  alone. A box set's or playlist's `Primary` picture is the one the web
+  client shows: its chosen poster, else the cover the server composes
+  ([catalog.md](catalog.md#a-collections-cover)), else none (an empty
+  one). `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
   /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
   `204`); until tokens have scopes (phase 1c) they take an
   administrator's profile's token, and a collection made here is kept by
@@ -1103,6 +1105,31 @@ As Pley does it:
   `UpdatePlaylistDto` replaces the entries the token sees, the new ones
   taking their places in order: entries hidden from it stay where they
   were among them.
+- **Collection and playlist pictures without a token**: apps load
+  pictures without one, and a work's id then opens its pictures
+  ([Pictures](#pictures)), but a composed cover shows several works and
+  must never show one the viewer can't see, so `/Items/{id}/Images/Primary`
+  for a box set or a playlist answers:
+  - **With a token**: the cover composed from the works that profile sees.
+  - **Without one, with a `tag`** that names a cover composed for this
+    collection or playlist: that cover. A listing gives the tag
+    (`ImageTags.Primary`) to a profile that sees every work in it, and the
+    tag is opaque (keyed with `secret.key` over the cover's key,
+    [ops.md](ops.md#keys)), so it can't be worked out from posters one
+    already has. This is how an app's grid, listed with a token and loaded
+    without one, shows each profile its own cover.
+  - **Without either**: the chosen poster; else a cover composed only from
+    works every profile on the server sees (its front work as
+    [catalog.md](catalog.md#a-collections-cover) picks it, where that's
+    one of them); else none, and the app draws its own. Not the drawn
+    empty cover, which would say the collection is empty.
+  - Why not always the profile's cover, or always none: without a token
+    the server doesn't know whose request it is, so a profile's cover
+    could show a child's profile a work it can't see; and none at all
+    would leave most apps, which load pictures without a token, with no
+    covers. What every profile sees is safe for anyone holding the id.
+    Today's first-work poster without a token took every work into
+    account, which this closes. Not built yet (batch K2).
 - Metadata and pictures are edited only with a `manage` token, each edit
   saved as an `owner` value, so refreshes keep it
   ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep
