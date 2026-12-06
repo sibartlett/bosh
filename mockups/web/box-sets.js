@@ -19,6 +19,7 @@
       "M3 3l18 18 M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-2.6 3.2 M6.4 7.6C4.2 9.2 3 12 3 12s4 6 9 6c1.4 0 2.7-.4 3.9-1 M10 10a3 3 0 0 0 4 4",
     check: "M5 12.5l4.5 4.5L19 7.5",
     plus: "M12 5v14M5 12h14",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
   };
   const ic = (name, cls = "cl-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
@@ -147,7 +148,13 @@
     if (on === "auto") return first || "";
     return on || b.backdrop || first || "";
   };
-  window.boxSetPoster = (b) =>
+  // Its card has ⋯ (not on a TV), as a film's: what its page has.
+  window.boxSetPoster = (b) => {
+    const card = boxSetEntry(b);
+    if (isTV()) return card;
+    return `<div class="card">${card}<button type="button" class="card-more" data-bs-card-more="${b.id}" aria-label="More for ${esc(b.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
+  };
+  const boxSetEntry = (b) =>
     `<a class="entry${b.hidden ? " bs-is-hidden" : ""}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ", hidden" : ""}">${cover(b)}<strong>${esc(b.name)}</strong><small>${countLine(b)}</small></a>`;
   // Search finds the ones listed somewhere for the profile.
   window.boshBoxSets = () =>
@@ -199,6 +206,30 @@
     const watched = formats[id]?.[0] === "Watched";
     return `<li><a class="entry" href="#title/${id}" aria-label="${esc(bareTitle(film(id)[1], year))}, ${year}${watched ? ", watched" : ""}"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span>${watched ? " · Watched" : ""}</small></a></li>`;
   }
+  // Play as its page has it: from the first film here not watched, named
+  // once the person has watched one before it.
+  function playOf(b) {
+    const mine = had(b),
+      next = nextUp(b),
+      started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === "Watched");
+    return { next, label: started ? `Play ${ownTitle(b, bareTitle(film(next[0])[1], next[2]))}` : "Play" };
+  }
+  // A box set card's menu: Play, then Edit for administrators. Its page has
+  // no Shuffle, no queue items and no Choose artwork (that's in Edit), so
+  // neither has this.
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest?.("[data-bs-card-more]");
+    if (!t) return;
+    e.preventDefault();
+    const b = sets.find((x) => x.id === t.dataset.bsCardMore);
+    if (!b || !had(b).length) return;
+    const { next, label } = playOf(b);
+    window.boshOpenCardMenu(
+      t,
+      b.name,
+      `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>${mock.admin ? `<hr><a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>` : ""}`,
+    );
+  });
   function boxSetView(b) {
     const lib = libFor(b),
       mine = had(b),
@@ -207,9 +238,7 @@
       span = Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
     const mins = mine.reduce((t, [id]) => t + (filmCredits[id]?.minutes || 0), 0);
     // Named only once the person has watched a film before it: then Play goes on with the series.
-    const next = nextUp(b),
-      started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === "Watched");
-    const nextName = ownTitle(b, bareTitle(film(next[0])[1], next[2]));
+    const { next, label } = playOf(b);
     const hiddenLine =
       b.hidden && mock.admin
         ? `<div class="cl-source">${ic("hidden")}<p><span class="cl-source-name">Hidden</span> Nobody else sees it. <a href="#box-set/${b.id}/edit">Show it again</a></p></div>`
@@ -222,7 +251,7 @@
     <h1>${esc(b.name)}</h1>
     <p class="cl-facts">${countLine(b)} <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>
     ${b.summary ? `<p class="cl-summary">${esc(b.summary)}</p>` : ""}${hiddenLine}
-    <div class="cl-actions"><a class="action cl-play" href="#play/${next[0]}/start">${ic("play")}${started ? `Play ${esc(nextName)}` : "Play"}</a>${mock.admin && !isTV() ? `<a class="sheet-secondary" href="#box-set/${b.id}/edit">${ic("edit")}Edit</a>` : ""}</div>
+    <div class="cl-actions"><a class="action cl-play" href="#play/${next[0]}/start">${ic("play")}${esc(label)}</a>${mock.admin && !isTV() ? `<a class="sheet-secondary" href="#box-set/${b.id}/edit">${ic("edit")}Edit</a>` : ""}</div>
   </div></div>
   <ol class="grid bs-grid" aria-label="${esc(b.name)}, in release order">${shown.map((p) => part(p)).join("")}</ol>`;
   }

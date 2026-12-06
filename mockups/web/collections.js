@@ -657,13 +657,17 @@
     const n = allOf(c).length;
     const what = c.kind === "smart" && mock.admin ? "Smart · " : "";
     const card = `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${what ? "Smart, " : ""}${plural(n, "film")}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, "film")}</small></a>`;
-    // Administrators' cards have a menu (not on a TV): what the page's More has for the card.
-    if (!mock.admin || isTV()) return card;
+    // Every card has ⋯ (not on a TV): what its page has, Play and Shuffle,
+    // then for administrators what the page's More has for the card.
+    if (isTV()) return card;
     return `<div class="card">${card}<button type="button" class="card-more" data-cl-card-more="${c.id}" aria-label="More for ${esc(c.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   playlistRow = function (p) {
     const items = plItems(p);
-    return `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items, "", p.name, p.id)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span>${ic("more", "cl-icon chevron")}</a>`;
+    const row = `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items, "", p.name, p.id)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span></a>`;
+    // Its ⋯ (not on a TV), as a card's: what its page has.
+    if (isTV()) return row;
+    return `<div class="card pl-card">${row}<button type="button" class="card-more" data-pl-card-more="${p.id}" aria-label="More for ${esc(p.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   collectionPage = function (id) {
     if (id) {
@@ -1175,9 +1179,8 @@
       closed: () => {
         art = null;
       },
-      // Opened from a card's ⋯ (hidden once its menu closes): back to the card.
-      returnTo: () =>
-        from ? view.querySelector(`[data-cl-card-more="${from}"]`)?.closest(".card")?.querySelector(".entry") : null,
+      // Opened from a card's ⋯: back to that ⋯, as backing out of its menu does.
+      returnTo: () => (from ? view.querySelector(`[data-cl-card-more="${from}"]`) : null),
     });
     drawArt();
   }
@@ -1261,13 +1264,10 @@
       c.backdrop = now.backdrop || undefined;
       c.updated = 0;
       route();
-      // Back to the card it was opened from (its ⋯ shows only on hover), else
-      // More; after the dialog's own close has run.
+      // Back to the card's ⋯ it was opened from, else More; after the
+      // dialog's own close has run.
       setTimeout(() =>
-        (from
-          ? view.querySelector(`[data-cl-card-more="${from}"]`)?.closest(".card")?.querySelector(".entry")
-          : view.querySelector(".sheet-more")
-        )?.focus(),
+        (from ? view.querySelector(`[data-cl-card-more="${from}"]`) : view.querySelector(".sheet-more"))?.focus(),
       );
       const words = ["Saved."];
       if (now.poster !== saved.poster)
@@ -1367,13 +1367,18 @@
   <hr><button type="button" data-cl-art>${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
   <button type="button" data-cl-delete class="cl-danger">${ic("trash")}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button></div>`;
   }
-  function collectionView(c) {
-    const ids = allOf(c);
-    const sortKey = new URLSearchParams(location.search).get("sort") || (c.kind === "smart" ? "rule" : c.sort);
+  // A collection's works in an order: its own (the rule's, or as made), or by title, release or arrival.
+  function sortedBy(ids, sortKey) {
     const sorted = [...ids];
     if (sortKey === "title") sorted.sort((a, b) => film(a)[1].localeCompare(film(b)[1]));
     if (sortKey === "released") sorted.sort((a, b) => yearOf(a) - yearOf(b));
     if (sortKey === "added") sorted.sort((a, b) => arrived(a) - arrived(b));
+    return sorted;
+  }
+  function collectionView(c) {
+    const ids = allOf(c);
+    const sortKey = new URLSearchParams(location.search).get("sort") || (c.kind === "smart" ? "rule" : c.sort);
+    const sorted = sortedBy(ids, sortKey);
     const sortChoices = [
       c.kind === "smart" ? ["rule", "The rule’s order"] : [c.sort, sorts[c.sort]],
       ...Object.entries(sorts).filter(([k]) => k !== c.sort && k !== "custom"),
@@ -2632,6 +2637,7 @@
     if (!f || isTV() || !films.some((x) => x[0] === f[0])) return html;
     return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
+  let cardTrigger = null;
   function cardMenu() {
     let m = document.getElementById("card-menu");
     if (!m) {
@@ -2640,9 +2646,36 @@
       m.className = "flyout more-menu card-menu";
       m.popover = "auto";
       document.body.append(m);
+      // Backing out (Escape, or a press outside) returns focus to the card's ⋯.
+      m.addEventListener("toggle", (ev) => {
+        cardTrigger?.setAttribute("aria-expanded", String(ev.newState === "open"));
+        if (ev.newState !== "closed") return;
+        const a = document.activeElement;
+        if (!a || a === document.body || m.contains(a)) cardTrigger?.focus();
+      });
     }
     return m;
   }
+  // Opens a card's menu under its ⋯ (a sheet on phones): `title` heads it,
+  // `items` are what the card's page has for it.
+  function openCardMenu(b, title, items) {
+    const m = cardMenu();
+    m.setAttribute("aria-label", `More for ${title}`);
+    m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(title)}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>${items}`;
+    pickTrigger = cardTrigger = b;
+    m.showPopover();
+    b.setAttribute("aria-expanded", "true");
+    if (!phone()) {
+      const r = b.getBoundingClientRect(),
+        w = m.offsetWidth,
+        h = m.offsetHeight;
+      m.style.inset = "auto";
+      m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
+      m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
+    } else m.style.cssText = "";
+    setTimeout(() => m.querySelector("a, button:not([data-card-done])")?.focus(), 30);
+  }
+  window.boshOpenCardMenu = openCardMenu;
   document.addEventListener(
     "click",
     (e) => {
@@ -2650,27 +2683,17 @@
       if (!b) return;
       e.preventDefault();
       const id = b.dataset.cardMore,
-        f = film(id),
-        m = cardMenu();
+        f = film(id);
       const watched = watchState(id) === "Watched";
-      m.setAttribute("aria-label", `More for ${bareTitle(f[1], f[2])}`);
-      m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(bareTitle(f[1], f[2]))}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>
-    ${window.queueMenuItems?.(id) || ""}
+      openCardMenu(
+        b,
+        bareTitle(f[1], f[2]),
+        `${window.queueMenuItems?.(id) || ""}
     <a href="#play/${id}/${watchState(id) === "In progress" ? "resume" : "start"}">${ic("play")}<span>${watchState(id) === "In progress" ? "Resume" : "Play"}</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
     ${window.playlistMenuItems(id, "film")}
-    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}`;
-      pickTrigger = b;
-      m.showPopover();
-      if (!phone()) {
-        const r = b.getBoundingClientRect(),
-          w = m.offsetWidth,
-          h = m.offsetHeight;
-        m.style.inset = "auto";
-        m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
-        m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
-      } else m.style.cssText = "";
-      setTimeout(() => m.querySelector("a, [data-card-list]")?.focus(), 30);
+    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}`,
+      );
     },
     true,
   );
@@ -2732,31 +2755,48 @@
     setTimeout(() => document.getElementById("q-save-name")?.select(), 30);
   });
 
-  /* ---------- A collection card's menu (administrators) ---------- */
+  /* ---------- A collection's and a playlist's card menu ---------- */
+  // What the card's page has, nothing more: a collection's Play and Shuffle,
+  // then for administrators, below a line, Edit, Choose artwork and Show as a
+  // row on Home; a playlist's Play, Shuffle (with two or more) and its edit.
+  // A page's Play next and Add to queue aren't there, so neither is here.
   document.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-cl-card-more]");
     if (b) {
       e.preventDefault();
-      const c = byId(b.dataset.clCardMore),
-        m = cardMenu();
+      const c = byId(b.dataset.clCardMore);
       if (!c) return;
+      const ids = allOf(c);
       const onHome = rows.home.includes(c.id);
-      m.setAttribute("aria-label", `More for ${c.name}`);
-      m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>
-    <a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
+      // Play starts where its page's does, in the collection's own order.
+      const first = sortedBy(ids, c.kind === "smart" ? "rule" : c.sort)[0];
+      const play = ids.length
+        ? `<a href="#play/${first}/start">${ic("play")}<span>Play</span></a><a href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}<span>Shuffle</span></a>`
+        : "";
+      const admin = mock.admin
+        ? `${play ? "<hr>" : ""}<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
     <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
-    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>`;
-      pickTrigger = b;
-      m.showPopover();
-      if (!phone()) {
-        const r = b.getBoundingClientRect(),
-          w = m.offsetWidth,
-          h = m.offsetHeight;
-        m.style.inset = "auto";
-        m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
-        m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
-      } else m.style.cssText = "";
-      setTimeout(() => m.querySelector("a")?.focus(), 30);
+    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>`
+        : "";
+      if (!play && !admin) return;
+      openCardMenu(b, c.name, play + admin);
+      return;
+    }
+    const pb = e.target.closest?.("[data-pl-card-more]");
+    if (pb) {
+      e.preventDefault();
+      const p = playlists.find((x) => x.id === pb.dataset.plCardMore);
+      if (!p) return;
+      const items = plItems(p),
+        infos = items.map(entryInfo);
+      const play = items.length
+        ? `<a href="${infos[0].play}${p.kind === "manual" && infos.every((i) => i.kind === "film") ? `/pl-${p.id}` : ""}">${ic("play")}<span>Play</span></a>${items.length > 1 ? `<a href="${infos[Math.min(2, infos.length - 1)].play}">${ic("shuffle")}<span>Shuffle</span></a><hr>` : "<hr>"}`
+        : "";
+      openCardMenu(
+        pb,
+        p.name,
+        `${play}<a href="#playlists/${p.id}/edit">${ic("edit")}<span>${p.kind === "smart" ? "Edit the rule<small>Its name and rule</small>" : "Rename<small>Its name</small>"}</span></a>`,
+      );
       return;
     }
     const a = e.target.closest?.("[data-cl-card-art]");

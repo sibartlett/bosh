@@ -1132,16 +1132,12 @@ its first films again.", and for the backdrop, "This backdrop shows for
 everyone.", "Bosh uses its first film’s backdrop again." or "The page
 shows no backdrop." (None chosen, or Automatic with no film's backdrop to
 take); both when both change. Backing out from a card's ⋯ returns focus
-to that card too. Uploads and
+to that card's ⋯ too. Uploads and
 fetched pictures are kept by the server, so a chosen poster or backdrop
 is in every [backup](specs/ops.md#backups) and survives its link
 going.
 
-**A collection's card menu** (administrators, desk and phone): the ⋯ a
-work's card has ([Adding to a playlist](#adding-to-a-playlist)), the same
-way to open it, holding Edit (or Edit the rule), **Choose artwork** and
-**Show as a row on Home** as a check with where it sits. Others' cards
-have none: a collection's page has the rest.
+Its card's ⋯, for everyone, is in [Adding to a playlist](#adding-to-a-playlist) › From a card.
 
 #### Reordering a list
 
@@ -1163,17 +1159,32 @@ with focus, which is tinted.
   Night and 1 more", or "Yours alone, in the order you choose"), after
   Play next and Add to queue; for administrators, **Add to a collection**
   ("Everyone sees it") under it.
-- **From a card**: every poster in a shelf or grid has a **⋯** on its
-  caption line, beside the title and year: off the art, whose top corners
-  are the badges' (36px, `ink-soft` on nothing, `well` on hover; on hover
-  and focus, and always, at 44px, on a touch screen). It isn't a tab stop
-  of its own, or a grid would have twice as many: the context-menu key or
-  Shift+F10 on a card opens it, as a long-press does, and a screen reader
-  reaches it as a button. It opens the card's menu, the same items as the
-  page's More: Play next and Add to queue while something plays, Play or
-  Resume, My List, Add to a playlist, Mark as watched (not on a limited
-  profile's cards; its page's More still has it). A TV has none: OK opens
-  the page, where More is.
+- **From a card**: every card in a shelf or grid (a film's, a show's, a
+  collection's or a box set's) and every playlist's row has a **⋯**, for
+  everyone. On a card it sits on the caption line, beside the title and
+  year: off the art, whose top corners are the badges' (36px, `ink-soft`
+  on nothing, `well` on hover; on hover and focus, and always, at 44px,
+  on a touch screen); on a playlist's row, at its end. It isn't a tab
+  stop of its own, or a grid would have twice as many: the context-menu
+  key or Shift+F10 on a card opens it, as a long-press does, and a screen
+  reader reaches it as a button. Backing out returns focus to it. It
+  opens the card's menu, holding only what the card's page has, and a
+  limited profile's leaves out what its page leaves out:
+  - **A film or show**: the page's More: Play next and Add to queue while
+    something plays, Play or Resume, My List, Add to a playlist, Mark as
+    watched (not on a limited profile's cards; its page's More still has
+    it).
+  - **A collection**: Play and Shuffle; for administrators, below a line,
+    Edit (or Edit the rule), **Choose artwork** and **Show as a row on
+    Home**, a check with where it sits.
+  - **A box set**: Play, from the first film here the person hasn't
+    watched, named as on its page; for administrators, Edit, where its
+    poster and backdrop are chosen. No Shuffle.
+  - **A playlist**: Play, Shuffle (with two or more), and Rename (Edit
+    the rule for a smart one), as its page's More.
+  A collection's, box set's or playlist's page has no Play next or Add
+  to queue, so their menus don't either. A TV has none: OK opens the
+  page, where More is.
 - **From the player**: the queue's Now playing row has **Add to a
   playlist** (a list with a plus); Up next's head adds **Save as a
   playlist** beside Shuffle and Clear, with two or more, which names it
@@ -1594,7 +1605,7 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   icon, then a rule and the rest of More. Done is said under the actions
   with Undo ("Project Hail Mary plays next here."). With nothing playing
   there, they aren't in More (`state-browse-film`, `state-browse-show`).
-  A card's ⋯ menu has them too while something plays ([Adding to a
+  A film's or show's card ⋯ has them too while something plays ([Adding to a
   playlist](#adding-to-a-playlist)).
 - **In the cast menu**, each cast under Now playing has a line beneath
   its title, "Next: Sense and Sensibility · 1 more" (or "Nothing next")
