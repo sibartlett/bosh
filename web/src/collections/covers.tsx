@@ -1,60 +1,53 @@
 // Covers (DESIGN.md#collections-and-playlists): a collection's is 2:3 like
-// a film's, its name over it in the display face; the picture is the one
-// the server gives (chosen artwork, a box set's own, the first work's).
-// A smart one without a picture gets one drawn: its rule's mark (a person,
-// where it's different for each person) on one of four dark fields, picked
-// by the collection so a shelf of them isn't one cover four times. A
-// playlist's is square: four posters in a 2×2 when it has four, else its
-// first, and a drawn list on `tint-soft` when it's empty.
+// a film's, its name under it, never over it. The picture is the one the
+// server gives: a poster chosen, a box set's own from TMDB, or the cover it
+// composes of the first works' posters. One with works but no poster among
+// them gets the poster's missing art with its kind's icon; an empty one,
+// the missing art alone (H1). A playlist's is square: four posters in a
+// 2×2 when it has four, else its first, and the missing art when empty.
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
-import { Picture } from "../browse";
+import { MissingArt, Picture } from "../browse";
 import { sized } from "../pictures";
-import { Icon } from "../ui";
+import { kindIcon } from "../ui";
 import { madeKind, type Collection, type Playlist } from "./data";
 import { kindWord } from "./rules";
 import "./collections.css";
 
-const TONES = ["forest", "deep", "night", "primary"] as const;
-
-/** The dark field a drawn cover takes, the same each time for a collection. */
-export function toneOf(id: string): (typeof TONES)[number] {
-  return TONES[[...id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % TONES.length] ?? "forest";
-}
-
-/** The rule's mark, drawn: a funnel, or a person for one different for each person. */
-function Mark({ viewer }: { viewer: boolean }) {
+/** A cover's picture, or the missing art: with its kind's icon when it holds anything. */
+export function CoverArt({
+  poster,
+  count,
+  libraryKind,
+  className,
+}: {
+  poster?: { address: string; width?: number | null; height?: number | null } | null;
+  count: number;
+  libraryKind?: string;
+  className?: string;
+}) {
   return (
-    <svg className="cl-cover-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path
-        d={viewer ? "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0" : "M4 5h16l-6 7v6l-4 2v-8z"}
-      />
-    </svg>
+    <span className={["cover collection-cover", className].filter(Boolean).join(" ")}>
+      {poster ? (
+        <Picture src={poster.address} width={poster.width} height={poster.height} />
+      ) : (
+        <MissingArt icon={count > 0 ? kindIcon(libraryKind ?? "movies") : undefined} />
+      )}
+    </span>
   );
 }
 
 export function CollectionCover({
   collection,
+  libraryKind,
   className,
 }: {
-  collection: Pick<Collection, "id" | "title" | "poster" | "for_whoever_is_looking" | "made">;
+  collection: Pick<Collection, "poster" | "count">;
+  libraryKind?: string;
   className?: string;
 }) {
-  const drawn = !collection.poster && (collection.made?.kind === "smart" || collection.for_whoever_is_looking);
-  const look = ["cover collection-cover", drawn ? `drawn tone-${toneOf(collection.id)}` : null, className]
-    .filter(Boolean)
-    .join(" ");
   return (
-    <span className={look}>
-      {collection.poster ? (
-        <Picture src={collection.poster.address} width={collection.poster.width} height={collection.poster.height} />
-      ) : drawn ? (
-        <Mark viewer={collection.for_whoever_is_looking} />
-      ) : null}
-      <span className="lettering" aria-hidden="true">
-        <bdi>{collection.title}</bdi>
-      </span>
-    </span>
+    <CoverArt poster={collection.poster} count={collection.count} libraryKind={libraryKind} className={className} />
   );
 }
 
@@ -79,7 +72,7 @@ export function CollectionCard({ collection, libraryKind }: { collection: Collec
       to={`/collections/${collection.id}`}
       aria-label={t("card.label", { title: collection.title, line })}
     >
-      <CollectionCover collection={collection} />
+      <CollectionCover collection={collection} libraryKind={libraryKind} />
       <strong>
         <bdi>{collection.title}</bdi>
       </strong>
@@ -91,12 +84,7 @@ export function CollectionCard({ collection, libraryKind }: { collection: Collec
 /** A playlist's square cover. */
 export function PlaylistCover({ playlist, className }: { playlist: Pick<Playlist, "covers">; className?: string }) {
   const covers = playlist.covers;
-  if (covers.length === 0)
-    return (
-      <span className={["pl-cover empty", className].filter(Boolean).join(" ")} aria-hidden="true">
-        <Icon name="playlist" />
-      </span>
-    );
+  if (covers.length === 0) return <MissingArt className={["pl-cover empty", className].filter(Boolean).join(" ")} />;
   const shown = covers.length >= 4 ? covers.slice(0, 4) : covers.slice(0, 1);
   return (
     <span

@@ -195,8 +195,8 @@ test("the Collections tab asks the server for the order chosen, and keeps it in 
   await user.selectOptions(sort, "updated");
   await waitFor(() =>
     expect(screen.getAllByRole("link", { name: /movies/ }).map((a) => a.textContent)).toEqual([
-      "Top UnwatchedTop Unwatched0 movies",
-      "Late NightLate Night2 movies",
+      "Top Unwatched0 movies",
+      "Late Night2 movies",
     ]),
   );
   expect(asked).toEqual(["", "?sort=updated"]);
@@ -345,6 +345,67 @@ test("an administrator reads how a smart collection is kept, and pins it to the 
     { on_library_home: true },
     { on_library_home: false },
   ]);
+});
+
+test("an administrator chooses a collection's artwork from More: a film's poster and no backdrop", async () => {
+  let shown = { ...lateNight, poster: null as unknown, backdrop: null as unknown };
+  const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
+  const sent = signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: shown }),
+    "GET /api/v1/collections/c1/works": () => ({ status: 200, body: { items: [card("w1", "Tenet")], total: 1 } }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/collections/c1/artwork": () => ({
+      status: 200,
+      body: {
+        poster: {
+          chosen: "automatic",
+          automatic: picture("/api/v1/collections/c1/artwork/poster?v=k"),
+          works: [{ work: "w1", title: "Tenet", picture: picture("/api/v1/works/w1/artwork/poster?v=p") }],
+        },
+        backdrop: { chosen: "automatic", works: [] },
+      },
+    }),
+    "PATCH /api/v1/collections/c1/artwork": () => {
+      shown = { ...shown, poster: picture("/api/v1/works/w1/artwork/poster?v=p") };
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  // Nothing to show yet: the missing art with the film's icon.
+  await screen.findByRole("heading", { level: 1, name: "Late Night" });
+  expect(document.querySelector(".cl-head .missing-art .missing-icon")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /^Choose artwork/ }));
+  const dialog = await screen.findByRole("dialog", { name: "Choose artwork" });
+  const automatic = await within(dialog).findByRole("radio", { name: /^Automatic/ });
+  expect((automatic as HTMLInputElement).checked).toBe(true);
+  expect(within(dialog).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  await user.click(within(dialog).getByRole("radio", { name: "Tenet, Its film’s poster" }));
+  await user.click(within(dialog).getByRole("tab", { name: "Backdrop" }));
+  await user.click(within(dialog).getByRole("radio", { name: "None, The plain head" }));
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Saved. This poster shows for everyone. The page shows no backdrop.")).toBeTruthy();
+  expect(sent.find((s) => s.route === "PATCH /api/v1/collections/c1/artwork")?.body).toEqual({
+    poster: { kind: "work", work: "w1" },
+    backdrop: { kind: "none" },
+  });
+  expect(screen.queryByRole("dialog", { name: "Choose artwork" })).toBeNull();
+});
+
+test("an empty collection's cover is the missing art alone", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({
+      status: 200,
+      body: { items: [{ ...lateNight, count: 0, poster: null }] },
+    }),
+  });
+  start("/libraries/l1/collections");
+  const card = await screen.findByRole("link", { name: "Late Night, 0 movies" });
+  expect(card.querySelector(".missing-art")).toBeTruthy();
+  expect(card.querySelector(".missing-icon")).toBeNull();
+  expect(card.querySelector("img")).toBeNull();
 });
 
 test("the editor checks a condition left empty on its row, and marks the row the server refuses", async () => {

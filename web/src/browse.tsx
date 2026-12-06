@@ -8,13 +8,13 @@ import type { Me, WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
 import { CardWithMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
-import { Icon, kindIcon, Skeleton, VirtualList } from "./ui";
+import { Icon, kindIcon, Skeleton, VirtualList, type IconName } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
 
-/** The library kind a work's kind belongs to, for its placeholder's icon. */
-function libraryKindOf(kind: string): string {
+/** The library kind a work's kind belongs to, for its missing art's icon. */
+export function libraryKindOf(kind: string): string {
   const kinds: Record<string, string> = {
     movie: "movies",
     show: "shows",
@@ -24,6 +24,22 @@ function libraryKindOf(kind: string): string {
     video_group: "videos",
   };
   return kinds[kind] ?? kind;
+}
+
+/**
+ * Missing art (DESIGN.md#poster), one family everywhere: a poster or a
+ * still a work hasn't got, and an empty collection's or playlist's cover.
+ * The theme's forest taken toward night, a fine grain and a low glow; the
+ * kind's icon small and faint, or none for an empty collection.
+ */
+export function MissingArt({ icon, className }: { icon?: IconName; className?: string }) {
+  return (
+    <span className={["missing-art", className].filter(Boolean).join(" ")} aria-hidden="true">
+      <span className="missing-glow" />
+      <span className="missing-grain" />
+      {icon && <Icon name={icon} className="missing-icon" />}
+    </span>
+  );
 }
 
 /** How far through a work the profile is, 0 to 1; null when it isn't. */
@@ -71,8 +87,8 @@ export function Picture(props: {
 
 /**
  * A work as a poster (DESIGN.md#poster): 2:3, its title and year under it,
- * the whole card one link. Without artwork, a drawn placeholder with its
- * title; badges for watched and unavailable, and, for administrators, not
+ * the whole card one link. Without artwork, the missing art with its
+ * kind's icon; badges for watched and unavailable, and, for administrators, not
  * matched; a bar for its place. One a scan has just found (`arriving`)
  * comes in gently, and, until its artwork is fetched, carries Bosh's
  * ticket mark and says it's just found. One waiting for a match says so to
@@ -127,13 +143,7 @@ export function PosterCard({
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
         ) : (
-          <span className="placeholder">
-            <Icon name={arriving ? "ticket" : kindIcon(libraryKindOf(work.kind))} />
-            <span className="placeholder-title">
-              <bdi>{work.title}</bdi>
-            </span>
-            {work.year != null && <span className="placeholder-year">{work.year}</span>}
-          </span>
+          <MissingArt icon={arriving ? "ticket" : kindIcon(libraryKindOf(work.kind))} />
         )}
         {waiting && (
           <span className="state-badge match">

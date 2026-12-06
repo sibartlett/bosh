@@ -17,6 +17,7 @@ import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { isAdmin, useSetCurrentLibrary } from "../shell";
 import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { MissingArt } from "../browse";
 import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
 import {
@@ -206,12 +207,7 @@ function Loaded({
               height={show.poster.height ?? undefined}
             />
           ) : (
-            <span className="sheet-poster placeholder">
-              <Icon name={kindIcon("shows")} />
-              <span className="placeholder-title">
-                <bdi>{show.title}</bdi>
-              </span>
-            </span>
+            <MissingArt className="sheet-poster" icon={kindIcon("shows")} />
           )}
         </div>
         <div className="sheet-main">

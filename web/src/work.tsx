@@ -47,7 +47,7 @@ import { FromTheStart, PlayButton } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
-import { Picture } from "./browse";
+import { MissingArt, Picture } from "./browse";
 import { wideWidths } from "./pictures";
 import {
   announce,
@@ -189,9 +189,7 @@ function Loaded({ work }: { work: WorkDetail }) {
               height={work.poster.height ?? undefined}
             />
           ) : (
-            <span className="sheet-poster placeholder">
-              <Icon name={kindIcon(work.library?.kind ?? "movies")} />
-            </span>
+            <MissingArt className="sheet-poster" icon={kindIcon(work.library?.kind ?? "movies")} />
           )}
         </div>
         <div className="sheet-main">

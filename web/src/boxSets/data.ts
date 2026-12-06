@@ -9,7 +9,7 @@ import type { components } from "../schema";
 export type BoxSetCard = components["schemas"]["BoxSetCard"];
 export type BoxSetPage = components["schemas"]["BoxSetPage"];
 export type BoxSetPart = components["schemas"]["BoxSetPartInfo"];
-export type BoxSetPoster = components["schemas"]["BoxSetPosterInfo"];
+export type BoxSetArtwork = components["schemas"]["BoxSetArtwork"];
 export type BoxSetChange = components["schemas"]["BoxSetChange"];
 
 /** A library's box sets, by name, a page at a time. */
@@ -48,10 +48,11 @@ export function workBoxSetQuery(work: string) {
   };
 }
 
-export function boxSetPostersQuery(id: string) {
+/** Its poster's and backdrop's choices, for administrators. */
+export function boxSetArtworkQuery(id: string) {
   return {
-    queryKey: ["box-sets", "posters", id],
-    queryFn: () => call(api.GET("/api/v1/box-sets/{id}/posters", { params: { path: { id } } })),
+    queryKey: ["box-sets", "artwork", id],
+    queryFn: () => call(api.GET("/api/v1/box-sets/{id}/artwork", { params: { path: { id } } })),
   };
 }
 

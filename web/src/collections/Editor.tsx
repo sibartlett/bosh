@@ -15,13 +15,15 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { Failure, type Me } from "../api";
-import { Picture } from "../browse";
+import { api, call, Failure, type Me } from "../api";
+import { libraryKindOf, MissingArt, Picture } from "../browse";
+import { CollectionArtworkDialog, collectionArtworkQuery, savedPick, type ArtworkDraft } from "./artwork";
+import { CollectionCover } from "./covers";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
 import { accountsQuery, askedAccountsQuery } from "../users/data";
-import { Button, buttonClass, EmptyState, Icon, Notice, Problem, Spinner, Switch } from "../ui";
+import { Button, buttonClass, EmptyState, Icon, kindIcon, Notice, Problem, Spinner, Switch } from "../ui";
 import {
   change,
   collectionQuery,
@@ -146,6 +148,8 @@ function Editor(props: {
   const [rule, setRule] = useState<Rule>(() => (existingRule ? readRule(existingRule) : newRule(kinds[0] ?? "movie")));
   const [onHome, setOnHome] = useState(!!props.collection?.made?.home_row);
   const [onLibrary, setOnLibrary] = useState(!!props.collection?.made?.library_row);
+  // Choose artwork's Use these: written by Save, dropped by Cancel.
+  const [art, setArt] = useState<ArtworkDraft>({});
   const [errors, setErrors] = useState<{ name?: string }>({});
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [refused, setRefused] = useState<{ message: string; key?: string; suggestion?: string } | null>(null);
@@ -164,6 +168,7 @@ function Editor(props: {
     rule: smart ? writeRule(rule).json : null,
     onHome,
     onLibrary,
+    art,
   });
   const opened = useRef(shown);
   // A kind the library doesn't hold (a rule from elsewhere) is kept as it is.
@@ -297,6 +302,12 @@ function Editor(props: {
             ...(onHome !== !!props.collection?.made?.home_row ? { on_home: onHome } : {}),
             ...(onLibrary !== !!props.collection?.made?.library_row ? { on_library_home: onLibrary } : {}),
           });
+          if (art.poster || art.backdrop) {
+            await call(
+              api.PATCH("/api/v1/collections/{id}/artwork", { params: { path: { id: target.id } }, body: art }),
+            );
+            void client.invalidateQueries({ queryKey: collectionArtworkQuery(target.id).queryKey });
+          }
           await refreshCollections(client);
           void navigate(`/collections/${target.id}`, { replace: true });
         }
@@ -486,6 +497,7 @@ function Editor(props: {
             />
           </div>
         )}
+        {props.collection && <ArtworkField collection={props.collection} draft={art} onUse={setArt} />}
         <fieldset className="cl-seg">
           <legend className="sr-only">{t("editor.whatsInIt")}</legend>
           {[false, true].map((rule) => (
@@ -680,9 +692,7 @@ function Editor(props: {
                     {work.poster ? (
                       <Picture src={work.poster.address} />
                     ) : (
-                      <span className="placeholder">
-                        <span className="placeholder-title">{work.title}</span>
-                      </span>
+                      <MissingArt icon={kindIcon(libraryKindOf(work.kind))} />
                     )}
                   </span>
                 ))}
@@ -715,4 +725,72 @@ function changeCondition(
       "items" in clause ? changeCondition(clause, key, values) : clause.key === key ? { ...clause, values } : clause,
     ),
   };
+}
+
+/**
+ * Artwork, in a collection's editor: its cover, a line saying what it
+ * shows, and Choose artwork, whose Use these hands the choice back to be
+ * written by the editor's Save.
+ */
+function ArtworkField({
+  collection,
+  draft,
+  onUse,
+}: {
+  collection: Collection;
+  draft: ArtworkDraft;
+  onUse: (draft: ArtworkDraft) => void;
+}) {
+  const { t } = useTranslation("collections");
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const art = useQuery(collectionArtworkQuery(collection.id));
+  const id = useId();
+  const poster = draft.poster ?? (art.data ? savedPick(art.data.poster) : undefined);
+  const backdrop = draft.backdrop ?? (art.data ? savedPick(art.data.backdrop) : undefined);
+  const line =
+    poster && backdrop
+      ? `${poster.kind === "automatic" ? t("art.showsAutomatic") : t("art.showsChosen")}, ${
+          backdrop.kind === "none"
+            ? t("art.withNoBackdrop")
+            : backdrop.kind === "automatic"
+              ? t("art.withFirstBackdrop")
+              : t("art.withChosenBackdrop")
+        }`
+      : null;
+  const changed = !!(draft.poster || draft.backdrop);
+  return (
+    <div className="cl-field cl-art-field">
+      <span className="cl-label" id={`${id}-label`}>
+        {t("art.artwork")}
+      </span>
+      <div className="cl-art-row">
+        <CollectionCover collection={collection} className="cl-art-thumb" />
+        <div className="cl-art-text">
+          {line && <p>{line}</p>}
+          {changed && <small>{t("art.changesOnSave")}</small>}
+          <Button
+            ref={button}
+            kind="secondary"
+            icon="image"
+            onClick={() => setOpen(true)}
+            aria-describedby={`${id}-label`}
+          >
+            {t("art.chooseArtwork")}
+          </Button>
+        </div>
+      </div>
+      {open && (
+        <CollectionArtworkDialog
+          collection={collection}
+          initial={draft}
+          onUse={onUse}
+          onClose={() => {
+            setOpen(false);
+            button.current?.focus();
+          }}
+        />
+      )}
+    </div>
+  );
 }

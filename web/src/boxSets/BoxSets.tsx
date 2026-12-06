@@ -1,7 +1,8 @@
 // Box sets (DESIGN.md#box-sets; mockups/web/box-sets.js): a movie
 // library's Box sets tab, a box set's page with the films the server
 // doesn't have as empty frames, the "Part of" strip on a film's page, and
-// the administrators' editor (its poster, and hiding it). The server has
+// the administrators' editor (its poster and backdrop, and hiding it). A
+// box set is drawn as a collection is: its cover the server's picture. The server has
 // applied the profile's limits: a limited profile reads only the films it
 // may watch, without the ones that aren't here or how many there are.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -9,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, type Library, type Me, type WorkInfo } from "../api";
-import { GridSkeleton, Picture, PlayMark, POSTER_ROW } from "../browse";
+import { GridSkeleton, MissingArt, Picture, PlayMark, POSTER_ROW } from "../browse";
 import { wideWidths } from "../pictures";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
@@ -28,8 +29,10 @@ import {
 } from "../ui";
 import { onTv, usePlayList } from "../collections/playing";
 import { useSay } from "../collections/say";
+import { ArtTiles, savedPick, samePick, type Added, type ArtworkKind, type ArtworkPick } from "../collections/artwork";
+import { CoverArt } from "../collections/covers";
 import {
-  boxSetPostersQuery,
+  boxSetArtworkQuery,
   boxSetQuery,
   changeBoxSet,
   filmsOf,
@@ -40,7 +43,6 @@ import {
   workBoxSetQuery,
   type BoxSetCard as Card,
   type BoxSetPart,
-  type BoxSetPoster,
 } from "./data";
 import "../collections/collections.css";
 import "../work.css";
@@ -59,24 +61,9 @@ function useFilmsLine() {
       : t("boxSets.films", { count: set.have, shown: count(set.have) });
 }
 
-/** Its cover: its poster, on the edges of the films behind it. */
-export function BoxSetCover({ set, className }: { set: Pick<Card, "name" | "poster">; className?: string }) {
-  return (
-    <span className={["bs-stack", className].filter(Boolean).join(" ")}>
-      <span className="cover">
-        {set.poster ? (
-          <Picture src={set.poster.address} width={set.poster.width} height={set.poster.height} />
-        ) : (
-          <span className="placeholder">
-            <Icon name="stack" />
-            <span className="placeholder-title">
-              <bdi>{set.name}</bdi>
-            </span>
-          </span>
-        )}
-      </span>
-    </span>
-  );
+/** Its cover, drawn as a collection's: TMDB's poster, one chosen, or the cover the server makes. */
+export function BoxSetCover({ set, className }: { set: Pick<Card, "poster" | "have">; className?: string }) {
+  return <CoverArt poster={set.poster} count={set.have} className={className} />;
 }
 
 /** A box set as a poster: its cover, its name and how many films. */
@@ -187,12 +174,7 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
       {work.poster ? (
         <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
       ) : (
-        <span className="placeholder">
-          <Icon name="movie" />
-          <span className="placeholder-title">
-            <bdi>{work.title}</bdi>
-          </span>
-        </span>
+        <MissingArt icon="movie" />
       )}
     </span>
   );
@@ -298,7 +280,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   );
   return (
     <div className="cl-page bs-page">
-      <div className={backdrop ? "film-banner bs-banner" : "film-banner bs-banner poster-only"}>
+      <div className={backdrop ? "film-banner cl-banner" : "film-banner cl-banner poster-only"}>
         {backdrop && (
           <Picture
             key={backdrop.address}
@@ -315,7 +297,9 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
       </div>
       <Stale className="cl-stale" error={info.isRefetchError ? info.error : null} retry={() => void info.refetch()} />
       <div className="cl-head">
-        <BoxSetCover set={set} className="cl-head-art" />
+        <div className="cl-head-art">
+          <BoxSetCover set={set} />
+        </div>
         <div className="cl-head-text">
           <h1>
             <bdi>{set.name}</bdi>
@@ -414,38 +398,30 @@ export function EditBoxSetPage({ me }: { me: Me }) {
   return <Editor key={id} id={id} />;
 }
 
-/** What a poster choice is, in words. */
-function posterWords(
-  option: BoxSetPoster,
-  t: (key: `boxSets.editor.${"fromTmdb" | "filmPoster" | "chosenBefore"}`) => string,
-): string {
-  return option.source === "provider"
-    ? t("boxSets.editor.fromTmdb")
-    : option.source === "film"
-      ? t("boxSets.editor.filmPoster")
-      : t("boxSets.editor.chosenBefore");
-}
-
-/** The administrators' editor: its poster, and whether anyone else sees it. Its films and their order are TMDB's. */
+/** The administrators' editor: its poster and backdrop, each saved as it's chosen, and whether anyone else sees it. Its films and their order are TMDB's. */
 function Editor({ id }: { id: string }) {
   const { t } = useTranslation("collections");
   const client = useQueryClient();
   const info = useQuery(boxSetQuery(id));
-  const posters = useQuery(boxSetPostersQuery(id));
+  const art = useQuery(boxSetArtworkQuery(id));
   const name = useId();
   const { say, live } = useSay();
-  const [saved, setSaved] = useState<{ poster?: boolean; show?: boolean }>({});
+  const [saved, setSaved] = useState<{ poster?: boolean; backdrop?: boolean; show?: boolean }>({});
+  const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
   const change = useMutation({
-    mutationFn: (body: { poster?: string | null; hidden?: boolean }) => changeBoxSet(id, body),
+    mutationFn: (body: { poster?: ArtworkPick; backdrop?: ArtworkPick; hidden?: boolean }) => changeBoxSet(id, body),
     onSuccess: (answer, body) => {
       client.setQueryData(boxSetQuery(id).queryKey, answer);
       void refreshBoxSets(client);
       if (body.hidden !== undefined) {
         setSaved((s) => ({ ...s, show: true }));
         say(body.hidden ? t("boxSets.editor.hiddenSaid") : t("boxSets.editor.shownSaid"));
-      } else {
+      } else if (body.poster) {
         setSaved((s) => ({ ...s, poster: true }));
         say(t("boxSets.editor.posterSaid"));
+      } else {
+        setSaved((s) => ({ ...s, backdrop: true }));
+        say(t("boxSets.editor.backdropSaid"));
       }
     },
   });
@@ -453,15 +429,6 @@ function Editor({ id }: { id: string }) {
   if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
   const set = info.data;
   if (!set) return <GridSkeleton count={4} />;
-  const options = posters.data?.options ?? [];
-  const own = options.find((o) => o.source === "provider");
-  // Automatic is the set's own poster from TMDB; without one, its first film's.
-  const films = options.filter((o) => o.source === "film");
-  const automaticArt = own ?? films[0];
-  // The first film's is Automatic without a TMDB poster, unless it was chosen when there was one.
-  const choices = [...films.filter((f, i) => own || i > 0 || f.chosen), ...options.filter((o) => o.source === "owner")];
-  const byOwner = options.some((o) => o.chosen && o.source !== "provider");
-  const filmTitle = (option: BoxSetPoster) => set.parts.find((p) => p.work?.id === option.film)?.work?.title;
   const savedNote = (on?: boolean) =>
     on && (
       <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
@@ -469,6 +436,36 @@ function Editor({ id }: { id: string }) {
         {t("boxSets.editor.saved")}
       </span>
     );
+  // The pick being saved shows checked meanwhile.
+  const pending = change.isPending ? change.variables : undefined;
+  const part = (kind: ArtworkKind) => (
+    <section className="bs-ed-part" aria-labelledby={`${name}-${kind}`}>
+      <div className="bs-ed-head">
+        <h2 id={`${name}-${kind}`}>{kind === "poster" ? t("boxSets.editor.poster") : t("boxSets.editor.backdrop")}</h2>
+        {savedNote(saved[kind] && !change.isPending)}
+      </div>
+      {art.error && !art.data ? (
+        <Problem error={art.error} retry={() => void art.refetch()} />
+      ) : !art.data ? (
+        <GridSkeleton count={4} />
+      ) : (
+        <ArtTiles
+          kind={kind}
+          side={art.data[kind]}
+          chosen={pending?.[kind] ?? savedPick(art.data[kind])}
+          added={added[kind]}
+          busy={change.isPending}
+          onChoose={(pick) => {
+            if (art.data && samePick(pick, savedPick(art.data[kind]))) return;
+            change.mutate(kind === "poster" ? { poster: pick } : { backdrop: pick }, {
+              onSuccess: () => void art.refetch(),
+            });
+          }}
+          onAdd={(picture) => setAdded((now) => ({ ...now, [kind]: [...now[kind], picture] }))}
+        />
+      )}
+    </section>
+  );
   return (
     <div className="cl-page bs-page">
       {live}
@@ -479,53 +476,8 @@ function Editor({ id }: { id: string }) {
       <div className="bs-editor">
         <h1>{t("boxSets.editor.title", { name: set.name })}</h1>
         <p className="bs-ed-lede">{t("boxSets.editor.lede")}</p>
-        <section className="bs-ed-part" aria-labelledby={`${name}-poster`}>
-          <div className="bs-ed-head">
-            <h2 id={`${name}-poster`}>{t("boxSets.editor.poster")}</h2>
-            {savedNote(saved.poster && !change.isPending)}
-          </div>
-          {posters.error && !posters.data ? (
-            <Problem error={posters.error} retry={() => void posters.refetch()} />
-          ) : (
-            <fieldset className="art-grid" disabled={change.isPending || !posters.data}>
-              <legend className="sr-only">{t("boxSets.editor.poster")}</legend>
-              <label className="art-opt">
-                <input type="radio" name={name} checked={!byOwner} onChange={() => change.mutate({ poster: null })} />
-                {automaticArt ? (
-                  <img src={automaticArt.address} alt="" loading="lazy" />
-                ) : (
-                  <span className="art-auto">
-                    <Icon name="stack" />
-                  </span>
-                )}
-                <span>
-                  <strong>{t("boxSets.editor.automatic")}</strong>
-                  <small>{own ? t("boxSets.editor.fromTmdb") : t("boxSets.editor.firstFilm")}</small>
-                </span>
-              </label>
-              {choices.map((option) => {
-                const title = filmTitle(option);
-                const words = posterWords(option, t);
-                return (
-                  <label key={option.id} className="art-opt">
-                    <input
-                      type="radio"
-                      name={name}
-                      checked={byOwner && option.chosen}
-                      onChange={() => change.mutate({ poster: option.id })}
-                      aria-label={[title, words].filter(Boolean).join(", ")}
-                    />
-                    <img src={option.address} alt="" loading="lazy" />
-                    <span>
-                      <strong>{title ? <bdi>{title}</bdi> : words}</strong>
-                      {title && <small>{words}</small>}
-                    </span>
-                  </label>
-                );
-              })}
-            </fieldset>
-          )}
-        </section>
+        {part("poster")}
+        {part("backdrop")}
         <section className="bs-ed-part" aria-labelledby={`${name}-show`}>
           <div className="bs-ed-head">
             <h2 id={`${name}-show`}>{t("boxSets.editor.whoSees")}</h2>

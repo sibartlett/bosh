@@ -18,6 +18,7 @@ import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
 import { Icon, kindIcon, VirtualList } from "../ui";
+import { MissingArt } from "../browse";
 
 /** A row's height before it's measured. */
 const ROW_HEIGHT = 85;
@@ -65,9 +66,10 @@ function Art({ work }: { work: WorkInfo }) {
       {picture ? (
         <img src={picture.address} {...sized(picture, "auto, 88px")} alt="" loading="lazy" decoding="async" />
       ) : (
-        <span className="placeholder">
-          <Icon name={kindIcon(work.kind === "show" ? "shows" : "movies")} />
-        </span>
+        <MissingArt
+          icon={kindIcon(work.kind === "show" ? "shows" : "movies")}
+          className={still ? "is-still" : undefined}
+        />
       )}
     </span>
   );

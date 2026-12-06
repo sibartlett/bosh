@@ -109,35 +109,57 @@
 .entry.unavailable .cover img {
   filter: grayscale(1);
 }
-.placeholder {
+/* Missing art, one family everywhere (DESIGN.md#poster): a poster or a
+   still a work hasn't got, and an empty collection's or playlist's cover.
+   The theme's forest taken toward night, a fine grain, and one low, soft
+   glow of spring from below the foot, set apart from the loading card's
+   plain forest; the kind's icon small and faint above the middle, clear
+   of the glow. Its tokens follow the palette. */
+.missing-art {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--color-forest) 62%, var(--color-night));
+  container-type: inline-size;
+}
+.cover > .missing-art {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 10%;
-  background: var(--color-tint-soft);
-  color: var(--color-ink);
 }
-.placeholder .icon {
+.missing-glow,
+.missing-grain {
   position: absolute;
-  top: 10%;
-  left: 10%;
-  width: 22cqw;
-  height: 22cqw;
-  color: var(--color-primary-soft);
+  inset: 0;
+  pointer-events: none;
 }
-.placeholder-title {
-  font: var(--font-display-weight) 15cqw / 1 var(--font-display);
-  letter-spacing: calc(-0.035em * var(--font-display-tracking));
-  /* Between words; a word breaks only when it can't fit at all, never
-     because the column was narrowed to its longest word ("Seve/rance"). */
-  overflow-wrap: break-word;
+.missing-glow {
+  background: radial-gradient(
+    100% 66% at 50% 112%,
+    color-mix(in oklab, var(--color-spring) 66%, transparent) 0%,
+    color-mix(in oklab, var(--color-spring) 26%, transparent) 52%,
+    transparent 100%
+  );
 }
-.placeholder-year {
-  font-size: var(--text-xs);
-  color: var(--color-muted);
+.missing-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 160px;
+  opacity: 0.1;
+  mix-blend-mode: overlay;
+}
+.missing-art .missing-icon {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: clamp(14px, 14cqi, 32px);
+  height: clamp(14px, 14cqi, 32px);
+  translate: -50% -50%;
+  stroke: color-mix(in oklab, var(--color-on-night) 36%, transparent);
+  stroke-width: 1.5;
+}
+/* A still's: 16:9 where it's used, the icon a little smaller. */
+.missing-art.is-still .missing-icon {
+  width: clamp(14px, 9cqi, 28px);
+  height: clamp(14px, 9cqi, 28px);
 }
 .badges {
   position: absolute;
@@ -188,9 +210,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   box-shadow: var(--shadow-on-art);
-}
-.cover:has(.count-badge) .placeholder .icon {
-  top: calc(10% + 28px);
 }
 .cover-progress {
   position: absolute;
@@ -585,16 +604,6 @@ progress::-moz-progress-bar {
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md);
   background: var(--color-tint-soft);
-}
-.sheet-poster.placeholder {
-  display: grid;
-  place-items: center;
-  color: var(--color-primary-soft);
-}
-.sheet-poster.placeholder .icon {
-  position: static;
-  width: 40%;
-  height: auto;
 }
 .sheet-main {
   grid-column: 2;
@@ -1244,10 +1253,6 @@ progress.home-strip-bar {
   height: 13px;
   flex: none;
   stroke-width: 2.2;
-}
-/* Its kind's icon moves down, out of the badge's way. */
-.cover:has(.state-badge) .placeholder .icon {
-  top: calc(10% + 28px);
 }
 .state-badge.match {
   background: var(--color-caution-soft);
