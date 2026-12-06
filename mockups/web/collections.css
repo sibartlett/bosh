@@ -2101,10 +2101,10 @@
 /* ---- The lights' variations, on #covers ---- */
 /* A: deeper fields, saturated lights with a bright core, screened onto the
    field, and a faint grain. Fixed colors, as the server's picture is. */
-/* The field under everything, so a rib's or a tile's edge never shows the
-   current version's grey. */
+/* The field under everything, so a rib's edge never shows the current
+   version's grey or its glow. */
 .cover.cc-empty.cc-v {
-  background-color: var(--v-field);
+  background: var(--v-field);
 }
 .cover.cc-v {
   --v-field: #0d1f17;
@@ -2230,7 +2230,7 @@
   left: 50%;
   top: 50%;
   width: 22%;
-  aspect-ratio: 52 / 46;
+  aspect-ratio: 54 / 46;
   translate: -50% -50%;
   filter: drop-shadow(0 -0.6px 0 rgb(255 255 255 / 0.32)) drop-shadow(0 0.6px 0 rgb(0 0 0 / 0.22));
 }
@@ -2246,7 +2246,7 @@
   position: absolute;
   inset: 0;
   background: rgb(255 255 255 / 0.15);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='6 9 52 46'%3E%3Cpath fill-rule='evenodd' d='M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z' transform='rotate(-9 32 32)'/%3E%3C/svg%3E")
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 9 54 46'%3E%3Cpath fill-rule='evenodd' d='M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z' transform='rotate(-9 32 32)'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
 /* The sizes they have to survive: the phone grid's and a playlist row's. */

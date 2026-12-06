@@ -2932,8 +2932,9 @@
     return keys;
   }
   const SAMPLE_NAMES = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
-  // Two lights, made richer (A), behind fluted glass (B) or behind frosted
-  // tiles (C), against the current version; each as the server would draw it
+  // Two lights, made richer (A), behind fluted glass (B), behind one frosted
+  // pane (C), or C with the Bosh mark etched in it (D, D2), against the
+  // current version; each as the server would draw it
   // with the image crate (specs/catalog.md#a-collections-cover).
   function variantCover(how, key, square) {
     const tone = `tone-${toneOf(key)}`;
@@ -2966,31 +2967,37 @@
       [
         "base",
         "Current two lights (baseline)",
-        "Mid-grey fields, the lights at 70–75 %, no grain. About 15 ms to draw and encode; about 23 KB.",
+        "",
+        "Muted fields, the lights at 70–75 %, no grain. About 15 ms to draw and encode; about 23 KB.",
       ],
       [
         "rich",
         "A · Richer lights",
+        "",
         "Deeper fields, saturated lights with a bright core, added to the field (screen), and a faint grain (±2 levels) so the fades don’t band. Each pixel: two ellipses, a screen blend and a hashed noise. About 18 ms; at quality 85 the grain makes the JPEG about three times larger (about 65 KB, not 23).",
       ],
       [
         "flute",
         "B · A behind fluted glass",
+        "",
         "Seven vertical ribs. Each shows a wider slice of A squeezed into it (sampled at 1.8× around the rib’s center) and blurred, with a highlight on its left edge and a shade on its right. A blurred copy of A (scaled down 8× and back up) and one remapped sample per pixel. About 25 ms; about 95 KB.",
       ],
       [
         "pane",
         "C · A behind one pane of glass",
+        "recommended",
         "The cover is one pane of frosted glass: A blurred behind it (the same blurred copy), a thin bright edge and an inner bevel around the border, a faint diagonal sheen, and a slight inner shadow. Per pixel: one sample of the blurred copy, the sheen’s band, and the edge’s distance for the bevel and shadow. About 25 ms; about 90 KB.",
       ],
       [
         "etch",
         "D · C with the Bosh mark etched, centered",
+        "not recommended",
         "C with the ticket from the app icon (the symbol only, no wordmark), 22 % of the width, centered: a frosted, lighter area with a faint highlight on its top edge, not a solid fill. The server keeps the mark as a 512 px alpha mask made from brand/icon.svg and scales it with fast_image_resize, as there’s no path filling in the image crate. About 27 ms.",
       ],
       [
         "etch-corner",
         "D2 · C with the mark in the corner",
+        "not recommended",
         "The same mark at 12 % of the width, in the bottom right. About 27 ms.",
       ],
     ];
@@ -3003,8 +3010,8 @@
         .join("")}</div>`;
     return `<div class="cc-variants">${ways
       .map(
-        ([how, name, line]) =>
-          `<section class="cc-sheet cc-variant"><h2>Lights · ${name}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
+        ([how, name, tag, line]) =>
+          `<section class="cc-sheet cc-variant"><h2>Lights · ${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
             .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, false), "Collection"))
             .join("")}${keys
             .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, true), "Playlist"))
