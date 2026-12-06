@@ -31,6 +31,7 @@
     close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
     plus: "M12 5v14M5 12h14",
     more: "M5 12h.01M12 12h.01M19 12h.01",
+    bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0",
     check: "M5 12.5l4.5 4.5L19 7.5",
     edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4",
     home: "M3 10l9-7 9 7v11h-7v-7h-4v7H3z",
@@ -660,7 +661,7 @@
     // Every card has ⋯ (not on a TV): what its page has, Play and Shuffle,
     // then for administrators what the page's More has for the card.
     // None where it would be empty: a watcher's collection with nothing for them.
-    if (isTV() || (!n && !mock.admin)) return card;
+    if (isTV() || (!n && !mock.admin)) return isTV() ? card : `<div class="card">${card}</div>`;
     return `<div class="card">${card}<button type="button" class="card-more" data-cl-card-more="${c.id}" aria-label="More for ${esc(c.name)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   playlistRow = function (p) {
@@ -2632,9 +2633,14 @@
   // stop of its own (a grid would have twice as many); the context-menu key or
   // Shift+F10 on the card opens it, as a long-press does. A limited profile's
   // menu has no Mark as watched. A TV has none: OK opens the page, where More is.
+  // A poster an administrator chose (admin.js) shows on its cards too.
+  const chosenArt = (html, id) => {
+    const src = window.boshChosenPoster?.(id);
+    return src ? html.replace(/(<span class="cover[^"]*"[^>]*><img[^>]*?src=")[^"]*"/, `$1${src}"`) : html;
+  };
   const baseEntry = entry;
   entry = function (f) {
-    const html = baseEntry(f);
+    const html = f ? chosenArt(baseEntry(f), f[0]) : baseEntry(f);
     if (!f || isTV() || !films.some((x) => x[0] === f[0])) return html;
     return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
@@ -2671,8 +2677,15 @@
     const m = cardMenu();
     m.setAttribute("aria-label", `More for ${title}`);
     m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(title)}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>${items}`;
-    // Another card's menu still open: its ⋯ is no longer expanded.
-    if (cardTrigger && cardTrigger !== b) cardTrigger.setAttribute("aria-expanded", "false");
+    // Another card's menu still open: close it first, so the browser takes
+    // this card as the one to hand focus back to, and its ⋯ isn't expanded.
+    if (m.matches(":popover-open") && cardTrigger !== b) {
+      const was = m.contains(document.activeElement) ? b : document.activeElement;
+      cardTrigger?.setAttribute("aria-expanded", "false");
+      cardTrigger = null;
+      m.hidePopover();
+      was?.focus();
+    }
     pickTrigger = cardTrigger = b;
     m.showPopover();
     b.setAttribute("aria-expanded", "true");
@@ -2703,7 +2716,7 @@
     <a href="#play/${id}/${watchState(id) === "In progress" ? "resume" : "start"}">${ic("play")}<span>${watchState(id) === "In progress" ? "Resume" : "Play"}</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
     ${window.playlistMenuItems(id, "film")}
-    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}`,
+    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}${window.boshCardAdminItems?.(id) || ""}`,
       );
     },
     true,
@@ -2720,9 +2733,10 @@
       const id = l.dataset.cardList;
       if (myList.has(id)) myList.delete(id);
       else myList.add(id);
-      const f = film(id);
+      const f = film(id),
+        name = f ? bareTitle(f[1], f[2]) : shows.find((x) => x.id === id)?.title || "it";
       cardMenu().hidePopover();
-      say(myList.has(id) ? `Added ${bareTitle(f[1], f[2])} to My List.` : `Took ${bareTitle(f[1], f[2])} off My List.`);
+      say(myList.has(id) ? `Added ${name} to My List.` : `Took ${name} off My List.`);
       pickTrigger?.focus();
       return;
     }
@@ -2766,10 +2780,85 @@
     setTimeout(() => document.getElementById("q-save-name")?.select(), 30);
   });
 
+  /* ---------- A show's card menu ---------- */
+  // The show page's More, as a film card's is its page's: Play next and Add to
+  // queue while something plays, Play or Resume its next episode, My List,
+  // Add to a playlist, Mark all as watched (not for a limited profile) and
+  // Follow; then the administrators' two fixes.
+  const baseShowEntry = showEntry;
+  showEntry = function (show) {
+    const html = chosenArt(baseShowEntry(show), show.id);
+    if (isTV()) return html;
+    return `<div class="card">${html}<button type="button" class="card-more" data-show-card-more="${show.id}" aria-label="More for ${esc(show.title)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
+  };
+  function showMenu(b, show) {
+    const sum = showSummary(show),
+      next = sum.next,
+      first = seasonOrder(show)[0];
+    const play = next
+      ? `${show.id}/${next.season}/${next.ep[0]}/${next.state.kind === "playing" ? "resume" : "start"}`
+      : `${show.id}/${first.number}/${first.episodes[0][0]}/start`;
+    const watched = sum.aired.length > 0 && sum.watched === sum.aired.length,
+      follows = following.has(show.id);
+    openCardMenu(
+      b,
+      show.title,
+      `${window.queueMenuItems?.(next ? `${show.id}/${next.season}/${next.ep[0]}` : "") || ""}
+    <a href="#play/${play}">${ic("play")}<span>${next?.state.kind === "playing" ? "Resume" : "Play"}<small>${epCode(show, next ? next.season : first.number, next ? next.ep : first.episodes[0])}</small></span></a>
+    <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
+    ${window.playlistMenuItems(show.id, "show")}
+    ${limited ? "" : `<button type="button" data-show-card-watched="${show.id}" data-watched="${watched}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark all as unwatched<small>Every episode shows as not seen</small>" : `Mark all as watched<small>All ${sum.aired.length} episodes out so far</small>`}</span></button>`}
+    <button type="button" data-show-card-follow="${show.id}">${ic("bell")}<span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
+    );
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest?.("[data-show-card-more]");
+    if (b) {
+      e.preventDefault();
+      const show = shows.find((x) => x.id === b.dataset.showCardMore);
+      if (show) showMenu(b, show);
+      return;
+    }
+    const w = e.target.closest?.("[data-show-card-watched]");
+    if (w) {
+      const id = w.dataset.showCardWatched,
+        on = w.dataset.watched !== "true",
+        show = shows.find((x) => x.id === id);
+      showEpisodes(show).forEach(({ season, ep, state }) => {
+        if (state.kind !== "upcoming" && !ep[6]?.missing) episodeMarks[`${id}/${season}/${ep[0]}`] = on;
+      });
+      cardMenu().hidePopover();
+      route();
+      view.querySelector(`[data-show-card-more="${id}"]`)?.focus();
+      say(on ? "Marked as watched." : "Marked as unwatched.");
+      return;
+    }
+    const f = e.target.closest?.("[data-show-card-follow]");
+    if (f) {
+      const id = f.dataset.showCardFollow,
+        on = !following.has(id);
+      if (on) {
+        following.add(id);
+        unfollowed.delete(id);
+      } else {
+        following.delete(id);
+        unfollowed.add(id);
+      }
+      cardMenu().hidePopover();
+      pickTrigger?.focus();
+      say(
+        on
+          ? "Following: Bosh will tell you when new episodes arrive."
+          : "Stopped following. No alerts for its new episodes.",
+      );
+    }
+  });
+
   /* ---------- A collection's and a playlist's card menu ---------- */
-  // What the card's page has, nothing more: a collection's Play and Shuffle,
-  // then for administrators, below a line, Edit, Choose artwork and Show as a
-  // row on Home; a playlist's Play, Shuffle (with two or more) and its edit.
+  // What the card's page has, nothing more: its viewing actions, and at most
+  // two fixes for administrators (DESIGN.md › From a card). A collection's
+  // Play and Shuffle, then Edit and Choose artwork; Show as a row on Home is
+  // its page's alone. A playlist's Play, Shuffle (with two or more) and its edit.
   // A page's Play next and Add to queue aren't there, so neither is here.
   document.addEventListener("click", (e) => {
     const b = e.target.closest?.("[data-cl-card-more]");
@@ -2778,7 +2867,6 @@
       const c = byId(b.dataset.clCardMore);
       if (!c) return;
       const ids = allOf(c);
-      const onHome = rows.home.includes(c.id);
       // Play starts where its page's does, in the collection's own order.
       const first = sortedBy(ids, c.kind === "smart" ? "rule" : c.sort)[0];
       const play = ids.length
@@ -2786,8 +2874,7 @@
         : "";
       const admin = mock.admin
         ? `${play ? "<hr>" : ""}<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
-    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>
-    <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-card-home="${c.id}">${ic(onHome ? "check" : "home")}<span>Show as a row on Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>`
+    <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>`
         : "";
       if (!play && !admin) return;
       openCardMenu(b, c.name, play + admin);
@@ -2815,16 +2902,6 @@
       cardMenu().hidePopover();
       // Focus goes back to this card when the dialog closes.
       openArt(byId(a.dataset.clCardArt), { from: a.dataset.clCardArt });
-      return;
-    }
-    const h = e.target.closest?.("[data-cl-card-home]");
-    if (h) {
-      const id = h.dataset.clCardHome;
-      const on = rows.home.includes(id);
-      rows.home = on ? rows.home.filter((x) => x !== id) : [...rows.home, id];
-      cardMenu().hidePopover();
-      pickTrigger?.focus();
-      say(on ? `Taken off Home.` : `On Home, as row ${rows.home.length}, for everyone.`);
       return;
     }
     if (e.target.closest?.("[data-cl-art-ed]")) {

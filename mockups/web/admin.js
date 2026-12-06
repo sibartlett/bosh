@@ -1357,6 +1357,21 @@
         .join("")}</ul></details>`;
     view.append(files);
   }
+  // A card's ⋯, for administrators: at most two fixes, as its page has them
+  // (DESIGN.md › From a card): the match (Choose the match while it waits for
+  // one) and the artwork. A work still being fetched has neither yet. Edit
+  // details, Episode order and Scan its folder stay in the page's More.
+  window.boshCardAdminItems = (id) => {
+    if (!mock.admin) return "";
+    const waiting = serverSample.needsMatch.some((n) => n.id === id);
+    if (serverSample.noMetadata.some((n) => n.id === id)) return "";
+    const items = waiting
+      ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
+      : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>
+        <button type="button" data-open="art">${svg("image")}<span>Choose artwork<small>Poster and backdrop</small></span></button>`;
+    return `<hr><div class="adm-items" data-work-id="${esc(id)}"><p class="menu-head">For administrators</p>${items}</div>`;
+  };
+  window.boshChosenPoster = (id) => S.art[id]?.poster;
   // A sample TMDB id for each work: Tenet's and Slow Horses' real ones, else made from the id.
   const tmdbOf = (id) =>
     id === "film-1538251548"
@@ -1659,6 +1674,14 @@
     for (const k of kinds) S.art[draft.film[0]][k] = draft.now[k];
     const poster = view.querySelector(".sheet-poster");
     if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
+    // Chosen from a card's ⋯: the card shows it at once, in place.
+    if (kinds.includes("poster"))
+      view.querySelectorAll(`.card :is([data-card-more], [data-show-card-more])`).forEach((b) => {
+        if ((b.dataset.cardMore || b.dataset.showCardMore) === draft.film[0]) {
+          const img = b.closest(".card").querySelector(".cover img");
+          if (img) img.src = draft.now.poster;
+        }
+      });
     draft = null;
     dialog.close();
     say(
@@ -2014,7 +2037,14 @@
     const opener = t.closest(".more-menu [data-open]");
     if (opener) {
       document.getElementById("more-menu")?.hidePopover();
-      const workId = location.hash.split("/")[1];
+      // From a card's ⋯: its work, and focus goes back to that ⋯ on close.
+      const card = opener.closest("#card-menu");
+      if (card) {
+        const trigger = document.querySelector(".card-more[aria-expanded=true]");
+        card.hidePopover();
+        trigger?.focus();
+      }
+      const workId = opener.closest("[data-work-id]")?.dataset.workId || location.hash.split("/")[1];
       if (opener.dataset.open === "choose") {
         chooseDialog(workId);
         return;

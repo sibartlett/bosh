@@ -399,14 +399,22 @@
 .pl-card .pl-row {
   padding-right: 48px;
 }
-.pl-row:hover,
-.pl-card:has(.card-more:hover) .pl-row {
+.pl-row:hover {
   background: var(--color-sunken);
 }
-.pl-row:hover strong,
-.pl-card:has(.card-more:hover) .pl-row strong {
+.pl-row:hover strong {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+/* Pointing at its ⋯ keeps the row's hover look (not on touch, where a tap stays as hover). */
+@media (hover: hover) {
+  .pl-card:has(.card-more:hover) .pl-row {
+    background: var(--color-sunken);
+  }
+  .pl-card:has(.card-more:hover) .pl-row strong {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 .pl-row:focus-visible {
   outline: 3px solid var(--color-focus);

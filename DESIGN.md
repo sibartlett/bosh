@@ -1168,23 +1168,35 @@ with focus, which is tinted.
   stop of its own, or a grid would have twice as many: the context-menu
   key or Shift+F10 on a card opens it, as a long-press does, and a screen
   reader reaches it as a button. Backing out returns focus to it. It
-  opens the card's menu, holding only what the card's page has, and a
-  limited profile's leaves out what its page leaves out:
-  - **A film or show**: the page's More: Play next and Add to queue while
-    something plays, Play or Resume, My List, Add to a playlist, Mark as
-    watched (not on a limited profile's cards; its page's More still has
-    it).
-  - **A collection**: Play and Shuffle; for administrators, below a line,
-    Edit (or Edit the rule), **Choose artwork** and **Show as a row on
-    Home**, a check with where it sits.
+  opens the card's menu. **A card's ⋯ holds its page's viewing actions,
+  plus at most two administrator fixes (the match or the details, and the
+  artwork). Everything else is on the page.** The fixes sit under a rule
+  headed "For administrators" and open the same dialog as on the page,
+  over the grid; closing it returns focus to the ⋯, and the card changes
+  in place (a new poster at once). A limited profile's menu leaves out
+  what its page leaves out, and nothing is in a card's menu that its page
+  doesn't have:
+  - **A film or show**: Play next and Add to queue while something
+    plays, Play or Resume (a show's next episode), My List, Add to a
+    playlist (and, for administrators, Add to a collection, as on the
+    page), Mark as watched (Mark all as watched for a show; not on a
+    limited profile's cards, though its page's More still has it), and a
+    show's Follow. For administrators: **Fix the match** and **Choose
+    artwork**; on a work waiting for a match, **Choose the match** alone,
+    and on one still being fetched, neither.
+  - **A collection**: Play and Shuffle; for administrators, Edit (or Edit
+    the rule) and **Choose artwork**.
   - **A box set**: Play, from the first film here the person hasn't
     watched, named as on its page; for administrators, Edit, where its
-    poster and backdrop are chosen. No Shuffle.
+    poster and backdrop are chosen (its page has no Choose artwork of its
+    own). No Shuffle.
   - **A playlist**: Play, Shuffle (with two or more), and Rename (Edit
     the rule for a smart one), as its page's More.
-  A collection's, box set's or playlist's page has no Play next or Add
-  to queue, so their menus don't either. A TV has none: OK opens the
-  page, where More is.
+  Page-only: Edit details, Scan its folder, Episode order, Show as a row
+  on Home, Change the order and the Delete items. A collection's, box
+  set's or playlist's page has no Play next or Add to queue, so their
+  menus don't either. A watcher's collection with nothing in it for them
+  has no ⋯. A TV has none: OK opens the page, where More is.
 - **From the player**: the queue's Now playing row has **Add to a
   playlist** (a list with a plus); Up next's head adds **Save as a
   playlist** beside Shuffle and Clear, with two or more, which names it

@@ -222,14 +222,12 @@
     if (!t) return;
     e.preventDefault();
     const b = sets.find((x) => x.id === t.dataset.bsCardMore);
-    if (!b || (!had(b).length && !mock.admin)) return;
-    const play = had(b).length
-      ? `<a href="#play/${playOf(b).next[0]}/start">${ic("play")}<span>${esc(playOf(b).label)}</span></a>`
-      : "";
+    if (!b || !had(b).length) return; // listed only with two or more here
+    const { next, label } = playOf(b);
     window.boshOpenCardMenu(
       t,
       b.name,
-      `${play}${mock.admin ? `${play ? "<hr>" : ""}<a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>` : ""}`,
+      `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>${mock.admin ? `<hr><a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>` : ""}`,
     );
   });
   function boxSetView(b) {
