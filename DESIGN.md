@@ -842,37 +842,35 @@ by a rule, so a cover never tells anyone how a collection is made
    collection nearly always carries its title, so Bosh adds no name, as a
    box set's adds none (the mockup's stock pictures are lettered to stand
    in for that title).
-2. **Otherwise, an automatic cover**: its first three works' posters in a
-   **tight fan** (`.cc-auto.fan2`), filling the cover. The first stands
-   upright in front, 84 % of the cover's width and height, its foot 6 %
-   from the cover's; the second and third lean out behind it, 8° either
-   way about a point below the cover and moved out by a sixth of their
-   width, so they run off the cover's edges and are clipped by it. Only
-   the top corners and a strip at the foot show the field: the front
-   poster's own dominant color mixed 55 % into `night` (with a faint light
-   at the top), dark in both themes, as art is. Each poster has a 3 %
-   corner, a hairline of `on-night` at 12 % and a shadow, so it reads as a
-   card. Two works lean apart, 1° and 7°; one stands in front of a blank
-   card leaning out behind it (`on-night` at 10 %), so a collection of one
-   still reads as a group. A work without a poster yet is passed over for
-   the next that has one; only when none of the first has one does the
-   front show the poster's placeholder, its title in the display face on
-   `tint-soft`. Posters are cropped to 2:3 as everywhere. On hover, and on
-   a TV with focus, the two behind lean out 1.5° further (none with
-   reduced motion); the TV's scale and ring are the poster's. The other
-   arrangements weighed are on `#covers`: three strips edge to edge, the
-   front poster whole with slivers of the next two, and the first, looser
-   fan.
+2. **Otherwise, an automatic cover**: its first three works' posters,
+   **framed by the next two** (`.cc-auto.frame`), so no flat color shows
+   anywhere. The second and third fill the cover behind, the left half
+   and the right half, upright, each cropped to its inner part
+   (`object-fit: cover`, held to the side that meets the other) and
+   dimmed to 60 % brightness, with a 2 px seam of `night` between them. The first
+   stands whole and upright in front, 76 % of the cover's width, 2:3, its
+   foot 12 % from the cover's and centered, with a 3 % corner, a hairline
+   of `on-night` at 14 % and a deep shadow of `night`, so its title reads
+   and nothing is cropped from it. Two works: the second fills both
+   halves. One work: it stands in the same place on its own poster,
+   enlarged, blurred and darkened, so a collection of one is never a
+   bare film. A work without a poster yet is passed over for the next
+   that has one; only when none of the first has one does the front show
+   the poster's placeholder, its title in the display face on
+   `tint-soft`. Posters are cropped to 2:3 as everywhere. A TV's scale
+   and ring are the poster's. The other arrangements weighed are on
+   `#covers`: a tight fan on a field of its front poster's color, the
+   same fan on its own blur, the front poster in the middle with the next
+   two as wings, and three strips edge to edge.
    - **Each viewer's own**: a collection made for whoever is looking
-     fans the works that viewer sees, so it differs by profile, as its
-     grid does; one that leaves a viewer nothing fans what it would hold.
+     shows the works that viewer sees, so it differs by profile, as its
+     grid does; one that leaves a viewer nothing shows what it would hold.
    - **No two alike side by side**: in one grid or shelf, a cover whose
      front poster already leads a cover before it leads with its next
      (of its first eight), so Recently Added, Recently Released and
-     Trending don't open on the same newest film. The field follows the
-     poster that leads.
-3. **Only an empty collection gets a drawn cover**: the fan's three
-   frames, in the tight fan's places, dashed in `on-night` at 45 %, on one of four dark fields mixed
+     Trending don't open on the same newest film.
+3. **Only an empty collection gets a drawn cover**: the two halves and
+   the front frame, in their places, dashed in `on-night` at 45 %, on one of four dark fields mixed
    from `night` with `forest` or a profile color, picked by the
    collection, with an `on-night` hairline so it holds on dark paper. No
    rule's mark, and no name.
@@ -3758,10 +3756,12 @@ What the mockup uses, and the rules for the client:
 
 ## Open questions
 
-- **A collection's cover** (#485, waiting on the owner): a tight fan,
-  three strips, or the front poster with slivers (`#covers`; the tight fan
-  recommended); the cover's field from its front poster's color
-  (recommended) or the theme's four dark fields; no two covers in a grid
+- **A collection's cover** (#485, waiting on the owner): framed by the
+  next two (recommended), center and wings, a tight fan on its own blur,
+  a tight fan on a flat field, or three strips (`#covers`). If a blur
+  stays (a lone film, or the fan on its blur), the build serves a small
+  pre-blurred copy of the poster from the server rather than a CSS
+  filter; no two covers in a grid
   leading with the same poster (recommended); an automatic backdrop from
   the first work, with None to opt out (recommended) or none unless
   chosen; a card menu on collections for administrators only

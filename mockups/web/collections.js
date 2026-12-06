@@ -502,15 +502,17 @@
   // One rule for every collection, by hand or by a rule (DESIGN.md → A
   // collection's cover): the poster an administrator chose, or brought from
   // Plex, shown whole with no name over it; otherwise an automatic cover, its
-  // first works' posters fanned on a field of the front poster's colour; and
+  // first works' posters, the front one whole over the next two; and
   // only an empty collection gets a drawn one: the same frames, empty. Nothing
   // on a cover says how the collection is made. The arrangements offered:
   // fan2 (a tight fan, the front poster large and the two behind bleeding off
-  // the edges), strips (three slices edge to edge), peek (the front poster
-  // whole, the next two as slivers at its edge), and the first fan (fan).
+  // the edges), fan3 (the same on its own front poster, blurred), wings (the
+  // front poster full height in the middle, the next two as panels either
+  // side), frame (the front poster whole, over the next two filling the
+  // cover), and strips (three slices edge to edge).
   // ?cover= shows another across the mockup.
-  const COVER_STYLES = ["fan2", "strips", "peek", "fan"];
-  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "fan2";
+  const COVER_STYLES = ["fan2", "fan3", "wings", "frame", "strips"];
+  const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "frame";
   const tones = ["forest", "deep", "night", "primary"];
   const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
   // Posters that haven't arrived, for the sample that shows one passed over.
@@ -551,8 +553,20 @@
       // Empty: the arrangement's frames, drawn, on one of the theme's dark fields.
       return `<span class="cover collection-cover cc-auto cc-empty ${style} n3 tone-${toneOf(key || "x")} ${cls}"><span class="cc-card cc-0"></span><span class="cc-card cc-1"></span><span class="cc-card cc-2"></span></span>`;
     const shown = coverWorks(ids);
+    const n = shown.length;
     const color = window.boshCoverColor?.(shown[0]) || "";
-    return `<span class="cover collection-cover cc-auto ${style} n${shown.length} ${cls}"${color ? ` style="--field:${color}"` : ""}>${shown.map(card).join("")}${shown.length === 1 ? '<span class="cc-card cc-ghost"></span>' : ""}</span>`;
+    // The front poster itself, enlarged and blurred, as the field: always on
+    // fan3; on wings and frame only for a lone film, which has nothing beside it.
+    const blur =
+      !noPoster.has(shown[0]) && (style === "fan3" || (n === 1 && (style === "wings" || style === "frame")))
+        ? `<span class="cc-blur" aria-hidden="true"><img src="${shown[0]}.jpg" alt=""></span>`
+        : "";
+    // Wings and frame fill both sides: with two films, the second takes both,
+    // unless one wing is asked for (a wider front).
+    const sided = (style === "wings" || style === "frame") && n === 2 && !cls.includes("onewing");
+    const cards = sided ? [shown[0], shown[1], shown[1]] : shown;
+    const ghost = n === 1 && !blur ? '<span class="cc-card cc-ghost"></span>' : "";
+    return `<span class="cover collection-cover cc-auto ${style} n${n}${sided ? " sided" : ""} ${cls}"${color ? ` style="--field:${color}"` : ""}>${blur}${cards.map(card).join("")}${ghost}</span>`;
   }
   // A chosen poster. The mockup's stock pictures are lettered with the name to
   // stand in for a poster's own title, as box sets' are; Bosh draws nothing over it.
@@ -2712,12 +2726,25 @@
   const sheetCard = (label, html, sub = "") =>
     `<div class="entry cc-sheet-card">${html}<strong>${esc(label)}</strong>${sub ? `<small>${sub}</small>` : ""}</div>`;
   function sheetRow(style) {
-    return `<div class="cc-sheet-row">${sheetCases
-      .map(([label, ids], i) => sheetCard(label, autoCover(ids, "", style, `sheet-${i}`)))
+    const cases = [...sheetCases];
+    if (style === "wings" || style === "frame") {
+      cases.splice(1, 1, ["2 films, both wings", sheetCases[1][1]], ["2 films, one wing", sheetCases[1][1], "onewing"]);
+    }
+    return `<div class="cc-sheet-row${cases.length >= 7 ? " cc-eight" : ""}">${cases
+      .map(([label, ids, extra], i) => sheetCard(label, autoCover(ids, extra || "", style, `sheet-${i}`)))
       .join("")}${sheetCard("Chosen", chosenCover("city.jpg", "Oscar Nights", ""), "No name drawn over it")}</div>`;
   }
   const PALETTES = ["bosh", "tide", "plum", "cocoa", "slate"];
   function coverSheet() {
+    if (new URLSearchParams(location.search).get("sheet") === "perf") {
+      // Sixty covers, for checking that a grid of them scrolls smoothly.
+      const pool = films.map((f) => f[0]);
+      return `<h1 class="cc-sheet-title">Sixty covers (${coverStyle})</h1><div class="grid cl-tab">${Array.from(
+        { length: 60 },
+        (_, i) =>
+          sheetCard(`Collection ${i + 1}`, autoCover(pool.slice(i % 30, (i % 30) + 3), "", coverStyle, `p${i}`)),
+      ).join("")}</div>`;
+    }
     if (new URLSearchParams(location.search).get("sheet") === "themes") {
       const panel = (palette, scheme) =>
         `<section class="cc-theme" data-palette="${palette}" style="color-scheme:${scheme}"><h2>${palette[0].toUpperCase() + palette.slice(1)} · ${scheme}</h2><div class="cc-sheet-row">${sheetCases
@@ -2730,8 +2757,26 @@
       [
         "fan2",
         "A2 · Tight fan",
+        "",
+        "The front poster at 84 % of the cover’s height; the next two lean out behind it and run off its edges. The top corners and the foot show a flat field of its color.",
+      ],
+      [
+        "fan3",
+        "A3 · Tight fan on its own blur",
+        "",
+        "A2, with the field made of the front poster itself, enlarged, blurred and darkened. No flat color shows.",
+      ],
+      [
+        "wings",
+        "E · Center and wings",
+        "",
+        "The front poster full height, 70 % of the width, in the middle; the next two as straight panels either side, their inner parts, dimmed. Its own sides are cropped a little. A lone film stands on its own blur.",
+      ],
+      [
+        "frame",
+        "F · Framed by the next two",
         "recommended",
-        "The front poster at 84 % of the cover’s height; the next two lean out behind it and run off its edges. Only the top corners show the field.",
+        "The front poster whole and upright at 76 %, over the next two, which fill the cover behind it, half each, dimmed. Nothing is cropped from the front poster, and no flat color shows. A lone film stands on its own blur.",
       ],
       [
         "strips",
@@ -2739,13 +2784,6 @@
         "",
         "Three slices edge to edge, the first half the width, with hairline gaps. No field at all.",
       ],
-      [
-        "peek",
-        "D · Fill and peek",
-        "",
-        "The front poster fills the cover, as a film’s does; the next two show as slivers down its right edge.",
-      ],
-      ["fan", "A · The first fan", "for reference", "As first drawn: the front poster at 62 % of the width."],
     ];
     const film1 = `<span class="cover"><img src="film-6791110621.jpg" alt=""></span>`;
     const boxSet = `<span class="bs-stack"><span class="cover bs-art"><img src="forest.jpg" alt=""><span class="bs-art-name" aria-hidden="true">Toy Story Collection</span></span></span>`;
@@ -2802,8 +2840,10 @@
   <a href="${go("", "#covers")}">Covers: the arrangements offered</a>
   <a href="${go("sheet=themes", "#covers")}">Covers in every theme</a>
   <a href="${go("cover=strips", "#library/collections")}">Movies → Collections, strips (C)</a>
-  <a href="${go("cover=peek", "#library/collections")}">Movies → Collections, fill and peek (D)</a>
-  <a href="${go("cover=fan", "#library/collections")}">Movies → Collections, the first fan (A)</a>
+  <a href="${go("cover=fan3", "#library/collections")}">Movies → Collections, tight fan on its own blur (A3)</a>
+  <a href="${go("cover=wings", "#library/collections")}">Movies → Collections, center and wings (E)</a>
+  <a href="${go("cover=fan2", "#library/collections")}">Movies → Collections, tight fan (A2)</a>
+  <a href="${go("sheet=perf&cover=fan3", "#covers")}">60 covers, for scrolling (try each ?cover=)</a>
   <a href="${go("", "#collection/oscar-nights")}">A chosen poster and backdrop</a>
   <a href="${go("", "#collection/animation")}">No backdrop: the plain head</a>
   <a href="${go("", "#collection/shelved")}">An empty collection</a>

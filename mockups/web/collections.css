@@ -1521,9 +1521,9 @@
 
 /* ---- A collection's cover (DESIGN.md → A collection's cover) ----
    Chosen: the picture whole, nothing over it. Automatic: its first works'
-   posters on a field of the front poster's colour, dark in both themes as
-   art is. Offered: a tight fan (fan2), three strips (strips), the front
-   poster whole with slivers of the next two (peek), and the first fan (fan). Empty: the same frames drawn, on one of the theme's dark fields. */
+   posters, dark in both themes as art is. Offered: a tight fan on a field of
+   the front poster's colour (fan2), the same on its own blur (fan3), centre
+   and wings (wings), framed by the next two (frame), and three strips (strips). Empty: the same frames drawn, on one of the theme's dark fields. */
 .cc-chosen:after {
   background: none;
 }
@@ -1547,6 +1547,12 @@
 }
 .cc-auto:after {
   display: none;
+}
+/* The arrangements that fill the cover show no field: night, for the seams
+   and the blur's edge. */
+.cover.cc-auto:is(.fan3, .wings, .frame),
+.entry .cover.cc-auto:is(.fan3, .wings, .frame)[style] {
+  background: var(--color-night);
 }
 .cc-card {
   position: absolute;
@@ -1599,30 +1605,6 @@
   background: color-mix(in srgb, var(--color-on-night) 10%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 22%, transparent);
 }
-/* Fanned: the first in front, upright; the second and third behind it, either side. */
-.fan .cc-1 {
-  transform: rotate(-6.5deg);
-}
-.fan .cc-2 {
-  transform: rotate(6.5deg);
-}
-.fan.n2 .cc-0 {
-  transform: rotate(3deg) translateX(5%);
-}
-.fan.n2 .cc-1 {
-  transform: rotate(-6deg) translateX(-5%);
-}
-.fan .cc-ghost {
-  transform: rotate(-6.5deg);
-}
-.entry:hover .fan.n3 .cc-1,
-.entry:focus-visible .fan.n3 .cc-1 {
-  transform: rotate(-9deg);
-}
-.entry:hover .fan.n3 .cc-2,
-.entry:focus-visible .fan.n3 .cc-2 {
-  transform: rotate(9deg);
-}
 /* A2 · Tight fan: the front poster large, the two behind running off the edges. */
 .fan2 .cc-card {
   left: 8%;
@@ -1645,12 +1627,12 @@
 .fan2 .cc-ghost {
   transform: translateX(-17%) rotate(-8deg);
 }
-.entry:hover .fan2.n3 .cc-1,
-.entry:focus-visible .fan2.n3 .cc-1 {
+.entry:hover :is(.fan2, .fan3).n3 .cc-1,
+.entry:focus-visible :is(.fan2, .fan3).n3 .cc-1 {
   transform: translateX(-19%) rotate(-9.5deg);
 }
-.entry:hover .fan2.n3 .cc-2,
-.entry:focus-visible .fan2.n3 .cc-2 {
+.entry:hover :is(.fan2, .fan3).n3 .cc-2,
+.entry:focus-visible :is(.fan2, .fan3).n3 .cc-2 {
   transform: translateX(19%) rotate(9.5deg);
 }
 /* C · Strips: three slices filling the cover, the first half its width. */
@@ -1675,44 +1657,139 @@
 .collection-cover.strips.n2 .cc-0 {
   flex-grow: 1.5;
 }
-/* D · Fill and peek: the front poster whole, the next two as slivers at its right edge. */
-.peek .cc-card {
+/* A3 and a lone film on E or F: the front poster itself as the field,
+   enlarged, blurred and darkened. */
+.cc-blur {
+  position: absolute;
+  inset: -40%;
+  z-index: 0;
+  filter: blur(14cqi) brightness(0.6) saturate(1.15);
+}
+.collection-cover .cc-blur img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: none;
+}
+.fan3 .cc-card {
+  left: 8%;
+  bottom: 6%;
+  width: 84%;
+  transform-origin: 50% 130%;
+}
+.fan3 .cc-1 {
+  transform: translateX(-17%) rotate(-8deg);
+}
+.fan3 .cc-2 {
+  transform: translateX(17%) rotate(8deg);
+}
+.fan3.n2 .cc-0 {
+  transform: translateX(3%) rotate(1deg);
+}
+.fan3.n2 .cc-1 {
+  transform: translateX(-14%) rotate(-7deg);
+}
+/* A lone film on A3 stands on its own blur, upright. */
+.fan3.n1 .cc-0 {
+  transform: none;
+}
+/* E · Centre and wings: straight panels, full height, no field. */
+.wings .cc-card,
+.frame .cc-card {
   top: 0;
-  bottom: 0;
-  left: 0;
-  width: 88%;
+  bottom: auto;
   height: 100%;
   aspect-ratio: auto;
   border-radius: 0;
-  box-shadow: 1.5cqi 0 4cqi color-mix(in srgb, var(--color-night) 60%, transparent);
+  box-shadow: none;
+  transform: none;
 }
-.peek .cc-1 {
-  left: 6%;
-  filter: brightness(0.75);
+.wings .cc-0 {
+  left: 15%;
+  width: 70%;
+  box-shadow:
+    -2cqi 0 6cqi color-mix(in srgb, var(--color-night) 70%, transparent),
+    2cqi 0 6cqi color-mix(in srgb, var(--color-night) 70%, transparent);
 }
-.peek .cc-2 {
-  left: 12%;
-  filter: brightness(0.55);
+.wings .cc-1,
+.wings .cc-2 {
+  width: 15%;
+  filter: brightness(0.7);
 }
-.peek.n2 .cc-0,
-.peek.n1 .cc-0 {
-  width: 94%;
+.wings .cc-1 {
+  left: 0;
 }
-.peek.n2 .cc-1,
-.peek .cc-ghost {
-  left: 6%;
-  width: 94%;
+.wings .cc-2 {
+  left: 85%;
 }
-.collection-cover.peek .cc-0 img {
-  object-position: center;
-}
-.peek .cc-1 img,
-.peek .cc-2 img {
+.wings .cc-1 img {
   object-position: right center;
 }
+.wings .cc-2 img {
+  object-position: left center;
+}
+.wings.n2.onewing .cc-0 {
+  left: 22%;
+  width: 78%;
+}
+.wings.n2.onewing .cc-1 {
+  width: 22%;
+}
+/* A lone film: whole, as large as fits, on its own blur. */
+.wings.n1 .cc-0,
+.frame.n1 .cc-0 {
+  top: auto;
+  bottom: 12%;
+  left: 12%;
+  width: 76%;
+  height: auto;
+  aspect-ratio: 2/3;
+  border-radius: max(3px, 3cqi);
+}
+/* Two films filling both sides: the second's own left edge on the left. */
+.collection-cover.sided .cc-1 img {
+  object-position: left center;
+}
+.collection-cover.sided .cc-2 img {
+  object-position: right center;
+}
+/* F · Framed by the next two: they fill the cover, half each; the front poster whole over them. */
+.frame .cc-1,
+.frame .cc-2 {
+  width: calc(50% - 1px);
+  filter: brightness(0.6);
+}
+.frame .cc-1 {
+  left: 0;
+}
+.frame .cc-2 {
+  left: calc(50% + 1px);
+}
+.frame .cc-1 img {
+  object-position: right center;
+}
+.frame .cc-2 img {
+  object-position: left center;
+}
+.frame.n2.onewing .cc-1 {
+  width: 100%;
+}
+.collection-cover.frame .cc-0 {
+  top: auto;
+  bottom: 12%;
+  left: 12%;
+  width: 76%;
+  height: auto;
+  aspect-ratio: 2/3;
+  border-radius: max(3px, 3cqi);
+  box-shadow:
+    0 2cqi 8cqi color-mix(in srgb, var(--color-night) 75%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 14%, transparent);
+}
 /* The blank card behind a lone film keeps its edge in every arrangement. */
-.collection-cover.strips .cc-ghost,
-.collection-cover.peek .cc-ghost {
+.collection-cover.strips .cc-ghost {
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 22%, transparent);
 }
 /* Empty: the frames drawn, dashed, on one of four dark fields picked by the collection. */
@@ -1736,36 +1813,37 @@
 .cc-empty .cc-0 {
   background: color-mix(in srgb, var(--color-night) 45%, transparent);
 }
-.cc-empty:is(.peek, .strips) .cc-card {
+.cc-empty:is(.wings, .frame, .strips) .cc-card {
   filter: none;
+}
+.collection-cover.cc-empty.frame .cc-0 {
+  box-shadow: none;
 }
 .cc-empty.strips .cc-card {
   border-radius: 2px;
 }
-/* Small covers (the rows page, pickers) keep the fan, a little tighter. */
+/* Small covers (the rows page, pickers): smaller corners; panels stay square. */
 .rows-art .cc-card,
 .pick-art .cc-card {
   border-radius: 2px;
+}
+.rows-art :is(.wings, .frame) .cc-card:not(.cc-0),
+.pick-art :is(.wings, .frame) .cc-card:not(.cc-0),
+.rows-art .wings .cc-0,
+.pick-art .wings .cc-0 {
+  border-radius: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .cc-card {
     transition: none;
   }
-  .entry:hover .fan.n3 .cc-1,
-  .entry:focus-visible .fan.n3 .cc-1 {
-    transform: rotate(-6.5deg);
-  }
-  .entry:hover .fan2.n3 .cc-1,
-  .entry:focus-visible .fan2.n3 .cc-1 {
+  .entry:hover :is(.fan2, .fan3).n3 .cc-1,
+  .entry:focus-visible :is(.fan2, .fan3).n3 .cc-1 {
     transform: translateX(-17%) rotate(-8deg);
   }
-  .entry:hover .fan2.n3 .cc-2,
-  .entry:focus-visible .fan2.n3 .cc-2 {
+  .entry:hover :is(.fan2, .fan3).n3 .cc-2,
+  .entry:focus-visible :is(.fan2, .fan3).n3 .cc-2 {
     transform: translateX(17%) rotate(8deg);
-  }
-  .entry:hover .fan.n3 .cc-2,
-  .entry:focus-visible .fan.n3 .cc-2 {
-    transform: rotate(6.5deg);
   }
 }
 /* The rule in words: a lead and a short list. */
@@ -2134,6 +2212,10 @@
 @media (min-width: 681px) {
   .cc-sheet-row {
     grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .cc-sheet-row.cc-eight,
+  .cc-sheet-row.cc-eight + .cc-beside-label + .cc-beside {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 }
 .cl-art-link-tile {
