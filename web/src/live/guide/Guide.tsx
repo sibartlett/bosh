@@ -365,17 +365,16 @@ export function Guide(props: {
     if (markedAt.current === null || Math.abs(x0 - markedAt.current) >= STICK_STEP) markedAt.current = x0;
     else if (scrolled) return;
     const at = markedAt.current;
-    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell:not(.is-short)")) {
+    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell")) {
+      // A short cell has no words to hold, and may have had them before the scale changed.
       const x = Number(cell.dataset.x);
-      const edge = x < at + 3 * STICK_STEP && x + Number(cell.dataset.w) > at - 2 * STICK_STEP;
+      const edge =
+        !cell.classList.contains("is-short") &&
+        x < at + 3 * STICK_STEP &&
+        x + Number(cell.dataset.w) > at - 2 * STICK_STEP;
       if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
     }
   };
-  // Cells move when the scale or the day does: the mark starts again.
-  useLayoutEffect(() => {
-    markedAt.current = null;
-  }, [ppm, props.window.from]);
-  useLayoutEffect(() => markEdge(false));
   useEffect(() => {
     const scroll = scroller.current;
     if (!scroll) return;
@@ -420,6 +419,12 @@ export function Guide(props: {
     const scroll = scroller.current;
     if (scroll) scroll.scrollLeft = openingLeft();
   }, [props.window.from, ppm]);
+  // Cells move when the scale or the day does: the mark starts again, after
+  // the opening place above is set, so the first frame holds the right words.
+  useLayoutEffect(() => {
+    markedAt.current = null;
+  }, [ppm, props.window.from]);
+  useLayoutEffect(() => markEdge(false));
 
   // ---- The tab stop, and moving it ----
   const [active, setActive] = useState<Active | null>(null);
@@ -700,8 +705,6 @@ const Row = memo(function Row(props: {
   watchTo: string | null;
 }) {
   const { t } = useTranslation("live");
-  // The works whose pictures wouldn't load: their cells give the words the picture's room.
-  const [noArt, setNoArt] = useState<ReadonlySet<string>>(() => new Set());
   const { data, window, ppm } = props;
   if (!data)
     return (
@@ -818,8 +821,7 @@ const Row = memo(function Row(props: {
             const x = xOf(Math.max(p.start, window.from));
             const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
             const short = w + 2 < SHORT_PX;
-            // The words' width counts on the picture's room (guide.css, --art).
-            const art = !!p.work && w >= STILL_FROM && !noArt.has(p.work);
+            const art = !!p.work && w >= STILL_FROM;
             const past = props.now >= p.stop;
             const on = p.start <= props.now && props.now < p.stop;
             const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
@@ -839,7 +841,6 @@ const Row = memo(function Row(props: {
                 role="gridcell"
                 className={[
                   "lv-cell",
-                  art && "has-art",
                   on && "is-now",
                   cast && "is-cast",
                   past && "is-past",
@@ -849,6 +850,8 @@ const Row = memo(function Row(props: {
                   short && mark && mark.state !== "conflict" && "is-rec",
                   // A narrow one on a phone gives its title the time line's room.
                   !short && props.phone && w < 120 && "is-narrow",
+                  // Too narrow for its words to move as it goes by: they keep the cell's inset, unfaded (guide.css).
+                  !short && w <= 72 && "is-tight",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -861,17 +864,9 @@ const Row = memo(function Row(props: {
                 onFocus={() => props.onFocusKey(key(String(p.start)))}
                 onClick={() => props.onProgram(channel, p)}
               >
-                {art && (
-                  <ProgramPicture
-                    work={p.work}
-                    movie={p.movie}
-                    width={72}
-                    className="lv-cell-art"
-                    onNone={() => setNoArt((had) => new Set(had).add(p.work!))}
-                  />
-                )}
-                <span className="lv-cell-words">
-                  <span className="lv-cell-text">
+                {art && <ProgramPicture work={p.work} movie={p.movie} width={72} className="lv-cell-art" />}
+                <span className="lv-cell-clip">
+                  <span className="lv-cell-words">
                     <strong>
                       {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
                       {cast && <Icon name="cast" className="lv-cell-cast" />}
@@ -881,13 +876,13 @@ const Row = memo(function Row(props: {
                       {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
                       {line && w > 120 ? ` · ${line}` : ""}
                     </small>
+                    {(p.new || p.live) && w > 100 && (
+                      <span className="lv-cell-tags">
+                        {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
+                        {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
+                      </span>
+                    )}
                   </span>
-                  {(p.new || p.live) && w > 100 && (
-                    <span className="lv-cell-tags">
-                      {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
-                      {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
-                    </span>
-                  )}
                 </span>
                 {on && (
                   <span

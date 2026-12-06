@@ -1774,13 +1774,13 @@
         pct = now ? Math.round(((NOW - p.at) / p.len) * 100) : 0;
       const art =
         wk && w >= 240
-          ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.classList.remove('has-art');this.remove()">`
+          ? `<img class="lv-cell-art" src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.remove()">`
           : "";
       const rec =
         isRecorded(p) && !past ? `<i class="lv-dot" title="${recNow(p) ? "Recording now" : "Will record"}"></i>` : "";
       const label = `${esc(p.title)}${progLine(p) ? ", " + esc(progLine(p)) : ""}, ${span(p.at, p.at + p.len)}${now ? `, on now, ${p.at + p.len - NOW} minutes left` : ""}${p.fresh ? ", new" : ""}${p.live ? ", live" : ""}${isRecorded(p) && !past ? (recNow(p) ? ", recording now" : ", will record") : ""}${now && on !== null ? `, playing on ${esc(devName(on))}` : ""}`;
-      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${art ? " has-art" : ""}${clashP === p ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
-        ${art}<span class="lv-cell-words"><span class="lv-cell-text"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span>
+      return `<button type="button" class="lv-cell${now ? " is-now" : ""}${now && on !== null ? " is-cast" : ""}${past ? " is-past" : ""}${clashP === p ? " is-clash" : ""}${w <= 72 ? " is-tight" : ""}" style="left:${x}px;width:${w}px" data-lv-program="${p.id}" tabindex="-1" aria-label="${label}" role="gridcell">
+        ${art}<span class="lv-cell-clip"><span class="lv-cell-words"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}</span></span>
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
     // Programs too short for words: a run of two or more is one cell, "+3", that lists them;

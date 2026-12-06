@@ -538,6 +538,7 @@
   --pr: 10px;
   padding: 0 var(--pr) 0 var(--pl);
   /* Clips without being a scroller, so its words can stick to the guide's. */
+  overflow: hidden;
   overflow: clip;
   border: 0;
   border-radius: var(--radius-sm);
@@ -1810,9 +1811,6 @@ dialog.lv-dialog p {
   .lv-cell-art {
     display: none;
   }
-  :root .lv-cell.has-art {
-    --art: 0px;
-  }
   .lv-bar {
     gap: 8px;
   }
@@ -2552,36 +2550,70 @@ html.tv .lv-card-main:focus-visible .lv-card-art {
   outline-width: 4px;
 }
 /* A program begun before the guide's left edge keeps its words in view: the
-   words (title, time line, tags) take the room after the picture (--art) and
-   keep that width always; they stick beside the channels, cut by the cell's
-   end, until 72px of the cell is left, when they leave with it. Nothing
-   changes width as the guide scrolls. (The web client makes only the cells
-   near the edge sticky, as each is a layer.) */
-.lv-cell.has-art {
-  --art: 82px;
+   words (title, time line, tags) take the room after the picture (the clip
+   box) and keep that width always; they stick beside the channels until
+   72px of the cell is left, when they leave with it. The clip box runs to
+   the cell's edge and its last --fade, a mask, fades out what crosses it;
+   the words keep that much clear at their end, so only words carried past
+   it as they stick fade. Nothing changes width as the guide scrolls. (The
+   web client makes only the cells near the edge sticky, as each sticky
+   title is a layer.) */
+.lv-cell-clip {
+  --fade: 24px;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  margin-right: calc(-1 * var(--pr));
+  display: flex;
+  align-items: center;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
 }
-html.tv .lv-cell.has-art {
-  --art: 86px;
+html.tv .lv-cell-clip {
+  --fade: 32px;
+}
+/* A cell 72px wide or less never moves its words (their margin box fills
+   it), so they keep its own inset and nothing fades. */
+.lv-cell.is-tight .lv-cell-clip {
+  margin-right: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.lv-cell.is-tight .lv-cell-words {
+  padding-right: 0;
 }
 .lv-cell-words {
   position: sticky;
   left: calc(var(--chw) + var(--pl));
   flex: none;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  width: calc(100% - var(--art, 0px));
-  margin-right: calc(72px - var(--pl) - var(--pr) - 100% + var(--art, 0px));
+  gap: 0 10px;
+  line-height: 1.3;
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: var(--fade);
+  margin-right: calc(72px - var(--pl) - 100%);
+}
+.lv-cell-words > :is(strong, small) {
+  grid-column: 1;
+}
+.lv-cell-words > .lv-cell-tags {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 html.tv .lv-cell-words {
-  gap: 14px;
+  gap: 0 14px;
 }
 .lv-cell-run .lv-cell-words {
   flex: 0 1 auto;
+  display: flex;
   justify-content: center;
   width: auto;
   min-width: min(100%, 72px - var(--pl) - var(--pr));
   max-width: 100%;
+  padding-right: 0;
   margin-right: 0;
 }
 .lva-sec .pb-head {
@@ -4158,9 +4190,6 @@ dialog.lv-menu-dlg {
   html:not(.tv) .lv-cell-art {
     display: none;
   }
-  html:not(.tv) .lv-cell.has-art {
-    --art: 0px;
-  }
 }
 .lv-tbar .lv-tabs-short {
   display: none;
@@ -4296,7 +4325,7 @@ html.tv .lv-cell-run {
 .lv-cell-run.is-clash {
   box-shadow: inset 0 0 0 1px var(--color-caution);
 }
-.lv-cell.is-short .lv-cell-words {
+.lv-cell.is-short .lv-cell-clip {
   position: absolute;
   width: 1px;
   height: 1px;

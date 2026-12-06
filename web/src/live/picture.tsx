@@ -22,8 +22,6 @@ export function ProgramPicture(props: {
   fallback?: ReactNode;
   /** Drawn beside the picture while it shows (a card's logo badge). */
   beside?: ReactNode;
-  /** Told when none of the work's pictures would load. */
-  onNone?: () => void;
 }) {
   const kinds = kindsOf(props.movie);
   // Which tries failed, for this work: another work starts again.
@@ -41,10 +39,7 @@ export function ProgramPicture(props: {
         loading="lazy"
         decoding="async"
         className={props.className}
-        onError={() => {
-          setFailed({ work: props.work, tries: tries + 1 });
-          if (tries + 1 >= kinds.length) props.onNone?.();
-        }}
+        onError={() => setFailed({ work: props.work, tries: tries + 1 })}
       />
       {props.beside}
     </>

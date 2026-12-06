@@ -472,6 +472,7 @@
   --pr: 10px;
   padding: 0 var(--pr) 0 var(--pl);
   /* Clips without being a scroller, so its words can stick to the guide's (below). */
+  overflow: hidden;
   overflow: clip;
   border: 0;
   border-radius: var(--radius-sm);
@@ -816,29 +817,65 @@ dialog.lv-dialog p {
 }
 /* A program begun before the guide's left edge keeps its words in view. The
    words (the title, the time line and the tags) take the room after the
-   picture (--art) and keep that width always; they stick beside the
-   channels while the cell goes by. Their margin box is 72px of the cell
-   with its padding, so they stop there and leave with it; beyond the cell's
-   end they, the tags first, are cut by its edge. Nothing changes width as
-   the guide scrolls, so nothing is laid out again; the picture scrolls away
-   under the channels. Only cells at the edge or coming to it stick
-   (data-edge, Guide.tsx), as each sticky title is a layer. */
-.lv-cell.has-art {
-  --art: 82px;
-}
-html.tv .lv-cell.has-art {
-  --art: 86px;
-}
-.lv-cell-words {
-  flex: none;
+   picture, the clip box, and keep that width always; they stick beside the
+   channels while the cell goes by. Their margin box is 72px of the cell, so
+   they stop there and leave with it. The clip box runs to the cell's edge,
+   and its last --fade fades out what crosses it; the words keep that much
+   clear at their end, so only words carried past it as they stick, the tags
+   first, fade. The fade is a mask, drawn and never laid out, on the clip box,
+   which doesn't move. Every cell has it: masking only the cells that stick
+   would add and drop masks as the mark moves, which halved the frame rate.
+   Nothing changes width as the guide scrolls, so nothing is laid out again;
+   the picture scrolls away under the channels. Only cells at the edge or
+   coming to it stick (data-edge, Guide.tsx), as each sticky title is a
+   layer. */
+.lv-cell-clip {
+  --fade: 24px;
+  flex: 1 1 0;
+  align-self: stretch;
+  min-width: 0;
+  margin-right: calc(-1 * var(--pr));
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: calc(100% - var(--art, 0px));
-  margin-right: calc(72px - var(--pl) - var(--pr) - 100% + var(--art, 0px));
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+  mask-image: linear-gradient(to left, transparent, #000 var(--fade));
+}
+html.tv .lv-cell-clip {
+  --fade: 32px;
+}
+/* A cell 72px wide or less never moves its words (their margin box fills
+   it), so they keep its own inset and nothing fades. */
+.lv-cell.is-tight .lv-cell-clip {
+  margin-right: 0;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.lv-cell.is-tight .lv-cell-words {
+  padding-right: 0;
+}
+/* The title over the time line, the tags beside both (a column of their
+   own only where there are some). */
+.lv-cell-words {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 0 10px;
+  line-height: 1.3;
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: var(--fade);
+  margin-right: calc(72px - var(--pl) - 100%);
+}
+.lv-cell-words > :is(strong, small) {
+  grid-column: 1;
+}
+.lv-cell-words > .lv-cell-tags {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 html.tv .lv-cell-words {
-  gap: 14px;
+  gap: 0 14px;
 }
 .lv-cell[data-edge] .lv-cell-words {
   position: sticky;
@@ -848,10 +885,12 @@ html.tv .lv-cell-words {
    and leaves at the cell's end. */
 .lv-cell-run .lv-cell-words {
   flex: 0 1 auto;
+  display: flex;
   justify-content: center;
   width: auto;
   min-width: min(100%, 72px - var(--pl) - var(--pr));
   max-width: 100%;
+  padding-right: 0;
   margin-right: 0;
 }
 /* "No guide" keeps its words at the left of what's in view, however far the guide has scrolled. */
@@ -881,10 +920,6 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
 @media (max-width: 680px) {
   .lv-cell-art {
     display: none;
-  }
-  /* No picture: the words take its room. */
-  :root .lv-cell.has-art {
-    --art: 0px;
   }
   .lv-guide {
     --chw: 88px;
@@ -1871,7 +1906,7 @@ html.tv .lv-cell-run {
 .lv-cell-run.is-clash {
   box-shadow: inset 0 0 0 1px var(--color-caution);
 }
-.lv-cell.is-short .lv-cell-words,
+.lv-cell.is-short .lv-cell-clip,
 .lv-cell.is-short .lv-cell-art,
 .lv-cell.is-short .lv-cell-tags {
   position: absolute;
@@ -2297,9 +2332,6 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   html:not(.tv) .lv-chan .lv-star,
   html:not(.tv) .lv-cell-art {
     display: none;
-  }
-  html:not(.tv) .lv-cell.has-art {
-    --art: 0px;
   }
   /* The day is in the toolbar, so the time row's corner is empty. */
   html:not(.tv) .lv-times .lv-corner {

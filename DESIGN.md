@@ -2435,10 +2435,11 @@ ways inside itself, up to the window's height less the head.
   `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
   keeps its words (title, time line and tags) beside the channels, at the
-  width they had, cut by the cell's end, until 72px of the cell is left,
-  when they leave with it; its picture scrolls away under the channels. A
-  conflict: a 1px `caution` inner
-  edge. An offline channel's programs keep the panel's fill (`raised`)
+  width they had, until 72px of the cell is left, when they leave with it;
+  words carried past the cell's end fade out over its last 24px (32px on
+  a TV) rather than stop hard; words at rest keep clear of the fade. Its
+  picture scrolls away under the channels. A conflict: a 1px `caution`
+  inner edge. An offline channel's programs keep the panel's fill (`raised`)
   with a `line` edge, so the now line behind them doesn't cross their
   words.
 - **Too short for words.** Everywhere (phones, the desk and the TV), a
@@ -2512,8 +2513,8 @@ and on a phone on its side four rows show (it was one).
   the time on one (`2xs`): a half hour (150px) keeps "Football: City v
   United" whole. A cell under 120px wide drops the time line and gives
   the title three lines; one begun before the left edge keeps its lines as
-  they were, held beside the channels as on the desk. No New or Live tags and no picture: they're in
-  the program's name and its detail.
+  they were, held beside the channels as on the desk. No New or Live tags
+  and no picture: they're in the program's name and its detail.
 - **A phone on its side, or any window 500px tall or less** (from 681px
   wide): the sidebar keeps to its icons (72px), the head's tabs lead the
   toolbar's row (Show at most 220px, at its right with the day, Now and
