@@ -88,8 +88,9 @@ can't be reached says beneath Play that nothing has been removed, with Try
 again. Up Next at the credits, and next and previous, play from the
 [queue](#the-player); the seek bar's preview pictures show from the play
 answer's seek previews, or from `previews_ready` on the event stream once
-they're made while it plays (from the one stream the pages share); chapters and Skip intro show from the play answer's
-`markers` and `chapters`, and on a TV Skip intro and Up next take the
+they're made while it plays (from the one stream the pages share); chapters, the intro and credits ranges on the seek
+bar, the preview's and value text's "Intro", "Credits" or chapter (its name, else "Chapter N" by its place), and Skip
+intro show from the play answer's `markers` and `chapters`, and on a TV Skip intro and Up next take the
 focus as they come, so the remote's OK presses them. Since phase 1b, also built: Who's watching?, PINs and a TV layout
 driven by the remote or a game controller; Account, Settings → Users and Backups; shows, their
 seasons and episode rows; Filters (watch status, genre, availability)

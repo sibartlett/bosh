@@ -1,14 +1,15 @@
 // The seek bar (DESIGN.md#the-players-controls): a slider with the time as
-// its value text, what's loaded and played, the chapters' ticks and the
-// intro as fine stripes, and a preview over the pointer, the finger
-// dragging or, for the keyboard and a TV's remote, the thumb: the picture
-// from the file's seek previews once they're made, the time and the
-// chapter's name (DESIGN.md#the-players-controls, "The seek bar's preview").
+// its value text, what's loaded and played, the chapters' ticks, the
+// intro as fine upright stripes and the credits as slanted ones, and a
+// preview over the pointer, the finger dragging or, for the keyboard and a
+// TV's remote, the thumb: the picture from the file's seek previews once
+// they're made, the time and what's there, "Intro", "Credits" or the
+// chapter (DESIGN.md#the-players-controls, "The seek bar's preview").
 import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { clock } from "../format";
 import { t } from "../i18n";
-import { chapterAt, type Markers, type Sprite } from "./markers";
+import { placeAt, type Markers, type Range, type Sprite } from "./markers";
 
 /** A time in words, for screen readers: "1 hour 2 minutes 14 seconds". */
 export function spoken(ms: number): string {
@@ -25,10 +26,22 @@ export function spoken(ms: number): string {
     .join(" ");
 }
 
-/** A chapter only numbered ("Chapter 6", as many rips have) says nothing the time doesn't. */
-export function namedChapter(name: string | undefined): string | null {
-  const trimmed = name?.trim();
-  return trimmed && !/^(chapter\s*)?\d+$/i.test(trimmed) ? trimmed : null;
+/**
+ * What's at a time, in words: "Intro", "Credits", the chapter ("The
+ * Heist", "Chapter 6"), or a marker and a chapter the file names, "Intro ·
+ * The Heist" for the eye or, `spoken`, "Intro, The Heist" for a screen
+ * reader. Null for nothing.
+ */
+export function placeName(markers: Markers, ms: number, length: number, spoken = false): string | null {
+  const { marker, chapter } = placeAt(markers, ms, length);
+  const markerName = marker && t(`player:seek.${marker}`);
+  const chapterName = chapter && (chapter.name ?? t("player:panels.chapterNumbered", { n: chapter.place }));
+  if (markerName && chapterName)
+    return t(spoken ? "player:seek.markerInChapterSpoken" : "player:seek.markerInChapter", {
+      marker: markerName,
+      chapter: chapterName,
+    });
+  return markerName || chapterName || null;
 }
 
 /**
@@ -164,11 +177,9 @@ export function SeekBar(props: {
   };
 
   const spot = hover ?? (focused ? overThumb(shown) : null);
-  const chapter = (ms: number) => chapterAt(markers.chapters, ms);
   const sprite = spot && markers.preview ? markers.preview(spot.at) : null;
-  const spotChapter = spot ? chapter(spot.at) : null;
-  const spotName = spotChapter && !spotChapter.numbered ? namedChapter(spotChapter.name) : null;
-  const here = chapter(shown);
+  const spotName = spot ? placeName(markers, spot.at, length) : null;
+  const here = placeName(markers, shown, length, true);
   // Where the pointer is on the bar, when the preview isn't the thumb's.
   const pointer = hover && drag === null ? share(hover.at) : null;
   // The preview kept inside the bar's ends by half its own width, as drawn.
@@ -182,6 +193,13 @@ export function SeekBar(props: {
     el.style.left = `${Math.max(half, Math.min(outer.clientWidth - half, left))}px`;
     // A preview newly drawn (the length just known) is placed too.
   }, [left, pictured, length, spot !== null]);
+  const range = (r: Range, i: number, className: string) => (
+    <span
+      key={`${className}-${i}`}
+      className={className}
+      style={{ left: `${share(r.start_ms)}%`, width: `${share(r.end_ms) - share(r.start_ms)}%` }}
+    />
+  );
   return (
     <div className="p-seek" ref={box}>
       <span className="p-time">{clock(shown)}</span>
@@ -197,7 +215,7 @@ export function SeekBar(props: {
         aria-valuenow={Math.round(shown / 1000)}
         aria-valuetext={
           here
-            ? t("player:seek.valueInChapter", { at: spoken(shown), length: spoken(length), chapter: here.name })
+            ? t("player:seek.valueInChapter", { at: spoken(shown), length: spoken(length), chapter: here })
             : t("player:seek.value", { at: spoken(shown), length: spoken(length) })
         }
         aria-disabled={!props.seekable || undefined}
@@ -221,13 +239,8 @@ export function SeekBar(props: {
         <div className="p-track">
           <span className="p-buffered" style={{ width: `${share(props.loadedTo ?? shown)}%` }} />
           <span className="p-played" style={{ width: `${share(shown)}%` }} />
-          {markers.intros.map((intro) => (
-            <span
-              key={`${intro.start_ms}-${intro.end_ms}`}
-              className="p-range"
-              style={{ left: `${share(intro.start_ms)}%`, width: `${share(intro.end_ms) - share(intro.start_ms)}%` }}
-            />
-          ))}
+          {markers.intros.map((intro, i) => range(intro, i, "p-range"))}
+          {markers.credits.map((credits, i) => range(credits, i, "p-range p-range-credits"))}
           {markers.chapters.slice(1).map((c) => (
             <span key={c.start_ms} className="p-tick" style={{ left: `${share(c.start_ms)}%` }} />
           ))}
@@ -236,7 +249,7 @@ export function SeekBar(props: {
       </div>
       <span className="p-time">{clock(length)}</span>
       {spot && length > 0 && (
-        // The slider's value text already says the time and chapter.
+        // The slider's value text already says the time and what's there.
         <div ref={preview} className="p-preview" aria-hidden="true" data-testid="seek-preview">
           {sprite && <span className="p-preview-art" style={spriteStyle(sprite)} />}
           <strong>{clock(spot.at)}</strong>
