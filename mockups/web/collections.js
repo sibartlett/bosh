@@ -523,12 +523,12 @@
   const coverStyle = COVER_STYLES.find((k) => k === new URLSearchParams(location.search).get("cover")) || "quad";
   // Posters that haven't arrived, for the sample that shows one passed over.
   const noPoster = new Set(["film-6805950597"]);
-  // A poster as the cover holds it: the picture, or the drawn placeholder
-  // (the title in the display face) when none of the first works has one.
+  // A poster as the cover holds it: the picture, or the missing art with the
+  // film's icon (index.html) when none of the first works has one.
   const card = (id, i) =>
     id && !noPoster.has(id)
       ? `<span class="cc-card cc-${i}"><img src="${id}.jpg" alt=""></span>`
-      : `<span class="cc-card cc-${i} cc-none"><span>${id ? esc(bareTitle(film(id)?.[1] || "", film(id)?.[2])) : ""}</span></span>`;
+      : missingArt(id ? movieIcon : "", `cc-card cc-${i}`);
   // The works a cover shows: the first ones with a poster (one without is
   // passed over), three of them, four on quad and row3.
   // Each collection's cover works are picked once for its library, not per
@@ -583,7 +583,7 @@
   // soft glow of spring from below the foot. The server sends no picture for
   // one (Jellyfin's apps draw their own).
   const emptyCover = (cls = "") =>
-    `<span class="cover collection-cover cc-auto cc-empty ${cls}"><span class="cc-empty-glow"></span><span class="cc-empty-grain"></span></span>`;
+    `<span class="cover collection-cover cc-auto cc-empty missing-art ${cls}"><span class="missing-glow"></span><span class="missing-grain"></span></span>`;
   function autoCover(ids, cls, style = coverStyle, key = "", picked = [], name = "") {
     const framed = style === "frame" || style === "frame2";
     if (!ids.length) return emptyCover(cls);
@@ -2902,6 +2902,7 @@
   // loading card it must never be taken for, then in a library's grid of
   // twelve, three of them empty.
   const EMPTY_NAMES = ["Shelved for Later", "Rainy Sundays", "New This Winter"];
+  const TV_ICON = "M3 7h18v13H3z M8 2l4 5 4-5";
   function emptySheet() {
     const loading = `<span class="cover"></span>`;
     const real = visible()
@@ -2918,7 +2919,7 @@
         `<span class="entry">${emptyCover()}<strong>${n}</strong><small>0 films</small></span>`,
       ]),
     ].sort((a, b) => a[0].localeCompare(b[0]));
-    return `<section class="cc-sheet cc-empties"><h2>Empty <span>(chosen)</span></h2><p>The theme’s night with its grain and one low, soft glow of spring, drawn by the web client; the name under the card tells empty ones apart. Jellyfin gets no picture for one, and its apps draw their own.</p><div class="cc-sheet-row">${sheetCard("Empty", emptyCover(), "Collection")}${sheetCard("Empty", emptyCover("cc-sq"), "Playlist")}${sheetCard("Loading", loading, "Any poster, before it arrives")}${sheetCard("Loading", `<span class="cover cc-sq"></span>`, "A square, before it arrives")}</div></section><section class="cc-sheet cc-empty-grid"><h2>Empty, in a library’s grid</h2><p>${cards.length} collections, ${EMPTY_NAMES.length} of them empty.</p><div class="grid cl-tab">${cards.map(([, html]) => html).join("")}</div></section>`;
+    return `<section class="cc-sheet cc-empties"><h2>Empty <span>(chosen)</span></h2><p>The theme’s night with its grain and one low, soft glow of spring, drawn by the web client; the name under the card tells empty ones apart. Jellyfin gets no picture for one, and its apps draw their own.</p><div class="cc-sheet-row">${sheetCard("Empty", emptyCover(), "Collection")}${sheetCard("Empty", emptyCover("cc-sq"), "Playlist")}${sheetCard("Loading", loading, "Any poster, before it arrives")}${sheetCard("Loading", `<span class="cover cc-sq"></span>`, "A square, before it arrives")}</div></section><section class="cc-sheet cc-no-poster"><h2>No poster</h2><p>A film or show with no picture of its own: the same surface, with its kind’s icon. Its title is under it, or beside it on its page.</p><div class="cc-sheet-row">${sheetCard("No poster", missingArt(movieIcon, "cover"), "Film")}${sheetCard("No poster", missingArt(TV_ICON, "cover"), "Show")}${sheetCard("Loading", loading, "Any poster, before it arrives")}</div><div class="cc-sheet-row cc-stills">${sheetCard("No still", missingArt(TV_ICON, "is-still"), "Continue Watching")}${sheetCard("Loading", `<span class="cc-still-loading"></span>`, "A still, before it arrives")}</div></section><section class="cc-sheet cc-empty-grid"><h2>Empty, in a library’s grid</h2><p>${cards.length} collections, ${EMPTY_NAMES.length} of them empty.</p><div class="grid cl-tab">${cards.map(([, html]) => html).join("")}</div></section>`;
   }
   extraPages.covers = {
     title: () => "Collection covers",

@@ -469,13 +469,17 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   genre or seasons (`muted`, `xs`). The whole card is one link, named
   "Title, year, genre".
 - Shows its dominant color until the picture loads, then fades the
-  picture in. Without artwork: a drawn placeholder on `tint-soft` with the
-  kind's icon, the title in the display face and the year
-  (`index.html#title/raw-sinners`). The title and its margins scale with
-  the poster, down to 10px on the show page's small poster on phones, so
-  a word breaks only when it can't fit at all. A work the first scan has just found
-  carries Bosh's ticket mark instead, drawn as a line and tilted as in the
-  logo, as if it had just been let in (`?state=filling`).
+  picture in. Without artwork: the missing art, the
+  empty collection's surface (`forest` toward `night`, grain, a low glow of
+  `spring`; see Collections, item 3) with the kind's icon (film, show)
+  small and faint, a little above the middle so it stays clear of the
+  glow, and no title or year: they're under the card, or beside it on a
+  page (`index.html#title/raw-sinners`). Every missing picture is one
+  family, and none is taken for the loading card (`#covers` shows them
+  side by side). A work the first scan has just found carries Bosh's
+  ticket mark instead of its kind's icon, drawn as a line and tilted as
+  in the logo, as if it had just been let in (`?state=filling`). Jellyfin
+  gets no Primary picture for such a work, and its apps draw their own.
 - Badges in the top corners: watched, episodes left ("8 left" on the
   card, "8 episodes left" as its tooltip and in the card's name; only once
   a show is begun), a new episode; and the
@@ -781,8 +785,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   seasons and episodes again." Watchers never see the order, only its
   numbers.
 - **Continue Watching** (Home and a library's Recommended) uses 16:9
-  cards. A movie uses its backdrop or a landscape placeholder, with its
-  title, year, and remaining time. An episode uses its still with its bar, then the show's name, then "S5 E4 ·
+  cards. A movie uses its backdrop, else the missing art, landscape, with its
+  title, year, and remaining time. An episode uses its still (else the show's backdrop, else the missing art with the show's icon: `?still=none#home`) with its bar, then the show's name, then "S5 E4 ·
   Missiles" (`ink-soft`, one line, cut with an ellipsis), then "14 min
   left", or "Next episode" for one not begun. "Up next" is the queue's
   word, so the card doesn't use it. Pressing either card plays it, a film
@@ -791,8 +795,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   (Not started, Started, Watched), Genre and Availability, the chosen
   filters shown as removable chips.
 - **A show waiting for its match** (`#show/nm-severance`) is named from
-  its folder, its poster the drawn placeholder (the ticket mark while the
-  first scan runs), its episodes numbered rows from their files. For
+  its folder, its poster the missing art with the show's icon (the ticket mark while
+  the first scan runs), its episodes numbered rows from their files. For
   administrators the notice ends "Choose the match from More, or with the
   others in Needs a match", linked, and More holds Choose the match and
   Scan its folder; its side facts give the folder and how many episodes.
@@ -852,8 +856,8 @@ by a rule, so a cover never tells anyone how a collection is made
    middle, 76 % of the width, on its own poster enlarged, blurred and
    darkened, so a collection of one is never a bare film. A work without
    a poster yet is passed over for the next that has one; only when none
-   of the first has one does the cover show the poster's placeholder, its
-   title in the display face on `tint-soft`. A TV's scale and ring are
+   of the first has one does the cover show the poster's missing art, with the
+   film's icon. A TV's scale and ring are
    the poster's. It stays apart from a playlist by its shape: a
    playlist's 2×2 is square, a collection's 2:3. What it costs: each film
    is half a poster's width, so at a phone's two-across grid a title is
@@ -886,7 +890,7 @@ by a rule, so a cover never tells anyone how a collection is made
    client itself, as it draws the loading card: `forest` taken 38 % toward
    `night`, a fine grain, and one low, soft glow of `spring` rising from
    below its foot, with a Q card's radius and `shadow-sm` and no line
-   (`.cc-empty`). It is the same on every empty collection: the name under
+   (`.missing-art`, shared with a work without a poster). It is the same on every empty collection: the name under
    the card tells them apart. Its tokens follow the palette, as the
    loading card's do, so it sits in every theme; it's darker than the
    loading card's plain `forest` and lit from below where the loading
