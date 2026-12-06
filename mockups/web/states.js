@@ -787,12 +787,18 @@
   }
 
   // ---- The mockup's controls for these states ----
+  // Keeps the mockup's other query settings, adding ?still=none.
+  function stillHref() {
+    const q = new URLSearchParams(location.search);
+    q.set("still", "none");
+    return `?${q}#home`;
+  }
   const links = [
     ["#library", "Movies, with marked posters"],
     ["#title/raw-sinners", "A movie without details yet"],
     ["#title/nm-beast", "A movie waiting for a match"],
     ["#show/nm-severance", "A show waiting for a match"],
-    ["?still=none#home", "Continue Watching, a show without a still"],
+    [stillHref(), "Continue Watching, a show without a still"],
     ["#title/film-6830390267", "An unavailable movie"],
   ];
   const group = addMock(

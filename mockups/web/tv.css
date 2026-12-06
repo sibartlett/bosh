@@ -31,13 +31,13 @@ html.tv {
   outline: 0;
 }
 :is(.tv, .pad) .entry .cover,
-:is(.tv, .pad) .resume-card img {
+:is(.tv, .pad) .resume-card :is(img, .missing-art) {
   transition:
     transform 0.2s ease-out,
     box-shadow 0.2s ease-out;
 }
 :is(.tv, .pad) .entry:focus-visible .cover,
-:is(.tv, .pad) .resume-card:focus-visible img {
+:is(.tv, .pad) .resume-card:focus-visible :is(img, .missing-art) {
   transform: scale(1.06);
   box-shadow:
     0 0 0 4px var(--color-paper),
@@ -248,11 +248,11 @@ html.tv .play-group > :is(.play-place, .progress) progress {
 @media (prefers-reduced-motion: reduce) {
   .tv .rail,
   :is(.tv, .pad) .entry .cover,
-  :is(.tv, .pad) .resume-card img {
+  :is(.tv, .pad) .resume-card :is(img, .missing-art) {
     transition: none;
   }
   :is(.tv, .pad) .entry:focus-visible .cover,
-  :is(.tv, .pad) .resume-card:focus-visible img {
+  :is(.tv, .pad) .resume-card:focus-visible :is(img, .missing-art) {
     transform: none;
   }
 }

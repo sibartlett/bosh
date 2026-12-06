@@ -1582,6 +1582,15 @@
 .cc-card.cc-2 {
   z-index: 1;
 }
+/* A cover's card without a poster: the missing art (index.html), placed
+   as any card and keeping a card's shadow. */
+.cc-card.missing-art {
+  position: absolute;
+  display: block;
+  box-shadow:
+    0 1.5cqi 5cqi color-mix(in srgb, var(--color-night) 55%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--color-on-night) 12%, transparent);
+}
 /* With one work: a blank card behind it, so it still reads as a group. */
 .cc-ghost {
   z-index: 0;

@@ -351,7 +351,7 @@
       stroke-linecap: round;
       stroke-linejoin: round;
     }
-    /* A still's: 16:9, the glow lower and wider, the icon a little smaller. */
+    /* A still's: 16:9 where it's used, the icon a little smaller. */
     .missing-art.is-still .missing-icon {
       width: clamp(14px, 9cqi, 28px);
       height: clamp(14px, 9cqi, 28px);
@@ -6199,6 +6199,7 @@
    <strong${titleLangOf(id)}>${titleText(id, title)}</strong><small><span class="media-meta">${year}</span> · ${genre}</small></a>`;
     }
     const movieIcon = "M3 5h18v14H3z M7 5v14 M17 5v14 M3 9h4 M3 15h4 M17 9h4 M17 15h4";
+    const tvIcon = "M3 7h18v13H3z M8 2l4 5 4-5";
     // Mock of the destinations returned for Simon's profile.
     const accessibleLibraries = [
       { id: "library", name: "Movies", items: films, icon: movieIcon },
@@ -8573,7 +8574,7 @@
         pair = pairedWith(show, season, ep),
         name = ep[1] + (pair ? " / " + pair[1] : "");
       const detail = state.kind === "playing" ? state.left : "Next episode";
-      return `<button class="resume-card" data-play="${show.id}/${season}/${ep[0]}/${state.kind === "playing" ? "resume" : "start"}" aria-label="${state.kind === "playing" ? "Resume" : "Play"} ${escapeText(show.title)}, ${code}, ${escapeText(name)}, ${detail}">${noStill ? missingArt("M3 7h18v13H3z M8 2l4 5 4-5", "is-still") : `<img src="${ep[5] || show.backdrop.src}" alt="">`}${state.percent ? `<progress max="100" value="${state.percent}" aria-hidden="true"></progress>` : ""}<strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(name)}</span><small>${detail}</small></button>`;
+      return `<button class="resume-card" data-play="${show.id}/${season}/${ep[0]}/${state.kind === "playing" ? "resume" : "start"}" aria-label="${state.kind === "playing" ? "Resume" : "Play"} ${escapeText(show.title)}, ${code}, ${escapeText(name)}, ${detail}">${noStill ? missingArt(tvIcon, "is-still") : `<img src="${ep[5] || show.backdrop.src}" alt="">`}${state.percent ? `<progress max="100" value="${state.percent}" aria-hidden="true"></progress>` : ""}<strong>${escapeText(show.title)}</strong><span class="resume-episode">${code} · ${escapeText(name)}</span><small>${detail}</small></button>`;
     }
     function shelf(title, cards, link) {
       const name = escapeText(title);
@@ -8588,7 +8589,7 @@
         .filter((s) => showSummary(s).watched === 0 && !showSummary(s).started)
         .sort((a, b) => showSummary(b).lastAired.localeCompare(showSummary(a).lastAired));
       return (
-        `<section class="movie-shelf"><h2>Continue Watching</h2><div class="poster-row resume-row">${resumable.map(episodeResumeCard).join("")}</div></section>` +
+        `<section class="movie-shelf"><h2>Continue Watching</h2><div class="poster-row resume-row">${resumable.map((s) => episodeResumeCard(s)).join("")}</div></section>` +
         shelf("Start Something New", unstarted.map(showEntry).join(""), '<a href="#shows">All shows</a>')
       );
     }
