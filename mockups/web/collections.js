@@ -32,6 +32,7 @@
     plus: "M12 5v14M5 12h14",
     more: "M5 12h.01M12 12h.01M19 12h.01",
     bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0",
+    bellOff: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0 M4 4l16 16",
     check: "M5 12.5l4.5 4.5L19 7.5",
     edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4",
     home: "M3 10l9-7 9 7v11h-7v-7h-4v7H3z",
@@ -2751,10 +2752,10 @@
   });
   // Long-press on a touch screen, or the context-menu key, opens the same menu.
   document.addEventListener("contextmenu", (e) => {
-    const card = e.target.closest?.(".card");
-    if (!card || isTV()) return;
+    const more = e.target.closest?.(".card")?.querySelector(".card-more");
+    if (!more || isTV()) return;
     e.preventDefault();
-    card.querySelector(".card-more")?.click();
+    more.click();
   });
 
   /* ---------- The queue: save Up next as a playlist ---------- */
@@ -2792,6 +2793,17 @@
     return `<div class="card">${html}<button type="button" class="card-more" data-show-card-more="${show.id}" aria-label="More for ${esc(show.title)}" title="More" tabindex="-1">${ic("more")}</button></div>`;
   };
   function showMenu(b, show) {
+    // A placeholder's page has Play episode 1 and My List, and its fixes.
+    if (window.boshPlaceholderKind?.(show.id)) {
+      const first = show.seasons[0];
+      openCardMenu(
+        b,
+        show.title,
+        `<a href="#play/${show.id}/${first.number}/${first.episodes[0][0]}/start">${ic("play")}<span>Play episode ${first.episodes[0][0]}</span></a>
+    <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
+      );
+      return;
+    }
     const sum = showSummary(show),
       next = sum.next,
       first = seasonOrder(show)[0];
@@ -2808,7 +2820,7 @@
     <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
     ${window.playlistMenuItems(show.id, "show")}
     ${limited ? "" : `<button type="button" data-show-card-watched="${show.id}" data-watched="${watched}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark all as unwatched<small>Every episode shows as not seen</small>" : `Mark all as watched<small>All ${sum.aired.length} episodes out so far</small>`}</span></button>`}
-    <button type="button" data-show-card-follow="${show.id}">${ic("bell")}<span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
+    <button type="button" data-show-card-follow="${show.id}">${ic(follows ? "bellOff" : "bell")}<span>${follows ? "Stop following<small>No more alerts for its new episodes</small>" : "Follow<small>An alert when new episodes arrive</small>"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
     );
   }
   document.addEventListener("click", (e) => {
@@ -2827,9 +2839,22 @@
       showEpisodes(show).forEach(({ season, ep, state }) => {
         if (state.kind !== "upcoming" && !ep[6]?.missing) episodeMarks[`${id}/${season}/${ep[0]}`] = on;
       });
+      // Its card may leave the shelf (Start Something New): then the card now
+      // in its place in that shelf, else the page's heading.
+      const shelves = () => [...view.querySelectorAll(".poster-row, .grid")];
+      const shelf = cardTrigger?.closest(".poster-row, .grid");
+      const at = shelves().indexOf(shelf),
+        pos = [...(shelf?.querySelectorAll(".card-more") || [])].indexOf(cardTrigger);
       cardMenu().hidePopover();
       route();
-      view.querySelector(`[data-show-card-more="${id}"]`)?.focus();
+      const left = [...(shelves()[at]?.querySelectorAll(".card-more") || [])];
+      const back =
+        view.querySelector(`[data-show-card-more="${id}"]`) ||
+        left[Math.min(pos, left.length - 1)] ||
+        view.querySelector("h1");
+      if (back?.matches("h1")) back.tabIndex = -1;
+      cardTrigger = back;
+      back?.focus();
       say(on ? "Marked as watched." : "Marked as unwatched.");
       return;
     }
@@ -2873,7 +2898,7 @@
         ? `<a href="#play/${first}/start">${ic("play")}<span>Play</span></a><a href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}<span>Shuffle</span></a>`
         : "";
       const admin = mock.admin
-        ? `${play ? "<hr>" : ""}<a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
+        ? `${play ? "<hr>" : ""}<p class="menu-head">For administrators</p><a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}${c.from === "tool" ? `<small>${c.tool ? toolName(c) : "The tool"} puts it back at its next run</small>` : ""}</span></a>
     <button type="button" data-cl-card-art="${c.id}">${ic("art")}<span>Choose artwork<small>Its poster and backdrop</small></span></button>`
         : "";
       if (!play && !admin) return;

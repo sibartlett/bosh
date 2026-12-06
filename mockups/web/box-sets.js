@@ -227,7 +227,7 @@
     window.boshOpenCardMenu(
       t,
       b.name,
-      `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>${mock.admin ? `<hr><a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>` : ""}`,
+      `<a href="#play/${next[0]}/start">${ic("play")}<span>${esc(label)}</span></a>${mock.admin ? `<hr><p class="menu-head">For administrators</p><a href="#box-set/${b.id}/edit">${ic("edit")}<span>Edit<small>Its poster, backdrop and who sees it</small></span></a>` : ""}`,
     );
   });
   function boxSetView(b) {

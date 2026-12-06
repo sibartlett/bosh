@@ -282,6 +282,9 @@
       );
     return baseShowDetails(show, season);
   };
+  // A work shown as a placeholder: waiting for a match, its details on the
+  // way, or just found by the first scan. Its card's ⋯ holds what its page has.
+  window.boshPlaceholderKind = (id) => raws.get(id)?.kind || (scan && !scan.fetched(id) ? "arriving" : null);
   function rawPage(raw, show) {
     const isShow = raw.library === "shows";
     const library = accessibleLibraries.find((l) => l.id === raw.library) || { id: "library", name: "Movies" };

@@ -1363,8 +1363,9 @@
   // details, Episode order and Scan its folder stay in the page's More.
   window.boshCardAdminItems = (id) => {
     if (!mock.admin) return "";
-    const waiting = serverSample.needsMatch.some((n) => n.id === id);
-    if (serverSample.noMetadata.some((n) => n.id === id)) return "";
+    const kind = window.boshPlaceholderKind?.(id);
+    if (kind === "fetching" || kind === "arriving") return "";
+    const waiting = kind === "match" && !S.matched[id];
     const items = waiting
       ? `<button type="button" data-open="choose">${svg("match")}<span>Choose the match<small>Bosh couldn't tell which it is</small></span></button>`
       : `<button type="button" data-open="fix">${svg("match")}<span>Fix the match<small>Matched to TMDB ${tmdbOf(id)}</small></span></button>

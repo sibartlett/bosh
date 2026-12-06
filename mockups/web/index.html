@@ -8870,7 +8870,7 @@
       if (credit.kind === "show")
         return showEntry(credit.show)
           .replace(
-            /<small>.*<\/small><\/a>$/s,
+            /<small>.*<\/small><\/a>/s,
             `<small><span class="media-meta">${credit.show.year}</span> · <span class="credit-part">${part}</span></small></a>`,
           )
           .replace(/aria-label="([^"]*)"/, (m, label) => `aria-label="${label}, ${part}"`);
