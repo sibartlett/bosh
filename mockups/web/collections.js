@@ -540,9 +540,8 @@
   let picks = null;
   let picksSig = "";
   function picksOf(c) {
-    // The collections, and what each lists for this profile (a smart one's
-    // rule, and who's looking, change it).
-    const sig = JSON.stringify([collections, collections.map((x) => allOf(x))]);
+    // Switching profiles reloads the page, which drops the cache.
+    const sig = JSON.stringify(collections);
     if (!picks || sig !== picksSig) {
       picks = new Map();
       picksSig = sig;
@@ -1230,7 +1229,7 @@
       if (st === "linkerror") art.linkError = "poster";
       drawArt(true);
     }
-    if (st === "chosen") {
+    if (st === "chosen" && allOf(c).length) {
       art.now.poster = `${allOf(c)[1] ?? allOf(c)[0]}.jpg`;
       drawArt(true);
     }
@@ -2949,7 +2948,9 @@
     ["Sand · sand and spring", "#45372a", "#ecdcc4", "#c3e2a4"],
     ["Heather · heather and gold", "#3d2c42", "#e5d6e6", "#e8c07a"],
   ];
-  const pairOf = (id) => hashOf(id) % BOSH_PAIRS.length;
+  // Hashed apart from the lights' places (the id then ":pair"), so a pair
+  // says nothing of where its lights fall.
+  const pairOf = (id) => hashOf(`${id}:pair`) % BOSH_PAIRS.length;
   function pairStyle(id) {
     const [, field, l1, l2] = BOSH_PAIRS[pairOf(id)];
     // Each light's bright core, as E′'s: spring-soft in a green, the light
@@ -3143,7 +3144,7 @@
     const three = [];
     for (let i = 4; three.length < 3 && i < 256; i++)
       if (!three.some((k) => fieldOf(k) === fieldOf(idOf(i)))) three.push(idOf(i));
-    const six = [17, 18, 19, 20, 21, 22].map(idOf);
+    const six = [4, 5, 6, 7, 8, 9].map(idOf);
     const ways = [
       [
         "bare-q1-lift",
@@ -3154,7 +3155,7 @@
       [
         "bare-q1-lift-bosh",
         "F · E′ in Bosh’s palette",
-        `E′ exactly (no glass, the same strength, softness, grain and edge), its colors from Bosh’s own palette only, never a profile’s theme, as the server draws one picture for everyone. ${BOSH_PAIRS.length} pairs, each a field (forest, moss, sky, sand or heather: dark tokens, or night tinted toward a light; 1.6–1.9:1 against black) and two lights (spring, accent, sky, sand, heather, and gold: caution’s dark value); the id picks one, from the same hash that places the lights.`,
+        `E′ exactly (no glass, the same strength, softness, grain and edge), its colors from Bosh’s own palette only, never a profile’s theme, as the server draws one picture for everyone. ${BOSH_PAIRS.length} pairs, each a field (forest, moss, sky, sand or heather: dark tokens, or night tinted toward a light; 1.6–1.9:1 against black) and two lights (spring, accent, sky, sand, heather, and gold: caution’s dark value); the id picks one, from the hash that places the lights, taken over the id followed by “:pair”.`,
         "recommended",
       ],
     ];
@@ -3174,16 +3175,14 @@
     const q =
       visible().find((c) => c.library === "library" && !c.poster && allOf(c).length >= 4) ||
       visible().find((c) => !c.poster && allOf(c).length);
+    const jf = (html) => html.replace('class="cover ', 'class="cover cc-jf ');
     const cut = (bg, label) =>
       `<div class="cc-jf-page cc-jf-${bg}"><span class="cc-jf-label">${label}</span>${[
         ...(q ? [["Q cover", coverArt(q, "cc-jf", "quad")]] : []),
-        ...keys.slice(0, 2).map((k) => ["E′", variantCover("bare-q1-lift", k, false)]),
-        ...three.map((k) => ["F", variantCover("bare-q1-lift-bosh", k, false)]),
+        ...keys.slice(0, 2).map((k) => ["E′", jf(variantCover("bare-q1-lift", k, false))]),
+        ...three.map((k) => ["F", jf(variantCover("bare-q1-lift-bosh", k, false))]),
       ]
-        .map(
-          ([n, html]) =>
-            `<figure>${html.replace('class="cover ', 'class="cover cc-jf ')}<figcaption>${n}</figcaption></figure>`,
-        )
+        .map(([n, html]) => `<figure>${html}<figcaption>${n}</figcaption></figure>`)
         .join("")}</div>`;
     return `<div class="cc-bosh"><div class="cc-bosh-levels">${ways.map(sheet).join("")}</div>${ways
       .map((w) => grid(w, three, CONTEXT_EMPTIES, ""))

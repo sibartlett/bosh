@@ -2422,7 +2422,7 @@ every state below.
   with the posters and backdrops chosen for them, playlists; matches,
   edits, chosen posters; recording rules). Collections' own pictures come
   with collections, not with Matches and edits: "31 collections, 6 of them
-  smart, with the posters and backdrops chosen for 9 of them, and 14
+  smart, with the posters chosen for 9 of them and backdrops for 2, and 14
   playlists." Comes over says "31 collections, 9 with their own posters,
   and 14 playlists".
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
