@@ -2922,7 +2922,6 @@
     )
     .join("")}${emptySheet()}${lightsVariants()}`;
   }
-  // The empty cover, each way, on each of the four fields.
   // Ids that land on four different fields, for the sheet's empty covers.
   function sampleKeys() {
     const keys = [];
@@ -2950,22 +2949,16 @@
         (_, i) => `<span class="cc-v-rib" style="--i:${i};--n:${ribs}">${lights(`;--n:${ribs};--i:${i}`)}</span>`,
       ).join("");
     }
-    if (how === "tiles") {
-      const cols = 3;
-      const rows = square ? 3 : 4;
-      // Each tile's pane is set a little off, by the id, as hand-laid glass.
-      let h = 0;
-      for (const ch of key) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
-      inner = Array.from({ length: cols * rows }, (_, t) => {
-        const c = t % cols;
-        const r = Math.floor(t / cols);
-        h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
-        const dx = ((h & 0xff) / 255 - 0.5) * 6;
-        const dy = (((h >>> 8) & 0xff) / 255 - 0.5) * 6;
-        return `<span class="cc-v-tile" style="--c:${c};--r:${r};--cols:${cols};--rows:${rows}">${lights(`;--dx:${dx.toFixed(1)}%;--dy:${dy.toFixed(1)}%`)}</span>`;
-      }).join("");
+    // C and D: one pane of frosted glass the size of the cover; D etches the
+    // Bosh mark (the ticket, brand/icon.svg, never the wordmark) into it.
+    if (how === "pane" || how === "etch" || how === "etch-corner") {
+      const mark =
+        how === "pane"
+          ? ""
+          : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
+      inner = `${lights()}<span class="cc-v-pane"></span>${mark}`;
     }
-    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-${how}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
+    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
   }
   function lightsVariants() {
     const keys = sampleKeys();
@@ -2978,17 +2971,27 @@
       [
         "rich",
         "A · Richer lights",
-        "Deeper fields, saturated lights with a bright core, added to the field (screen), and a faint grain (±2 levels) so the fades don’t band. Each pixel: two ellipses, a screen blend and a hashed noise. About 18 ms; at quality 85 the grain doubles the JPEG (about 45 KB, not 23).",
+        "Deeper fields, saturated lights with a bright core, added to the field (screen), and a faint grain (±2 levels) so the fades don’t band. Each pixel: two ellipses, a screen blend and a hashed noise. About 18 ms; at quality 85 the grain makes the JPEG about three times larger (about 65 KB, not 23).",
       ],
       [
         "flute",
         "B · A behind fluted glass",
-        "Seven vertical ribs. Each shows a wider slice of A squeezed into it (sampled at 1.8× around the rib’s center) and blurred, with a highlight on its left edge and a shade on its right. A blurred copy of A (scaled down 8× and back up) and one remapped sample per pixel. About 25 ms; about 75 KB.",
+        "Seven vertical ribs. Each shows a wider slice of A squeezed into it (sampled at 1.8× around the rib’s center) and blurred, with a highlight on its left edge and a shade on its right. A blurred copy of A (scaled down 8× and back up) and one remapped sample per pixel. About 25 ms; about 95 KB.",
       ],
       [
-        "tiles",
-        "C · A behind frosted tiles",
-        "A grid of glass tiles, 3×4 (3×3 square), each showing A blurred and set a little off, by the id, with a thin bright edge. The same blurred copy, one offset sample per pixel and the edges. About 25 ms; about 65 KB.",
+        "pane",
+        "C · A behind one pane of glass",
+        "The cover is one pane of frosted glass: A blurred behind it (the same blurred copy), a thin bright edge and an inner bevel around the border, a faint diagonal sheen, and a slight inner shadow. Per pixel: one sample of the blurred copy, the sheen’s band, and the edge’s distance for the bevel and shadow. About 25 ms; about 90 KB.",
+      ],
+      [
+        "etch",
+        "D · C with the Bosh mark etched, centered",
+        "C with the ticket from the app icon (the symbol only, no wordmark), 22 % of the width, centered: a frosted, lighter area with a faint highlight on its top edge, not a solid fill. The server keeps the mark as a 512 px alpha mask made from brand/icon.svg and scales it with fast_image_resize, as there’s no path filling in the image crate. About 27 ms.",
+      ],
+      [
+        "etch-corner",
+        "D2 · C with the mark in the corner",
+        "The same mark at 12 % of the width, in the bottom right. About 27 ms.",
       ],
     ];
     const small = (how) =>
@@ -3009,6 +3012,7 @@
       )
       .join("")}</div>`;
   }
+  // The empty cover, each way, on each of the four fields.
   function emptySheet() {
     const keys = sampleKeys();
     const names = SAMPLE_NAMES;

@@ -3783,7 +3783,7 @@ What the mockup uses, and the rules for the client:
   posters (chosen), a poster wall (set aside), framed by the next two (F), F balanced (F2),
   three in a row (G), center and wings, a tight fan on its own blur or a
   flat field, or three strips (`#covers`); the server composes whichever
-  is chosen. An empty one as two lights with no text, made by the server (chosen). A playlist keeps its square 2×2 (recommended), apart from a
+  is chosen. An empty one as two lights with no text, made by the server (chosen); how they look (`#covers`): as now, richer (A), behind fluted glass (B), behind one frosted pane (C, recommended), or C with the Bosh mark etched in it (D, not recommended). A playlist keeps its square 2×2 (recommended), apart from a
   collection's 2:3 by shape. A library's collections not showing the
   same posters, picked once on the server (recommended) or dropped; an
   automatic backdrop from the first work, with None to opt out

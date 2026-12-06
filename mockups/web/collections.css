@@ -2101,9 +2101,12 @@
 /* ---- The lights' variations, on #covers ---- */
 /* A: deeper fields, saturated lights with a bright core, screened onto the
    field, and a faint grain. Fixed colors, as the server's picture is. */
+/* The field under everything, so a rib's or a tile's edge never shows the
+   current version's grey. */
+.cover.cc-empty.cc-v {
+  background-color: var(--v-field);
+}
 .cover.cc-v {
-  container-type: inline-size;
-  overflow: hidden;
   --v-field: #0d1f17;
   --v-l1: #2fd47f;
   --v-c1: #e6fff0;
@@ -2155,9 +2158,9 @@
 .cc-v-grain {
   position: absolute;
   inset: 0;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E");
   background-size: 160px;
-  opacity: 0.14;
+  opacity: 0.1;
   mix-blend-mode: overlay;
   pointer-events: none;
 }
@@ -2168,8 +2171,9 @@
   top: 0;
   bottom: 0;
   left: calc(var(--i) * 100% / var(--n));
-  width: calc(100% / var(--n) + 0.5px);
+  width: calc(100% / var(--n));
   overflow: hidden;
+  background-color: var(--v-field);
 }
 .cc-v-rib .cc-v-lights {
   inset: -4% auto;
@@ -2192,32 +2196,58 @@
     rgb(0 0 0 / 0.26) 100%
   );
 }
-/* C: frosted tiles. Each shows A blurred, set a little off, with a thin
-   bright edge. */
-.cc-v-tile {
-  position: absolute;
-  left: calc(var(--c) * 100% / var(--cols));
-  top: calc(var(--r) * 100% / var(--rows));
-  width: calc(100% / var(--cols));
-  height: calc(100% / var(--rows));
-  overflow: hidden;
+/* C: one pane of frosted glass the size of the cover: A blurred behind it,
+   a thin bright edge and an inner bevel, a diagonal sheen, an inner shadow. */
+.cover.cc-v:is(.cc-v-is-pane, .cc-v-is-etch, .cc-v-is-etch-corner) .cc-v-lights {
+  inset: -6%;
+  filter: blur(3.2cqi);
 }
-.cc-v-tile .cc-v-lights {
-  inset: auto;
-  left: calc(var(--c) * -100%);
-  top: calc(var(--r) * -100%);
-  width: calc(var(--cols) * 100%);
-  height: calc(var(--rows) * 100%);
-  transform: translate(var(--dx), var(--dy)) scale(1.08);
-  filter: blur(2.6cqi);
-}
-.cc-v-tile::after {
-  content: "";
+.cc-v-pane {
   position: absolute;
   inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(128deg, transparent 28%, rgb(255 255 255 / 0.1) 40%, rgb(255 255 255 / 0.04) 48%, transparent 58%),
+    rgb(255 255 255 / 0.035);
   box-shadow:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.3),
-    inset 0 1px 0 rgb(255 255 255 / 0.28);
+    inset 0 0 0 1px rgb(255 255 255 / 0.34),
+    inset 0 2.5cqi 2cqi -1.5cqi rgb(255 255 255 / 0.16),
+    inset 0 -2.5cqi 2cqi -1.5cqi rgb(0 0 0 / 0.34),
+    inset 0 0 10cqi rgb(0 0 0 / 0.32);
+}
+.cc-v-pane::after {
+  content: "";
+  position: absolute;
+  inset: 3.5cqi;
+  border-radius: 1.5cqi;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.1),
+    inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+/* D: the ticket etched: a frosted, lighter area with a faint top highlight. */
+.cc-v-etch {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22%;
+  aspect-ratio: 52 / 46;
+  translate: -50% -50%;
+  filter: drop-shadow(0 -0.6px 0 rgb(255 255 255 / 0.32)) drop-shadow(0 0.6px 0 rgb(0 0 0 / 0.22));
+}
+.cc-v-etch.cc-v-corner {
+  left: auto;
+  top: auto;
+  right: 7%;
+  bottom: 5%;
+  width: 12%;
+  translate: none;
+}
+.cc-v-etch > span {
+  position: absolute;
+  inset: 0;
+  background: rgb(255 255 255 / 0.15);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='6 9 52 46'%3E%3Cpath fill-rule='evenodd' d='M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z' transform='rotate(-9 32 32)'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 /* The sizes they have to survive: the phone grid's and a playlist row's. */
 .cc-v-small {
@@ -2237,10 +2267,6 @@
 }
 .cc-v-64 {
   width: 64px;
-}
-.cc-v-170 > .cover,
-.cc-v-64 > .cover {
-  display: block;
 }
 /* Q2 · Poster wall: Q's left column, and a right column half a poster lower. */
 .wall .cc-card {
