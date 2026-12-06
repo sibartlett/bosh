@@ -556,7 +556,7 @@
     return `${A.areaHead("moving-in", { title: "What to bring", back: [at, "Moving in"] })}${stepper("bring")}${flash()}${forgotNotice()}
       <ul class="mv-parts">
         ${row("history", "mvPlayed", "Watch history", `${num(c.watched)} watched, ${num(c.resume)} resume points, ${num(c.ratings)} ratings and ${num(c.plays)} plays, for the ${c.people.length} people coming. A resume point goes to the copy it was on.`)}
-        ${row("collections", "mvStack", "Collections and playlists", `31 collections, 6 of them smart, with the posters and backdrops chosen for 9 of them, and ${c.playlists} playlists. Smart ones keep their rules where Bosh can; 1 can't, and comes as an ordinary collection of what it lists now.`)}
+        ${row("collections", "mvStack", "Collections and playlists", `31 collections, 6 of them smart, with the posters chosen for 9 of them and backdrops for 2, and ${c.playlists} playlists. Smart ones keep their rules where Bosh can; 1 can't, and comes as an ordinary collection of what it lists now.`)}
         ${row("edits", "mvPen", "Matches and edits", "23 titles Plex matched differently, 418 edited details, and 61 posters and backgrounds someone chose. 12 posters a tool drew on stay behind, so it can draw them again here.")}
         ${row("rules", "mvRec", "Recording rules", "12 rules. 10 have their channel in Live TV here; the other 2 are listed in the report until their channels are added.")}
       </ul>

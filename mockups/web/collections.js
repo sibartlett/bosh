@@ -540,7 +540,9 @@
   let picks = null;
   let picksSig = "";
   function picksOf(c) {
-    const sig = JSON.stringify(collections);
+    // The collections, and what each lists for this profile (a smart one's
+    // rule, and who's looking, change it).
+    const sig = JSON.stringify([collections, collections.map((x) => allOf(x))]);
     if (!picks || sig !== picksSig) {
       picks = new Map();
       picksSig = sig;
@@ -581,13 +583,16 @@
   // the server picks them, specs/catalog.md#a-collections-cover): FNV-1a
   // over the id, mixed, a byte of it for each coordinate, so a rename never
   // moves them.
-  function lightsOf(id) {
+  function hashOf(id) {
     let h = 0x811c9dc5;
     for (const ch of id) h = Math.imul(h ^ ch.charCodeAt(0), 0x01000193) >>> 0;
     // MurmurHash3's finalizer, so ids that differ by a character land apart.
     h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
     h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
-    h = (h ^ (h >>> 16)) >>> 0;
+    return (h ^ (h >>> 16)) >>> 0;
+  }
+  function lightsOf(id) {
+    const h = hashOf(id);
     const at = (byte, lo, span) => lo + (((h >>> (8 * byte)) & 0xff) % span);
     return `--x1:${at(0, 5, 91)}%;--y1:${at(1, 5, 41)}%;--x2:${at(2, 5, 91)}%;--y2:${at(3, 55, 41)}%`;
   }
@@ -1226,7 +1231,7 @@
       drawArt(true);
     }
     if (st === "chosen") {
-      art.now.poster = `${allOf(c)[1]}.jpg`;
+      art.now.poster = `${allOf(c)[1] ?? allOf(c)[0]}.jpg`;
       drawArt(true);
     }
   }
@@ -2920,7 +2925,7 @@
     <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
-    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}${glassOrNot()}`;
+    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}${glassOrNot()}${boshPalette()}`;
   }
   // Ids that land on four different fields, for the sheet's empty covers.
   function sampleKeys() {
@@ -2932,6 +2937,26 @@
     return keys;
   }
   const SAMPLE_NAMES = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
+  // F: Bosh's own palette (tokens.css), one picture for everyone, so never
+  // the profile's theme. Each pair is a field (a dark token tinted toward its
+  // hue, 1.6:1 or more against black) and two lights; the id picks one, the
+  // same hash as the lights' places, taken mod the list's length.
+  const BOSH_PAIRS = [
+    ["Forest · accent and gold", "#244236", "#8ccfa5", "#e8c07a"],
+    ["Moss · spring and sky", "#2f4128", "#c3e2a4", "#d8e4ef"],
+    ["Sky · sky and heather", "#22364a", "#d8e4ef", "#e5d6e6"],
+    ["Sky · gold and spring", "#22364a", "#e8c07a", "#c3e2a4"],
+    ["Sand · sand and spring", "#45372a", "#ecdcc4", "#c3e2a4"],
+    ["Heather · heather and gold", "#3d2c42", "#e5d6e6", "#e8c07a"],
+  ];
+  const pairOf = (id) => hashOf(id) % BOSH_PAIRS.length;
+  function pairStyle(id) {
+    const [, field, l1, l2] = BOSH_PAIRS[pairOf(id)];
+    // Each light's bright core, as E′'s: spring-soft in a green, the light
+    // plate in any other.
+    const core = (l) => (["#c3e2a4", "#8ccfa5"].includes(l) ? "#eef5df" : "#fbfcf5");
+    return `--v-field:${field};--v-L1:${l1};--v-C1:${core(l1)};--v-L2:${l2};--v-C2:${core(l2)}`;
+  }
   // Two lights, made richer (A), behind fluted glass (B), behind one frosted
   // pane (C), C made quieter (C1–C3), or C with the Bosh mark etched in it
   // (D, D2), against the current version; each as the server would draw it
@@ -2955,7 +2980,7 @@
     // C1–C3 are C at a quieter level (pane-q1…), E is C1 without the glass
     // (bare-q1), and E′ is E with its fields lifted (bare-q1-lift); each
     // part becomes a class of its own.
-    const [, kind, level, lift] = /^(pane|bare)-(q[123])(-lift)?$/.exec(how) || [];
+    const [, kind, level, lift, bosh] = /^(pane|bare)-(q[123])(-lift)?(-bosh)?$/.exec(how) || [];
     if (level) how = kind;
     if (how === "pane" || how === "etch" || how === "etch-corner") {
       const mark =
@@ -2964,7 +2989,7 @@
           : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
       inner = `${lights()}<span class="cc-v-pane"></span>${mark}`;
     }
-    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${level ? ` cc-v-${level}` : ""}${lift ? " cc-v-lift" : ""}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
+    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${level ? ` cc-v-${level}` : ""}${lift ? " cc-v-lift" : ""}${bosh ? " cc-v-bosh" : ""}${shape} ${tone}"${bosh ? ` style="${pairStyle(key)}"` : ""}>${inner}<span class="cc-v-grain"></span></span>`;
   }
   function lightsVariants() {
     const keys = sampleKeys();
@@ -3027,17 +3052,18 @@
   // A library's grid of twelve for judging an empty cover in context: nine
   // real automatic covers and three empty ones, sorted in by name.
   const CONTEXT_EMPTIES = ["Shelved for Later", "Rainy Sundays", "New This Winter"];
-  function contextGrid(how, keys) {
+  const MORE_EMPTIES = [...CONTEXT_EMPTIES, "Kept for Summer", "One More Watch", "Holiday Queue"];
+  function contextGrid(how, keys, empties = CONTEXT_EMPTIES) {
     const real = visible()
       .filter((c) => c.library === "library" && !c.poster && allOf(c).length)
       .sort((a, b) => a.name.localeCompare(b.name))
-      .slice(0, 9);
+      .slice(0, 12 - empties.length);
     const cards = [
       ...real.map((c) => [
         c.name,
         `<span class="entry">${coverArt(c, "", "quad")}<strong>${esc(c.name)}</strong><small>${plural(allOf(c).length, "film")}</small></span>`,
       ]),
-      ...CONTEXT_EMPTIES.map((n, i) => [
+      ...empties.map((n, i) => [
         n,
         `<span class="entry">${variantCover(how, keys[i], false)}<strong>${n}</strong><small>0 films</small></span>`,
       ]),
@@ -3061,7 +3087,7 @@
         "bare-q1-lift",
         "E′ · E with its fields lifted",
         "E with the four fields a step lighter (#2a4337, #3a2d42, #25364b, #413322), so its edge holds on a black page: 1.6–2:1 against black, from 1.3–1.5:1. Nothing drawn at the edge. About 20 ms.",
-        "recommended",
+        "",
       ],
     ];
     const q =
@@ -3098,6 +3124,76 @@
       .join(
         "",
       )}<section class="cc-sheet cc-glass-cutout"><h2>As Jellyfin’s apps show it</h2><p>The server’s picture alone, with the small rounding an app gives it and no shadow, beside a Q cover, on a black page and on a white one. E′ is the smallest fix for E’s edge on black.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
+  }
+  // F: E′ in Bosh's own palette, beside E′: every pair, then a library's
+  // grid with three empty collections and with six, then as Jellyfin's apps
+  // show it.
+  function boshPalette() {
+    const keys = sampleKeys();
+    const idOf = (i) => `0193a1c2-7e4f-7b3a-9c1d-${String(i).padStart(12, "0")}`;
+    // One id for each pair, for the sheet; three on different fields for
+    // the first grid; six ids in a row, whatever pairs they land on, for the
+    // second.
+    const perPair = BOSH_PAIRS.map((_, p) => {
+      let i = 4;
+      while (pairOf(idOf(i)) !== p) i++;
+      return idOf(i);
+    });
+    const fieldOf = (k) => BOSH_PAIRS[pairOf(k)][1];
+    const three = [];
+    for (let i = 4; three.length < 3 && i < 256; i++)
+      if (!three.some((k) => fieldOf(k) === fieldOf(idOf(i)))) three.push(idOf(i));
+    const six = [17, 18, 19, 20, 21, 22].map(idOf);
+    const ways = [
+      [
+        "bare-q1-lift",
+        "E′ · As last round",
+        "The four fields and lights from before: violet, blue, orange and green.",
+        "",
+      ],
+      [
+        "bare-q1-lift-bosh",
+        "F · E′ in Bosh’s palette",
+        `E′ exactly (no glass, the same strength, softness, grain and edge), its colors from Bosh’s own palette only, never a profile’s theme, as the server draws one picture for everyone. ${BOSH_PAIRS.length} pairs, each a field (forest, moss, sky, sand or heather: dark tokens, or night tinted toward a light; 1.6–1.9:1 against black) and two lights (spring, accent, sky, sand, heather, and gold: caution’s dark value); the id picks one, from the same hash that places the lights.`,
+        "recommended",
+      ],
+    ];
+    const sheet = ([how, name, line, tag]) => {
+      const ks = how.endsWith("-bosh") ? perPair : keys;
+      const names = how.endsWith("-bosh") ? BOSH_PAIRS.map(([n]) => n) : SAMPLE_NAMES;
+      return `<section class="cc-sheet cc-variant"><h2>Bosh’s palette · ${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p><div class="cc-sheet-row">${ks
+        .map((k, i) => sheetCard(names[i], variantCover(how, k, false), "Collection"))
+        .join("")}</div><div class="cc-sheet-row">${ks
+        .map((k, i) => sheetCard(names[i], variantCover(how, k, true), "Playlist"))
+        .join("")}</div></section>`;
+    };
+    const grid = ([how, name], ks, empties, note) => {
+      const [n, html] = contextGrid(how, ks, empties);
+      return `<section class="cc-sheet cc-bosh-grid"><h2>In a library’s grid · ${name.split(" · ")[0]}, ${empties.length} empty</h2><p>${n} collections, ${empties.length} of them empty${note}.</p>${html}</section>`;
+    };
+    const q =
+      visible().find((c) => c.library === "library" && !c.poster && allOf(c).length >= 4) ||
+      visible().find((c) => !c.poster && allOf(c).length);
+    const cut = (bg, label) =>
+      `<div class="cc-jf-page cc-jf-${bg}"><span class="cc-jf-label">${label}</span>${[
+        ...(q ? [["Q cover", coverArt(q, "cc-jf", "quad")]] : []),
+        ...keys.slice(0, 2).map((k) => ["E′", variantCover("bare-q1-lift", k, false)]),
+        ...three.map((k) => ["F", variantCover("bare-q1-lift-bosh", k, false)]),
+      ]
+        .map(
+          ([n, html]) =>
+            `<figure>${html.replace('class="cover ', 'class="cover cc-jf ')}<figcaption>${n}</figcaption></figure>`,
+        )
+        .join("")}</div>`;
+    return `<div class="cc-bosh"><div class="cc-bosh-levels">${ways.map(sheet).join("")}</div>${ways
+      .map((w) => grid(w, three, CONTEXT_EMPTIES, ""))
+      .join("")}${ways
+      .map((w) =>
+        grid(w, six, MORE_EMPTIES, ", six ids in a row (a typical run: four of the six pairs, two of them twice)"),
+      )
+      .join(
+        "",
+      )}<section class="cc-sheet cc-bosh-cutout"><h2>As Jellyfin’s apps show it · E′ and F</h2><p>The picture alone, a small rounding and no shadow, beside a Q cover, on a black page and on a white one.</p>${cut("black", "Black page")}${cut("white", "White page")}</section></div>`;
   }
   // C made quieter, the pane unchanged: C1 quiet, C2 quieter, C3
   // near-still;
