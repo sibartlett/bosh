@@ -2933,8 +2933,8 @@
   }
   const SAMPLE_NAMES = ["Shelved for Later", "Rainy Sundays", "New This Winter", "Saturday Matinee"];
   // Two lights, made richer (A), behind fluted glass (B), behind one frosted
-  // pane (C), or C with the Bosh mark etched in it (D, D2), against the
-  // current version; each as the server would draw it
+  // pane (C), C made quieter (C1–C3), or C with the Bosh mark etched in it
+  // (D, D2), against the current version; each as the server would draw it
   // with the image crate (specs/catalog.md#a-collections-cover).
   function variantCover(how, key, square) {
     const tone = `tone-${toneOf(key)}`;
@@ -2952,14 +2952,17 @@
     }
     // C and D: one pane of frosted glass the size of the cover; D etches the
     // Bosh mark (the ticket, brand/icon.svg, never the wordmark) into it.
-    if (/^pane-q[123]$/.test(how)) how = `pane cc-v-${how.slice(5)}`;
-    if (how.startsWith("pane") || how === "etch" || how === "etch-corner") {
-      const mark = how.startsWith("pane")
-        ? ""
-        : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
+    // C1–C3 are C with a quieter level, as a class of its own.
+    const level = /^pane-(q[123])$/.exec(how)?.[1];
+    if (level) how = "pane";
+    if (how === "pane" || how === "etch" || how === "etch-corner") {
+      const mark =
+        how === "pane"
+          ? ""
+          : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
       inner = `${lights()}<span class="cc-v-pane"></span>${mark}`;
     }
-    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
+    return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${level ? ` cc-v-${level}` : ""}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
   }
   function lightsVariants() {
     const keys = sampleKeys();
@@ -2985,7 +2988,7 @@
       [
         "pane",
         "C · A behind one pane of glass",
-        "recommended",
+        "made quieter below",
         "The cover is one pane of frosted glass: A blurred behind it (the same blurred copy), a thin bright edge and an inner bevel around the border, a faint diagonal sheen, and a slight inner shadow. Per pixel: one sample of the blurred copy, the sheen’s band, and the edge’s distance for the bevel and shadow. About 25 ms; about 90 KB.",
       ],
       [
@@ -3019,8 +3022,8 @@
       )
       .join("")}</div>`;
   }
-  // The empty cover, each way, on each of the four fields.
-  // C made quieter, the pane unchanged: C1 quiet, C2 quieter, C3 near-still;
+  // C made quieter, the pane unchanged: C1 quiet (recommended), C2 quieter,
+  // C3 near-still;
   // each beside the same four, then in a library's grid of twelve, three of
   // them empty, the rest real automatic covers.
   function quietPane() {
@@ -3029,15 +3032,10 @@
       [
         "pane-q1",
         "C1 · Quiet",
-        "",
-        "The lights at about half strength, mixed toward the field in OKLab: clearly colored, softer and less saturated. Fields lighter than A’s near-black. The same pane and grain. About 25 ms.",
-      ],
-      [
-        "pane-q2",
-        "C2 · Quieter",
         "recommended",
-        "Mostly the field, the lights a low glow (about a third). About 25 ms.",
+        "The lights at about half strength (mixed toward black in OKLab, so screened onto the field they fade evenly): clearly colored, softer and less saturated. Fields lighter than A’s near-black. The same pane and grain. About 25 ms.",
       ],
+      ["pane-q2", "C2 · Quieter", "", "Mostly the field, the lights a low glow (about a third). About 25 ms."],
       [
         "pane-q3",
         "C3 · Near-still",
@@ -3045,29 +3043,24 @@
         "Barely tinted glass: a hint of where the lights fall (about a sixth). About 25 ms.",
       ],
     ];
-    const real = collections
+    const real = visible()
       .filter((c) => c.library === "library" && !c.poster && allOf(c).length)
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 9);
     const empties = ["Shelved for Later", "Rainy Sundays", "New This Winter"];
+    // The empty ones sorted in among the rest by name, as the grid sorts.
     const grid = (how) => {
-      const cards = real.map((c) => {
-        const n = allOf(c).length;
-        return `<span class="entry">${coverArt(c, "", "quad")}<strong>${esc(c.name)}</strong><small>${plural(n, "film")}</small></span>`;
-      });
-      // Three empty ones among them, where a name sort might put them.
-      [
-        [2, 0],
-        [6, 1],
-        [10, 2],
-      ].forEach(([at, i]) =>
-        cards.splice(
-          at,
-          0,
-          `<span class="entry">${variantCover(how, keys[i], false)}<strong>${empties[i]}</strong><small>0 films</small></span>`,
-        ),
-      );
-      return `<div class="grid cl-tab">${cards.join("")}</div>`;
+      const cards = [
+        ...real.map((c) => [
+          c.name,
+          `<span class="entry">${coverArt(c, "", "quad")}<strong>${esc(c.name)}</strong><small>${plural(allOf(c).length, "film")}</small></span>`,
+        ]),
+        ...empties.map((n, i) => [
+          n,
+          `<span class="entry">${variantCover(how, keys[i], false)}<strong>${n}</strong><small>0 films</small></span>`,
+        ]),
+      ].sort((a, b) => a[0].localeCompare(b[0]));
+      return [cards.length, `<div class="grid cl-tab">${cards.map(([, html]) => html).join("")}</div>`];
     };
     return `<div class="cc-quiet"><div class="cc-quiet-levels">${levels
       .map(
@@ -3081,10 +3074,11 @@
       .join("")}</div>${levels
       .map(
         ([how, name]) =>
-          `<section class="cc-sheet cc-quiet-grid"><h2>In a library’s grid · ${name}</h2><p>Twelve collections, three of them empty.</p>${grid(how)}</section>`,
+          `<section class="cc-sheet cc-quiet-grid"><h2>In a library’s grid · ${name}</h2><p>${grid(how)[0]} collections, ${empties.length} of them empty.</p>${grid(how)[1]}</section>`,
       )
       .join("")}</div>`;
   }
+  // The empty cover, each way, on each of the four fields.
   function emptySheet() {
     const keys = sampleKeys();
     const names = SAMPLE_NAMES;
