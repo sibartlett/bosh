@@ -536,21 +536,37 @@
   // from its first eight the works no collection before it shows, in order,
   // then tops up with the rest, so Recently Added and Recently Released don't
   // look alike.
+  // Picked again whenever a collection changes (its poster, works or rule).
   let picks = null;
+  let picksSig = "";
   function picksOf(c) {
-    if (!picks) {
+    const sig = JSON.stringify(collections);
+    if (!picks || sig !== picksSig) {
       picks = new Map();
+      picksSig = sig;
       const taken = new Map();
-      for (const x of collections) {
-        if (x.poster) continue;
-        const ids = allOf(x)
+      const firsts = (x) =>
+        allOf(x)
           .filter((id) => !noPoster.has(id))
           .slice(0, 8);
+      const oldestFirst = [...collections].sort((a, b) => (b.added ?? 0) - (a.added ?? 0));
+      for (const x of oldestFirst) {
+        if (x.poster) continue;
         if (!taken.has(x.library)) taken.set(x.library, new Set());
         const shown = taken.get(x.library);
+        const ids = firsts(x);
         const mine = [...ids.filter((id) => !shown.has(id)), ...ids.filter((id) => shown.has(id))].slice(0, 5);
-        mine.forEach((id) => shown.add(id));
+        // Four cover works; a fifth only for the set-aside wall, unclaimed.
+        mine.slice(0, 4).forEach((id) => shown.add(id));
         picks.set(x.id, mine);
+      }
+      // One with a chosen poster claims nothing, but Automatic's preview
+      // shows what it would get, after all the others.
+      for (const x of collections) {
+        if (!x.poster) continue;
+        const shown = taken.get(x.library) || new Set();
+        const ids = firsts(x);
+        picks.set(x.id, [...ids.filter((id) => !shown.has(id)), ...ids.filter((id) => shown.has(id))].slice(0, 5));
       }
     }
     return picks.get(c.id) || [];
@@ -567,14 +583,15 @@
   // one letter. Empty when the bundled faces lack it (Newsreader for Latin
   // and Vietnamese, Noto Serif for Greek and Cyrillic): the mark is drawn.
   function initialOf(name) {
-    const bare = (t) => t.replace(/^[^\p{L}\p{N}]+/u, "");
+    const bare = (t) => t.replace(/^[^\p{L}\p{Nd}]+/u, "");
     let t = bare(name || "");
     const rest = bare(t.replace(/^(the|a|an)\s+/i, ""));
     if (rest) t = rest;
     const first = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(t)][0]?.segment || "";
     if (!/^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Nd}]/u.test(first)) return "";
-    const up = first.normalize("NFC").toUpperCase();
-    return [...up].length === [...first.normalize("NFC")].length ? up : first;
+    const nfc = first.normalize("NFC");
+    const up = nfc.toUpperCase();
+    return [...up].length === [...nfc].length ? up : nfc;
   }
   // An empty collection's cover, drawn by the client (the server has no
   // picture for it): on one of four dark fields picked by the collection.
@@ -649,7 +666,10 @@
   // A chosen poster. The mockup's stock pictures (not a film's poster, an
   // upload or a link) are lettered with the name to stand in for a poster's
   // own title, as box sets' are; Bosh draws nothing over it.
-  const stock = (src) => /^[a-z]+\.jpg$/.test(src) && !src.startsWith("film");
+  // The stock stand-ins for a poster made for a collection, lettered with its
+  // title; an upload or a link (tide, north) is shown as it is.
+  const STOCK = new Set(["city.jpg", "forest.jpg"]);
+  const stock = (src) => STOCK.has(src);
   const chosenCover = (src, name, cls) =>
     `<span class="cover collection-cover cc-chosen ${cls}"><img src="${src}" alt="">${stock(src) ? `<span class="cc-art-name" aria-hidden="true">${esc(name)}</span>` : ""}</span>`;
   function coverArt(c, cls = "", style = coverStyle) {
@@ -1140,7 +1160,7 @@
     const on = art.now[kind] || "";
     const auto =
       kind === "poster"
-        ? autoCover(ids, "", coverStyle, c.id)
+        ? autoCover(ids, "", coverStyle, c.id, picksOf(c), c.name)
         : (() => {
             const b = ids.slice(0, 8).find(filmBackdrop);
             return b
@@ -1277,6 +1297,7 @@
       }
       c.poster = now.poster || undefined;
       c.backdrop = now.backdrop || undefined;
+      c.updated = 0;
       route();
       // Back to the card it was opened from (its ⋯ shows only on hover), else
       // More; after the dialog's own close has run.
