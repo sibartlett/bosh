@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", CASE WHEN ?2 = 'poster' THEN poster_choice ELSE backdrop_choice END AS choice\n               FROM box_sets WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "choice",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "dc67c8b8bfdfcb765076133d8b636c8ae280a16a9f6b1f492ff880aede4d00a5"
+}

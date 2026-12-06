@@ -47,6 +47,10 @@ const SIGNED_IN: [(&str, &str); 4] = [
     ("quick_connect_requests", "DELETE FROM quick_connect_requests"),
     ("ended_sessions", "DELETE FROM ended_sessions"),
 ];
+/// What's derived from what the server has, made again when next asked
+/// for: never in a backup (catalog.md#a-collections-cover). Its pictures
+/// aren't uploads, so they're never added.
+const DERIVED: [(&str, &str); 1] = [("composed_covers", "DELETE FROM composed_covers")];
 /// The ended sessions' table, as its migration makes it: a backup from an
 /// older version may not have it yet when they're carried in.
 const ENDED_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS ended_sessions (
@@ -483,7 +487,7 @@ async fn fill(conn: &mut SqliteConnection, source: &Source<'_>, path: &Path) -> 
     // What's taken out is overwritten in the file, not only unlinked.
     sqlx::query("PRAGMA secure_delete = ON").execute(&mut *conn).await.map_err(&fail)?;
     let mut tx = conn.begin().await.map_err(&fail)?;
-    for (table, delete) in SIGNED_IN {
+    for (table, delete) in SIGNED_IN.into_iter().chain(DERIVED) {
         if has_table(&mut tx, table).await.map_err(&fail)? {
             sqlx::query(delete).execute(&mut *tx).await.map_err(&fail)?;
         }

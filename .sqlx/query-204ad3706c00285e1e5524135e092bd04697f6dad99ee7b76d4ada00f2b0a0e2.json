@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE box_sets SET backdrop_choice = ?2, seq = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "204ad3706c00285e1e5524135e092bd04697f6dad99ee7b76d4ada00f2b0a0e2"
+}

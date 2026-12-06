@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT box_set_id AS \"set!: Uuid\", source, chosen AS \"chosen!: bool\", blob, width, height,\n                      film_id AS \"film?: Uuid\" FROM artwork\n               WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'poster'\n               ORDER BY box_set_id, chosen DESC, rank, id",
+  "query": "SELECT box_set_id AS \"set!: Uuid\", source, blob, width, height, film_id AS \"film?: Uuid\" FROM artwork\n               WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2\n               ORDER BY box_set_id, rank, id",
   "describe": {
     "columns": [
       {
@@ -26,19 +26,8 @@
         }
       },
       {
-        "name": "chosen!: bool",
-        "ordinal": 2,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "artwork",
-            "name": "chosen"
-          }
-        }
-      },
-      {
         "name": "blob",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +38,7 @@
       },
       {
         "name": "width",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "height",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "film?: Uuid",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -82,11 +71,10 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
-      false,
       false,
       true,
       true,
@@ -94,5 +82,5 @@
       true
     ]
   },
-  "hash": "58a612c67294f230658e97037129834f0ba1a019424eb221f1b1b063157eaefe"
+  "hash": "53ee8e884e6e665d7f5e07f915812eca6fcad1043bf4bc66765382b515ebaed7"
 }

@@ -11,7 +11,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, BoxSetCover, BoxSetPart, BoxSetView, CatalogError};
+use catalog::{Access, BoxSetArt, BoxSetPart, BoxSetView, CatalogError};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -20,6 +20,7 @@ use crate::artwork::{PictureInfo, PictureQuery, serve_blob};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{WorkInfo, cards};
 use crate::paging;
+use crate::pictures::cover_info;
 use crate::{AppState, Viewer};
 
 /// A box set, as a listing gives it.
@@ -29,7 +30,7 @@ pub(crate) struct BoxSetCard {
     /// TMDB's, as given ("The Hunger Games Collection").
     name: String,
     /// Its cover: the poster chosen, else the set's own from TMDB, else
-    /// its first film's the profile may see.
+    /// one composed from its films' posters the profile may see.
     #[serde(skip_serializing_if = "Option::is_none")]
     poster: Option<PictureInfo>,
     /// How many of its films the profile may see, in any library it sees.
@@ -101,7 +102,8 @@ pub(crate) struct BoxSetPage {
     card: BoxSetCard,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
-    /// The set's own backdrop from TMDB, if it has one.
+    /// Its backdrop: the one chosen, else the set's own from TMDB, else its
+    /// first film's the profile may see; none when None was chosen.
     #[serde(skip_serializing_if = "Option::is_none")]
     backdrop: Option<PictureInfo>,
     /// The years its films given here span.
@@ -121,11 +123,14 @@ pub(crate) struct BoxSetPage {
 /// A change to a box set.
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct BoxSetChange {
-    /// One of its poster choices, by its id; null gives it back to the
-    /// set's own from TMDB (or, without one, its first film's).
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<Uuid>)]
-    poster: Option<Option<Uuid>>,
+    /// Its poster: TMDB's, the automatic cover, one of its films', or a
+    /// picture added.
+    #[serde(default)]
+    poster: Option<crate::pictures::ArtworkPick>,
+    /// Its backdrop: TMDB's, its first film's (automatic), none, or a
+    /// picture added.
+    #[serde(default)]
+    backdrop: Option<crate::pictures::ArtworkPick>,
     /// Whether it's hidden from everyone but administrators.
     hidden: Option<bool>,
     /// Anything else, refused: its name, summary, films and order are
@@ -135,35 +140,33 @@ pub(crate) struct BoxSetChange {
     other: serde_json::Map<String, serde_json::Value>,
 }
 
-fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Option<Uuid>>, D::Error> {
-    Option::<Uuid>::deserialize(deserializer).map(Some)
+/// A box set's poster or backdrop to choose from, and what's chosen.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetArtworkSide {
+    /// `tmdb`, `automatic`, `none` (a backdrop's), `work` or `own`.
+    chosen: String,
+    /// The film whose poster is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    work: Option<Uuid>,
+    /// The set's own from TMDB, fetched as it's first asked for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tmdb: Option<PictureInfo>,
+    /// What Automatic shows: the cover composed from its films' posters,
+    /// or its first film's backdrop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    automatic: Option<PictureInfo>,
+    /// The picture of its own chosen, uploaded or fetched from a link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    own: Option<PictureInfo>,
+    /// Its films' posters, in release order (none for the backdrop).
+    works: Vec<crate::collections::ArtworkWork>,
 }
 
-/// A box set's poster choices.
+/// A box set's artwork: its poster's and its backdrop's choices.
 #[derive(Serialize, ToSchema)]
-pub(crate) struct BoxSetPosters {
-    /// The set's own from TMDB first, then each of its films' here, then
-    /// one chosen that's neither any more.
-    options: Vec<BoxSetPosterInfo>,
-}
-
-/// A poster to choose.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct BoxSetPosterInfo {
-    /// What a choice names.
-    id: Uuid,
-    /// `provider` (the set's own), `film` or `owner`.
-    source: String,
-    /// The film, for a film's poster.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    film: Option<Uuid>,
-    /// Where to see it.
-    address: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    width: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    height: Option<i64>,
-    chosen: bool,
+pub(crate) struct BoxSetArtwork {
+    poster: BoxSetArtworkSide,
+    backdrop: BoxSetArtworkSide,
 }
 
 async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
@@ -179,19 +182,14 @@ fn internal(err: &CatalogError) -> Response {
     ApiError::new(ErrorCode::Internal, "boxSets.unreadable").into_response()
 }
 
-/// A box set's own picture's address.
-fn own_picture(id: Uuid, picture: catalog::Picture) -> PictureInfo {
-    PictureInfo::at(format!("/api/v1/box-sets/{id}/artwork/{}?v={}", picture.kind, picture.hash), picture)
-}
-
 pub(crate) fn card(view: &BoxSetView, admin: bool) -> BoxSetCard {
     BoxSetCard {
         id: view.set.id,
         name: view.set.name.clone(),
-        poster: view.cover.clone().map(|cover| match cover {
-            BoxSetCover::Own(picture) => own_picture(view.set.id, picture),
-            BoxSetCover::Film(work, picture) => PictureInfo::new(work, picture),
-        }),
+        poster: view
+            .cover
+            .clone()
+            .map(|cover| cover_info(&format!("/api/v1/box-sets/{}", view.set.id), "poster", cover)),
         have: i64::try_from(view.have).unwrap_or(i64::MAX),
         of: view.of.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
         hidden: admin.then_some(view.set.hidden),
@@ -215,7 +213,8 @@ async fn page(
     let durations = state.catalog.durations(&works).await?;
     let minutes: i64 =
         works.iter().filter_map(|w| durations.get(w).or_else(|| runtimes.get(w)).copied()).sum::<i64>() / 60_000;
-    let backdrop = state.catalog.box_set_picture(view.set.id, "backdrop").await?.map(|p| own_picture(view.set.id, p));
+    let backdrop =
+        view.backdrop.clone().map(|b| cover_info(&format!("/api/v1/box-sets/{}", view.set.id), "backdrop", b));
     let library = match works.first() {
         Some(first) => state.catalog.libraries_of(access, *first).await?.into_iter().next().map(Into::into),
         None => None,
@@ -397,7 +396,7 @@ pub(crate) async fn of_work(
     }
 }
 
-/// Changes a box set: its poster, and whether it's hidden. Nothing else is
+/// Changes a box set: its poster and backdrop, and whether it's hidden. Nothing else is
 /// a field: its name, summary, films and order are TMDB's.
 #[utoipa::path(
     patch,
@@ -411,7 +410,8 @@ pub(crate) async fn of_work(
         (status = 400, description = "The body isn't a change, or names a field that can't be changed", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 404, description = "There's no such box set, or no such poster", body = ApiError),
+        (status = 404, description = "There's no such box set", body = ApiError),
+        (status = 422, description = "A choice isn't one of the box set's", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -449,22 +449,27 @@ pub(crate) async fn change(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    if let Some(poster) = request.poster {
-        match state.catalog.choose_box_set_poster(id, poster).await {
-            Ok(true) => {
-                if let Err(err) = metadata::artwork::queue(&state.jobs, jobs::Class::Waiting).await {
-                    tracing::warn!("fetching pictures can't be queued: {err}");
-                }
-            }
-            Ok(false) => return ApiError::not_found().into_response(),
+    let changing = request.poster.is_some() || request.backdrop.is_some();
+    for (kind, pick) in [("poster", request.poster), ("backdrop", request.backdrop)] {
+        let Some(pick) = pick else { continue };
+        let Some(art) = box_set_art(&state, pick).await else {
+            return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response();
+        };
+        match state.catalog.set_box_set_art(id, kind, art).await {
+            Ok(true) => {}
+            Ok(false) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
             Err(err) => return internal(&err),
         }
+    }
+    if changing && let Err(err) = metadata::artwork::queue(&state.jobs, jobs::Class::Waiting).await {
+        // TMDB's chosen again may not be fetched yet.
+        tracing::warn!("fetching pictures can't be queued: {err}");
     }
     let hidden = match request.hidden {
         Some(hidden) => state.catalog.hide_box_set(id, hidden).await.map(drop),
         None => Ok(()),
     };
-    if request.poster.is_some() || request.hidden.is_some() {
+    if changing || request.hidden.is_some() {
         state.hub.publish(crate::events::Event::box_set_changed(id));
     }
     if let Err(err) = hidden {
@@ -482,23 +487,40 @@ pub(crate) async fn change(
     }
 }
 
-/// A box set's poster choices: the set's own from TMDB, then each of its
-/// films' here.
+/// A pick as the catalog takes it; `None` when it names a picture that
+/// isn't one added, or isn't a box set's choice (Plex's).
+async fn box_set_art(state: &AppState, pick: crate::pictures::ArtworkPick) -> Option<BoxSetArt> {
+    use crate::pictures::ArtworkPick;
+    Some(match pick {
+        ArtworkPick::Tmdb => BoxSetArt::Tmdb,
+        ArtworkPick::Automatic => BoxSetArt::Automatic,
+        ArtworkPick::None => BoxSetArt::None,
+        ArtworkPick::Work { work } => BoxSetArt::Film(work),
+        ArtworkPick::Plex => return None,
+        ArtworkPick::Picture { picture, .. } => {
+            let (width, height) = crate::pictures::added(state, &picture).await?;
+            BoxSetArt::Own { hash: picture, width: Some(width), height: Some(height) }
+        }
+    })
+}
+
+/// A box set's poster and backdrop to choose from, and what's chosen: its
+/// editor's tiles.
 #[utoipa::path(
     get,
-    path = "/box-sets/{id}/posters",
-    operation_id = "list_box_set_posters",
+    path = "/box-sets/{id}/artwork",
+    operation_id = "list_box_set_artwork",
     tag = "libraries",
     params(("id" = Uuid, Path, description = "The box set's id")),
     responses(
-        (status = 200, description = "Its posters", body = BoxSetPosters),
+        (status = 200, description = "Its artwork's choices", body = BoxSetArtwork),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "There's no such box set", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn posters(
+pub(crate) async fn artwork_choices(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
@@ -509,36 +531,83 @@ pub(crate) async fn posters(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    match state.catalog.box_set_entry(id).await {
-        Ok(Some(_)) => {}
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
+    match choices(&state, id).await {
+        Ok(Some(choices)) => Json(choices).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
     }
-    let options = match state.catalog.box_set_posters(id).await {
-        Ok(options) => options,
-        Err(err) => return internal(&err),
-    };
-    let options = options
-        .into_iter()
-        .map(|o| BoxSetPosterInfo {
-            address: match (&o.film, &o.hash) {
-                (Some(film), Some(hash)) => format!("/api/v1/works/{film}/artwork/poster?v={hash}"),
-                (_, Some(hash)) => format!("/api/v1/box-sets/{id}/posters/{}?v={hash}", o.id),
-                (_, None) => format!("/api/v1/box-sets/{id}/posters/{}", o.id),
-            },
-            id: o.id,
-            source: o.source,
-            film: o.film,
-            width: o.width,
-            height: o.height,
-            chosen: o.chosen,
-        })
-        .collect();
-    Json(BoxSetPosters { options }).into_response()
 }
 
-/// One of a box set's own poster choices, fetched from TMDB the first time
-/// it's asked for.
+async fn choices(state: &AppState, id: Uuid) -> Result<Option<BoxSetArtwork>, CatalogError> {
+    let catalog = &state.catalog;
+    if catalog.box_set_entry(id).await?.is_none() {
+        return Ok(None);
+    }
+    let access = Access::everything();
+    let mut sides = Vec::with_capacity(2);
+    for kind in ["poster", "backdrop"] {
+        let pictures = catalog.box_set_pictures(id, kind).await?;
+        let works: Vec<Uuid> = pictures.films.iter().map(|(w, _)| *w).collect();
+        let summaries = catalog.work_summaries(&access, &works).await?;
+        let automatic = if kind == "poster" {
+            let posters: std::collections::HashMap<Uuid, catalog::Picture> = pictures.films.iter().cloned().collect();
+            let first: Vec<Uuid> = works.iter().take(catalog::COVER_WORKS).copied().collect();
+            let hashes: Vec<String> = first.iter().filter_map(|w| posters.get(w).map(|p| p.hash.clone())).collect();
+            if hashes.is_empty() {
+                None
+            } else {
+                let composed =
+                    catalog::ComposedCover { key: catalog::cover_key(&hashes), posters: hashes, works: first };
+                catalog.remember_covers(&[&composed]).await?;
+                Some(crate::pictures::cover_admin_info(&composed, kind))
+            }
+        } else {
+            pictures.films.first().map(|(w, p)| PictureInfo::new(*w, p.clone()))
+        };
+        let tmdb = pictures.tmdb.map(|t| {
+            let address = match &t.hash {
+                Some(hash) => format!("/api/v1/box-sets/{id}/posters/{}?v={hash}", t.id),
+                None => format!("/api/v1/box-sets/{id}/posters/{}", t.id),
+            };
+            let picture = catalog::Picture {
+                kind: kind.to_owned(),
+                hash: t.hash.clone().unwrap_or_default(),
+                width: t.width,
+                height: t.height,
+            };
+            PictureInfo::at(address, picture)
+        });
+        let films = if kind == "poster" {
+            pictures
+                .films
+                .iter()
+                .map(|(w, p)| {
+                    crate::collections::ArtworkWork::new(
+                        *w,
+                        summaries.get(w).map(|s| s.title.clone()).unwrap_or_default(),
+                        PictureInfo::new(*w, p.clone()),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        sides.push(BoxSetArtworkSide {
+            chosen: if pictures.chosen == "film" { "work".to_owned() } else { pictures.chosen.clone() },
+            work: pictures.film,
+            tmdb,
+            automatic,
+            own: pictures.own.map(crate::pictures::admin_info),
+            works: films,
+        });
+    }
+    let backdrop = sides.pop();
+    let poster = sides.pop();
+    Ok(poster.zip(backdrop).map(|(poster, backdrop)| BoxSetArtwork { poster, backdrop }))
+}
+
+/// One of a box set's own pictures from TMDB (its poster or backdrop),
+/// fetched the first time it's asked for.
 #[utoipa::path(
     get,
     path = "/box-sets/{id}/posters/{option}",
@@ -571,11 +640,18 @@ pub(crate) async fn poster(
         return ApiError::not_found().into_response();
     };
     let asked = PictureQuery::of(query);
-    let options = match state.catalog.box_set_posters(id).await {
-        Ok(options) => options,
-        Err(err) => return internal(&err),
-    };
-    let Some(option) = options.into_iter().find(|o| o.id == option && o.film.is_none()) else {
+    let mut found = None;
+    for kind in ["poster", "backdrop"] {
+        match state.catalog.box_set_pictures(id, kind).await {
+            Ok(pictures) => {
+                if let Some(tmdb) = pictures.tmdb.filter(|t| t.id == option) {
+                    found = Some(tmdb);
+                }
+            }
+            Err(err) => return internal(&err),
+        }
+    }
+    let Some(option) = found else {
         return ApiError::not_found().into_response();
     };
     if let Some(hash) = &option.hash {
@@ -640,19 +716,8 @@ pub(crate) async fn artwork(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    // Its poster as this profile sees it: a film's an administrator chose
+    // As this profile sees it: a film's poster an administrator chose
     // isn't served to a profile that may not see that film.
-    let picture = if kind == "poster" {
-        match view.cover {
-            Some(BoxSetCover::Own(picture)) => picture,
-            _ => return ApiError::not_found().into_response(),
-        }
-    } else {
-        match state.catalog.box_set_picture(id, &kind).await {
-            Ok(Some(picture)) => picture,
-            Ok(None) => return ApiError::not_found().into_response(),
-            Err(err) => return internal(&err),
-        }
-    };
-    serve_blob(&state, &headers, &picture.hash, &PictureQuery::of(query)).await
+    let cover = if kind == "poster" { view.cover } else { view.backdrop };
+    crate::pictures::serve_cover(&state, &headers, cover, PictureQuery::of(query)).await
 }

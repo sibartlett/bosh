@@ -1047,6 +1047,7 @@ fn care(fake: &FakePlex) {
         "/library/metadata/201/clearLogo/3",
         "/library/metadata/203/art/4",
         "/library/collections/501/thumb/1",
+        "/library/collections/501/art/2",
     ] {
         fake.add_picture(path, picture());
     }
@@ -1057,7 +1058,8 @@ fn care(fake: &FakePlex) {
         items: vec!["101".into(), "102".into()],
         extra: serde_json::json!({
             "titleSort": "Faves", "summary": "Ours", "collectionSort": 2,
-            "thumb": "/library/collections/501/thumb/1", "Field": [{ "name": "thumb", "locked": true }],
+            "thumb": "/library/collections/501/thumb/1", "art": "/library/collections/501/art/2",
+            "Field": [{ "name": "thumb", "locked": true }, { "name": "art", "locked": true }],
             "Label": [{ "tag": "Kometa" }],
         }),
         ..FakeCollection::default()
@@ -1231,7 +1233,11 @@ async fn a_move_brings_the_librarys_care_once() {
     let favorites = &collections[0];
     assert_eq!(favorites.kind, catalog::CollectionKind::Manual);
     assert_eq!(favorites.summary.as_deref(), Some("Ours"));
-    assert!(favorites.poster.is_none(), "collections show their first title's poster here");
+    // Its poster and background chosen on Plex, brought and shown.
+    let art = s.catalog.collection_art(&[favorites.id]).await.unwrap().remove(&favorites.id).unwrap();
+    assert!(art.plex_poster.is_some() && art.plex_backdrop.is_some(), "{art:?}");
+    assert!(matches!(&art.poster, catalog::ArtChoice::Own { source, .. } if source == "plex"), "{art:?}");
+    assert!(matches!(&art.backdrop, catalog::ArtChoice::Own { source, .. } if source == "plex"), "{art:?}");
     let sort_title: Option<String> = sqlx::query_scalar("SELECT sort_title FROM collections WHERE id = ?1")
         .bind(favorites.id)
         .fetch_one(s.db.read())
@@ -1251,7 +1257,7 @@ async fn a_move_brings_the_librarys_care_once() {
     assert_eq!((favorites.kept_by, favorites.kept_by_name.as_deref()), (Some(Uuid::nil()), Some("")));
     assert_eq!(collections[1].kept_by, None);
     assert_eq!(outcome("501")["not_found"], 1);
-    assert_eq!(outcome("501")["not_kept"][0]["why"], "poster");
+    assert!(outcome("501")["not_kept"].as_array().is_none_or(|n| n.is_empty()), "the poster comes too");
     assert_eq!(outcome("502")["how"], "smart");
     assert_eq!(outcome("503")["how"], "as_listed");
     assert_eq!(outcome("503")["not_kept"][0]["why"], "no_such_comparison");

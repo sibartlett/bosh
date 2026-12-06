@@ -371,6 +371,39 @@ impl MovingIn {
         Ok((works, not_found))
     }
 
+    /// The poster and background chosen or uploaded for a collection on
+    /// Plex (locked there), brought to collection `id`: shown unless
+    /// another was chosen here since.
+    async fn bring_collection_art(
+        &self,
+        server: &PlexServer,
+        token: &Secret,
+        item: &Item,
+        id: Uuid,
+    ) -> Result<(), Halt> {
+        let locked = locked(item);
+        let poster = item.thumb.as_ref().filter(|_| locked.contains("thumb"));
+        let backdrop = item.art.as_ref().filter(|_| locked.contains("art"));
+        let poster = match poster {
+            Some(path) => self.picture(server, token, path).await?,
+            None => None,
+        };
+        let backdrop = match backdrop {
+            Some(path) => self.picture(server, token, path).await?,
+            None => None,
+        };
+        let as_picture = |kind: &str, (hash, width, height): Picture| catalog::Picture {
+            kind: kind.to_owned(),
+            hash,
+            width: width.map(i64::from),
+            height: height.map(i64::from),
+        };
+        let poster = poster.map(|p| as_picture("poster", p));
+        let backdrop = backdrop.map(|p| as_picture("backdrop", p));
+        self.inner.catalog.bring_collection_art(id, poster.as_ref(), backdrop.as_ref()).await?;
+        Ok(())
+    }
+
     /// Reads a picture of Plex's at `path` into the blob store, checked as
     /// a picture: none when Plex doesn't give it, it isn't one, or there's
     /// no blob store.
@@ -683,10 +716,12 @@ impl MovingIn {
                         }
                     }
                 }
-                // Found again: it gets the titles it lacks, and nothing
-                // else changes.
+                // Found again: it gets the titles it lacks and Plex's
+                // poster and background (shown where none was chosen here
+                // since), and nothing else changes.
                 outcome.collection = Some(earlier.id);
                 outcome.how = BroughtAs::FoundAgain;
+                self.bring_collection_art(server, token, item, earlier.id).await?;
                 if unread {
                     outcome.problem = Some("plex_unreadable".to_owned());
                 } else if earlier.kind == CollectionKind::Manual {
@@ -742,11 +777,6 @@ impl MovingIn {
             // (plex.md#kometa), unnamed until then.
             kept_by: by_a_tool.then(|| (Uuid::nil(), String::new())),
         };
-        if item.thumb.is_some() && locked(item).contains("thumb") {
-            // A poster chosen on Plex stays behind: collections show their
-            // first title's poster here.
-            outcome.not_kept.push(not_kept("thumb", "poster", "Collections show their first title's poster here"));
-        }
         self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
         let made = match catalog.add_collection(new(rule.clone())).await {
             Ok(made) => Ok(made),
@@ -759,7 +789,6 @@ impl MovingIn {
                 if unread {
                     outcome.how = BroughtAs::NotMade;
                     outcome.problem = Some("plex_unreadable".to_owned());
-                    outcome.not_kept.retain(|n| n.why != "poster");
                     return Ok(outcome);
                 }
                 outcome.how = BroughtAs::AsListed;
@@ -773,14 +802,13 @@ impl MovingIn {
             Err(CatalogError::Invalid { why, .. }) => {
                 outcome.how = BroughtAs::NotMade;
                 outcome.problem = Some(why.to_owned());
-                // Nothing made: no poster of its to stay behind.
-                outcome.not_kept.retain(|n| n.why != "poster");
                 return Ok(outcome);
             }
             Err(err) => return Err(err.into()),
         };
         outcome.collection = Some(made.id);
         self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, false).await?;
+        self.bring_collection_art(server, token, item, made.id).await?;
         let works = (!unread).then_some(works.as_slice());
         self.finish_collection(run, here, item, works, &made, outcome).await
     }

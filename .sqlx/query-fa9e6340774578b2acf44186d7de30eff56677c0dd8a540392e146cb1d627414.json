@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT posters, blob FROM composed_covers WHERE key = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "posters",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "composed_covers",
+            "name": "posters"
+          }
+        }
+      },
+      {
+        "name": "blob",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "composed_covers",
+            "name": "blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "fa9e6340774578b2acf44186d7de30eff56677c0dd8a540392e146cb1d627414"
+}

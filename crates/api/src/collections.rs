@@ -30,6 +30,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::{WorkInfo, cards, manager};
 use crate::paging;
+use crate::pictures::cover_info;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -91,9 +92,15 @@ pub(crate) struct CollectionInfo {
     summary: Option<String>,
     /// How many works it holds that the profile may see.
     count: i64,
-    /// Its first work's poster, for its cover.
+    /// Its cover as the profile sees it: the poster chosen, else one
+    /// composed from its first works' posters; none when it holds nothing
+    /// for the profile (the client draws its empty cover).
     #[serde(skip_serializing_if = "Option::is_none")]
     poster: Option<PictureInfo>,
+    /// Its page's backdrop: the one chosen, else its first work's; none
+    /// when None was chosen, or none of its first works has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backdrop: Option<PictureInfo>,
     /// Whether part of its rule is about the person looking, so each
     /// person sees their own ("Made for whoever is looking").
     for_whoever_is_looking: bool,
@@ -193,20 +200,21 @@ pub(crate) async fn infos(
     admin: bool,
 ) -> Result<Vec<CollectionInfo>, CatalogError> {
     let collections: Vec<Collection> = collections.into_iter().filter(|c| access.sees_library(c.library)).collect();
-    let counts = state.catalog.collection_counts(access, profile, &collections, 1).await?;
-    let firsts: Vec<Uuid> = counts.values().filter_map(|(_, works)| works.first().copied()).collect();
-    let mut summaries = state.catalog.work_summaries(access, &firsts).await?;
+    let mut looks = state.catalog.collection_looks(access, profile, &collections).await?;
     let mut infos = Vec::with_capacity(collections.len());
     for collection in collections {
-        let (count, first) = counts.get(&collection.id).cloned().unwrap_or_default();
-        if count == 0 && !admin && !state.catalog.listed_when_empty(access, profile, &collection).await? {
+        let look = looks.remove(&collection.id).unwrap_or_default();
+        if look.count == 0 && !admin && !state.catalog.listed_when_empty(access, profile, &collection).await? {
             continue;
         }
-        let poster = match first.first().and_then(|w| summaries.remove(w)) {
-            Some(summary) => cards(state, profile, access, vec![summary], false).await?.pop().and_then(|c| c.poster),
-            None => None,
-        };
-        infos.push(info(collection, language, count, poster, admin));
+        let owner = format!("/api/v1/collections/{}", collection.id);
+        // Empty for the profile, it has no picture (its own aside).
+        let poster = look
+            .poster
+            .filter(|p| look.count > 0 || !matches!(p, catalog::Cover::Composed(_)))
+            .map(|p| cover_info(&owner, "poster", p));
+        let backdrop = look.backdrop.map(|b| cover_info(&owner, "backdrop", b));
+        infos.push(info(collection, language, look.count, poster, backdrop, admin));
     }
     Ok(infos)
 }
@@ -216,6 +224,7 @@ fn info(
     language: Lang,
     count: i64,
     poster: Option<PictureInfo>,
+    backdrop: Option<PictureInfo>,
     admin: bool,
 ) -> CollectionInfo {
     let title = title_of(&collection, language);
@@ -236,6 +245,7 @@ fn info(
         summary: collection.summary,
         count,
         poster,
+        backdrop,
         for_whoever_is_looking: viewer,
         sort: collection.sort,
         made,
@@ -1411,4 +1421,276 @@ pub(crate) async fn row_works(
 ) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
     let counts = state.catalog.collection_counts(access, profile, collections, at_most).await?;
     Ok(counts.into_iter().map(|(id, (_, works))| (id, works)).collect())
+}
+
+// ---- Its artwork ------------------------------------------------------------
+
+/// A collection's poster or backdrop, as the signed-in profile sees it: the
+/// one chosen, else the cover composed from its first works' posters (made
+/// now, the first time it's asked for), or its first work's backdrop.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}/artwork/{kind}",
+    operation_id = "get_collection_artwork",
+    tag = "collections",
+    params(
+        ("id" = Uuid, Path, description = "The collection's id"),
+        ("kind" = String, Path, description = "`poster` or `backdrop`"),
+        crate::artwork::PictureQuery,
+    ),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/*", body = crate::artwork::PictureBytes),
+        (status = 304, description = "The picture is the one the client has"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such collection, or it has no such picture for the profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn artwork(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, String)>, PathRejection>,
+    query: Result<Query<crate::artwork::PictureQuery>, QueryRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Path((id, kind))) = path else { return ApiError::not_found().into_response() };
+    if !matches!(kind.as_str(), "poster" | "backdrop") {
+        return ApiError::not_found().into_response();
+    }
+    let collection = match visible(&state, &viewer, &access, id).await {
+        Ok(Some((collection, _))) => collection,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    let look = match state.catalog.collection_looks(&access, viewer.profile, std::slice::from_ref(&collection)).await {
+        Ok(mut looks) => looks.remove(&id).unwrap_or_default(),
+        Err(err) => return internal(&err),
+    };
+    let cover = if kind == "poster" { look.poster } else { look.backdrop };
+    crate::pictures::serve_cover(&state, &headers, cover, crate::artwork::PictureQuery::of(query)).await
+}
+
+/// A collection's poster or backdrop to choose from, and what's chosen.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ArtworkSide {
+    /// `automatic`, `none` (a backdrop's), `work`, `own` (uploaded or
+    /// fetched from a link) or `plex`.
+    chosen: String,
+    /// The work whose picture is chosen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    work: Option<Uuid>,
+    /// What Automatic shows: the cover composed from its first works'
+    /// posters, or its first work's backdrop; none when it has no work
+    /// with one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    automatic: Option<PictureInfo>,
+    /// The picture of its own chosen, uploaded or fetched from a link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    own: Option<PictureInfo>,
+    /// The one a move from Plex brought.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plex: Option<PictureInfo>,
+    /// Its first works' pictures of the kind (eight at most), each with
+    /// its work.
+    works: Vec<ArtworkWork>,
+}
+
+/// One of a collection's or a box set's works' pictures, to choose.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ArtworkWork {
+    work: Uuid,
+    title: String,
+    picture: PictureInfo,
+}
+
+impl ArtworkWork {
+    pub(crate) fn new(work: Uuid, title: String, picture: PictureInfo) -> Self {
+        Self { work, title, picture }
+    }
+}
+
+/// A collection's artwork: its poster's and its backdrop's choices.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CollectionArtwork {
+    poster: ArtworkSide,
+    backdrop: ArtworkSide,
+}
+
+/// A collection's poster and backdrop to choose from, and what's chosen:
+/// Choose artwork's tiles.
+#[utoipa::path(
+    get,
+    path = "/collections/{id}/artwork",
+    operation_id = "list_collection_artwork",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    responses(
+        (status = 200, description = "Its artwork's choices", body = CollectionArtwork),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn artwork_choices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = match manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    match choices(&state, &viewer, id).await {
+        Ok(Some(choices)) => Json(choices).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+async fn choices(state: &AppState, viewer: &Viewer, id: Uuid) -> Result<Option<CollectionArtwork>, CatalogError> {
+    let catalog = &state.catalog;
+    let Some(collection) = catalog.collection(id).await? else { return Ok(None) };
+    let access = Access::everything();
+    let art = catalog.collection_art(&[id]).await?.remove(&id).unwrap_or_default();
+    let (first, _) = catalog.collection_works(&access, viewer.profile, &collection, None, 0, 16).await?;
+    let summaries = catalog.work_summaries(&access, &first).await?;
+    let automatic = catalog.automatic_cover(&access, viewer.profile, &collection).await?;
+    if let Some(cover) = &automatic {
+        catalog.remember_covers(&[cover]).await?;
+    }
+    let mut sides = Vec::with_capacity(2);
+    for (kind, choice, plex) in [("poster", art.poster, art.plex_poster), ("backdrop", art.backdrop, art.plex_backdrop)]
+    {
+        let pictures = catalog.chosen_pictures(&first, kind).await?;
+        let works: Vec<ArtworkWork> = first
+            .iter()
+            .filter_map(|w| {
+                let picture = pictures.get(w)?;
+                let title = summaries.get(w).map(|s| s.title.clone()).unwrap_or_default();
+                Some(ArtworkWork { work: *w, title, picture: PictureInfo::new(*w, picture.clone()) })
+            })
+            .take(catalog::FIRST_WITH_PICTURES)
+            .collect();
+        let automatic = match kind {
+            "poster" => automatic.as_ref().map(|c| crate::pictures::cover_admin_info(c, kind)),
+            _ => works.first().map(|w| w.picture.clone()),
+        };
+        let (chosen, work, own) = match choice {
+            catalog::ArtChoice::Automatic => ("automatic", None, None),
+            catalog::ArtChoice::None => ("none", None, None),
+            catalog::ArtChoice::Work(work) => ("work", Some(work), None),
+            catalog::ArtChoice::Own { source, picture } if source == "plex" => ("plex", None, Some(picture)),
+            catalog::ArtChoice::Own { picture, .. } => ("own", None, Some(picture)),
+        };
+        let own = if chosen == "own" { own.map(crate::pictures::admin_info) } else { None };
+        sides.push(ArtworkSide {
+            chosen: chosen.to_owned(),
+            work,
+            automatic,
+            own,
+            plex: plex.map(crate::pictures::admin_info),
+            works,
+        });
+    }
+    let backdrop = sides.pop();
+    let poster = sides.pop();
+    Ok(poster.zip(backdrop).map(|(poster, backdrop)| CollectionArtwork { poster, backdrop }))
+}
+
+/// Choices of a collection's poster and backdrop, those given.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct CollectionArtworkChange {
+    #[serde(default)]
+    poster: Option<crate::pictures::ArtworkPick>,
+    #[serde(default)]
+    backdrop: Option<crate::pictures::ArtworkPick>,
+}
+
+/// Chooses a collection's poster and backdrop, those given, both or
+/// neither: Choose artwork's Save. Automatic gives each back to the
+/// server's; a picture added is chosen by its hash.
+#[utoipa::path(
+    patch,
+    path = "/collections/{id}/artwork",
+    operation_id = "choose_collection_artwork",
+    tag = "collections",
+    params(("id" = Uuid, Path, description = "The collection's id")),
+    request_body = CollectionArtworkChange,
+    responses(
+        (status = 204, description = "Chosen"),
+        (status = 400, description = "The body isn't a choice", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such collection", body = ApiError),
+        (status = 422, description = "A choice isn't one of the collection's; nothing is chosen", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn choose_artwork(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<CollectionArtworkChange>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
+    };
+    let mut sets = Vec::with_capacity(2);
+    for (field, pick) in [("poster", request.poster), ("backdrop", request.backdrop)] {
+        let set = match pick {
+            None => None,
+            Some(pick) => match art_set(&state, pick).await {
+                Some(set) => Some(set),
+                None => return ApiError::invalid(field, "catalog.collections.noSuchArtwork").into_response(),
+            },
+        };
+        sets.push(set);
+    }
+    let backdrop = sets.pop().flatten();
+    let poster = sets.pop().flatten();
+    let library = match state.catalog.collection(id).await {
+        Ok(Some(collection)) => collection.library,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match state.catalog.set_collection_art(id, poster, backdrop).await {
+        Ok(true) => {
+            crate::libraries::publish(&state, library);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// A pick as the catalog takes it; `None` when it names a picture that
+/// isn't one added, or isn't a collection's choice (TMDB's).
+async fn art_set(state: &AppState, pick: crate::pictures::ArtworkPick) -> Option<catalog::ArtSet> {
+    use crate::pictures::ArtworkPick;
+    Some(match pick {
+        ArtworkPick::Automatic => catalog::ArtSet::Automatic,
+        ArtworkPick::None => catalog::ArtSet::None,
+        ArtworkPick::Plex => catalog::ArtSet::Plex,
+        ArtworkPick::Tmdb => return None,
+        ArtworkPick::Work { work } => catalog::ArtSet::Work(work),
+        ArtworkPick::Picture { picture, link } => {
+            let (width, height) = crate::pictures::added(state, &picture).await?;
+            catalog::ArtSet::Own {
+                source: if link { "link" } else { "upload" },
+                hash: picture,
+                width: Some(width),
+                height: Some(height),
+            }
+        }
+    })
 }

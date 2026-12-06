@@ -73,6 +73,14 @@ impl Blobs {
         tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)?
     }
 
+    /// Whether the blob with `hash` is in the store (not read: whole or not).
+    pub async fn read_exists(&self, hash: &str) -> bool {
+        match path_of(&self.root, hash) {
+            Some(path) => tokio::fs::try_exists(&path).await.unwrap_or(false),
+            None => false,
+        }
+    }
+
     /// The blob with `hash`; `None` when there's none, or `hash` isn't one,
     /// or what's there isn't whole (its hash is another).
     pub async fn read(&self, hash: &str) -> io::Result<Option<Vec<u8>>> {

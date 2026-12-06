@@ -236,6 +236,7 @@
       "tooManyCollections": "The library has as many collections as it can.",
       "builtInThere": "The library has that collection already.",
       "noSuchSort": "There's no such order.",
+      "noSuchArtwork": "That isn't one of the collection's pictures.",
       "notManual": "Only a collection of chosen works takes works.",
       "notInLibrary": "That work isn't in the collection's library.",
       "notKept": "The change couldn't be kept.",
@@ -318,6 +319,10 @@
     "changedMeanwhile": "The work changed meanwhile. Try again.",
     "notAChange": "The body isn't a change to a work's details.",
     "notAChoice": "The body isn't a choice of picture."
+  },
+  "artwork": {
+    "notAPicture": "That link isn't a picture Bosh can read. Use a link that ends in the picture itself: JPEG, PNG or WebP.",
+    "notALink": "The body isn't a link to a picture."
   },
   "watched": {
     "notAMark": "The body isn't a watched mark.",
@@ -739,7 +744,8 @@
   "boxSets": {
     "unreadable": "Box sets couldn't be read or written.",
     "notAChange": "The body isn't a change to a box set.",
-    "tmdbKeepsIt": "A box set's name, summary, films and order follow TMDB: only its poster and whether it shows change.",
+    "tmdbKeepsIt": "A box set's name, summary, films and order follow TMDB: only its poster, its backdrop and whether it shows change.",
+    "noSuchArtwork": "That isn't one of the box set's pictures.",
     "view": "Box sets"
   },
   "builtIn": {

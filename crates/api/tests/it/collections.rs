@@ -48,6 +48,7 @@ struct Server {
     db: db::Db,
     catalog: catalog::Catalog,
     clock: Arc<ManualClock>,
+    blobs: metadata::Blobs,
     api: Api,
 }
 
@@ -118,7 +119,9 @@ async fn server() -> Server {
         jobs,
         Arc::new(As),
     );
-    Server { _dir: dir, _media: media, db, catalog, clock, api }
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let api = api.with_blobs(blobs.clone());
+    Server { _dir: dir, _media: media, db, catalog, clock, blobs, api }
 }
 
 impl Server {
@@ -148,6 +151,17 @@ impl Server {
     fn titles(page: &Value) -> Vec<String> {
         page["items"].as_array().unwrap().iter().map(|w| w["title"].as_str().unwrap().to_owned()).collect()
     }
+}
+
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, _| image::Rgb([(x % 256) as u8, 40, 90]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&picture).unwrap();
+    out
+}
+
+async fn bytes(response: Response) -> Vec<u8> {
+    response.into_body().collect().await.unwrap().to_bytes().to_vec()
 }
 
 async fn json(response: Response) -> Value {
@@ -365,4 +379,94 @@ async fn a_library_lists_its_collections_in_the_order_asked_and_finds_them_by_na
     let long = "a".repeat(201);
     let refused = s.send("sam", Method::GET, &format!("{uri}?q={long}"), None).await;
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// A collection's cover is composed of its works' posters, served by the
+/// server; an administrator chooses a poster of its own or one of its
+/// works', and no backdrop; an empty one has no cover.
+#[tokio::test]
+async fn a_collections_cover_is_composed_or_chosen() {
+    let s = server().await;
+    let library = s.library().await;
+    let (heat, alien) = (s.work("Heat").await, s.work("Alien").await);
+    for (n, work) in [(1_u128, heat), (2, alien)] {
+        let hash = s.blobs.put(jpeg(200 + n as u32, 300)).await.unwrap();
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, chosen)
+             VALUES (?1, ?2, 'poster', 'provider', ?3, 200, 300, 1)",
+        )
+        .bind(Uuid::from_u128(900 + n))
+        .bind(work)
+        .bind(format!("blob:{hash}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    let made =
+        json(s.send("owner", Method::POST, &uri, Some(json!({ "title": "Pair", "works": [heat, alien] }))).await).await;
+    let id = made["id"].as_str().unwrap().to_owned();
+    let empty = json(s.send("owner", Method::POST, &uri, Some(json!({ "title": "Nothing", "works": [] }))).await).await;
+    assert!(empty["poster"].is_null(), "{empty}");
+
+    // Composed: served at the size it's made.
+    let seen = s.ok("sam", Method::GET, &format!("/api/v1/collections/{id}"), None).await;
+    let address = seen["poster"]["address"].as_str().unwrap().to_owned();
+    assert!(address.starts_with(&format!("/api/v1/collections/{id}/artwork/poster?v=")), "{seen}");
+    assert_eq!(seen["poster"]["width"], 960);
+    let answer = s.send("sam", Method::GET, &address, None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let picture = image::load_from_memory(&bytes(answer).await).unwrap();
+    assert_eq!((picture.width(), picture.height()), (960, 1440));
+
+    // The choices, for administrators only.
+    let choices = format!("/api/v1/collections/{id}/artwork");
+    assert_eq!(s.send("sam", Method::GET, &choices, None).await.status(), StatusCode::FORBIDDEN);
+    let artwork = s.ok("owner", Method::GET, &choices, None).await;
+    assert_eq!(artwork["poster"]["chosen"], "automatic");
+    assert_eq!(artwork["poster"]["works"].as_array().unwrap().len(), 2, "{artwork}");
+
+    // A picture uploaded, chosen; a film's; and no backdrop.
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/artwork/pictures")
+        .header("x-requested-with", "web")
+        .header("x-as", "owner")
+        .header("content-type", "image/jpeg");
+    let added = s.api.router().oneshot(request.body(Body::from(jpeg(600, 900))).unwrap()).await.unwrap();
+    assert_eq!(added.status(), StatusCode::OK);
+    let added = json(added).await;
+    assert_eq!((added["width"].as_u64(), added["height"].as_u64()), (Some(600), Some(900)));
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/artwork/pictures")
+        .header("x-requested-with", "web")
+        .header("x-as", "owner")
+        .header("content-type", "image/jpeg");
+    let refused = s.api.router().oneshot(request.body(Body::from("not a picture")).unwrap()).await.unwrap();
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let change = json!({ "poster": { "kind": "picture", "picture": added["hash"] }, "backdrop": { "kind": "none" } });
+    assert_eq!(s.send("sam", Method::PATCH, &choices, Some(change.clone())).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.send("owner", Method::PATCH, &choices, Some(change)).await.status(), StatusCode::NO_CONTENT);
+    let seen = s.ok("sam", Method::GET, &format!("/api/v1/collections/{id}"), None).await;
+    let hash = added["hash"].as_str().unwrap();
+    assert_eq!(seen["poster"]["address"], format!("/api/v1/collections/{id}/artwork/poster?v={hash}"));
+    assert!(seen["backdrop"].is_null(), "{seen}");
+    let artwork = s.ok("owner", Method::GET, &choices, None).await;
+    assert_eq!((&artwork["poster"]["chosen"], &artwork["backdrop"]["chosen"]), (&json!("own"), &json!("none")));
+    let change = json!({ "poster": { "kind": "work", "work": alien } });
+    assert_eq!(s.send("owner", Method::PATCH, &choices, Some(change)).await.status(), StatusCode::NO_CONTENT);
+    let seen = s.ok("sam", Method::GET, &format!("/api/v1/collections/{id}"), None).await;
+    assert!(seen["poster"]["address"].as_str().unwrap().contains(&alien.to_string()), "{seen}");
+
+    // Refused: a picture never added, TMDB's, a link off the internet.
+    for pick in [json!({ "kind": "picture", "picture": "0".repeat(64) }), json!({ "kind": "tmdb" })] {
+        let answer = s.send("owner", Method::PATCH, &choices, Some(json!({ "poster": pick }))).await;
+        assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let link = json!({ "url": "file:///etc/passwd" });
+    let answer = s.send("owner", Method::POST, "/api/v1/artwork/pictures/link", Some(link)).await;
+    assert_eq!(answer.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }

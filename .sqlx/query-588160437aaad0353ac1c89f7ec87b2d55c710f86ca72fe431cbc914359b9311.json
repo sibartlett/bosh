@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library!: Uuid\", plex_poster, plex_backdrop FROM collections WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "plex_poster",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "plex_poster"
+          }
+        }
+      },
+      {
+        "name": "plex_backdrop",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "plex_backdrop"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "588160437aaad0353ac1c89f7ec87b2d55c710f86ca72fe431cbc914359b9311"
+}

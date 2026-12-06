@@ -86,6 +86,7 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
          VALUES (X'03', X'0404', X'01', X'02', 1, 1)",
     )
     .await;
+    sql(&s.db, "INSERT INTO composed_covers (key, posters, blob) VALUES ('k', '[\"p\"]', 'blob:made')").await;
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();
 
     let made = s.backups.back_up(Kind::Manual).await.unwrap();
@@ -109,6 +110,8 @@ async fn a_backup_holds_the_database_the_keys_and_uploads_but_no_sessions() {
     let mut conn = open(&made).await;
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions").fetch_one(&mut conn).await.unwrap();
     assert_eq!(sessions, 0, "no one's session is in a backup");
+    let covers: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM composed_covers").fetch_one(&mut conn).await.unwrap();
+    assert_eq!(covers, 0, "covers are made again as they're asked for");
     let own: (String, String, String, String, bool) =
         sqlx::query_as("SELECT language, theme, fonts, text_size, autoplay FROM profiles")
             .fetch_one(&mut conn)

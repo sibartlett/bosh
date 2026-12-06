@@ -1,0 +1,229 @@
+//! Collections' covers and backdrops (catalog.md#collections): composed of
+//! their works' posters, no film on two covers where it can be helped, of
+//! only what the viewer sees; or chosen.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{Access, ArtChoice, ArtSet, Catalog, Collection, Cover, NewCollection, Rule};
+use context::{Context, ManualClock, SeededRandom};
+use uuid::Uuid;
+
+const MOVIES: Uuid = Uuid::from_u128(1000);
+const OTHER: Uuid = Uuid::from_u128(1001);
+const NOW: u64 = 1_795_000_000;
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    catalog: Catalog,
+    clock: Arc<ManualClock>,
+}
+
+impl Fixture {
+    /// Film `n` in `library`, rated for `age`, with poster `p{n}` and, when
+    /// `backdrop`, backdrop `b{n}`.
+    async fn film(&self, n: u128, age: i64, library: Uuid, backdrop: bool) -> Uuid {
+        let id = Uuid::from_u128(n);
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, min_age, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?2, 2000, ?3, 'provider', 0)",
+        )
+        .bind(id)
+        .bind(format!("Film {n:02}"))
+        .bind(age)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
+        )
+        .bind(library)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let kinds: &[&str] = if backdrop { &["poster", "backdrop"] } else { &["poster"] };
+        for kind in kinds {
+            let letter = &kind[..1];
+            sqlx::query(
+                "INSERT INTO artwork (id, work_id, kind, source, blob, chosen) VALUES (?1, ?2, ?3, 'provider', ?4, 1)",
+            )
+            .bind(Uuid::from_u128(n * 10 + u128::from(letter == "b")))
+            .bind(id)
+            .bind(*kind)
+            .bind(format!("blob:{letter}{n}"))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        id
+    }
+
+    async fn collection(&self, title: &str, works: Vec<Uuid>) -> Collection {
+        // Each a moment after the one before: covers are picked oldest first.
+        self.clock.advance(std::time::Duration::from_secs(1));
+        let new = NewCollection {
+            library: MOVIES,
+            title: title.into(),
+            summary: None,
+            rule: None,
+            works,
+            builtin: None,
+            kept_by: None,
+        };
+        self.catalog.add_collection(new).await.unwrap()
+    }
+
+    async fn look(&self, access: &Access, collection: &Collection) -> catalog::CollectionLook {
+        let looks = self.catalog.collection_looks(access, Uuid::nil(), std::slice::from_ref(collection)).await.unwrap();
+        looks.get(&collection.id).cloned().unwrap()
+    }
+}
+
+async fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(NOW));
+    let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
+    let f = Fixture { _dir: dir, db, catalog, clock };
+    let mut tx = f.db.write().await.unwrap();
+    for (id, name, position) in [(MOVIES, "Movies", 1), (OTHER, "Other", 2)] {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, ?2, 'movies', ?3, 'en', 'US', 0, 0)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(position)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    f
+}
+
+fn posters(cover: Option<&Cover>) -> Vec<String> {
+    match cover {
+        Some(Cover::Composed(c)) => c.posters.clone(),
+        other => panic!("a composed cover, not {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn covers_are_composed_without_repeating_a_film_and_of_what_the_viewer_sees() {
+    let f = fixture().await;
+    let mut films = Vec::new();
+    for n in 1..=6 {
+        films.push(f.film(n, if n == 1 { 18 } else { 0 }, MOVIES, n == 2).await);
+    }
+    let first = f.collection("First", films[..5].to_vec()).await;
+    let second = f.collection("Second", films.clone()).await;
+    let one = f.collection("One", vec![films[5]]).await;
+    let empty = f.collection("Empty", Vec::new()).await;
+    let all = Access::everything();
+
+    // The oldest takes its first four; the next those it doesn't show,
+    // topped up with the rest; never one film twice on a cover.
+    assert_eq!(posters(f.look(&all, &first).await.poster.as_ref()), ["p1", "p2", "p3", "p4"]);
+    let second_posters = posters(f.look(&all, &second).await.poster.as_ref());
+    assert_eq!(second_posters.len(), 4);
+    assert!(
+        second_posters.contains(&"p5".to_owned()) && second_posters.contains(&"p6".to_owned()),
+        "{second_posters:?}"
+    );
+    let mut unique = second_posters.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 4, "{second_posters:?}");
+    assert_eq!(posters(f.look(&all, &one).await.poster.as_ref()), ["p6"], "one film: its poster alone");
+    let nothing = f.look(&all, &empty).await;
+    assert_eq!((nothing.count, nothing.poster.is_none(), nothing.backdrop.is_none()), (0, true, true));
+
+    // A profile kept from the first film never sees its poster.
+    let limited = Access::new(
+        None,
+        vec![Rule { age: Some(12), unrated: false, hidden: Vec::new(), shown: Vec::new(), only: false }],
+    );
+    let look = f.look(&limited, &first).await;
+    assert_eq!(look.count, 4);
+    assert!(!posters(look.poster.as_ref()).contains(&"p1".to_owned()));
+
+    // The backdrop is the first film's that has one.
+    assert!(matches!(f.look(&all, &first).await.backdrop, Some(Cover::Work(w, _)) if w == films[1]));
+}
+
+#[tokio::test]
+async fn a_chosen_poster_and_backdrop_come_before_the_automatic_ones() {
+    let f = fixture().await;
+    let a = f.film(1, 0, MOVIES, true).await;
+    let b = f.film(2, 18, MOVIES, true).await;
+    let elsewhere = f.film(3, 0, OTHER, false).await;
+    let collection = f.collection("Chosen", vec![a, b]).await;
+    let all = Access::everything();
+
+    // A film's: shown where the viewer sees it, else the automatic one.
+    assert!(f.catalog.set_collection_art(collection.id, Some(ArtSet::Work(b)), Some(ArtSet::Work(b))).await.unwrap());
+    let look = f.look(&all, &collection).await;
+    assert!(matches!(look.poster, Some(Cover::Work(w, _)) if w == b), "{:?}", look.poster);
+    assert!(matches!(look.backdrop, Some(Cover::Work(w, _)) if w == b), "{:?}", look.backdrop);
+    let limited = Access::new(
+        None,
+        vec![Rule { age: Some(12), unrated: false, hidden: Vec::new(), shown: Vec::new(), only: false }],
+    );
+    let look = f.look(&limited, &collection).await;
+    assert_eq!(posters(look.poster.as_ref()), ["p1"]);
+    assert!(matches!(look.backdrop, Some(Cover::Work(w, _)) if w == a), "{:?}", look.backdrop);
+
+    // A picture of its own; no backdrop at all.
+    let own = ArtSet::Own { source: "upload", hash: "up".into(), width: Some(600), height: Some(900) };
+    assert!(f.catalog.set_collection_art(collection.id, Some(own), Some(ArtSet::None)).await.unwrap());
+    let look = f.look(&all, &collection).await;
+    assert!(matches!(look.poster, Some(Cover::Own(ref p)) if p.hash == "up"), "{:?}", look.poster);
+    assert!(look.backdrop.is_none());
+    let art = f.catalog.collection_art(&[collection.id]).await.unwrap().remove(&collection.id).unwrap();
+    assert_eq!((matches!(art.poster, ArtChoice::Own { .. }), art.backdrop), (true, ArtChoice::None));
+
+    // Refused: a film from another library, no poster, Plex's without one.
+    assert!(f.catalog.set_collection_art(collection.id, Some(ArtSet::Work(elsewhere)), None).await.is_err());
+    assert!(f.catalog.set_collection_art(collection.id, Some(ArtSet::None), None).await.is_err());
+    assert!(f.catalog.set_collection_art(collection.id, Some(ArtSet::Plex), None).await.is_err());
+    assert!(!f.catalog.set_collection_art(Uuid::from_u128(9), Some(ArtSet::Automatic), None).await.unwrap());
+
+    // Plex's, brought: shown, until another is chosen here; moving in
+    // again doesn't undo that.
+    let plex = catalog::Picture { kind: "poster".into(), hash: "px".into(), width: None, height: None };
+    let brought = f.collection("Brought", vec![a]).await;
+    assert!(f.catalog.bring_collection_art(brought.id, Some(&plex), None).await.unwrap());
+    assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Own(ref p)) if p.hash == "px"));
+    assert!(f.catalog.set_collection_art(brought.id, Some(ArtSet::Automatic), None).await.unwrap());
+    assert!(f.catalog.bring_collection_art(brought.id, Some(&plex), None).await.unwrap());
+    assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Composed(_))));
+    assert!(f.catalog.set_collection_art(brought.id, Some(ArtSet::Plex), None).await.unwrap());
+    assert!(matches!(f.look(&all, &brought).await.poster, Some(Cover::Own(ref p)) if p.hash == "px"));
+}
+
+#[tokio::test]
+async fn a_composed_cover_is_kept_by_its_key_until_made() {
+    let f = fixture().await;
+    let a = f.film(1, 0, MOVIES, false).await;
+    let collection = f.collection("Kept", vec![a]).await;
+    let look = f.look(&Access::everything(), &collection).await;
+    let Some(Cover::Composed(cover)) = look.poster else { panic!("composed") };
+    assert_eq!(cover.key, catalog::cover_key(&cover.posters));
+    assert!(f.catalog.composed_cover(&cover.key).await.unwrap().is_none());
+    f.catalog.remember_covers(&[&cover]).await.unwrap();
+    f.catalog.remember_covers(&[&cover]).await.unwrap();
+    assert_eq!(f.catalog.composed_cover(&cover.key).await.unwrap(), Some((vec!["p1".to_owned()], None)));
+    f.catalog.cover_made(&cover.key, &cover.posters, Some("made")).await.unwrap();
+    assert_eq!(
+        f.catalog.composed_cover(&cover.key).await.unwrap(),
+        Some((vec!["p1".to_owned()], Some("made".to_owned())))
+    );
+}
