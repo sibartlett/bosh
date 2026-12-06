@@ -2107,32 +2107,64 @@
   background: var(--v-field);
 }
 .cover.cc-v {
+  /* How strong the lights are (C1–C3 lower it), mixed toward the field. */
+  --v-k: 100%;
+  --v-kc: 100%;
+  --v-l1: color-mix(in oklab, var(--v-L1) var(--v-k), var(--v-field));
+  --v-c1: color-mix(in oklab, var(--v-C1) var(--v-kc), var(--v-l1));
+  --v-l2: color-mix(in oklab, var(--v-L2) var(--v-k), var(--v-field));
+  --v-c2: color-mix(in oklab, var(--v-C2) var(--v-kc), var(--v-l2));
   --v-field: #0d1f17;
-  --v-l1: #2fd47f;
-  --v-c1: #e6fff0;
-  --v-l2: #f0a91c;
-  --v-c2: #fff1c9;
+  --v-L1: #2fd47f;
+  --v-C1: #e6fff0;
+  --v-L2: #f0a91c;
+  --v-C2: #fff1c9;
 }
 .cover.cc-v.tone-deep {
   --v-field: #1c0f22;
-  --v-l1: #c85cf2;
-  --v-c1: #fbe6ff;
-  --v-l2: #ff5a6e;
-  --v-c2: #ffe1e4;
+  --v-L1: #c85cf2;
+  --v-C1: #fbe6ff;
+  --v-L2: #ff5a6e;
+  --v-C2: #ffe1e4;
 }
 .cover.cc-v.tone-night {
   --v-field: #0a1626;
-  --v-l1: #2aa8ff;
-  --v-c1: #e3f4ff;
-  --v-l2: #7c5cff;
-  --v-c2: #ebe4ff;
+  --v-L1: #2aa8ff;
+  --v-C1: #e3f4ff;
+  --v-L2: #7c5cff;
+  --v-C2: #ebe4ff;
 }
 .cover.cc-v.tone-primary {
   --v-field: #22150a;
-  --v-l1: #ff9d2e;
-  --v-c1: #fff0d6;
-  --v-l2: #ff5638;
-  --v-c2: #ffe3dc;
+  --v-L1: #ff9d2e;
+  --v-C1: #fff0d6;
+  --v-L2: #ff5638;
+  --v-C2: #ffe3dc;
+}
+/* C1–C3: the pane as C, quieter lights, fields lighter than A's. */
+.cover.cc-v:is(.cc-v-q1, .cc-v-q2, .cc-v-q3) {
+  --v-field: #1b3128;
+}
+.cover.cc-v:is(.cc-v-q1, .cc-v-q2, .cc-v-q3).tone-deep {
+  --v-field: #2a1f30;
+}
+.cover.cc-v:is(.cc-v-q1, .cc-v-q2, .cc-v-q3).tone-night {
+  --v-field: #182638;
+}
+.cover.cc-v:is(.cc-v-q1, .cc-v-q2, .cc-v-q3).tone-primary {
+  --v-field: #2f2418;
+}
+.cover.cc-v.cc-v-q1 {
+  --v-k: 52%;
+  --v-kc: 35%;
+}
+.cover.cc-v.cc-v-q2 {
+  --v-k: 32%;
+  --v-kc: 15%;
+}
+.cover.cc-v.cc-v-q3 {
+  --v-k: 16%;
+  --v-kc: 0%;
 }
 .cc-v-lights {
   position: absolute;

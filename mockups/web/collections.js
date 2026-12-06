@@ -2920,7 +2920,7 @@
     <p class="cc-beside-label">Beside a film, a box set (its own poster on two blank edges) and a playlist (square):</p>
     <div class="cc-sheet-row cc-beside">${sheetCard("A film", film1)}${sheetCard("A box set", boxSet)}${sheetCard("A collection", autoCover(sheetCases[3][1], "", style, "b1"))}${sheetCard("A collection", autoCover(sheetCases[2][1], "", style, "b2"))}${sheetCard("A playlist", playlist)}</div></section>`,
     )
-    .join("")}${emptySheet()}${lightsVariants()}`;
+    .join("")}${emptySheet()}${lightsVariants()}${quietPane()}`;
   }
   // Ids that land on four different fields, for the sheet's empty covers.
   function sampleKeys() {
@@ -2952,11 +2952,11 @@
     }
     // C and D: one pane of frosted glass the size of the cover; D etches the
     // Bosh mark (the ticket, brand/icon.svg, never the wordmark) into it.
-    if (how === "pane" || how === "etch" || how === "etch-corner") {
-      const mark =
-        how === "pane"
-          ? ""
-          : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
+    if (/^pane-q[123]$/.test(how)) how = `pane cc-v-${how.slice(5)}`;
+    if (how.startsWith("pane") || how === "etch" || how === "etch-corner") {
+      const mark = how.startsWith("pane")
+        ? ""
+        : `<span class="cc-v-etch${how === "etch-corner" ? " cc-v-corner" : ""}"><span></span></span>`;
       inner = `${lights()}<span class="cc-v-pane"></span>${mark}`;
     }
     return `<span class="cover collection-cover cc-auto cc-empty cc-v cc-v-is-${how}${shape} ${tone}">${inner}<span class="cc-v-grain"></span></span>`;
@@ -3020,6 +3020,71 @@
       .join("")}</div>`;
   }
   // The empty cover, each way, on each of the four fields.
+  // C made quieter, the pane unchanged: C1 quiet, C2 quieter, C3 near-still;
+  // each beside the same four, then in a library's grid of twelve, three of
+  // them empty, the rest real automatic covers.
+  function quietPane() {
+    const keys = sampleKeys();
+    const levels = [
+      [
+        "pane-q1",
+        "C1 · Quiet",
+        "",
+        "The lights at about half strength, mixed toward the field in OKLab: clearly colored, softer and less saturated. Fields lighter than A’s near-black. The same pane and grain. About 25 ms.",
+      ],
+      [
+        "pane-q2",
+        "C2 · Quieter",
+        "recommended",
+        "Mostly the field, the lights a low glow (about a third). About 25 ms.",
+      ],
+      [
+        "pane-q3",
+        "C3 · Near-still",
+        "",
+        "Barely tinted glass: a hint of where the lights fall (about a sixth). About 25 ms.",
+      ],
+    ];
+    const real = collections
+      .filter((c) => c.library === "library" && !c.poster && allOf(c).length)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .slice(0, 9);
+    const empties = ["Shelved for Later", "Rainy Sundays", "New This Winter"];
+    const grid = (how) => {
+      const cards = real.map((c) => {
+        const n = allOf(c).length;
+        return `<span class="entry">${coverArt(c, "", "quad")}<strong>${esc(c.name)}</strong><small>${plural(n, "film")}</small></span>`;
+      });
+      // Three empty ones among them, where a name sort might put them.
+      [
+        [2, 0],
+        [6, 1],
+        [10, 2],
+      ].forEach(([at, i]) =>
+        cards.splice(
+          at,
+          0,
+          `<span class="entry">${variantCover(how, keys[i], false)}<strong>${empties[i]}</strong><small>0 films</small></span>`,
+        ),
+      );
+      return `<div class="grid cl-tab">${cards.join("")}</div>`;
+    };
+    return `<div class="cc-quiet"><div class="cc-quiet-levels">${levels
+      .map(
+        ([how, name, tag, line]) =>
+          `<section class="cc-sheet cc-variant cc-quiet-level"><h2>Quiet pane · ${name}${tag ? ` <span>(${tag})</span>` : ""}</h2><p>${line}</p><div class="cc-sheet-row cc-eight">${keys
+            .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, false), "Collection"))
+            .join("")}${keys
+            .map((k, i) => sheetCard(SAMPLE_NAMES[i], variantCover(how, k, true), "Playlist"))
+            .join("")}</div></section>`,
+      )
+      .join("")}</div>${levels
+      .map(
+        ([how, name]) =>
+          `<section class="cc-sheet cc-quiet-grid"><h2>In a library’s grid · ${name}</h2><p>Twelve collections, three of them empty.</p>${grid(how)}</section>`,
+      )
+      .join("")}</div>`;
+  }
   function emptySheet() {
     const keys = sampleKeys();
     const names = SAMPLE_NAMES;
