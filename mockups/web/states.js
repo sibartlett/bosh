@@ -285,6 +285,12 @@
   // A work shown as a placeholder: waiting for a match, its details on the
   // way, or just found by the first scan. Its card's ⋯ holds what its page has.
   window.boshPlaceholderKind = (id) => raws.get(id)?.kind || (scan && !scan.fetched(id) ? "arriving" : null);
+  // The name its card shows: from the path, as Bosh has nothing else yet.
+  window.boshPlaceholderTitle = (id) => {
+    if (raws.get(id)) return raws.get(id).title;
+    const film = scan && !scan.fetched(id) && films.find((f) => f[0] === id);
+    return film ? scan.parsedTitle(film) : null;
+  };
   function rawPage(raw, show) {
     const isShow = raw.library === "shows";
     const library = accessibleLibraries.find((l) => l.id === raw.library) || { id: "library", name: "Movies" };

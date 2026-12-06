@@ -2714,7 +2714,7 @@
       if (window.boshPlaceholderKind?.(id)) {
         openCardMenu(
           b,
-          bareTitle(f[1], f[2]),
+          window.boshPlaceholderTitle?.(id) || bareTitle(f[1], f[2]),
           `<a href="#play/${id}/start">${ic("play")}<span>Play</span></a>
     <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>${window.boshCardAdminItems?.(id) || ""}`,
         );
@@ -2806,11 +2806,11 @@
   function showMenu(b, show) {
     // A placeholder's page has Play episode 1 and My List, and its fixes.
     if (window.boshPlaceholderKind?.(show.id)) {
-      const first = seasonOrder(show)[0];
+      // As its page: its first listed season, numbered 1 there.
       openCardMenu(
         b,
         show.title,
-        `<a href="#play/${show.id}/${first.number}/${first.episodes[0][0]}/start">${ic("play")}<span>Play episode ${first.episodes[0][0]}</span></a>
+        `<a href="#play/${show.id}/1/${show.seasons[0].episodes[0][0]}/start">${ic("play")}<span>Play episode 1</span></a>
     <button type="button" data-card-list="${show.id}" aria-pressed="${myList.has(show.id)}">${ic(myList.has(show.id) ? "check" : "plus")}<span>${myList.has(show.id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>${window.boshCardAdminItems?.(show.id) || ""}`,
       );
       return;
@@ -2860,10 +2860,10 @@
       route();
       const again = named
         ? [...view.querySelectorAll("section h2")].find((h) => h.textContent === named)?.closest("section")
-        : view;
+        : view.querySelector(".grid");
       const left = [...(again?.querySelectorAll(".card-more") || [])];
       const back =
-        view.querySelector(`[data-show-card-more="${id}"]`) ||
+        again?.querySelector(`[data-show-card-more="${id}"]`) ||
         left[Math.min(pos, left.length - 1)] ||
         view.querySelector("h1");
       if (back?.matches("h1")) back.tabIndex = -1;
