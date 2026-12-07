@@ -812,8 +812,8 @@ works' posters (not yet composed by the server).
   profiles left the same first works (a collection made for whoever is
   looking, say) share one picture, and it's remade only when one of those
   posters or the layout changes. Each key records when a listing last
-  named it, to the day; when a cover is made, keys no listing has named
-  for 30 days are forgotten, and their pictures leave the blob store
+  named it or a request was served it, to the day; when a cover is made,
+  keys neither has touched for 30 days are forgotten, and their pictures leave the blob store
   unless something else names the same blob. (The blob store has no
   wider cleaning of unreferenced pictures yet.)
 - **Derived, so not backed up**: a composed cover is made from what the

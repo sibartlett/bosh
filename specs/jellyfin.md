@@ -1179,7 +1179,8 @@ collection view:
   when chosen so) and `ChildCount`, sorted by name. A box set
   is listed here as in the web client's Box sets
   ([catalog.md](catalog.md#who-sees-a-box-set)): with two films the
-  profile may see; a hidden one never.
+  profile may see; a hidden one never. A hidden one's pictures load only
+  with an administrator's token, never without one.
 - **Inside one**: `/Items?ParentId={box set}` lists the films the profile
   may see, in release order, as `Movie`s. Films the server doesn't have
   aren't offered: Jellyfin has no item for a film that isn't there, and
