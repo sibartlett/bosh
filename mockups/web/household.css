@@ -2269,9 +2269,6 @@ body.is-restoring {
 .bk-list-sec .pb-head h2 {
   margin: 0;
 }
-.pb-section .later-note {
-  margin-top: 16px;
-}
 
 /* Confirming for administration: single sign-on as the other way (phase 1d) */
 .adm .confirm-or {

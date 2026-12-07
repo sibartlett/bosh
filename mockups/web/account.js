@@ -444,8 +444,7 @@
           const items = S.apps.filter((x) => x.kind === k && (isMain() || x.profile === mock.profile.id));
           return `<section class="pb-section" aria-labelledby="ad-${k}-h"><div class="pb-head"><h2 id="ad-${k}-h">${t}</h2><small class="head-count">${items.length}</small></div><p class="area-sub">${line}</p>
         ${items.length ? `<ul class="sess-list">${items.map(row).join("")}</ul>` : '<p class="empty-line">None.</p>'}
-        ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}
-        ${k === "tool" ? `<div class="later-note">${svg("clock")}<p>Making tool tokens, with their scopes and the addresses they work from, comes in phase 1c with the Plex-compatible API.</p></div>` : ""}</section>`;
+        ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}</section>`;
         })
         .join("")}
       ${PL().credit(S.apps.filter((x) => isMain() || x.profile === mock.profile.id).map((x) => x.addr))}`;
