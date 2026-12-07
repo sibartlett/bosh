@@ -41,6 +41,7 @@ import { useWaiting } from "../waiting";
 import { markWatched, refreshWatchState } from "../watchState";
 import { WorkManageDialog } from "../work";
 import { mayBeLimited } from "./data";
+import { placeMenu, type Side } from "./placeMenu";
 import { useWorkListItems } from "./WorkItems";
 import "./collections.css";
 
@@ -52,11 +53,8 @@ function onTv(): boolean {
   return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
 }
 
-/** The least room below the ⋯ that a menu opens into, scrolling within it, before it opens above instead. */
-const ROOM_BELOW = 280;
-
-/** The least height a menu has to scroll within, though the ⋯ has scrolled near the window's edge. */
-const LEAST = 160;
+/** How long a menu's level takes to settle (its items load) before it holds its side. */
+const SETTLE_MS = 400;
 
 /** The page's own column, beside the sidebar, which a menu never covers. */
 function pageColumn(): { left: number; right: number } {
@@ -65,58 +63,58 @@ function pageColumn(): { left: number; right: number } {
 }
 
 /**
- * Where a menu opened from a card sits (DESIGN.md#adding-to-a-playlist ›
- * From a card): under the ⋯ on the caption line, its end at the ⋯'s end,
- * kept inside the page's column beside the sidebar. It opens above the ⋯
- * only when there's too little room below, and then grows up from the
- * caption line rather than over the poster below it. Either way it
- * scrolls within the room it has. The side it opens on is chosen once,
- * so a second level, a different height, stays where the first was.
- * Drawn over the page (a portal), as a shelf scrolls sideways and would
- * clip it.
+ * Where the menu sits, by placeMenu, measured again as the page scrolls or
+ * the window or menu changes size. Drawn over the page (a portal), as a
+ * shelf scrolls sideways and would clip it.
  */
 function useSpot(
   anchor: RefObject<HTMLElement | null>,
   floating: RefObject<HTMLElement | null>,
   width: number,
+  level: string,
 ): CSSProperties | undefined {
   const [spot, setSpot] = useState<CSSProperties>();
-  const down = useRef<boolean | null>(null);
+  const was = useRef<Side>(undefined);
+  // The level showing, and when it opened: a moment after, it has settled
+  // (its items loaded), and holds its side.
+  const now = useRef(level);
+  now.current = level;
+  const opened = useRef<{ level: string; at: number }>(undefined);
   const last = useRef("");
   useLayoutEffect(() => {
     const place = () => {
-      const box = anchor.current?.getBoundingClientRect();
-      if (!box) return;
+      const more = anchor.current;
+      if (!more) return;
       const panel = floating.current?.firstElementChild as HTMLElement | null | undefined;
       // Its whole height, borders too, however much it's let show.
       const height = panel ? panel.scrollHeight + panel.offsetHeight - panel.clientHeight : 0;
-      const wide = floating.current?.offsetWidth || width;
-      const room = window.innerHeight;
-      const below = room - box.bottom - 16;
-      const above = box.top - 16;
-      down.current ??= below >= ROOM_BELOW || (height <= below && below >= above);
-      const column = pageColumn();
-      const rtl = getComputedStyle(anchor.current ?? document.body).direction === "rtl";
-      const start = Math.max(12, column.left + 12);
-      const end = Math.min(window.innerWidth, column.right) - wide - 12;
-      const left = Math.max(Math.min(start, end), Math.min(Math.max(rtl ? box.left : box.right - wide, start), end));
-      // Kept inside the window, with room to scroll, however the page has moved since.
-      const tall = Math.max(down.current ? below : above, LEAST);
-      const next = down.current
-        ? {
-            position: "fixed",
-            left,
-            top: Math.min(box.bottom + 4, room - 12 - tall),
-            zIndex: 40,
-            "--float-max": `${tall}px`,
-          }
-        : {
-            position: "fixed",
-            left,
-            bottom: Math.min(room - box.top + 4, room - 12 - tall),
-            zIndex: 40,
-            "--float-max": `${tall}px`,
-          };
+      const box = more.getBoundingClientRect();
+      const card = more.parentElement?.getBoundingClientRect() ?? box;
+      const row = more.parentElement?.classList.contains("pl-card") ?? false;
+      if (opened.current?.level !== now.current) opened.current = { level: now.current, at: Date.now() };
+      const placed = placeMenu({
+        more: box,
+        card,
+        // A playlist's row is its own caption line; a card's is the ⋯'s.
+        caption: row ? card.top : box.top,
+        row,
+        hold: Date.now() - opened.current.at > SETTLE_MS,
+        width: floating.current?.offsetWidth || width,
+        height,
+        column: pageColumn(),
+        view: { width: window.innerWidth, height: window.innerHeight },
+        was: was.current,
+        rtl: getComputedStyle(more).direction === "rtl",
+      });
+      was.current = placed.side;
+      const next = {
+        position: "fixed",
+        left: placed.left,
+        top: placed.top,
+        bottom: placed.bottom,
+        zIndex: 40,
+        "--float-max": `${placed.max}px`,
+      };
       const said = JSON.stringify(next);
       if (said === last.current) return;
       last.current = said;
@@ -144,14 +142,17 @@ function useSpot(
 export function Floating({
   anchor,
   width = 300,
+  level = "",
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   width?: number;
+  /** Which level of the menu shows: a new one may take a new side, if it doesn't fit whole. */
+  level?: string;
   children: ReactNode;
 }) {
   const floating = useRef<HTMLDivElement>(null);
-  const spot = useSpot(anchor, floating, width);
+  const spot = useSpot(anchor, floating, width, level);
   return createPortal(
     <div ref={floating} className="card-float" style={spot ?? { position: "fixed", top: 0, left: 0, opacity: 0 }}>
       {children}
@@ -347,7 +348,7 @@ export function CardMenu(props: {
         ? t("collections:card.manageFor", { title: props.title })
         : t("collections:card.menuFor", { title: props.title });
   return (
-    <Floating anchor={props.more}>
+    <Floating anchor={props.more} level={level ?? ""}>
       <Menu
         label={label}
         title={level ? undefined : props.title}

@@ -340,12 +340,13 @@ test("a playlist's row has a ⋯ at its end: Play, Shuffle with two or more, and
   expect(itemNames(smart)).toEqual(["Play", "Edit the rule"]);
 });
 
-test("a card's menu opens under its ⋯, its end at the ⋯'s, beside the sidebar; above it only without room below", async () => {
+test("a card's menu is placed by what it measures: the ⋯, its card, itself and the page beside the sidebar", async () => {
   const { render } = await import("@testing-library/react");
   const { Floating } = await import("./CardMenu");
   vi.spyOn(window, "innerWidth", "get").mockReturnValue(1440);
   vi.spyOn(window, "innerHeight", "get").mockReturnValue(900);
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(300);
   const page = document.createElement("div");
   const content = document.createElement("main");
   content.id = "content";
@@ -353,8 +354,12 @@ test("a card's menu opens under its ⋯, its end at the ⋯'s, beside the sideba
   document.body.append(page);
   vi.spyOn(page, "getBoundingClientRect").mockReturnValue({ left: 245, right: 1440 } as DOMRect);
   try {
-    const spot = (box: Partial<DOMRect>) => {
+    const spot = (from: Partial<DOMRect>, box: Partial<DOMRect>) => {
+      const card = document.createElement("div");
       const more = document.createElement("button");
+      card.append(more);
+      content.append(card);
+      vi.spyOn(card, "getBoundingClientRect").mockReturnValue(from as DOMRect);
       vi.spyOn(more, "getBoundingClientRect").mockReturnValue(box as DOMRect);
       const { unmount } = render(
         <Floating anchor={{ current: more }}>
@@ -364,14 +369,25 @@ test("a card's menu opens under its ⋯, its end at the ⋯'s, beside the sideba
       const style = (document.querySelector(".card-float") as HTMLElement).style;
       const at = { left: style.left, top: style.top, bottom: style.bottom };
       unmount();
+      card.remove();
       return at;
     };
-    // The first card: not over the sidebar, under the caption line, scrolling in the room it has.
-    expect(spot({ right: 450, top: 527, bottom: 555 })).toEqual({ left: "257px", top: "559px", bottom: "" });
-    // The last in a row: its end at the ⋯'s.
-    expect(spot({ right: 1400, top: 527, bottom: 555 })).toEqual({ left: "1100px", top: "559px", bottom: "" });
-    // The bottom row: above the caption line.
-    expect(spot({ right: 1400, top: 852, bottom: 880 })).toEqual({ left: "1100px", top: "", bottom: "52px" });
+    // Room for all of it under the ⋯, kept off the sidebar.
+    expect(
+      spot({ left: 257, right: 437, top: 0, bottom: 332 }, { left: 405, right: 441, top: 300, bottom: 336 }),
+    ).toEqual({
+      left: "257px",
+      top: "340px",
+      bottom: "",
+    });
+    // Too little: beside the card, slid up to fit.
+    expect(
+      spot({ left: 257, right: 437, top: 0, bottom: 852 }, { left: 405, right: 441, top: 820, bottom: 856 }),
+    ).toEqual({
+      left: "449px",
+      top: "488px",
+      bottom: "",
+    });
   } finally {
     page.remove();
   }

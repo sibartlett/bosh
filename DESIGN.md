@@ -1168,10 +1168,20 @@ with focus, which is tinted.
   stop of its own, or a grid would have twice as many: the context-menu
   key or Shift+F10 on a card opens it, as a long-press does, and a screen
   reader reaches it as a button. Backing out returns focus to it. It
-  opens the card's menu: under the caption line, its end at the ⋯'s end,
-  inside the page beside the sidebar, never over it; above the caption
-  line only when there's too little room below, and scrolling within the
-  room it has. A second level stays where the first was. **A card's ⋯ holds what its page's More holds,
+  opens the card's menu, in full: under the ⋯, its end at the ⋯'s end,
+  when the whole menu fits there; otherwise beside the card, on its right
+  (its left in the last column, or where the right has no room), its top
+  level with the caption line and slid up only as far as the menu needs,
+  over the neighboring cards but never its own; above the caption line
+  only when neither side has room. The sidebar counts as no room: a menu
+  never covers it. It scrolls within itself only where it fits nowhere,
+  as in a very short window. A second level beside the card keeps
+  its side, re-fitted up and down; one too tall to fit whole under the ⋯
+  is placed again, as the first level is. Once a level has settled it keeps
+  its place, scrolling rather than move if a note makes it taller. In a
+  right-to-left language the left side comes first. On a
+  playlist's row the row is the caption line: the menu opens under or
+  over the row, never beside it. **A card's ⋯ holds what its page's More holds,
   with the administrators' items behind Manage, but for Change the order,
   which needs the page to see the order.** Two items open a second
   level inside the menu, ending in a chevron: **Rate**, the page's five

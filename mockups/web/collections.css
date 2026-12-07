@@ -2396,6 +2396,10 @@
 /* ---- A card's menu: its second level (Rate, Manage) ---- */
 /* The item that opens one ends with a chevron; the level's top has a back
    step named for the card, and Done, as the first level has. */
+/* Scrolls only where it fits nowhere whole (placeCardMenu). */
+#card-menu {
+  overflow-y: auto;
+}
 .card-menu [data-card-level] .menu-chev {
   margin-inline-start: auto;
   align-self: center;
