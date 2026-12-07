@@ -409,7 +409,13 @@ function Editor({ id }: { id: string }) {
   const [saved, setSaved] = useState<{ poster?: boolean; backdrop?: boolean; show?: boolean }>({});
   const [added, setAdded] = useState<Record<ArtworkKind, Added[]>>({ poster: [], backdrop: [] });
   const change = useMutation({
-    mutationFn: (body: { poster?: ArtworkPick; backdrop?: ArtworkPick; hidden?: boolean }) => changeBoxSet(id, body),
+    // The artwork read again before the pick stops pending, so the tile
+    // checked doesn't step back meanwhile.
+    mutationFn: async (body: { poster?: ArtworkPick; backdrop?: ArtworkPick; hidden?: boolean }) => {
+      const answer = await changeBoxSet(id, body);
+      if (body.poster || body.backdrop) await art.refetch();
+      return answer;
+    },
     onSuccess: (answer, body) => {
       client.setQueryData(boxSetQuery(id).queryKey, answer);
       void refreshBoxSets(client);
@@ -457,9 +463,7 @@ function Editor({ id }: { id: string }) {
           busy={change.isPending}
           onChoose={(pick) => {
             if (art.data && samePick(pick, savedPick(art.data[kind]))) return;
-            change.mutate(kind === "poster" ? { poster: pick } : { backdrop: pick }, {
-              onSuccess: () => void art.refetch(),
-            });
+            change.mutate(kind === "poster" ? { poster: pick } : { backdrop: pick });
           }}
           onAdd={(picture) => setAdded((now) => ({ ...now, [kind]: [...now[kind], picture] }))}
         />

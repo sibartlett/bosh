@@ -325,6 +325,15 @@ export function CollectionArtworkDialog({
       })
     : [];
   const body: ArtworkDraft = Object.fromEntries(changed.map((k) => [k, draft[k]]));
+  // For the editor, what counts is a change from the draft it gave: Use
+  // these may hand back the saved choice, clearing the editor's.
+  const dirty =
+    onUse && art.data
+      ? kinds.some((k) => {
+          const saved = savedPick(art.data[k]);
+          return !samePick(draft[k] ?? saved, initial?.[k] ?? saved);
+        })
+      : changed.length > 0;
   const save = useMutation({
     mutationFn: () =>
       call(api.PATCH("/api/v1/collections/{id}/artwork", { params: { path: { id: collection.id } }, body })),
@@ -357,7 +366,7 @@ export function CollectionArtworkDialog({
       description={t("art.description", { name: collection.title })}
       closeButton
       editor={{
-        dirty: changed.length > 0,
+        dirty,
         saving: save.isPending,
         discard: t("art.discard", { name: collection.title }),
       }}
@@ -411,10 +420,10 @@ export function CollectionArtworkDialog({
         <DialogCancel>{t("art.cancel")}</DialogCancel>
         <Button
           kind="primary"
-          aria-disabled={changed.length === 0 || save.isPending}
+          aria-disabled={!dirty || save.isPending}
           aria-busy={save.isPending || undefined}
           onClick={() => {
-            if (changed.length === 0 || save.isPending) return;
+            if (!dirty || save.isPending) return;
             if (onUse) use();
             else save.mutate();
           }}

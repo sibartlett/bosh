@@ -386,12 +386,53 @@ test("an administrator chooses a collection's artwork from More: a film's poster
   await user.click(within(dialog).getByRole("tab", { name: "Backdrop" }));
   await user.click(within(dialog).getByRole("radio", { name: "None, The plain head" }));
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
-  expect(await screen.findByText("Saved. This poster shows for everyone. The page shows no backdrop.")).toBeTruthy();
+  expect(await screen.findByText("Saved. The new poster shows now. The page shows no backdrop.")).toBeTruthy();
   expect(sent.find((s) => s.route === "PATCH /api/v1/collections/c1/artwork")?.body).toEqual({
     poster: { kind: "work", work: "w1" },
     backdrop: { kind: "none" },
   });
   expect(screen.queryByRole("dialog", { name: "Choose artwork" })).toBeNull();
+});
+
+test("in the editor, a choice handed back by Use these can be taken back", async () => {
+  const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: lateNight }),
+    "GET /api/v1/collections/c1/works": () => ({ status: 200, body: { items: [card("w1", "Tenet")], total: 1 } }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+    "GET /api/v1/collections/c1/artwork": () => ({
+      status: 200,
+      body: {
+        poster: {
+          chosen: "automatic",
+          automatic: picture("/api/v1/collections/c1/artwork/poster?v=k"),
+          works: [{ work: "w1", title: "Tenet", picture: picture("/api/v1/works/w1/artwork/poster?v=p") }],
+        },
+        backdrop: { chosen: "automatic", works: [] },
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/collections/c1/edit");
+  const choose = async () => {
+    await user.click(await screen.findByRole("button", { name: /^Choose artwork/ }));
+    return screen.findByRole("dialog", { name: "Choose artwork" });
+  };
+  let dialog = await choose();
+  await user.click(await within(dialog).findByRole("radio", { name: "Tenet, Its film’s poster" }));
+  await user.click(within(dialog).getByRole("button", { name: "Use these" }));
+  expect(await screen.findByText("Changes when you save.")).toBeTruthy();
+  // Opened on that choice, it's untouched until something else is picked.
+  dialog = await choose();
+  const use = within(dialog).getByRole("button", { name: "Use these" });
+  expect(use.getAttribute("aria-disabled")).toBe("true");
+  await user.click(await within(dialog).findByRole("radio", { name: /^Automatic/ }));
+  expect(use.getAttribute("aria-disabled")).toBe("false");
+  await user.click(use);
+  await waitFor(() => expect(screen.queryByText("Changes when you save.")).toBeNull());
 });
 
 test("an empty collection's cover is the missing art alone", async () => {

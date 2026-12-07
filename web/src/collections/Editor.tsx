@@ -497,7 +497,7 @@ function Editor(props: {
             />
           </div>
         )}
-        {props.collection && <ArtworkField collection={props.collection} draft={art} onUse={setArt} />}
+        {props.collection && <ArtworkField collection={props.collection} libraryKind={library?.kind} draft={art} onUse={setArt} />}
         <fieldset className="cl-seg">
           <legend className="sr-only">{t("editor.whatsInIt")}</legend>
           {[false, true].map((rule) => (
@@ -734,10 +734,12 @@ function changeCondition(
  */
 function ArtworkField({
   collection,
+  libraryKind,
   draft,
   onUse,
 }: {
   collection: Collection;
+  libraryKind?: string;
   draft: ArtworkDraft;
   onUse: (draft: ArtworkDraft) => void;
 }) {
@@ -765,7 +767,7 @@ function ArtworkField({
         {t("art.artwork")}
       </span>
       <div className="cl-art-row">
-        <CollectionCover collection={collection} className="cl-art-thumb" />
+        <CollectionCover collection={collection} libraryKind={libraryKind} className="cl-art-thumb" />
         <div className="cl-art-text">
           {line && <p>{line}</p>}
           {changed && <small>{t("art.changesOnSave")}</small>}
