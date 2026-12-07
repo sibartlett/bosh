@@ -53,48 +53,60 @@ function onTv(): boolean {
 }
 
 /**
- * Where a menu opened from a card sits: by the ⋯, kept inside the window.
- * Drawn over the page (a portal), as a shelf scrolls sideways and would
- * clip it.
+ * Where a menu opened from a card sits: by the ⋯, below it unless it fits
+ * better above, and kept inside the window. Drawn over the page (a
+ * portal), as a shelf scrolls sideways and would clip it. Measured as it
+ * changes (a second level is a different height).
  */
-function useSpot(anchor: RefObject<HTMLElement | null>, width = 300): CSSProperties | undefined {
+function useSpot(
+  anchor: RefObject<HTMLElement | null>,
+  floating: RefObject<HTMLElement | null>,
+  width: number,
+): CSSProperties | undefined {
   const [spot, setSpot] = useState<CSSProperties>();
   useLayoutEffect(() => {
     const place = () => {
       const box = anchor.current?.getBoundingClientRect();
       if (!box) return;
+      const height = floating.current?.offsetHeight ?? 0;
+      const room = window.innerHeight;
       const left = Math.max(12, Math.min(box.right - width, window.innerWidth - width - 12));
-      const below = window.innerHeight - box.bottom;
-      setSpot(
-        below > 320 || below > box.top
-          ? { position: "fixed", left, top: box.bottom + 4, zIndex: 40 }
-          : { position: "fixed", left, bottom: window.innerHeight - box.top + 4, zIndex: 40 },
-      );
+      const below = room - box.bottom - 12;
+      const above = box.top - 12;
+      const top =
+        height + 4 <= below || below >= above
+          ? Math.min(box.bottom + 4, room - height - 12)
+          : Math.max(12, box.top - 4 - height);
+      setSpot({ position: "fixed", left, top: Math.max(12, top), zIndex: 40 });
     };
     place();
+    const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    if (floating.current) sized?.observe(floating.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
     return () => {
+      sized?.disconnect();
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [anchor, width]);
+  }, [anchor, floating, width]);
   return spot;
 }
 
-/** Over the page, by the ⋯. */
+/** Over the page, by the ⋯. Unplaced, it's see-through rather than hidden, so focus can go into it at once. */
 export function Floating({
   anchor,
-  width,
+  width = 300,
   children,
 }: {
   anchor: RefObject<HTMLElement | null>;
   width?: number;
   children: ReactNode;
 }) {
-  const spot = useSpot(anchor, width);
+  const floating = useRef<HTMLDivElement>(null);
+  const spot = useSpot(anchor, floating, width);
   return createPortal(
-    <div className="card-float" style={spot ?? { position: "fixed", visibility: "hidden" }}>
+    <div ref={floating} className="card-float" style={spot ?? { position: "fixed", top: 0, left: 0, opacity: 0 }}>
       {children}
     </div>,
     document.body,
@@ -511,7 +523,12 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       said((error as Error).message);
     }
   };
-  if (lists.picking) return <Floating anchor={more}>{lists.pickers}</Floating>;
+  if (lists.picking)
+    return (
+      <Floating anchor={more} width={360}>
+        {lists.pickers}
+      </Floating>
+    );
   if (view !== "menu")
     return detail.data ? (
       <WorkManageDialog work={detail.data} which={view} onClose={close} onDone={(flash) => announce(flash.title)} />
