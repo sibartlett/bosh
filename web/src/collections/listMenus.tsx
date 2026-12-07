@@ -66,7 +66,13 @@ export function CollectionCardMenu({ collection, more, onDone }: CardMenuProps &
   const [menu, setMenu] = useState(true);
   // Whether the menu is drawn: once a dialog has replaced it, what's said is announced.
   const shown = useRef(true);
-  shown.current = menu;
+  // Gone altogether too (backed out before an answer came): what's said then is announced.
+  useEffect(() => {
+    shown.current = menu;
+    return () => {
+      shown.current = false;
+    };
+  }, [menu]);
   const [note, setNote] = useState<CardNote | null>(null);
   const player = usePlayList();
   const manage = useCollectionManage({
@@ -123,12 +129,15 @@ export function CollectionCardMenu({ collection, more, onDone }: CardMenuProps &
         items={() => (
           <PlayItems
             count={collection.count}
-            play={async () =>
-              player.play(
-                { kind: "collection", id: collection.id },
-                (await collectionWorks(collection.id, "custom", "")).items,
-              )
-            }
+            play={async () => {
+              // Its first page plays on through the collection; one with nothing playable, the whole of it.
+              const first = await collectionWorks(collection.id, "custom", "");
+              const source = { kind: "collection" as const, id: collection.id };
+              return (
+                (await player.play(source, first.items)) ||
+                (!!first.next && player.play(source, await allCollectionWorks(collection.id)))
+              );
+            }}
             shuffle={async () => player.shuffle(await allCollectionWorks(collection.id))}
             onPlayed={onDone}
             onProblem={(text) => setNote({ text })}
@@ -154,12 +163,22 @@ export function PlaylistCardMenu({ playlist, more, onDone }: CardMenuProps & { p
         <>
           <PlayItems
             count={playlist.count}
-            play={async () =>
-              player.play(
-                { kind: "playlist", id: playlist.id },
-                (await entriesPage(playlist.id, "")).items.map((entry) => entry.work),
-              )
-            }
+            play={async () => {
+              // Its first page plays on through the playlist; one with nothing playable, the whole of it.
+              const first = await entriesPage(playlist.id, "");
+              const source = { kind: "playlist" as const, id: playlist.id };
+              return (
+                (await player.play(
+                  source,
+                  first.items.map((entry) => entry.work),
+                )) ||
+                (!!first.next &&
+                  player.play(
+                    source,
+                    (await allEntries(playlist.id)).map((entry) => entry.work),
+                  ))
+              );
+            }}
             shuffle={async () => player.shuffle((await allEntries(playlist.id)).map((entry) => entry.work))}
             onPlayed={onDone}
             onProblem={(text) => setNote({ text })}

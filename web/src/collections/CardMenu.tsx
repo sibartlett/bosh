@@ -436,6 +436,9 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const detail = useQuery(workQuery(work.id));
   const [view, setView] = useState<"menu" | WorkDialog>("menu");
   const [note, setNote] = useState<CardNote | null>(null);
+  // The latest Manage item or Rate waiting for its details; none once the menu has gone.
+  const asked = useRef(0);
+  useEffect(() => () => void (asked.current = -1), []);
   const target = useQueueTarget();
   const show = work.kind === "show";
   const playable = work.kind === "movie" || work.kind === "episode";
@@ -534,14 +537,22 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
     return detail.data ? (
       <WorkManageDialog work={detail.data} which={view} onClose={close} onDone={(flash) => announce(flash.title)} />
     ) : null;
-  // Its details are asked for as the menu opens; one chosen before they're in waits for them.
-  const dialog = (which: WorkDialog) => () => {
-    if (detail.data) return setView(which);
+  // Its details are asked for as the menu opens; what's chosen before they're in waits for
+  // them, the latest choice only, and none once the menu has gone.
+  const once = (then: () => void) => {
+    if (detail.data) return then();
+    const mine = ++asked.current;
+    said(t("collections:card.loading"));
     void client.fetchQuery(workQuery(work.id)).then(
-      () => setView(which),
-      (error: Error) => said(error.message),
+      () => {
+        if (asked.current !== mine) return;
+        setNote(null);
+        then();
+      },
+      (error: Error) => asked.current === mine && said(error.message),
     );
   };
+  const dialog = (which: WorkDialog) => () => once(() => setView(which));
   const matchItem = (
     <button type="button" onClick={dialog("fix")}>
       <Icon name="match" />
@@ -633,7 +644,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
           )}
           {!unidentified && (
             <>
-              <LevelItem level="rate" go={go} icon="star">
+              <LevelItem level="rate" go={(to) => once(() => go(to))} icon="star">
                 {rating ? (
                   <>
                     {t("collections:card.rated", { value: starShort(rating) })}

@@ -47,6 +47,7 @@
     "manageFor": "Manage {{title}}",
     "backTo": "Back to {{title}}",
     "rated": "Rated {{value}}",
+    "loading": "One moment…",
     "nothingNext": "Nothing left to play in this show.",
     "listed": "Added {{title}} to My List.",
     "unlisted": "Took {{title}} off My List."
