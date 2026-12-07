@@ -12,22 +12,9 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, Picture, PlayMark, PosterGrid } from "../browse";
 import { wideWidths } from "../pictures";
-import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
-import {
-  Button,
-  buttonClass,
-  Dialog,
-  EmptyState,
-  Icon,
-  LoadMore,
-  Menu,
-  pagesItems,
-  Problem,
-  Skeleton,
-  Stale,
-} from "../ui";
+import { Button, buttonClass, EmptyState, Icon, LoadMore, Menu, pagesItems, Problem, Skeleton, Stale } from "../ui";
 import {
   allCollectionWorks,
   change,
@@ -38,13 +25,12 @@ import {
   movedTo,
   orderable,
   refreshCollections,
-  rowsQuery,
   toolName,
   type Collection,
   type CollectionSort,
 } from "./data";
 import { CollectionCover, worksWord } from "./covers";
-import { CollectionArtworkDialog } from "./artwork";
+import { useCollectionManage, type CollectionNote } from "./manage";
 import { OrderedList } from "./OrderedList";
 import { onTv, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
@@ -461,84 +447,32 @@ function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnT
   );
 }
 
-/** More (administrators): Edit, Change the order, the rows it's on, Delete. */
+/** More (administrators): Edit, Change the order, the rows it's on, Choose artwork, Delete. */
 function CollectionMore(props: {
   collection: Collection;
   libraryName: string;
   ordering: boolean;
   onOrder: () => void;
-  onNote: (note: { text: string; undo?: () => void; arrange?: string } | null) => void;
+  onNote: (note: CollectionNote | null) => void;
   onDeleted: () => void;
 }) {
-  const { collection, onNote } = props;
+  const { collection } = props;
   const { t } = useTranslation("collections");
-  const client = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [asking, setAsking] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [choosing, setChoosing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const homeRows = useQuery({ ...rowsQuery("home"), enabled: open || asking });
-  const libraryRows = useQuery({ ...rowsQuery("library", collection.library), enabled: open || asking });
-  const made = collection.made;
+  const manage = useCollectionManage({
+    collection,
+    libraryName: props.libraryName,
+    open,
+    trigger,
+    onNote: props.onNote,
+    onDeleted: () => props.onDeleted(),
+  });
   const tool = toolName(collection, t);
-  const homeRow = made?.home_row ?? null;
-  const libraryRow = made?.library_row ?? null;
-  const smart = made?.kind === "smart";
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
   };
-  const where = (row: number | null, rows: number | undefined) =>
-    row ? t("more.rowOf", { row: count(row), of: count(rows ?? row) }) : t("more.notARow");
-  const pin = async (place: "home" | "library", on: boolean) => {
-    close();
-    const body = place === "home" ? { on_home: on } : { on_library_home: on };
-    try {
-      const answer = await change.collection(collection.id, body);
-      client.setQueryData(collectionQuery(collection.id).queryKey, answer);
-      void refreshCollections(client);
-      const row = place === "home" ? answer.made?.home_row : answer.made?.library_row;
-      const placeName = place === "home" ? t("more.home") : t("more.libraryHome", { name: props.libraryName });
-      onNote({
-        text: on
-          ? t("more.pinned", { place: placeName, row: count(row ?? 0) })
-          : t("more.unpinned", { place: placeName }),
-        arrange: place === "home" ? "/rows/home" : `/libraries/${collection.library}/rows`,
-        undo: () =>
-          void change.collection(collection.id, place === "home" ? { on_home: !on } : { on_library_home: !on }).then(
-            (back) => {
-              client.setQueryData(collectionQuery(collection.id).queryKey, back);
-              void refreshCollections(client);
-              onNote({ text: t("more.undone") });
-            },
-            (error: Error) => onNote({ text: error.message }),
-          ),
-      });
-    } catch (error) {
-      onNote({ text: (error as Error).message });
-    }
-  };
-  const remove = async () => {
-    setDeleting(true);
-    setDeleteError(null);
-    try {
-      await change.deleteCollection(collection.id);
-      client.removeQueries({ queryKey: collectionQuery(collection.id).queryKey });
-      void refreshCollections(client);
-      setAsking(false);
-      props.onDeleted();
-    } catch (error) {
-      setDeleteError((error as Error).message);
-    } finally {
-      setDeleting(false);
-    }
-  };
-  const leaves = [
-    homeRow ? t("delete.leavesHome") : null,
-    libraryRow ? t("delete.leavesLibrary", { name: props.libraryName }) : null,
-  ].filter((x): x is string => !!x);
   return (
     <div className="more-group">
       <button
@@ -560,124 +494,27 @@ function CollectionMore(props: {
         trigger={trigger}
         className="more-menu"
       >
-        <Link to={`/collections/${collection.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
-          <Icon name="pencil" />
-          <span>
-            {smart ? t("more.editRule") : t("more.edit")}
-            {tool && <small>{t("more.toolPutsBack", { name: tool })}</small>}
-          </span>
-        </Link>
-        {orderable(collection) && !props.ordering && (
-          <button
-            type="button"
-            onClick={() => {
-              close();
-              props.onOrder();
-            }}
-          >
-            <Icon name="grip" />
-            <span>
-              {t("more.order")}
-              <small>{tool ? t("more.toolPutsBack", { name: tool }) : t("more.orderHint")}</small>
-            </span>
-          </button>
-        )}
-        <p className="menu-head">{t("more.showAsRow")}</p>
-        <button
-          type="button"
-          role="menuitemcheckbox"
-          aria-checked={!!homeRow}
-          onClick={() => void pin("home", !homeRow)}
-        >
-          <Icon name={homeRow ? "check" : "home"} />
-          <span>
-            {t("more.home")}
-            <small>{where(homeRow, homeRows.data?.items.length)}</small>
-          </span>
-        </button>
-        <button
-          type="button"
-          role="menuitemcheckbox"
-          aria-checked={!!libraryRow}
-          onClick={() => void pin("library", !libraryRow)}
-        >
-          <Icon name={libraryRow ? "check" : "libraries"} />
-          <span>
-            {t("more.libraryHome", { name: props.libraryName })}
-            <small>{where(libraryRow, libraryRows.data?.items.length)}</small>
-          </span>
-        </button>
-        <hr className="menu-rule" />
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            setChoosing(true);
-          }}
-        >
-          <Icon name="image" />
-          <span>
-            {t("art.chooseArtwork")}
-            <small>{t("art.chooseArtworkHint")}</small>
-          </span>
-        </button>
-        <button
-          type="button"
-          className="cl-danger"
-          onClick={() => {
-            setOpen(false);
-            setAsking(true);
-          }}
-        >
-          <Icon name="close" />
-          <span>
-            {t("more.delete")}
-            <small>{t("more.deleteHint")}</small>
-          </span>
-        </button>
-      </Menu>
-      {choosing && (
-        <CollectionArtworkDialog
-          collection={collection}
-          onClose={(saved) => {
-            setChoosing(false);
-            trigger.current?.focus();
-            if (saved) onNote({ text: saved });
-          }}
-        />
-      )}
-      <Dialog
-        open={asking}
-        onClose={() => {
-          setAsking(false);
-          trigger.current?.focus();
-        }}
-        title={t("delete.title", { name: collection.title })}
-        description={[
-          t("delete.worksStay"),
-          leaves.length ? t("delete.leaves", { rows: leaves.join(t("delete.and")) }) : null,
-          made?.builtin ? t("delete.builtin") : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        actions={
-          <>
-            <Button
+        {manage.items({
+          close: () => setOpen(false),
+          pinned: close,
+          order: orderable(collection) && !props.ordering && (
+            <button
+              type="button"
               onClick={() => {
-                setAsking(false);
-                trigger.current?.focus();
+                close();
+                props.onOrder();
               }}
             >
-              {t("delete.cancel")}
-            </Button>
-            <Button kind="danger-fill" busy={deleting && t("delete.deleting")} onClick={() => void remove()}>
-              {t("delete.confirm")}
-            </Button>
-          </>
-        }
-      >
-        {deleteError && <p className="text-sm text-danger">{deleteError}</p>}
-      </Dialog>
+              <Icon name="grip" />
+              <span>
+                {t("more.order")}
+                <small>{tool ? t("more.toolPutsBack", { name: tool }) : t("more.orderHint")}</small>
+              </span>
+            </button>
+          ),
+        })}
+      </Menu>
+      {manage.dialogs}
     </div>
   );
 }

@@ -63,8 +63,9 @@ function drawn(element: HTMLElement): boolean {
   return typeof element.checkVisibility === "function" ? element.checkVisibility() : true;
 }
 
-/** Where focus starts in a menu: the chosen choice, else the first thing to press. */
+/** Where focus starts in a menu: what asks for it, the chosen choice, else the first thing to press. */
 const starts = [
+  "[data-autofocus]",
   "input:checked",
   "[aria-checked=true]",
   "[aria-current]:not([aria-current=false])",

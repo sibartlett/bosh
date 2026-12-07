@@ -12,6 +12,7 @@ import { count, date as formatDate } from "./format";
 import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
+import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale } from "./ui";
 import { initials, roleWord } from "./work";
 import "./work.css";
@@ -256,7 +257,7 @@ function Biography({ text }: { text: string }) {
   );
 }
 
-/** One of their works: its poster, title, year and their part. */
+/** One of their works: its poster, title, year and their part, and its ⋯ as any card's. */
 function WorkCard({ work: credit }: { work: PersonWork }) {
   const { t } = useTranslation(["common", "person"]);
   const { work } = credit;
@@ -265,22 +266,31 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
     .filter((x) => x != null && x !== "")
     .join(", ");
   return (
-    <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
-      <span className="cover">
-        {work.poster ? (
-          <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
-        ) : (
-          <MissingArt icon={kindIcon(work.kind === "show" ? "shows" : "movies")} />
-        )}
-      </span>
-      <strong>
-        <bdi>{work.title}</bdi>
-      </strong>
-      <small>
-        {work.year != null && <span>{work.year}</span>}
-        {work.year != null && part && " · "}
-        {part && <span className="credit-part">{part}</span>}
-      </small>
-    </Link>
+    <CardWithMenu label={work.title} menu={(props) => <WorkCardMenu work={work} {...props} />}>
+      {(handlers) => (
+        <Link
+          className={work.available ? "entry" : "entry unavailable"}
+          to={`/works/${work.id}`}
+          aria-label={label}
+          {...handlers}
+        >
+          <span className="cover">
+            {work.poster ? (
+              <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
+            ) : (
+              <MissingArt icon={kindIcon(work.kind === "show" ? "shows" : "movies")} />
+            )}
+          </span>
+          <strong>
+            <bdi>{work.title}</bdi>
+          </strong>
+          <small>
+            {work.year != null && <span>{work.year}</span>}
+            {work.year != null && part && " · "}
+            {part && <span className="credit-part">{part}</span>}
+          </small>
+        </Link>
+      )}
+    </CardWithMenu>
   );
 }

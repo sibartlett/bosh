@@ -37,6 +37,8 @@ import {
   refreshPlaylists,
   type Playlist,
 } from "./data";
+import { CardWithMenu } from "./CardMenu";
+import { PlaylistCardMenu } from "./listMenus";
 import { OrderedList } from "./OrderedList";
 import { onTv, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
@@ -95,22 +97,31 @@ export function PlaylistsPage(_props: { me: Me }) {
             const line = lineOf(playlist, t);
             return (
               <li key={playlist.id}>
-                <Link
-                  className="pl-row"
-                  to={`/playlists/${playlist.id}`}
-                  aria-label={t("playlists.label", { title: playlist.title, line })}
+                <CardWithMenu
+                  className="card pl-card"
+                  label={playlist.title}
+                  menu={(props) => <PlaylistCardMenu playlist={playlist} {...props} />}
                 >
-                  <PlaylistCover playlist={playlist} />
-                  <span className="pl-row-text">
-                    <strong>
-                      <bdi>{playlist.title}</bdi>
-                    </strong>
-                    <small>
-                      {playlist.smart && <Icon name="rule" />}
-                      {line}
-                    </small>
-                  </span>
-                </Link>
+                  {(handlers) => (
+                    <Link
+                      className="pl-row"
+                      to={`/playlists/${playlist.id}`}
+                      aria-label={t("playlists.label", { title: playlist.title, line })}
+                      {...handlers}
+                    >
+                      <PlaylistCover playlist={playlist} />
+                      <span className="pl-row-text">
+                        <strong>
+                          <bdi>{playlist.title}</bdi>
+                        </strong>
+                        <small>
+                          {playlist.smart && <Icon name="rule" />}
+                          {line}
+                        </small>
+                      </span>
+                    </Link>
+                  )}
+                </CardWithMenu>
               </li>
             );
           })}

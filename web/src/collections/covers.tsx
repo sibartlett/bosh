@@ -5,13 +5,17 @@
 // them gets the poster's missing art with its kind's icon; an empty one,
 // the missing art alone (H1). A playlist's is square: four posters in a
 // 2×2 when it has four, else its first, and the missing art when empty.
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
+import type { Me } from "../api";
 import { useTranslation } from "react-i18next";
 import { MissingArt, Picture } from "../browse";
 import { sized } from "../pictures";
 import { kindIcon } from "../ui";
 import { madeKind, type Collection, type Playlist } from "./data";
 import { kindWord } from "./rules";
+import { CardWithMenu, type CardHandlers } from "./CardMenu";
+import { CollectionCardMenu, collectionHasMenu } from "./listMenus";
 import "./collections.css";
 
 /** A cover's picture, or the missing art: with its kind's icon when it holds anything. */
@@ -57,20 +61,22 @@ export function worksWord(libraryKind: string | undefined, n: number): string {
 }
 
 /**
- * A collection as a poster: its cover, its name and how many. Administrators
- * also read what keeps it ("Smart · 12 films").
+ * A collection as a poster: its cover, its name and how many, and its ⋯.
+ * Administrators also read what keeps it ("Smart · 12 films").
  */
 export function CollectionCard({ collection, libraryKind }: { collection: Collection; libraryKind?: string }) {
   const { t } = useTranslation("collections");
+  const me = useQueryClient().getQueryData<Me>(["me"]);
   const made = madeKind(collection);
   const n = collection.count;
   const what = worksWord(libraryKind, n);
   const line = made === "smart" ? t("card.smart", { what }) : what;
-  return (
+  const card = (handlers: CardHandlers = {}) => (
     <Link
       className="entry"
       to={`/collections/${collection.id}`}
       aria-label={t("card.label", { title: collection.title, line })}
+      {...handlers}
     >
       <CollectionCover collection={collection} libraryKind={libraryKind} />
       <strong>
@@ -78,6 +84,13 @@ export function CollectionCard({ collection, libraryKind }: { collection: Collec
       </strong>
       <small>{line}</small>
     </Link>
+  );
+  // A watcher's collection with nothing in it for them has no ⋯.
+  if (!collectionHasMenu(collection, me)) return card();
+  return (
+    <CardWithMenu label={collection.title} menu={(props) => <CollectionCardMenu collection={collection} {...props} />}>
+      {card}
+    </CardWithMenu>
   );
 }
 

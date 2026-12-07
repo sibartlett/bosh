@@ -136,30 +136,37 @@ function useWriter(work: string, onProblem: (message: string) => void) {
   return { write, pending };
 }
 
-/** The profile's own rating of a work, and its menu of five stars. */
-export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem: (message: string) => void }) {
+/** Writes a work's rating; what's been chosen shows at once. */
+export const useRatingWriter = useWriter;
+
+/**
+ * The five stars, a slider for keys, a remote and a controller as much as
+ * a pointer; then the rating in words and Clear. Choosing a star, or
+ * Enter, calls `onChosen`.
+ */
+export function RatingStars({
+  rating,
+  rate,
+  onChosen,
+  autoFocus = false,
+}: {
+  rating: number;
+  rate: (to: number) => void;
+  onChosen: () => void;
+  autoFocus?: boolean;
+}) {
   const { t } = useTranslation("myList");
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   const stars = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
-  const writer = useWriter(work.id, onProblem);
-  const pending = writer.pending();
-  const rating = (pending === undefined ? work.rating : pending) ?? 0;
-  const rate = (to: number) => writer.write(to > 0 ? to : null);
-  const close = () => {
-    setOpen(false);
-    setHover(null);
-    trigger.current?.focus();
-  };
-  // The stars take focus as the menu opens: Left and Right move at once.
+  // The stars take focus as they open: Left and Right move at once.
   useEffect(() => {
-    if (open) stars.current?.focus();
-  }, [open]);
+    if (autoFocus) stars.current?.focus();
+  }, [autoFocus]);
   const keys = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter") {
       event.preventDefault();
-      close();
+      setHover(null);
+      onChosen();
       return;
     }
     const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
@@ -191,9 +198,69 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
     const to = pointAt(star, index, event.clientX);
     // Clicking the rating it has clears it.
     rate(to === rating ? 0 : to);
-    close();
+    setHover(null);
+    onChosen();
   };
   const shown = hover ?? rating;
+  return (
+    <>
+      <div
+        ref={stars}
+        className={["my-stars", hover !== null && "is-hover"].filter(Boolean).join(" ")}
+        role="slider"
+        tabIndex={0}
+        data-autofocus={autoFocus || undefined}
+        aria-label={t("rating.name")}
+        aria-valuemin={0}
+        aria-valuemax={10}
+        aria-valuenow={rating}
+        aria-valuetext={starWords(rating)}
+        onKeyDown={keys}
+        onPointerMove={hovered}
+        onPointerLeave={() => setHover(null)}
+        onClick={pressed}
+      >
+        {fills(shown).map((fill, star) => (
+          <span key={star} className="star" style={{ "--f": fill } as CSSProperties}>
+            <Icon name="star" />
+            <span className="star-fill">
+              <Icon name="star" />
+            </span>
+          </span>
+        ))}
+      </div>
+      <p className="rate-value" aria-hidden="true">
+        {shown ? starWords(shown) : t("rating.notRatedYet")}
+      </p>
+      {rating > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            rate(0);
+            stars.current?.focus();
+          }}
+        >
+          <Icon name="close" />
+          <span>{t("rating.clear")}</span>
+        </button>
+      )}
+    </>
+  );
+}
+
+/** The profile's own rating of a work, and its menu of five stars. */
+export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem: (message: string) => void }) {
+  const { t } = useTranslation("myList");
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const writer = useWriter(work.id, onProblem);
+  const pending = writer.pending();
+  const rating = (pending === undefined ? work.rating : pending) ?? 0;
+  const rate = (to: number) => writer.write(to > 0 ? to : null);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
   return (
     <div className="more-group rate-group">
       <button
@@ -213,53 +280,12 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
         label={t("rating.for", { title: work.title })}
         title={t("rating.name")}
         open={open}
-        onClose={() => {
-          setOpen(false);
-          setHover(null);
-        }}
+        onClose={() => setOpen(false)}
         trigger={trigger}
         className="more-menu rate-menu"
       >
         <p className="menu-head">{t("rating.name")}</p>
-        <div
-          ref={stars}
-          className={["my-stars", hover !== null && "is-hover"].filter(Boolean).join(" ")}
-          role="slider"
-          tabIndex={0}
-          aria-label={t("rating.name")}
-          aria-valuemin={0}
-          aria-valuemax={10}
-          aria-valuenow={rating}
-          aria-valuetext={starWords(rating)}
-          onKeyDown={keys}
-          onPointerMove={hovered}
-          onPointerLeave={() => setHover(null)}
-          onClick={pressed}
-        >
-          {fills(shown).map((fill, star) => (
-            <span key={star} className="star" style={{ "--f": fill } as CSSProperties}>
-              <Icon name="star" />
-              <span className="star-fill">
-                <Icon name="star" />
-              </span>
-            </span>
-          ))}
-        </div>
-        <p className="rate-value" aria-hidden="true">
-          {shown ? starWords(shown) : t("rating.notRatedYet")}
-        </p>
-        {rating > 0 && (
-          <button
-            type="button"
-            onClick={() => {
-              rate(0);
-              stars.current?.focus();
-            }}
-          >
-            <Icon name="close" />
-            <span>{t("rating.clear")}</span>
-          </button>
-        )}
+        <RatingStars rating={rating} rate={rate} onChosen={close} autoFocus={open} />
       </Menu>
     </div>
   );

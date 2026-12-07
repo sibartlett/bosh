@@ -28,6 +28,14 @@ import {
   buttonClass,
 } from "../ui";
 import { onTv, usePlayList } from "../collections/playing";
+import {
+  CardFoot,
+  CardMenu,
+  CardWithMenu,
+  type CardHandlers,
+  type CardMenuProps,
+  type CardNote,
+} from "../collections/CardMenu";
 import { useSay } from "../collections/say";
 import { ArtTiles, savedPick, samePick, type Added, type ArtworkKind, type ArtworkPick } from "../collections/artwork";
 import { CoverArt } from "../collections/covers";
@@ -66,11 +74,13 @@ export function BoxSetCover({ set, className }: { set: Pick<Card, "poster" | "ha
   return <CoverArt poster={set.poster} count={set.have} className={className} />;
 }
 
-/** A box set as a poster: its cover, its name and how many films. */
+/** A box set as a poster: its cover, its name and how many films, and its ⋯. */
 export function BoxSetCard({ set }: { set: Card }) {
   const { t } = useTranslation("collections");
+  const me = useQueryClient().getQueryData<Me>(["me"]);
+  const admin = !!me && isAdmin(me);
   const line = useFilmsLine()(set);
-  return (
+  const card = (handlers: CardHandlers = {}) => (
     <Link
       className={set.hidden ? "entry bs-is-hidden" : "entry"}
       to={`/box-sets/${set.id}`}
@@ -78,6 +88,7 @@ export function BoxSetCard({ set }: { set: Card }) {
         name: set.name,
         line,
       })}
+      {...handlers}
     >
       <BoxSetCover set={set} />
       <strong>
@@ -85,6 +96,65 @@ export function BoxSetCard({ set }: { set: Card }) {
       </strong>
       <small>{line}</small>
     </Link>
+  );
+  // With none of its films here, a watcher's has nothing to do.
+  if (set.have === 0 && !admin) return card();
+  return (
+    <CardWithMenu label={set.name} menu={(props) => <BoxSetCardMenu set={set} admin={admin} {...props} />}>
+      {card}
+    </CardWithMenu>
+  );
+}
+
+/**
+ * A box set's menu, as its page: Play, from the first film here not
+ * watched, named as on its page; Manage holds Edit, where its poster and
+ * backdrop are chosen. No Shuffle.
+ */
+function BoxSetCardMenu({ set, admin, more, onDone }: CardMenuProps & { set: Card; admin: boolean }) {
+  const { t } = useTranslation("collections");
+  const info = useQuery(boxSetQuery(set.id));
+  const player = usePlayList();
+  const [note, setNote] = useState<CardNote | null>(null);
+  const films = info.data ? filmsOf(info.data.parts) : [];
+  const next = nextUp(films);
+  const nextFilm = next ? films[next.at] : undefined;
+  const play = async () => {
+    if (!next) return setNote({ text: t("boxSets.nothingToPlay") });
+    try {
+      if (await player.play({ kind: "box_set", id: set.id }, films, next.at, !set.hidden)) onDone();
+      else setNote({ text: t("boxSets.nothingToPlay") });
+    } catch (error) {
+      setNote({ text: (error as Error).message });
+    }
+  };
+  return (
+    <CardMenu
+      title={set.name}
+      more={more}
+      onClose={onDone}
+      foot={<CardFoot note={note} />}
+      manage={
+        admin ? (
+          <Link className="cl-menu-link" to={`/box-sets/${set.id}/edit`} onClick={onDone}>
+            <Icon name="pencil" />
+            <span>{t("boxSets.edit")}</span>
+          </Link>
+        ) : undefined
+      }
+      items={() =>
+        set.have > 0 && (
+          <button type="button" disabled={!info.data} onClick={() => void play()}>
+            <Icon name="play" />
+            <span>
+              {next?.started && nextFilm
+                ? t("boxSets.playNext", { title: ownTitle(set.name, nextFilm.title) })
+                : t("boxSets.play")}
+            </span>
+          </button>
+        )
+      }
+    />
   );
 }
 

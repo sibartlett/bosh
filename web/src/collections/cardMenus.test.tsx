@@ -1,0 +1,341 @@
+// Every card's ⋯ (DESIGN.md#adding-to-a-playlist › From a card): what its
+// page's More holds, the administrators' items behind Manage, Rate as a
+// second level, and the same for collections, box sets and playlists.
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { me, serve, start, type Handler } from "../testing";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member", main: true } };
+
+const card = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  kind: "movie",
+  title,
+  year: 2020,
+  copies: 1,
+  available: true,
+  origin: "provider",
+  ids: [],
+  watched: false,
+  in_my_list: false,
+  listable: true,
+  ...extra,
+});
+const detail = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+  ...card(id, title),
+  ids: [{ provider: "tmdb", value: "577922" }],
+  genres: [],
+  library: movies,
+  credits: [],
+  copies: [],
+  rating: null,
+  ...extra,
+});
+const collection = (id: string, title: string, count = 2) => ({
+  id,
+  title,
+  library: "l1",
+  count,
+  for_whoever_is_looking: false,
+  sort: "custom",
+  made: { kind: "manual", builtin: null, home_row: null, library_row: null, kept_by: null, renamed: false, rule: null },
+});
+
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: movies }),
+    "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: [] } }),
+    ...routes,
+  });
+}
+
+const home = (items: unknown[]) => ({
+  "GET /api/v1/home": () => ({
+    status: 200,
+    body: { rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items }] },
+  }),
+});
+
+/** The names of a menu's items, in order. */
+function itemNames(menu: HTMLElement): string[] {
+  return [...menu.querySelectorAll("button:not(.menu-done):not(.link-button), a")]
+    .filter((item) => !item.closest(".card-note"))
+    .map((item) => item.querySelector("span")?.firstChild?.textContent ?? item.textContent ?? "");
+}
+
+test("an administrator's film card has seven items, Manage last, which opens a level with a back step", async () => {
+  signedIn({
+    ...home([card("w1", "Tenet")]),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
+  });
+  const user = userEvent.setup();
+  start("/");
+  const poster = await screen.findByRole("link", { name: /Tenet/ });
+  fireEvent.keyDown(poster, { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  await waitFor(() => expect(within(menu).getByRole("button", { name: /Add to a collection/ })).toBeTruthy());
+  expect(itemNames(menu)).toEqual([
+    "Play",
+    "Add to My List",
+    "Rate",
+    "Add to a playlist",
+    "Add to a collection",
+    "Mark as watched",
+    "Manage",
+  ]);
+  const manage = within(menu).getByRole("button", { name: "Manage" });
+  await user.click(manage);
+  const level = await screen.findByRole("dialog", { name: "Manage Tenet" });
+  expect(itemNames(level)).toEqual(["Tenet", "Fix the match", "Edit details", "Choose artwork", "Scan its folder"]);
+  await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Fix the match/));
+  // Escape steps back to the menu, onto Manage; again, it closes, focus on the ⋯.
+  await user.keyboard("{Escape}");
+  const back = await screen.findByRole("dialog", { name: "Tenet" });
+  await waitFor(() => expect(document.activeElement).toBe(within(back).getByRole("button", { name: "Manage" })));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Tenet" })).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Tenet" }));
+});
+
+test("Manage's Edit details opens over the grid, and closing it returns focus to the ⋯", async () => {
+  signedIn({
+    ...home([card("w1", "Tenet")]),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: { fields: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "F10", shiftKey: true });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  await user.click(within(menu).getByRole("button", { name: "Manage" }));
+  const level = await screen.findByRole("dialog", { name: "Manage Tenet" });
+  await waitFor(() =>
+    expect(within(level).getByRole("button", { name: /Edit details/ })).toHaveProperty("disabled", false),
+  );
+  await user.click(within(level).getByRole("button", { name: /Edit details/ }));
+  const edit = await screen.findByRole("dialog", { name: "Edit details" });
+  await user.click(within(edit).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "More for Tenet" })));
+});
+
+test("a member's film card has five items and no Manage", async () => {
+  signedIn(
+    { ...home([card("w1", "Tenet")]), "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }) },
+    member,
+  );
+  start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  await waitFor(() => expect(within(menu).getByRole("button", { name: "Rate" })).toHaveProperty("disabled", false));
+  expect(itemNames(menu)).toEqual(["Play", "Add to My List", "Rate", "Add to a playlist", "Mark as watched"]);
+});
+
+test("Rate opens the page's stars; choosing one goes back to the menu, which says the rating", async () => {
+  let rating: number | null = null;
+  const sent = signedIn({
+    ...home([card("w1", "Tenet")]),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet", { rating }) }),
+    "PUT /api/v1/works/w1/rating": (body) => {
+      const was = rating;
+      rating = (body as { rating: number | null }).rating;
+      return { status: 200, body: { rating, was_rating: was } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  const rate = within(menu).getByRole("button", { name: "Rate" });
+  await waitFor(() => expect(rate).toHaveProperty("disabled", false));
+  await user.click(rate);
+  const level = await screen.findByRole("dialog", { name: "Your rating for Tenet" });
+  const stars = within(level).getByRole("slider", { name: "Your rating" });
+  await waitFor(() => expect(document.activeElement).toBe(stars));
+  await user.keyboard("4");
+  await user.keyboard("{Enter}");
+  const again = await screen.findByRole("dialog", { name: "Tenet" });
+  const rated = await within(again).findByRole("button", { name: /Rated 4/ });
+  await waitFor(() => expect(document.activeElement).toBe(rated));
+  expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/rating")?.body).toEqual({ rating: 8 });
+});
+
+test("a work waiting for a match has Play and My List, and Manage holds Choose the match and Scan its folder", async () => {
+  const waiting = card("w1", "tenet.2020.mkv", { origin: "unidentified" });
+  signedIn({
+    ...home([waiting]),
+    "GET /api/v1/libraries/needs-match": () => ({
+      status: 200,
+      body: { items: [{ id: "w1", title: "tenet.2020.mkv", path: "/m/tenet.2020.mkv", library: "l1" }] },
+    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...detail("w1", "tenet.2020.mkv"), ids: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /tenet/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "tenet.2020.mkv" });
+  expect(itemNames(menu)).toEqual(["Play", "Add to My List", "Manage"]);
+  await user.click(within(menu).getByRole("button", { name: "Manage" }));
+  const level = await screen.findByRole("dialog", { name: "Manage tenet.2020.mkv" });
+  await waitFor(() => expect(itemNames(level)).toEqual(["tenet.2020.mkv", "Choose the match", "Scan its folder"]));
+});
+
+test("a person's page has a ⋯ on each film credit", async () => {
+  signedIn({
+    "GET /api/v1/people/p1": () => ({
+      status: 200,
+      body: {
+        id: "p1",
+        name: "John David Washington",
+        works: [{ work: card("w1", "Tenet"), roles: [{ role: "cast" }] }],
+      },
+    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: detail("w1", "Tenet") }),
+  });
+  start("/people/p1");
+  const poster = await screen.findByRole("link", { name: /Tenet/ });
+  fireEvent.keyDown(poster, { key: "ContextMenu" });
+  expect(await screen.findByRole("dialog", { name: "Tenet" })).toBeTruthy();
+});
+
+test("a collection card's Manage pins it to Home with a note and Undo, and deletes it, focus moving on", async () => {
+  let items = [collection("c1", "Late Night"), collection("c2", "Comfort")];
+  let homeRow: number | null = null;
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({
+      status: 200,
+      body: {
+        items: items.map((c) => (c.id === "c1" ? { ...c, made: { ...c.made, home_row: homeRow } } : c)),
+      },
+    }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "PATCH /api/v1/collections/c1": (body) => {
+      homeRow = (body as { on_home?: boolean }).on_home ? 3 : null;
+      const c = collection("c1", "Late Night");
+      return { status: 200, body: { ...c, made: { ...c.made, home_row: homeRow } } };
+    },
+    "DELETE /api/v1/collections/c1": () => {
+      items = items.filter((c) => c.id !== "c1");
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections");
+  fireEvent.keyDown(await screen.findByRole("link", { name: "Late Night, 2 movies" }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Late Night" });
+  expect(itemNames(menu)).toEqual(["Play", "Shuffle", "Manage"]);
+  await user.click(within(menu).getByRole("button", { name: "Manage" }));
+  const level = await screen.findByRole("dialog", { name: "Manage Late Night" });
+  expect(itemNames(level)).toEqual([
+    "Late Night",
+    "Edit",
+    "Home",
+    "Movies home",
+    "Choose artwork",
+    "Delete the collection",
+  ]);
+  // A row added from a card: said under the menu, with Undo, and its check shows it.
+  await user.click(within(level).getByRole("button", { name: /^Home/ }));
+  expect(await within(level).findByText("Now row 3 on Home.")).toBeTruthy();
+  await waitFor(() =>
+    expect(within(level).getByRole("button", { name: /^Home/ }).getAttribute("aria-pressed")).toBe("true"),
+  );
+  await user.click(within(level).getByRole("button", { name: "Undo" }));
+  expect(await within(level).findByText("Put back as it was.")).toBeTruthy();
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/collections/c1").map((s) => s.body)).toEqual([
+    { on_home: true },
+    { on_home: false },
+  ]);
+  // Delete asks the page's question over the grid; the card leaves and focus goes to the next.
+  await user.click(within(level).getByRole("button", { name: /Delete the collection/ }));
+  const ask = await screen.findByRole("dialog", { name: "Delete Late Night?" });
+  await user.click(within(ask).getByRole("button", { name: "Delete the collection" }));
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Late Night, 2 movies" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "Comfort, 2 movies" })));
+});
+
+test("a watcher's collection card has Play and Shuffle and no Manage; an empty one has no ⋯", async () => {
+  signedIn(
+    {
+      "GET /api/v1/libraries/l1/collections": () => ({
+        status: 200,
+        body: { items: [collection("c1", "Late Night"), collection("c3", "Shelved", 0)] },
+      }),
+    },
+    member,
+  );
+  start("/libraries/l1/collections");
+  fireEvent.keyDown(await screen.findByRole("link", { name: "Late Night, 2 movies" }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Late Night" });
+  expect(itemNames(menu)).toEqual(["Play", "Shuffle"]);
+  expect(screen.queryByRole("button", { name: "More for Shelved" })).toBeNull();
+});
+
+test("a box set card plays from the first film not watched, named as on its page; Manage holds Edit", async () => {
+  const film = (id: string, title: string, watched: boolean) => ({ ...card(id, title), watched });
+  signedIn({
+    "GET /api/v1/libraries/l1/box-sets": () => ({
+      status: 200,
+      body: { items: [{ id: "b1", name: "The Hunger Games Collection", have: 2, of: 4 }] },
+    }),
+    "GET /api/v1/box-sets/b1": () => ({
+      status: 200,
+      body: {
+        id: "b1",
+        name: "The Hunger Games Collection",
+        have: 2,
+        of: 4,
+        library: movies,
+        parts: [
+          { work: film("w1", "The Hunger Games", true) },
+          { work: film("w2", "The Hunger Games: Catching Fire", false) },
+        ],
+      },
+    }),
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/box-sets");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /The Hunger Games Collection/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "The Hunger Games Collection" });
+  expect(await within(menu).findByRole("button", { name: "Play Catching Fire" })).toBeTruthy();
+  await user.click(within(menu).getByRole("button", { name: "Manage" }));
+  const level = await screen.findByRole("dialog", { name: "Manage The Hunger Games Collection" });
+  expect(within(level).getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/box-sets/b1/edit");
+});
+
+test("a playlist's row has a ⋯ at its end: Play, Shuffle with two or more, and Rename or Edit the rule", async () => {
+  signedIn({
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 },
+          { id: "p2", title: "Short ones", count: 1, covers: [], smart: true, created: 1, updated: 1 },
+        ],
+      },
+    }),
+  });
+  start("/playlists");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Family Night/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Family Night" });
+  expect(itemNames(menu)).toEqual(["Play", "Shuffle", "Rename"]);
+  expect(within(menu).getByRole("link", { name: "Rename" }).getAttribute("href")).toBe("/playlists/p1/edit");
+  fireEvent.keyDown(screen.getByRole("link", { name: /Short ones/ }), { key: "ContextMenu" });
+  const smart = await screen.findByRole("dialog", { name: "Short ones" });
+  expect(itemNames(smart)).toEqual(["Play", "Edit the rule"]);
+});

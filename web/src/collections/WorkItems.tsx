@@ -29,9 +29,17 @@ export function useWorkListItems(props: {
   admin: boolean;
   trigger: RefObject<HTMLElement | null>;
   menuOpen: boolean;
+  /** The pickers' place, on a card's menu. */
+  className?: string;
+  /** A picker closed, focus back on the trigger. */
+  onPickerClosed?: () => void;
 }) {
   const { t } = useTranslation("collections");
   const [picker, setPicker] = useState<"playlist" | "collection" | null>(null);
+  const closePicker = () => {
+    setPicker(null);
+    props.onPickerClosed?.();
+  };
   const holding = useQuery({ ...workPlaylistsQuery(props.work.id), enabled: props.menuOpen });
   const playlists = useQuery({
     ...playlistsQuery,
@@ -84,8 +92,9 @@ export function useWorkListItems(props: {
           work={props.work.id}
           title={props.work.title}
           open
-          onClose={() => setPicker(null)}
+          onClose={closePicker}
           trigger={props.trigger}
+          className={props.className}
         />
       )}
       {picker === "collection" && props.work.library && (
@@ -94,13 +103,14 @@ export function useWorkListItems(props: {
           title={props.work.title}
           library={props.work.library.id}
           libraryKind={props.work.library.kind}
-          onClose={() => setPicker(null)}
+          onClose={closePicker}
           trigger={props.trigger}
+          className={props.className}
         />
       )}
     </>
   );
-  return { items, pickers };
+  return { items, pickers, picking: picker !== null };
 }
 
 /** Add to a collection: the library's collections made by hand, ticked where the work is. */
@@ -111,6 +121,7 @@ function CollectionPicker(props: {
   libraryKind: string;
   onClose: () => void;
   trigger: RefObject<HTMLElement | null>;
+  className?: string;
 }) {
   const { t } = useTranslation("collections");
   const client = useQueryClient();
@@ -145,7 +156,7 @@ function CollectionPicker(props: {
       open
       onClose={props.onClose}
       trigger={props.trigger}
-      className="pl-pick"
+      className={["pl-pick", props.className].filter(Boolean).join(" ")}
     >
       <p className="menu-head pick-head">{t("work.addToCollection")}</p>
       <p className="pick-what">

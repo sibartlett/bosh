@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { Me, WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
-import { CardWithMenu, type CardHandlers } from "./collections/CardMenu";
+import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
 import { Icon, kindIcon, Skeleton, VirtualList, type IconName } from "./ui";
 
@@ -184,7 +184,7 @@ export function PosterCard({
   // Films, shows and episodes have a ⋯; other kinds' actions come with them.
   if (!menu || arriving || !["movie", "show", "episode"].includes(work.kind)) return card();
   return (
-    <CardWithMenu work={work} label={work.title}>
+    <CardWithMenu label={work.title} menu={(props) => <WorkCardMenu work={work} {...props} />}>
       {card}
     </CardWithMenu>
   );
