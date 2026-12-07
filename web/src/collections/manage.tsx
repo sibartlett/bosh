@@ -172,7 +172,7 @@ export function useCollectionManage(props: {
           setDialog("delete");
         }}
       >
-        <Icon name="close" />
+        <Icon name="trash" />
         <span>
           {t("more.delete")}
           <small>{t("more.deleteHint")}</small>

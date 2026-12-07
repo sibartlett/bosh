@@ -52,11 +52,23 @@ function onTv(): boolean {
   return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
 }
 
+/** The least room below the ⋯ that a menu opens into, scrolling within it, before it opens above instead. */
+const ROOM_BELOW = 280;
+
+/** Where the page's own area starts: right of the sidebar, which a menu never covers. */
+function pageStart(): number {
+  return document.getElementById("content")?.parentElement?.getBoundingClientRect().left ?? 0;
+}
+
 /**
- * Where a menu opened from a card sits: by the ⋯, below it unless it fits
- * better above, and kept inside the window. Drawn over the page (a
- * portal), as a shelf scrolls sideways and would clip it. Measured as it
- * changes (a second level is a different height).
+ * Where a menu opened from a card sits (mockups/web/collections.js,
+ * placeCardMenu): under the ⋯ on the caption line, its end at the ⋯'s
+ * end, kept inside the page beside the sidebar. It opens above the ⋯ only
+ * when there's too little room below, and then grows up from the caption
+ * line rather than over the poster below it. Either way it scrolls
+ * within the room it has. The side it opens on is chosen once, so a
+ * second level, a different height, stays where the first was. Drawn
+ * over the page (a portal), as a shelf scrolls sideways and would clip it.
  */
 function useSpot(
   anchor: RefObject<HTMLElement | null>,
@@ -64,20 +76,32 @@ function useSpot(
   width: number,
 ): CSSProperties | undefined {
   const [spot, setSpot] = useState<CSSProperties>();
+  const down = useRef<boolean | null>(null);
   useLayoutEffect(() => {
     const place = () => {
       const box = anchor.current?.getBoundingClientRect();
       if (!box) return;
-      const height = floating.current?.offsetHeight ?? 0;
+      const panel = floating.current?.firstElementChild as HTMLElement | null | undefined;
+      const height = panel?.scrollHeight ?? 0;
+      const wide = floating.current?.offsetWidth || width;
       const room = window.innerHeight;
-      const left = Math.max(12, Math.min(box.right - width, window.innerWidth - width - 12));
-      const below = room - box.bottom - 12;
-      const above = box.top - 12;
-      const top =
-        height + 4 <= below || below >= above
-          ? Math.min(box.bottom + 4, room - height - 12)
-          : Math.max(12, box.top - 4 - height);
-      setSpot({ position: "fixed", left, top: Math.max(12, top), zIndex: 40 });
+      const below = room - box.bottom - 16;
+      const above = box.top - 16;
+      down.current ??= height <= below || below >= ROOM_BELOW || below >= above;
+      const start = pageStart() + 12;
+      const end = window.innerWidth - wide - 12;
+      const left = Math.max(Math.min(start, end), Math.min(Math.max(box.right - wide, start), end));
+      setSpot(
+        down.current
+          ? ({ position: "fixed", left, top: box.bottom + 4, zIndex: 40, "--float-max": `${below}px` } as CSSProperties)
+          : ({
+              position: "fixed",
+              left,
+              bottom: room - box.top + 4,
+              zIndex: 40,
+              "--float-max": `${above}px`,
+            } as CSSProperties),
+      );
     };
     place();
     const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);

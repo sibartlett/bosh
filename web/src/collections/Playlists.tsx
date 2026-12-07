@@ -419,7 +419,7 @@ function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: 
             setAsking(true);
           }}
         >
-          <Icon name="close" />
+          <Icon name="trash" />
           <span>{t("playlist.delete")}</span>
         </button>
       </Menu>

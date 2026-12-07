@@ -22,6 +22,7 @@ const paths = {
   erase: "M9 5h11v14H9l-6-7z M12 9.5l5 5 M17 9.5l-5 5",
   clock: "M12 7.5V12l3 2 M20.5 12a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0",
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+  trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
   minus: "M5 12h14",
   plus: "M12 5v14M5 12h14",
   offline:

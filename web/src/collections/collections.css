@@ -2291,3 +2291,10 @@
     inset-inline-end: 0;
   }
 }
+
+/* A card's menu scrolls within the room by its ⋯ (CardMenu.tsx, useSpot). */
+@media (min-width: 681px) {
+  .card-float > * {
+    max-height: var(--float-max, calc(100dvh - 80px));
+  }
+}
