@@ -830,7 +830,9 @@ works' posters (not yet composed by the server).
   for. A collection's chosen poster and backdrop
   (uploaded, fetched from a link, or brought from Plex) are uploads, and
   so in every backup; one picked from a work's pictures is that work's
-  picture, fetched again as the work's are.
+  picture, fetched again as the work's are. One of its own found gone
+  from the blob store has nowhere to be fetched from again: the choice
+  goes, and the automatic one shows.
 - **Safe to clear**: emptying `composed_covers` and removing the blobs
   nothing else names loses nothing: every cover is made again when next
   asked for. A blob that's also another picture (the same bytes) stays,
