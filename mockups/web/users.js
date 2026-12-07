@@ -90,7 +90,7 @@
     const t = [
       ["", "Accounts"],
       ["invitations", "Invitations", waiting],
-      ["sign-in", "Sign-in and home"],
+      ["home", "Home network"],
     ];
     return `<nav class="section-links lib-tabs" aria-label="Users sections">${t.map(([id, label, n]) => `<a href="#settings/users${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${n ? `<span class="tab-count calm">${n}</span>` : ""}</a>`).join("")}</nav>`;
   }
@@ -444,32 +444,10 @@
       </div>`;
   }
 
-  /* ---------- Sign-in and home ---------- */
+  /* ---------- Home network ---------- */
 
-  function signInPage() {
-    return `${A.areaHead("users")}${flash()}${tabs("sign-in")}
-      <section class="pb-section" aria-labelledby="si-2-h">
-        <div class="pb-head"><h2 id="si-2-h">Two-step sign-in</h2><span class="pill later-pill">${svg("clock")}Phase 1d</span></div>
-        <div class="later-note">${svg("clock")}<p>Asking everyone for a code as well as their password comes with two-step sign-in, in a later phase. Its place is drawn here so the area is whole.</p></div>
-        <fieldset class="sso-set" disabled><legend class="adm-sr">Two-step sign-in for everyone</legend>
-          ${A.sw("si-2all", "Ask everyone for a code as well as their password", false, "Anyone without it sets it up at their next sign-in, before anything else.")}
-        </fieldset>
-      </section>
-      <section class="pb-section" aria-labelledby="si-sso-h">
-        <div class="pb-head"><h2 id="si-sso-h">Single sign-on</h2><span class="pill later-pill">${svg("clock")}Phase 1d</span></div>
-        <div class="later-note">${svg("clock")}<p>Signing in through Authentik, Authelia, Pocket ID and the like comes in a later phase. Its shape is drawn here so the area is whole.</p></div>
-        <fieldset class="sso-set" disabled><legend class="adm-sr">Single sign-on provider</legend>
-          <div class="row"><div class="field grow"><label for="sso-issuer">Provider's address (issuer)</label><input id="sso-issuer" class="mono" placeholder="https://auth.home.arpa/application/o/bosh/"></div><div class="field"><label for="sso-button">Button says</label><input id="sso-button" value="Sign in with Authentik"></div></div>
-          <div class="row"><div class="field grow"><label for="sso-client">Client ID</label><input id="sso-client" class="mono"></div><div class="field grow"><label for="sso-secret">Client secret</label><input id="sso-secret" type="password" placeholder="Set, never shown"></div></div>
-          ${A.sw("sso-mfa", "The provider always asks for a second step", false, "Otherwise Bosh asks its own code after it, where two-step is required.")}
-          <h3 class="sso-h">Linking accounts</h3>
-          <p class="hint">An identity links to an account by an invitation, from Account → Sign-in, or by a group:</p>
-          ${A.sw("sso-auto", "Make accounts for people in a group", false, "As members, with the limits you choose. Off by default.")}
-          <div class="row"><div class="field grow"><label for="sso-group">Group</label><input id="sso-group" class="mono" placeholder="bosh-users"></div><div class="field grow"><label for="sso-admins">Administrators' group <span class="optional">(optional)</span></label><input id="sso-admins" class="mono" placeholder="bosh-admins"></div></div>
-          <p class="hint">Checked at each sign-in, so leaving the group at the provider ends it. The owner is never changed by a group, and keeps a password.</p>
-          ${A.sw("sso-out", "Sign out at the provider too", false, "Off: signing out of Bosh leaves the provider signed in.")}
-        </fieldset>
-      </section>
+  function homePage() {
+    return `${A.areaHead("users")}${flash()}${tabs("home")}
       <section class="pb-section" aria-labelledby="si-home-h">
         <div class="pb-head"><h2 id="si-home-h">Home accounts</h2><span class="saved-note" id="saved-homes" hidden>${svg("check")}Saved</span></div>
         <p class="area-sub">The household living with the server. Their profiles cast to the TVs and speakers on the home network; friends elsewhere don't.</p>
@@ -493,7 +471,7 @@
     const [, , sub, x, y] = parts;
     if (!sub) return accountsPage();
     if (sub === "invitations") return x === "new" ? newInvitePage() : invitationsPage();
-    if (sub === "sign-in") return signInPage();
+    if (sub === "home") return homePage();
     if (sub === "a") return y ? profilePage(x, y) : accountPage(x);
     return notFound();
   }
@@ -565,30 +543,6 @@
         p.limits ||= H.limits({}, !!p.main);
         U.flash = `${esc(p.name)} is a member again, with the limits below.`;
         rerender("h1");
-      }
-      return;
-    }
-    if (t.id === "si-2all") {
-      if (t.checked) {
-        t.checked = false;
-        const without = accounts.filter((a) => !a.twoStep && !a.disabled);
-        A.askFirst({
-          title: "Ask everyone for two-step sign-in?",
-          danger: false,
-          confirm: `Require it, and sign out ${without.length}`,
-          body: `<p>${without.map((a) => esc(mainOf(a).name)).join(", ")} ${without.length === 1 ? "doesn't" : "don't"} use it yet. They're signed out everywhere now, and set it up with an authenticator app when they next sign in, before anything else.</p><p>While it's required, nobody can turn their own off; they can move it to another app.</p>`,
-          onConfirm: () => {
-            U.twoStepAll = true;
-            rerender("#si-2all");
-            savedMark("saved-2all");
-            A.say("Two-step sign-in is required. Saved.");
-          },
-        });
-      } else {
-        U.twoStepAll = false;
-        rerender("#si-2all");
-        savedMark("saved-2all");
-        A.say("Two-step sign-in is no longer required. Saved.");
       }
       return;
     }
@@ -933,7 +887,7 @@
     <a href="#settings/users/a/marcus">A disabled account</a>
     <a href="#settings/users/invitations">Invitations</a>
     <a href="#settings/users/invitations/new">Invite someone</a>
-    <a href="#settings/users/sign-in">Sign-in and home (two-step for everyone, single sign-on)</a>
+    <a href="#settings/users/home">Home network</a>
     <label><input type="checkbox" id="mock-not-owner"> Signed in as an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-many-accounts"${H.more ? " checked" : ""}> 30 accounts</label>`,
   );

@@ -436,8 +436,6 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   // 12 less the six the lines shown are.
   expect(now.textContent).toMatch(/And 6 more, slower\./);
   expect(within(now).getByRole("link", { name: "IP Geolocation by DB-IP" })).toBeTruthy();
-  // The network is no longer a later phase.
-  expect(screen.getByRole("region", { name: "Later phases" }).textContent).not.toMatch(/The network/);
 });
 
 test("the network says when nothing was sent, and nobody is being sent anything", async () => {

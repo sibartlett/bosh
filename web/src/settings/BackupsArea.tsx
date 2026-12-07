@@ -22,7 +22,7 @@ import {
   type BackupsPage,
   type Uploaded,
 } from "./backups";
-import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
+import { AreaHead, asError, Choose, fieldError, Section, useEdited, useSay } from "./common";
 import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
 
@@ -572,7 +572,6 @@ function Where({ data }: { data: BackupsPage }) {
       )}
       {save.error != null && !fieldError(save.error, "folder") && <Problem error={asError(save.error)} />}
       <p className="text-sm text-muted">{t("where.stay")}</p>
-      <LaterNote>{t("where.later")}</LaterNote>
     </Section>
   );
 }

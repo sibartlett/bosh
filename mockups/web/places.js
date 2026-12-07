@@ -122,8 +122,7 @@
         <div class="pb-head"><h2 id="cast-h">Casting</h2></div>
         ${A.sw("cast-on", "Cast to TVs on this network", true, "On: Bosh looks for Google Cast and AirPlay devices on your network, and lists them where people play.")}
       </section>
-      ${placesSection()}
-      <div class="later-note">${svg("clock")}<p>Watching away from home, the server’s addresses and relays come here in a later phase.</p></div>`;
+      ${placesSection()}`;
   }
 
   function redraw(focus) {

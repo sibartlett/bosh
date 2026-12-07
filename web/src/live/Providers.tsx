@@ -23,7 +23,6 @@ import {
   EmptyState,
   Field,
   Icon,
-  LaterBox,
   Notice,
   NumberStepper,
   Problem,
@@ -168,14 +167,6 @@ export function ProvidersPage() {
         </div>
       )}
       {items.length > 0 && <PauseBuffer />}
-      {items.length > 0 && (
-        <section aria-labelledby="live-later-h" className="flex max-w-[44rem] flex-col gap-3 border-t border-line pt-6">
-          <h2 id="live-later-h" className="font-display text-subheading">
-            {t("providers.later.title")}
-          </h2>
-          <LaterBox width="max-w-[44rem]">{t("providers.later.sharing")}</LaterBox>
-        </section>
-      )}
     </div>
   );
 }

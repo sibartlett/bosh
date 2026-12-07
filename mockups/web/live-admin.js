@@ -312,10 +312,6 @@
           ${big() ? `<div class="notice caution">${svg("alert")}<p>Some profiles may watch more than 1,000 channels. Favorites and pinned groups keeps Jellyfin’s apps quick.</p></div>` : ""}
         </fieldset>
         <form class="row" id="lva-folder-form" novalidate><div class="field grow"><label for="lva-folder">Recordings folder</label><input id="lva-folder" class="mono" value="${esc(T.folder)}" spellcheck="false" aria-describedby="lva-folder-hint"><p class="hint" id="lva-folder-hint">Where recordings are written. Each is then a copy in its show’s or movie’s library, as a file in this folder. 812 GB free.</p></div><button class="btn secondary">Save</button></form>
-      </section>
-      <section class="pb-section lva-sec" aria-labelledby="lva-share-h">
-        <div class="pb-head"><h2 id="lva-share-h">Sharing with paired servers</h2><span class="pill later-pill">${svg("clock")}Phase 2</span></div>
-        <div class="later-note">${svg("clock")}<p>When pairing comes, this is where you choose which groups a paired server’s viewers get, and the most connections each pairing may use. They only ever have what this home leaves, after the connections kept above.</p></div>
       </section>`;
   }
 

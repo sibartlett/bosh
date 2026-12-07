@@ -1786,11 +1786,7 @@
             : ""
         }
       </div>
-      <section class="dash-later" aria-labelledby="c-later"><h2 id="c-later">Later phases</h2>
-          <div class="later-pair">
-            <div class="later-note">${svg("clock")}<p><strong>Paired servers</strong>, with pairing in phases 2 and 4: what each one’s viewers use here, what this server uses of theirs, and what was relayed.</p></div>
-        </div>
-      </section>`;
+`;
     return frame("dashboard", body);
   }
   // Who Bosh is sending to now (DESIGN.md#sending-now): over the last 10

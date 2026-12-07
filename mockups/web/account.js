@@ -1168,7 +1168,7 @@
   });
 })();
 
-// Settings → Other apps: Quick Connect on or off; the rest comes later.
+// Settings → Other apps: Quick Connect on or off.
 (() => {
   const A = window.boshAdmin,
     { svg } = A;
@@ -1177,8 +1177,7 @@
   window.boshAreas["other-apps"] = {
     page: () => `<header class="area-head"><a class="area-back phone-only" href="#settings">${svg("left")}Settings</a><div class="area-title"><h1 tabindex="-1">Other apps</h1></div><p class="area-line">Jellyfin apps, like Swiftfin and Infuse, sign in to Bosh as to a Jellyfin server.</p></header>
       <section class="pb-section" aria-labelledby="oa-jf-h"><div class="pb-head"><h2 id="oa-jf-h">Jellyfin apps</h2><span class="saved-note" id="saved-oa" hidden>${svg("check")}Saved</span></div>
-        <div class="switch-row"><label class="switch" for="oa-qc"><input type="checkbox" role="switch" id="oa-qc"${on ? " checked" : ""} aria-describedby="oa-qc-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Quick Connect</span></label><p class="hint" id="oa-qc-desc">${on ? "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password." : "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password."}</p></div></section>
-      <div class="later-note">${svg("clock")}<p>Answering apps that look for servers on the network, Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh.</p></div>`,
+        <div class="switch-row"><label class="switch" for="oa-qc"><input type="checkbox" role="switch" id="oa-qc"${on ? " checked" : ""} aria-describedby="oa-qc-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Quick Connect</span></label><p class="hint" id="oa-qc-desc">${on ? "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password." : "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password."}</p></div></section>`,
     mount: () => {
       document.getElementById("oa-qc")?.addEventListener("change", (e) => {
         on = e.target.checked;

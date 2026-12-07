@@ -1142,7 +1142,9 @@ Automation and Notifications Upkeep, with their phases.
   characters, or none, with what's missing without it). Changing the
   language or country says what's fetched again in the background. The
   other areas, and the rest of these two, come with their phases; an
-  area's entry joins the list with it.
+  area's entry joins the list with it. Until then an area shows only
+  what's built: no note of what comes in a later version, no disabled
+  stand-in for it, and its line says what it does today.
 - Libraries has three tabs, each with its count: Libraries, Needs a match
   and Files with problems ([scanning.md](scanning.md#needs-a-match)). A
   library's card shows its scan as it runs (the stages found, read,

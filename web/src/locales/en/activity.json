@@ -117,11 +117,6 @@
       "lowTitle_one": "Space is low on the disk with {{names}}.",
       "lowTitle_other": "Space is low on the disks with {{names}}.",
       "lowLine": "Under 5 GB or 5% free. Each disk's row in Free space says what Bosh does about it."
-    },
-    "later": {
-      "title": "Later phases",
-      "liveTv": "<b>Live TV connections, by provider</b>, with Live TV in phase 3: each provider's connections in use against its limit, over time.",
-      "paired": "<b>Paired servers</b>, with pairing in phases 2 and 4: what each one's viewers use here, what this server uses of theirs, and what was relayed."
     }
   },
   "history": {

@@ -3,7 +3,7 @@
 // how they play, the transcoder's video conversions against its limit,
 // memory, what Bosh sent at home and away beside who it's sending to now,
 // and the processor, the computer's and Bosh's; then free space, a row per
-// disk; then what comes later. The server's numbers are the whole
+// disk. The server's numbers are the whole
 // machine's, whoever is looking; who it's sending to names only the
 // profiles Activity shows the viewer.
 import { useQuery } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { Segmented } from "../account/parts";
 import { andList, count, date, decimal, duration, size } from "../format";
 import { locale, t as word } from "../i18n";
 import { PlaceLine, placeName, PlacesCredit, type Place } from "../places";
-import { Icon, LaterBox, Notice, Problem, Skeleton } from "../ui";
+import { Icon, Notice, Problem, Skeleton } from "../ui";
 import { ChartCard, type Series } from "./Chart";
 import { knownZone } from "./work";
 import {
@@ -128,7 +128,6 @@ export function Dashboard() {
       {dashboard.data && (
         <Charts data={dashboard.data} range={range} disks={server.data?.disks} disksError={server.error} />
       )}
-      <Later />
     </div>
   );
 }
@@ -597,27 +596,6 @@ function FreeSpace({ disks, error }: { disks?: Disk[]; error: Error | null }) {
           })}
         </ul>
       )}
-    </section>
-  );
-}
-
-/** What the dashboard has later, said as to come: notes under a small heading, not cards. */
-function Later() {
-  const { t } = useTranslation("activity");
-  return (
-    <section className="dash-later" aria-labelledby="c-later">
-      <h2 id="c-later">{t("dashboard.later.title")}</h2>
-      <div className="later-pair">
-        {(["liveTv", "paired"] as const).map((note) => (
-          <LaterBox key={note} width="max-w-none">
-            <Trans
-              t={t}
-              i18nKey={`dashboard.later.${note}`}
-              components={{ b: <strong className="font-semibold text-ink-soft" /> }}
-            />
-          </LaterBox>
-        ))}
-      </div>
     </section>
   );
 }

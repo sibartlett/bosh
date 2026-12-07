@@ -89,8 +89,7 @@
     "saving": "Saving…",
     "saved": "Saved. The next backup goes there; the others stay where they are.",
     "backToData": "Use the data folder again",
-    "stay": "Backups already made stay where they are.",
-    "later": "A second copy in a bucket or on WebDAV comes in a later version."
+    "stay": "Backups already made stay where they are."
   },
   "keys": {
     "title": "The server's keys",

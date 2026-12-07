@@ -736,25 +736,6 @@ a.prof-row:hover .nav-go {
   max-width: 300px;
   margin-top: 12px;
 }
-.lim-later .pb-head .pill {
-  margin-left: 0;
-}
-.lim-later-set {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-.lim-later-set .switch {
-  cursor: default;
-  color: var(--color-ink-soft);
-}
-.lim-later-set .track {
-  background: var(--color-well);
-}
-.lim-later .area-sub {
-  color: var(--color-muted);
-}
 
 /* What a profile sees: the lens beside the editor */
 .seen-panel {
@@ -1074,7 +1055,7 @@ a.prof-row:hover .nav-go {
   margin: 0;
 }
 
-/* Users → Sign-in and home */
+/* Account → Sign-in */
 .si-who {
   display: block;
   margin: 12px 0 0;
@@ -1095,39 +1076,6 @@ a.prof-row:hover .nav-go {
 }
 .si-apps {
   margin-top: 12px;
-}
-.sso-set {
-  border: 0;
-  margin: 16px 0 0;
-  padding: 0;
-  min-width: 0;
-  display: grid;
-  gap: 14px;
-  max-width: 760px;
-}
-.sso-set input:disabled {
-  background: var(--color-well);
-  color: var(--color-muted);
-  border-style: dashed;
-}
-.sso-set .switch {
-  cursor: default;
-  color: var(--color-ink-soft);
-}
-.sso-set .track {
-  background: var(--color-well);
-}
-.sso-set .switch-row {
-  margin-top: 0;
-}
-.sso-h {
-  margin: 8px 0 0;
-  font: 500 var(--text-md) var(--font-sans);
-}
-.sso-set .row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
 }
 .home-list {
   list-style: none;
@@ -2215,7 +2163,6 @@ body.is-restoring {
   }
   .lim-row,
   .ap-langs,
-  .sso-set .row,
   .adm .dialog-form .row {
     grid-template-columns: 1fr;
   }
