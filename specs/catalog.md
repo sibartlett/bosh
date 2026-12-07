@@ -811,13 +811,15 @@ works' posters (not yet composed by the server).
   order. Asked again with the same key, it's served, not made again, so
   profiles left the same first works (a collection made for whoever is
   looking, say) share one picture, and it's remade only when one of those
-  posters or the layout changes. (The blob store has no cleaning of
-  unreferenced pictures yet; when it has, keys no collection still names
-  go with it.)
+  posters or the layout changes. Each key records when a listing last
+  named it, to the day; when a cover is made, keys no listing has named
+  for 30 days are forgotten, and their pictures leave the blob store
+  unless something else names the same blob. (The blob store has no
+  wider cleaning of unreferenced pictures yet.)
 - **Derived, so not backed up**: a composed cover is made from what the
   server has, like a resized copy, so it isn't kept. Its key records live
-  in their own table (`composed_covers`: key, the posters' hashes, and
-  the blob once made), never among a
+  in their own table (`composed_covers`: key, the posters' hashes, the
+  blob once made, and when it was last named), never among a
   work's or a collection's chosen pictures. Backups add only the pictures
   the catalog lists as uploads (`uploaded_pictures`, an allow list), so a
   blob that only that table names is never added, and the backup empties
@@ -832,7 +834,7 @@ works' posters (not yet composed by the server).
 - **Safe to clear**: emptying `composed_covers` and removing the blobs
   nothing else names loses nothing: every cover is made again when next
   asked for. A blob that's also another picture (the same bytes) stays,
-  as the blob store's cleaning removes only what nothing names. A "clear
+  as forgetting a cover removes only what nothing else names. A "clear
   the cache" action (none in the interface yet), a layout version bump
   and a restore all rely on this.
 - **Served as any picture**: at the collection's poster address, keyed
