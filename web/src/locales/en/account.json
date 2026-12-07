@@ -15,7 +15,7 @@
     },
     "sign-in": {
       "name": "Sign-in",
-      "line": "Password and two-step sign-in."
+      "line": "Your password."
     },
     "sessions": {
       "name": "Sessions",
@@ -37,8 +37,6 @@
   "goToProfile": "Go to your Profile",
   "saved": "Saved",
   "cancel": "Cancel",
-  "later": "Later",
-  "phase1d": "Phase 1d",
   "profile": {
     "line": "How Bosh looks and sounds for you. Only this profile changes.",
     "who": "Name and picture",
@@ -161,13 +159,7 @@
     "change": "Change password",
     "changing": "Changing…",
     "changedOut": "Password changed. Everything else is signed out; this browser stays.",
-    "changedStay": "Password changed. Everything stays signed in.",
-    "twoStep": "Two-step sign-in",
-    "twoStepLater": "A code from an authenticator app after your password, so a password alone can't get in, with recovery codes for a lost phone. Turning it on, moving it to another app and new recovery codes come in phase 1d.",
-    "passkeys": "Passkeys",
-    "passkeysLater": "Signing in with your fingerprint, face or a security key is being considered. If it comes, your passkeys are listed here.",
-    "sso": "Single sign-on",
-    "ssoLater": "Once the server signs in through a provider like Authentik, link your identity here, or unlink it."
+    "changedStay": "Password changed. Everything stays signed in."
   },
   "sessions": {
     "line": "Browsers signed in to your account, with where and when. Each lasts 30 days from its last use.",

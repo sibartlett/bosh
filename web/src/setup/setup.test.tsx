@@ -867,7 +867,11 @@ test("a shows library added says it fills later, and the end doesn't say it's be
   expect(await within(screen.getByRole("main")).findByText(/Bosh reads movie libraries for now/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  expect(await screen.findByText(/so yours fills in a later version/)).toBeTruthy();
+  expect(
+    await screen.findByText(
+      "Bosh reads movie libraries for now. Add a movie library, and Home fills as Bosh reads it.",
+    ),
+  ).toBeTruthy();
   expect(screen.queryByText(/It's reading/)).toBeNull();
 });
 
@@ -991,7 +995,7 @@ test("the end of setup with movies and shows says only the films arrive now", as
   start("/setup/ready");
   expect(
     await screen.findByText(
-      "It's reading your movie library now. Films arrive on Home as they're found, and each plays as soon as it's there. Your other library fills in a later version.",
+      "It's reading your movie library now. Films arrive on Home as they're found, and each plays as soon as it's there.",
     ),
   ).toBeTruthy();
 });

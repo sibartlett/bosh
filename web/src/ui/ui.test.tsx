@@ -12,7 +12,6 @@ import {
   EmptyState,
   Field,
   IconButton,
-  LaterBox,
   LoadBoundary,
   Menu,
   Notice,
@@ -545,14 +544,6 @@ test("Enter in a number field submits what's typed, not what was there", async (
   await userEvent.type(field, "12{Enter}");
   await waitFor(() => expect(submitted).toHaveBeenCalledWith(12));
   expect(submitted).toHaveBeenCalledTimes(1);
-});
-
-test("a later phase is a dashed box with a clock, not a notice (#173)", () => {
-  render(<LaterBox>Passkeys come in a later version.</LaterBox>);
-  const box = screen.getByText("Passkeys come in a later version.").parentElement as HTMLElement;
-  expect(box.className).toContain("border-dashed");
-  expect(box.querySelector("svg")).toBeTruthy();
-  expect(screen.queryByRole("status")).toBeNull();
 });
 
 function Editing(props: { saving?: boolean; onClosed: () => void }) {

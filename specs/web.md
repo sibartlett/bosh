@@ -1070,6 +1070,9 @@ Under the profile's picture → Account:
 - **Sign-in**: password (changing it asks whether to sign out elsewhere,
   checked by default; [accounts.md](accounts.md#passwords)), passkeys,
   two-step sign-in, the single sign-on identity linked (link or unlink).
+  Built as the password alone: the others join it as they're built, with
+  no place or note for them before, as Administration's areas do
+  ([below](#administration)).
 - **Sessions**: browsers signed in, with where and when; sign out one or
   everywhere.
 - **Apps and devices**: app grants, Jellyfin tokens, app passwords (new:

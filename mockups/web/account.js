@@ -1,8 +1,7 @@
 // Account (phase 1b): the person's own pages, under the user menu's top
 // row. Profile and Quick Connect for every profile; the account's profiles,
-// sign-in, sessions and apps for its main profile. Passkeys and single
-// sign-on show their place, for later phases; Notifications and Your data
-// join the side list when they're built, not before.
+// sign-in, sessions and apps for its main profile. Notifications and Your
+// data join the side list when they're built, not before.
 // Loaded after household.js and users.js.
 (() => {
   const A = window.boshAdmin,
@@ -398,14 +397,6 @@
             : `<p class="area-sub">A code from an authenticator app after your password, so a password alone can't get in.${required ? " <strong>This server requires it</strong>: you set it up when you signed in." : ""}</p><button type="button" class="btn primary" data-2s-on>Turn on…</button>`
         }
         <p class="hint si-apps">Jellyfin's apps can't ask for a code, so with two-step on, sign them in with Quick Connect or an app password.</p>
-      </section>
-      <section class="pb-section" aria-labelledby="si-pk-h">
-        <div class="pb-head"><h2 id="si-pk-h">Passkeys</h2><span class="pill later-pill">${svg("clock")}Later</span></div>
-        <div class="later-note">${svg("clock")}<p>Signing in with your fingerprint, face or a security key is being considered. If it comes, your passkeys are listed here.</p></div>
-      </section>
-      <section class="pb-section" aria-labelledby="si-sso-h">
-        <div class="pb-head"><h2 id="si-sso-h">Single sign-on</h2><span class="pill later-pill">${svg("clock")}Phase 1d</span></div>
-        <div class="later-note">${svg("clock")}<p>Once the server signs in through a provider like Authentik, link your identity here, or unlink it.</p></div>
       </section>`;
   }
 

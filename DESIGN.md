@@ -3510,9 +3510,8 @@ Settings shows only what's built. What a later phase adds isn't drawn
 there: no notes saying what comes in a later version, no disabled
 stand-ins, no phase pills. A whole area or page that isn't built isn't
 listed either ([The shell](#the-shell)), and an area's line says what it
-does today. Account → Sign-in still draws two-step sign-in, passkeys and
-single sign-on where they'll go, as a disabled fieldset with a phase pill
-or a `.later-note` (a dashed box with a clock). **More like this in Kids
+does today. Account → Sign-in is the same: it shows the password until
+two-step sign-in, passkeys and single sign-on are built. **More like this in Kids
 Movies** (a later phase) will sit under an unavailable work's notice and
 on Nothing here, offering works the profile can play from the same
 library; it isn't drawn, since those pages face the person watching.

@@ -60,11 +60,6 @@
 .adm .notice.ceiling > .adm-icon {
   color: var(--color-ink-soft);
 }
-.adm .pill.later-pill {
-  background: transparent;
-  border: 1px dashed var(--color-line-strong);
-  color: var(--color-muted);
-}
 .adm .pill .adm-icon {
   width: 14px;
   height: 14px;
