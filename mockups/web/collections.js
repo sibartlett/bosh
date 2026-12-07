@@ -2666,6 +2666,14 @@
       m.className = "flyout more-menu card-menu";
       m.popover = "auto";
       document.body.append(m);
+      // The page scrolling or the window changing size places it again,
+      // keeping its side as a second level does.
+      const again = (ev) => {
+        if (!m.matches(":popover-open") || (ev.target instanceof Node && m.contains(ev.target))) return;
+        placeCardMenu();
+      };
+      addEventListener("scroll", again, true);
+      addEventListener("resize", again);
       // Backing out (Escape, or a press outside) returns focus to the card's ⋯.
       m.addEventListener("toggle", (ev) => {
         if (cardTrigger?.matches(".card-more"))
@@ -2699,19 +2707,60 @@
       `${ic("star")}<span>${r ? `Rated ${starShort(r)}<small>${starWords(r)}</small>` : "Rate"}</span>`,
     );
   };
-  function placeCardMenu() {
+  // Under the ⋯ when the whole menu fits; else beside the card (right, or
+  // left in the last column), top at the caption line, slid up to fit;
+  // else above the caption line. Never over the sidebar. A second level
+  // keeps a side beside the card; under the ⋯, only while all of it fits.
+  // Otherwise (`hold`: a note, the page scrolling) it keeps its side. A
+  // playlist's row opens under or over the row, never beside it.
+  let cardSide = null,
+    cardLevel = null;
+  function placeCardMenu(hold = true) {
     const m = cardMenu(),
       b = cardTrigger;
     if (phone() || !b?.isConnected) {
       m.style.cssText = "";
       return;
     }
+    m.style.maxHeight = "";
     const r = b.getBoundingClientRect(),
+      c = (b.closest(".card") || b.parentElement).getBoundingClientRect(),
+      col = document.getElementById("view")?.getBoundingClientRect() || { left: 0, right: innerWidth },
       w = m.offsetWidth,
-      h = m.offsetHeight;
+      h = m.scrollHeight + m.offsetHeight - m.clientHeight,
+      lo = Math.max(col.left, 0) + 12,
+      hi = Math.min(col.right, innerWidth) - 12,
+      tall = innerHeight - 24;
+    // A playlist's row is its own caption line; a card's is the ⋯'s.
+    const row = !!b.closest(".pl-card"),
+      cap = row ? c.top : r.top,
+      foot = Math.max(r.bottom, c.bottom),
+      outer = Math.max(c.right, r.right),
+      inner = Math.min(c.left, r.left);
+    const room = {
+      below: innerHeight - 12 - foot - 4,
+      above: cap - 16,
+      right: !row && outer + 8 >= lo && hi - outer - 8 >= w ? tall : 0,
+      left: !row && inner - 8 <= hi && inner - 8 - lo >= w ? tall : 0,
+    };
+    const beside = (s) => s === "right" || s === "left";
+    let side =
+      cardSide && (beside(cardSide) ? room[cardSide] > 0 : hold || room[cardSide] >= h)
+        ? cardSide
+        : ["below", "right", "left", "above"].find((s) => room[s] >= h) ||
+          ["right", "left"].find((s) => room[s] > 0) ||
+          (room.below >= room.above ? "below" : "above");
+    cardSide = side;
     m.style.inset = "auto";
-    m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
-    m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
+    const max = Math.max(room[side], Math.min(160, tall));
+    m.style.maxHeight = max + "px";
+    m.style.left =
+      (side === "right" ? outer + 8 : side === "left" ? inner - 8 - w : Math.max(lo, Math.min(r.right - w, hi - w))) +
+      "px";
+    const inside = (y) => Math.max(12, Math.min(y, innerHeight - 12 - max)) + "px";
+    if (side === "below") m.style.top = inside(foot + 4);
+    else if (side === "above") m.style.bottom = inside(innerHeight - cap + 4);
+    else m.style.top = Math.max(12, Math.min(cap, innerHeight - 12 - Math.min(h, tall))) + "px";
   }
   function drawCardMenu(focus) {
     const m = cardMenu(),
@@ -2731,7 +2780,8 @@
         st.manage ? `${st.items.trim() ? "<hr>" : ""}${levelItem("manage", `${ic("edit")}<span>Manage</span>`)}` : ""
       }`;
     }
-    placeCardMenu();
+    placeCardMenu(cardLevel === st.level);
+    cardLevel = st.level;
     setTimeout(
       () =>
         (
@@ -2758,6 +2808,7 @@
     }
     cardState = { title, items, manage, rate, level: "" };
     pickTrigger = cardTrigger = b;
+    cardSide = cardLevel = null;
     m.showPopover();
     b.setAttribute("aria-expanded", "true");
     drawCardMenu();

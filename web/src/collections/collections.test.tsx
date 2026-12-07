@@ -334,9 +334,11 @@ test("an administrator reads how a smart collection is kept, and pins it to the 
   await user.click(screen.getByRole("button", { name: "More" }));
   const menu = await screen.findByRole("dialog", { name: "More for Top Unwatched" });
   expect(within(menu).getByText("Library sync puts it back at its next run")).toBeTruthy();
-  expect(within(menu).getByRole("menuitemcheckbox", { name: /^Home/ }).getAttribute("aria-checked")).toBe("true");
+  // Each row a toggle, in a group named for what they show it as.
+  const rows = within(menu).getByRole("group", { name: "Show as a row on" });
+  expect(within(rows).getByRole("button", { name: /^Home/ }).getAttribute("aria-pressed")).toBe("true");
   await waitFor(() => expect(within(menu).getByText("Row 2 of 2, for everyone")).toBeTruthy());
-  await user.click(within(menu).getByRole("menuitemcheckbox", { name: /^Movies home/ }));
+  await user.click(within(rows).getByRole("button", { name: /^Movies home/ }));
   expect(await screen.findByText("Now row 1 on Movies home.")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Arrange the rows" }).getAttribute("href")).toBe("/libraries/l1/rows");
   await user.click(screen.getByRole("button", { name: "Undo" }));
@@ -749,7 +751,7 @@ test("a poster's ⋯ opens its menu by keyboard, and adds to a playlist from the
   const menu = await screen.findByRole("dialog", { name: "Tenet" });
   expect(within(menu).getByRole("button", { name: "Add to My List" })).toBeTruthy();
   expect(within(menu).getByRole("button", { name: /Mark as watched/ })).toBeTruthy();
-  await user.click(within(menu).getByRole("button", { name: "Add to a playlist" }));
+  await user.click(within(menu).getByRole("button", { name: /^Add to a playlist/ }));
   const picker = await screen.findByRole("dialog", { name: "Add Tenet to a playlist" });
   await user.click(await within(picker).findByRole("checkbox", { name: /Family Night/ }));
   expect(await within(picker).findByText("Added to Family Night, as number 6.")).toBeTruthy();

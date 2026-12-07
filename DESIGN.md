@@ -1168,7 +1168,20 @@ with focus, which is tinted.
   stop of its own, or a grid would have twice as many: the context-menu
   key or Shift+F10 on a card opens it, as a long-press does, and a screen
   reader reaches it as a button. Backing out returns focus to it. It
-  opens the card's menu. **A card's ⋯ holds what its page's More holds,
+  opens the card's menu, in full: under the ⋯, its end at the ⋯'s end,
+  when the whole menu fits there; otherwise beside the card, on its right
+  (its left in the last column, or where the right has no room), its top
+  level with the caption line and slid up only as far as the menu needs,
+  over the neighboring cards but never its own; above the caption line
+  only when neither side has room. The sidebar counts as no room: a menu
+  never covers it. It scrolls within itself only where it fits nowhere,
+  as in a very short window. A second level beside the card keeps
+  its side, re-fitted up and down; one too tall to fit whole under the ⋯
+  is placed again, as the first level is. Once a level has settled it keeps
+  its place, scrolling rather than move if a note makes it taller. In a
+  right-to-left language the left side comes first. On a
+  playlist's row the row is the caption line: the menu opens under or
+  over the row, never beside it. **A card's ⋯ holds what its page's More holds,
   with the administrators' items behind Manage, but for Change the order,
   which needs the page to see the order.** Two items open a second
   level inside the menu, ending in a chevron: **Rate**, the page's five
@@ -1196,8 +1209,8 @@ with focus, which is tinted.
     Scan its folder.
   - **A collection**: Play and Shuffle; Manage holds Edit (or Edit the
     rule), **Show as a row on Home** and **on its library's home** (each a
-    check with where it sits; said as the page says it, with no Undo, as
-    the check takes it back), **Choose artwork** and **Delete the
+    check with where it sits; the menu stays open and its foot says it as
+    the page's note does, with Undo and Arrange the rows), **Choose artwork** and **Delete the
     collection**. Delete asks the page's question over the grid; once done,
     the card leaves the grid, focus moves to the next card (the one before
     if it was last; with none left, Clear the search, the empty state's New collection, else the page's heading) and "Deleted" with its name is said. As on the page, there's no

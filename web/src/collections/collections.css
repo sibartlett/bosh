@@ -221,7 +221,7 @@
 .more-menu .cl-danger > svg {
   color: var(--color-danger);
 }
-.more-menu [role="menuitemcheckbox"][aria-checked="true"] > svg {
+.more-menu [aria-pressed="true"] > svg {
   color: var(--color-primary-strong);
 }
 .cl-tools {
@@ -2216,4 +2216,85 @@
 .cl-art-text small {
   color: var(--color-muted);
   font-size: var(--text-xs);
+}
+
+/* ---- A card's menu: its second level (Rate, Manage) ---- */
+/* The item that opens one ends with a chevron; the level's top has a back
+   step named for the card, and Done on phones, as the first level has. */
+.card-menu [data-card-level] > span {
+  flex: 1;
+  display: grid;
+}
+.card-menu [data-card-level] .menu-chev {
+  align-self: center;
+  color: var(--color-muted);
+}
+.card-menu [data-card-level]:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+[dir="rtl"] .card-menu .menu-chev,
+[dir="rtl"] .card-menu .menu-back > .icon {
+  transform: scaleX(-1);
+}
+.card-menu .menu-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-line);
+  padding-bottom: 4px;
+}
+.more-menu.card-menu .menu-back {
+  align-items: center;
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+  padding-inline-start: 4px;
+  font-weight: 600;
+}
+.card-menu .menu-back > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-menu .my-stars {
+  padding: 4px 6px;
+}
+.card-menu .rate-value {
+  padding: 0 10px;
+}
+@media (max-width: 680px) {
+  .card-menu .my-stars {
+    justify-content: center;
+  }
+  .card-menu .rate-value {
+    text-align: center;
+  }
+}
+
+/* ---- A playlist's row: its ⋯ at the row's end ---- */
+.pl-card .pl-row {
+  padding-inline-end: 52px;
+}
+.pl-card .card-more {
+  top: 50%;
+  bottom: auto;
+  right: auto;
+  inset-inline-end: 4px;
+  transform: translateY(-50%);
+}
+@media (pointer: coarse) {
+  .pl-card .card-more {
+    right: auto;
+    inset-inline-end: 0;
+  }
+}
+
+/* A card's menu scrolls within the room by its ⋯ (CardMenu.tsx, useSpot). */
+@media (min-width: 681px) {
+  .card-float > * {
+    max-height: var(--float-max, calc(100dvh - 80px));
+  }
 }

@@ -1419,9 +1419,31 @@ export function MoreMenu(props: {
         )}
       </Menu>
       {lists.pickers}
+      <WorkManageDialog work={work} which={dialog} onClose={close} onDone={onDone} />
+    </div>
+  );
+}
+
+/** The administrators' dialogs from More, or a card's Manage: Fix (or Choose) the match, Edit details, Choose artwork. */
+export function WorkManageDialog({
+  work,
+  which,
+  onClose,
+  onDone,
+}: {
+  work: WorkDetail;
+  which: "fix" | "edit" | "art" | null;
+  onClose: () => void;
+  onDone: (flash: Flash) => void;
+}) {
+  const { t } = useTranslation("work");
+  const tmdb = work.ids.find((id) => id.provider === "tmdb")?.value;
+  const matchWord = tmdb ? t("more.fixMatch") : t("more.chooseMatch");
+  return (
+    <>
       <Dialog
-        open={dialog === "fix"}
-        onClose={close}
+        open={which === "fix"}
+        onClose={onClose}
         title={matchWord}
         className="adm-dialog wide"
         description={
@@ -1442,13 +1464,13 @@ export function MoreMenu(props: {
             t("fix.none")
           )
         }
-        actions={<Button onClick={close}>{t("fix.cancel")}</Button>}
+        actions={<Button onClick={onClose}>{t("fix.cancel")}</Button>}
       >
-        <FixBody work={work} current={tmdb} onClose={close} onDone={onDone} />
+        {which === "fix" && <FixBody work={work} current={tmdb} onClose={onClose} onDone={onDone} />}
       </Dialog>
-      {dialog === "edit" && <EditDialog work={work} onClose={close} />}
-      {dialog === "art" && <ArtworkDialog work={work} onClose={close} />}
-    </div>
+      {which === "edit" && <EditDialog work={work} onClose={onClose} />}
+      {which === "art" && <ArtworkDialog work={work} onClose={onClose} />}
+    </>
   );
 }
 
@@ -1774,7 +1796,8 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
     },
     onSuccess: (answer: WorkFields, sent) => {
       client.setQueryData(key, answer);
-      void client.invalidateQueries({ queryKey: ["work", work.id] });
+      // Its page, and every card that shows it, with its new title.
+      void refreshWatchState(client, work.id);
       const title = valueText(answer.fields.find((f) => f.field === "title")?.value) || work.title;
       const named = andList(sent.map(([info]) => fieldLabel(info.field).toLocaleLowerCase(locale())));
       onClose();
@@ -2037,7 +2060,8 @@ function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => voi
       ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["artwork", work.id] });
-      void client.invalidateQueries({ queryKey: ["work", work.id] });
+      // Its page, and every card that shows it, with its new poster.
+      void refreshWatchState(client, work.id);
       const shown = changed.filter((k) => draft[k.kind] != null).map((k) => k.kind);
       const auto = changed.filter((k) => draft[k.kind] == null).map((k) => k.kind);
       const words = [t("art.saved")];
