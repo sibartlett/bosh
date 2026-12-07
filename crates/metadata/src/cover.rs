@@ -174,6 +174,18 @@ pub async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[Str
     }
     let Some(hash) = compose(blobs, posters).await? else { return Ok(None) };
     catalog.cover_made(key, posters, Some(&hash)).await.map_err(io::Error::other)?;
+    // A new cover is when old ones pile up: those no listing has named for
+    // a month go, pictures and all.
+    match catalog.forget_unseen_covers().await {
+        Ok(gone) => {
+            for old in gone {
+                if let Err(err) = blobs.remove(&old).await {
+                    tracing::warn!("an old cover's picture can't be removed: {err}");
+                }
+            }
+        }
+        Err(err) => tracing::warn!("old covers can't be forgotten: {err}"),
+    }
     Ok(Some(hash))
 }
 

@@ -663,6 +663,9 @@ impl MovingIn {
                 self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
                 // Finished as far as it can be without its titles when
                 // Plex won't give them: a later move adds those it lacks.
+                // Its poster and background, should it have halted while
+                // Plex was asked for them: keeps what's chosen here since.
+                self.bring_collection_art(server, token, item, collection.id).await?;
                 let works = (!unread).then_some(works.as_slice());
                 return self.finish_collection(run, here, item, works, &collection, made).await;
             }
@@ -705,6 +708,7 @@ impl MovingIn {
                         let changed = if same { catalog.change_collection(earlier.id, change).await } else { Ok(None) };
                         match changed {
                             Ok(Some(made)) => {
+                                self.bring_collection_art(server, token, item, made.id).await?;
                                 let works = (!unread).then_some(works.as_slice());
                                 return self.finish_collection(run, here, item, works, &made, smart).await;
                             }

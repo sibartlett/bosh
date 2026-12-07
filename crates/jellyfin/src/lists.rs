@@ -85,6 +85,26 @@ async fn box_sets(
     Ok(found)
 }
 
+/// Whether the caller sees any collection, as [`box_sets`] lists them:
+/// stopping at the first, and with no covers looked at.
+async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
+    let catalog = &jellyfin.inner.catalog;
+    let access = &caller.limits.access;
+    let profile = caller.token.profile;
+    for seen in crate::items::libraries(jellyfin, caller).await? {
+        for collection in catalog.library_collections(seen.id).await? {
+            if collection.builtin.is_some() {
+                continue;
+            }
+            let (_, count) = catalog.collection_works(access, profile, &collection, None, 0, 1).await?;
+            if count > 0 || catalog.listed_when_empty(access, profile, &collection).await? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// The box set `id`, if the caller sees it: in a library it sees, as
 /// [`box_sets`] says, or any but a built-in one for an administrator.
 async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(Collection, CollectionLook)>> {
@@ -243,11 +263,17 @@ pub(crate) async fn list_picture(
     let catalog = &jellyfin.inner.catalog;
     let asked_tag = q.get("tag");
     let collection = catalog.collection(id).await?;
-    let box_set = match collection {
-        Some(_) => false,
-        None => catalog.box_set_entry(id).await?.is_some(),
+    let entry = match collection {
+        Some(_) => None,
+        None => catalog.box_set_entry(id).await?,
     };
+    let box_set = entry.is_some();
     if collection.is_some() || box_set {
+        // A hidden box set is an administrator's alone: nothing without a
+        // token.
+        if caller.is_none() && entry.as_ref().is_some_and(|e| e.hidden) {
+            return Err(JfError::NotFound);
+        }
         // A composed cover named by a tag given for this one.
         if caller.is_none()
             && kind == "poster"
@@ -382,7 +408,7 @@ async fn playlists_view(jellyfin: &Jellyfin) -> Item {
 /// something.
 pub(crate) async fn views(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
     let mut views = Vec::new();
-    if !box_sets(jellyfin, caller, None).await?.is_empty() {
+    if any_box_set(jellyfin, caller).await? {
         views.push(collections_view(jellyfin).await);
     }
     if !tmdb_box_sets(jellyfin, caller).await?.is_empty() {

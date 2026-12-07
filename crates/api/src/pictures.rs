@@ -10,10 +10,9 @@
 //! (catalog.md#a-collections-cover).
 
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{Cover, Picture};
 use metadata::picture::Format;
@@ -131,11 +130,15 @@ async fn serve_composed(
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn add(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
-    if let Err(response) = manager(&state, &headers).await {
+pub(crate) async fn add(State(state): State<AppState>, request: axum::extract::Request) -> Response {
+    // Who's asking first: the body is read only for an administrator.
+    if let Err(response) = manager(&state, request.headers()).await {
         return *response;
     }
-    let bytes = body.to_vec();
+    let bytes = match axum::body::to_bytes(request.into_body(), UPLOAD_AT_MOST).await {
+        Ok(body) => body.to_vec(),
+        Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+    };
     let (bytes, seen) = match tokio::task::spawn_blocking(move || {
         let seen = metadata::resize::seen(&bytes);
         (bytes, seen)

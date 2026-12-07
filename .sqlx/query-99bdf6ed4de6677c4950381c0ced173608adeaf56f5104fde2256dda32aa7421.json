@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT key AS \"key!\" FROM composed_covers WHERE key IN (SELECT value FROM json_each(?1))",
+  "query": "DELETE FROM composed_covers WHERE seen < ?1 RETURNING blob AS \"blob?: String\"",
   "describe": {
     "columns": [
       {
-        "name": "key!",
+        "name": "blob?: String",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "composed_covers",
-            "name": "key"
+            "name": "blob"
           }
         }
       }
@@ -19,8 +19,8 @@
       "Right": 1
     },
     "nullable": [
-      false
+      true
     ]
   },
-  "hash": "2eedcaf33e3e148bdd690058c1d5a9e33df18385ad9540338117b2a7c0fd12b5"
+  "hash": "99bdf6ed4de6677c4950381c0ced173608adeaf56f5104fde2256dda32aa7421"
 }

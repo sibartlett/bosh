@@ -227,3 +227,30 @@ async fn a_composed_cover_is_kept_by_its_key_until_made() {
         Some((vec!["p1".to_owned()], Some("made".to_owned())))
     );
 }
+
+#[tokio::test]
+async fn covers_no_listing_names_for_a_month_are_forgotten_with_their_pictures() {
+    let f = fixture().await;
+    let a = f.film(1, 0, MOVIES, false).await;
+    let b = f.film(2, 0, MOVIES, false).await;
+    let old = f.collection("Old", vec![a]).await;
+    let still = f.collection("Still", vec![b]).await;
+    let cover_of = |look: catalog::CollectionLook| match look.poster {
+        Some(Cover::Composed(cover)) => cover,
+        _ => panic!("composed"),
+    };
+    let old = cover_of(f.look(&Access::everything(), &old).await);
+    let still = cover_of(f.look(&Access::everything(), &still).await);
+    let hash = |c: char| c.to_string().repeat(64);
+    f.catalog.cover_made(&old.key, &old.posters, Some(&hash('a'))).await.unwrap();
+    f.catalog.cover_made(&still.key, &still.posters, Some(&hash('b'))).await.unwrap();
+    // Twenty days on, one is listed again; forty days on, the other has
+    // gone unnamed past a month.
+    f.clock.advance(std::time::Duration::from_secs(20 * 86_400));
+    f.catalog.remember_covers(&[&still]).await.unwrap();
+    assert!(f.catalog.forget_unseen_covers().await.unwrap().is_empty());
+    f.clock.advance(std::time::Duration::from_secs(20 * 86_400));
+    assert_eq!(f.catalog.forget_unseen_covers().await.unwrap(), vec![hash('a')]);
+    assert!(f.catalog.composed_cover(&old.key).await.unwrap().is_none());
+    assert!(f.catalog.composed_cover(&still.key).await.unwrap().is_some());
+}

@@ -450,15 +450,28 @@ pub(crate) async fn change(
         Err(err) => return internal(&err),
     }
     let changing = request.poster.is_some() || request.backdrop.is_some();
+    // Every pick is checked before any is written: a change is whole or
+    // refused.
+    let mut picks = Vec::new();
     for (kind, pick) in [("poster", request.poster), ("backdrop", request.backdrop)] {
         let Some(pick) = pick else { continue };
         let Some(art) = box_set_art(&state, pick).await else {
             return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response();
         };
+        match state.catalog.box_set_art_fits(id, kind, &art).await {
+            Ok(true) => picks.push((kind, art)),
+            Ok(false) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
+            Err(err) => return internal(&err),
+        }
+    }
+    for (kind, art) in picks {
         match state.catalog.set_box_set_art(id, kind, art).await {
             Ok(true) => {}
             Ok(false) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
-            Err(err) => return internal(&err),
+            Err(err) => {
+                state.hub.publish(crate::events::Event::box_set_changed(id));
+                return internal(&err);
+            }
         }
     }
     if changing && let Err(err) = metadata::artwork::queue(&state.jobs, jobs::Class::Waiting).await {

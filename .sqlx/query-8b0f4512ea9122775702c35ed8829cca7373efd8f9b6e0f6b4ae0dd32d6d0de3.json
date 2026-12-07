@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE composed_covers SET seen = ?2\n                 WHERE key IN (SELECT value FROM json_each(?1)) AND seen < ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "8b0f4512ea9122775702c35ed8829cca7373efd8f9b6e0f6b4ae0dd32d6d0de3"
+}

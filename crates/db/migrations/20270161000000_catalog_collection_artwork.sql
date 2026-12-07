@@ -23,9 +23,15 @@ ALTER TABLE box_sets ADD COLUMN backdrop_choice TEXT;
 -- backed up (a backup empties this table in its copy) and safe to clear.
 -- `key` is the layout's version and the posters' hashes, hashed; `posters`
 -- the hashes, as a JSON array, to make it again; `blob` the picture made,
--- NULL until it's made.
+-- NULL until it's made; `seen` when a listing last named it (milliseconds,
+-- to the day): one unseen for 30 days is forgotten, its picture with it.
 CREATE TABLE composed_covers (
     key               TEXT PRIMARY KEY,
     posters           TEXT NOT NULL,
-    blob              TEXT
+    blob              TEXT,
+    seen              INTEGER NOT NULL DEFAULT 0
 ) WITHOUT ROWID;
+
+-- TMDB's picture of a box set stays chosen beneath an owner's, and so
+-- fetched: what a profile that may not see a chosen film is shown.
+UPDATE artwork SET chosen = 1 WHERE box_set_id IS NOT NULL AND source = 'provider';

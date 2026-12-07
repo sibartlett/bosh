@@ -73,6 +73,19 @@ impl Blobs {
         tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)?
     }
 
+    /// Removes the blob with `hash`, if it's there: only for one nothing
+    /// refers to, as a composed cover no longer named (its copies at other
+    /// sizes leave the picture cache in their turn).
+    pub async fn remove(&self, hash: &str) -> io::Result<()> {
+        let Some(path) = path_of(&self.root, hash) else {
+            return Ok(());
+        };
+        match tokio::fs::remove_file(path).await {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether the blob with `hash` is in the store (not read: whole or not).
     pub async fn read_exists(&self, hash: &str) -> bool {
         match path_of(&self.root, hash) {

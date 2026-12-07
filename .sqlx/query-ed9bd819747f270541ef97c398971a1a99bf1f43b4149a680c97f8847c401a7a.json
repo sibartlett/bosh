@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO composed_covers (key, posters, seen) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "ed9bd819747f270541ef97c398971a1a99bf1f43b4149a680c97f8847c401a7a"
+}

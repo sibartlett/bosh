@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" WHERE EXISTS (SELECT 1 FROM composed_covers WHERE blob = ?1)\n                       OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7dc772acf795c6859b0a28f43646e6044c0742a15e9379776b2b48defa5adb58"
+}

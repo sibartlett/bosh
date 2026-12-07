@@ -508,10 +508,9 @@ impl Catalog {
                 ArtChoice::Work(work) if seen.contains(&work) && backdrops.contains_key(&work) => {
                     backdrops.get(&work).map(|p| Cover::Work(work, p.clone()))
                 }
-                _ => first
-                    .iter()
-                    .take(FIRST_WITH_PICTURES)
-                    .find_map(|w| backdrops.get(w).map(|p| Cover::Work(*w, p.clone()))),
+                // The first of its first works with a backdrop, as Choose
+                // artwork's Automatic shows it.
+                _ => first.iter().find_map(|w| backdrops.get(w).map(|p| Cover::Work(*w, p.clone()))),
             };
             looks.insert(collection.id, CollectionLook { count, first, poster, backdrop });
         }
@@ -551,32 +550,48 @@ impl Catalog {
     }
 
     /// Keeps `covers` (their keys and posters) to be made when they're
-    /// first asked for: those not kept already. Most listings write
-    /// nothing.
+    /// first asked for: those not kept already, and marks each seen. Most
+    /// listings write nothing: a cover's seen is kept to the day.
     pub async fn remember_covers(&self, covers: &[&ComposedCover]) -> Result<(), CatalogError> {
         if covers.is_empty() {
             return Ok(());
         }
+        let now = now_ms(&self.context);
         let keys = Value::Array(covers.iter().map(|c| Value::String(c.key.clone())).collect()).to_string();
-        let known: HashSet<String> = sqlx::query_scalar!(
-            r#"SELECT key AS "key!" FROM composed_covers WHERE key IN (SELECT value FROM json_each(?1))"#,
+        let known: HashMap<String, i64> = sqlx::query!(
+            r#"SELECT key AS "key!", seen FROM composed_covers WHERE key IN (SELECT value FROM json_each(?1))"#,
             keys
         )
         .fetch_all(self.db.read())
         .await?
         .into_iter()
+        .map(|r| (r.key, r.seen))
         .collect();
-        let new: Vec<&&ComposedCover> = covers.iter().filter(|c| !known.contains(&c.key)).collect();
-        if new.is_empty() {
+        let new: Vec<&&ComposedCover> = covers.iter().filter(|c| !known.contains_key(&c.key)).collect();
+        let stale = known.values().any(|seen| *seen < now - DAY_MS);
+        if new.is_empty() && !stale {
             return Ok(());
         }
         let mut tx = self.db.write().await?;
         for cover in new {
             let posters = serde_json::to_string(&cover.posters).unwrap_or_else(|_| "[]".to_owned());
             sqlx::query!(
-                "INSERT INTO composed_covers (key, posters) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
+                "INSERT INTO composed_covers (key, posters, seen) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
                 cover.key,
-                posters
+                posters,
+                now
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        if stale {
+            let since = now - DAY_MS;
+            sqlx::query!(
+                "UPDATE composed_covers SET seen = ?2
+                 WHERE key IN (SELECT value FROM json_each(?1)) AND seen < ?3",
+                keys,
+                now,
+                since
             )
             .execute(&mut *tx)
             .await?;
@@ -585,25 +600,64 @@ impl Catalog {
         Ok(())
     }
 
-    /// The cover kept as `key`, made from `posters`, is the blob `hash`;
-    /// `None` when it's gone from the blob store, to be made again.
+    /// Keeps the picture made for cover `key` (`hash`, in the blob store),
+    /// or that it can't be made (`None`): asked again then, the next time
+    /// it's served.
     pub async fn cover_made(&self, key: &str, posters: &[String], hash: Option<&str>) -> Result<(), CatalogError> {
         let posters = serde_json::to_string(posters).unwrap_or_else(|_| "[]".to_owned());
         let blob = hash.map(blob_of);
+        let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         sqlx::query!(
-            "INSERT INTO composed_covers (key, posters, blob) VALUES (?1, ?2, ?3)
-             ON CONFLICT (key) DO UPDATE SET blob = excluded.blob",
+            "INSERT INTO composed_covers (key, posters, blob, seen) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (key) DO UPDATE SET blob = excluded.blob, seen = excluded.seen",
             key,
             posters,
-            blob
+            blob,
+            now
         )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(())
     }
+
+    /// Forgets the covers no listing has named for 30 days (a collection's
+    /// works or their posters changed since): the hashes of their pictures,
+    /// for the blob store to drop, those nothing else keeps.
+    pub async fn forget_unseen_covers(&self) -> Result<Vec<String>, CatalogError> {
+        let before = now_ms(&self.context) - FORGET_AFTER_MS;
+        let mut tx = self.db.write().await?;
+        let blobs = sqlx::query_scalar!(
+            r#"DELETE FROM composed_covers WHERE seen < ?1 RETURNING blob AS "blob?: String""#,
+            before
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut gone = Vec::new();
+        for blob in blobs.into_iter().flatten() {
+            let kept = sqlx::query_scalar!(
+                r#"SELECT 1 AS "one!: i64" WHERE EXISTS (SELECT 1 FROM composed_covers WHERE blob = ?1)
+                       OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)"#,
+                blob
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if kept.is_none()
+                && let Some(hash) = hash_of(&blob)
+            {
+                gone.push(hash.to_owned());
+            }
+        }
+        tx.commit().await?;
+        Ok(gone)
+    }
 }
+
+/// A day, in milliseconds: how stale a cover's seen may be.
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// How long a cover no listing names is kept.
+const FORGET_AFTER_MS: i64 = 30 * DAY_MS;
 
 #[cfg(test)]
 mod tests {

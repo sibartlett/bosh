@@ -1567,7 +1567,7 @@ async fn choices(state: &AppState, viewer: &Viewer, id: Uuid) -> Result<Option<C
     for (kind, choice, plex) in [("poster", art.poster, art.plex_poster), ("backdrop", art.backdrop, art.plex_backdrop)]
     {
         let pictures = catalog.chosen_pictures(&first, kind).await?;
-        let works: Vec<ArtworkWork> = first
+        let mut works: Vec<ArtworkWork> = first
             .iter()
             .filter_map(|w| {
                 let picture = pictures.get(w)?;
@@ -1580,6 +1580,20 @@ async fn choices(state: &AppState, viewer: &Viewer, id: Uuid) -> Result<Option<C
             "poster" => automatic.as_ref().map(|c| crate::pictures::cover_admin_info(c, kind)),
             _ => works.first().map(|w| w.picture.clone()),
         };
+        // A work chosen from further down, or since moved there, is still
+        // shown as the choice: its tile follows the first works'.
+        if let catalog::ArtChoice::Work(chosen) = &choice
+            && !works.iter().any(|w| w.work == *chosen)
+            && let Some(picture) = catalog.chosen_pictures(std::slice::from_ref(chosen), kind).await?.remove(chosen)
+        {
+            let title = catalog
+                .work_summaries(&access, std::slice::from_ref(chosen))
+                .await?
+                .remove(chosen)
+                .map(|s| s.title)
+                .unwrap_or_default();
+            works.push(ArtworkWork { work: *chosen, title, picture: PictureInfo::new(*chosen, picture) });
+        }
         let (chosen, work, own) = match choice {
             catalog::ArtChoice::Automatic => ("automatic", None, None),
             catalog::ArtChoice::None => ("none", None, None),

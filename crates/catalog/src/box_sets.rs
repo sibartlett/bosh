@@ -620,25 +620,34 @@ impl Catalog {
         })
     }
 
-    /// Chooses box set `id`'s picture of `kind`: false when there's no
-    /// such set, or the choice isn't one of its (a film's for a backdrop,
-    /// none for a poster, a film not of the set).
-    pub async fn set_box_set_art(&self, id: Uuid, kind: &str, art: BoxSetArt) -> Result<bool, CatalogError> {
+    /// Whether `art` may be box set `id`'s picture of `kind`: not a film's
+    /// for a backdrop, not none for a poster, not a film of another set.
+    /// Asked of every pick before any is written, so a change is all or
+    /// nothing.
+    pub async fn box_set_art_fits(&self, id: Uuid, kind: &str, art: &BoxSetArt) -> Result<bool, CatalogError> {
         let poster = kind == "poster";
         if !poster && kind != "backdrop" {
             return Ok(false);
         }
-        match &art {
-            BoxSetArt::None if poster => return Ok(false),
-            BoxSetArt::Film(_) if !poster => return Ok(false),
+        Ok(match art {
+            BoxSetArt::None => !poster,
+            BoxSetArt::Film(_) if !poster => false,
             BoxSetArt::Film(film) => {
                 let films = self.films(&Access::everything(), Some(&[id]), None, true).await?;
-                if !films.iter().any(|f| f.work == *film) {
-                    return Ok(false);
-                }
+                films.iter().any(|f| f.work == *film)
             }
-            _ => {}
+            _ => true,
+        })
+    }
+
+    /// Chooses box set `id`'s picture of `kind`: false when there's no
+    /// such set, or the choice isn't one of its (a film's for a backdrop,
+    /// none for a poster, a film not of the set).
+    pub async fn set_box_set_art(&self, id: Uuid, kind: &str, art: BoxSetArt) -> Result<bool, CatalogError> {
+        if !self.box_set_art_fits(id, kind, &art).await? {
+            return Ok(false);
         }
+        let poster = kind == "poster";
         let mut tx = self.db.write().await?;
         if sqlx::query_scalar!("SELECT 1 AS one FROM box_sets WHERE id = ?1", id)
             .fetch_optional(&mut *tx)

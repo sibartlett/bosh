@@ -2121,12 +2121,31 @@ async fn box_sets_are_a_view_of_their_own() {
         .send(Method::POST, &format!("/Collections/{set}/Items?ids={}", hex(Uuid::from_u128(90))), None, Some(&token))
         .await;
     assert_eq!(added.status(), StatusCode::FORBIDDEN);
-    // Hidden, it leaves the view.
+    // Its own poster loads without a token while it's shown.
+    let blobs = metadata::Blobs::new(s._dir.path().join("blobs"));
+    let hash = blobs.put(jpeg(200, 300)).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO artwork (id, box_set_id, kind, source, blob, width, height, chosen, fetch_tier)
+         VALUES (?1, ?2, 'poster', 'owner', ?3, 200, 300, 1, 0)",
+    )
+    .bind(Uuid::from_u128(0xb5))
+    .bind(Uuid::from_u128(77))
+    .bind(format!("blob:{hash}"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let poster = format!("/Items/{set}/Images/Primary");
+    assert_eq!(s.send(Method::GET, &poster, None, None).await.status(), StatusCode::OK);
+    // Hidden, it leaves the view, and its pictures load for no one
+    // without a token.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE box_sets SET hidden = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
     assert!(!names(&views).contains(&"Box sets"), "{views:?}");
+    assert_eq!(s.send(Method::GET, &poster, None, None).await.status(), StatusCode::NOT_FOUND);
 }
 
 /// A collection's cover loaded without a token is made of what every
