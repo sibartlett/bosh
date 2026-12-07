@@ -1196,8 +1196,8 @@ with focus, which is tinted.
     Scan its folder.
   - **A collection**: Play and Shuffle; Manage holds Edit (or Edit the
     rule), **Show as a row on Home** and **on its library's home** (each a
-    check with where it sits; said as the page says it, with no Undo, as
-    the check takes it back), **Choose artwork** and **Delete the
+    check with where it sits; the menu stays open and its foot says it as
+    the page's note does, with Undo and Arrange the rows), **Choose artwork** and **Delete the
     collection**. Delete asks the page's question over the grid; once done,
     the card leaves the grid, focus moves to the next card (the one before
     if it was last; with none left, Clear the search, the empty state's New collection, else the page's heading) and "Deleted" with its name is said. As on the page, there's no

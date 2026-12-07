@@ -2281,11 +2281,13 @@
 .pl-card .card-more {
   top: 50%;
   bottom: auto;
-  right: 4px;
+  right: auto;
+  inset-inline-end: 4px;
   transform: translateY(-50%);
 }
 @media (pointer: coarse) {
   .pl-card .card-more {
-    right: 0;
+    right: auto;
+    inset-inline-end: 0;
   }
 }

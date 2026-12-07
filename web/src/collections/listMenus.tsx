@@ -6,14 +6,14 @@
 // so there's no Manage. Neither page has Play next or Add to queue, so
 // their menus don't either.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { Me } from "../api";
 import { librariesQuery } from "../shell";
 import { announce, Icon } from "../ui";
 import { CardFoot, CardMenu, focusAfterLeaving, type CardMenuProps, type CardNote } from "./CardMenu";
-import { allCollectionWorks, allEntries, collectionWorks, type Collection, type Playlist } from "./data";
+import { allCollectionWorks, allEntries, collectionWorks, entriesPage, type Collection, type Playlist } from "./data";
 import { useCollectionManage } from "./manage";
 import { usePlayList } from "./playing";
 
@@ -64,21 +64,26 @@ export function CollectionCardMenu({ collection, more, onDone }: CardMenuProps &
   const libraries = useQuery({ ...librariesQuery, enabled: admin });
   const libraryName = libraries.data?.items.find((l) => l.id === collection.library)?.name ?? "";
   const [menu, setMenu] = useState(true);
+  // Whether the menu is drawn: once a dialog has replaced it, what's said is announced.
+  const shown = useRef(true);
+  shown.current = menu;
   const [note, setNote] = useState<CardNote | null>(null);
   const player = usePlayList();
   const manage = useCollectionManage({
     collection,
     libraryName,
-    open: menu,
+    open: admin && menu,
     trigger: more,
-    onNote: (said) =>
+    onNote: (said) => {
+      if (said && !shown.current) announce(said.text);
       setNote(
         said && {
           text: said.text,
           ...(said.undo ? { undo: said.undo } : {}),
           ...(said.arrange ? { arrange: { to: said.arrange, label: t("rows.arrangeShort") } } : {}),
         },
-      ),
+      );
+    },
     onDialogClosed: onDone,
     onDeleted: (refreshed) => {
       // The card leaves the grid: focus goes to the card now in its place.
@@ -94,6 +99,11 @@ export function CollectionCardMenu({ collection, more, onDone }: CardMenuProps &
       );
     },
   });
+  // Edit goes to its page (or a new tab), and a dialog that closes leaves nothing: done.
+  const finished = !menu && !manage.dialogOpen;
+  useEffect(() => {
+    if (finished) onDone();
+  }, [finished]);
   if (!menu) return <>{manage.dialogs}</>;
   return (
     <>
@@ -147,7 +157,7 @@ export function PlaylistCardMenu({ playlist, more, onDone }: CardMenuProps & { p
             play={async () =>
               player.play(
                 { kind: "playlist", id: playlist.id },
-                (await allEntries(playlist.id)).map((entry) => entry.work),
+                (await entriesPage(playlist.id, "")).items.map((entry) => entry.work),
               )
             }
             shuffle={async () => player.shuffle((await allEntries(playlist.id)).map((entry) => entry.work))}

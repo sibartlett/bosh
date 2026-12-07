@@ -113,16 +113,20 @@ export function BoxSetCard({ set }: { set: Card }) {
  */
 function BoxSetCardMenu({ set, admin, more, onDone }: CardMenuProps & { set: Card; admin: boolean }) {
   const { t } = useTranslation("collections");
+  const client = useQueryClient();
   const info = useQuery(boxSetQuery(set.id));
   const player = usePlayList();
   const [note, setNote] = useState<CardNote | null>(null);
   const films = info.data ? filmsOf(info.data.parts) : [];
   const next = nextUp(films);
   const nextFilm = next ? films[next.at] : undefined;
+  // Its films are asked for as the menu opens; Play pressed before they're in waits for them.
   const play = async () => {
-    if (!next) return setNote({ text: t("boxSets.nothingToPlay") });
     try {
-      if (await player.play({ kind: "box_set", id: set.id }, films, next.at, !set.hidden)) onDone();
+      const shown = info.data ? films : filmsOf((await client.fetchQuery(boxSetQuery(set.id))).parts);
+      const from = nextUp(shown);
+      if (!from) return setNote({ text: t("boxSets.nothingToPlay") });
+      if (await player.play({ kind: "box_set", id: set.id }, shown, from.at, !set.hidden)) onDone();
       else setNote({ text: t("boxSets.nothingToPlay") });
     } catch (error) {
       setNote({ text: (error as Error).message });
@@ -144,7 +148,7 @@ function BoxSetCardMenu({ set, admin, more, onDone }: CardMenuProps & { set: Car
       }
       items={() =>
         set.have > 0 && (
-          <button type="button" disabled={!info.data} onClick={() => void play()}>
+          <button type="button" onClick={() => void play()}>
             <Icon name="play" />
             <span>
               {next?.started && nextFilm

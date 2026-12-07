@@ -135,7 +135,7 @@ export function playlistQuery(id: string) {
 }
 
 /** A page of a playlist's entries, in order: `after` is a page's `next`. */
-function entriesPage(id: string, after: string, limit?: number) {
+export function entriesPage(id: string, after: string, limit?: number) {
   return call(
     api.GET("/api/v1/playlists/{id}/entries", {
       params: { path: { id }, query: { ...(limit ? { limit } : {}), ...(after ? { after } : {}) } },

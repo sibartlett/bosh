@@ -456,7 +456,8 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const tmdb = detail.data?.ids.find((id) => id.provider === "tmdb")?.value;
   const close = () => {
     onDone();
-    more.current?.focus();
+    // Once the dialog has gone: while it's open, the page under it can't take focus.
+    setTimeout(() => more.current?.focus(), 0);
   };
   const said = (text: string, undo?: () => void) => setNote({ text, ...(undo ? { undo } : {}) });
   const play = async () => {
@@ -533,9 +534,16 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
     return detail.data ? (
       <WorkManageDialog work={detail.data} which={view} onClose={close} onDone={(flash) => announce(flash.title)} />
     ) : null;
-  const dialog = (which: WorkDialog) => () => setView(which);
+  // Its details are asked for as the menu opens; one chosen before they're in waits for them.
+  const dialog = (which: WorkDialog) => () => {
+    if (detail.data) return setView(which);
+    void client.fetchQuery(workQuery(work.id)).then(
+      () => setView(which),
+      (error: Error) => said(error.message),
+    );
+  };
   const matchItem = (
-    <button type="button" disabled={!detail.data} onClick={dialog("fix")}>
+    <button type="button" onClick={dialog("fix")}>
       <Icon name="match" />
       <span>
         {tmdb ? t("work:more.fixMatch") : t("work:more.chooseMatch")}
@@ -560,14 +568,14 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   ) : (
     <>
       {matchItem}
-      <button type="button" disabled={!detail.data} onClick={dialog("edit")}>
+      <button type="button" onClick={dialog("edit")}>
         <Icon name="pencil" />
         <span>
           {t("work:edit.title")}
           <small>{t("work:more.editHint")}</small>
         </span>
       </button>
-      <button type="button" disabled={!detail.data} onClick={dialog("art")}>
+      <button type="button" onClick={dialog("art")}>
         <Icon name="image" />
         <span>
           {t("work:art.title")}
@@ -625,7 +633,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
           )}
           {!unidentified && (
             <>
-              <LevelItem level="rate" go={go} icon="star" disabled={!detail.data}>
+              <LevelItem level="rate" go={go} icon="star">
                 {rating ? (
                   <>
                     {t("collections:card.rated", { value: starShort(rating) })}

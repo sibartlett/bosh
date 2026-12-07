@@ -53,8 +53,9 @@ export function useCollectionManage(props: {
   const shut = () => {
     setDialog(null);
     setDeleteError(null);
-    props.trigger.current?.focus();
     props.onDialogClosed?.();
+    // Once the dialog has gone: while it's open, the page under it can't take focus.
+    setTimeout(() => props.trigger.current?.focus(), 0);
   };
   const pin = async (place: "home" | "library", on: boolean) => {
     const body = place === "home" ? { on_home: on } : { on_library_home: on };
