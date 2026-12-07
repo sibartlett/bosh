@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", poster_choice, backdrop_choice, plex_poster, plex_backdrop FROM collections\n               WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "poster_choice",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "poster_choice"
+          }
+        }
+      },
+      {
+        "name": "backdrop_choice",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "backdrop_choice"
+          }
+        }
+      },
+      {
+        "name": "plex_poster",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "plex_poster"
+          }
+        }
+      },
+      {
+        "name": "plex_backdrop",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "plex_backdrop"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b8f8bd64c4abc872a895032876fafe35f85656b6603178340ab161561293c4a1"
+}

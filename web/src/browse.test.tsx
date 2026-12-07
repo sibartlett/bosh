@@ -264,9 +264,10 @@ test("a library is a grid of its posters, a page at a time, and an administrator
   expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
   const heatCard = await screen.findByRole("link", { name: "Heat, 1995, Watched" });
   expect(heatCard.querySelector("img")?.getAttribute("src")).toBe("/api/v1/works/w1/artwork/poster?v=ab");
-  // Without artwork, a drawn placeholder with its title; unavailable, said so.
+  // Without artwork, the missing art with its kind's icon, its title under it; unavailable, said so.
   const home = screen.getByRole("link", { name: "Home Video, Unavailable" });
-  expect(within(home).getAllByText("Home Video").length).toBe(2);
+  expect(within(home).getAllByText("Home Video").length).toBe(1);
+  expect(home.querySelector(".missing-art .missing-icon")).toBeTruthy();
   expect(screen.getByText("3 titles")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Movies" }).getAttribute("aria-current")).toBe("page");
 

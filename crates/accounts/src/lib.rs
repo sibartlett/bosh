@@ -1207,6 +1207,15 @@ impl Accounts {
             },
         }))
     }
+
+    /// Every profile on the server: what's shown without knowing whose
+    /// request it is must be what every one of them sees
+    /// (jellyfin.md#collections-playlists-and-editing).
+    pub async fn every_profile(&self) -> Result<Vec<Uuid>, AccountsError> {
+        Ok(sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM profiles ORDER BY id"#)
+            .fetch_all(self.inner.db.read())
+            .await?)
+    }
 }
 
 /// Limits read the household from here (`::limits::Household`).

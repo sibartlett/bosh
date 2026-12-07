@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET\n                   poster_choice = CASE WHEN json_extract(poster_choice, '$.blob') = ?1\n                                        THEN NULL ELSE poster_choice END,\n                   backdrop_choice = CASE WHEN json_extract(backdrop_choice, '$.blob') = ?1\n                                          THEN NULL ELSE backdrop_choice END,\n                   plex_poster = CASE WHEN json_extract(plex_poster, '$.blob') = ?1 THEN NULL ELSE plex_poster END,\n                   plex_backdrop = CASE WHEN json_extract(plex_backdrop, '$.blob') = ?1\n                                        THEN NULL ELSE plex_backdrop END,\n                   seq = ?2\n               WHERE json_extract(poster_choice, '$.blob') = ?1 OR json_extract(backdrop_choice, '$.blob') = ?1\n                  OR json_extract(plex_poster, '$.blob') = ?1 OR json_extract(plex_backdrop, '$.blob') = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "043a60bf6db8688725ac633c17e994db1c0ba1e037f2a86bc69e89de7dcc2170"
+}

@@ -73,6 +73,22 @@ impl Keys {
         self.id(&[b"profile picture", profile.as_bytes(), &updated.to_be_bytes(), token.as_bytes()])
     }
 
+    /// The tag of a cover composed as `key` for `owner` (a collection or a
+    /// box set): its key, and the key's MAC with the owner's id, so it
+    /// opens that cover without a token for that owner alone and can't be
+    /// worked out from posters one has, nor replayed on another's id.
+    pub(crate) fn cover_tag(&self, owner: Uuid, key: &str) -> String {
+        format!("{key}{}", hex(self.id(&[b"cover", owner.as_bytes(), key.as_bytes()])))
+    }
+
+    /// The cover's key a tag names for `owner`, if it's one this server
+    /// gave for it.
+    pub(crate) fn cover_of_tag<'a>(&self, owner: Uuid, tag: &'a str) -> Option<&'a str> {
+        let (key, mac) = tag.split_at_checked(64)?;
+        let wanted = hex(self.id(&[b"cover", owner.as_bytes(), key.as_bytes()]));
+        (key.bytes().all(|b| b.is_ascii_hexdigit()) && same(mac, &wanted)).then_some(key)
+    }
+
     /// The Live TV view's id.
     pub(crate) fn live_view(&self) -> Uuid {
         self.id(&[b"live tv view"])

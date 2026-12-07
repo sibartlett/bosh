@@ -308,40 +308,31 @@ test("a film alone of its box set here has the heading only, and none without a 
   expect(screen.queryByRole("region", { name: /Part of/ })).toBeNull();
 });
 
-test("the editor chooses a poster and hides the box set, saying each is saved", async () => {
-  let current = { ...hungerGames };
+test("the editor chooses a poster and a backdrop and hides the box set, saying each is saved", async () => {
+  let current: typeof hungerGames & { hidden?: boolean } = { ...hungerGames };
+  const picture = (address: string) => ({ address, hash: address, width: 600, height: 900 });
+  const side = (kind: "poster" | "backdrop") => ({
+    chosen: "tmdb",
+    tmdb: picture(`/api/v1/box-sets/b1/posters/${kind}`),
+    automatic: picture(`/api/v1/box-sets/b1/artwork/${kind}?v=auto`),
+    works:
+      kind === "poster"
+        ? [
+            { work: "w1", title: "The Hunger Games", picture: picture("/api/v1/w1.jpg") },
+            { work: "w2", title: "Catching Fire", picture: picture("/api/v1/w2.jpg") },
+          ]
+        : [],
+  });
   const sent = signedIn({
     "GET /api/v1/box-sets/b1": () => ({ status: 200, body: current }),
     "PATCH /api/v1/box-sets/b1": (body) => {
-      current = { ...current, ...(body as { hidden?: boolean }) };
+      const hidden = (body as { hidden?: boolean }).hidden;
+      if (hidden !== undefined) current = { ...current, hidden };
       return { status: 200, body: current };
     },
-    "GET /api/v1/box-sets/b1/posters": () => ({
+    "GET /api/v1/box-sets/b1/artwork": () => ({
       status: 200,
-      body: {
-        options: [
-          {
-            id: "o1",
-            source: "provider",
-            address: "/api/v1/box-sets/b1/posters/o1",
-            chosen: true,
-          },
-          {
-            id: "w1",
-            source: "film",
-            film: "w1",
-            address: "/api/v1/w1.jpg",
-            chosen: false,
-          },
-          {
-            id: "w2",
-            source: "film",
-            film: "w2",
-            address: "/api/v1/w2.jpg",
-            chosen: false,
-          },
-        ],
-      },
+      body: { poster: side("poster"), backdrop: side("backdrop") },
     }),
   });
   start("/box-sets/b1/edit");
@@ -352,11 +343,21 @@ test("the editor chooses a poster and hides the box set, saying each is saved", 
     }),
   ).toBeTruthy();
   expect(screen.getByText("Its films and their order follow TMDB.")).toBeTruthy();
-  const automatic = await screen.findByRole("radio", { name: /Automatic/ });
-  await waitFor(() => expect((automatic as HTMLInputElement).checked).toBe(true));
-  await userEvent.click(screen.getByRole("radio", { name: "The Hunger Games, Its film’s poster" }));
+  const poster = screen.getByRole("region", { name: "Poster" });
+  const fromTmdb = await within(poster).findByRole("radio", { name: "From TMDB, Its own poster" });
+  expect((fromTmdb as HTMLInputElement).checked).toBe(true);
+  await userEvent.click(within(poster).getByRole("radio", { name: "The Hunger Games, Its film’s poster" }));
   await waitFor(() =>
-    expect(sent.find((s) => s.route === "PATCH /api/v1/box-sets/b1")?.body).toEqual({ poster: "w1" }),
+    expect(sent.find((s) => s.route === "PATCH /api/v1/box-sets/b1")?.body).toEqual({
+      poster: { kind: "work", work: "w1" },
+    }),
+  );
+  const backdrop = screen.getByRole("region", { name: "Backdrop" });
+  await userEvent.click(within(backdrop).getByRole("radio", { name: "None, The plain head" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/box-sets/b1").at(-1)?.body).toEqual({
+      backdrop: { kind: "none" },
+    }),
   );
   await userEvent.click(screen.getByRole("switch", { name: "Show this box set" }));
   await waitFor(() =>

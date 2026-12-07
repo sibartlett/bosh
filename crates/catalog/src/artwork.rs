@@ -384,7 +384,8 @@ impl Catalog {
     }
 
     /// The pictures people uploaded: an owner's choice with no address to
-    /// fetch it from again. Backups keep them (ops.md#backups); the rest
+    /// fetch it from again, and a collection's own (uploaded, fetched from
+    /// a link, or brought from Plex). Backups keep them (ops.md#backups); the rest
     /// are fetched or read again after a restore.
     pub async fn uploaded_pictures(&self) -> Result<Vec<String>, CatalogError> {
         let blobs = sqlx::query_scalar!(
@@ -393,7 +394,11 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(blobs.iter().filter_map(|blob| hash_of(blob).map(str::to_owned)).collect())
+        let mut hashes: Vec<String> = blobs.iter().filter_map(|blob| hash_of(blob).map(str::to_owned)).collect();
+        hashes.extend(self.collection_uploads().await?);
+        hashes.sort_unstable();
+        hashes.dedup();
+        Ok(hashes)
     }
 
     /// `work`'s chosen picture of `kind`, if it's been fetched.
@@ -464,6 +469,38 @@ impl Catalog {
         works.extend(local.works);
         works.sort_unstable();
         works.dedup();
+        // A collection's own picture (uploaded, from a link, or Plex's),
+        // gone: its automatic shows again, as there's nowhere to fetch it
+        // from.
+        let named = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!: i64" FROM collections
+               WHERE json_extract(poster_choice, '$.blob') = ?1 OR json_extract(backdrop_choice, '$.blob') = ?1
+                  OR json_extract(plex_poster, '$.blob') = ?1 OR json_extract(plex_backdrop, '$.blob') = ?1"#,
+            blob
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        // Nothing to fetch: not counted among what's fetched again.
+        if named > 0 {
+            let seq = next_seq(&mut tx).await?;
+            sqlx::query!(
+                r#"UPDATE collections SET
+                   poster_choice = CASE WHEN json_extract(poster_choice, '$.blob') = ?1
+                                        THEN NULL ELSE poster_choice END,
+                   backdrop_choice = CASE WHEN json_extract(backdrop_choice, '$.blob') = ?1
+                                          THEN NULL ELSE backdrop_choice END,
+                   plex_poster = CASE WHEN json_extract(plex_poster, '$.blob') = ?1 THEN NULL ELSE plex_poster END,
+                   plex_backdrop = CASE WHEN json_extract(plex_backdrop, '$.blob') = ?1
+                                        THEN NULL ELSE plex_backdrop END,
+                   seq = ?2
+               WHERE json_extract(poster_choice, '$.blob') = ?1 OR json_extract(backdrop_choice, '$.blob') = ?1
+                  OR json_extract(plex_poster, '$.blob') = ?1 OR json_extract(plex_backdrop, '$.blob') = ?1"#,
+                blob,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
         let missing = BlobMissing { works: works.len() + box_sets.len() + people, to_scan: local.locations };
         if works.is_empty() && box_sets.is_empty() {
             tx.commit().await?;

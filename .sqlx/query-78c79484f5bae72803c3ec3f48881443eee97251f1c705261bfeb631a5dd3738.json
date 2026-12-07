@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM collections\n               WHERE json_extract(poster_choice, '$.blob') = ?1 OR json_extract(backdrop_choice, '$.blob') = ?1\n                  OR json_extract(plex_poster, '$.blob') = ?1 OR json_extract(plex_backdrop, '$.blob') = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "78c79484f5bae72803c3ec3f48881443eee97251f1c705261bfeb631a5dd3738"
+}

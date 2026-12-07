@@ -159,7 +159,7 @@ function CollectionPicker(props: {
           {manual.map((collection) => (
             <label key={collection.id} className="pick-row">
               <input type="checkbox" checked={isIn(collection)} onChange={() => void toggle(collection)} />
-              <CollectionCover collection={collection} className="pick-art tall" />
+              <CollectionCover collection={collection} libraryKind={props.libraryKind} className="pick-art tall" />
               <span>
                 <strong>
                   <bdi>{collection.title}</bdi>

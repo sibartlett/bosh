@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE box_sets SET poster_choice = ?2, seq = ?3 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "8211c587a51d146c971ab21a9176a1af6e0e9072d2a5b265eb2dc25c1d262a13"
+}

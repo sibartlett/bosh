@@ -256,10 +256,10 @@
   gap: 1px;
   background: var(--color-line);
 }
-.pl-cover.empty .cl-icon {
-  width: 40%;
-  height: 40%;
-  stroke-width: 1.4;
+/* An empty one: the missing art, square (H1). */
+.pl-cover.missing-art {
+  display: block;
+  background: color-mix(in oklab, var(--color-forest) 62%, var(--color-night));
 }
 .pl-head .pl-cover {
   box-shadow: var(--shadow-md);
@@ -386,7 +386,8 @@
 .ord-art:not(.still) {
   margin-inline: 22px;
 }
-.ord-art img {
+.ord-art img,
+.ord-art .missing-art {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1329,40 +1330,6 @@
   }
 }
 
-/* Drawn covers for smart collections: the mark on a dark field from the theme. */
-.collection-cover.drawn {
-  background: var(--color-forest);
-}
-.collection-cover.drawn.tone-deep {
-  background: color-mix(in srgb, var(--color-profile-heather) 34%, var(--color-night));
-}
-.collection-cover.drawn.tone-night {
-  background: color-mix(in srgb, var(--color-profile-sky) 30%, var(--color-night));
-}
-.collection-cover.drawn.tone-primary {
-  background: color-mix(in srgb, var(--color-profile-sand) 30%, var(--color-night));
-}
-.collection-cover.drawn:after {
-  background: radial-gradient(
-    120% 80% at 90% 0%,
-    color-mix(in srgb, var(--color-on-night) 10%, transparent),
-    transparent 60%
-  );
-}
-.cl-cover-mark {
-  position: absolute;
-  z-index: 1;
-  top: 9%;
-  left: 8%;
-  width: 22cqw;
-  height: 22cqw;
-  fill: none;
-  stroke: var(--color-on-night);
-  stroke-width: 1.3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.55;
-}
 /* The rule in words: a lead and a short list. */
 .cl-source-body {
   min-width: 0;
@@ -1468,38 +1435,9 @@
   }
 }
 
-/* ---- Covers: a collection's name over its picture ---- */
-.lettering {
-  position: absolute;
-  z-index: 1;
-  bottom: 8%;
-  left: 8%;
-  right: 8%;
-  color: ivory;
-  font: var(--font-display-weight) 17cqw/1 var(--font-display);
-  letter-spacing: calc(-0.035em * var(--font-display-tracking));
-  text-shadow: 0 2px 8px color-mix(in srgb, var(--color-night) 25%, transparent);
-  overflow-wrap: break-word;
-}
-.collection-cover:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background: linear-gradient(to top, color-mix(in srgb, var(--color-night) 62%, transparent), transparent 58%);
-  pointer-events: none;
-}
+/* ---- Covers: the picture whole, nothing drawn over it ---- */
 .collection-cover img {
   z-index: 0;
-}
-.pl-cover .icon {
-  width: 40%;
-  height: 40%;
-  stroke-width: 1.4;
-}
-.pick-art .lettering,
-.rows-art .lettering {
-  display: none;
 }
 
 /* ---- A card and its ⋯ ---- */
@@ -1843,6 +1781,7 @@
   min-width: 0;
 }
 .cl-editor .cl-field > label,
+.cl-editor .cl-field > .cl-label,
 .cl-editor legend {
   font: 600 var(--text-sm)/1.4 var(--font-sans);
   color: var(--color-ink-soft);
@@ -1972,9 +1911,6 @@
 .cl-prev-art .cover {
   box-shadow: none;
 }
-.cl-prev-art .placeholder-title {
-  font-size: 13cqw;
-}
 .cl-ed-foot .cl-ed-count {
   margin-left: auto;
 }
@@ -2053,9 +1989,6 @@
   text-align: left;
   font: inherit;
   cursor: pointer;
-}
-.ord-art .placeholder-title {
-  font-size: 15cqw;
 }
 .ord-art {
   position: relative;
@@ -2215,4 +2148,72 @@
   .rows-ctl {
     gap: 0;
   }
+}
+
+/* ---- The backdrop over a collection's or a box set's head, as a title page's ---- */
+.cl-page .cl-banner {
+  max-height: 44vh;
+  width: 100%;
+  margin-bottom: 0;
+}
+.cl-page .cl-banner.poster-only {
+  max-height: none;
+  margin-bottom: 20px;
+}
+.cl-page .cl-banner:not(.poster-only) + .cl-head,
+.cl-page .cl-banner:not(.poster-only) + .cl-stale + .cl-head {
+  padding-inline: clamp(12px, 2vw, 30px);
+}
+.cl-page .cl-banner:not(.poster-only) ~ .cl-head .cl-head-art {
+  margin-top: -40px;
+}
+.cl-page .cl-banner:not(.poster-only) ~ .cl-head .cl-head-art .cover {
+  outline: 3px solid var(--color-paper);
+}
+.cl-page .cl-banner:not(.poster-only) ~ .cl-head .cl-head-text {
+  padding-top: 24px;
+}
+@media (max-width: 680px) {
+  .cl-page .cl-banner {
+    aspect-ratio: 16/9;
+    border-radius: var(--radius-md);
+  }
+  .cl-page .cl-banner:not(.poster-only) ~ .cl-head {
+    padding-inline: 4px;
+  }
+  .cl-page .cl-banner:not(.poster-only) ~ .cl-head .cl-head-art {
+    margin-top: -28px;
+  }
+  .cl-page .cl-banner:not(.poster-only) ~ .cl-head .cl-head-text {
+    padding-top: 0;
+  }
+  .cl-page .cl-banner:not(.poster-only) ~ .cl-head h1 {
+    padding-top: 12px;
+  }
+}
+
+/* ---- Artwork, in a collection's editor: the cover at 72px, what it shows, Choose artwork ---- */
+.cl-art-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.cl-art-thumb {
+  width: 72px;
+  flex: none;
+}
+.cl-art-text {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+}
+.cl-art-text p {
+  margin: 0;
+  color: var(--color-ink-soft);
+  font-size: var(--text-sm);
+}
+.cl-art-text small {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
 }

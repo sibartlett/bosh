@@ -11,7 +11,7 @@ import { api, call, Failure } from "./api";
 import { count, date as formatDate } from "./format";
 import { t } from "./i18n";
 import type { components } from "./schema";
-import { GridSkeleton, Picture } from "./browse";
+import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale } from "./ui";
 import { initials, roleWord } from "./work";
 import "./work.css";
@@ -270,12 +270,7 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
         {work.poster ? (
           <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
         ) : (
-          <span className="placeholder">
-            <Icon name={kindIcon(work.kind === "show" ? "shows" : "movies")} />
-            <span className="placeholder-title">
-              <bdi>{work.title}</bdi>
-            </span>
-          </span>
+          <MissingArt icon={kindIcon(work.kind === "show" ? "shows" : "movies")} />
         )}
       </span>
       <strong>

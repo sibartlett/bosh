@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Access, BoxSetInfo, BoxSetPart, BoxSetPartInfo, Catalog, ListKind, Rule};
+use catalog::{Access, BoxSetArt, BoxSetInfo, BoxSetPart, BoxSetPartInfo, Catalog, Cover, ListKind, Rule};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -238,33 +238,86 @@ async fn a_films_poster_chosen_for_the_set_is_shown_only_to_who_may_see_the_film
         .unwrap();
         tx.commit().await.unwrap();
     }
-    assert!(f.catalog.choose_box_set_poster(SET, Some(third)).await.unwrap());
+    assert!(f.catalog.set_box_set_art(SET, "poster", BoxSetArt::Film(third)).await.unwrap());
     let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
-    assert!(
-        matches!(all.cover, Some(catalog::BoxSetCover::Film(w, ref p)) if w == third && p.hash == "h3"),
-        "{:?}",
-        all.cover
-    );
+    assert!(matches!(all.cover, Some(Cover::Work(w, ref p)) if w == third && p.hash == "h3"), "{:?}", all.cover);
     // The film's poster as it is now, when it changes.
     let mut tx = f.db.write().await.unwrap();
     sqlx::query("UPDATE artwork SET blob = 'blob:h9' WHERE work_id = ?1").bind(third).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
-    assert!(matches!(all.cover, Some(catalog::BoxSetCover::Film(_, ref p)) if p.hash == "h9"), "{:?}", all.cover);
-    let posters = f.catalog.box_set_posters(SET).await.unwrap();
-    assert!(posters.iter().any(|p| p.film == Some(third) && p.chosen), "{posters:?}");
-    // Rated 18, the third isn't the limited profile's: its own first film is.
+    assert!(matches!(all.cover, Some(Cover::Work(_, ref p)) if p.hash == "h9"), "{:?}", all.cover);
+    let pictures = f.catalog.box_set_pictures(SET, "poster").await.unwrap();
+    assert_eq!((pictures.chosen.as_str(), pictures.film), ("film", Some(third)), "{pictures:?}");
+    // Rated 18, the third isn't the limited profile's: its cover is composed
+    // of the films it may see, never that one.
     let limited = Access::new(None, vec![adults_only_up_to(12)]);
     let seen = f.catalog.box_set(&limited, SET, false).await.unwrap().unwrap();
     assert!(
-        matches!(seen.cover, Some(catalog::BoxSetCover::Film(w, ref p)) if w == first && p.hash == "h1"),
+        matches!(seen.cover, Some(Cover::Composed(ref c)) if c.works == [first] && c.posters == ["h1"]),
         "{:?}",
         seen.cover
     );
-    // Back to automatic: its first film's for everyone, without a poster of its own.
-    assert!(f.catalog.choose_box_set_poster(SET, None).await.unwrap());
+    // Back to automatic: composed from its films for everyone, without a
+    // poster of its own.
+    assert!(f.catalog.set_box_set_art(SET, "poster", BoxSetArt::Automatic).await.unwrap());
     let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
-    assert!(matches!(all.cover, Some(catalog::BoxSetCover::Film(w, _)) if w == first));
+    assert!(matches!(all.cover, Some(Cover::Composed(ref c)) if c.works == [first, third]), "{:?}", all.cover);
+    // A film's poster isn't a backdrop, nor None a poster.
+    assert!(!f.catalog.set_box_set_art(SET, "backdrop", BoxSetArt::Film(first)).await.unwrap());
+    assert!(!f.catalog.set_box_set_art(SET, "poster", BoxSetArt::None).await.unwrap());
+}
+
+#[tokio::test]
+async fn a_sets_cover_is_chosen_then_tmdbs_then_automatic_and_its_backdrop_likewise() {
+    let (f, [first, third, _]) = fixture().await;
+    let insert = |sql: &'static str, id: u128, owner: Uuid, kind: &'static str, blob: &'static str| {
+        let db = f.db.clone();
+        async move {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(sql)
+                .bind(Uuid::from_u128(id))
+                .bind(owner)
+                .bind(kind)
+                .bind(blob)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    let work = "INSERT INTO artwork (id, work_id, kind, source, blob, chosen) VALUES (?1, ?2, ?3, 'provider', ?4, 1)";
+    let set = "INSERT INTO artwork (id, box_set_id, kind, source, blob, chosen) VALUES (?1, ?2, ?3, 'provider', ?4, 1)";
+    insert(work, 601, first, "poster", "blob:p1").await;
+    insert(work, 602, third, "backdrop", "blob:b3").await;
+    let all = Access::everything();
+    // Nothing of its own: composed, and its first film's backdrop with one.
+    let view = f.catalog.box_set(&all, SET, false).await.unwrap().unwrap();
+    assert!(matches!(view.cover, Some(Cover::Composed(ref c)) if c.posters == ["p1"]), "{:?}", view.cover);
+    assert!(matches!(view.backdrop, Some(Cover::Work(w, _)) if w == third), "{:?}", view.backdrop);
+    // TMDB's, once fetched, before them.
+    insert(set, 603, SET, "poster", "blob:tp").await;
+    insert(set, 604, SET, "backdrop", "blob:tb").await;
+    let view = f.catalog.box_set(&all, SET, false).await.unwrap().unwrap();
+    assert!(matches!(view.cover, Some(Cover::Own(ref p)) if p.hash == "tp"), "{:?}", view.cover);
+    assert!(matches!(view.backdrop, Some(Cover::Own(ref p)) if p.hash == "tb"), "{:?}", view.backdrop);
+    // Automatic over TMDB's, and None.
+    assert!(f.catalog.set_box_set_art(SET, "poster", BoxSetArt::Automatic).await.unwrap());
+    assert!(f.catalog.set_box_set_art(SET, "backdrop", BoxSetArt::None).await.unwrap());
+    let view = f.catalog.box_set(&all, SET, false).await.unwrap().unwrap();
+    assert!(matches!(view.cover, Some(Cover::Composed(_))), "{:?}", view.cover);
+    assert_eq!(view.backdrop, None);
+    assert_eq!(f.catalog.box_set_pictures(SET, "backdrop").await.unwrap().chosen, "none");
+    // One uploaded before all of them.
+    let own = BoxSetArt::Own { hash: "up".to_owned(), width: Some(10), height: Some(15) };
+    assert!(f.catalog.set_box_set_art(SET, "poster", own).await.unwrap());
+    let view = f.catalog.box_set(&all, SET, false).await.unwrap().unwrap();
+    assert!(matches!(view.cover, Some(Cover::Own(ref p)) if p.hash == "up"), "{:?}", view.cover);
+    assert!(f.catalog.uploaded_pictures().await.unwrap().contains(&"up".to_owned()));
+    // TMDB's again.
+    assert!(f.catalog.set_box_set_art(SET, "poster", BoxSetArt::Tmdb).await.unwrap());
+    let view = f.catalog.box_set(&all, SET, false).await.unwrap().unwrap();
+    assert!(matches!(view.cover, Some(Cover::Own(ref p)) if p.hash == "tp"), "{:?}", view.cover);
 }
 
 #[tokio::test]

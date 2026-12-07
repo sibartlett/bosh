@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET\n                   plex_poster = coalesce(?2, plex_poster),\n                   poster_choice = CASE WHEN ?2 IS NOT NULL AND (poster_choice IS NULL\n                                         OR json_extract(poster_choice, '$.source') = 'plex')\n                                        THEN ?2 ELSE poster_choice END,\n                   plex_backdrop = coalesce(?3, plex_backdrop),\n                   backdrop_choice = CASE WHEN ?3 IS NOT NULL AND (backdrop_choice IS NULL\n                                           OR json_extract(backdrop_choice, '$.source') = 'plex')\n                                          THEN ?3 ELSE backdrop_choice END,\n                   seq = ?4\n               WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "5f859f52e4baabeda1c31d464dc89f7f7a9daa56258ea8edf3acf83af04c082f"
+}

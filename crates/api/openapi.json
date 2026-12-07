@@ -1663,6 +1663,315 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/artwork/covers/{key}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A cover composed by the server, by its key: the automatic cover an\nadministrator chooses from. Administrators only.",
+        "operationId": "get_composed_cover",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The cover's key, as a choice gives it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cover",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such cover",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/artwork/pictures": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Adds a picture uploaded from the administrator's computer: a JPEG, PNG\nor WebP of up to 20 MiB, as the request's body. It's chosen by its hash.",
+        "operationId": "add_picture",
+        "requestBody": {
+          "content": {
+            "image/*": {
+              "schema": {
+                "$ref": "#/components/schemas/PictureBytes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedPicture"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 20 MiB"
+          },
+          "422": {
+            "description": "It isn't a JPEG, PNG or WebP that can be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/artwork/pictures/link": {
+      "post": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Fetches a picture from a link, from the public internet only, and adds\nit: the server keeps its own copy, so it stays if the link goes. It's\nchosen by its hash.",
+        "operationId": "add_picture_from_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PictureLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Fetched and added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedPicture"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The link isn't a picture that can be fetched and read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/artwork/pictures/{hash}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A picture in the blob store, by its hash: one just added, to see before\nit's chosen. Administrators only.",
+        "operationId": "get_picture",
+        "parameters": [
+          {
+            "name": "hash",
+            "in": "path",
+            "description": "The picture's SHA-256",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such picture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/auth/confirm": {
       "post": {
         "tags": [
@@ -2529,7 +2838,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Changes a box set: its poster, and whether it's hidden. Nothing else is\na field: its name, summary, films and order are TMDB's.",
+        "summary": "Changes a box set: its poster and backdrop, and whether it's hidden. Nothing else is\na field: its name, summary, films and order are TMDB's.",
         "operationId": "change_box_set",
         "parameters": [
           {
@@ -2595,7 +2904,81 @@
             }
           },
           "404": {
-            "description": "There's no such box set, or no such poster",
+            "description": "There's no such box set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A choice isn't one of the box set's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/box-sets/{id}/artwork": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A box set's poster and backdrop to choose from, and what's chosen: its\neditor's tiles.",
+        "operationId": "list_box_set_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The box set's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its artwork's choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxSetArtwork"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such box set",
             "content": {
               "application/json": {
                 "schema": {
@@ -2694,76 +3077,12 @@
         "x-access": "session"
       }
     },
-    "/api/v1/box-sets/{id}/posters": {
-      "get": {
-        "tags": [
-          "libraries"
-        ],
-        "summary": "A box set's poster choices: the set's own from TMDB, then each of its\nfilms' here.",
-        "operationId": "list_box_set_posters",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The box set's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Its posters",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BoxSetPosters"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "There's no such box set",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
     "/api/v1/box-sets/{id}/posters/{option}": {
       "get": {
         "tags": [
           "libraries"
         ],
-        "summary": "One of a box set's own poster choices, fetched from TMDB the first time\nit's asked for.",
+        "summary": "One of a box set's own pictures from TMDB (its poster or backdrop),\nfetched the first time it's asked for.",
         "operationId": "get_box_set_poster",
         "parameters": [
           {
@@ -3636,6 +3955,241 @@
           },
           "422": {
             "description": "A field or the rule can't be used; `details` says where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/collections/{id}/artwork": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "A collection's poster and backdrop to choose from, and what's chosen:\nChoose artwork's tiles.",
+        "operationId": "list_collection_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its artwork's choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionArtwork"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "Chooses a collection's poster and backdrop, those given, both or\nneither: Choose artwork's Save. Automatic gives each back to the\nserver's; a picture added is chosen by its hash.",
+        "operationId": "choose_collection_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectionArtworkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Chosen"
+          },
+          "400": {
+            "description": "The body isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A choice isn't one of the collection's; nothing is chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/collections/{id}/artwork/{kind}": {
+      "get": {
+        "tags": [
+          "collections"
+        ],
+        "summary": "A collection's poster or backdrop, as the signed-in profile sees it: the\none chosen, else the cover composed from its first works' posters (made\nnow, the first time it's asked for), or its first work's backdrop.",
+        "operationId": "get_collection_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The collection's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`poster` or `backdrop`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such collection, or it has no such picture for the profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -21960,6 +22514,36 @@
           }
         }
       },
+      "AddedPicture": {
+        "type": "object",
+        "description": "A picture added, to choose by its hash.",
+        "required": [
+          "hash",
+          "address",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where to see it (administrators)."
+          },
+          "hash": {
+            "type": "string",
+            "description": "Its SHA-256: what a choice names."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "AddedProvider": {
         "type": "object",
         "required": [
@@ -22506,6 +23090,197 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "ArtworkPick": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "As the server makes it: the cover composed from its first films, or\nits first film's backdrop.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "automatic"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "No backdrop: the plain head.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "none"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A box set's own from TMDB.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tmdb"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The one a move from Plex brought (a collection's).",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "plex"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One of its films' pictures.",
+            "required": [
+              "work",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "work"
+                ]
+              },
+              "work": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A picture added (uploaded, or fetched from a link), by its hash.",
+            "required": [
+              "picture",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "picture"
+                ]
+              },
+              "link": {
+                "type": "boolean",
+                "description": "Fetched from a link, rather than uploaded."
+              },
+              "picture": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A choice of a collection's or a box set's poster or backdrop."
+      },
+      "ArtworkSide": {
+        "type": "object",
+        "description": "A collection's poster or backdrop to choose from, and what's chosen.",
+        "required": [
+          "chosen",
+          "works"
+        ],
+        "properties": {
+          "automatic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "What Automatic shows: the cover composed from its first works'\nposters, or its first work's backdrop; none when it has no work\nwith one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chosen": {
+            "type": "string",
+            "description": "`automatic`, `none` (a backdrop's), `work`, `own` (uploaded or\nfetched from a link) or `plex`."
+          },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "The picture of its own chosen, uploaded or fetched from a link."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plex": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "The one a move from Plex brought."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The work whose picture is chosen."
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtworkWork"
+            },
+            "description": "Its first works' pictures of the kind (eight at most), each with\nits work."
+          }
+        }
+      },
+      "ArtworkWork": {
+        "type": "object",
+        "description": "One of a collection's or a box set's works' pictures, to choose.",
+        "required": [
+          "work",
+          "title",
+          "picture"
+        ],
+        "properties": {
+          "picture": {
+            "$ref": "#/components/schemas/PictureInfo"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -23413,6 +24188,84 @@
           "leave_out"
         ]
       },
+      "BoxSetArtwork": {
+        "type": "object",
+        "description": "A box set's artwork: its poster's and its backdrop's choices.",
+        "required": [
+          "poster",
+          "backdrop"
+        ],
+        "properties": {
+          "backdrop": {
+            "$ref": "#/components/schemas/BoxSetArtworkSide"
+          },
+          "poster": {
+            "$ref": "#/components/schemas/BoxSetArtworkSide"
+          }
+        }
+      },
+      "BoxSetArtworkSide": {
+        "type": "object",
+        "description": "A box set's poster or backdrop to choose from, and what's chosen.",
+        "required": [
+          "chosen",
+          "works"
+        ],
+        "properties": {
+          "automatic": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "What Automatic shows: the cover composed from its films' posters,\nor its first film's backdrop."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chosen": {
+            "type": "string",
+            "description": "`tmdb`, `automatic`, `none` (a backdrop's), `work` or `own`."
+          },
+          "own": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "The picture of its own chosen, uploaded or fetched from a link."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tmdb": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "The set's own from TMDB, fetched as it's first asked for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The film whose poster is chosen."
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtworkWork"
+            },
+            "description": "Its films' posters, in release order (none for the backdrop)."
+          }
+        }
+      },
       "BoxSetCard": {
         "type": "object",
         "description": "A box set, as a listing gives it.",
@@ -23454,7 +24307,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PictureInfo",
-                "description": "Its cover: the poster chosen, else the set's own from TMDB, else\nits first film's the profile may see."
+                "description": "Its cover: the poster chosen, else the set's own from TMDB, else\none composed from its films' posters the profile may see."
               },
               {
                 "type": "null"
@@ -23467,6 +24320,17 @@
         "type": "object",
         "description": "A change to a box set.",
         "properties": {
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArtworkPick",
+                "description": "Its backdrop: TMDB's, its first film's (automatic), none, or a\npicture added."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "hidden": {
             "type": [
               "boolean",
@@ -23475,12 +24339,15 @@
             "description": "Whether it's hidden from everyone but administrators."
           },
           "poster": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "One of its poster choices, by its id; null gives it back to the\nset's own from TMDB (or, without one, its first film's)."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArtworkPick",
+                "description": "Its poster: TMDB's, the automatic cover, one of its films', or a\npicture added."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -23528,7 +24395,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/PictureInfo",
-                    "description": "The set's own backdrop from TMDB, if it has one."
+                    "description": "Its backdrop: the one chosen, else the set's own from TMDB, else its\nfirst film's the profile may see; none when None was chosen."
                   },
                   {
                     "type": "null"
@@ -23610,72 +24477,6 @@
                 "type": "null"
               }
             ]
-          }
-        }
-      },
-      "BoxSetPosterInfo": {
-        "type": "object",
-        "description": "A poster to choose.",
-        "required": [
-          "id",
-          "source",
-          "address",
-          "chosen"
-        ],
-        "properties": {
-          "address": {
-            "type": "string",
-            "description": "Where to see it."
-          },
-          "chosen": {
-            "type": "boolean"
-          },
-          "film": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "The film, for a film's poster."
-          },
-          "height": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "What a choice names."
-          },
-          "source": {
-            "type": "string",
-            "description": "`provider` (the set's own), `film` or `owner`."
-          },
-          "width": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "format": "int64"
-          }
-        }
-      },
-      "BoxSetPosters": {
-        "type": "object",
-        "description": "A box set's poster choices.",
-        "required": [
-          "options"
-        ],
-        "properties": {
-          "options": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BoxSetPosterInfo"
-            },
-            "description": "The set's own from TMDB first, then each of its films' here, then\none chosen that's neither any more."
           }
         }
       },
@@ -24871,6 +25672,48 @@
           }
         }
       },
+      "CollectionArtwork": {
+        "type": "object",
+        "description": "A collection's artwork: its poster's and its backdrop's choices.",
+        "required": [
+          "poster",
+          "backdrop"
+        ],
+        "properties": {
+          "backdrop": {
+            "$ref": "#/components/schemas/ArtworkSide"
+          },
+          "poster": {
+            "$ref": "#/components/schemas/ArtworkSide"
+          }
+        }
+      },
+      "CollectionArtworkChange": {
+        "type": "object",
+        "description": "Choices of a collection's poster and backdrop, those given.",
+        "properties": {
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArtworkPick"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArtworkPick"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "CollectionBrought": {
         "type": "object",
         "description": "A Plex collection, and what it became.",
@@ -25023,6 +25866,17 @@
           "sort"
         ],
         "properties": {
+          "backdrop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its page's backdrop: the one chosen, else its first work's; none\nwhen None was chosen, or none of its first works has one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "count": {
             "type": "integer",
             "format": "int64",
@@ -25055,7 +25909,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PictureInfo",
-                "description": "Its first work's poster, for its cover."
+                "description": "Its cover as the profile sees it: the poster chosen, else one\ncomposed from its first works' posters; none when it holds nothing\nfor the profile (the client draws its empty cover)."
               },
               {
                 "type": "null"
@@ -31494,6 +32348,19 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "PictureLink": {
+        "type": "object",
+        "description": "A picture on the web, to fetch.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Its address: `http` or `https`, on the public internet."
           }
         }
       },

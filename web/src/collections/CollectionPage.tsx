@@ -10,7 +10,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me, type WorkInfo } from "../api";
-import { GridSkeleton, PlayMark, PosterGrid } from "../browse";
+import { GridSkeleton, Picture, PlayMark, PosterGrid } from "../browse";
+import { wideWidths } from "../pictures";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
@@ -43,6 +44,7 @@ import {
   type CollectionSort,
 } from "./data";
 import { CollectionCover, worksWord } from "./covers";
+import { CollectionArtworkDialog } from "./artwork";
 import { OrderedList } from "./OrderedList";
 import { onTv, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
@@ -84,6 +86,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const [sort, setSort] = useState<CollectionSort>("custom");
   const [ordering, setOrdering] = useState(false);
   const [note, setNote] = useState<{ text: string; undo?: () => void; arrange?: string } | null>(null);
+  // A backdrop that didn't load: the plain head instead.
+  const [failed, setFailed] = useState<string>();
   const { say, live } = useSay();
   const works = useInfiniteQuery({
     queryKey: ["collection-works", id, sort],
@@ -162,14 +166,36 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   };
   const empty = works.data && items.length === 0;
   const name = collection.title;
+  const backdrop = collection.backdrop && collection.backdrop.address !== failed ? collection.backdrop : null;
   return (
     <div className="cl-page">
       {live}
-      {library && (
-        <Link className="cl-back" to={`/libraries/${library.id}/collections`}>
-          <Icon name="left" />
-          {t("page.back", { name: library.name })}
-        </Link>
+      {backdrop ? (
+        <div className="film-banner cl-banner">
+          <Picture
+            key={backdrop.address}
+            src={backdrop.address}
+            width={backdrop.width}
+            height={backdrop.height}
+            widths={wideWidths}
+            sizes="100vw"
+            eager
+            onError={() => setFailed(backdrop.address)}
+          />
+          {library && (
+            <Link className="back on-art" to={`/libraries/${library.id}/collections`}>
+              <Icon name="left" />
+              {t("page.back", { name: library.name })}
+            </Link>
+          )}
+        </div>
+      ) : (
+        library && (
+          <Link className="cl-back" to={`/libraries/${library.id}/collections`}>
+            <Icon name="left" />
+            {t("page.back", { name: library.name })}
+          </Link>
+        )
       )}
       <Stale
         className="cl-stale"
@@ -178,7 +204,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       />
       <div className="cl-head">
         <div className="cl-head-art">
-          <CollectionCover collection={collection} />
+          <CollectionCover collection={collection} libraryKind={library?.kind} />
         </div>
         <div className="cl-head-text">
           <h1>
@@ -451,6 +477,7 @@ function CollectionMore(props: {
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [choosing, setChoosing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const homeRows = useQuery({ ...rowsQuery("home"), enabled: open || asking });
   const libraryRows = useQuery({ ...rowsQuery("library", collection.library), enabled: open || asking });
@@ -583,6 +610,19 @@ function CollectionMore(props: {
         <hr className="menu-rule" />
         <button
           type="button"
+          onClick={() => {
+            setOpen(false);
+            setChoosing(true);
+          }}
+        >
+          <Icon name="image" />
+          <span>
+            {t("art.chooseArtwork")}
+            <small>{t("art.chooseArtworkHint")}</small>
+          </span>
+        </button>
+        <button
+          type="button"
           className="cl-danger"
           onClick={() => {
             setOpen(false);
@@ -596,6 +636,16 @@ function CollectionMore(props: {
           </span>
         </button>
       </Menu>
+      {choosing && (
+        <CollectionArtworkDialog
+          collection={collection}
+          onClose={(saved) => {
+            setChoosing(false);
+            trigger.current?.focus();
+            if (saved) onNote({ text: saved });
+          }}
+        />
+      )}
       <Dialog
         open={asking}
         onClose={() => {

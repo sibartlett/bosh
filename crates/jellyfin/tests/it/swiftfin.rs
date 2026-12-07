@@ -26,7 +26,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use api::Api;
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, Request, StatusCode, header};
 use axum::response::Response;
 use catalog::{NewLibrary, NewLocation, Probed};
 use context::{Context, ManualClock, SeededRandom};
@@ -2121,12 +2121,90 @@ async fn box_sets_are_a_view_of_their_own() {
         .send(Method::POST, &format!("/Collections/{set}/Items?ids={}", hex(Uuid::from_u128(90))), None, Some(&token))
         .await;
     assert_eq!(added.status(), StatusCode::FORBIDDEN);
-    // Hidden, it leaves the view.
+    // Its own poster loads without a token while it's shown.
+    let blobs = metadata::Blobs::new(s._dir.path().join("blobs"));
+    let hash = blobs.put(jpeg(200, 300)).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO artwork (id, box_set_id, kind, source, blob, width, height, chosen, fetch_tier)
+         VALUES (?1, ?2, 'poster', 'owner', ?3, 200, 300, 1, 0)",
+    )
+    .bind(Uuid::from_u128(0xb5))
+    .bind(Uuid::from_u128(77))
+    .bind(format!("blob:{hash}"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let poster = format!("/Items/{set}/Images/Primary");
+    assert_eq!(s.send(Method::GET, &poster, None, None).await.status(), StatusCode::OK);
+    // Hidden, it leaves the view, and its pictures load for no one
+    // without a token.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE box_sets SET hidden = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
     assert!(!names(&views).contains(&"Box sets"), "{views:?}");
+    assert_eq!(s.send(Method::GET, &poster, None, None).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.send(Method::GET, &poster, None, Some(&token)).await.status(), StatusCode::OK, "an administrator's");
+}
+
+/// A collection's cover loaded without a token is made of what every
+/// profile sees, never a work one is kept from; the tag a listing gives
+/// for it opens it on that collection alone; an empty one has none.
+#[tokio::test]
+async fn a_collections_cover_without_a_token_shows_only_what_everyone_sees() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let (severance, bluey) = (work(&s.db, "show", "Severance").await, work(&s.db, "show", "Bluey").await);
+    let blobs = metadata::Blobs::new(s._dir.path().join("blobs"));
+    choose(&s.db, &blobs, bluey, "poster", jpeg(200, 300), 0xc000).await;
+    choose(&s.db, &blobs, severance, "poster", jpeg(210, 300), 0xc001).await;
+    let poster_of = |work: Uuid| {
+        let db = s.db.clone();
+        async move {
+            let blob: String =
+                sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
+                    .bind(work)
+                    .fetch_one(db.read())
+                    .await
+                    .unwrap();
+            blob.trim_start_matches("blob:").to_owned()
+        }
+    };
+    let (bluey_poster, severance_poster) = (poster_of(bluey).await, poster_of(severance).await);
+    let uri = format!("/Collections?name=Favourites&ids={},{}", hex(bluey), hex(severance));
+    let full = json(s.send(Method::POST, &uri, None, Some(&token)).await).await["Id"].as_str().unwrap().to_owned();
+    let uri = format!("/Collections?name=Empty&ids={}", hex(bluey));
+    let empty = json(s.send(Method::POST, &uri, None, Some(&token)).await).await["Id"].as_str().unwrap().to_owned();
+    let uri = format!("/Collections/{empty}/Items?ids={}", hex(bluey));
+    assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+
+    // The only profile is kept from Severance: so is a picture loaded
+    // without a token.
+    run(&s.db, "INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'Gore')", severance).await;
+    limit(&s, &user, hiding("Gore")).await;
+    let answer = s.send(Method::GET, &format!("/Items/{full}/Images/Primary"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(size_of(&bytes(answer).await), (960, 1440), "composed by the server");
+    let made: Vec<String> =
+        sqlx::query_scalar("SELECT posters FROM composed_covers").fetch_all(s.db.read()).await.unwrap();
+    assert!(made.iter().all(|p| !p.contains(&severance_poster)), "{made:?}");
+    assert!(made.iter().any(|p| p.contains(&bluey_poster)), "{made:?}");
+
+    // Listed, its tag opens it without a token; on another collection's
+    // id it opens nothing.
+    let listed = s.get(&token, &format!("/Users/{user}/Items/{full}")).await;
+    let tag = listed["ImageTags"]["Primary"].as_str().unwrap().to_owned();
+    let tagged = s.send(Method::GET, &format!("/Items/{full}/Images/Primary?tag={tag}"), None, None).await;
+    assert_eq!(tagged.status(), StatusCode::OK);
+    assert!(tagged.headers()[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
+    let replayed = s.send(Method::GET, &format!("/Items/{empty}/Images/Primary?tag={tag}"), None, None).await;
+    assert_eq!(replayed.status(), StatusCode::NOT_FOUND);
+
+    // An empty one has no picture, listed or loaded.
+    let restored = s.send(Method::GET, &format!("/Items/{empty}/Images/Primary"), None, None).await;
+    assert_eq!(restored.status(), StatusCode::NOT_FOUND);
 }
 
 /// The size of a picture's bytes, as its header says.

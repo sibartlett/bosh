@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND chosen = 1",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM composed_covers\n               WHERE key IN (SELECT value FROM json_each(?1)) AND seen >= ?2",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "dd15803e0f844d44e69587ea7015e5799c12fb32bceb9ab0a532aae58e60ab97"
+  "hash": "a9c919a1917d4dd73e391f04b3f6ba53d776172e0ed2ceb9bfe44579cf46b8aa"
 }

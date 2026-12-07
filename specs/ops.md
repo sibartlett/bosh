@@ -235,8 +235,10 @@ Two places, each for its own kind of setting:
   one's rotation took it meanwhile, the newer one. Settings → Backups lists them
   from what each says of itself; a backup is checked whole before it's
   restored. Built so far, uploads are the owner's own artwork
-  (an owner's choice with no address to fetch it from again); the other
-  uploads join as their parts are built. Derived pictures aren't
+  (an owner's choice with no address to fetch it from again), and
+  collections' and box sets' chosen posters and backdrops uploaded,
+  fetched from a link or brought from Plex; the other uploads join as
+  their parts are built. Derived pictures aren't
   backed up: resized copies, generated pictures, and collections' and
   playlists' composed covers, whose key table the backup empties in its
   copy ([catalog.md](catalog.md#a-collections-cover)); each is made again

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT blob AS \"blob!: String\" FROM (\n                   SELECT json_extract(poster_choice, '$.blob') AS blob FROM collections\n                   WHERE json_extract(poster_choice, '$.source') IN ('upload', 'link', 'plex')\n                   UNION SELECT json_extract(backdrop_choice, '$.blob') FROM collections\n                   WHERE json_extract(backdrop_choice, '$.source') IN ('upload', 'link', 'plex')\n                   UNION SELECT json_extract(plex_poster, '$.blob') FROM collections WHERE plex_poster IS NOT NULL\n                   UNION SELECT json_extract(plex_backdrop, '$.blob') FROM collections WHERE plex_backdrop IS NOT NULL\n               ) WHERE blob IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "blob!: String",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "14a3997eeec09a83d078bc304d84aacf7808c0e53126ca051cd8edc9091d3428"
+}

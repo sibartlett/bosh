@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM composed_covers WHERE seen < ?1 RETURNING blob AS \"blob?: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "blob?: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "composed_covers",
+            "name": "blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "99bdf6ed4de6677c4950381c0ced173608adeaf56f5104fde2256dda32aa7421"
+}

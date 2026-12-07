@@ -1117,9 +1117,11 @@ As Pley does it:
   - **Without one, with a `tag`** that names a cover composed for this
     collection or playlist: that cover. A listing gives the tag
     (`ImageTags.Primary`) for the cover composed for that profile, which
-    holds only works it sees, and the tag is opaque (keyed with `secret.key` over the cover's key,
+    holds only works it sees, and the tag is opaque (keyed with `secret.key` over the
+    collection's or box set's id and the cover's key,
     [ops.md](ops.md#keys)), so it can't be worked out from posters one
-    already has. This is how an app's grid, listed with a token and loaded
+    already has, nor replayed on another collection's id to show it a
+    cover it never had. This is how an app's grid, listed with a token and loaded
     without one, shows each profile its own cover.
   - **Without either**: the chosen poster; else a cover composed only from
     works every profile on the server sees (its works as
@@ -1128,7 +1130,9 @@ As Pley does it:
     the server has given it out, and it's given out only in a listing to a
     token whose profile sees the collection. A playlist is its profile's
     alone, so its id is too, and only that profile's apps can ask for its
-    picture. A `404` says nothing of the works, nor that the collection is
+    picture; until the server composes a playlist's 2×2, its picture is its
+    first entry's poster that the profile sees, or without a token the
+    first every profile sees. A `404` says nothing of the works, nor that the collection is
     empty for anyone, only that no work in it is one every profile sees.
   - **A box set** answers the same way ([Box sets](#box-sets)), with TMDB's
     poster after the chosen one: chosen, else TMDB's, else a cover of
@@ -1146,8 +1150,8 @@ As Pley does it:
     could show a child's profile a work it can't see; and none at all
     would leave most apps, which load pictures without a token, with no
     covers. What every profile sees is safe for anyone holding the id.
-    Today's first-work poster without a token took every work into
-    account, which this closes. Not built yet (batch K2).
+    The first-work poster served without a token before took every work
+    into account, which this closes.
 - Metadata and pictures are edited only with a `manage` token, each edit
   saved as an `owner` value, so refreshes keep it
   ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep
@@ -1175,7 +1179,8 @@ collection view:
   when chosen so) and `ChildCount`, sorted by name. A box set
   is listed here as in the web client's Box sets
   ([catalog.md](catalog.md#who-sees-a-box-set)): with two films the
-  profile may see; a hidden one never.
+  profile may see; a hidden one never. A hidden one's pictures load only
+  with an administrator's token, never without one.
 - **Inside one**: `/Items?ParentId={box set}` lists the films the profile
   may see, in release order, as `Movie`s. Films the server doesn't have
   aren't offered: Jellyfin has no item for a film that isn't there, and

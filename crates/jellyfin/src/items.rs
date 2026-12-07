@@ -317,8 +317,10 @@ pub(crate) struct Folder<'a> {
     pub(crate) overview: Option<String>,
     pub(crate) parent: Option<Uuid>,
     pub(crate) children: Option<i64>,
-    /// Its cover's picture, from its first work.
+    /// Its cover's picture: for its shape, and its tag unless `poster_tag`
+    /// says another (a composed cover's, keyed for the item).
     pub(crate) poster: Option<&'a catalog::Picture>,
+    pub(crate) poster_tag: Option<String>,
     pub(crate) created: Option<i64>,
 }
 
@@ -326,7 +328,8 @@ impl Folder<'_> {
     pub(crate) fn item(self, jellyfin: &Jellyfin) -> Item {
         let id = hex(self.id);
         let mut image_tags = BTreeMap::new();
-        insert(&mut image_tags, "Primary", self.poster.map(|p| tag(&p.hash)));
+        let primary = self.poster_tag.or_else(|| self.poster.map(|p| tag(&p.hash)));
+        insert(&mut image_tags, "Primary", primary);
         let primary_image_aspect_ratio = self.poster.and_then(|p| aspect(Some(p)));
         let user_data = self.children.map(|n| folder_data(&id, n, 0));
         Item {
@@ -2249,17 +2252,24 @@ async fn picture(
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
     // A program matched to a work has the work's pictures.
     let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
-    // A box set's own pictures, or its first film's poster it may see.
-    if let Some(picture) = crate::lists::box_set_picture(jellyfin, caller.0.as_ref(), work, kind).await? {
+    // A collection's, a box set's or a playlist's cover or backdrop.
+    if let Some((cover, tagged)) = crate::lists::list_picture(jellyfin, caller.0.as_ref(), work, kind, q).await? {
         let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
-        return served(blobs, work, &picture, q, headers).await;
+        let hash = match cover {
+            catalog::Cover::Own(picture) | catalog::Cover::Work(_, picture) => picture.hash,
+            catalog::Cover::Composed(composed) => {
+                match metadata::cover::picture(&jellyfin.inner.catalog, blobs, &composed.key, &composed.posters).await {
+                    Ok(Some(hash)) => hash,
+                    Ok(None) => return Err(JfError::NotFound),
+                    Err(err) => {
+                        tracing::error!(%work, "can't make a cover: {err}");
+                        return Err(JfError::Internal);
+                    }
+                }
+            }
+        };
+        return served_as(blobs, work, &hash, tagged, q, headers).await;
     }
-    // A box set's or a playlist's is its first work's poster.
-    let work = match crate::lists::cover(jellyfin, caller.0.as_ref(), work).await? {
-        Some(cover) if kind == "poster" => cover,
-        Some(_) => return Err(JfError::NotFound),
-        None => work,
-    };
     // A channel's logo is its primary picture.
     if kind == "poster"
         && let Some(logo) = crate::live_tv::logo(jellyfin, &caller, work, q).await?
@@ -2313,16 +2323,25 @@ async fn served(
     q: &Q,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
-    let asked = crate::pictures::Asked {
-        ask: crate::pictures::ask(q),
-        source: &picture.hash,
-        tagged: q.get("tag").is_some_and(|t| t == tag(&picture.hash)),
-        headers,
-    };
+    let tagged = q.get("tag").is_some_and(|t| t == tag(&picture.hash));
+    served_as(blobs, work, &picture.hash, tagged, q, headers).await
+}
+
+/// The picture `hash` from the blob store, at the size asked for: kept for
+/// good when it was asked for by the tag it has now.
+async fn served_as(
+    blobs: &metadata::Blobs,
+    work: Uuid,
+    hash: &str,
+    tagged: bool,
+    q: &Q,
+    headers: &HeaderMap,
+) -> JfResult<Response> {
+    let asked = crate::pictures::Asked { ask: crate::pictures::ask(q), source: hash, tagged, headers };
     if let Some(unchanged) = asked.unchanged() {
         return Ok(unchanged);
     }
-    match blobs.made(&picture.hash, &asked.ask).await {
+    match blobs.made(hash, &asked.ask).await {
         Ok(Some(made)) => asked.served(made),
         Ok(None) => Err(JfError::NotFound),
         Err(err) => {

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE WHEN ?2 = 'poster' THEN poster_choice ELSE backdrop_choice END AS choice\n             FROM box_sets WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "choice",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "0eca95b7febe68db973b6d0c7f3f72189ccf5db41be19685a7f48ea1cb2185ca"
+}

@@ -15,6 +15,7 @@ mod brought;
 mod browse;
 mod close_calls;
 mod collections;
+mod covers;
 mod editions;
 mod edits;
 mod filtered;
@@ -58,8 +59,9 @@ pub use attention::{
     WAITING_AT_MOST, Waiting, WaitingList,
 };
 pub use box_sets::{
-    BOX_SET_LISTED_FROM, BOX_SET_NAME_AT_MOST, BOX_SET_PARTS_AT_MOST, BOX_SET_SUMMARY_AT_MOST, BoxSet, BoxSetCover,
-    BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPoster, BoxSetToFetch, BoxSetView, BoxSetsPage,
+    BOX_SET_LISTED_FROM, BOX_SET_NAME_AT_MOST, BOX_SET_PARTS_AT_MOST, BOX_SET_SUMMARY_AT_MOST, BoxSet, BoxSetArt,
+    BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPictures, BoxSetPoster, BoxSetToFetch, BoxSetView,
+    BoxSetsPage,
 };
 pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::{HomeArrival, LibraryChanges};
@@ -68,6 +70,10 @@ pub use collections::{
     BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,
     CollectionChange, CollectionKind, CollectionOrder, CollectionPlace, CollectionWorks, CollectionsAfter, MoveTo,
     NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
+};
+pub use covers::{
+    ArtChoice, ArtSet, COVER_LAYOUT, COVER_WORKS, CollectionArt, CollectionLook, ComposedCover, Cover,
+    FIRST_WITH_PICTURES, cover_key,
 };
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
@@ -271,12 +277,15 @@ pub struct Catalog {
     pub(crate) db: Db,
     /// Each change to a profile's data on a work, for the event stream.
     pub(crate) changes: tokio::sync::broadcast::Sender<PeopleChange>,
+    /// Each library's collections' cover works, kept a minute
+    /// (catalog.md#a-collections-cover).
+    pub(crate) cover_picks: std::sync::Arc<covers::Picks>,
 }
 
 impl Catalog {
     pub fn new(context: Context, db: Db) -> Self {
         let (changes, _) = tokio::sync::broadcast::channel(watched::CHANGES_KEPT);
-        Self { context, db, changes }
+        Self { context, db, changes, cover_picks: std::sync::Arc::default() }
     }
 
     /// Every library, in the shared order. Which ones a profile may see,

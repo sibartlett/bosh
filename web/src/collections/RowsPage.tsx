@@ -160,7 +160,7 @@ function Rows({ place, library }: { place: Place; library?: string }) {
               {order.map((row, at) => (
                 <li key={row.id} className="rows-row" data-row={row.id}>
                   <span className="rows-art">
-                    <CollectionCover collection={row} />
+                    <CollectionCover collection={row} libraryKind={libraryKind(row)} />
                   </span>
                   <span className="rows-text">
                     <Link to={`/collections/${row.id}`}>

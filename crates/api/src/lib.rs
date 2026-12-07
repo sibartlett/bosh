@@ -50,6 +50,7 @@ mod needs_match;
 mod network;
 mod paging;
 mod people;
+mod pictures;
 mod places;
 mod play;
 mod playlists;
@@ -920,6 +921,14 @@ fn collections_and_playlists() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(collections::list, collections::add))
         .routes(routes!(collections::get, collections::change, collections::remove))
+        .routes(routes!(collections::artwork))
+        .routes(routes!(collections::artwork_choices, collections::choose_artwork))
+        .routes(routes!(pictures::add_from_link))
+        .routes(routes!(pictures::get))
+        .routes(routes!(pictures::cover))
+        .merge(
+            OpenApiRouter::new().routes(routes!(pictures::add)).layer(DefaultBodyLimit::max(pictures::UPLOAD_AT_MOST)),
+        )
         .routes(routes!(collections::works, collections::add_works))
         .routes(routes!(collections::remove_work))
         .routes(routes!(collections::move_work))
@@ -931,7 +940,7 @@ fn collections_and_playlists() -> OpenApiRouter<AppState> {
         .routes(routes!(box_sets::list))
         .routes(routes!(box_sets::get, box_sets::change))
         .routes(routes!(box_sets::of_work))
-        .routes(routes!(box_sets::posters))
+        .routes(routes!(box_sets::artwork_choices))
         .routes(routes!(box_sets::poster))
         .routes(routes!(box_sets::artwork))
         .routes(routes!(playlists::list, playlists::add))

@@ -884,8 +884,8 @@ by a rule, so a cover never tells anyone how a collection is made
      the server, into one 2:3 picture served at the collection's poster
      address like any other, so the web client and Jellyfin's apps show
      the same cover. The mockup draws it in CSS only to show the layout;
-     the web client draws nothing but the picture. Until it's made (the
-     first time it's asked for), the poster in its first cell stands in.
+     the web client draws nothing but the picture. It's made the first
+     time it's asked for, in tens of milliseconds, so nothing stands in.
 3. **An empty collection gets the empty cover (H1)**, drawn by the web
    client itself, as it draws the loading card: `forest` taken 38 % toward
    `night`, a fine grain, and one low, soft glow of `spring` rising from

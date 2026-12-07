@@ -33,13 +33,6 @@ html:not(.tv) .tv-start-status {
 .tv-start-status {
   display: contents;
 }
-.sheet-side .placeholder-title {
-  font: 400 var(--text-lg) / 1.15 var(--font-display);
-  text-align: center;
-  padding: 0 8px;
-  overflow-wrap: break-word;
-  hyphens: auto;
-}
 
 .episodes {
   container-type: inline-size;

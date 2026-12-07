@@ -192,6 +192,20 @@ impl Access {
         self.rules.iter().all(|rule| rule.allows(work))
     }
 
+    /// What it and `other` both see: the libraries both see, and only works
+    /// both's rules allow.
+    #[must_use]
+    pub fn and(&self, other: &Self) -> Self {
+        let libraries = match (&self.libraries, &other.libraries) {
+            (None, None) => None,
+            (Some(ids), None) | (None, Some(ids)) => Some(ids.clone()),
+            (Some(own), Some(theirs)) => Some(own.iter().filter(|l| theirs.contains(l)).copied().collect()),
+        };
+        let mut rules = self.rules.clone();
+        rules.extend(other.rules.iter().filter(|r| !self.rules.contains(r)).cloned());
+        Self { libraries, rules }
+    }
+
     /// Whether it sees no more than `than`: no other library, and no work
     /// `than`'s rules keep out. `false` when that can't be told for sure
     /// (accounts.md#switching-profile asks for a PIN then).

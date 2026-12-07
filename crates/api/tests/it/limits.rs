@@ -803,7 +803,7 @@ async fn a_box_set_shows_a_limited_profile_only_what_it_may_watch() {
     s.limit_kid(json!({ "age": { "how": "age", "age": 12 }, "hidden": ["Family"] })).await;
     assert_eq!(s.get("kid", &page).await.0, StatusCode::NOT_FOUND);
     assert_eq!(s.get("kid", &format!("{page}/artwork/poster")).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(s.get("kid", &format!("{page}/posters")).await.0, StatusCode::FORBIDDEN, "administrators only");
+    assert_eq!(s.get("kid", &format!("{page}/artwork")).await.0, StatusCode::FORBIDDEN, "administrators only");
     let (_, found) = s.get("kid", "/api/v1/search?q=collection").await;
     assert!(found["box_sets"].as_array().unwrap().is_empty(), "{found}");
 }
@@ -817,6 +817,13 @@ async fn only_administrators_change_a_box_set_and_see_it_hidden() {
     assert_eq!(s.send("sam", Method::PATCH, &page, hide.clone()).await.status(), StatusCode::FORBIDDEN);
     let named = s.send("owner", Method::PATCH, &page, Some(json!({ "name": "Mine" }))).await;
     assert_eq!(named.status(), StatusCode::BAD_REQUEST, "its name is TMDB's");
+    // A change is whole or refused: a good poster with a film's backdrop
+    // (only a poster may be a film's) changes neither.
+    let both = json!({ "poster": { "kind": "work", "work": s.heat }, "backdrop": { "kind": "work", "work": s.heat } });
+    let refused = s.send("owner", Method::PATCH, &page, Some(both)).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, art) = s.get("owner", &format!("{page}/artwork")).await;
+    assert_ne!(art["poster"]["chosen"], json!("work"), "{art}");
     // Everyone is told it changed, so pages showing it ask again.
     let mut sams = s.send("sam", Method::GET, "/api/v1/events", None).await.into_body();
     assert_eq!(s.send("owner", Method::PATCH, &page, hide).await.status(), StatusCode::OK);

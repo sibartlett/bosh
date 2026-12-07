@@ -4,86 +4,11 @@
    administrators' editor. Builds on collections.css's head and covers and
    browse.css's banner, rows and grid. Tokens only. */
 
-/* ---- The cover: its poster on the edges of the films behind it ---- */
-.bs-stack {
-  display: block;
-  position: relative;
-  margin: 8px 8px 0 0;
-}
-.bs-stack:before,
-.bs-stack:after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-sm);
-  background: var(--color-well);
-  border: 1px solid var(--color-line-strong);
-}
-.bs-stack:before {
-  transform: translate(8px, -8px);
-}
-.bs-stack:after {
-  transform: translate(4px, -4px);
-  background: var(--color-sunken);
-}
-.bs-stack .cover {
-  position: relative;
-  z-index: 1;
-}
-.cl-head .bs-stack .cover {
-  box-shadow: var(--shadow-md);
-}
-.entry:hover .bs-stack img {
-  transform: none;
-}
-
-/* ---- The page's head: TMDB's backdrop for the set, as a title page's ---- */
-.bs-page .bs-banner {
-  max-height: 44vh;
-  width: 100%;
-  margin-bottom: 0;
-}
-.bs-page .bs-banner.poster-only {
-  max-height: none;
-  margin-bottom: 20px;
-}
-.bs-page .bs-banner:not(.poster-only) + .cl-head,
-.bs-page .bs-banner:not(.poster-only) + .cl-stale + .cl-head {
-  padding-inline: clamp(12px, 2vw, 30px);
-}
-.bs-page .bs-banner:not(.poster-only) ~ .cl-head .cl-head-art {
-  margin-top: -40px;
-}
-.bs-page .bs-banner:not(.poster-only) ~ .cl-head .cl-head-art .cover {
-  outline: 3px solid var(--color-paper);
-}
-.bs-page .bs-banner:not(.poster-only) ~ .cl-head .cl-head-text {
-  padding-top: 24px;
-}
-@media (max-width: 680px) {
-  .bs-page .bs-banner {
-    aspect-ratio: 16/9;
-    border-radius: var(--radius-md);
-  }
-  .bs-page .bs-banner:not(.poster-only) ~ .cl-head {
-    padding-inline: 4px;
-  }
-  .bs-page .bs-banner:not(.poster-only) ~ .cl-head .cl-head-art {
-    margin-top: -28px;
-  }
-  .bs-page .bs-banner:not(.poster-only) ~ .cl-head .cl-head-text {
-    padding-top: 0;
-  }
-  .bs-page .bs-banner:not(.poster-only) ~ .cl-head h1 {
-    padding-top: 12px;
-  }
-}
-
 /* ---- The tab ---- */
 .bs-tab {
   margin-top: 24px;
 }
-.bs-is-hidden .bs-stack {
+.bs-is-hidden .cover {
   filter: grayscale(1);
   opacity: 0.75;
 }

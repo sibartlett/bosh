@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", source, blob, url, width, height, chosen AS \"chosen!: bool\",\n                      film_id AS \"film?: Uuid\"\n               FROM artwork WHERE box_set_id = ?1 AND kind = 'poster'\n               ORDER BY source = 'owner', rank, id",
+  "query": "SELECT id AS \"id!: Uuid\", source, blob, url, width, height, film_id AS \"film?: Uuid\"\n               FROM artwork WHERE box_set_id = ?1 AND kind = ?2\n               ORDER BY source = 'owner' DESC, rank, id",
   "describe": {
     "columns": [
       {
@@ -70,19 +70,8 @@
         }
       },
       {
-        "name": "chosen!: bool",
-        "ordinal": 6,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "artwork",
-            "name": "chosen"
-          }
-        }
-      },
-      {
         "name": "film?: Uuid",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -93,7 +82,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
@@ -102,9 +91,8 @@
       true,
       true,
       true,
-      false,
       true
     ]
   },
-  "hash": "9297cc53407cfbdf7daed5e9c9624f6541d016ced9566c5cf46df5b0c5453d27"
+  "hash": "6e10ee93266d8d89e918afa41a3f70831560a58fc9af37ea1c352fb658ecf1a6"
 }
