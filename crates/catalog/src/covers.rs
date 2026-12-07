@@ -629,12 +629,14 @@ impl Catalog {
         for blob in blobs.into_iter().flatten() {
             let Some(hash) = hash_of(&blob).map(str::to_owned) else { continue };
             // The same bytes may be another picture: a work's, a person's,
-            // a channel's logo, or a collection's own.
+            // a channel's logo, a poster to choose from, or a collection's
+            // own.
             let kept = sqlx::query_scalar!(
                 r#"SELECT 1 AS "one!: i64" WHERE EXISTS (SELECT 1 FROM composed_covers WHERE blob = ?1)
                        OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)
                        OR EXISTS (SELECT 1 FROM people WHERE photo = ?1)
                        OR EXISTS (SELECT 1 FROM live_channels WHERE logo_hash = ?2)
+                       OR EXISTS (SELECT 1 FROM candidate_posters WHERE blob = ?2)
                        OR EXISTS (SELECT 1 FROM collections
                                   WHERE json_extract(poster_choice, '$.blob') = ?1
                                      OR json_extract(backdrop_choice, '$.blob') = ?1

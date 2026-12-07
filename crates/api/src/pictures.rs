@@ -138,8 +138,8 @@ pub(crate) async fn add(State(state): State<AppState>, request: axum::extract::R
     let bytes = match axum::body::to_bytes(request.into_body(), UPLOAD_AT_MOST).await {
         Ok(body) => body.to_vec(),
         Err(err) if too_large(&err) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
-        // Cut off as it came, say.
-        Err(_) => return ApiError::new(ErrorCode::BadRequest, "artwork.notAPicture").into_response(),
+        // Cut off as it came, say: not a picture that can be read.
+        Err(_) => return ApiError::invalid("picture", "artwork.notAPicture").into_response(),
     };
     let (bytes, seen) = match tokio::task::spawn_blocking(move || {
         let seen = metadata::resize::seen(&bytes);

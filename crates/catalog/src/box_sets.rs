@@ -624,7 +624,7 @@ impl Catalog {
     /// for a backdrop, not none for a poster, not a film of another set.
     /// Asked of every pick before any is written, so a change is all or
     /// nothing.
-    pub async fn box_set_art_fits(&self, id: Uuid, kind: &str, art: &BoxSetArt) -> Result<bool, CatalogError> {
+    async fn box_set_art_fits(&self, id: Uuid, kind: &str, art: &BoxSetArt) -> Result<bool, CatalogError> {
         let poster = kind == "poster";
         if !poster && kind != "backdrop" {
             return Ok(false);
@@ -644,16 +644,21 @@ impl Catalog {
     /// such set, or the choice isn't one of its (a film's for a backdrop,
     /// none for a poster, a film not of the set).
     pub async fn set_box_set_art(&self, id: Uuid, kind: &str, art: BoxSetArt) -> Result<bool, CatalogError> {
-        self.set_box_set_arts(id, vec![(kind, art)]).await
+        Ok(self.set_box_set_arts(id, vec![(kind, art)]).await?.is_none())
     }
 
     /// Chooses several of box set `id`'s pictures together, in one
-    /// transaction: all or none, false when one isn't one of its (as
-    /// [`Catalog::set_box_set_art`] says) and nothing is written.
-    pub async fn set_box_set_arts(&self, id: Uuid, picks: Vec<(&str, BoxSetArt)>) -> Result<bool, CatalogError> {
+    /// transaction: all or none. The kind of the first that isn't one of
+    /// its (as [`Catalog::set_box_set_art`] says), and nothing written;
+    /// `None` once written.
+    pub async fn set_box_set_arts<'k>(
+        &self,
+        id: Uuid,
+        picks: Vec<(&'k str, BoxSetArt)>,
+    ) -> Result<Option<&'k str>, CatalogError> {
         for (kind, art) in &picks {
             if !self.box_set_art_fits(id, kind, art).await? {
-                return Ok(false);
+                return Ok(Some(kind));
             }
         }
         let mut tx = self.db.write().await?;
@@ -662,7 +667,7 @@ impl Catalog {
             .await?
             .is_none()
         {
-            return Ok(false);
+            return Ok(picks.first().map(|(kind, _)| *kind));
         }
         for (kind, art) in picks {
             let poster = kind == "poster";
@@ -726,7 +731,7 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        Ok(true)
+        Ok(None)
     }
 
     /// One of box set `id`'s own pictures at `url`, fetched to be chosen

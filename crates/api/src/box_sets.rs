@@ -450,26 +450,19 @@ pub(crate) async fn change(
         Err(err) => return internal(&err),
     }
     let changing = request.poster.is_some() || request.backdrop.is_some();
-    // Every pick is checked before any is written: a change is whole or
-    // refused.
     let mut picks = Vec::new();
     for (kind, pick) in [("poster", request.poster), ("backdrop", request.backdrop)] {
         let Some(pick) = pick else { continue };
         let Some(art) = box_set_art(&state, pick).await else {
             return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response();
         };
-        match state.catalog.box_set_art_fits(id, kind, &art).await {
-            Ok(true) => picks.push((kind, art)),
-            Ok(false) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
-            Err(err) => return internal(&err),
-        }
+        picks.push((kind, art));
     }
-    // Written together: all or nothing.
+    // Checked and written together: a change is whole or refused.
     if !picks.is_empty() {
-        let kind = picks[0].0;
         match state.catalog.set_box_set_arts(id, picks).await {
-            Ok(true) => {}
-            Ok(false) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
+            Ok(None) => {}
+            Ok(Some(kind)) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
             Err(err) => return internal(&err),
         }
     }

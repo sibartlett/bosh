@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"one!: i64\" WHERE EXISTS (SELECT 1 FROM composed_covers WHERE blob = ?1)\n                       OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)\n                       OR EXISTS (SELECT 1 FROM people WHERE photo = ?1)\n                       OR EXISTS (SELECT 1 FROM live_channels WHERE logo_hash = ?2)\n                       OR EXISTS (SELECT 1 FROM candidate_posters WHERE blob = ?2)\n                       OR EXISTS (SELECT 1 FROM collections\n                                  WHERE json_extract(poster_choice, '$.blob') = ?1\n                                     OR json_extract(backdrop_choice, '$.blob') = ?1\n                                     OR json_extract(plex_poster, '$.blob') = ?1\n                                     OR json_extract(plex_backdrop, '$.blob') = ?1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "one!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7215895deb95d7c7ef5c3b7314b414ddbf7ec0880c341b3a477832fa08441301"
+}

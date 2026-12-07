@@ -167,13 +167,18 @@ fn place(cover: &mut RgbImage, picture: &RgbImage, x: u32, y: u32) {
 /// request is served it.
 pub async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[String]) -> io::Result<Option<String>> {
     let kept = catalog.composed_cover(key).await.map_err(io::Error::other)?;
-    if let Some((_, Some(hash))) = &kept
-        && blobs.read_exists(hash).await
-    {
-        // Served, so seen: kept from being forgotten while it's shown.
+    if let Some((_, Some(hash))) = &kept {
+        // Served, so seen: kept from being forgotten while it's shown. Only
+        // for the cleaning, so a failure to note it serves it all the same.
         let cover = catalog::ComposedCover { key: key.to_owned(), posters: posters.to_vec(), works: Vec::new() };
-        catalog.remember_covers(&[&cover]).await.map_err(io::Error::other)?;
-        return Ok(Some(hash.clone()));
+        if let Err(err) = catalog.remember_covers(&[&cover]).await {
+            tracing::warn!("a cover served can't be noted as seen: {err}");
+        }
+        // Looked for after it's noted, so one forgotten meanwhile is made
+        // again rather than served gone.
+        if blobs.read_exists(hash).await {
+            return Ok(Some(hash.clone()));
+        }
     }
     let Some(hash) = compose(blobs, posters).await? else { return Ok(None) };
     catalog.cover_made(key, posters, Some(&hash)).await.map_err(io::Error::other)?;

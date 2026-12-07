@@ -8,8 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-# Counting what each answer's body sends, its length kept (ops.md#metrics).
-# Gzip for the API's larger JSON answers (api.md#caching).
 accounts.workspace = true
 axum = { workspace = true, features = ["ws"] }
 backups.workspace = true
@@ -17,16 +15,19 @@ cast.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true
+# Gzip for the API's larger JSON answers (api.md#caching).
 flate2.workspace = true
 futures-util.workspace = true
+# Counting what each answer's body sends, its length kept (ops.md#metrics).
 http-body = "1.1.0"
+# Telling an upload cut off at its limit from one cut off on the way.
 http-body-util = "0.1.5"
 i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
-limits.workspace = true
 live.workspace = true
 logs.workspace = true
+limits.workspace = true
 metadata.workspace = true
 moving-in.workspace = true
 places.workspace = true
