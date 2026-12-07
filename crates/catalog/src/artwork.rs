@@ -480,9 +480,8 @@ impl Catalog {
         )
         .fetch_one(&mut *tx)
         .await?;
-        let collections = if named == 0 {
-            0
-        } else {
+        // Nothing to fetch: not counted among what's fetched again.
+        if named > 0 {
             let seq = next_seq(&mut tx).await?;
             sqlx::query!(
                 r#"UPDATE collections SET
@@ -500,12 +499,9 @@ impl Catalog {
                 seq
             )
             .execute(&mut *tx)
-            .await?
-            .rows_affected()
-        };
-        let collections = usize::try_from(collections).unwrap_or(usize::MAX);
-        let missing =
-            BlobMissing { works: works.len() + box_sets.len() + people + collections, to_scan: local.locations };
+            .await?;
+        }
+        let missing = BlobMissing { works: works.len() + box_sets.len() + people, to_scan: local.locations };
         if works.is_empty() && box_sets.is_empty() {
             tx.commit().await?;
             return Ok(missing);

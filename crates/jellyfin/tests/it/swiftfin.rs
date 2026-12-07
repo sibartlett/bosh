@@ -2146,6 +2146,7 @@ async fn box_sets_are_a_view_of_their_own() {
     let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
     assert!(!names(&views).contains(&"Box sets"), "{views:?}");
     assert_eq!(s.send(Method::GET, &poster, None, None).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.send(Method::GET, &poster, None, Some(&token)).await.status(), StatusCode::OK, "an administrator's");
 }
 
 /// A collection's cover loaded without a token is made of what every

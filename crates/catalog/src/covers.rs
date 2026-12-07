@@ -557,39 +557,30 @@ impl Catalog {
             return Ok(());
         }
         let now = now_ms(&self.context);
+        let since = now - DAY_MS;
         let keys = Value::Array(covers.iter().map(|c| Value::String(c.key.clone())).collect()).to_string();
-        let known: HashMap<String, i64> = sqlx::query!(
-            r#"SELECT key AS "key!", seen FROM composed_covers WHERE key IN (SELECT value FROM json_each(?1))"#,
-            keys
+        // Read first, written only when one is new or its seen is a day
+        // old; written as an upsert, so one forgotten meanwhile comes back.
+        let fresh = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!: i64" FROM composed_covers
+               WHERE key IN (SELECT value FROM json_each(?1)) AND seen >= ?2"#,
+            keys,
+            since
         )
-        .fetch_all(self.db.read())
-        .await?
-        .into_iter()
-        .map(|r| (r.key, r.seen))
-        .collect();
-        let new: Vec<&&ComposedCover> = covers.iter().filter(|c| !known.contains_key(&c.key)).collect();
-        let stale = known.values().any(|seen| *seen < now - DAY_MS);
-        if new.is_empty() && !stale {
+        .fetch_one(self.db.read())
+        .await?;
+        let distinct: HashSet<&str> = covers.iter().map(|c| c.key.as_str()).collect();
+        if usize::try_from(fresh).unwrap_or(0) >= distinct.len() {
             return Ok(());
         }
         let mut tx = self.db.write().await?;
-        for cover in new {
+        for cover in covers {
             let posters = serde_json::to_string(&cover.posters).unwrap_or_else(|_| "[]".to_owned());
             sqlx::query!(
-                "INSERT INTO composed_covers (key, posters, seen) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+                "INSERT INTO composed_covers (key, posters, seen) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (key) DO UPDATE SET seen = excluded.seen WHERE seen < ?4",
                 cover.key,
                 posters,
-                now
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-        if stale {
-            let since = now - DAY_MS;
-            sqlx::query!(
-                "UPDATE composed_covers SET seen = ?2
-                 WHERE key IN (SELECT value FROM json_each(?1)) AND seen < ?3",
-                keys,
                 now,
                 since
             )
@@ -636,17 +627,26 @@ impl Catalog {
         .await?;
         let mut gone = Vec::new();
         for blob in blobs.into_iter().flatten() {
+            let Some(hash) = hash_of(&blob).map(str::to_owned) else { continue };
+            // The same bytes may be another picture: a work's, a person's,
+            // a channel's logo, or a collection's own.
             let kept = sqlx::query_scalar!(
                 r#"SELECT 1 AS "one!: i64" WHERE EXISTS (SELECT 1 FROM composed_covers WHERE blob = ?1)
-                       OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)"#,
-                blob
+                       OR EXISTS (SELECT 1 FROM artwork WHERE blob = ?1)
+                       OR EXISTS (SELECT 1 FROM people WHERE photo = ?1)
+                       OR EXISTS (SELECT 1 FROM live_channels WHERE logo_hash = ?2)
+                       OR EXISTS (SELECT 1 FROM collections
+                                  WHERE json_extract(poster_choice, '$.blob') = ?1
+                                     OR json_extract(backdrop_choice, '$.blob') = ?1
+                                     OR json_extract(plex_poster, '$.blob') = ?1
+                                     OR json_extract(plex_backdrop, '$.blob') = ?1)"#,
+                blob,
+                hash
             )
             .fetch_optional(&mut *tx)
             .await?;
-            if kept.is_none()
-                && let Some(hash) = hash_of(&blob)
-            {
-                gone.push(hash.to_owned());
+            if kept.is_none() {
+                gone.push(hash);
             }
         }
         tx.commit().await?;

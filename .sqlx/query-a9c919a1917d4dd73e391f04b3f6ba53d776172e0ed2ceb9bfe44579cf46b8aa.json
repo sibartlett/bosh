@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM composed_covers\n               WHERE key IN (SELECT value FROM json_each(?1)) AND seen >= ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a9c919a1917d4dd73e391f04b3f6ba53d776172e0ed2ceb9bfe44579cf46b8aa"
+}

@@ -302,7 +302,8 @@ pub(crate) async fn list_picture(
                 _ => None,
             }
         } else {
-            let view = catalog.box_set(&access, id, false).await?;
+            let hidden_too = caller.is_some_and(|c| c.token.role.is_admin());
+            let view = catalog.box_set(&access, id, hidden_too).await?;
             // Without a token, a box set nobody sees all of still shows its
             // own pictures; one a token's profile doesn't see shows none.
             match (view, caller) {

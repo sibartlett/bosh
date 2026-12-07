@@ -644,10 +644,18 @@ impl Catalog {
     /// such set, or the choice isn't one of its (a film's for a backdrop,
     /// none for a poster, a film not of the set).
     pub async fn set_box_set_art(&self, id: Uuid, kind: &str, art: BoxSetArt) -> Result<bool, CatalogError> {
-        if !self.box_set_art_fits(id, kind, &art).await? {
-            return Ok(false);
+        self.set_box_set_arts(id, vec![(kind, art)]).await
+    }
+
+    /// Chooses several of box set `id`'s pictures together, in one
+    /// transaction: all or none, false when one isn't one of its (as
+    /// [`Catalog::set_box_set_art`] says) and nothing is written.
+    pub async fn set_box_set_arts(&self, id: Uuid, picks: Vec<(&str, BoxSetArt)>) -> Result<bool, CatalogError> {
+        for (kind, art) in &picks {
+            if !self.box_set_art_fits(id, kind, art).await? {
+                return Ok(false);
+            }
         }
-        let poster = kind == "poster";
         let mut tx = self.db.write().await?;
         if sqlx::query_scalar!("SELECT 1 AS one FROM box_sets WHERE id = ?1", id)
             .fetch_optional(&mut *tx)
@@ -656,63 +664,66 @@ impl Catalog {
         {
             return Ok(false);
         }
-        sqlx::query!("DELETE FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'owner'", id, kind)
+        for (kind, art) in picks {
+            let poster = kind == "poster";
+            sqlx::query!("DELETE FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'owner'", id, kind)
+                .execute(&mut *tx)
+                .await?;
+            // TMDB's stays chosen beneath any other, and fetched: what's shown
+            // when the other is taken back, or a film's to a profile that may
+            // not see the film.
+            sqlx::query!(
+                "UPDATE artwork SET chosen = 1 WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'",
+                id,
+                kind
+            )
             .execute(&mut *tx)
             .await?;
-        // TMDB's stays chosen beneath any other, and fetched: what's shown
-        // when the other is taken back, or a film's to a profile that may
-        // not see the film.
-        sqlx::query!(
-            "UPDATE artwork SET chosen = 1 WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'",
-            id,
-            kind
-        )
-        .execute(&mut *tx)
-        .await?;
-        let choice = match &art {
-            BoxSetArt::Automatic => Some("automatic"),
-            BoxSetArt::None => Some("none"),
-            _ => None,
-        };
-        let row = self.context.new_id();
-        match art {
-            BoxSetArt::Film(film) => {
-                sqlx::query!(
-                    "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen, fetch_tier)
-                     VALUES (?1, ?2, ?3, 'poster', 'owner', 1, 0)",
-                    row,
-                    id,
-                    film
-                )
-                .execute(&mut *tx)
-                .await?;
+            let choice = match &art {
+                BoxSetArt::Automatic => Some("automatic"),
+                BoxSetArt::None => Some("none"),
+                _ => None,
+            };
+            let row = self.context.new_id();
+            match art {
+                BoxSetArt::Film(film) => {
+                    sqlx::query!(
+                        "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen, fetch_tier)
+                         VALUES (?1, ?2, ?3, 'poster', 'owner', 1, 0)",
+                        row,
+                        id,
+                        film
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                BoxSetArt::Own { hash, width, height } => {
+                    let blob = blob_of(&hash);
+                    sqlx::query!(
+                        "INSERT INTO artwork (id, box_set_id, kind, source, blob, width, height, chosen, fetch_tier)
+                         VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, 1, CASE WHEN ?3 = 'poster' THEN 0 ELSE 1 END)",
+                        row,
+                        id,
+                        kind,
+                        blob,
+                        width,
+                        height
+                    )
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                BoxSetArt::Tmdb | BoxSetArt::Automatic | BoxSetArt::None => {}
             }
-            BoxSetArt::Own { hash, width, height } => {
-                let blob = blob_of(&hash);
-                sqlx::query!(
-                    "INSERT INTO artwork (id, box_set_id, kind, source, blob, width, height, chosen, fetch_tier)
-                     VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, 1, CASE WHEN ?3 = 'poster' THEN 0 ELSE 1 END)",
-                    row,
-                    id,
-                    kind,
-                    blob,
-                    width,
-                    height
-                )
-                .execute(&mut *tx)
-                .await?;
+            let seq = next_seq(&mut tx).await?;
+            if poster {
+                sqlx::query!("UPDATE box_sets SET poster_choice = ?2, seq = ?3 WHERE id = ?1", id, choice, seq)
+                    .execute(&mut *tx)
+                    .await?;
+            } else {
+                sqlx::query!("UPDATE box_sets SET backdrop_choice = ?2, seq = ?3 WHERE id = ?1", id, choice, seq)
+                    .execute(&mut *tx)
+                    .await?;
             }
-            BoxSetArt::Tmdb | BoxSetArt::Automatic | BoxSetArt::None => {}
-        }
-        let seq = next_seq(&mut tx).await?;
-        if poster {
-            sqlx::query!("UPDATE box_sets SET poster_choice = ?2, seq = ?3 WHERE id = ?1", id, choice, seq)
-                .execute(&mut *tx)
-                .await?;
-        } else {
-            sqlx::query!("UPDATE box_sets SET backdrop_choice = ?2, seq = ?3 WHERE id = ?1", id, choice, seq)
-                .execute(&mut *tx)
-                .await?;
         }
         tx.commit().await?;
         Ok(true)

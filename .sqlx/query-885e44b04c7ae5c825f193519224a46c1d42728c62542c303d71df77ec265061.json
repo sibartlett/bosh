@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen, fetch_tier)\n                         VALUES (?1, ?2, ?3, 'poster', 'owner', 1, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "885e44b04c7ae5c825f193519224a46c1d42728c62542c303d71df77ec265061"
+}

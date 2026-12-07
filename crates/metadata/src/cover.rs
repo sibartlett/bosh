@@ -170,6 +170,9 @@ pub async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[Str
     if let Some((_, Some(hash))) = &kept
         && blobs.read_exists(hash).await
     {
+        // Served, so seen: kept from being forgotten while it's shown.
+        let cover = catalog::ComposedCover { key: key.to_owned(), posters: posters.to_vec(), works: Vec::new() };
+        catalog.remember_covers(&[&cover]).await.map_err(io::Error::other)?;
         return Ok(Some(hash.clone()));
     }
     let Some(hash) = compose(blobs, posters).await? else { return Ok(None) };

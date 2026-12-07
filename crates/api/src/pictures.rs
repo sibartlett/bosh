@@ -137,7 +137,9 @@ pub(crate) async fn add(State(state): State<AppState>, request: axum::extract::R
     }
     let bytes = match axum::body::to_bytes(request.into_body(), UPLOAD_AT_MOST).await {
         Ok(body) => body.to_vec(),
-        Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Err(err) if too_large(&err) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        // Cut off as it came, say.
+        Err(_) => return ApiError::new(ErrorCode::BadRequest, "artwork.notAPicture").into_response(),
     };
     let (bytes, seen) = match tokio::task::spawn_blocking(move || {
         let seen = metadata::resize::seen(&bytes);
@@ -161,6 +163,18 @@ pub(crate) async fn add(State(state): State<AppState>, request: axum::extract::R
             ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
         }
     }
+}
+
+/// Whether reading a body stopped at its limit, rather than failing.
+fn too_large(err: &axum::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(err) = source {
+        if err.is::<http_body_util::LengthLimitError>() {
+            return true;
+        }
+        source = err.source();
+    }
+    false
 }
 
 /// Fetches a picture from a link, from the public internet only, and adds

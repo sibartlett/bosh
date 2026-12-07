@@ -464,14 +464,13 @@ pub(crate) async fn change(
             Err(err) => return internal(&err),
         }
     }
-    for (kind, art) in picks {
-        match state.catalog.set_box_set_art(id, kind, art).await {
+    // Written together: all or nothing.
+    if !picks.is_empty() {
+        let kind = picks[0].0;
+        match state.catalog.set_box_set_arts(id, picks).await {
             Ok(true) => {}
             Ok(false) => return ApiError::invalid(kind, "boxSets.noSuchArtwork").into_response(),
-            Err(err) => {
-                state.hub.publish(crate::events::Event::box_set_changed(id));
-                return internal(&err);
-            }
+            Err(err) => return internal(&err),
         }
     }
     if changing && let Err(err) = metadata::artwork::queue(&state.jobs, jobs::Class::Waiting).await {
