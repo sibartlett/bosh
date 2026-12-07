@@ -55,20 +55,25 @@ function onTv(): boolean {
 /** The least room below the ⋯ that a menu opens into, scrolling within it, before it opens above instead. */
 const ROOM_BELOW = 280;
 
-/** Where the page's own area starts: right of the sidebar, which a menu never covers. */
-function pageStart(): number {
-  return document.getElementById("content")?.parentElement?.getBoundingClientRect().left ?? 0;
+/** The least height a menu has to scroll within, though the ⋯ has scrolled near the window's edge. */
+const LEAST = 160;
+
+/** The page's own column, beside the sidebar, which a menu never covers. */
+function pageColumn(): { left: number; right: number } {
+  const box = document.getElementById("content")?.parentElement?.getBoundingClientRect();
+  return box && box.right > box.left ? { left: box.left, right: box.right } : { left: 0, right: window.innerWidth };
 }
 
 /**
- * Where a menu opened from a card sits (mockups/web/collections.js,
- * placeCardMenu): under the ⋯ on the caption line, its end at the ⋯'s
- * end, kept inside the page beside the sidebar. It opens above the ⋯ only
- * when there's too little room below, and then grows up from the caption
- * line rather than over the poster below it. Either way it scrolls
- * within the room it has. The side it opens on is chosen once, so a
- * second level, a different height, stays where the first was. Drawn
- * over the page (a portal), as a shelf scrolls sideways and would clip it.
+ * Where a menu opened from a card sits (DESIGN.md#adding-to-a-playlist ›
+ * From a card): under the ⋯ on the caption line, its end at the ⋯'s end,
+ * kept inside the page's column beside the sidebar. It opens above the ⋯
+ * only when there's too little room below, and then grows up from the
+ * caption line rather than over the poster below it. Either way it
+ * scrolls within the room it has. The side it opens on is chosen once,
+ * so a second level, a different height, stays where the first was.
+ * Drawn over the page (a portal), as a shelf scrolls sideways and would
+ * clip it.
  */
 function useSpot(
   anchor: RefObject<HTMLElement | null>,
@@ -77,41 +82,59 @@ function useSpot(
 ): CSSProperties | undefined {
   const [spot, setSpot] = useState<CSSProperties>();
   const down = useRef<boolean | null>(null);
+  const last = useRef("");
   useLayoutEffect(() => {
     const place = () => {
       const box = anchor.current?.getBoundingClientRect();
       if (!box) return;
       const panel = floating.current?.firstElementChild as HTMLElement | null | undefined;
-      const height = panel?.scrollHeight ?? 0;
+      // Its whole height, borders too, however much it's let show.
+      const height = panel ? panel.scrollHeight + panel.offsetHeight - panel.clientHeight : 0;
       const wide = floating.current?.offsetWidth || width;
       const room = window.innerHeight;
       const below = room - box.bottom - 16;
       const above = box.top - 16;
-      down.current ??= height <= below || below >= ROOM_BELOW || below >= above;
-      const start = pageStart() + 12;
-      const end = window.innerWidth - wide - 12;
-      const left = Math.max(Math.min(start, end), Math.min(Math.max(box.right - wide, start), end));
-      setSpot(
-        down.current
-          ? ({ position: "fixed", left, top: box.bottom + 4, zIndex: 40, "--float-max": `${below}px` } as CSSProperties)
-          : ({
-              position: "fixed",
-              left,
-              bottom: room - box.top + 4,
-              zIndex: 40,
-              "--float-max": `${above}px`,
-            } as CSSProperties),
-      );
+      down.current ??= below >= ROOM_BELOW || (height <= below && below >= above);
+      const column = pageColumn();
+      const rtl = getComputedStyle(anchor.current ?? document.body).direction === "rtl";
+      const start = Math.max(12, column.left + 12);
+      const end = Math.min(window.innerWidth, column.right) - wide - 12;
+      const left = Math.max(Math.min(start, end), Math.min(Math.max(rtl ? box.left : box.right - wide, start), end));
+      // Kept inside the window, with room to scroll, however the page has moved since.
+      const tall = Math.max(down.current ? below : above, LEAST);
+      const next = down.current
+        ? {
+            position: "fixed",
+            left,
+            top: Math.min(box.bottom + 4, room - 12 - tall),
+            zIndex: 40,
+            "--float-max": `${tall}px`,
+          }
+        : {
+            position: "fixed",
+            left,
+            bottom: Math.min(room - box.top + 4, room - 12 - tall),
+            zIndex: 40,
+            "--float-max": `${tall}px`,
+          };
+      const said = JSON.stringify(next);
+      if (said === last.current) return;
+      last.current = said;
+      setSpot(next as CSSProperties);
     };
     place();
+    // The page scrolling moves the ⋯; the menu's own scrolling doesn't.
+    const scrolled = (event: Event) => {
+      if (!floating.current?.contains(event.target as Node)) place();
+    };
     const sized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     if (floating.current) sized?.observe(floating.current);
     window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("scroll", scrolled, true);
     return () => {
       sized?.disconnect();
       window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("scroll", scrolled, true);
     };
   }, [anchor, floating, width]);
   return spot;

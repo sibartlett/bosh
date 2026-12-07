@@ -351,25 +351,28 @@ test("a card's menu opens under its ⋯, its end at the ⋯'s, beside the sideba
   content.id = "content";
   page.append(content);
   document.body.append(page);
-  vi.spyOn(page, "getBoundingClientRect").mockReturnValue({ left: 245 } as DOMRect);
-  const spot = (box: Partial<DOMRect>) => {
-    const more = document.createElement("button");
-    vi.spyOn(more, "getBoundingClientRect").mockReturnValue(box as DOMRect);
-    const { unmount } = render(
-      <Floating anchor={{ current: more }}>
-        <div>menu</div>
-      </Floating>,
-    );
-    const style = (document.querySelector(".card-float") as HTMLElement).style;
-    const at = { left: style.left, top: style.top, bottom: style.bottom };
-    unmount();
-    return at;
-  };
-  // The first card: not over the sidebar, under the caption line, scrolling in the room it has.
-  expect(spot({ right: 450, top: 527, bottom: 555 })).toEqual({ left: "257px", top: "559px", bottom: "" });
-  // The last in a row: its end at the ⋯'s.
-  expect(spot({ right: 1400, top: 527, bottom: 555 })).toEqual({ left: "1100px", top: "559px", bottom: "" });
-  // The bottom row: above the caption line.
-  expect(spot({ right: 1400, top: 852, bottom: 880 })).toEqual({ left: "1100px", top: "", bottom: "52px" });
-  page.remove();
+  vi.spyOn(page, "getBoundingClientRect").mockReturnValue({ left: 245, right: 1440 } as DOMRect);
+  try {
+    const spot = (box: Partial<DOMRect>) => {
+      const more = document.createElement("button");
+      vi.spyOn(more, "getBoundingClientRect").mockReturnValue(box as DOMRect);
+      const { unmount } = render(
+        <Floating anchor={{ current: more }}>
+          <div>menu</div>
+        </Floating>,
+      );
+      const style = (document.querySelector(".card-float") as HTMLElement).style;
+      const at = { left: style.left, top: style.top, bottom: style.bottom };
+      unmount();
+      return at;
+    };
+    // The first card: not over the sidebar, under the caption line, scrolling in the room it has.
+    expect(spot({ right: 450, top: 527, bottom: 555 })).toEqual({ left: "257px", top: "559px", bottom: "" });
+    // The last in a row: its end at the ⋯'s.
+    expect(spot({ right: 1400, top: 527, bottom: 555 })).toEqual({ left: "1100px", top: "559px", bottom: "" });
+    // The bottom row: above the caption line.
+    expect(spot({ right: 1400, top: 852, bottom: 880 })).toEqual({ left: "1100px", top: "", bottom: "52px" });
+  } finally {
+    page.remove();
+  }
 });

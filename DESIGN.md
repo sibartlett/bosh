@@ -1168,7 +1168,10 @@ with focus, which is tinted.
   stop of its own, or a grid would have twice as many: the context-menu
   key or Shift+F10 on a card opens it, as a long-press does, and a screen
   reader reaches it as a button. Backing out returns focus to it. It
-  opens the card's menu. **A card's ⋯ holds what its page's More holds,
+  opens the card's menu: under the caption line, its end at the ⋯'s end,
+  inside the page beside the sidebar, never over it; above the caption
+  line only when there's too little room below, and scrolling within the
+  room it has. A second level stays where the first was. **A card's ⋯ holds what its page's More holds,
   with the administrators' items behind Manage, but for Change the order,
   which needs the page to see the order.** Two items open a second
   level inside the menu, ending in a chevron: **Rate**, the page's five
