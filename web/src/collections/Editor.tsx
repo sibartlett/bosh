@@ -497,7 +497,9 @@ function Editor(props: {
             />
           </div>
         )}
-        {props.collection && <ArtworkField collection={props.collection} libraryKind={library?.kind} draft={art} onUse={setArt} />}
+        {props.collection && (
+          <ArtworkField collection={props.collection} libraryKind={library?.kind} draft={art} onUse={setArt} />
+        )}
         <fieldset className="cl-seg">
           <legend className="sr-only">{t("editor.whatsInIt")}</legend>
           {[false, true].map((rule) => (
