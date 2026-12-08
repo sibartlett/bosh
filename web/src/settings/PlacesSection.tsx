@@ -9,7 +9,7 @@ import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import { Segmented } from "../account/parts";
 import { api, call } from "../api";
-import { date } from "../format";
+import { date, timeOfDay } from "../format";
 import type { components } from "../schema";
 import { Badge, Button, Field, Notice, Problem, Spinner, Switch } from "../ui";
 import { asError, Section, useSay } from "./common";
@@ -230,7 +230,7 @@ function DbIpState({ data, trying, onTry }: { data: Places; trying: boolean; onT
           {!next
             ? t("network.places.failedMoreSoon", { why })
             : today
-              ? t("network.places.failedMore", { why, time: date(next, { hour: "numeric", minute: "2-digit" }) })
+              ? t("network.places.failedMore", { why, time: timeOfDay(next) })
               : t("network.places.failedMoreDay", {
                   why,
                   day: date(next, { weekday: "long", hour: "numeric", minute: "2-digit" }),

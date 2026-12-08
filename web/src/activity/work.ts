@@ -4,19 +4,15 @@
 // numbers from the job record, and the last 24 hours. Times and days are
 // on the server's clock, as quiet hours and nights are, so one page never
 // says two clocks; with no zone known yet, the viewer's.
-import { keepPreviousData } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
-import { count, date } from "../format";
+import { count, date, dayKey, timeOfDay } from "../format";
 import { i18n, locale, t } from "../i18n";
 import type { components } from "../schema";
-import { timeOf } from "./data";
 
 export type KindSummary = components["schemas"]["KindSummaryView"];
 export type Run = components["schemas"]["RunView"];
 export type RunsPage = components["schemas"]["RunsView"];
 export type KindStats = components["schemas"]["KindStatsView"];
-export type StatsBucket = components["schemas"]["StatsBucketView"];
-export type Stats = components["schemas"]["JobStatsView"];
 export type Busy = components["schemas"]["BusyView"];
 
 /** A kind of work with a card, or with a place in History's choice. */
@@ -102,23 +98,6 @@ export const busyQuery = {
   queryFn: () => call(api.GET("/api/v1/jobs/busy")),
   refetchInterval: NUMBERS_AGAIN_MS,
 } as const;
-
-/** A page of runs: of one job kind, or all; failures only, or everything. */
-export function runsQuery(kind: string | null, failures: boolean) {
-  return {
-    queryKey: ["activity", "runs", kind, failures],
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      call(
-        api.GET("/api/v1/jobs/runs", {
-          params: { query: { kind: kind ?? undefined, failures: failures || undefined, after: pageParam } },
-        }),
-      ),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last: RunsPage) => last.next ?? undefined,
-    placeholderData: keepPreviousData,
-    refetchInterval: NUMBERS_AGAIN_MS,
-  };
-}
 
 /** Seek previews' runs over the last 7 nights and more, for when each night's were made. */
 export const previewRunsQuery = {
@@ -209,7 +188,7 @@ function hourIn(at: Date, zone?: string): number {
  * 6:00 AM", or "Next on Dec 3".
  */
 export function nextWords(at: Date, now = new Date(), zone?: string): string {
-  const time = timeOf(at, zone);
+  const time = timeOfDay(at, zone);
   const days = -daysAgo(at, now, zone);
   if (days === 0)
     return hourIn(at, zone) >= 18 ? t("activity:tasks.next.tonight", { time }) : t("activity:tasks.next.at", { time });
@@ -223,7 +202,7 @@ export function nextWords(at: Date, now = new Date(), zone?: string): string {
 
 /** When something ran, with its day where it isn't plain: "8:31 PM", "this morning, 3:00 AM", "last night, 3:00 AM", "Nov 22, 3:00 AM". */
 export function ranAt(at: Date, now = new Date(), zone?: string): string {
-  const time = timeOf(at, zone);
+  const time = timeOfDay(at, zone);
   const days = daysAgo(at, now, zone);
   if (days === 0)
     return hourIn(at, zone) < 12 && hourIn(now, zone) >= 12 ? t("activity:tasks.ran.morning", { time }) : time;
@@ -335,7 +314,7 @@ export function spanWords(ms: number): string {
 
 /** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */
 export function comingTime(at: Date, now: Date, zone?: string): string {
-  const time = timeOf(at, zone);
+  const time = timeOfDay(at, zone);
   const days = -daysAgo(at, now, zone);
   if (days <= 0 || (days === 1 && hourIn(at, zone) < 6 && hourIn(now, zone) >= 12)) return time;
   if (days === 1) return t("activity:tasks.coming.tomorrow", { time });
@@ -355,33 +334,9 @@ export function nightState(start: Date, from: number, to: number, now: Date): "d
   return now.getTime() >= quietStart ? "now" : "later";
 }
 
-/** `at`'s day on `zone`'s calendar (the viewer's with none), as "2026-11-24". */
-export function dayKey(at: Date, zone: string | undefined): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(at);
-  } catch {
-    return at.toDateString();
-  }
-}
-
 /** A night's day as the server's calendar has it: its noon's date. */
 export function nightKey(at: Date, zone: string | undefined): string {
-  const noonBefore = new Date(at.getTime() - 12 * 3_600_000);
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(noonBefore);
-  } catch {
-    return noonBefore.toDateString();
-  }
+  return dayKey(at.getTime() - 12 * 3_600_000, zone);
 }
 
 /**

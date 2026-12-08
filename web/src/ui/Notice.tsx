@@ -5,7 +5,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useOutletContext } from "react-router";
-import { Failure, type Me } from "../api";
+import { Failure, isAdmin, type Me } from "../api";
 import { Button, buttonClass } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
@@ -97,7 +97,7 @@ function useLogLink(error: Error): string | null {
   // The shell's outlet gives who's signed in; outside it, nobody.
   const me = useOutletContext<Me | undefined>() as Me | undefined | null;
   if (!(error instanceof Failure) || !error.requestId || error.status < 500) return null;
-  if (!me || me.profile.role === "member") return null;
+  if (!isAdmin(me)) return null;
   return `/settings/logs/request/${encodeURIComponent(error.requestId)}`;
 }
 

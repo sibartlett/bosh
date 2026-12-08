@@ -10,7 +10,8 @@ import { api, call } from "../../api";
 import { PIcon } from "../../player/icons";
 import { ChannelLogo } from "../logo";
 import type { ChannelView, ProgramView } from "../watch";
-import { nowAndNext, timeOfDay } from "./data";
+import { nowAndNext, progressAt } from "./data";
+import { timeOfDay } from "../../format";
 
 const HOUR = 3_600_000;
 
@@ -83,7 +84,7 @@ export function GuideBand(props: {
           {band.data.map(({ channel, programs }) => {
             const here = channel.id === props.channel;
             const { now, next } = nowAndNext(programs, at);
-            const share = now ? Math.max(0, Math.min(1, (at - now.start) / (now.stop - now.start))) : 0;
+            const share = now ? progressAt(now, at) : 0;
             return (
               <li key={channel.id}>
                 <button

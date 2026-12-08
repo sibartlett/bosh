@@ -22,21 +22,17 @@ import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import { locale } from "../i18n";
-import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
+import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, prefersStill, ServerBar } from "../ui";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
-import { isSidebarKey, onTv, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import { onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
 export const librariesQuery = { queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) };
-
-/** Whether the profile administers the server. */
-export function isAdmin(me: Me): boolean {
-  return me.profile.role !== "member";
-}
 
 /** The library a work's page is in, as the page says once it knows, with its setter. */
 const PageLibrary = createContext<[string | null, (library: string | null) => void]>([null, () => undefined]);
@@ -171,7 +167,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     // A short window keeps to the icons: nothing moves.
     if (shortWindow()) return;
     clearTimeout(movingEnds.current);
-    const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    const still = prefersStill();
     setMoving(!still);
     if (!still) movingEnds.current = setTimeout(settled, 400);
     toggleSidebar();

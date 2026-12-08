@@ -11,7 +11,7 @@ import { useNavigate } from "react-router";
 import { api, Failure } from "../api";
 import { size } from "../format";
 import { serverQuery } from "../signin/session";
-import { Button, cx, Dialog, Field, Icon, Notice, Problem, Spinner } from "../ui";
+import { Button, cx, Dialog, Field, Icon, Notice, Problem, showModal, Spinner } from "../ui";
 import {
   askEvery,
   backupsQuery,
@@ -374,8 +374,7 @@ export function RestoreScreen(props: {
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (typeof element.showModal === "function" && !element.open) element.showModal();
-    else element.setAttribute("open", "");
+    if (!element.open) showModal(element);
     element.querySelector("h1")?.focus();
   }, []);
   // Once it's ready, the server restarts: wait for it to come back with no sessions.

@@ -14,7 +14,7 @@ import { api, call } from "../api";
 import { count } from "../format";
 import { AreaHead, asError, useSay } from "../settings/common";
 import { serverSettingsQuery } from "../settings/ServerArea";
-import { countryName } from "../limits/data";
+import { countryName } from "../names";
 import { Button, buttonClass, cx, EmptyState, Field, Problem, Skeleton } from "../ui";
 import { choiceQuery, finds, LISTED_AT_MOST, liveKey, providersQuery, regionName, type Choice } from "./data";
 import { Chevron, Sent, Steps, TriBox, useTyped } from "./parts";

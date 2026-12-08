@@ -14,7 +14,7 @@ import { t } from "../i18n";
 import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
-import { Button, cx, Field, Icon, Notice } from "../ui";
+import { Button, cx, Field, Icon, Notice, useUntil } from "../ui";
 import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
@@ -189,11 +189,7 @@ function CodeStep(props: {
   const locked = refused !== null && "locked" in refused;
   const until = locked ? refused.until : null;
   const wrong = refused !== null && "wrong" in refused;
-  useEffect(() => {
-    if (until === null) return;
-    const wait = setTimeout(props.onUnlocked, Math.max(0, until - Date.now()));
-    return () => clearTimeout(wait);
-  }, [until, props.onUnlocked]);
+  useUntil(until, props.onUnlocked);
   useEffect(() => {
     if (wrong) field.current?.querySelector("input")?.focus();
   }, [wrong, refused]);
@@ -454,18 +450,10 @@ function AccountStep(props: {
   // fields kept, and Create account waits with it.
   const waiting = failure?.status === 429 && failure.retryAfter !== undefined;
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
-  useEffect(() => {
-    if (waitUntil === null) return;
-    const wait = setTimeout(
-      () => {
-        setWaitUntil(null);
-        make.reset();
-      },
-      Math.max(0, waitUntil - Date.now()),
-    );
-    return () => clearTimeout(wait);
-    // The mutation's reset is stable.
-  }, [waitUntil]);
+  useUntil(waitUntil, () => {
+    setWaitUntil(null);
+    make.reset();
+  });
   useEffect(() => {
     if (!failure) return;
     if (failure.status === 429 && failure.retryAfter !== undefined)

@@ -11,6 +11,7 @@ import { Failure } from "../api";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
+import { onTv } from "../shell/tv";
 import {
   change,
   entryLabel,
@@ -47,11 +48,6 @@ class PartlyUndone extends Error {
   ) {
     super(why instanceof Error ? why.message : String(why));
   }
-}
-
-/** Whether this is a TV's browser (shell/tv.ts), where nothing drags. */
-function onTv(): boolean {
-  return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
 }
 
 /** An entry's still, the other picture failing that, else the empty frame. */

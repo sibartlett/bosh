@@ -33,9 +33,10 @@ import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRe
 import { channelLabel, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
-import { channelQuery, neighborsQuery, nowAndNext, programLine, timeOfDay, timeSpan } from "./data";
+import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, programLine, progressAt, timeSpan } from "./data";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
+import { timeOfDay } from "../../format";
 import "../../player/player.css";
 import "./livePlayer.css";
 
@@ -381,10 +382,8 @@ export default function CastRemote(props: {
   // ---- Drawn ----
   const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false, plate: view?.logo_plate };
   const programTitle = now.now?.title ?? null;
-  const progress = now.now
-    ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start)))
-    : null;
-  const left = now.now ? Math.max(0, Math.round((now.now.stop - Date.now()) / 60_000)) : 0;
+  const progress = now.now ? progressAt(now.now, Date.now()) : null;
+  const left = now.now ? minutesLeft(now.now, Date.now()) : 0;
   const starting = phase.kind === "starting" || phase.kind === "listing";
   const startingName = phase.kind === "starting" ? (phase.name ?? label) : label;
   const stopLabel = name ? t("cast.stopOn", { name, device }) : t("cast.stopOnUnnamed", { device });
@@ -575,10 +574,10 @@ export default function CastRemote(props: {
                     ? t("cast.endsAtNext", {
                         title: now.now.title,
                         time: timeOfDay(now.now.stop),
-                        left,
+                        count: left,
                         next: now.next.title,
                       })
-                    : t("cast.endsAt", { title: now.now.title, time: timeOfDay(now.now.stop), left })}
+                    : t("cast.endsAt", { title: now.now.title, time: timeOfDay(now.now.stop), count: left })}
                 </p>
               </>
             )}

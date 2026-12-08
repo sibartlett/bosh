@@ -23,7 +23,7 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { InCollections, useWorkListItems } from "./collections/WorkItems";
-import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
+import { api, call, type CopyInfo, Failure, isAdmin, type Me, type WorkDetail, workQuery } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
@@ -35,7 +35,9 @@ import {
   decimal,
   duration,
   isHdr,
+  longDate,
   percent,
+  rangeName,
   resolution,
   size,
   timeLeft,
@@ -45,8 +47,9 @@ import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
 import { FromTheStart, PlayButton } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
-import { isAdmin, useSetCurrentLibrary } from "./shell";
-import { languageName, subtitleLabel } from "./subtitles";
+import { useSetCurrentLibrary } from "./shell";
+import { languageName } from "./names";
+import { subtitleLabel } from "./subtitles";
 import { MissingArt, Picture } from "./browse";
 import { wideWidths } from "./pictures";
 import {
@@ -145,7 +148,7 @@ export function useMe(): Me | undefined {
 function Loaded({ work }: { work: WorkDetail }) {
   const { t } = useTranslation(["work", "common"]);
   const me = useMe();
-  const admin = me ? isAdmin(me) : false;
+  const admin = isAdmin(me);
   const [chosen, setChosen] = useState<Chosen>({ copy: "best" });
   // What an administrator's last action did, said above the actions; a
   // match that merged it into another says so on that one's page.
@@ -367,13 +370,6 @@ export function uniqueBy(credits: Credit[]): Credit[] {
   return credits.filter((c) => !seen.has(c.person) && seen.add(c.person));
 }
 
-/** "July 17, 2020", from `YYYY-MM-DD`, wherever the browser is. */
-export function longDate(given: string): string {
-  const day = new Date(`${given}T00:00:00Z`);
-  if (Number.isNaN(day.getTime())) return given;
-  return date(day, { dateStyle: "long", timeZone: "UTC" });
-}
-
 export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | "library">) {
   const [failed, setFailed] = useState<string>();
   const art = backdrop && backdrop.address !== failed ? backdrop : null;
@@ -475,7 +471,7 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
     ];
   }
   const audio = copy.audio_tracks.find((track) => track.id === copy.audio) ?? copy.audio_tracks[0];
-  const range = copy.dynamic_range ? rangeWord(copy.dynamic_range) : t("work:notYetRead");
+  const range = copy.dynamic_range ? rangeName(copy.dynamic_range) : t("work:notYetRead");
   const { bytes, files } = copyBytes(copy);
   const place = [files > 0 ? size(bytes) : null, where].filter(Boolean).join(" · ");
   const lines: NoteLine[] = [{ text: [range, audio ? audioLabel(audio) : null].filter(Boolean).join(" · ") }];
@@ -877,12 +873,6 @@ export function Credits({ work }: { work: Pick<WorkDetail, "id" | "title" | "cre
 
 /* ---- Copies and files ---- */
 
-/** A dynamic range's name: "HDR10", "Dolby Vision"; one the client doesn't know, as the server names it. */
-function rangeWord(range: string): string {
-  const key = `work:ranges.${range}`;
-  return i18n.exists(key) ? t(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
-}
-
 /** A file's video in a line: "hevc · 3840 × 1600 · 52.1 Mbps". */
 function videoLine(file: components["schemas"]["FileInfo"]): string {
   const rate = file.bit_rate ? t("common:size.mbps", { n: decimal(file.bit_rate / 1_000_000, 1) }) : null;
@@ -917,7 +907,7 @@ export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInf
               const title = [
                 copy.edition,
                 resolution(copy.width, copy.height) ?? t("notYetRead"),
-                copy.dynamic_range ? rangeWord(copy.dynamic_range) : null,
+                copy.dynamic_range ? rangeName(copy.dynamic_range) : null,
               ]
                 .filter(Boolean)
                 .join(" · ");

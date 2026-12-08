@@ -4,15 +4,16 @@
 // and nothing here hints at it. Positions move on each second between
 // answers; the event stream says when a session starts, changes or ends.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Me } from "../api";
+import { isAdmin, type Me } from "../api";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Problem, Skeleton, Notice, EmptyState } from "../ui";
+import { EmptyState, Notice, prefersStill, Problem, Skeleton } from "../ui";
 import { useSay } from "../settings/common";
-import { mbpsOf, sessionsQuery, type Session, type Sessions } from "./data";
+import { sessionsQuery, type Session, type Sessions } from "./data";
 import { SessionCard } from "./SessionCard";
 import { StopDialog, type Stopped } from "./StopDialog";
 import { PlacesCredit } from "../places";
+import { mbpsOf } from "../player/playbackWords";
 
 /** The time now, a second at a time, for the positions as they move on. */
 function useSecond(): number {
@@ -28,7 +29,7 @@ export function NowPlaying() {
   const { t } = useTranslation("activity");
   const sessions = useQuery(sessionsQuery);
   const me = useQueryClient().getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   const now = useSecond();
   const say = useSay();
   const [stopping, setStopping] = useState<Session | null>(null);
@@ -62,7 +63,7 @@ export function NowPlaying() {
     setStopping(null);
     setDone(result.words);
     say(result.words);
-    const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    const reduced = prefersStill();
     const drop = () => {
       setLeaving((was) => new Set(was).add(session.id));
       void sessions.refetch();

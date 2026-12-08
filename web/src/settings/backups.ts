@@ -5,7 +5,7 @@
 // restored backup, and the note the sign-in page reads to say it was
 // restored.
 import { api, call, confirming, Failure } from "../api";
-import { date } from "../format";
+import { date, daysFrom, timeOfDay } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
@@ -190,17 +190,16 @@ export function madeOn(time: string): string {
 export function nextAt(time: string, now: Date = new Date()): string {
   const then = new Date(time);
   if (Number.isNaN(then.getTime())) return time;
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(then) - day(now)) / 86_400_000);
-  const at = date(then, { hour: "numeric", minute: "2-digit" });
+  const days = daysFrom(now, then);
+  const at = timeOfDay(then);
   if (days === 0) return t("backups:status.today", { time: at });
   if (days === 1) return t("backups:status.tomorrow", { time: at });
   return t("backups:status.onDay", { day: date(then, { month: "short", day: "numeric" }), time: at });
 }
 
 /** "3:00 AM" for `HH:MM`, as the language shown writes a time of day. */
-export function timeOfDay(hhmm: string): string {
+export function clockTime(hhmm: string): string {
   const [h, m] = hhmm.split(":").map(Number);
   if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return hhmm;
-  return date(new Date(2000, 0, 1, h, m), { hour: "numeric", minute: "2-digit" });
+  return timeOfDay(new Date(2000, 0, 1, h, m));
 }

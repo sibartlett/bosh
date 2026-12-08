@@ -3,21 +3,20 @@
 // and the words they share with the guide, the program's detail and the
 // player. A member sees only its own profile's; administrators see
 // everyone's, each named with whose it is.
-import { infiniteQueryOptions, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api, call, Failure } from "../../api";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
-import { programLine, timeOfDay } from "../player/data";
+import { programLine } from "../player/data";
 import type { ProgramView } from "../watch";
+import { pagedQuery } from "../../queries";
+import { daysFrom, timeOfDay } from "../../format";
 
 export type Rule = components["schemas"]["Rule"];
 export type RuleKind = components["schemas"]["RuleKind"];
 export type Keep = components["schemas"]["Keep"];
 export type Priority = components["schemas"]["Priority"];
-export type NewRule = components["schemas"]["NewRule"];
-export type RuleChange = components["schemas"]["RuleChange"];
 export type Recording = components["schemas"]["RecordingView"];
-export type Conflict = components["schemas"]["ConflictView"];
 
 /** Every recordings query starts with this key: events ask them all again. */
 export const recordingsKey = ["live", "recordings"] as const;
@@ -41,15 +40,13 @@ export const scheduleQuery = {
 };
 
 /** The recordings that ended (recorded, missed and failed), the latest first, a page at a time. */
-export const recordedQuery = infiniteQueryOptions({
-  queryKey: [...recordingsKey, "recorded"],
-  queryFn: ({ pageParam }) =>
-    call(api.GET("/api/v1/live/recordings", { params: { query: pageParam ? { after: pageParam } : {} } })),
-  initialPageParam: "",
-  getNextPageParam: (page) => page.next ?? undefined,
+export const recordedQuery = {
+  ...pagedQuery([...recordingsKey, "recorded"], (after) =>
+    call(api.GET("/api/v1/live/recordings", { params: { query: after ? { after } : {} } })),
+  ),
   retry: false,
   staleTime: 30_000,
-});
+};
 
 /**
  * Whether the profile records: its limits' `live_tv.record` (or an
@@ -190,9 +187,7 @@ export async function stopFinished(recording: Pick<Recording, "id">): Promise<vo
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
 export function dayName(ms: number, now = Date.now()): string {
-  const day = startOfDay(ms);
-  const today = startOfDay(now);
-  const days = Math.round((day - today) / 86_400_000);
+  const days = daysFrom(now, ms);
   if (days === 0) return t("live:rec.today");
   if (days === 1) return t("live:rec.tomorrow");
   if (days === -1) return t("live:rec.yesterday");
@@ -201,15 +196,9 @@ export function dayName(ms: number, now = Date.now()): string {
   return new Date(ms).toLocaleDateString(locale(), options);
 }
 
-function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
 /** "tonight at 9:00 PM", "today at 2:00 PM", "tomorrow at 9:00 PM", "yesterday at 9:00 PM", "Thursday at 9:00 PM". */
 export function whenWords(ms: number, now = Date.now()): string {
-  const days = Math.round((startOfDay(ms) - startOfDay(now)) / 86_400_000);
+  const days = daysFrom(now, ms);
   const time = timeOfDay(ms);
   if (days === 0)
     return new Date(ms).getHours() >= 17 ? t("live:rec.tonightAt", { time }) : t("live:rec.todayAt", { time });

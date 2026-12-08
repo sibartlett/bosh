@@ -15,7 +15,6 @@ export type LimitsInfo = components["schemas"]["ProfileLimitsInfo"];
 export type ShowMode = components["schemas"]["ShowMode"];
 export type AwayQuality = components["schemas"]["AwayQuality"];
 export type RatingSystem = components["schemas"]["RatingSystem"];
-export type Sees = components["schemas"]["Sees"];
 export type SeesLine = components["schemas"]["SeesLine"];
 export type CheckedWork = components["schemas"]["CheckedWork"];
 
@@ -112,15 +111,6 @@ export function ratingFor(system: RatingSystem | undefined, age: number): string
   if (!system?.ratings.length) return null;
   const under = system.ratings.filter((r) => r.age <= age);
   return (under.at(-1) ?? system.ratings[0])?.rating ?? null;
-}
-
-/** A country's name in the language shown ("United Kingdom"), from its ISO code. */
-export function countryName(code: string): string {
-  try {
-    return new Intl.DisplayNames([locale()], { type: "region" }).of(code.toUpperCase()) ?? code;
-  } catch {
-    return code;
-  }
 }
 
 /** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */

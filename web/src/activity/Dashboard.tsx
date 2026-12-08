@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Segmented } from "../account/parts";
-import { andList, count, date, decimal, duration, size } from "../format";
+import { andList, count, date, decimal, duration, size, timeOfDay } from "../format";
 import { locale, t as word } from "../i18n";
 import { PlaceLine, placeName, PlacesCredit, type Place } from "../places";
 import { Icon, Notice, Problem, Skeleton } from "../ui";
@@ -19,17 +19,16 @@ import { knownZone } from "./work";
 import {
   dashboardQuery,
   deviceWords,
-  mbpsOf,
   RANGES,
   sendingQuery,
   serverQuery,
-  timeOf,
   type Bucket,
   type Dashboard as DashboardData,
   type Disk,
   type Range,
   type Sending,
 } from "./data";
+import { mbpsOf } from "../player/playbackWords";
 
 const b = { b: <b /> };
 
@@ -244,7 +243,7 @@ function Charts({
   const countedWhen = !countedFrom
     ? ""
     : range === "24h"
-      ? date(new Date(countedFrom), { hour: "numeric", minute: "2-digit", timeZone })
+      ? timeOfDay(new Date(countedFrom), timeZone)
       : (heads[Math.max(0, countedIn)] ?? "");
   const usedAverage = average(memoryUsed);
   const boshMemoryAverage = average(memoryBosh);
@@ -399,7 +398,7 @@ function Charts({
 }
 
 /** Kilobits a second as the dashboard says them: "11.8 Mbps", or "12 kbps" under 1 Mbps. */
-function mbps(kbps: number): string {
+function sendRate(kbps: number): string {
   return kbps < 1000 ? word("common:size.kbps", { n: count(kbps) }) : word("common:size.mbps", { n: mbpsOf(kbps) });
 }
 
@@ -461,7 +460,7 @@ function SendingNow() {
                 <Trans
                   t={t}
                   i18nKey="dashboard.sending.stale"
-                  values={{ time: timeOf(sending.dataUpdatedAt) }}
+                  values={{ time: timeOfDay(sending.dataUpdatedAt) }}
                   components={b}
                 />
               </span>
@@ -469,7 +468,7 @@ function SendingNow() {
               <Trans
                 t={t}
                 i18nKey="dashboard.sending.line"
-                values={{ count: clients, rate: mbps(all) }}
+                values={{ count: clients, rate: sendRate(all) }}
                 components={b}
               />
             )}
@@ -482,7 +481,7 @@ function SendingNow() {
                 <span className="m-name" title={sendingName(line)}>
                   {sendingName(line)}
                 </span>
-                <span className="m-fig">{mbps(line.kbps)}</span>
+                <span className="m-fig">{sendRate(line.kbps)}</span>
                 <span className="m-sub">
                   <SendingAbout line={line} />
                 </span>

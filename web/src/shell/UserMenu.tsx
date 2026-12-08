@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
-import { api, call, type Me } from "../api";
+import { api, call, isAdmin, type Me } from "../api";
 import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
 import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
@@ -44,7 +44,7 @@ export function UserMenu({ me }: { me: Me }) {
     trigger.current?.focus();
     setSaid(t("profiles:switcher.switched", { name: now.profile.name }));
     // Stay on the page, unless the new profile can't see it.
-    if ((pathname.startsWith("/settings") || pathname.startsWith("/activity")) && now.profile.role === "member")
+    if ((pathname.startsWith("/settings") || pathname.startsWith("/activity")) && !isAdmin(now))
       navigate("/", { replace: true });
   };
   useEffect(() => {

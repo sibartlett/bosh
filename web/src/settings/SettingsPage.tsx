@@ -4,12 +4,11 @@
 // Only areas that are built are listed: Settings → Logs reads the server's
 // and the transcoder's logs (settings/logs).
 import { useQuery } from "@tanstack/react-query";
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
-import type { Me } from "../api";
+import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
-import { isAdmin } from "../shell";
-import { cx, EmptyState, Icon } from "../ui";
+import { cx, EmptyState, Icon, PHONE, useMediaQuery } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
 import { Announcer } from "./common";
 import { LogsArea } from "./logs/LogsArea";
@@ -24,20 +23,6 @@ import { ServerArea } from "./ServerArea";
 import { UsersArea } from "./UsersArea";
 import { LiveSettings } from "../live/LiveSettings";
 import { MovingInArea } from "../movingIn/MovingInArea";
-
-/** Phones list the areas as a page of their own (DESIGN.md#breakpoints). */
-const phone = "(max-width: 680px)";
-
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = globalThis.matchMedia?.(phone);
-      query?.addEventListener("change", changed);
-      return () => query?.removeEventListener("change", changed);
-    },
-    () => globalThis.matchMedia?.(phone).matches ?? false,
-  );
-}
 
 export default function SettingsPage({ me }: { me: Me }) {
   const { t } = useTranslation("settings");
@@ -118,7 +103,8 @@ export default function SettingsPage({ me }: { me: Me }) {
 
 /** The areas, as a page of their own on phones; else the first area. */
 function Index() {
-  const onPhone = usePhone();
+  // Phones list the areas as a page of their own.
+  const onPhone = useMediaQuery(PHONE);
   const { t } = useTranslation("settings");
   if (!onPhone) return <Navigate to="/settings/libraries" replace />;
   return (

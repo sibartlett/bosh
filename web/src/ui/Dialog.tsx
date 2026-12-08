@@ -4,12 +4,23 @@
 // closes it on Escape, and gives focus back when it closes. A dialog that
 // edits (`editor`) never saves on its own, and backing out of it with
 // changes asks first (DESIGN.md#saving-in-a-dialog; backOut.tsx).
-import { createContext, use, useEffect, useId, useRef, type ReactNode, type Ref } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
+import { closeModal, showModal } from "./modal";
 
 /** What a dialog that edits says of its changes. */
 export type Editor = {
@@ -23,6 +34,44 @@ export type Editor = {
   /** The question's line: "Your changes to Tenet's details aren't saved." */
   discard?: string;
 };
+
+/**
+ * A `<dialog>` of its own, shown as a modal while it's drawn: `opened`
+ * runs once it shows (to place focus), and it closes as it goes. Given
+ * `onClose`, Escape and a click on the backdrop call it; spread what it
+ * gives on the `<dialog>`.
+ */
+export function useModal(options: { onClose?: () => void; opened?: (element: HTMLDialogElement) => void } = {}): {
+  ref: RefObject<HTMLDialogElement | null>;
+  onCancel?: (event: { preventDefault: () => void }) => void;
+  onClick?: (event: { target: EventTarget }) => void;
+} {
+  const ref = useRef<HTMLDialogElement>(null);
+  const opened = useEffectEvent((element: HTMLDialogElement) => options.opened?.(element));
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    showModal(element);
+    opened(element);
+    return () => {
+      if (element.open) closeModal(element);
+    };
+  }, []);
+  const { onClose } = options;
+  if (!onClose) return { ref };
+  return {
+    ref,
+    onCancel: (event) => {
+      // Escape: the page closes it, by drawing it no more.
+      event.preventDefault();
+      onClose();
+    },
+    onClick: (event) => {
+      // A click on the backdrop closes it.
+      if (event.target === ref.current) onClose();
+    },
+  };
+}
 
 /** Backing out of the dialog it's in, asking first if it has changes. */
 const BackOut = createContext<{ backOut: () => void; saving: boolean } | null>(null);
@@ -60,14 +109,8 @@ export function Dialog(props: {
   useEffect(() => {
     const element = dialog.current;
     if (!element) return;
-    if (props.open && !element.open) {
-      // jsdom has no showModal.
-      if (typeof element.showModal === "function") element.showModal();
-      else element.setAttribute("open", "");
-    } else if (!props.open && element.open) {
-      if (typeof element.close === "function") element.close();
-      else element.removeAttribute("open");
-    }
+    if (props.open && !element.open) showModal(element);
+    else if (!props.open && element.open) closeModal(element);
   }, [props.open]);
   const backOut = editing ? out.backOut : props.onClose;
   return (
@@ -81,9 +124,7 @@ export function Dialog(props: {
         if (!props.open || event.currentTarget.open) return;
         // An editor with changes, or saving, is shown again, and asks.
         if (editing && (dirty || saving)) {
-          const element = event.currentTarget;
-          if (typeof element.showModal === "function") element.showModal();
-          else element.setAttribute("open", "");
+          showModal(event.currentTarget);
           out.backOut();
           return;
         }

@@ -24,7 +24,6 @@ import {
   fieldSpec,
   isGroup,
   LANGUAGES,
-  languageName,
   newCondition,
   newKey,
   opName,
@@ -36,6 +35,7 @@ import {
   type Group,
   type Value,
 } from "./rules";
+import { languageName } from "../names";
 
 /** The levels of groups the builder offers. */
 const LEVELS = 3;

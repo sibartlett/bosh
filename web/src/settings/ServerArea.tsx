@@ -14,14 +14,8 @@ import { Field, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useSay } from "./common";
 import { QuietHoursSection } from "./BackgroundWork";
 import { HistoryKept } from "./HistoryKept";
-import {
-  countryChoices,
-  countryName,
-  languageChoices,
-  languageNameShown,
-  timeZoneChoices,
-  timeZoneName,
-} from "./places";
+import { countryChoices, languageChoices, timeZoneChoices, timeZoneName } from "./places";
+import { countryName, languageName } from "../names";
 
 type Saved = components["schemas"]["ServerSettingsSaved"];
 type Change = components["schemas"]["ServerSettingsChange"];
@@ -204,13 +198,11 @@ export function refetched(answer: Saved, names: Map<string, string>): string[] {
     const count = refetch.libraries.length;
     const named = which.length === count && count > 0;
     const libraries = named ? andList(which) : t("settings:server.libraries", { count, shown: shownCount(count) });
-    const what = refetch.what === "titles" ? languageNameShown(language) : countryName(country);
+    const what = refetch.what === "titles" ? languageName(language) : countryName(country);
     lines.push(t("settings:server.follows", { count, libraries, what }));
   }
   if (lines.length === 0) {
-    lines.push(
-      t("settings:server.newLibraries", { language: languageNameShown(language), country: countryName(country) }),
-    );
+    lines.push(t("settings:server.newLibraries", { language: languageName(language), country: countryName(country) }));
   }
   return lines;
 }

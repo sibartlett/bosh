@@ -1,8 +1,8 @@
 // Words for what the server sends as numbers and codes: times, a copy's
 // picture, an audio track. In the language shown (specs/web.md#languages):
 // the words from its catalog, numbers and dates through its `Intl`.
-import { locale, t } from "./i18n";
-import { languageName } from "./subtitles";
+import { i18n, locale, t } from "./i18n";
+import { languageName } from "./names";
 
 /** "2 hr 10 min", "42 min", "under a minute". */
 export function duration(ms: number): string {
@@ -47,6 +47,12 @@ export function resolution(width?: number | null, height?: number | null): strin
 /** Whether a dynamic range is HDR of any kind. */
 export function isHdr(range?: string | null): boolean {
   return !!range && range !== "sdr";
+}
+
+/** A dynamic range's name: "HDR10", "Dolby Vision"; one the client doesn't know, as the server names it. */
+export function rangeName(range: string): string {
+  const key = `work:ranges.${range}`;
+  return i18n.exists(key) ? t(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
 }
 
 /** Channels as they're said: "Stereo", "5.1", "7.1", "Mono". */
@@ -137,7 +143,57 @@ export function date(time: Date | number, options: Intl.DateTimeFormatOptions): 
   return format.format(time);
 }
 
-const timeOfDay = (then: Date) => date(then, { hour: "numeric", minute: "2-digit" });
+/** A time of day as the language shown writes it: "10:42 PM"; by `zone`'s clock, given one. */
+export function timeOfDay(at: Date | number, zone?: string): string {
+  // A time that isn't one: nothing, rather than a page that fails to draw.
+  if (!Number.isFinite(new Date(at).getTime())) return "";
+  return date(at, { hour: "numeric", minute: "2-digit", timeZone: zone });
+}
+
+/** The start of `at`'s day in the browser's calendar (its midnight), in milliseconds. */
+export function startOfDay(at: Date | number): number {
+  const day = new Date(at);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
+/** Days from `from`'s day to `to`'s by the browser's calendar: 1 for the next day, -1 for the one before. */
+export function daysFrom(from: Date | number, to: Date | number): number {
+  return Math.round((startOfDay(to) - startOfDay(from)) / 86_400_000);
+}
+
+const dayKeys = new Map<string, Intl.DateTimeFormat>();
+
+/** `at`'s day as "2026-11-24": on `zone`'s calendar, else (or where the browser doesn't know the zone) the browser's. */
+export function dayKey(at: Date | number | string, zone?: string): string {
+  const day = new Date(at);
+  if (zone) {
+    try {
+      let format = dayKeys.get(zone);
+      if (!format) {
+        format = new Intl.DateTimeFormat("en-CA", {
+          timeZone: zone,
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        });
+        dayKeys.set(zone, format);
+      }
+      return format.format(day);
+    } catch {
+      // A zone the browser doesn't know: the browser's own calendar.
+    }
+  }
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+}
+
+/** "July 17, 2020", from `YYYY-MM-DD`, wherever the browser is; as given where it isn't a date. */
+export function longDate(given: string): string {
+  const day = new Date(`${given}T00:00:00Z`);
+  if (Number.isNaN(day.getTime())) return given;
+  return date(day, { dateStyle: "long", timeZone: "UTC" });
+}
 
 /**
  * When something happened, near now: "today at 9:31 AM", "yesterday at
@@ -148,8 +204,7 @@ export function when(time: string | null | undefined, now: Date = new Date()): s
   if (!time) return t("when.notYet");
   const then = new Date(time);
   if (Number.isNaN(then.getTime())) return t("when.notYet");
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((day(now) - day(then)) / 86_400_000);
+  const days = daysFrom(then, now);
   if (days === 0) return t("when.today", { time: timeOfDay(then) });
   if (days === 1) return t("when.yesterday", { time: timeOfDay(then) });
   return then.getFullYear() === now.getFullYear()

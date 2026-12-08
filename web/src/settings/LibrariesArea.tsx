@@ -45,10 +45,11 @@ import {
   useFlash,
   useSay,
 } from "./common";
-import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
+import { countryChoices, followsServer, languageChoices, ownLanguageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
 import { LibraryBackground, PreviewsLine } from "./BackgroundWork";
 import { serverSettingsQuery } from "./ServerArea";
+import { countryName } from "../names";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
 type Folder = components["schemas"]["LocationInfo"];
@@ -577,7 +578,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
           <Choose
             label={t("libraries.language")}
             value={language ?? followsServer}
-            choices={withServers(languageChoices(serverLanguage), languageName(serverLanguage))}
+            choices={withServers(languageChoices(serverLanguage), ownLanguageName(serverLanguage))}
             error={fieldError(add.error, "language")}
             onChange={(chosen) => setLanguage(chosen || null)}
           />
@@ -771,7 +772,7 @@ function EditLibrary({ library }: { library: Detail }) {
           <Choose
             label={t("libraries.language")}
             value={library.language_follows ? followsServer : library.language}
-            choices={withServers(languageChoices(library.language), serverLanguage && languageName(serverLanguage))}
+            choices={withServers(languageChoices(library.language), serverLanguage && ownLanguageName(serverLanguage))}
             error={fieldError(place.error, "language")}
             onChange={(language) => place.mutate({ language: language || null })}
           />

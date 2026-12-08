@@ -9,9 +9,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
+import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
-import { isAdmin, librariesQuery, useScanning } from "./shell";
+import { librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
 import { cancelPreload, preload, wideWidths } from "./pictures";
 import { HomeStatus } from "./homeStatus";
@@ -20,7 +20,7 @@ import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
-import { onTv } from "./shell/sidebar";
+import { onTv } from "./shell/tv";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 

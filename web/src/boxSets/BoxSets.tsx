@@ -9,12 +9,12 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
-import { Failure, type Library, type Me, type WorkInfo } from "../api";
+import { Failure, isAdmin, type Library, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, MissingArt, Picture, PlayMark, POSTER_ROW } from "../browse";
 import { wideWidths } from "../pictures";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
-import { isAdmin, useSetCurrentLibrary } from "../shell";
+import { useSetCurrentLibrary } from "../shell";
 import {
   EmptyState,
   Icon,
@@ -27,7 +27,8 @@ import {
   VirtualList,
   buttonClass,
 } from "../ui";
-import { onTv, usePlayList } from "../collections/playing";
+import { usePlayList } from "../collections/playing";
+import { onTv } from "../shell/tv";
 import {
   CardFoot,
   CardMenu,
@@ -78,7 +79,7 @@ export function BoxSetCover({ set, className }: { set: Pick<Card, "poster" | "ha
 export function BoxSetCard({ set }: { set: Card }) {
   const { t } = useTranslation("collections");
   const me = useQueryClient().getQueryData<Me>(["me"]);
-  const admin = !!me && isAdmin(me);
+  const admin = isAdmin(me);
   const line = useFilmsLine()(set);
   const card = (handlers: CardHandlers = {}) => (
     <Link

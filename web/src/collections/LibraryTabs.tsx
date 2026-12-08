@@ -11,10 +11,9 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-qu
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useSearchParams } from "react-router";
-import type { Library, Me } from "../api";
+import { isAdmin, type Library, type Me } from "../api";
 import { GridSkeleton, PosterCard, POSTER_ROW, Shelf, ShelfSkeleton } from "../browse";
 import { count } from "../format";
-import { isAdmin } from "../shell";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
 import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale, VirtualList } from "../ui";
 import { LIBRARY_SORTS, libraryCollectionsPages, libraryHomeQuery } from "./data";

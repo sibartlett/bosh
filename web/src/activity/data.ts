@@ -6,17 +6,19 @@
 // asks for the password again when the confirmation has lapsed.
 import { keepPreviousData } from "@tanstack/react-query";
 import { api, call } from "../api";
-import { channels, count, date, decimal, resolution } from "../format";
+import { channels, rangeName, resolution } from "../format";
 import { i18n, t } from "../i18n";
 import { qualityName } from "../quality";
 import type { components } from "../schema";
+import { pagedQuery } from "../queries";
+import { codecName, mbps, outWords } from "../player/playbackWords";
+import { languageName } from "../names";
 
 export type Range = "24h" | "7d" | "30d";
 export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
 
 export type Dashboard = components["schemas"]["DashboardView"];
 export type Bucket = components["schemas"]["BucketView"];
-export type ServerNumbers = components["schemas"]["ServerNumbers"];
 export type Disk = components["schemas"]["DiskView"];
 export type HistoryPage = components["schemas"]["HistoryView"];
 export type Play = components["schemas"]["PlayView"];
@@ -55,11 +57,9 @@ export type HistoryFilter = { profile?: string; library?: string; device?: strin
 /** History's pages, newest first; each names where the next starts. */
 export function historyQuery(filter: HistoryFilter) {
   return {
-    queryKey: ["activity", "history", filter],
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      call(api.GET("/api/v1/activity/history", { params: { query: { ...filter, after: pageParam } } })),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last: HistoryPage) => last.next ?? undefined,
+    ...pagedQuery(["activity", "history", filter], (after) =>
+      call(api.GET("/api/v1/activity/history", { params: { query: { ...filter, after: after || undefined } } })),
+    ),
     // The filters stay on screen, with what they showed, while the next
     // filter's plays come.
     placeholderData: keepPreviousData,
@@ -87,18 +87,6 @@ export const jobsQuery = {
   queryFn: () => call(api.GET("/api/v1/jobs")),
   refetchInterval: JOBS_AGAIN_MS,
 } as const;
-
-/** Kilobits a second as Activity says them: "9.6", "54", "0". */
-export function mbpsOf(kbps: number): string {
-  if (kbps <= 0) return count(0);
-  const mbps = kbps / 1000;
-  return mbps >= 100 ? count(Math.round(mbps)) : decimal(mbps, 1);
-}
-
-/** A time of day as the language writes it: "10:42 PM". */
-export function timeOf(at: Date | number, zone?: string): string {
-  return date(at, { hour: "numeric", minute: "2-digit", timeZone: zone });
-}
 
 /**
  * A browser as people name it, from its user agent: "Firefox on Windows".
@@ -157,28 +145,6 @@ export function appWithoutVersion(session: Session): string {
   return appName(session).replace(/\s+v?[\d.]+$/, "");
 }
 
-/** How the stream plays, by what the transcoder makes, as the player's badge says it. */
-export function playsAs(session: Session): "direct" | "remux" | "audio" | "transcode" {
-  const { method, output } = session;
-  if (method === "direct" || !output) return method;
-  if (output.video && !output.video.copied) return "transcode";
-  if (output.audio && !output.audio.copied) return "audio";
-  return method === "transcode" ? "transcode" : "remux";
-}
-
-/** The play-mode badge's words: "Direct Play", "Direct Stream", "Video Transcoding". */
-export function modeWords(session: Session): string {
-  const as = playsAs(session);
-  if (as !== "transcode") return t(`player:mode.${as}`);
-  const audioConverted = session.output?.audio ? !session.output.audio.copied : true;
-  return audioConverted ? t("player:mode.videoAudio") : t("player:mode.video");
-}
-
-/** Whether the transcoder handles it, and whether it converts the video. */
-export function usesTranscoder(session: Session): boolean {
-  return session.method !== "direct";
-}
-
 /** What the session plays at: "1080p · Original", "720p · Automatic". */
 export function qualityWords(session: Session): string {
   const out = session.output?.video;
@@ -189,21 +155,6 @@ export function qualityWords(session: Session): string {
   return [lines, chosen].filter(Boolean).join(" · ");
 }
 
-function rangeName(range: string | null | undefined): string | null {
-  if (!range) return null;
-  const key = `work:ranges.${range}`;
-  return i18n.exists(key) ? t(key as "work:ranges.sdr") : range;
-}
-
-function codecName(codec: string): string {
-  const key = `player:codecs.${codec}`;
-  return i18n.exists(key) ? t(key as "player:codecs.h264") : codec;
-}
-
-function mbpsWords(kbps: number): string {
-  return t("common:quality.mbps", { mbps: mbpsOf(kbps) });
-}
-
 /** The copy as "From" says it: "4K · Dolby Vision · 24.6 Mbps". */
 export function copyWords(session: Session): string | null {
   const source = session.copy.source;
@@ -211,8 +162,8 @@ export function copyWords(session: Session): string | null {
   const video = source.video;
   const parts = [
     video ? resolution(video.width, video.height) : null,
-    video ? rangeName(video.dynamic_range) : null,
-    source.kbps ? mbpsWords(source.kbps) : null,
+    video?.dynamic_range ? rangeName(video.dynamic_range) : null,
+    source.kbps ? mbps(source.kbps) : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
@@ -222,15 +173,11 @@ export function ioRows(session: Session): [string, string, string][] {
   const source = session.copy.source;
   const video = source?.video;
   const audio = source?.audio;
-  const direct = session.method === "direct";
-  const out = session.output;
-  const asItIs = t("player:details.asItIs");
-  const copied = t("player:details.copied");
   const videoIn = video
     ? [
         codecName(video.codec),
         video.width && video.height ? `${video.width}×${video.height}` : null,
-        rangeName(video.dynamic_range),
+        video.dynamic_range ? rangeName(video.dynamic_range) : null,
         video.dv_profile ? `DV ${video.dv_profile}` : null,
       ]
         .filter(Boolean)
@@ -241,36 +188,12 @@ export function ioRows(session: Session): [string, string, string][] {
         .filter(Boolean)
         .join(" · ")
     : "—";
-  const videoOut = direct
-    ? asItIs
-    : !out?.video
-      ? "—"
-      : out.video.copied
-        ? copied
-        : [
-            codecName(out.video.codec),
-            resolution(out.video.width, out.video.height),
-            out.video.kbps ? mbpsWords(out.video.kbps) : null,
-            out.video.tone_mapped ? t("player:details.toneMapped") : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-  const audioOut = direct
-    ? asItIs
-    : !out?.audio
-      ? "—"
-      : out.audio.copied
-        ? copied
-        : [codecName(out.audio.codec), channels(out.audio.channels)].filter(Boolean).join(" · ");
-  const containerOut = direct
-    ? t("player:details.byteRanges")
-    : out
-      ? t("player:details.hls", { segments: out.segments === "fmp4" ? "fMP4" : "TS" })
-      : "HLS";
+  // An older server, which doesn't say what it sends: HLS, its streams unsaid.
+  const out = outWords(session) ?? { video: "—", audio: "—", container: "HLS" };
   return [
-    [t("player:details.video"), videoIn, videoOut],
-    [t("player:details.audio"), audioIn, audioOut],
-    [t("player:details.container"), containerName(source?.container), containerOut],
+    [t("player:details.video"), videoIn, out.video],
+    [t("player:details.audio"), audioIn, out.audio],
+    [t("player:details.container"), containerName(source?.container), out.container],
   ];
 }
 
@@ -281,42 +204,6 @@ function containerName(container: string | null | undefined): string {
   const key = `activity:containers.${first}`;
   return /^[a-z0-9]+$/.test(first) && i18n.exists(key) ? t(key as "activity:containers.matroska") : first.toUpperCase();
 }
-
-/** A language's name in the language shown, from its code ("eng", "en"). */
-function languageName(code: string): string {
-  try {
-    const names = new Intl.DisplayNames([i18n.language], { type: "language" });
-    return names.of(code.length === 3 ? (THREE[code] ?? code) : code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** The three-letter codes files carry most, as two. */
-const THREE: Record<string, string> = {
-  eng: "en",
-  fre: "fr",
-  fra: "fr",
-  ger: "de",
-  deu: "de",
-  spa: "es",
-  ita: "it",
-  jpn: "ja",
-  kor: "ko",
-  chi: "zh",
-  zho: "zh",
-  por: "pt",
-  rus: "ru",
-  dut: "nl",
-  nld: "nl",
-  swe: "sv",
-  nor: "no",
-  dan: "da",
-  fin: "fi",
-  pol: "pl",
-  hin: "hi",
-  ara: "ar",
-};
 
 /** Why it plays as it does, in Activity's words (about the player, not this browser). */
 export function reasonWords(reason: string): string {

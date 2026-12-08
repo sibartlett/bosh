@@ -3,10 +3,10 @@
 // Favorites and Every channel; the profile's pinned groups; the groups
 // with no region; and each region, closed, its groups drawn when it opens.
 // Choosing a group shows it; a pin keeps it in the row of pills, up to 8.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { count } from "../../format";
-import { Icon } from "../../ui";
+import { Icon, useModal } from "../../ui";
 import { byRegion, finds, regionName } from "../data";
 import { RegionTag } from "../parts";
 import { pinsOf, PINS_AT_MOST, sameView, type Group, type Groups, type Start, type View } from "./views";
@@ -23,18 +23,9 @@ export function Picker(props: {
   onClose: () => void;
 }) {
   const { t } = useTranslation("live");
-  const dialog = useRef<HTMLDialogElement>(null);
+  const modal = useModal({ onClose: props.onClose });
   const [find, setFind] = useState("");
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (typeof element.showModal === "function") element.showModal();
-    else element.setAttribute("open", "");
-    return () => {
-      if (typeof element.close === "function" && element.open) element.close();
-    };
-  }, []);
   const groups = props.groups.items;
   const pins = pinsOf(props.start);
   const full = pins.length >= PINS_AT_MOST;
@@ -231,19 +222,7 @@ export function Picker(props: {
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="lv-dialog lv-picker-dlg"
-      aria-labelledby="lv-picker-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        props.onClose();
-      }}
-      onClick={(event) => {
-        // A click on the backdrop closes it.
-        if (event.target === dialog.current) props.onClose();
-      }}
-    >
+    <dialog {...modal} className="lv-dialog lv-picker-dlg" aria-labelledby="lv-picker-title">
       <div className="lv-rule-head">
         <h2 id="lv-picker-title">{t("guide.groups")}</h2>
         <button type="button" className="lv-dlg-x on-paper" aria-label={t("picker.close")} onClick={props.onClose}>

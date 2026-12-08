@@ -18,6 +18,7 @@ import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
 import { Icon, kindIcon, VirtualList } from "../ui";
+import { onTv } from "../shell/tv";
 import { MissingArt } from "../browse";
 
 /** A row's height before it's measured. */
@@ -27,11 +28,6 @@ export interface Row {
   /** What Move and Remove name: an entry's id, or a work's. */
   key: string;
   work: WorkInfo;
-}
-
-/** Whether this is a TV's browser (shell/tv.ts), where nothing drags. */
-function onTv(): boolean {
-  return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
 }
 
 /** A row's line: an episode's show and number, a film's year and genre, a show's seasons. */

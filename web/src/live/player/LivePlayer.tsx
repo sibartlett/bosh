@@ -42,12 +42,13 @@ import {
   neighborsQuery,
   nowAndNext,
   programLine,
+  progressAt,
   spokenBehind,
-  timeOfDay,
   timeSpan,
 } from "./data";
 import { playHls, playTs, type Stream } from "./stream";
 import { every } from "./ticker";
+import { timeOfDay } from "../../format";
 import "../../player/player.css";
 import "./livePlayer.css";
 
@@ -666,9 +667,7 @@ export default function LivePlayer(props: {
   const quiet = volume.muted || volume.level === 0;
   const heldShown = Math.max(shown.held, shown.behind, 1);
   const at = Math.max(0, Math.min(1, 1 - shown.behind / heldShown));
-  const progress = now.now
-    ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start)))
-    : null;
+  const progress = now.now ? progressAt(now.now, Date.now()) : null;
   const stopLabel = t(name ? "watch.stopWatching" : "watch.stopWatchingUnnamed", { name });
   const liveness = isBehind ? (
     <>

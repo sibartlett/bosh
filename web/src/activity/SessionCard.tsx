@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { clock } from "../format";
+import { clock, timeOfDay } from "../format";
 import { PlaceLine, placeName } from "../places";
 import { Face } from "../signin/Face";
 import { Icon, type IconName } from "../ui";
@@ -18,15 +18,12 @@ import {
   copyWords,
   deviceName,
   ioRows,
-  mbpsOf,
-  modeWords,
-  playsAs,
   qualityWords,
   reasonWords,
-  timeOf,
   type Session,
   SESSIONS_AGAIN_MS,
 } from "./data";
+import { mbps, modeWords, playsAs } from "../player/playbackWords";
 
 const deviceIcons: Record<Session["device"]["kind"], IconName> = {
   browser: "computer",
@@ -92,10 +89,7 @@ export function SessionCard({
   const at = session.position_ms;
   const percent = length > 0 ? Math.min(100, (at / length) * 100) : 0;
   const copy = copyWords(session);
-  const rate =
-    session.state === "paused" || session.kbps == null
-      ? null
-      : t("common:quality.mbps", { mbps: mbpsOf(session.kbps) });
+  const rate = session.state === "paused" || session.kbps == null ? null : mbps(session.kbps);
   return (
     <li id={`sess-${session.id}`} className="sess" aria-label={t("card.label", { title, name: who, device })}>
       <div className="sess-art">
@@ -277,7 +271,7 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
           )}
         </dd>
         <dt>{t("details.started")}</dt>
-        <dd>{timeOf(new Date(session.started))}</dd>
+        <dd>{timeOfDay(new Date(session.started))}</dd>
       </dl>
     </>
   );

@@ -7,6 +7,7 @@
 // from it (a recording rule's).
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { closeModal, showModal } from "./modal";
 
 export type BackOutOptions = {
   /** Something has changed since it opened. */
@@ -222,14 +223,10 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
     const ask = element.current;
     if (!ask) return;
     if (props.open && !ask.open) {
-      if (typeof ask.showModal === "function") ask.showModal();
-      else ask.setAttribute("open", "");
+      showModal(ask);
       // Keep editing has focus.
       ask.querySelector<HTMLElement>("[data-keep]")?.focus();
-    } else if (!props.open && ask.open) {
-      if (typeof ask.close === "function") ask.close();
-      else ask.removeAttribute("open");
-    }
+    } else if (!props.open && ask.open) closeModal(ask);
   }, [props.open]);
   return (
     <dialog

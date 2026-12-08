@@ -3,9 +3,9 @@
 // row each, the chosen one `tint` with a tick; focus starts on the chosen
 // row (or the first). The phones' Show and day, and a run of short
 // programs everywhere.
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../ui";
+import { Icon, useModal } from "../../ui";
 
 export interface MenuRow {
   key: string;
@@ -17,33 +17,16 @@ export interface MenuRow {
 
 export function Menu(props: { title: string; rows: MenuRow[]; onClose: () => void }) {
   const { t } = useTranslation("live");
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (typeof element.showModal === "function") element.showModal();
-    else element.setAttribute("open", "");
-    (
-      element.querySelector<HTMLElement>('[aria-current="true"]') ?? element.querySelector<HTMLElement>(".lv-menu-row")
-    )?.focus();
-    return () => {
-      if (typeof element.close === "function" && element.open) element.close();
-    };
-  }, []);
+  const modal = useModal({
+    onClose: props.onClose,
+    opened: (element) =>
+      (
+        element.querySelector<HTMLElement>('[aria-current="true"]') ??
+        element.querySelector<HTMLElement>(".lv-menu-row")
+      )?.focus(),
+  });
   return (
-    <dialog
-      ref={dialog}
-      className="lv-dialog lv-menu-dlg"
-      aria-labelledby="lv-menu-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        props.onClose();
-      }}
-      onClick={(event) => {
-        // A click on the backdrop closes it.
-        if (event.target === dialog.current) props.onClose();
-      }}
-    >
+    <dialog {...modal} className="lv-dialog lv-menu-dlg" aria-labelledby="lv-menu-title">
       <div className="lv-rule-head">
         <h2 id="lv-menu-title">{props.title}</h2>
         <button type="button" className="lv-dlg-x on-paper" aria-label={t("picker.close")} onClick={props.onClose}>

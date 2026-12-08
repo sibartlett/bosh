@@ -16,7 +16,6 @@ import { Labels, orList, quoted } from "../limits/Labels";
 import {
   AGE_AT_MOST,
   birthdayAge,
-  countryName,
   shownApply,
   labelsQuery,
   ratingChoice,
@@ -43,6 +42,7 @@ import {
   type InvitationLimits,
 } from "./data";
 import { AddProfileDialog, UsersTabs } from "./parts";
+import { countryName } from "../names";
 
 /** The month an invitation's birthday is read against: UTC, as the server checks invitations (#343). */
 function invitationMonth(now = new Date()): Month {

@@ -11,7 +11,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { meQuery } from "../signin/session";
-import { Button, Dialog, Field, Notice } from "../ui";
+import { Button, Dialog, Field, Notice, useUntil } from "../ui";
 import { isAsking, pageShown, promptMounted, settleConfirmation, subscribe } from "./confirmation";
 
 /** The prompt, open while a request waits on the password. */
@@ -64,18 +64,11 @@ export function ConfirmAdmin() {
     focusPassword();
   }, [open]);
 
-  useEffect(() => {
-    if (lockedUntil === null) return;
-    // The wait over, what said to wait goes too.
-    const wait = setTimeout(
-      () => {
-        setLockedUntil(null);
-        setProblem(null);
-      },
-      Math.max(0, lockedUntil - Date.now()),
-    );
-    return () => clearTimeout(wait);
-  }, [lockedUntil]);
+  // The wait over, what said to wait goes too.
+  useUntil(lockedUntil, () => {
+    setLockedUntil(null);
+    setProblem(null);
+  });
 
   const fail = (error: "empty" | "wrong") => {
     setProblem(null);

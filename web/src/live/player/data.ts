@@ -3,7 +3,7 @@
 // on and next), the channels either side for channel up and down, and
 // times behind live in words.
 import { api, call } from "../../api";
-import { clock } from "../../format";
+import { clock, timeOfDay } from "../../format";
 import { locale, t } from "../../i18n";
 import { episodeCode } from "../../shows/episodes";
 import type { ChannelView, ProgramView } from "../watch";
@@ -70,9 +70,15 @@ export function programLine(program: Pick<ProgramView, "season" | "episode" | "s
   return [code, program.subtitle].filter(Boolean).join(" · ") || null;
 }
 
-/** A time of day as the language shown writes it: "8:00 PM". */
-export function timeOfDay(ms: number): string {
-  return new Date(ms).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
+/** How far into a program `at` is, from 0 at its start to 1 at its end. */
+export function progressAt(program: { start: number; stop: number }, at: number): number {
+  const length = program.stop - program.start;
+  return length > 0 ? Math.max(0, Math.min(1, (at - program.start) / length)) : 0;
+}
+
+/** The minutes left of a program at `at`: at least 1 while it's on, as the guide says them. */
+export function minutesLeft(program: { stop: number }, at: number): number {
+  return Math.max(1, Math.round((program.stop - at) / 60_000));
 }
 
 /** "8:00 – 9:00 PM", as the guide writes a program's time. */

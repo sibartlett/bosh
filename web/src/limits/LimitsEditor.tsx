@@ -21,7 +21,6 @@ import {
   hasLabel,
   sameLabel,
   clampTo,
-  countryName,
   labelsQuery,
   limitsQuery,
   nextBirthday,
@@ -41,6 +40,7 @@ import {
 } from "./data";
 import { Labels } from "./Labels";
 import { LivePart } from "../live/LiveLimits";
+import { countryName } from "../names";
 
 /** The editor's parts, for the jump list on phones. */
 export type Part = "libraries" | "age" | "labels" | "playing" | "live";

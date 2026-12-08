@@ -9,7 +9,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
-import { date, duration } from "../format";
+import { date, dayKey, duration, timeOfDay } from "../format";
 import { Face } from "../signin/Face";
 import { sized } from "../pictures";
 import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton, VirtualList } from "../ui";
@@ -19,12 +19,6 @@ import { percent } from "./Dashboard";
 
 const FILTERS = ["profile", "library", "device"] as const;
 
-/** A day's key in the viewer's own time: "2026-11-24". */
-function dayOf(time: string): string {
-  const d = new Date(time);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 /** A day's plays' height before it's measured. */
 const DAY_HEIGHT = 300;
 
@@ -32,7 +26,7 @@ const DAY_HEIGHT = 300;
 function byDay(plays: Play[]): { day: string; plays: Play[] }[] {
   const days: { day: string; plays: Play[] }[] = [];
   for (const play of plays) {
-    const day = dayOf(play.started);
+    const day = dayKey(play.started);
     const last = days[days.length - 1];
     if (last?.day === day) last.plays.push(play);
     else days.push({ day, plays: [play] });
@@ -162,8 +156,8 @@ export function History() {
 function Day({ day, plays }: { day: string; plays: Play[] }) {
   const { t } = useTranslation("activity");
   const now = new Date();
-  const today = dayOf(now.toISOString());
-  const yesterday = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString());
+  const today = dayKey(now);
+  const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12));
   const [y, m, d] = day.split("-").map(Number);
   const noon = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, 12);
   const name =
@@ -220,7 +214,7 @@ function Row({ play }: { play: Play }) {
   const method = (["direct", "remux", "audio", "transcode"] as const).find((m) => m === play.method) ?? "direct";
   return (
     <li className="hist">
-      <time dateTime={play.started}>{date(new Date(play.started), { hour: "numeric", minute: "2-digit" })}</time>
+      <time dateTime={play.started}>{timeOfDay(new Date(play.started))}</time>
       {work.picture ? (
         <img
           className="hist-thumb"

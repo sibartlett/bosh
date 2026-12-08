@@ -30,13 +30,14 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, workQuery, type Me, type WorkSummary } from "../api";
+import { api, call, isAdmin, type Me, workQuery, type WorkSummary } from "../api";
 import { refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
 import { markEpisodes, showQuery } from "../shows/progress";
 import { announce, Icon, Menu, type IconName } from "../ui";
+import { onTv } from "../shell/tv";
 import { useWaiting } from "../waiting";
 import { markWatched, refreshWatchState } from "../watchState";
 import { WorkManageDialog } from "../work";
@@ -47,11 +48,6 @@ import "./collections.css";
 
 /** How long a finger holds a card before its menu opens. */
 const LONG_PRESS_MS = 500;
-
-/** Whether this is a TV's browser (shell/tv.ts), where cards have no menu. */
-function onTv(): boolean {
-  return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
-}
 
 /** How long a menu's level takes to settle (its items load) before it holds its side. */
 const SETTLE_MS = 400;
@@ -476,7 +472,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
   const client = useQueryClient();
   const navigate = useNavigate();
   const me = client.getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   const unidentified = work.origin === "unidentified";
   const known = useWaiting(admin)(work.id);
   const waiting = unidentified && known === true;

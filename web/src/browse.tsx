@@ -4,7 +4,7 @@ import { Children, useEffect, useId, useRef, useState, type ReactNode } from "re
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Me, WorkSummary } from "./api";
+import { isAdmin, type Me, type WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
 import { CardWithMenu, WorkCardMenu, type CardHandlers } from "./collections/CardMenu";
 import { cardSizes, cardWidths, srcSet } from "./pictures";
@@ -110,7 +110,7 @@ export function PosterCard({
 }) {
   const { t } = useTranslation("browse");
   const me = useQueryClient().getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   const unidentified = work.origin === "unidentified";
   const known = useWaiting(admin)(work.id);
   const waiting = unidentified && known === true;

@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { asError } from "../../settings/common";
 import { librariesQuery } from "../../shell";
-import { DiscardQuestion, Icon, Problem, Spinner, useBackOut } from "../../ui";
+import { DiscardQuestion, Icon, Problem, showModal, Spinner, useBackOut, useModal } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
@@ -50,7 +50,14 @@ export function RuleDialog(props: {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { ref: dialog } = useModal({
+    // Opening, focus goes to the chosen kind (else the first choice).
+    opened: (element) =>
+      (
+        element.querySelector<HTMLElement>("input[name$='-kind']:checked") ??
+        element.querySelector<HTMLElement>("input, select, button.lv-btn")
+      )?.focus({ preventScroll: true }),
+  });
   const { opening } = props;
   const isNew = opening.kind === "new";
   const program = isNew ? opening.program : null;
@@ -87,21 +94,6 @@ export function RuleDialog(props: {
   useEffect(() => {
     if (!library && choices[0]) setLibrary(choices[0].id);
   }, [choices[0]?.id]);
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (typeof element.showModal === "function") element.showModal();
-    else element.setAttribute("open", "");
-    // Opening, focus goes to the chosen kind (else the first choice).
-    const first =
-      element.querySelector<HTMLElement>("input[name$='-kind']:checked") ??
-      element.querySelector<HTMLElement>("input, select, button.lv-btn");
-    first?.focus({ preventScroll: true });
-    return () => {
-      if (typeof element.close === "function" && element.open) element.close();
-    };
-  }, []);
 
   // What it opened with, to tell a change (DESIGN.md#saving-in-a-dialog).
   const opened = useRef({ kind, onlyHere, before, after, keep, latest, priority, library: rule?.library });
@@ -245,8 +237,7 @@ export function RuleDialog(props: {
         const element = event.currentTarget;
         if (element.open) return;
         if (dirty || busy) {
-          if (typeof element.showModal === "function") element.showModal();
-          else element.setAttribute("open", "");
+          showModal(element);
           out.backOut();
         } else props.onClose();
       }}
