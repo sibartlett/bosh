@@ -1,6 +1,7 @@
 // How a stream plays, in words (specs/web.md#the-player): the player's
-// badge and How it plays, Activity's cards for a session on another
-// device, and a work's copies say it alike.
+// badge and How it plays, and Activity's cards for a session on another
+// device, say it alike. A dynamic range's name is format.ts's: a work's
+// page, loaded first, says it too.
 import { channels, count, decimal, resolution } from "../format";
 import { i18n, t } from "../i18n";
 import type { components } from "../schema";
@@ -10,12 +11,6 @@ type Output = components["schemas"]["OutputAnswer"];
 
 /** How a stream plays, as the server decided it (a decision, or a session's). */
 export type Plays = { method: PlayMethod; output?: Output | null };
-
-/** A dynamic range's name: "HDR10", "Dolby Vision"; one the client doesn't know, as the server names it. */
-export function rangeName(range: string): string {
-  const key = `work:ranges.${range}`;
-  return i18n.exists(key) ? t(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
-}
 
 /** A codec by the name people know it by (`player:codecs`); one it doesn't name, by FFmpeg's. */
 export function codecName(codec: string): string {

@@ -35,7 +35,9 @@ import {
   decimal,
   duration,
   isHdr,
+  longDate,
   percent,
+  rangeName,
   resolution,
   size,
   timeLeft,
@@ -76,7 +78,6 @@ import { ListButton, RatingButton } from "./myList/actions";
 import { libraryHome } from "./libraryHome";
 import { loadAhead } from "./ahead";
 import "./work.css";
-import { rangeName } from "./player/playbackWords";
 
 type Credit = components["schemas"]["CreditInfo"];
 type Candidate = components["schemas"]["CandidateInfo"];
@@ -367,13 +368,6 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
 export function uniqueBy(credits: Credit[]): Credit[] {
   const seen = new Set<string>();
   return credits.filter((c) => !seen.has(c.person) && seen.add(c.person));
-}
-
-/** "July 17, 2020", from `YYYY-MM-DD`, wherever the browser is. */
-export function longDate(given: string): string {
-  const day = new Date(`${given}T00:00:00Z`);
-  if (Number.isNaN(day.getTime())) return given;
-  return date(day, { dateStyle: "long", timeZone: "UTC" });
 }
 
 export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | "library">) {

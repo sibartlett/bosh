@@ -6,12 +6,12 @@
 // asks for the password again when the confirmation has lapsed.
 import { keepPreviousData } from "@tanstack/react-query";
 import { api, call } from "../api";
-import { channels, count, date, decimal, resolution } from "../format";
+import { channels, count, decimal, rangeName, resolution } from "../format";
 import { i18n, t } from "../i18n";
 import { qualityName } from "../quality";
 import type { components } from "../schema";
 import { pagedQuery } from "../queries";
-import { codecName, mbps, outWords, rangeName } from "../player/playbackWords";
+import { codecName, mbps, outWords } from "../player/playbackWords";
 import { languageName } from "../names";
 
 export type Range = "24h" | "7d" | "30d";
@@ -94,11 +94,6 @@ export function mbpsOf(kbps: number): string {
   if (kbps <= 0) return count(0);
   const mbps = kbps / 1000;
   return mbps >= 100 ? count(Math.round(mbps)) : decimal(mbps, 1);
-}
-
-/** A time of day as the language writes it: "10:42 PM". */
-export function timeOf(at: Date | number, zone?: string): string {
-  return date(at, { hour: "numeric", minute: "2-digit", timeZone: zone });
 }
 
 /**

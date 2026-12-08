@@ -4,7 +4,7 @@
 // On phones each is a sheet from the bottom, with Done.
 import { useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { clock, count, decimal, resolution } from "../format";
+import { clock, count, decimal, rangeName, resolution } from "../format";
 import { i18n } from "../i18n";
 import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
@@ -12,7 +12,7 @@ import { PIcon } from "./icons";
 import { chapterAt, type Chapter } from "./markers";
 import { offsetLabel, speedLabel, SPEEDS, SUB_BACKS, SUB_COLORS, SUB_SIZES, type SubtitleStyle } from "./prefs";
 import { reasonWords } from "./problems";
-import { outWords, playsAs, rangeName } from "./playbackWords";
+import { outWords, playsAs } from "./playbackWords";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
