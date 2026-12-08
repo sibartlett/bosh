@@ -13,17 +13,22 @@ use integrations::{Connections, Registry, Role, SecretKey};
 use live::Live;
 use uuid::Uuid;
 
-/// A guide time `minutes` from now.
-fn at(minutes: i64) -> String {
-    let now = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap();
-    (now + jiff::SignedDuration::from_mins(minutes)).strftime("%Y%m%d%H%M%S +0000").to_string()
+/// The moment a test's guides are timed from: taken once, so guides built
+/// a second apart still line up.
+fn base() -> jiff::Timestamp {
+    jiff::Timestamp::try_from(Context::system().clock().now()).unwrap()
 }
 
-fn programme(channel: &str, from: i64, to: i64, title: &str) -> String {
+/// A guide time `minutes` after `base`.
+fn at(base: jiff::Timestamp, minutes: i64) -> String {
+    (base + jiff::SignedDuration::from_mins(minutes)).strftime("%Y%m%d%H%M%S +0000").to_string()
+}
+
+fn programme(base: jiff::Timestamp, channel: &str, from: i64, to: i64, title: &str) -> String {
     format!(
         r#"<programme start="{}" stop="{}" channel="{channel}"><title>{title}</title></programme>"#,
-        at(from),
-        at(to)
+        at(base, from),
+        at(base, to)
     )
 }
 
@@ -121,8 +126,10 @@ impl Setup {
 
 #[tokio::test]
 async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
-    let whole =
-        guide_of(&[programme("first.uk", 60, 120, "Morning"), programme("second.uk", 60, 120, "Evening")].concat());
+    let base = base();
+    let whole = guide_of(
+        &[programme(base, "first.uk", 60, 120, "Morning"), programme(base, "second.uk", 60, 120, "Evening")].concat(),
+    );
     let setup = Setup::new(whole.clone()).await;
     assert_eq!(setup.titles().await, ["Evening", "Morning"]);
 
@@ -143,17 +150,18 @@ async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
 
 #[tokio::test]
 async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
+    let base = base();
     let first = guide_of(
         &[
-            programme("first.uk", 60, 180, "Old"),
-            programme("first.uk", 310, 315, "Gap"),
-            programme("second.uk", 6000, 6060, "Later"),
+            programme(base, "first.uk", 60, 180, "Old"),
+            programme(base, "first.uk", 310, 315, "Gap"),
+            programme(base, "second.uk", 6000, 6060, "Later"),
         ]
         .concat(),
     );
     let setup = Setup::new(first).await;
     // One long over, as a guide that's always cut off would leave.
-    let past = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap().as_millisecond() - 8 * 3_600_000;
+    let past = base.as_millisecond() - 8 * 3_600_000;
     let mut tx = setup.db.write().await.unwrap();
     sqlx::query(
         "INSERT INTO live_programs (guide, channel, start, stop, title) VALUES (?1, 'first.uk', ?2, ?3, 'Past')",
@@ -175,7 +183,7 @@ async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
         .flat_map(|c| {
             (0..1_100)
                 .filter(move |i| (*c, *i) != ("first.uk", 50))
-                .map(move |i| programme(c, 60 + 5 * i, 65 + 5 * i, &format!("{c} {i}")))
+                .map(move |i| programme(base, c, 60 + 5 * i, 65 + 5 * i, &format!("{c} {i}")))
         })
         .collect();
     let cut = guide_of(&programmes);
