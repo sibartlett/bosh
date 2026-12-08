@@ -19,7 +19,6 @@ import { knownZone } from "./work";
 import {
   dashboardQuery,
   deviceWords,
-  mbpsOf,
   RANGES,
   sendingQuery,
   serverQuery,
@@ -29,6 +28,7 @@ import {
   type Range,
   type Sending,
 } from "./data";
+import { mbpsOf } from "../player/playbackWords";
 
 const b = { b: <b /> };
 

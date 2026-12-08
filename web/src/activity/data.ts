@@ -6,7 +6,7 @@
 // asks for the password again when the confirmation has lapsed.
 import { keepPreviousData } from "@tanstack/react-query";
 import { api, call } from "../api";
-import { channels, count, decimal, rangeName, resolution } from "../format";
+import { channels, rangeName, resolution } from "../format";
 import { i18n, t } from "../i18n";
 import { qualityName } from "../quality";
 import type { components } from "../schema";
@@ -87,13 +87,6 @@ export const jobsQuery = {
   queryFn: () => call(api.GET("/api/v1/jobs")),
   refetchInterval: JOBS_AGAIN_MS,
 } as const;
-
-/** Kilobits a second as Activity says them: "9.6", "54", "0". */
-export function mbpsOf(kbps: number): string {
-  if (kbps <= 0) return count(0);
-  const mbps = kbps / 1000;
-  return mbps >= 100 ? count(Math.round(mbps)) : decimal(mbps, 1);
-}
 
 /**
  * A browser as people name it, from its user agent: "Firefox on Windows".

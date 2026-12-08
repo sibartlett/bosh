@@ -145,8 +145,6 @@ export function date(time: Date | number, options: Intl.DateTimeFormatOptions): 
 
 /** A time of day as the language shown writes it: "10:42 PM"; by `zone`'s clock, given one. */
 export function timeOfDay(at: Date | number, zone?: string): string {
-  // A time that isn't one (a program without its times): nothing to say.
-  if (!Number.isFinite(new Date(at).getTime())) return "";
   return date(at, { hour: "numeric", minute: "2-digit", timeZone: zone });
 }
 

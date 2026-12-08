@@ -522,7 +522,7 @@ test("who Bosh is sending to stays under an as-of line when a later ask fails", 
     });
     start("/activity/dashboard");
     const now = await screen.findByRole("region", { name: "Sending now" });
-    await waitFor(() => expect(now.textContent).toMatch(/To 1 client, 2\.0\sMbps, over the last 10 seconds\./));
+    await waitFor(() => expect(now.textContent).toMatch(/To 1 client, 2\sMbps, over the last 10 seconds\./));
     fails = true;
     await vi.advanceTimersByTimeAsync(40_000);
     await waitFor(() => expect(now.textContent).toMatch(/As of .+: Bosh couldn't read who it's sending to since\./));

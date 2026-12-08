@@ -9,10 +9,11 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Notice, prefersStill, Problem, Skeleton } from "../ui";
 import { useSay } from "../settings/common";
-import { mbpsOf, sessionsQuery, type Session, type Sessions } from "./data";
+import { sessionsQuery, type Session, type Sessions } from "./data";
 import { SessionCard } from "./SessionCard";
 import { StopDialog, type Stopped } from "./StopDialog";
 import { PlacesCredit } from "../places";
+import { mbpsOf } from "../player/playbackWords";
 
 /** The time now, a second at a time, for the positions as they move on. */
 function useSecond(): number {

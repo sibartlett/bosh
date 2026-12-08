@@ -18,10 +18,16 @@ export function codecName(codec: string): string {
   return i18n.exists(key) ? t(key as `player:codecs.${"h264"}`) : codec;
 }
 
+/** Kilobits a second as megabits, the number alone: "12", "11.8", "0.1" for a trickle, "0" for nothing. */
+export function mbpsOf(kbps: number): string {
+  if (kbps <= 0) return count(0);
+  const tenths = Math.max(0.1, Math.round(kbps / 100) / 10);
+  return Number.isInteger(tenths) ? count(tenths) : decimal(tenths, 1);
+}
+
 /** Kilobits a second as a quality says them: "12 Mbps", "11.8 Mbps". */
 export function mbps(kbps: number): string {
-  const tenths = Math.max(0.1, Math.round(kbps / 100) / 10);
-  return t("common:quality.mbps", { mbps: Number.isInteger(tenths) ? count(tenths) : decimal(tenths, 1) });
+  return t("common:quality.mbps", { mbps: mbpsOf(kbps) });
 }
 
 /** A size as the qualities name it, by its lines whichever way it stands: "1080p" for a portrait 1080×1920, "480p" for 854×480. */

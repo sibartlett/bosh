@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { t } from "../../i18n";
 import { minutesLeft, progressAt, timeSpan } from "./data";
 
 test("a program's times are times alone, across midnight too", () => {
@@ -17,4 +18,10 @@ test("a program's progress stays from 0 to 1, and its last minute is still a min
   expect(progressAt({ start: 5, stop: 5 }, 5)).toBe(0);
   expect(minutesLeft(program, 1_860_000)).toBe(30);
   expect(minutesLeft(program, 3_650_000)).toBe(1);
+});
+
+test("the cast remote says one minute left, and many minutes", () => {
+  const said = (count: number) => t("live:cast.endsAt", { title: "News", time: "9:00 PM", count });
+  expect(said(1)).toBe("News ends at 9:00 PM, 1 minute left.");
+  expect(said(2)).toBe("News ends at 9:00 PM, 2 minutes left.");
 });
