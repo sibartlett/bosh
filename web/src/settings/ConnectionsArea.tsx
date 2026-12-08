@@ -20,8 +20,6 @@ import {
   type Connection,
 } from "./tmdb";
 
-export { connectionsQuery, integrationsQuery } from "./tmdb";
-
 export function ConnectionsArea() {
   const integrations = useQuery(integrationsQuery);
   const connections = useQuery(connectionsQuery);

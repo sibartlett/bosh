@@ -10,7 +10,6 @@ import type { components } from "../schema";
 
 export type Queue = components["schemas"]["QueueAnswer"];
 export type Entry = components["schemas"]["EntryAnswer"];
-export type QueueInfo = components["schemas"]["QueueInfo"];
 export type NextUp = components["schemas"]["NextAnswer"];
 export type At = components["schemas"]["AtName"];
 

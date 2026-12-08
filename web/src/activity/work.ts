@@ -13,8 +13,6 @@ export type KindSummary = components["schemas"]["KindSummaryView"];
 export type Run = components["schemas"]["RunView"];
 export type RunsPage = components["schemas"]["RunsView"];
 export type KindStats = components["schemas"]["KindStatsView"];
-export type StatsBucket = components["schemas"]["StatsBucketView"];
-export type Stats = components["schemas"]["JobStatsView"];
 export type Busy = components["schemas"]["BusyView"];
 
 /** A kind of work with a card, or with a place in History's choice. */

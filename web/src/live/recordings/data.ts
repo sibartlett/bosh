@@ -16,10 +16,7 @@ export type Rule = components["schemas"]["Rule"];
 export type RuleKind = components["schemas"]["RuleKind"];
 export type Keep = components["schemas"]["Keep"];
 export type Priority = components["schemas"]["Priority"];
-export type NewRule = components["schemas"]["NewRule"];
-export type RuleChange = components["schemas"]["RuleChange"];
 export type Recording = components["schemas"]["RecordingView"];
-export type Conflict = components["schemas"]["ConflictView"];
 
 /** Every recordings query starts with this key: events ask them all again. */
 export const recordingsKey = ["live", "recordings"] as const;

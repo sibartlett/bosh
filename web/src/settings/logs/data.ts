@@ -8,9 +8,7 @@ import { startOfDay } from "../../format";
 export type LogName = "server" | "transcoder";
 export type LogLine = components["schemas"]["LogLineView"];
 export type LogPage = components["schemas"]["LogPage"];
-export type Levels = components["schemas"]["LevelsView"];
 export type Raise = components["schemas"]["RaiseView"];
-export type RequestLines = components["schemas"]["RequestLines"];
 
 /** Each log's areas, in the page's order (`logs::areas` on the server). */
 export const AREAS: Record<LogName, string[]> = {

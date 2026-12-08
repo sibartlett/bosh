@@ -10,7 +10,6 @@ import { pagedQuery } from "../queries";
 export type BoxSetCard = components["schemas"]["BoxSetCard"];
 export type BoxSetPage = components["schemas"]["BoxSetPage"];
 export type BoxSetPart = components["schemas"]["BoxSetPartInfo"];
-export type BoxSetArtwork = components["schemas"]["BoxSetArtwork"];
 export type BoxSetChange = components["schemas"]["BoxSetChange"];
 
 /** A library's box sets, by name, a page at a time. */

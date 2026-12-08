@@ -7,7 +7,6 @@ import { date, dayKey } from "../format";
 import { t } from "../i18n";
 
 export type ShowDetail = components["schemas"]["ShowDetail"];
-export type SeasonInfo = components["schemas"]["SeasonInfo"];
 export type SeasonDetail = components["schemas"]["SeasonDetail"];
 export type EpisodeInfo = components["schemas"]["EpisodeInfo"];
 

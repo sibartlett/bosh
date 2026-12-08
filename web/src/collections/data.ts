@@ -9,10 +9,7 @@ import { allPages } from "../ui";
 import { pagedQuery } from "../queries";
 
 export type Collection = components["schemas"]["CollectionInfo"];
-export type CollectionList = components["schemas"]["CollectionList"];
 export type Playlist = components["schemas"]["PlaylistInfo"];
-export type PlaylistEntry = components["schemas"]["EntryInfo"];
-export type CountAnswer = components["schemas"]["CountAnswer"];
 export type NewCollection = components["schemas"]["NewCollectionRequest"];
 export type CollectionChange = components["schemas"]["CollectionChangeRequest"];
 

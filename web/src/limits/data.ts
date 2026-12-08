@@ -15,7 +15,6 @@ export type LimitsInfo = components["schemas"]["ProfileLimitsInfo"];
 export type ShowMode = components["schemas"]["ShowMode"];
 export type AwayQuality = components["schemas"]["AwayQuality"];
 export type RatingSystem = components["schemas"]["RatingSystem"];
-export type Sees = components["schemas"]["Sees"];
 export type SeesLine = components["schemas"]["SeesLine"];
 export type CheckedWork = components["schemas"]["CheckedWork"];
 

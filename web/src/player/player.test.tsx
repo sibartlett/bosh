@@ -16,7 +16,6 @@ import {
   markersFrom,
   namedChapter,
   nextFrom,
-  NO_MARKERS,
   placeAt,
   SKIP_ALONE_MS,
   spriteFrom,
@@ -27,6 +26,9 @@ import {
 } from "./markers";
 import { SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
+
+/** Markers before the server's answer. */
+const NO_MARKERS: Markers = { chapters: [], intros: [], credits: [], credits_ms: null, preview: null };
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads,
 // and its errors are raised by hand. Let go, it clears the element's

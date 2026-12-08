@@ -27,7 +27,6 @@ export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "ava
 export type HomeRow = components["schemas"]["HomeRow"];
 export type WorkDetail = components["schemas"]["WorkDetail"];
 export type CopyInfo = components["schemas"]["CopyInfo"];
-export type Picture = components["schemas"]["PictureInfo"];
 type ErrorBody = components["schemas"]["Error"];
 
 /**

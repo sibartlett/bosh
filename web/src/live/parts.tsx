@@ -3,7 +3,7 @@
 // numbered step line, a region's tag, a checkbox that can be part-way, the
 // facts under a card, a pill, and reordering by drag or by the arrows.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink } from "react-router";
 import { count } from "../format";
@@ -331,10 +331,4 @@ export function useTyped(initial = "", wait = 300): [string, string, (text: stri
     return () => clearTimeout(timer);
   }, [typed, wait]);
   return [typed, settled, setTyped];
-}
-
-/** An id for a heading or a hint, stable for the component. */
-export function useIds(...names: string[]): Record<string, string> {
-  const base = useId();
-  return Object.fromEntries(names.map((name) => [name, `${base}-${name}`]));
 }

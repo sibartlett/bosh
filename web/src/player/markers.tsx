@@ -55,9 +55,6 @@ export interface Markers {
   preview: ((ms: number) => Sprite | null) | null;
 }
 
-/** Before the server's answer. */
-export const NO_MARKERS: Markers = { chapters: [], intros: [], credits: [], credits_ms: null, preview: null };
-
 type MarkerAnswer = components["schemas"]["MarkerAnswer"];
 type ChapterAnswer = components["schemas"]["ChapterAnswer"];
 

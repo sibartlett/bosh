@@ -19,7 +19,6 @@ export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
 
 export type Dashboard = components["schemas"]["DashboardView"];
 export type Bucket = components["schemas"]["BucketView"];
-export type ServerNumbers = components["schemas"]["ServerNumbers"];
 export type Disk = components["schemas"]["DiskView"];
 export type HistoryPage = components["schemas"]["HistoryView"];
 export type Play = components["schemas"]["PlayView"];
