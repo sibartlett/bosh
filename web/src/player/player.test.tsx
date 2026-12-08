@@ -137,7 +137,7 @@ function signedIn(routes: Record<string, Handler>, who: unknown = me) {
 const plays = (sent: { route: string; body: unknown }[]) =>
   sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
 const video = () => screen.getByLabelText("Video") as HTMLVideoElement;
-const said = () => document.querySelector(".sr-only[aria-live]")?.textContent;
+const said = () => document.querySelector("section.player > .sr-only[aria-live]")?.textContent;
 const settings = () => screen.getByRole("button", { name: "Settings: quality, speed and details" });
 
 /** Opens Settings → Quality and picks `name`. */

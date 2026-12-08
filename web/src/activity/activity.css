@@ -843,7 +843,7 @@
   justify-content: flex-end;
   gap: 4px;
 }
-/* Quiet buttons in rows: the card's foot, and Tasks' rows. */
+/* Quiet buttons in a session card's foot. */
 .sess-button {
   display: inline-flex;
   align-items: center;

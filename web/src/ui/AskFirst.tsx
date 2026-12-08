@@ -2,7 +2,7 @@
 // a heading, what will happen, the action named for what it does, and
 // Cancel, which has focus. Drawn while it's asked: the caller draws it
 // only then, and gives focus back to what opened it once it's gone.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, type ButtonKind } from "./Button";
 import { Dialog } from "./Dialog";
@@ -34,6 +34,7 @@ export function AskFirst(props: {
   // again, so the answer, or what went wrong, is seen.
   const box = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(0);
+  const body = useId();
   // And again once an answer comes back, when Cancel can be pressed again.
   useEffect(() => {
     if (!props.busy) cancel.current?.focus();
@@ -54,6 +55,7 @@ export function AskFirst(props: {
         open
         onClose={close}
         title={props.title}
+        describedBy={body}
         actions={
           <>
             {!props.over && (
@@ -67,7 +69,9 @@ export function AskFirst(props: {
           </>
         }
       >
-        <div className="flex flex-col gap-2 text-base text-ink-soft">{props.children}</div>
+        <div id={body} className="flex flex-col gap-2 text-base text-ink-soft">
+          {props.children}
+        </div>
         {props.error != null && <Problem error={asError(props.error)} />}
       </Dialog>
     </div>
