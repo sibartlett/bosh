@@ -44,7 +44,7 @@ and `Referrer-Policy: strict-origin-when-cross-origin` from
 The content-hashed files under `/_astro/` and `/demo/assets/` are cached for a year
 as immutable, and demo media from R2 for a day (its `.json` files revalidate);
 everything else keeps Cloudflare's default of revalidating. Demo deep
-links carry `X-Robots-Tag: noindex`, so only `/demo/` itself is indexed.
+links canonicalize to `/demo/`, so only `/demo/` itself is indexed.
 
 [`public/robots.txt`](public/robots.txt) sets the content signals: search and AI
 answers yes, AI training no. It points to `/sitemap.xml`, which the build writes from

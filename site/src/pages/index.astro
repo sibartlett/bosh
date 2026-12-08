@@ -9,7 +9,7 @@ const imageUrl = new URL(image, Astro.site).href;
 const appId = `${home}#app`;
 const license = "https://www.gnu.org/licenses/agpl-3.0.html";
 const repository = "https://github.com/sibartlett/bosh";
-// No softwareVersion until a release ships, and never ratings or reviews.
+// No softwareVersion, offers or operatingSystem until a release ships, and never ratings or reviews.
 const structuredData = {
   "@context": "https://schema.org",
   "@graph": [
@@ -21,12 +21,10 @@ const structuredData = {
       alternateName: "Bosh media server",
       applicationCategory: "MultimediaApplication",
       applicationSubCategory: "Media server",
-      operatingSystem: "Linux, macOS, Windows",
       description,
       url: home,
       image: imageUrl,
       screenshot: imageUrl,
-      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       license,
       sameAs: [repository],
     },
