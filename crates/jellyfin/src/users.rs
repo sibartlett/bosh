@@ -259,7 +259,7 @@ struct UserPolicy {
 fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bool, bool)) -> UserDto {
     let now = iso(jellyfin.inner.context.now_ms());
     UserDto {
-        name: me.profile_name.clone(),
+        name: user_name(me).to_owned(),
         server_id: jellyfin.server_id(),
         id: hex(me.profile),
         has_password: true,
@@ -319,6 +319,16 @@ fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bo
             sync_play_access: "None",
         },
     }
+}
+
+/// A profile's name as Jellyfin's apps and tools take a user's: the name
+/// it signs in with, which Jellyfin's `UserDto.Name` is. Tools that import
+/// users (LatestArr) take it as the username. The main profile's is its
+/// account's sign-in name; another profile keeps its own, the name the
+/// sign-in screen lists it by ([Profiles on the sign-in
+/// screen](../../../specs/jellyfin.md#profiles-on-the-sign-in-screen)).
+pub(crate) fn user_name(me: &Me) -> &str {
+    if me.main { &me.account_name } else { &me.profile_name }
 }
 
 /// Who the caller's token is for.

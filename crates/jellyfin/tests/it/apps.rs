@@ -41,6 +41,7 @@ struct Server {
     /// Profiles' limits, as the server's API sets them.
     limits: limits::ProfileLimits,
     db: db::Db,
+    catalog: catalog::Catalog,
 }
 
 /// A server with one account and one movie, an MP4 of H.264 and AAC,
@@ -136,6 +137,7 @@ async fn server_of(names: &[&str]) -> Server {
     );
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let db_kept = db.clone();
+    let catalog_kept = catalog.clone();
     let named = accounts.clone();
     let api = Api::new(
         context.clone(),
@@ -169,6 +171,7 @@ async fn server_of(names: &[&str]) -> Server {
         accounts: named,
         limits: profile_limits,
         db: db_kept,
+        catalog: catalog_kept,
     }
 }
 
@@ -310,6 +313,69 @@ async fn infuse_gets_grouping_options_and_its_setup_probes_are_answered() {
     }
     let path = "/Library/VirtualFolders";
     assert_eq!(s.app(Method::GET, path, None, &token).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.send(Method::GET, path, None, &[("authorization", APP)]).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// LatestArr offers a choice of libraries from `/Library/MediaFolders`:
+/// those the profile may open, by name, as `/UserViews` gives them, and
+/// none hidden.
+#[tokio::test]
+async fn a_tool_lists_the_libraries_the_profile_may_open() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let connection: Uuid =
+        sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    let empty = |name: &str, kind: &str| {
+        let root = s._dir.path().join(name);
+        std::fs::create_dir_all(&root).unwrap();
+        NewLibrary {
+            name: name.into(),
+            kind: kind.into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: root.to_str().unwrap().to_owned() }],
+        }
+    };
+    let anime = s.catalog.add_library(empty("anime", "shows")).await.unwrap().library.id;
+    let archive = s.catalog.add_library(empty("Archive", "movies")).await.unwrap().library.id;
+    let movies: Uuid =
+        sqlx::query_scalar("SELECT id FROM libraries WHERE name = 'Movies'").fetch_one(s.db.read()).await.unwrap();
+    // Sam's a member here, kept out of the archive.
+    let profile = Uuid::parse_str(&user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let limited = limits::Limits { libraries: Some(vec![movies, anime]), ..limits::Limits::default() };
+    s.limits.set(profile, limited).await.unwrap();
+
+    let folders = s.app(Method::GET, "/Library/MediaFolders", None, &token).await;
+    assert_eq!(folders.status(), StatusCode::OK);
+    let folders = json(folders).await;
+    shapes::check("BaseItemDtoQueryResult", &folders);
+    let names: Vec<&str> = folders["Items"].as_array().unwrap().iter().map(|f| f["Name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["anime", "Movies"], "by name, in any case, and not the archive");
+    assert_eq!(folders["TotalRecordCount"], 2);
+    for folder in folders["Items"].as_array().unwrap() {
+        shapes::check("BaseItemDto", folder);
+        assert_eq!(folder["Type"], "CollectionFolder");
+        assert!(folder.get("Path").is_none(), "no folders on disk");
+    }
+    assert_eq!(folders["Items"][0]["CollectionType"], "tvshows");
+    assert_ne!(folders["Items"][0]["Id"], archive.simple().to_string());
+
+    // The same libraries as the profile's views.
+    let views = json(s.app(Method::GET, "/UserViews", None, &token).await).await;
+    let mut ids: Vec<&Value> = views["Items"].as_array().unwrap().iter().map(|v| &v["Id"]).collect();
+    ids.sort_by_key(|id| id.as_str());
+    let mut listed: Vec<&Value> = folders["Items"].as_array().unwrap().iter().map(|v| &v["Id"]).collect();
+    listed.sort_by_key(|id| id.as_str());
+    assert_eq!(ids, listed);
+
+    let shown = json(s.app(Method::GET, "/Library/MediaFolders?isHidden=false", None, &token).await).await;
+    assert_eq!(shown, folders);
+    let hidden = json(s.app(Method::GET, "/Library/MediaFolders?IsHidden=true", None, &token).await).await;
+    assert_eq!(hidden, json!({ "Items": [], "TotalRecordCount": 0, "StartIndex": 0 }));
+    let path = "/Library/MediaFolders";
     assert_eq!(s.send(Method::GET, path, None, &[("authorization", APP)]).await.status(), StatusCode::UNAUTHORIZED);
 }
 
@@ -914,4 +980,57 @@ async fn apps_and_devices_lists_jellyfin_apps_and_ends_one_or_all() {
         json(s.web(Method::GET, "/api/v1/account/apps", None).await).await,
         json!({ "jellyfin": [], "app_passwords": [] })
     );
+}
+
+/// A user's `Name` is the name it signs in with, as Jellyfin's is: tools
+/// that import users (LatestArr) take it as the username. The main
+/// profile's is its account's, whatever the profile is called; another
+/// profile's is its own.
+#[tokio::test]
+async fn a_users_name_is_the_name_it_signs_in_with() {
+    let s = server().await;
+    let me = json(s.web(Method::GET, "/api/v1/me", None).await).await;
+    let main = Uuid::parse_str(me["profile"]["id"].as_str().unwrap()).unwrap();
+    let account = Uuid::parse_str(me["account"]["id"].as_str().unwrap()).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET name = 'Sam Smith' WHERE id = ?1").bind(main).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let body = json!({ "Username": "sam", "Pw": PASSWORD });
+    let answer =
+        json(s.send(Method::POST, "/Users/AuthenticateByName", Some(body), &[("authorization", APP)]).await).await;
+    assert_eq!(
+        (answer["User"]["Name"].as_str(), answer["SessionInfo"]["UserName"].as_str()),
+        (Some("sam"), Some("sam"))
+    );
+    let token = answer["AccessToken"].as_str().unwrap().to_owned();
+    let user = answer["User"]["Id"].as_str().unwrap().to_owned();
+    for path in ["/Users/Me".to_owned(), format!("/Users/{user}")] {
+        assert_eq!(json(s.app(Method::GET, &path, None, &token).await).await["Name"], "sam", "{path}");
+    }
+    assert_eq!(json(s.app(Method::GET, "/Users", None, &token).await).await[0]["Name"], "sam");
+    let sessions = json(s.app(Method::GET, "/Sessions", None, &token).await).await;
+    assert_eq!(sessions[0]["UserName"], "sam");
+
+    // Another profile of the account, added to an app by Quick Connect.
+    let kids = s.accounts.add_moved_profile(Uuid::from_u128(7), account, "Kids").await.unwrap().id;
+    let started =
+        json(s.send(Method::POST, "/QuickConnect/Initiate", None, &[("authorization", SWIFTFIN)]).await).await;
+    let (code, secret) = (started["Code"].as_str().unwrap(), started["Secret"].as_str().unwrap());
+    let looked = json(s.web(Method::POST, "/api/v1/quick-connect/lookup", Some(json!({ "code": code }))).await).await;
+    let approval = json!({ "request": looked["id"], "code": code, "profile": kids });
+    let approved = s.web(Method::POST, "/api/v1/quick-connect/approve", Some(approval)).await;
+    assert_eq!(approved.status(), StatusCode::OK);
+    let body = json!({ "Secret": secret });
+    let answer =
+        s.send(Method::POST, "/Users/AuthenticateWithQuickConnect", Some(body), &[("authorization", SWIFTFIN)]);
+    let answer = json(answer.await).await;
+    assert_eq!(
+        (answer["User"]["Name"].as_str(), answer["SessionInfo"]["UserName"].as_str()),
+        (Some("Kids"), Some("Kids"))
+    );
+    let token = answer["AccessToken"].as_str().unwrap().to_owned();
+    let authorization = format!(r#"{SWIFTFIN}, Token="{token}""#);
+    let mine = json(s.send(Method::GET, "/Users/Me", None, &[("authorization", &authorization)]).await).await;
+    assert_eq!(mine["Name"], "Kids");
 }

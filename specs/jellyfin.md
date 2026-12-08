@@ -196,6 +196,13 @@ Jellyfin user to the apps:
   switches in the app, with nothing to type.
 - **Name and password** sign in the account's main profile, unless the name
   is a profile's as the sign-in screen lists it (below).
+- **A user's `Name`** is the name it signs in with, as Jellyfin's is:
+  tools that import users (LatestArr) take it as the username. The main
+  profile's is its account's name, whatever the profile is called;
+  another profile's is its own, the name the sign-in screen lists it by.
+  It is the same wherever the API gives a user: the sign-in answer,
+  `/Users/Me`, `/Users`, `/Users/{id}` and the sessions' `UserName`.
+  Apps greet the user by it, as they greet Jellyfin's by its username.
 - `/Users/Me` is the token's profile, and `/Users` lists only it, except
   to an administrator's token, which lists every profile (for Seerr's
   import; [Seerr](#seerr)). A user id
@@ -370,6 +377,13 @@ Infuse checks `GET /UserViews/GroupingOptions` (also
 profile's movie and show libraries by name and ID. Its library mode checks
 `/Plugins` and `/Packages`, which return empty lists, and
 `/Library/VirtualFolders`, which returns `403` to signed-in apps.
+
+Tools that offer a choice of libraries (LatestArr) read
+`GET /Library/MediaFolders`. Jellyfin lists every library there to its
+administrators; a token here is one profile's, so it lists the libraries
+that profile may open, as `/UserViews` does, as `CollectionFolder`s
+sorted by name, with no folders on disk. No library is hidden, so
+`isHidden=true` finds none.
 
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),

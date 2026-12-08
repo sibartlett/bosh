@@ -1424,6 +1424,22 @@ pub(crate) struct Listing<'a> {
     pub(crate) device_id: Option<&'a str>,
 }
 
+/// A profile of `account` as sessions name their user
+/// ([`crate::users::user_name`]), looked up once a listing.
+async fn user_name_of(
+    jellyfin: &Jellyfin,
+    names: &mut HashMap<Uuid, Option<String>>,
+    account: Uuid,
+    profile: Uuid,
+) -> JfResult<Option<String>> {
+    if let Some(name) = names.get(&profile) {
+        return Ok(name.clone());
+    }
+    let name = jellyfin.inner.accounts.me(account, profile).await?.map(|me| crate::users::user_name(&me).to_owned());
+    names.insert(profile, name.clone());
+    Ok(name)
+}
+
 /// The targets `token`'s profile sees, as Jellyfin's sessions, words in
 /// `language`: its account's players (the web client's and Jellyfin apps,
 /// this app among them) and the household's cast devices. Another
@@ -1456,14 +1472,7 @@ pub(crate) async fn session_list(
             continue;
         }
         let user_name = match listed.description.profile {
-            Some(profile) => match names.get(&profile) {
-                Some(name) => name.clone(),
-                None => {
-                    let name = jellyfin.inner.accounts.me(who.account, profile).await?.map(|me| me.profile_name);
-                    names.insert(profile, name.clone());
-                    name
-                }
-            },
+            Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,
             None => None,
         };
         // Its session's queue, as its profile sees it: to the profile only
@@ -1496,7 +1505,7 @@ pub(crate) async fn session_list(
             state: TargetState::default(),
             reachable: false,
         };
-        let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
+        let user_name = user_name_of(jellyfin, &mut names, who.account, who.profile).await?;
         let seen = Seen { who, device_id, user_name, language, now: &now, queue: Default::default() };
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }

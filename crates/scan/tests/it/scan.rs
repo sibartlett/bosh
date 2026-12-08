@@ -1286,6 +1286,60 @@ async fn an_nfo_names_its_movie_and_gives_its_fields() {
     assert_eq!(s.scan().await, Scanned::default(), "an NFO that didn't change isn't read again");
 }
 
+/// Some tools write `<episodedetails>` beside every video they save: beside
+/// a movie it's the movie's, its fields and lock, but not its ids.
+const SAVED_VIDEO_NFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<episodedetails>
+  <title>A Talk on Rivers</title>
+  <premiered>2024-05-13</premiered>
+  <plot>Saved from the web.</plot>
+  <uniqueid type="tmdb">62085</uniqueid>
+  <season>1</season>
+  <episode>2</episode>
+  <lockdata>true</lockdata>
+</episodedetails>"#;
+
+#[tokio::test]
+async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
+    let s = setup().await;
+    s.file("Videos/talk-0042.mkv", 300_000);
+    s.text("Videos/talk-0042.nfo", SAVED_VIDEO_NFO, OLD);
+    // And a movie whose NFO says something, which the step below leaves.
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.nfos), (2, 2), "{scanned:?}");
+    assert_eq!(s.works().await, ["Heat (1995): 1/1", "A Talk on Rivers (2024): 1/1"]);
+    assert!(s.ids("A Talk on Rivers").await.is_empty(), "an episode's ids aren't the movie's");
+    let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
+    assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
+
+    // An older server read it as saying nothing, and kept that. The step
+    // that has such NFOs read again makes the next scan read it, and only
+    // it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE files SET sidecars = (
+             SELECT json_group_array(json_set(value, '$.ids', json_array(), '$.title', NULL, '$.year', NULL,
+                                              '$.said', json('false'), '$.gives', json_array(),
+                                              '$.locked', json('false')))
+             FROM json_each(sidecars) WHERE json_extract(value, '$.kind') = 'nfo')
+         WHERE path = 'Videos/talk-0042.mkv'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!("../../../db/migrations/20270162000000_catalog_movie_nfos_read_again.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.scan().await.nfos, 1, "the episode's entry, read again; Heat's NFO isn't");
+    let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
+    assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
+    assert_eq!(s.scan().await, Scanned::default(), "read once");
+}
+
 #[tokio::test]
 async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_providers() {
     let s = setup().await;
