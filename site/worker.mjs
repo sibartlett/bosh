@@ -2,10 +2,12 @@ const mediaPath = "/demo/media/";
 
 export default {
   async fetch(request, env) {
-    // public/_headers covers static assets only; responses made here need HSTS too.
+    // public/_headers covers static assets only; responses made here need its headers too.
     const response = await route(request, env);
     const secured = new Response(response.body, response);
     secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+    secured.headers.set("X-Content-Type-Options", "nosniff");
+    secured.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     return secured;
   },
 };
