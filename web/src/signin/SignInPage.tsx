@@ -12,7 +12,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
-import { Button, Field, Notice, type NoticeTone } from "../ui";
+import { Button, Field, Notice, type NoticeTone, useUntil } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { dropLook } from "../shell/look";
 import { Door, Panel, Title } from "./Door";
@@ -95,19 +95,11 @@ export function SignInPage() {
     }
     if (failure.status === 429 && failure.retryAfter) setLockedUntil(Date.now() + failure.retryAfter * 1000);
   }, [failure]);
-  useEffect(() => {
-    if (lockedUntil === null) return;
-    // The wait over, what said to wait goes too.
-    const wait = setTimeout(
-      () => {
-        setLockedUntil(null);
-        signIn.reset();
-      },
-      Math.max(0, lockedUntil - Date.now()),
-    );
-    return () => clearTimeout(wait);
-    // The mutation's reset is stable.
-  }, [lockedUntil]);
+  // The wait over, what said to wait goes too.
+  useUntil(lockedUntil, () => {
+    setLockedUntil(null);
+    signIn.reset();
+  });
 
   // Until the first account is made, there's no one to sign in as.
   if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;

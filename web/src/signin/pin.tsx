@@ -7,7 +7,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import { useTranslation } from "react-i18next";
 import { Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
-import { cx, Icon } from "../ui";
+import { cx, Icon, useUntil } from "../ui";
 import { onTv } from "../shell/tv";
 import { useSwitchProfile } from "./session";
 
@@ -94,19 +94,11 @@ export function usePinSwitch(profile: string, done: (me: Me) => void) {
     if (refusal.kind === "resting") setRestingUntil(refusal.until);
     // Once for each answer.
   }, [switching.error]);
-  useEffect(() => {
-    if (restingUntil === null) return;
-    // Rested: the field is back.
-    const wait = setTimeout(
-      () => {
-        setRestingUntil(null);
-        switching.reset();
-      },
-      Math.max(0, restingUntil - Date.now()),
-    );
-    return () => clearTimeout(wait);
-    // The mutation's reset is stable.
-  }, [restingUntil]);
+  // Rested: the field is back.
+  useUntil(restingUntil, () => {
+    setRestingUntil(null);
+    switching.reset();
+  });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (switching.isPending || restingUntil !== null) return;

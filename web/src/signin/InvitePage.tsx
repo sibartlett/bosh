@@ -13,7 +13,7 @@ import { date } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { focusFirst, Rules } from "../setup/FirstAccount";
-import { Button, Field, Icon, Notice, Problem, Spinner } from "../ui";
+import { Button, Field, Icon, Notice, Problem, Spinner, useUntil } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
 import { nowWatching, serverQuery, useSignIn } from "./session";
 import "./profiles.css";
@@ -230,18 +230,10 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
   );
   const failure = accept.error instanceof Failure ? accept.error : null;
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
-  useEffect(() => {
-    if (waitUntil === null) return;
-    const wait = setTimeout(
-      () => {
-        setWaitUntil(null);
-        accept.reset();
-      },
-      Math.max(0, waitUntil - Date.now()),
-    );
-    return () => clearTimeout(wait);
-    // The mutation's reset is stable.
-  }, [waitUntil]);
+  useUntil(waitUntil, () => {
+    setWaitUntil(null);
+    accept.reset();
+  });
   useEffect(() => {
     if (!failure) return;
     if (failure.status === 429 && failure.retryAfter !== undefined)

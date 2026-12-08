@@ -25,7 +25,7 @@ import { CheckFailed, FilePicker } from "../settings/RestoreFlow";
 import { Facts, RestoreSteps } from "../settings/restoring";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery } from "../signin/session";
-import { Button, Field, Icon, Notice, Problem, Spinner } from "../ui";
+import { Button, Field, Icon, Notice, Problem, Spinner, useUntil } from "../ui";
 import { codeProblem, formatCode, refusal, type Refused } from "./FirstAccount";
 
 type Stage = "start" | "check" | "nokeys" | "going";
@@ -42,14 +42,7 @@ export function RestoreAtStart() {
   const [passphrase, setPassphrase] = useState("");
   // A wait the server set ends on its own: the lock goes with it.
   const until = refused !== null && "locked" in refused ? refused.until : null;
-  useEffect(() => {
-    if (until === null) return;
-    // At most what a timer can wait (about 24 days); longer, the lock stays.
-    const left = until - Date.now();
-    if (left > 2 ** 31 - 1) return;
-    const wait = setTimeout(() => setRefused(null), Math.max(0, left));
-    return () => clearTimeout(wait);
-  }, [until]);
+  useUntil(until, () => setRefused(null));
   const restore = useMutation({
     mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) =>
       callWithCode(api.POST("/api/v1/auth/setup/restore", { body: { code, upload: uploaded!.upload, ...answer } })),
