@@ -61,7 +61,7 @@ impl Zone {
     /// The day, in this zone, `ms` milliseconds after 1970: days since
     /// 1970-01-01 here (a Thursday).
     pub fn day_at(&self, ms: i64) -> i64 {
-        self.date_at(ms).duration_since(jiff::civil::date(1970, 1, 1)).as_secs().div_euclid(86_400)
+        crate::time::days_of(self.date_at(ms))
     }
 
     /// When `date` reaches `minutes` after midnight here, as milliseconds

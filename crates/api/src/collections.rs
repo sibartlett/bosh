@@ -205,7 +205,8 @@ pub(crate) async fn infos(
     let mut infos = Vec::with_capacity(collections.len());
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        if !state.catalog.collection_shown(access, profile, &collection, look.count, admin).await? {
+        // Administrators see empty ones too, to manage them.
+        if !admin && !state.catalog.collection_shown(access, profile, &collection, look.count).await? {
             continue;
         }
         let owner = format!("/api/v1/collections/{}", collection.id);
@@ -263,7 +264,7 @@ async fn visible(
         return Ok(None);
     };
     let (_, count) = state.catalog.collection_works(access, viewer.profile, &collection, None, 0, 1).await?;
-    if !state.catalog.collection_shown(access, viewer.profile, &collection, count, viewer.admin).await? {
+    if !viewer.admin && !state.catalog.collection_shown(access, viewer.profile, &collection, count).await? {
         return Ok(None);
     }
     Ok(Some((collection, count)))
@@ -651,18 +652,13 @@ pub(crate) async fn add(
 /// Checks `rule` as an administrator saves it for a collection in
 /// `library`.
 async fn checked_rule(state: &AppState, rule: &serde_json::Value, library: Uuid) -> Result<SmartRule, Box<Response>> {
-    let rule = SmartRule::parse(rule).map_err(|problem| Box::new(rule_problem(&problem)))?;
+    let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
     state
         .catalog
         .check_rule(&Access::everything(), &rule, catalog::RuleScope::Library(library), true)
         .await
         .map_err(|err| Box::new(failed(&err)))?;
     Ok(rule)
-}
-
-/// A refused rule, said where it's wrong.
-pub(crate) fn rule_problem(problem: &catalog::RuleProblem) -> Response {
-    ApiError::rule(problem).into_response()
 }
 
 /// A catalog refusal as its answer: a field or a rule that can't be
@@ -1136,7 +1132,7 @@ pub(crate) async fn count(
     }
     let rule = match SmartRule::parse(&request.rule) {
         Ok(rule) => rule,
-        Err(problem) => return rule_problem(&problem),
+        Err(problem) => return ApiError::rule(&problem).into_response(),
     };
     let labels = take!(crate::profile_limits::sees_labels(&state, &viewer).await);
     // Whose count: the asker's, or the profile named.
@@ -1413,7 +1409,7 @@ pub(crate) async fn artwork(
         Ok(mut looks) => looks.remove(&id).unwrap_or_default(),
         Err(err) => return internal(&err),
     };
-    let cover = if kind == "poster" { look.poster } else { look.backdrop };
+    let cover = if kind == "poster" { look.shown_poster().cloned() } else { look.backdrop };
     crate::pictures::serve_cover(&state, &headers, cover, crate::artwork::PictureQuery::of(query)).await
 }
 
@@ -1623,7 +1619,7 @@ pub(crate) async fn choose_artwork(
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => ApiError::not_found().into_response(),
-        Err(err) => ApiError::from_catalog(&err).map_or_else(|| internal(&err), IntoResponse::into_response),
+        Err(err) => ApiError::refused_or(&err, || internal(&err)),
     }
 }
 

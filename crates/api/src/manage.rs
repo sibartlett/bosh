@@ -701,7 +701,7 @@ pub(crate) async fn change_fields(
     let fields = match state.catalog.edit_work(work, &edits).await {
         Ok(Some(fields)) => fields,
         Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return ApiError::from_catalog(&err).map_or_else(|| internal(&err), IntoResponse::into_response),
+        Err(err) => return ApiError::refused_or(&err, || internal(&err)),
     };
     state.search.refresh();
     // A rating changed changes who may see the work, now playing too.

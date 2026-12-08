@@ -209,9 +209,7 @@ pub(crate) async fn change_server(
     }
     let changed = match Catalog::set_defaults_in(&mut tx, change.language.as_deref(), change.country.as_deref()).await {
         Ok(changed) => changed,
-        Err(err) => {
-            return ApiError::from_catalog(&err).map_or_else(|| catalog_failed(&err), IntoResponse::into_response);
-        }
+        Err(err) => return catalog_failed(&err),
     };
     if let Err(err) = tx.commit().await {
         return save_failed(&err);
@@ -488,6 +486,9 @@ fn save_failed(err: &dyn std::fmt::Display) -> Response {
 }
 
 fn catalog_failed(err: &CatalogError) -> Response {
+    if let Some(refused) = ApiError::from_catalog(err) {
+        return refused.into_response();
+    }
     tracing::error!("the server's language and country can't be read or written: {err}");
     ApiError::new(ErrorCode::Internal, "settings.unreadable").into_response()
 }

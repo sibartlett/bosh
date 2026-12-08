@@ -276,12 +276,7 @@ pub(crate) fn admin_info(picture: Picture) -> PictureInfo {
 
 /// Where an administrator sees a composed cover.
 pub(crate) fn cover_admin_info(composed: &catalog::ComposedCover, kind: &str) -> PictureInfo {
-    let picture = Picture {
-        kind: kind.to_owned(),
-        hash: composed.key.clone(),
-        width: Some(i64::from(metadata::cover::WIDTH)),
-        height: Some(i64::from(metadata::cover::HEIGHT)),
-    };
+    let picture = metadata::cover::shape(&Cover::Composed(composed.clone()), kind);
     PictureInfo::at(format!("/api/v1/artwork/covers/{}?v={}", composed.key, composed.key), picture)
 }
 

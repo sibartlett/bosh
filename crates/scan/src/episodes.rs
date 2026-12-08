@@ -356,15 +356,8 @@ fn more(text: &str, mut end: usize, first: u32, more: &Regex, ranges: bool) -> (
 }
 
 fn valid_date(y: &str, m: &str, d: &str) -> bool {
-    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<u32>(), m.parse::<u32>(), d.parse::<u32>()) else { return false };
-    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
-    let days = match m {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    (1..=days).contains(&d)
+    let (Ok(y), Ok(m), Ok(d)) = (y.parse::<i64>(), m.parse::<i64>(), d.parse::<i64>()) else { return false };
+    context::time::days_from_civil(y, m, d).is_some()
 }
 
 /// Brackets and braces and what's in them as spaces, the same length.

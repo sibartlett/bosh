@@ -699,7 +699,8 @@ fn day_of(value: &str) -> Option<String> {
             .then(|| value.to_owned());
     }
     let days = value.parse::<i64>().ok()?.div_euclid(86_400);
-    (1800..=3000).contains(&context::time::date_of(days).year()).then(|| context::time::date(days))
+    let date = context::time::date_of(days);
+    (1800..=3000).contains(&date.year()).then(|| date.to_string())
 }
 
 #[cfg(test)]

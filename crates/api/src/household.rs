@@ -857,7 +857,7 @@ pub(crate) async fn get_picture(State(state): State<AppState>, headers: HeaderMa
             headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(picture.content_type));
             // Its address changes with it (`?v=`).
             headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=86400"));
-            headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'"));
+            headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(metadata::blobs::SANDBOX));
             response
         }
         Err(accounts::AccountsError::NotFound) => {
@@ -1333,13 +1333,10 @@ fn too_many(order: &[Uuid], hidden: &[Uuid]) -> Option<Response> {
 fn libraries_set(result: Result<(), catalog::CatalogError>) -> Response {
     match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(err) => ApiError::from_catalog(&err).map_or_else(
-            || {
-                tracing::error!("a profile's libraries can't be set: {err}");
-                ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
-            },
-            IntoResponse::into_response,
-        ),
+        Err(err) => ApiError::refused_or(&err, || {
+            tracing::error!("a profile's libraries can't be set: {err}");
+            ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+        }),
     }
 }
 

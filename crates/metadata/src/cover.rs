@@ -199,7 +199,7 @@ pub async fn hash(catalog: &Catalog, blobs: &Blobs, cover: &Cover) -> io::Result
 /// isn't yet, or is gone from the blob store: its hash, and none when a
 /// poster can't be read. Each cover made is kept as its key, so the next
 /// request is served it.
-pub async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[String]) -> io::Result<Option<String>> {
+async fn picture(catalog: &Catalog, blobs: &Blobs, key: &str, posters: &[String]) -> io::Result<Option<String>> {
     let kept = catalog.composed_cover(key).await.map_err(io::Error::other)?;
     if let Some((_, Some(hash))) = &kept {
         // Served, so seen: kept from being forgotten while it's shown. Only

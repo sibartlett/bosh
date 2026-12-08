@@ -179,17 +179,13 @@ pub fn read<R: BufRead>(
                     }
                 }
                 let id = attribute(&e, "channel").unwrap_or_default();
-                let start = attribute(&e, "start").map(|t| parse_time(&t).ok_or(()));
-                let stop = attribute(&e, "stop").map(|t| parse_time(&t).ok_or(()));
+                let (start, stop) = (attribute(&e, "start"), attribute(&e, "stop"));
+                let (start_at, stop_at) = (start.as_deref().and_then(parse_time), stop.as_deref().and_then(parse_time));
                 // A time that isn't one (the 31st of February, the 25th
                 // hour) leaves its program out.
-                let (start, stop) = match (start.transpose(), stop.transpose()) {
-                    (Ok(start), Ok(stop)) => (start, stop),
-                    _ => {
-                        bad_times += 1;
-                        (None, None)
-                    }
-                };
+                let bad = (start.is_some() && start_at.is_none()) || (stop.is_some() && stop_at.is_none());
+                bad_times += usize::from(bad);
+                let (start, stop) = if bad { (None, None) } else { (start_at, stop_at) };
                 program = match (start, stop) {
                     (Some(start), Some(stop))
                         if keep.contains(&id) && stop > window.start && start < window.end && stop > start =>

@@ -111,17 +111,14 @@ impl Blobs {
             return Ok(Served::NotModified);
         }
         match self.made(hash, ask).await? {
-            Some(Made { bytes, format: Some(format), .. }) => Ok(Served::Picture { bytes, format }),
-            made => {
-                if made.is_some() {
-                    tracing::error!(hash, "a blob isn't a picture: it's fetched again");
-                }
-                if let Some(repair) = self.repairs.0.get() {
-                    repair.missing(hash).await;
-                }
-                Ok(Served::Missing)
-            }
+            Some(Made { bytes, format: Some(format), .. }) => return Ok(Served::Picture { bytes, format }),
+            Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
+            None => {}
         }
+        if let Some(repair) = self.repairs.0.get() {
+            repair.missing(hash).await;
+        }
+        Ok(Served::Missing)
     }
 
     /// The same, resizing pictures with `resizer` (one keeping what it
@@ -141,7 +138,7 @@ impl Blobs {
     /// as for [`Blobs::read`]. A blob gone from the store is `None` even
     /// when a variant of it is kept, so that it's noticed and fetched
     /// again; one damaged there is noticed when it's next read whole.
-    pub async fn made(&self, hash: &str, ask: &Ask) -> io::Result<Option<Made>> {
+    pub(crate) async fn made(&self, hash: &str, ask: &Ask) -> io::Result<Option<Made>> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(None);
         };

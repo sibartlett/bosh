@@ -468,10 +468,8 @@ pub(crate) async fn add(
             .map(|l| NewLocation { connection: l.connection.unwrap_or_default(), root: l.root.clone() })
             .collect(),
     };
-    if let Err(err) = new.check()
-        && let Some(refused) = ApiError::from_catalog(&err)
-    {
-        return refused.into_response();
+    if let Err(err) = new.check() {
+        return internal(&err);
     }
     let mut locations = Vec::with_capacity(request.locations.len());
     for location in request.locations {

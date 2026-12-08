@@ -15,7 +15,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::artwork::PictureInfo;
-use crate::collections::{ListPlace, MoveRequest, failed, in_order, rule_order, rule_problem};
+use crate::collections::{ListPlace, MoveRequest, failed, in_order, rule_order};
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
@@ -167,7 +167,7 @@ async fn checked_rule(
     access: &Access,
     rule: &serde_json::Value,
 ) -> Result<SmartRule, Box<Response>> {
-    let rule = SmartRule::parse(rule).map_err(|problem| Box::new(rule_problem(&problem)))?;
+    let rule = SmartRule::parse(rule).map_err(|problem| Box::new(ApiError::rule(&problem).into_response()))?;
     let labels = crate::profile_limits::sees_labels(state, viewer).await?;
     state
         .catalog

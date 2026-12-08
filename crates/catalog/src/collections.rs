@@ -1308,19 +1308,16 @@ impl Catalog {
 
     /// Whether `collection`, holding `count` works for `profile` through
     /// `access`, is shown to it (catalog.md#collections-and-playlists):
-    /// when it holds something, when only its conditions about the person
-    /// looking empty it ([`Self::listed_when_empty`]), and always when
-    /// `empty_too` (an administrator in Bosh's own API, where they manage
-    /// them; never in the Jellyfin-compatible API).
+    /// when it holds something, or when only its conditions about the
+    /// person looking empty it ([`Self::listed_when_empty`]).
     pub async fn collection_shown(
         &self,
         access: &Access,
         profile: Uuid,
         collection: &Collection,
         count: i64,
-        empty_too: bool,
     ) -> Result<bool, CatalogError> {
-        Ok(count > 0 || empty_too || self.listed_when_empty(access, profile, collection).await?)
+        Ok(count > 0 || self.listed_when_empty(access, profile, collection).await?)
     }
 
     /// Whether a collection that holds nothing for `profile` is still

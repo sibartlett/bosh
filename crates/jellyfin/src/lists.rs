@@ -74,7 +74,7 @@ async fn box_sets(
     let mut found = Vec::new();
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, false).await? {
+        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count).await? {
             continue;
         }
         found.push((collection, look));
@@ -97,7 +97,7 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
                 continue;
             }
             let (_, count) = catalog.collection_works(access, profile, &collection, None, 0, 1).await?;
-            if catalog.collection_shown(access, profile, &collection, count, false).await? {
+            if catalog.collection_shown(access, profile, &collection, count).await? {
                 return Ok(true);
             }
         }
@@ -121,7 +121,7 @@ async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opt
         .await?
         .remove(&id)
         .unwrap_or_default();
-    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, false).await? {
+    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count).await? {
         return Ok(None);
     }
     Ok(Some((collection, look)))
@@ -281,7 +281,7 @@ pub(crate) async fn list_picture(
                 .remove(&id)
                 .unwrap_or_default();
             // One hidden from a token's profile (empty for it) shows none.
-            if caller.is_some() && !catalog.collection_shown(&access, profile, &collection, look.count, false).await? {
+            if caller.is_some() && !catalog.collection_shown(&access, profile, &collection, look.count).await? {
                 return Err(JfError::NotFound);
             }
             match kind {
