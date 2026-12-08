@@ -186,10 +186,13 @@ impl Live {
         // Written as they come, a batch at a time, each marked with this
         // refresh; those it didn't see go at the end.
         let mut stream = source.programs(&wanted, window);
-        let failed = loop {
+        let mut failed = loop {
             let program = match stream.next().await {
                 Some(Ok(program)) => program,
-                Some(Err(err)) => break Some(err),
+                Some(Err(err)) => {
+                    tracing::warn!(guide = %id, "a guide's programs can't be read: {err}");
+                    break Some(LiveError::Provider(guide_reason(&err)));
+                }
                 None => break None,
             };
             let count = counts.entry(program.channel.0.clone()).or_default();
@@ -198,18 +201,27 @@ impl Live {
                 batch.push(program);
             }
             if batch.len() >= PROGRAMS_A_WRITE {
-                kept += self.write_programs(id, now, &mut batch).await?;
+                match self.write_programs(id, now, &mut batch).await {
+                    Ok(written) => kept += written,
+                    Err(err) => break Some(err),
+                }
             }
         };
         drop(stream);
+        // Those read whole before a failure are written too: the reader
+        // gives only programmes that ended.
+        match self.write_programs(id, now, &mut batch).await {
+            Ok(written) => kept += written,
+            Err(err) => failed = failed.or(Some(err)),
+        }
         // A read that fails part way (a guide cut off before its end) leaves
         // the programs it had: those it didn't see go only after a whole read.
         if let Some(err) = failed {
-            tracing::warn!(guide = %id, "a guide's programs can't be read: {err}");
-            self.after_part_read(id, now, now - KEPT_BEHIND).await?;
-            return Err(LiveError::Provider(guide_reason(&err)));
+            if let Err(tidy) = self.after_part_read(id, now, now - KEPT_BEHIND).await {
+                tracing::warn!(guide = %id, "a guide read part way can't be tidied: {tidy}");
+            }
+            return Err(err);
         }
-        kept += self.write_programs(id, now, &mut batch).await?;
 
         let mut tx = self.0.db.write().await?;
         sqlx::query!("DELETE FROM live_programs WHERE guide = ?1 AND seen != ?2", id, now).execute(&mut *tx).await?;
@@ -233,18 +245,21 @@ impl Live {
         Ok(kept)
     }
 
-    /// After a read of a guide that failed part way, with the batches before
-    /// it written: the programs it had that those overlap go, as do those
-    /// over before `kept_from`, so a guide that's always cut off neither
-    /// shows two programs at once nor keeps its past for ever. The rest stay
-    /// until a whole read.
+    /// After a read of a guide that failed part way, with what came before
+    /// it written: on each channel written, the programs it had within the
+    /// span written go, as do those over before `kept_from`, so a guide
+    /// that's always cut off neither shows two programs at once nor keeps
+    /// its past for ever. The rest stay until a whole read.
     async fn after_part_read(&self, id: Uuid, seen: i64, kept_from: i64) -> Result<(), LiveError> {
         let mut tx = self.0.db.write().await?;
+        // Each channel's span once, so each program it had is looked at once.
         sqlx::query!(
-            "DELETE FROM live_programs AS o WHERE o.guide = ?1 AND o.seen != ?2
-               AND (o.stop <= ?3 OR EXISTS (SELECT 1 FROM live_programs n
-                      WHERE n.guide = ?1 AND n.channel = o.channel AND n.seen = ?2
-                        AND n.start < o.stop AND o.start < n.stop))",
+            "WITH written AS MATERIALIZED (
+                 SELECT channel, MIN(start) AS first, MAX(stop) AS last FROM live_programs
+                 WHERE guide = ?1 AND seen = ?2 GROUP BY channel)
+             DELETE FROM live_programs WHERE guide = ?1 AND seen != ?2
+               AND (stop <= ?3 OR EXISTS (SELECT 1 FROM written w WHERE w.channel = live_programs.channel
+                                            AND live_programs.start < w.last AND w.first < live_programs.stop))",
             id,
             seen,
             kept_from
@@ -253,6 +268,8 @@ impl Live {
         .await?;
         tx.commit().await?;
         self.0.on_air.forget();
+        // The guide's channels were written before its programs were read.
+        self.rebuild().await?;
         if let Err(err) = self.match_programs(Some(id)).await {
             tracing::warn!(guide = %id, "a guide's programs can't be matched to works: {err}");
         }

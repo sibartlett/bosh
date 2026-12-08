@@ -172,11 +172,7 @@ pub fn read<R: BufRead>(
             // tag, a reference, an element skipped to its end. (`<!` and
             // something unknown may be anything.)
             quick_xml::Error::Syntax(s) if rooted && !matches!(s, SyntaxError::InvalidBangMarkup) => ReadError::CutOff,
-            quick_xml::Error::IllFormed(IllFormedError::MissingEndTag(_) | IllFormedError::UnclosedReference)
-                if rooted =>
-            {
-                ReadError::CutOff
-            }
+            quick_xml::Error::IllFormed(IllFormedError::MissingEndTag(_)) if rooted => ReadError::CutOff,
             err => ReadError::Xml(err.to_string()),
         }
     };
@@ -184,7 +180,17 @@ pub fn read<R: BufRead>(
     // the guide.
     let mut depth = 0usize;
     loop {
-        let event = reader.read_event_into(&mut buf).map_err(fail(rooted))?;
+        let event = match reader.read_event_into(&mut buf) {
+            Ok(event) => event,
+            // A reference not closed is cut off only where the guide ends
+            // (a provider's `Tom & Jerry` isn't).
+            Err(quick_xml::Error::IllFormed(IllFormedError::UnclosedReference))
+                if rooted && reader.get_mut().fill_buf().is_ok_and(<[u8]>::is_empty) =>
+            {
+                return Err(ReadError::CutOff);
+            }
+            Err(err) => return Err(fail(rooted)(err)),
+        };
         match &event {
             Event::Start(_) => depth += 1,
             Event::End(_) => depth = depth.saturating_sub(1),
@@ -575,6 +581,9 @@ mod tests {
             assert!(matches!(cut(at), Err(ReadError::CutOff)), "cut {why}");
         }
         assert!(cut(GUIDE.len()).is_ok());
+        // A provider's `&` alone, in a guide that ends, isn't a cut.
+        let amp = GUIDE.replace("Episode 7", "Tom & Jerry");
+        assert!(matches!(read_all(amp.as_bytes(), window(), &["bbc1.uk"]), Err(ReadError::Xml(_))));
     }
 
     #[test]
