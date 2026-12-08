@@ -2,6 +2,23 @@
 import "../styles/site.css";
 
 const { title, description } = Astro.props;
+const origin = "https://bosh.media";
+const canonical = new URL(Astro.url.pathname, origin).href;
+const socialImage = `${origin}/assets/social.jpg`;
+const software = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Bosh",
+  applicationCategory: "MultimediaApplication",
+  applicationSubCategory: "Media server",
+  operatingSystem: "Linux, macOS, Windows",
+  description,
+  url: `${origin}/`,
+  image: socialImage,
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  sameAs: ["https://github.com/sibartlett/bosh"],
+};
 ---
 <!doctype html>
 <html lang="en">
@@ -11,7 +28,19 @@ const { title, description } = Astro.props;
   <meta name="theme-color" content="#d8eea8" />
   <meta name="description" content={description} />
   <title>{title}</title>
+  <link rel="canonical" href={canonical} />
   <link rel="icon" href="/assets/bosh-icon.svg" type="image/svg+xml" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Bosh" />
+  <meta property="og:title" content={title} />
+  <meta property="og:description" content={description} />
+  <meta property="og:url" content={canonical} />
+  <meta property="og:image" content={socialImage} />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Bosh Home showing the fictional movie Low Water" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <script type="application/ld+json" set:html={JSON.stringify(software)} />
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>

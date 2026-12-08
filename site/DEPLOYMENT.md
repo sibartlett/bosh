@@ -40,7 +40,7 @@ links under `/demo/`.
 
 Run `bun run screenshots` from `site/` on a machine with Chrome and `cwebp`.
 It uses the fixture and artwork under `site/capture/` and writes seven WebPs
-under `site/public/assets/`. Pass `--url http://localhost:5173/demo/` to capture a
+and the link preview image, `social.jpg`, under `site/public/assets/`. Pass `--url http://localhost:5173/demo/` to capture a
 running demo. To capture locally from a build, use `bun run --cwd ../demo build`
 to prepare the demo and its media first.
 
