@@ -121,3 +121,32 @@ async fn what_isnt_a_guide_is_refused() {
 fn ts(ms: i64) -> jiff::Timestamp {
     jiff::Timestamp::from_millisecond(ms).unwrap()
 }
+
+/// The guide cut just after its first programme, as a download that broke
+/// off: plain, and gzipped with its stream cut there too.
+fn cut_off() -> [(&'static str, Vec<u8>); 2] {
+    let at = GUIDE.find("</programme>").unwrap() + "</programme>".len();
+    // Stored rather than packed, so the stream's cut falls where the text's
+    // does: its header (10 bytes) and its block's (5) before the text.
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+    encoder.write_all(GUIDE.as_bytes()).unwrap();
+    let gz = encoder.finish().unwrap();
+    [("plain", GUIDE.as_bytes()[..at].to_vec()), ("gzipped", gz[..15 + at].to_vec())]
+}
+
+#[tokio::test]
+async fn a_guide_cut_off_before_its_end_gives_an_error_after_what_came() {
+    let dir = tempfile::tempdir().unwrap();
+    let connections = connections(&dir).await;
+    for (kind, bytes) in cut_off() {
+        let file = dir.path().join(format!("cut-{kind}"));
+        std::fs::write(&file, bytes).unwrap();
+        let guide = open(&connections, json!({ "file": file.to_string_lossy() })).await;
+        // Its channels come first, so they're whole.
+        assert_eq!(guide.guide_channels().await.unwrap().len(), 2, "{kind}");
+        let read: Vec<_> =
+            guide.programs(&[GuideChannelId("bbc1.uk".into())], ts(DAY)..ts(DAY + 86_400_000)).collect().await;
+        assert!(matches!(read.first(), Some(Ok(p)) if p.title == "EastEnders"), "{kind}: what came is read");
+        assert!(matches!(read.last(), Some(Err(live_api::GuideError::Malformed(_)))), "{kind}: {read:?}");
+    }
+}

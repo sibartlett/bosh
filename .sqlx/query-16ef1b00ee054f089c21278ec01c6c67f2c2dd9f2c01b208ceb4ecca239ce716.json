@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM live_programs AS o WHERE o.guide = ?1 AND o.seen != ?2\n                   AND (o.stop <= ?3 OR EXISTS (SELECT 1 FROM live_programs n\n                          WHERE n.guide = ?1 AND n.channel = o.channel\n                            AND n.start > o.start - ?4 AND n.start < o.stop\n                            AND n.seen = ?2 AND n.stop > o.start))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "16ef1b00ee054f089c21278ec01c6c67f2c2dd9f2c01b208ceb4ecca239ce716"
+}
