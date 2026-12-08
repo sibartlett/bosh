@@ -11,6 +11,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{CatalogError, Follows, LibraryChange, LibraryDetail, LocationFacts, NewLibrary, NewLocation};
+use context::time::rfc3339;
 use i18n::Text;
 use serde::{Deserialize, Serialize};
 use sources_api::{EntryKind, SourceError, SourcePath};
@@ -22,7 +23,6 @@ use crate::error::{ApiError, ErrorCode};
 use crate::events::Event;
 use crate::paging;
 use crate::settings::present;
-use crate::time::rfc3339;
 use crate::{AppState, Viewer};
 
 /// A library, as a list shows it.
@@ -564,11 +564,7 @@ pub(crate) async fn get(
         return ApiError::not_found().into_response();
     };
     // A library the profile doesn't see answers as if there were none.
-    match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) if effective.access.sees_library(id) => {}
-        Ok(_) => return ApiError::not_found().into_response(),
-        Err(response) => return *response,
-    }
+    take!(crate::profile_limits::effective_in(&state, &viewer, id).await);
     match state.catalog.library(id).await {
         Ok(Some(detail)) => match LibraryDetailInfo::read(&state, detail, viewer).await {
             Ok(info) => Json(info).into_response(),
@@ -1081,11 +1077,7 @@ pub(crate) async fn scan_status(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) if effective.access.sees_library(id) => effective,
-        Ok(_) => return ApiError::not_found().into_response(),
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective_in(&state, &viewer, id).await);
     let locations: Vec<Uuid> = match state.catalog.library(id).await {
         Ok(Some(detail)) => detail.locations.iter().map(|l| l.id).collect(),
         Ok(None) => return ApiError::not_found().into_response(),
@@ -1101,8 +1093,7 @@ pub(crate) async fn scan_status(
         .get()
         .map(|(scanner, _)| scanner.progress().into_iter().filter(|p| p.library == id).collect())
         .unwrap_or_default();
-    let now = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+    let now = state.context.now_ms();
     // Read apart: a scan may have begun between the two.
     let queued = if running.is_empty() { queued } else { Some(true) };
     let status = ScanStatus { queued, ..status_of(&running, now, counts) };
@@ -1579,11 +1570,7 @@ pub(crate) async fn works(
         Some(None) => return paging::bad_after(),
         None => None,
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) if effective.access.sees_library(id) => effective,
-        Ok(_) => return ApiError::not_found().into_response(),
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective_in(&state, &viewer, id).await);
     match state.catalog.library(id).await {
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
@@ -1651,11 +1638,7 @@ pub(crate) async fn genres(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) if effective.access.sees_library(id) => effective,
-        Ok(_) => return ApiError::not_found().into_response(),
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective_in(&state, &viewer, id).await);
     match state.catalog.library(id).await {
         Ok(Some(_)) => {}
         Ok(None) => return ApiError::not_found().into_response(),
@@ -1774,8 +1757,7 @@ pub(crate) fn invalid(field: &'static str, why: impl Into<Text>) -> Response {
 }
 
 fn internal(err: &CatalogError) -> Response {
-    tracing::error!("the libraries can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+    internal_error!("libraries.unreadable", "the libraries can't be read or written: {err}")
 }
 
 /// Queues seek previews' look through every location, as a library turns

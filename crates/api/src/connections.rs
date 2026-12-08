@@ -561,8 +561,7 @@ fn settings_refused(err: &SettingsError) -> Text {
 }
 
 fn internal(err: &StoreError) -> Response {
-    tracing::error!("the connections can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "connections.unreadable").into_response()
+    internal_error!("connections.unreadable", "the connections can't be read or written: {err}")
 }
 
 #[cfg(test)]

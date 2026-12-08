@@ -12,7 +12,7 @@
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, now_ms};
+use crate::{Catalog, CatalogError};
 
 /// Changes kept for a receiver that falls behind.
 pub(crate) const CHANGES_KEPT: usize = 1024;
@@ -171,7 +171,7 @@ impl Catalog {
     /// numbered, so a client that syncs by number reads it again. How many
     /// marks were put back.
     pub async fn date_no_mark_ahead(&self) -> Result<u64, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let (before, furthest) = (now.saturating_sub(1), now.saturating_add(AHEAD_AT_MOST_MS));
         let mut tx = self.db.write().await?;
         let ahead = sqlx::query!(
@@ -228,7 +228,7 @@ impl Catalog {
     /// and nothing is said, when the mark is already so. Marking by hand
     /// isn't a play: history is untouched.
     pub async fn mark_watched(&self, profile: Uuid, work: Uuid, mark: Mark) -> Result<Option<Marked>, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         check_restore(mark, now)?;
         let mut tx = self.db.write().await?;
         let Some((marked, seq)) = mark_in(&mut tx, profile, work, mark, now).await? else {
@@ -270,7 +270,7 @@ impl Catalog {
         marks: &[(Uuid, Mark)],
         together: bool,
     ) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         for (_, mark) in marks {
             check_restore(*mark, now)?;
         }

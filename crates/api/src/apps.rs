@@ -10,6 +10,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -19,7 +20,6 @@ use crate::auth::error;
 use crate::error::ApiError;
 use crate::household::on_home_network;
 use crate::places::{PlaceView, place_of};
-use crate::time::rfc3339;
 
 /// A profile something is signed in as.
 #[derive(Serialize, ToSchema)]

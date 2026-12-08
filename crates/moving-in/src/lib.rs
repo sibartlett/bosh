@@ -34,7 +34,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::UNIX_EPOCH;
 
 use accounts::Accounts;
 use backups::Backups;
@@ -341,8 +340,7 @@ impl MovingIn {
     }
 
     fn now(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.inner.context.now_ms()
     }
 
     /// plex.tv's client, with every token held in its redactor.

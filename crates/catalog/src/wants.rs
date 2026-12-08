@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::scanned::{FileFacts, Guess, Library, availability, edition_key};
 use crate::shows::EpisodeGuess;
-use crate::{Catalog, CatalogError, NewLocation, next_seq, now_ms};
+use crate::{Catalog, CatalogError, NewLocation, next_seq};
 
 /// The states a want can be in, in version 1.
 pub const WANT_STATES: &[&str] = &["wanted", "recording", "met", "missed"];
@@ -63,7 +63,7 @@ impl Catalog {
     /// Makes a want of a work, the work found or made as `new` says.
     /// Returns the work and the want.
     pub async fn want(&self, new: &NewWant<'_>) -> Result<(Uuid, Uuid), CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let language = sqlx::query_scalar!("SELECT language FROM libraries WHERE id = ?1", new.library)
@@ -140,7 +140,7 @@ impl Catalog {
         if !WANT_STATES.contains(&state) {
             return Err(crate::invalid("state", "catalog.invalid.wantState"));
         }
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let ended = matches!(state, "met" | "missed").then_some(now);
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
@@ -263,7 +263,7 @@ impl Catalog {
         file: &FileFacts,
         work: Uuid,
     ) -> Result<Uuid, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let seq = next_seq(tx).await?;
         let file_id = self.context.new_id();
         sqlx::query!(
@@ -305,7 +305,7 @@ impl Catalog {
     /// Removes a recorded copy and its files' rows (the files themselves
     /// are the caller's to delete). Returns whether there was one.
     pub async fn remove_recorded_copy(&self, copy: Uuid) -> Result<bool, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(work) = sqlx::query_scalar!(
             r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1 AND origin = 'recorded'"#,

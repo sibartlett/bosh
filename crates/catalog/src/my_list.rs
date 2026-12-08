@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::played::as_json;
 use crate::watched::{DataField, PeopleChange, next_seq};
-use crate::{Access, Catalog, CatalogError, WorkSummary, now_ms};
+use crate::{Access, Catalog, CatalogError, WorkSummary};
 
 /// The lowest rating: half a star.
 pub const RATING_LEAST: i64 = 1;
@@ -73,7 +73,7 @@ impl Catalog {
         work: Uuid,
         listed: bool,
     ) -> Result<Option<ListChanged>, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(found) = sqlx::query!(
             r#"SELECT w.kind, w.parent_id IS NOT NULL AS "has_parent!: bool",
@@ -123,7 +123,7 @@ impl Catalog {
         if rating.is_some_and(|r| !(RATING_LEAST..=RATING_MOST).contains(&r)) {
             return Err(crate::invalid("rating", "catalog.invalid.rating"));
         }
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(was) = sqlx::query!(
             r#"SELECT (SELECT s.rating FROM work_states s WHERE s.profile_id = ?2 AND s.work_id = w.id) AS rating

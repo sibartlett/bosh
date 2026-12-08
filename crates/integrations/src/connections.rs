@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use context::Context;
 use db::Db;
@@ -185,11 +185,6 @@ fn failure(err: OpenFailed, reason: Reason) -> Failure {
     Box::new((err, reason))
 }
 
-fn now_ms(context: &Context) -> i64 {
-    let since = context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-}
-
 impl Connections {
     pub fn new(context: Context, db: Db, registry: Registry, key: SecretKey, cache: PathBuf) -> Self {
         let store = Store::new(db, context.clone(), Arc::new(key));
@@ -224,7 +219,7 @@ impl Connections {
     }
 
     fn now_ms(&self) -> i64 {
-        now_ms(&self.inner.context)
+        self.inner.context.now_ms()
     }
 
     /// Numbers an open that starts now.
@@ -527,7 +522,7 @@ impl Connections {
         let budget = Budget::new(context.clone(), integration.limits());
         // A "slow down" shows at once, not at the next check.
         let (board, clock) = (self.inner.board.clone(), context.clone());
-        budget.on_slow_down(Arc::new(move |reason| board.rate_limited(id, reason, now_ms(&clock))));
+        budget.on_slow_down(Arc::new(move |reason| board.rate_limited(id, reason, clock.now_ms())));
         let redactor = secrets.redactor();
         let http = OutsideClient::new(context, reach, budget.clone(), redactor.clone())
             .map_err(|err| failure(err.into(), Reason::new("cant_connect")))?;

@@ -47,7 +47,7 @@ pub mod shows;
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use catalog::{
     Catalog, CatalogError, CloseCall, CopyLengths, MatchCandidate, Metadata, NewArtwork, NewCredit, Rechecked,
@@ -277,8 +277,8 @@ impl Matcher {
     /// probing is behind there.
     async fn wait_for_probe(&self, library: Uuid) -> Result<i64, MatchError> {
         Ok(match self.catalog.probing_behind(library, BEHIND_AT_LEAST).await? {
-            true => millis(WAIT_FOR_PROBE_BEHIND),
-            false => millis(WAIT_FOR_PROBE),
+            true => context::ms(WAIT_FOR_PROBE_BEHIND),
+            false => context::ms(WAIT_FOR_PROBE),
         })
     }
 
@@ -457,7 +457,7 @@ impl Matcher {
             };
             after = Some(last.work);
             let (calls, language, catalog) = (&calls, language.as_str(), &self.catalog);
-            let now = Now { at: self.now_ms(), wait: millis(WAIT_FOR_PROBE) };
+            let now = Now { at: self.now_ms(), wait: context::ms(WAIT_FOR_PROBE) };
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..calls.len())
                 .map(|n| async move {
                     let Some(call) = calls.get(n).filter(|call| call.provider == own && call.chosen.is_some()) else {
@@ -608,8 +608,7 @@ impl Matcher {
     }
 
     fn now_ms(&self) -> i64 {
-        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.context.now_ms()
     }
 }
 
@@ -711,10 +710,6 @@ async fn find(
 struct Now {
     at: i64,
     wait: i64,
-}
-
-fn millis(duration: Duration) -> i64 {
-    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// Whether a work whose candidates tie waits for the probe: none of its

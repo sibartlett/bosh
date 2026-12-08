@@ -9,7 +9,7 @@
 use uuid::Uuid;
 
 use crate::watched::next_seq;
-use crate::{Catalog, CatalogError, DataField, PeopleChange, RATING_LEAST, RATING_MOST, TIMES_AT_MOST, now_ms};
+use crate::{Catalog, CatalogError, DataField, PeopleChange, RATING_LEAST, RATING_MOST, TIMES_AT_MOST};
 
 /// A work found for a Plex title, with the copy it was found by (for a
 /// resume point to go to) and that copy's duration.
@@ -163,7 +163,7 @@ impl Catalog {
     /// change takes the profile's next number and goes out to
     /// [`Catalog::people_changes`].
     pub async fn bring(&self, profile: Uuid, items: &[Brought]) -> Result<BroughtCounts, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut counts = BroughtCounts::default();
         let mut changes = Vec::new();
         let mut tx = self.db.write().await?;
@@ -326,7 +326,7 @@ impl Catalog {
     /// (by its Plex name) stays as it is, and one whose work, or the
     /// profile, is gone is left out. How many of them are in History now.
     pub async fn bring_plays(&self, profile: Uuid, plays: &[BroughtPlay]) -> Result<u64, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut there = 0u64;
         let mut tx = self.db.write().await?;
         for play in plays {

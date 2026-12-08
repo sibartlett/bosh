@@ -31,27 +31,18 @@ use live_api::{
     DateTime, GUIDE_AT_MOST, GuideChannel, GuideChannelId, GuideError, GuideSource, LiveError, Program, guide_error,
 };
 use schemars::Schema;
-use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
 /// The secret that holds a guide's address.
-pub const ADDRESS: &str = "address";
+pub use live_api::origin::ADDRESS;
+pub use live_api::{Origin, origin, web_address};
 /// The setting that names a guide's file.
 pub const FILE: &str = "file";
 /// How long a guide may take to start coming.
 const START_WAIT: Duration = Duration::from_secs(60);
 /// How long a guide may take to come whole.
 const FETCH_WAIT: Duration = Duration::from_secs(30 * 60);
-
-/// Where a guide is read from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Origin {
-    /// A web address, fetched into the cache.
-    Address(Url),
-    /// A file on this computer.
-    File(PathBuf),
-}
 
 /// An XMLTV guide: fetched (or opened) for its channels, and read again for
 /// their programs.
@@ -323,12 +314,6 @@ impl<R: Read> Read for Bounded<R> {
 #[derive(Debug, Clone, Default)]
 pub struct Xmltv;
 
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct Settings {
-    file: Option<String>,
-}
-
 /// The settings' schema: a guide's address (a secret) or its file.
 pub fn schema() -> Schema {
     let schema = serde_json::json!({
@@ -351,25 +336,6 @@ pub fn schema() -> Schema {
     match schema {
         serde_json::Value::Object(map) => Schema::from(map),
         _ => Schema::default(),
-    }
-}
-
-/// A web address: http or https, with a host.
-pub fn web_address(text: &str) -> Option<Url> {
-    let url = Url::parse(text.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
-}
-
-/// Where a connection's guide is read from, from its settings: its address
-/// or its file, not both; and why not, as a reason's key.
-pub fn origin(config: &Config, secrets: &Secrets) -> Result<Origin, &'static str> {
-    let settings: Settings = config.parse().map_err(|_| "settings_invalid")?;
-    let address = secrets.get(ADDRESS).map(|a| a.expose().trim().to_owned()).filter(|a| !a.is_empty());
-    let file = settings.file.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
-    match (address, file) {
-        (Some(address), None) => web_address(&address).map(Origin::Address).ok_or("live.address_not_web"),
-        (None, Some(file)) => live_api::local_file(&file).map(Origin::File).ok_or("live.file_elsewhere"),
-        _ => Err("live.address_or_file"),
     }
 }
 

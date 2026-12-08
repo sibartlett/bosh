@@ -12,7 +12,7 @@ use crate::local::local_artwork;
 use crate::matched::{MatchCandidate, as_read, ids_of, owners_copies};
 use crate::scanned::{availability, remove_empty_copies};
 use crate::search::fold;
-use crate::{Access, Catalog, CatalogError, Unmatched, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, Unmatched, next_seq};
 
 /// The most works the waiting list reads; the rest are counted.
 pub const WAITING_AT_MOST: usize = 100;
@@ -264,7 +264,7 @@ impl Catalog {
         let (after_library, after_location) = (after.map(|a| a.library), after.map(|a| a.location));
         let (after_path, after_id) = (after.map(|a| a.path.clone()), after.map(|a| a.id));
         let version = version.map(i64::from);
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut read = self.db.read().begin().await?;
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM files
@@ -381,7 +381,7 @@ impl Catalog {
     /// went, or `None` if there's no such location; an error if it's
     /// online.
     pub async fn forget_location(&self, library: Uuid, location: Uuid) -> Result<Option<u64>, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let reachable = sqlx::query_scalar!(
             r#"SELECT reachable AS "r!: bool" FROM locations WHERE id = ?1 AND library_id = ?2"#,

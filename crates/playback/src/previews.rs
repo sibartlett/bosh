@@ -440,7 +440,7 @@ impl Previews {
                     .map_err(db_error)?;
             }
             _ => {
-                self.catalog.abandon_preview_retry(file, version, now_ms(&self.context)).await?;
+                self.catalog.abandon_preview_retry(file, version, self.context.now_ms()).await?;
             }
         }
         Ok(true)
@@ -675,7 +675,7 @@ impl Previews {
             self.remove_sheets(key).await;
         }
         let kept = i64::try_from(RETRIES_KEPT.as_millis()).unwrap_or(i64::MAX);
-        if let Err(err) = self.catalog.forget_old_preview_retries(now_ms(&self.context).saturating_sub(kept)).await {
+        if let Err(err) = self.catalog.forget_old_preview_retries(self.context.now_ms().saturating_sub(kept)).await {
             tracing::warn!("seek previews' old tries again can't be forgotten: {err}");
         }
         if let Err(err) = self.put_back_lost_retries().await {
@@ -703,7 +703,7 @@ impl Previews {
     /// failures are put back, with Try again, rather than left in line.
     async fn put_back_lost_retries(&self) -> Result<(), PreviewsError> {
         let Some(jobs) = self.jobs.get() else { return Ok(()) };
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let making = self.making.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let version = self.version().unwrap_or(1);
         for (file, location, asked) in self.catalog.pending_preview_retries().await? {
@@ -758,7 +758,7 @@ impl Previews {
             // Time while anything plays doesn't count, whenever in the hour
             // it played: the backlog waits then.
             let made = self.sets_made.load(Ordering::Relaxed);
-            let now = now_ms(&self.context);
+            let now = self.context.now_ms();
             let held = jobs.held_for_playback_until();
             let stalled = {
                 let mut last = self.last_look.lock().unwrap_or_else(PoisonError::into_inner);
@@ -883,7 +883,7 @@ impl Previews {
             run.busy = true;
             return Ok(());
         }
-        let since = now_ms(&self.context);
+        let since = self.context.now_ms();
         self.making
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -1167,7 +1167,7 @@ impl Previews {
     /// Tells the queue whether it's quiet hours now: before it first runs,
     /// so what's queued doesn't start in the day.
     pub async fn tell_quiet_hours(&self, jobs: &Jobs, context: &context::Context) {
-        let now = now_ms(context);
+        let now = context.now_ms();
         match self.in_quiet_hours(now, &context.zone()).await {
             Ok((quiet, _)) => jobs.quiet_hours(quiet),
             Err(err) => tracing::warn!("quiet hours can't be read: {err}"),
@@ -1271,14 +1271,6 @@ fn percent(progress: f64) -> u8 {
     (progress * 100.0).floor().min(99.0) as u8
 }
 
-fn now_ms(context: &context::Context) -> i64 {
-    context
-        .clock()
-        .now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}
-
 /// A job making the file of a title someone opened, which goes on
 /// whatever the hour.
 fn opened_now(job: &JobCx) -> bool {
@@ -1370,7 +1362,7 @@ impl Handler for Previews {
                     Err(err) => Err(JobError::retry(err.to_string())),
                 };
             }
-            let started = now_ms(&self.context);
+            let started = self.context.now_ms();
             let (run, from) = match self.make(&job, subject).await {
                 Ok(done) => done,
                 // The schedule looks again when one is up: no failure.

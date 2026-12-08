@@ -339,7 +339,7 @@ impl Catalog {
         let sort = query.sort.code();
         let descending = query.descending;
         // A show's episodes aired by today, for its watch state.
-        let today = crate::now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let (offset, limit) = if random {
             (0, i64::from(QUERIED_AT_MOST))
         } else {

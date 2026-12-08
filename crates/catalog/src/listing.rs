@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, now_ms};
+use crate::{Access, Catalog, CatalogError};
 
 /// Which episodes [`Catalog::episodes`] lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,7 +94,7 @@ impl Catalog {
             EpisodesOf::Season(id) => (None, Some(id), None),
             EpisodesOf::Library(id) => (None, None, Some(id)),
         };
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let limit = limit.map_or(-1, i64::from);
         Ok(sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", sh.id AS "show!: Uuid", sh.title AS show_title,

@@ -8,6 +8,28 @@
 //! says otherwise, and an `X-Request-Id`; errors have the one shape in
 //! [`ApiError`].
 
+/// The value of a `Result<_, Box<Response>>`, or its answer, returned.
+macro_rules! take {
+    ($e:expr) => {
+        match $e {
+            Ok(value) => value,
+            Err(response) => return *response,
+        }
+    };
+}
+
+/// Logs what went wrong at the error level, as the module that calls it
+/// (so the line keeps its area), and answers 500 with the message `key`.
+macro_rules! internal_error {
+    ($key:expr, $($log:tt)+) => {{
+        tracing::error!($($log)+);
+        axum::response::IntoResponse::into_response($crate::error::ApiError::new(
+            $crate::error::ErrorCode::Internal,
+            $key,
+        ))
+    }};
+}
+
 /// The request's session, as the household's rules take who asks, or the
 /// answer that it has none: for routes that are the web client's
 /// session's only.
@@ -70,7 +92,6 @@ mod show_marks;
 mod shows;
 mod task_runs;
 mod tasks;
-mod time;
 mod watched;
 mod web;
 mod works;

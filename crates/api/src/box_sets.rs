@@ -21,6 +21,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{WorkInfo, cards};
 use crate::paging;
 use crate::pictures::cover_info;
+use crate::profile_limits::signed_in;
 use crate::{AppState, Viewer};
 
 /// A box set, as a listing gives it.
@@ -169,17 +170,8 @@ pub(crate) struct BoxSetArtwork {
     backdrop: BoxSetArtworkSide,
 }
 
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
-    let Some(viewer) = state.auth.viewer(headers).await else {
-        return Err(Box::new(ApiError::unauthorized().into_response()));
-    };
-    let effective = crate::profile_limits::effective(state, &viewer).await?;
-    Ok((viewer, effective.access))
-}
-
 fn internal(err: &CatalogError) -> Response {
-    tracing::error!("box sets can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "boxSets.unreadable").into_response()
+    internal_error!("boxSets.unreadable", "box sets can't be read or written: {err}")
 }
 
 pub(crate) fn card(view: &BoxSetView, admin: bool) -> BoxSetCard {

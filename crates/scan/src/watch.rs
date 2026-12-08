@@ -12,10 +12,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use catalog::{Catalog, WatchTarget};
 use context::Context;
+use context::ms;
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -254,7 +255,7 @@ impl Watcher {
     }
 
     fn now_ms(&self) -> i64 {
-        ms(self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default())
+        self.context.now_ms()
     }
 }
 
@@ -286,10 +287,6 @@ async fn settle(nudges: &mut BoxStream<'static, Nudge>, quiet: Duration) -> bool
 /// up to every 5 hours and 20 minutes.
 fn retry_wait(failures: u32) -> Duration {
     WATCH_AGAIN.saturating_mul(1 << failures.saturating_sub(1).min(5))
-}
-
-fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
 impl Handler for Watcher {

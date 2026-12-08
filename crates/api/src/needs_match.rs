@@ -11,14 +11,13 @@
 //! ([`crate::manage`]), which takes the works named alike in the same
 //! folder too, when asked.
 
-use std::time::UNIX_EPOCH;
-
 use axum::Json;
 use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{Closed, Waiting};
+use context::time::rfc3339;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -28,7 +27,6 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{manager, publish};
 use crate::manage::CandidateInfo;
 use crate::paging;
-use crate::time::rfc3339;
 
 /// A library, as a work waiting names it.
 #[derive(Serialize, ToSchema)]
@@ -125,9 +123,7 @@ pub(crate) fn whole_path(root: &str, path: &str) -> String {
 
 /// The latest year a name's year may be, as the scanner reads names.
 fn max_year(state: &AppState) -> i32 {
-    let secs = state.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let years = i32::try_from(secs / 31_556_952).unwrap_or(0);
-    1970_i32.saturating_add(years).saturating_add(1)
+    context::time::max_year(state.context.clock().now())
 }
 
 fn info(state: &AppState, waiting: Waiting) -> WaitingInfo {
@@ -405,8 +401,7 @@ fn changed() -> Response {
 }
 
 fn internal(err: &str) -> Response {
-    tracing::error!("Needs a match can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
+    internal_error!("errors.internal", "Needs a match can't be read or written: {err}")
 }
 
 #[cfg(test)]

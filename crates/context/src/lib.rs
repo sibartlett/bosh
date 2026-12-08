@@ -17,6 +17,7 @@ use std::{
 
 use uuid::Uuid;
 
+pub mod time;
 pub mod zone;
 
 pub use jiff;
@@ -177,6 +178,18 @@ struct LastId {
     rand: u128,
 }
 
+/// `d` in whole milliseconds, as times and lengths are stored: the largest
+/// there is past what fits.
+pub fn ms(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// `t` in milliseconds since 1970 ([`ms`]): 0 before it, which can only be
+/// a clock set wrong.
+pub fn unix_ms(t: SystemTime) -> i64 {
+    t.duration_since(UNIX_EPOCH).map_or(0, ms)
+}
+
 /// The clock and random numbers one server, or one test, runs on.
 #[derive(Clone)]
 pub struct Context {
@@ -204,6 +217,11 @@ impl Context {
 
     pub fn random(&self) -> &dyn Random {
         &*self.random
+    }
+
+    /// Now, in milliseconds since 1970, as times are stored ([`unix_ms`]).
+    pub fn now_ms(&self) -> i64 {
+        unix_ms(self.clock.now())
     }
 
     /// The server's time zone: UTC until it's set.
@@ -273,12 +291,6 @@ impl Context {
 /// servers, and on every log line it causes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct RequestId(Uuid);
-
-impl RequestId {
-    pub fn as_uuid(&self) -> Uuid {
-        self.0
-    }
-}
 
 tokio::task_local! {
     static REQUEST: RequestId;

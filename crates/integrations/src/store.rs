@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use std::time::UNIX_EPOCH;
 
 use context::Context;
 use db::{Db, DbError};
@@ -130,8 +129,7 @@ impl Store {
     }
 
     fn now(&self) -> i64 {
-        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.context.now_ms()
     }
 
     /// Saves a new connection of `integration`. `settings` is the JSON

@@ -31,6 +31,7 @@ use crate::language::Lang;
 use crate::libraries::{WorkInfo, cards, manager};
 use crate::paging;
 use crate::pictures::cover_info;
+use crate::profile_limits::signed_in;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -270,14 +271,6 @@ async fn visible(
         return Ok(None);
     }
     Ok(Some((collection, count)))
-}
-
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
-    let Some(viewer) = state.auth.viewer(headers).await else {
-        return Err(Box::new(ApiError::unauthorized().into_response()));
-    };
-    let effective = crate::profile_limits::effective(state, &viewer).await?;
-    Ok((viewer, effective.access))
 }
 
 /// A library's collections, as the signed-in profile sees them, in the

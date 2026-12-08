@@ -14,6 +14,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use live::tuning::{
     Busy, ChannelRow, Delivery, EndReason, Ending, Gone, Now, Report, SessionState, TuneError, Tuning, Viewer, Watch,
 };
@@ -27,17 +28,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
 use crate::live_tv::{failed, seeing, unavailable};
 use crate::play::ProfileBody;
-use crate::time::rfc3339;
 use crate::{AppState, Viewer as Caller};
-
-macro_rules! take {
-    ($e:expr) => {
-        match $e {
-            Ok(value) => value,
-            Err(response) => return *response,
-        }
-    };
-}
 
 /// Asking to watch a channel.
 #[derive(Deserialize, ToSchema)]

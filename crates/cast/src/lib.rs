@@ -425,8 +425,7 @@ impl Casting {
 
     /// Milliseconds since 1970.
     fn millis(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.inner.context.now_ms()
     }
 
     /// Reads what is kept: the switch, the devices added by address and

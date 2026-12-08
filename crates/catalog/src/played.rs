@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, DataField, PeopleChange, now_ms};
+use crate::{Access, Catalog, CatalogError, DataField, PeopleChange};
 
 /// A resume point is kept only past the first minute.
 pub const RESUME_AFTER_MS: i64 = 60_000;
@@ -251,7 +251,7 @@ impl Catalog {
     /// past the copy's credits marker. A work played again is no longer
     /// hidden from Continue Watching.
     pub async fn played_to(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let watched = past_watched(played.position, played.duration, played.credits);
         let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, played.work)

@@ -20,6 +20,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
 use crate::paging;
+use crate::profile_limits::signed_in;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -89,14 +90,6 @@ pub(crate) struct EntriesQuery {
     limit: Option<i64>,
     /// A page's `next`: the page after it.
     after: Option<String>,
-}
-
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
-    let Some(viewer) = state.auth.viewer(headers).await else {
-        return Err(Box::new(ApiError::unauthorized().into_response()));
-    };
-    let effective = crate::profile_limits::effective(state, &viewer).await?;
-    Ok((viewer, effective.access))
 }
 
 async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
@@ -689,7 +682,7 @@ pub(crate) async fn save_queue(
     let title = match asked {
         Some(title) => title,
         None => {
-            let day = state.context.zone().date_at(now_ms(&state)).weekday();
+            let day = state.context.zone().date_at(state.context.now_ms()).weekday();
             let day = WEEKDAYS[usize::try_from(day.to_monday_zero_offset()).unwrap_or(0) % 7];
             let day = language.t(day);
             language.t_with("builtIn.upNext", &[("date", &day)])
@@ -731,12 +724,3 @@ const WEEKDAYS: [&str; 7] = [
     "dates.weekdays.saturday",
     "dates.weekdays.sunday",
 ];
-
-fn now_ms(state: &AppState) -> i64 {
-    state
-        .context
-        .clock()
-        .now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}

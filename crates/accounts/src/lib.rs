@@ -31,9 +31,10 @@ mod setup_progress;
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use context::Context;
+use context::ms;
 use db::{Db, DbError};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -492,10 +493,6 @@ fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
-}
-
 impl Accounts {
     pub fn new(context: Context, db: Db) -> Self {
         let setup =
@@ -573,7 +570,7 @@ impl Accounts {
     }
 
     fn now(&self) -> i64 {
-        ms(self.inner.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default())
+        self.inner.context.now_ms()
     }
 
     fn elapsed(&self) -> Duration {

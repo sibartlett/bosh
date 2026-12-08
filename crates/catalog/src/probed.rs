@@ -11,7 +11,7 @@
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, RankCursor, next_seq, now_ms};
+use crate::{Catalog, CatalogError, RankCursor, next_seq};
 
 /// The most of a probe kept, as JSON: the transcoder's own limit
 /// (scanning.md#limits).
@@ -150,7 +150,7 @@ impl Catalog {
     ) -> Result<Vec<ToProbe>, CatalogError> {
         let version = i64::from(version);
         let limit = i64::from(limit);
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.id AS "location!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
                       f.path, f.size, f.version
@@ -196,7 +196,7 @@ impl Catalog {
         let version = i64::from(version);
         let limit = i64::from(limit);
         let after = after.map_or("", RankCursor::key);
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", l.id AS "location!: Uuid", l.connection_id AS "connection!: Uuid", l.root,
                       f.path, f.size, f.version, r.key
@@ -425,7 +425,7 @@ impl Catalog {
     /// in a row it couldn't be; 0, writing nothing, when the file changed
     /// or went since it was read for probing.
     pub async fn probe_later(&self, file: &ToProbe) -> Result<u32, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(tries) = sqlx::query_scalar!(
             // Counted afresh once the file has changed since it last failed.

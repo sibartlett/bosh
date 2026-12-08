@@ -10,7 +10,7 @@
 use uuid::Uuid;
 
 use crate::rules::{RulePlace, RuleScope, SmartRule};
-use crate::{Access, Catalog, CatalogError, MoveTo, invalid, now_ms};
+use crate::{Access, Catalog, CatalogError, MoveTo, invalid};
 
 /// A playlist's title, in characters.
 pub const PLAYLIST_TITLE_AT_MOST: usize = 200;
@@ -144,7 +144,7 @@ impl Catalog {
             return Err(invalid("works", "catalog.playlists.tooManyEntries"));
         }
         let fit = if rule.is_none() { self.playable(access, works).await? } else { Vec::new() };
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let row = sqlx::query!(
             r#"SELECT COUNT(*) AS "n!: i64", IFNULL(SUM(title = ?2 COLLATE NOCASE), 0) AS "same!: i64"
@@ -203,7 +203,7 @@ impl Catalog {
                 .collect(),
             _ => Vec::new(),
         };
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if let Some(title) = &title {
             let same = sqlx::query_scalar!(
@@ -291,7 +291,7 @@ impl Catalog {
             }
             renumber(&mut tx, &order).await?;
         }
-        touch(&mut tx, id, now_ms(&self.context)).await?;
+        touch(&mut tx, id, self.context.now_ms()).await?;
         tx.commit().await?;
         Ok(Some(made))
     }
@@ -350,7 +350,7 @@ impl Catalog {
             }
             renumber(&mut tx, &order).await?;
         }
-        touch(&mut tx, id, now_ms(&self.context)).await?;
+        touch(&mut tx, id, self.context.now_ms()).await?;
         tx.commit().await?;
         Ok(Some(made))
     }
@@ -383,7 +383,7 @@ impl Catalog {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        touch(&mut tx, id, now_ms(&self.context)).await?;
+        touch(&mut tx, id, self.context.now_ms()).await?;
         tx.commit().await?;
         Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
     }
@@ -414,7 +414,7 @@ impl Catalog {
         let Some(to) = to.place(&order, at, entry) else { return Ok(None) };
         order.insert(to, entry);
         renumber(&mut tx, &order).await?;
-        touch(&mut tx, id, now_ms(&self.context)).await?;
+        touch(&mut tx, id, self.context.now_ms()).await?;
         tx.commit().await?;
         Ok(Some(()))
     }

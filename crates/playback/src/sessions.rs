@@ -3702,13 +3702,7 @@ impl Playback {
         let converted =
             played.output.as_ref().and_then(|o| o.video.as_ref()).filter(|v| !v.copied).and_then(|v| v.kbps);
         let kbps = played.quality.playing.map(QualityId::kbps).or(converted).or(original_kbps);
-        let started_ms = self
-            .inner
-            .context
-            .clock()
-            .now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let started_ms = self.inner.context.now_ms();
         let shown = Shown {
             ready: true,
             client: request.client.clone().bounded(),
@@ -3873,8 +3867,7 @@ impl Playback {
 
     /// The time of day, in ms since 1970.
     pub(crate) fn wall_ms(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.inner.context.now_ms()
     }
 }
 

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, now_ms};
+use crate::{Catalog, CatalogError};
 
 /// The most of the transcoder's words kept for a failure, in bytes.
 pub const PREVIEW_ERROR_AT_MOST: usize = 1024;
@@ -350,7 +350,7 @@ impl Catalog {
     /// sheets were made of. Returns the files with that fingerprint, which
     /// have them now.
     pub async fn previews_made(&self, key: &PreviewKey, made: &PreviewsMade) -> Result<Vec<Uuid>, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let version = i64::from(made.version);
         let mut tx = self.db.write().await?;
         sqlx::query!(
@@ -410,7 +410,7 @@ impl Catalog {
         why: PreviewFailure,
         said: &str,
     ) -> Result<(), CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let version = i64::from(version);
         let code = why.code();
         let said = cut(said, PREVIEW_ERROR_AT_MOST);
@@ -726,7 +726,7 @@ impl Catalog {
     /// the failure's first time and reason stay, however often it's tried.
     /// Whether it had failed.
     pub async fn forget_preview_failure(&self, file: Uuid) -> Result<bool, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "INSERT INTO preview_retries (fingerprint, size, file, failed, error_code, error, asked,

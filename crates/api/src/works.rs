@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::artwork::PictureInfo;
-use crate::error::{ApiError, ErrorCode};
+use crate::error::ApiError;
 use crate::language::Lang;
 use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards, cards_with};
 use crate::people::CreditInfo;
@@ -365,13 +365,7 @@ pub(crate) async fn library_home(
         return ApiError::unauthorized().into_response();
     };
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
-    if !effective.access.sees_library(library) {
-        return ApiError::not_found().into_response();
-    }
+    let effective = take!(crate::profile_limits::effective_in(&state, &viewer, library).await);
     let detail = match state.catalog.library(library).await {
         Ok(Some(detail)) => detail,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -754,6 +748,5 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
 }
 
 pub(crate) fn internal(err: &CatalogError) -> Response {
-    tracing::error!("the catalog can't be read: {err}");
-    ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response()
+    internal_error!("errors.catalogUnreadable", "the catalog can't be read: {err}")
 }

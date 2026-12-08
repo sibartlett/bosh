@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
+context.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 integrations.workspace = true

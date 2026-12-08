@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
 
-use crate::client::{Body, Client, SdError, now_ms};
+use crate::client::{Body, Client, SdError};
 use crate::{STATUS_EVERY_MS, wire};
 
 /// The largest status, list of lineups or headends read.
@@ -168,7 +168,7 @@ impl Lineups {
     /// `fresh`.
     pub(crate) async fn status(&self, fresh: bool) -> Result<Status, SdError> {
         let mut kept = self.status.lock().await;
-        let now = now_ms(&self.client.context);
+        let now = self.client.context.now_ms();
         if let Some(status) = kept.as_ref()
             && !fresh
             && now - status.asked < STATUS_EVERY_MS

@@ -18,6 +18,7 @@ pub mod conformance;
 pub mod hls;
 pub mod http;
 mod names;
+pub mod origin;
 pub mod ts;
 
 use std::fmt;
@@ -31,6 +32,7 @@ use url::Url;
 
 pub use integrations::Locator;
 pub use names::{is_divider, local_file, quality_in};
+pub use origin::{Origin, origin, web_address};
 
 /// The longest name, number or group kept, in characters.
 pub const NAME_AT_MOST: usize = 200;

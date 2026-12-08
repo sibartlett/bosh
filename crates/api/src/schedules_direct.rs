@@ -121,8 +121,7 @@ pub(crate) async fn account(
         Ok(chosen) => chosen,
         Err(err) => return failed(&err),
     };
-    let now = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-    let lapsed = status.lapsed(i64::try_from(now).unwrap_or(i64::MAX));
+    let lapsed = status.lapsed(state.context.now_ms());
     Json(SdAccount {
         expires: status.expires.map(|e| e.date),
         lapsed,

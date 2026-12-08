@@ -9,7 +9,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
-use crate::{Catalog, CatalogError, Metadata, Written, now_ms};
+use crate::{Catalog, CatalogError, Metadata, Written};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
@@ -314,7 +314,7 @@ impl Catalog {
         close: &CloseCall,
         asked: (&str, Option<i64>),
     ) -> Result<Written, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if !to_revisit(&mut tx, work, revision).await? {
             return Ok(Written::Stale);

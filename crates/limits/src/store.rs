@@ -147,8 +147,7 @@ impl ProfileLimits {
 
     async fn write_in(&self, conn: &mut SqliteConnection, profile: Uuid, limits: &Limits) -> Result<(), LimitsError> {
         let json = serde_json::to_string(limits).unwrap_or_default();
-        let now = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+        let now = self.context.now_ms();
         sqlx::query!(
             "INSERT INTO profile_limits (profile_id, limits, updated) VALUES (?1, ?2, ?3)
              ON CONFLICT (profile_id) DO UPDATE SET limits = excluded.limits, updated = excluded.updated",
@@ -175,8 +174,7 @@ impl ProfileLimits {
             sqlx::query!("DELETE FROM profile_limits WHERE profile_id = ?1", profile).execute(&mut *conn).await?;
             return Ok(());
         }
-        let now = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let now = i64::try_from(now.as_millis()).unwrap_or(i64::MAX);
+        let now = self.context.now_ms();
         sqlx::query!(
             "INSERT INTO profile_limits (profile_id, limits, updated)
              SELECT ?1, limits, ?3 FROM profile_limits WHERE profile_id = ?2

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::artwork::{FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FOR_GOOD, UNLISTED};
 use crate::people::{NewCredit, write_credits};
 use crate::scanned::{availability, sort_title};
-use crate::{Catalog, CatalogError, next_seq, now_ms};
+use crate::{Catalog, CatalogError, next_seq};
 
 /// A work waiting to be identified, as matching needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -432,7 +432,7 @@ impl Catalog {
         found: &Metadata,
         close: Option<&CloseCall>,
     ) -> Result<Written, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if !as_read(&mut tx, work).await? {
             return Ok(Written::Stale);
@@ -530,7 +530,7 @@ impl Catalog {
         found: &Metadata,
         rematch: bool,
     ) -> Result<Written, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(row) =
             sqlx::query!(r#"SELECT kind, origin FROM works WHERE id = ?1 AND revision = ?2"#, work, revision)
@@ -639,7 +639,7 @@ impl Catalog {
         provider: &str,
         candidates: Option<&[MatchCandidate]>,
     ) -> Result<bool, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let still = as_read(&mut tx, work).await?;
         if still {

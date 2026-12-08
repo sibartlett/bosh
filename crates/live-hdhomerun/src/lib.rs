@@ -30,7 +30,7 @@ use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
     ConnectionStatus, DateTime, FEEDS_AT_MOST, Feed, FeedId, GuideChannel, GuideChannelId, GuideError, GuideSource,
     LIST_AT_MOST, LONG_TEXT_AT_MOST, LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, Program, Quality,
-    TITLE_AT_MOST, Tuned, bounded, guide_error, is_divider, quality_in,
+    TITLE_AT_MOST, Tuned, bounded, guide_error, is_divider, quality_in, web_address,
 };
 use schemars::Schema;
 use serde::Deserialize;
@@ -83,10 +83,7 @@ fn address(secrets: &Secrets) -> Option<Url> {
     let text = secrets.get(ADDRESS)?.expose().trim().to_owned();
     // An address typed without its scheme: "192.168.1.20".
     let text = if text.contains("://") { text } else { format!("http://{text}") };
-    let mut url = Url::parse(&text).ok()?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return None;
-    }
+    let mut url = web_address(&text)?;
     url.set_query(None);
     url.set_fragment(None);
     url.set_path("/");
@@ -429,11 +426,6 @@ impl GuideSource for Provider {
         };
         futures_util::stream::once(read).flat_map(futures_util::stream::iter).boxed()
     }
-}
-
-fn web_address(text: &str) -> Option<Url> {
-    let url = Url::parse(text.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
 }
 
 /// One of SiliconDust's guide's programs.

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, now_ms};
+use crate::{Access, Catalog, CatalogError};
 
 /// A show's own facts beyond a work's: its order and status, and when its
 /// episodes aired.
@@ -90,7 +90,7 @@ pub struct EpisodeListed {
 impl Catalog {
     /// `show`'s own facts, when it's a show.
     pub async fn show_facts(&self, show: Uuid) -> Result<Option<ShowOwnFacts>, CatalogError> {
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let Some(row) = sqlx::query!(
             r#"SELECT w.tagline, w.episode_order, w.status,
                       (SELECT MIN(e.date) FROM works e JOIN works s ON s.id = e.parent_id
@@ -138,7 +138,7 @@ impl Catalog {
         profile: Uuid,
         show: Uuid,
     ) -> Result<Vec<SeasonListed>, CatalogError> {
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
             r#"WITH seen AS (
@@ -239,7 +239,7 @@ impl Catalog {
             return Ok(None);
         };
         let libraries = access.libraries_json();
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let episodes = sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", e."index" AS "number?: i64", e.title, e.summary, e.date, e.runtime,
                       (SELECT n.number FROM episode_numbers n WHERE n.work_id = e.id AND n."order" = 'absolute')

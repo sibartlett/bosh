@@ -12,6 +12,7 @@ bytes.workspace = true
 futures-util.workspace = true
 integrations.workspace = true
 jiff.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true

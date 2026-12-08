@@ -14,7 +14,7 @@ use context::Context;
 use crate::matched::{kept_apart, merge, rank};
 use crate::scanned::{Guess, availability, library_of_file, sort_title};
 use crate::shows::EpisodeGuess;
-use crate::{Catalog, CatalogError, next_seq, now_ms};
+use crate::{Catalog, CatalogError, next_seq};
 
 /// The NFO a file takes, as the scan last read it: its size and times, to
 /// tell when it changes, and what grouping takes of it.
@@ -394,7 +394,7 @@ impl Catalog {
         fields: Option<&LocalFields>,
         name_of: NameOf<'_>,
     ) -> Result<(), CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(row) =
             sqlx::query!("SELECT path, sidecars FROM files WHERE id = ?1", file).fetch_optional(&mut *tx).await?

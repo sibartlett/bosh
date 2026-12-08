@@ -18,13 +18,14 @@ use integrations::{
     BoxFuture, Call, Config, Connection, ConnectionContext, Fact, Health, Integration, Limits, OpenError, Opened,
     OutsideClient, Reason, Role, RoleHandle, Secrets, Summary,
 };
+use live_api::Origin;
 use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
     ConnectionStatus, DateTime, FEEDS_AT_MOST, Feed, FeedId, GuideChannel, GuideChannelId, GuideError, GuideSource,
     LiveCapabilities, LiveError, LiveProvider, NAME_AT_MOST, PLAYLIST_AT_MOST, Program, Quality, Subscription,
     SubscriptionState, Tuned, bounded, is_divider, quality_in,
 };
-use live_xmltv::{GuideFile, Origin};
+use live_xmltv::GuideFile;
 use schemars::Schema;
 use serde_json::Value;
 use url::Url;
@@ -52,10 +53,7 @@ struct Account {
 /// The server's address as given: a trailing slash, or `player_api.php`
 /// pasted along, are dropped.
 pub fn base(text: &str) -> Option<Url> {
-    let mut url = Url::parse(text.trim()).ok()?;
-    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-        return None;
-    }
+    let mut url = live_api::web_address(text)?;
     // The query first, so an address pasted whole loses its page too.
     url.set_query(None);
     url.set_fragment(None);
@@ -412,7 +410,7 @@ fn feeds(answer: &Value, categories: &[(String, String)]) -> Vec<Feed> {
             Some(Feed {
                 id: FeedId(id.to_string()),
                 number: number(&s["num"]).filter(|n| *n > 0).map(|n| n.to_string()),
-                logo: text(&s["stream_icon"]).and_then(|l| live_xmltv::web_address(&l)),
+                logo: text(&s["stream_icon"]).and_then(|l| live_api::web_address(&l)),
                 guide_id: text(&s["epg_channel_id"]).and_then(|g| bounded(&g, NAME_AT_MOST)),
                 quality: quality_in(&name),
                 divider: is_divider(&name),

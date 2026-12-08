@@ -448,14 +448,7 @@ fn parse_date(text: &str) -> Option<i64> {
     }
     let (hour, minute, second) =
         if text.len() >= 19 { (number(11, 13)?, number(14, 16)?, number(17, 19)?) } else { (0, 0, 0) };
-    // Days since 1970-01-01 (Howard Hinnant's days_from_civil).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
+    let days = context::time::days_from_civil(year, month, day);
     Some(((days * 86_400) + hour * 3600 + minute * 60 + second) * 1000)
 }
 

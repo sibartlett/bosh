@@ -21,6 +21,7 @@ use backups::{
     BackupError, Backups, Checked, FileError, Invalid, KEEP_DAILY_AT_MOST, KEEP_WEEKLY_AT_MOST, KeptAs, Kind, Opens,
     Passphrase, SettingsChange,
 };
+use context::time::rfc3339;
 use futures_util::StreamExt;
 use i18n::Text;
 use serde::{Deserialize, Serialize};
@@ -31,7 +32,6 @@ use crate::auth::{PeerAddress, device, has_bearer};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, invalid};
 use crate::settings::present;
-use crate::time::rfc3339;
 use crate::{AppState, Audience, Event, EventType};
 
 /// The largest backup that can be uploaded to restore from.
@@ -352,11 +352,6 @@ fn parse_hh_mm(text: &str) -> Option<u32> {
     (h < 24 && m < 60 && text.len() == 5).then_some(h * 60 + m)
 }
 
-fn now_ms(state: &AppState) -> i64 {
-    let since = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-}
-
 async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, BackupError> {
     let settings = backups.settings().await?;
     let zone = state.context.zone();
@@ -429,7 +424,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         restoring: backups.restore_stage().map(backups::RestoreStage::as_str),
         restart_by_hand: backups.restore_stage() == Some(backups::RestoreStage::Ready) && state.restart.get().is_none(),
         last_good: backups.last_good().await?.map(rfc3339),
-        next: rfc3339(backups::next_daily(now_ms(state), settings.daily_at, &zone)),
+        next: rfc3339(backups::next_daily(state.context.now_ms(), settings.daily_at, &zone)),
         backups: entries,
         failures,
         watching: state.playback.get().map_or(0, |p| u32::try_from(p.watching()).unwrap_or(u32::MAX)),

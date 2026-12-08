@@ -23,7 +23,7 @@ use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use context::Context;
 use db::{Db, DbError};
@@ -34,12 +34,13 @@ use tokio::task::JoinSet;
 use tracing::Instrument;
 use uuid::Uuid;
 
+use context::ms;
 pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 use runs::Report;
 pub use runs::{Bucket, ITEMS_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
+use schedule::Plan;
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
-use schedule::{Plan, ms};
 pub use store::{JobInfo, Paused};
 
 /// A New job waiting longer than this moves up to Live.
@@ -509,8 +510,7 @@ impl Jobs {
     }
 
     fn now(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        ms(since)
+        self.inner.context.now_ms()
     }
 
     /// Queues a job of `kind` for `subject`. One already waiting is raised

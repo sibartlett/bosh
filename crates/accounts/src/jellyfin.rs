@@ -12,9 +12,10 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
+use context::ms;
 use uuid::Uuid;
 
-use crate::{Accounts, AccountsError, Device, Forbid, Me, Role, TOKEN_LEN, TOUCH_EVERY, hash_token, ms};
+use crate::{Accounts, AccountsError, Device, Forbid, Me, Role, TOKEN_LEN, TOUCH_EVERY, hash_token};
 
 /// A Jellyfin token ends this long after it was last used.
 pub const JELLYFIN_IDLE: Duration = Duration::from_secs(180 * 24 * 60 * 60);

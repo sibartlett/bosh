@@ -54,28 +54,7 @@ fn own_routes() -> Router<Jellyfin> {
 
 /// A time as Jellyfin writes them: ISO 8601 in UTC, seven digits of
 /// fractions and `Z` (some apps read a date without its zone as none).
-pub(crate) fn iso(ms: i64) -> String {
-    let secs = ms.div_euclid(1000);
-    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Days since 1970-01-01 as a date (Howard Hinnant's civil_from_days).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    let fraction = ms.rem_euclid(1000) * 10_000;
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{fraction:07}Z", rest / 3600, rest % 3600 / 60, rest % 60)
-}
-
-/// Now, in milliseconds since 1970.
-pub(crate) fn now_ms(jellyfin: &Jellyfin) -> i64 {
-    let since = jellyfin.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-}
+pub(crate) use context::time::rfc3339_ticks as iso;
 
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
@@ -278,7 +257,7 @@ struct UserPolicy {
 /// administers the server through this API, whatever the profile's role.
 /// `live` is whether it watches Live TV, and whether it records.
 fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bool, bool)) -> UserDto {
-    let now = iso(now_ms(jellyfin));
+    let now = iso(jellyfin.inner.context.now_ms());
     UserDto {
         name: me.profile_name.clone(),
         server_id: jellyfin.server_id(),
@@ -447,7 +426,7 @@ pub(crate) async fn signed_in_answer(
     let me = &signed_in.me;
     let live = crate::live_tv::watches_live(jellyfin, me.profile, me.role.is_admin()).await;
     let user = user_dto(jellyfin, signed_in.id, me, live);
-    let now = iso(now_ms(jellyfin));
+    let now = iso(jellyfin.inner.context.now_ms());
     let session_info = SessionInfo {
         id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
         user_id: user.id.clone(),

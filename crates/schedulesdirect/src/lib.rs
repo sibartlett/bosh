@@ -49,7 +49,7 @@ use serde::Deserialize;
 use url::Url;
 use uuid::Uuid;
 
-use crate::client::{Account, Client, SdError, now_ms, password_hash};
+use crate::client::{Account, Client, SdError, password_hash};
 pub use crate::lineups::{
     AccountLineup, Country, Expiry, Headend, HeadendLineup, LineupChange, Lineups, LineupsError, Status, lineups_of,
 };
@@ -191,7 +191,7 @@ impl Integration for SchedulesDirect {
             let mut facts = Vec::new();
             match lineups.status(true).await {
                 Ok(status) => {
-                    let now = now_ms(&self.context);
+                    let now = self.context.now_ms();
                     facts.push(Fact::new("schedulesdirect.lineups").with("count", status.lineups.len().to_string()));
                     if !status.lapsed(now) {
                         match lineups.read_stations().await {
@@ -239,7 +239,7 @@ impl Connection for SdConnection {
     /// within two weeks. The status is asked for at most hourly.
     fn health(&self) -> BoxFuture<'_, Health> {
         Box::pin(async move {
-            let now = now_ms(&self.context);
+            let now = self.context.now_ms();
             let status = match self.lineups.status(false).await {
                 Ok(status) => status,
                 Err(SdError::Busy(reason)) if reason.key == "schedulesdirect.busy" => {

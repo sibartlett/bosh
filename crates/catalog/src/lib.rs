@@ -43,6 +43,8 @@ mod scanned;
 mod search;
 mod show_pages;
 mod shows;
+#[cfg(test)]
+mod sql_copies;
 mod tracks;
 mod wants;
 mod watch_state;
@@ -385,7 +387,7 @@ impl Catalog {
         new.check()?;
         let name = new.name.trim().to_owned();
         let id = self.context.new_id();
-        let created = now_ms(&self.context);
+        let created = self.context.now_ms();
         let mut tx = self.db.write().await?;
         // The server's, as it is in this transaction.
         let defaults =
@@ -467,7 +469,7 @@ impl Catalog {
         .await?;
         let removed = sqlx::query!("DELETE FROM libraries WHERE id = ?1", id).execute(&mut *tx).await?.rows_affected();
         if removed > 0 {
-            let now = now_ms(&self.context);
+            let now = self.context.now_ms();
             for work in works {
                 scanned::remove_empty_copies(&mut tx, work).await?;
                 scanned::availability(&mut tx, work, now).await?;
@@ -485,11 +487,6 @@ async fn next_seq(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>) -> Result<i
     sqlx::query_scalar!(r#"UPDATE catalog_seq SET value = value + 1 WHERE id = 1 RETURNING value AS "value!: i64""#)
         .fetch_one(&mut **tx)
         .await
-}
-
-fn now_ms(context: &Context) -> i64 {
-    let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// An ISO 3166 country: two capital letters.

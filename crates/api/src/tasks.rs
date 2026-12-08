@@ -16,6 +16,7 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use jobs::{Class, JobInfo, Why};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -24,7 +25,6 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::{error, session};
 use crate::error::{ApiError, ErrorCode};
-use crate::time::rfc3339;
 
 /// Jobs waiting out a failure listed at most.
 const RETRYING_AT_MOST: u32 = 50;
@@ -276,8 +276,7 @@ fn job_view(job: JobInfo, subjects: &Subjects) -> JobView {
 }
 
 pub(crate) fn internal(err: db::DbError) -> Response {
-    tracing::error!("Tasks can't read or write the queue: {err}");
-    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
+    internal_error!("errors.internal", "Tasks can't read or write the queue: {err}")
 }
 
 /// Checks the caller is an administrator with administration confirmed,

@@ -1548,8 +1548,7 @@ impl Inner {
     }
 
     fn now_ms(&self) -> i64 {
-        let since = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.context.now_ms()
     }
 
     fn transcoder(&self) -> Option<Transcoder> {

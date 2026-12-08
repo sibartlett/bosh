@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::local::{ArtworkSidecar, NfoSidecar, SubtitleSidecar, artwork_of, local_artwork, nfo_of, subtitles_of};
 use crate::shows::EpisodeGuess;
-use crate::{Access, Catalog, CatalogError, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, next_seq};
 
 /// How long a file is missing before its copies go: a file replaced in two
 /// steps (deleted, then copied in) keeps its people's data in between
@@ -286,7 +286,7 @@ impl Catalog {
     /// Whether a location's files can be read now. Its works' availability
     /// follows.
     pub async fn set_reachable(&self, location: Uuid, reachable: bool) -> Result<(), CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let changed = sqlx::query!(
             "UPDATE locations SET reachable = ?2, offline_since = CASE WHEN ?2 THEN NULL ELSE ?3 END
@@ -318,7 +318,7 @@ impl Catalog {
     /// Adds new files as one copy of the work `guess` names, found or made.
     /// Returns the work.
     pub async fn add_copy(&self, location: Uuid, parts: Vec<NewPart>, guess: &Guess) -> Result<Uuid, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let library = library_of(&mut tx, location).await?;
@@ -389,7 +389,7 @@ impl Catalog {
     /// its version moved, its time, size and fingerprint as they were (a
     /// chmod): its probe stays.
     pub async fn file_changed(&self, id: Uuid, facts: &FileFacts, same: bool) -> Result<(), CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         sqlx::query!(
@@ -445,7 +445,7 @@ impl Catalog {
     /// its files no group has keep their places, a missing one giving its
     /// place up to a group's file, which takes the place of it.
     pub async fn regroup(&self, location: Uuid, groups: &[Group]) -> Result<Regrouped, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let library = library_of(&mut tx, location).await?;
@@ -736,7 +736,7 @@ impl Catalog {
         if ids.is_empty() {
             return Ok(());
         }
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
         let since = missing.then_some(now);
@@ -773,7 +773,7 @@ impl Catalog {
     /// another of its parts is there, so that the copy shows it can't play
     /// whole. Returns how many files went.
     pub async fn remove_missing(&self, location: Uuid) -> Result<u64, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let before = now.saturating_sub(MISSING_FOR);
         let mut tx = self.db.write().await?;
         let works = sqlx::query_scalar!(

@@ -16,7 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
-use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
 /// A collection's title, in characters.
 pub const TITLE_AT_MOST: usize = 200;
@@ -415,7 +415,7 @@ impl Catalog {
             return Ok(false);
         }
         let Some(kind) = top_kind(kind) else { return Ok(false) };
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let seq = next_seq(tx).await?;
         for builtin in BUILT_IN {
             let (home, here) = match *builtin {
@@ -731,7 +731,7 @@ impl Catalog {
         if new.builtin.as_deref().is_some_and(|b| !BUILT_IN.contains(&b)) {
             return Err(invalid("builtin", "catalog.collections.noSuchBuiltIn"));
         }
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(library_kind) = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", new.library)
             .fetch_optional(&mut *tx)
@@ -849,7 +849,7 @@ impl Catalog {
                 Some(None) => before.kind == CollectionKind::Smart,
                 None => false,
             };
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if let Some(Some(rule)) = &change.rule {
             let library_kind = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", before.library)
@@ -981,7 +981,7 @@ impl Catalog {
         }
         if added > 0 || taken_over {
             let seq = next_seq(&mut tx).await?;
-            let now = now_ms(&self.context);
+            let now = self.context.now_ms();
             let changed = added > 0;
             sqlx::query!(
                 "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
@@ -1045,7 +1045,7 @@ impl Catalog {
         }
         if removed > 0 || taken_over {
             let seq = next_seq(&mut tx).await?;
-            let now = now_ms(&self.context);
+            let now = self.context.now_ms();
             let changed = removed > 0;
             sqlx::query!(
                 "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
@@ -1114,7 +1114,7 @@ impl Catalog {
         }
         let seq = next_seq(&mut tx).await?;
         // Its order changes if the work moved, or if it listed in another.
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let changed = to != at;
         sqlx::query!(
             "UPDATE collections SET sort = 'custom', seq = ?2,

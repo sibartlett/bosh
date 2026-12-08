@@ -1509,13 +1509,6 @@ pub struct VideoPlan {
     pub hdr10plus: bool,
 }
 
-impl VideoPlan {
-    /// The input's format by name, as [`MediaStream::dynamic_range_label`].
-    pub fn range_in_label(&self) -> String {
-        video_range_label(self.dynamic_range_in, self.dv_profile, self.dv_bl_compat, self.dv_el, self.hdr10plus)
-    }
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct AudioPlan {
     pub mode: AudioMode,

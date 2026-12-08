@@ -33,7 +33,7 @@ pub mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use catalog::{
     ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields, Named,
@@ -1139,16 +1139,13 @@ impl Scanner {
     }
 
     fn now_ms(&self) -> i64 {
-        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.context.now_ms()
     }
 
     /// The latest year a name's year may be; one later is a title's
     /// (`Blade Runner 2049`). Next year, as films are named a year ahead.
     fn max_year(&self) -> i32 {
-        let secs = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        let years = i32::try_from(secs / 31_556_952).unwrap_or(0);
-        1970_i32.saturating_add(years).saturating_add(1)
+        context::time::max_year(self.context.clock().now())
     }
 }
 

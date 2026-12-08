@@ -15,6 +15,7 @@ use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use playback::{HistoryFilter, Keep, Play};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -25,7 +26,6 @@ use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
 use crate::paging;
-use crate::time::rfc3339;
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -504,8 +504,7 @@ fn unavailable() -> Response {
 }
 
 fn unreadable(err: &db::DbError) -> Response {
-    tracing::error!("History can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "activity.unreadable").into_response()
+    internal_error!("activity.unreadable", "History can't be read or written: {err}")
 }
 
 #[cfg(test)]

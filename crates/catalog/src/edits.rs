@@ -13,7 +13,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::scanned::sort_title;
-use crate::{Catalog, CatalogError, invalid, next_seq, now_ms};
+use crate::{Catalog, CatalogError, invalid, next_seq};
 
 /// The fields an administrator may edit, in the order a form shows them.
 pub const EDITABLE: &[&str] =
@@ -101,7 +101,7 @@ impl Catalog {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(fields) = fields_of(&mut tx, work).await? else {
             return Ok(None);

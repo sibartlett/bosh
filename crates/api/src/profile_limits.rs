@@ -36,6 +36,28 @@ pub(crate) async fn effective(state: &AppState, viewer: &Viewer) -> Result<Effec
     })
 }
 
+/// [`effective`], for a route about `library`: one the profile doesn't see
+/// answers as if there were none.
+pub(crate) async fn effective_in(state: &AppState, viewer: &Viewer, library: Uuid) -> Result<Effective, Box<Response>> {
+    let effective = effective(state, viewer).await?;
+    if !effective.access.sees_library(library) {
+        return Err(Box::new(ApiError::not_found().into_response()));
+    }
+    Ok(effective)
+}
+
+/// Who asks, and what they may see; 401 when no one's signed in.
+pub(crate) async fn signed_in(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<(Viewer, catalog::Access), Box<Response>> {
+    let Some(viewer) = state.auth.viewer(headers).await else {
+        return Err(Box::new(ApiError::unauthorized().into_response()));
+    };
+    let effective = effective(state, &viewer).await?;
+    Ok((viewer, effective.access))
+}
+
 /// What `effective` allows in playing, as playback takes it.
 pub(crate) fn play_limits(effective: Effective) -> playback::PlayLimits {
     playback::PlayLimits {
@@ -118,8 +140,7 @@ pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Resul
 }
 
 fn unreadable(err: impl std::fmt::Display) -> Response {
-    tracing::error!("limits or the household can't be read: {err}");
-    ApiError::new(ErrorCode::Internal, "limits.unreadable").into_response()
+    internal_error!("limits.unreadable", "limits or the household can't be read: {err}")
 }
 
 fn may_not() -> Response {

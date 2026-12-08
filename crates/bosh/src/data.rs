@@ -7,6 +7,7 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use backups::fs::{create_private_dir, private_file, sync_dir};
 use context::Random;
 
 /// Held while the server runs.
@@ -173,48 +174,6 @@ fn make_key(path: &Path, random: &dyn Random) -> Result<Key, DataError> {
     std::fs::rename(&partial, path).map_err(fail)?;
     sync_dir(path).map_err(fail)?;
     Ok(Key(key))
-}
-
-/// Saves the folder holding `path`, so a rename into it survives a power
-/// cut. Windows has no such call for folders; NTFS journals the rename.
-#[cfg(unix)]
-fn sync_dir(path: &Path) -> io::Result<()> {
-    match path.parent() {
-        Some(dir) => File::open(dir)?.sync_all(),
-        None => Ok(()),
-    }
-}
-
-#[cfg(not(unix))]
-fn sync_dir(_path: &Path) -> io::Result<()> {
-    Ok(())
-}
-
-#[cfg(unix)]
-pub fn create_private_dir(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
-}
-
-#[cfg(not(unix))]
-pub fn create_private_dir(path: &Path) -> io::Result<()> {
-    std::fs::create_dir_all(path)
-}
-
-/// A new file only this account can read (0600 on Unix), replacing a
-/// partial one left by a crash.
-#[cfg(unix)]
-fn private_file(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let _ = std::fs::remove_file(path);
-    OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)
-}
-
-/// On Windows the data folder's permissions, inherited, keep it private.
-#[cfg(not(unix))]
-fn private_file(path: &Path) -> io::Result<File> {
-    let _ = std::fs::remove_file(path);
-    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
 /// Let only this account into the folder `path` (0700 on Unix).

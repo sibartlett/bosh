@@ -635,8 +635,7 @@ pub async fn history_kept(db: &db::Db) -> Result<Keep, db::DbError> {
 pub fn history_cutoff(context: &context::Context, keep: Keep) -> Option<i64> {
     let months = keep.months()?;
     let zone = context.zone();
-    let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let now = i64::try_from(since.as_millis()).unwrap_or(i64::MAX);
+    let now = context.now_ms();
     let today = zone.date_at(now);
     let then = today.checked_sub(context::jiff::Span::new().months(months)).unwrap_or(today);
     // As late in that day as it is now in this one.

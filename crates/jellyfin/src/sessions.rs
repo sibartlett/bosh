@@ -1437,7 +1437,7 @@ pub(crate) async fn session_list(
 ) -> JfResult<Vec<SessionInfo>> {
     let who = Who { account: token.account, profile: token.profile };
     let listed = jellyfin.targets().list(&who);
-    let now = crate::users::iso(crate::users::now_ms(jellyfin));
+    let now = crate::users::iso(jellyfin.inner.context.now_ms());
     let mut names: HashMap<Uuid, Option<String>> = HashMap::new();
     let mut sessions = Vec::with_capacity(listed.len());
     for listed in listed {

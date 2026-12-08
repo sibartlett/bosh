@@ -207,6 +207,5 @@ pub(crate) async fn search(
 }
 
 fn internal(err: &catalog::CatalogError) -> Response {
-    tracing::error!("the catalog can't be searched: {err}");
-    ApiError::new(ErrorCode::Internal, "search.failed").into_response()
+    internal_error!("search.failed", "the catalog can't be searched: {err}")
 }

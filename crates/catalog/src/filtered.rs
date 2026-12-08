@@ -6,7 +6,7 @@
 
 use uuid::Uuid;
 
-use crate::{Access, Catalog, CatalogError, WorkSummary, WorksPage, now_ms};
+use crate::{Access, Catalog, CatalogError, WorkSummary, WorksPage};
 
 /// Where a profile is with a work, as the Watch status filter names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +69,7 @@ impl Catalog {
             Some((profile, status)) => (Some(profile), Some(status.name())),
             None => (None, None),
         };
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let genre = filter.genre.as_deref();
         let (after_title, after_id) = match after {
             Some((title, id)) => (Some(title), Some(id)),
