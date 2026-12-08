@@ -36,7 +36,7 @@ the demo at `/demo/`, and the R2 media bucket.
 
 [media.json](media.json) and [artwork.json](artwork.json) record source files,
 authors and licenses. The media script prepares portrait posters and widescreen
-stills, creates seekable 720p MP4s and packages the shorts the live channels play as 720p
+stills, creates seekable 720p MP4s with seek previews (thumbnail sheets made as the server makes them) and packages the shorts the live channels play as 720p
 HLS segments. Widescreen films keep their original framing in the 1280 × 720
 video. *Agent 327: Operation Barbershop* uses Blender's published 720p video and
 artwork as supplied, with on-demand playback only. These generated files stay

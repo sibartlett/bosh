@@ -7,7 +7,7 @@ import { casting, devices } from "./devices";
 import { ageAllowsLive, createHousehold, ownerId, profileAge, serverName } from "./household";
 import { loadDemoClock, type DemoClock } from "./clock";
 import { mediaViews } from "./media-views";
-import { videoFile } from "./media-format";
+import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { json } from "./respond";
@@ -382,8 +382,14 @@ export function createTransport(
             return json({ playlists: data.filmById(detail.id) ? [playlist.id] : [] } satisfies Schema["WorkPlaylists"]);
           case "box-set":
             return new Response(null, { status: 204 });
-          case "previews":
-            return json({ items: [] });
+          case "previews": {
+            const made = assets[detail.id]?.previews;
+            return json({
+              items: made
+                ? [{ copy: `${detail.id}-copy`, file: `${detail.id}-file`, state: "made", sheets: made.sheets }]
+                : [],
+            } satisfies { items: Schema["CopyPreviewsView"][] });
+          }
           case "artwork": {
             const kinds = (
               [
@@ -456,6 +462,7 @@ export function createTransport(
       if (!film) return missing();
       const session = newUuid();
       sessions.set(session, film.id);
+      const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
       return json({
@@ -476,6 +483,19 @@ export function createTransport(
         parts: [],
         chapters: [],
         markers: [],
+        previews: shown
+          ? {
+              interval_ms: shown.interval,
+              width: shown.width,
+              height: shown.height,
+              columns: previewColumns,
+              rows: previewRows,
+              count: shown.count,
+              sheets: Array.from({ length: shown.sheets }, (_, sheet) =>
+                mediaUrl(`${previewSet(film.id, shown.interval, shown.width)}/${sheet}.jpg`),
+              ),
+            }
+          : null,
       } satisfies Schema["Decision"]);
     }
     // Strict Mode may send a stop while probing the same mounted player.

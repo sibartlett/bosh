@@ -13,6 +13,7 @@ const assets = Object.fromEntries(
       width: 1280,
       height: 720,
       segments: liveLineup.includes(id) ? Array(50).fill(2000) : undefined,
+      previews: id === "spring" ? { interval: 2000, width: 320, height: 180, count: 50, sheets: 1 } : undefined,
     },
   ]),
 );
@@ -555,4 +556,22 @@ test("three titles autoplayed in a row ask whether anyone's still watching, unti
   });
   for (let n = 0; n < 3; n++) await nearTheEnd();
   expect(await nearTheEnd()).toMatchObject({ autoplay: false, still_watching: false });
+});
+
+test("a film's seek previews come with its play answer and show as made on its page", async () => {
+  const fetch = transport();
+  const play = (work: string) =>
+    fetch(url("/play"), { method: "POST", body: JSON.stringify({ work }) }).then((response) => response.json());
+  expect((await play("spring")).previews).toEqual({
+    interval_ms: 2000,
+    width: 320,
+    height: 180,
+    columns: 10,
+    rows: 10,
+    count: 50,
+    sheets: ["/demo/media/previews-720p/spring-2000-320-v1/0.jpg"],
+  });
+  expect((await play("charge")).previews).toBeNull();
+  const { items } = await (await fetch(url("/works/spring/previews"))).json();
+  expect(items).toEqual([{ copy: "spring-copy", file: "spring-file", state: "made", sheets: 1 }]);
 });

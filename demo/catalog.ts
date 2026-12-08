@@ -6,7 +6,14 @@ import { artworkFile, stillFile } from "./media-format";
 import type { State, WatchState } from "./state";
 
 type Schema = components["schemas"];
-type Asset = { duration: number; width: number; height: number; segments?: number[] };
+type Asset = {
+  duration: number;
+  width: number;
+  height: number;
+  segments?: number[];
+  /** Seek previews: `count` thumbnails on `sheets` sheets, numbered from 0 in their `previewSet` folder. */
+  previews?: { interval: number; width: number; height: number; count: number; sheets: number };
+};
 export type Assets = Record<string, Asset>;
 
 export const allMovieIds = films.filter((film) => film.episode === null).map((film) => film.id);

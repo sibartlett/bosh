@@ -3,11 +3,31 @@ import { join } from "node:path";
 import type { Assets } from "./catalog";
 import media from "./media.json";
 import artwork from "./artwork.json";
-import { artworkFile, liveFolder, mediaIndex, stillFile, videoFile, videoHeight, videoWidth } from "./media-format";
+import {
+  artworkFile,
+  liveFolder,
+  mediaIndex,
+  previewColumns,
+  previewInterval,
+  previewRows,
+  previewSet,
+  previewWidth,
+  stillFile,
+  videoFile,
+  videoHeight,
+  videoWidth,
+} from "./media-format";
 import { liveLineup } from "./schedule";
 
 const output = join(import.meta.dir, "public", "media");
 await mkdir(output, { recursive: true });
+// A run stopped part way leaves its staging folder; clear them so none is published.
+for (const left of new Bun.Glob(".{artwork,encode,segments,previews}-*").scanSync({
+  cwd: output,
+  dot: true,
+  onlyFiles: false,
+}))
+  await rm(join(output, left), { recursive: true, force: true });
 const frameSize = `${videoWidth}:${videoHeight}`;
 
 async function run(command: string[]) {
@@ -189,6 +209,62 @@ async function prepareSegments(id: string, video: string, duration: number) {
   return segments;
 }
 
+/**
+ * A film's seek previews: a thumbnail every `interval` ms, tiled into
+ * numbered JPEG sheets as the server tiles them. Every frame is decoded,
+ * not only keyframes as the server does, so each thumbnail is the moment
+ * it names. Returns how many thumbnails and sheets.
+ */
+async function preparePreviews(id: string, video: string, width: number, height: number, interval: number) {
+  const folder = join(output, previewSet(id, interval, width));
+  const made = join(folder, "made.json");
+  if (!(await Bun.file(made).exists())) {
+    await mkdir(join(folder, ".."), { recursive: true });
+    await withStaging(".previews-", async (staging) => {
+      const thumbnails = join(staging, "thumbnails");
+      await mkdir(thumbnails);
+      await run([
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        video,
+        "-map",
+        "0:v:0",
+        "-vf",
+        `fps=1000/${interval},scale=${width}:${height}:flags=bilinear`,
+        "-q:v",
+        "2",
+        join(thumbnails, "%05d.jpg"),
+      ]);
+      const count = Array.from(new Bun.Glob("*.jpg").scanSync(thumbnails)).length;
+      if (count === 0) throw new Error(`No seek previews made for ${id}`);
+      await run([
+        "ffmpeg",
+        "-v",
+        "error",
+        "-framerate",
+        "1",
+        "-i",
+        join(thumbnails, "%05d.jpg"),
+        "-vf",
+        `tile=${previewColumns}x${previewRows}`,
+        "-q:v",
+        "7",
+        "-start_number",
+        "0",
+        join(staging, "%d.jpg"),
+      ]);
+      await rm(thumbnails, { recursive: true });
+      const sheets = Array.from(new Bun.Glob("*.jpg").scanSync(staging)).length;
+      await Bun.write(join(staging, "made.json"), JSON.stringify({ count, sheets }));
+      await rm(folder, { recursive: true, force: true });
+      await rename(staging, folder);
+    });
+  }
+  return (await Bun.file(made).json()) as { count: number; sheets: number };
+}
+
 const assets: Assets = {};
 for (const film of media) {
   const video = join(output, videoFile(film.id));
@@ -209,9 +285,20 @@ for (const film of media) {
     ]),
   );
   const duration = Math.round(Number(probe.format.duration) * 1000);
+  const { width, height } = probe.streams[0] ?? {};
+  if (!(width > 0 && height > 0)) throw new Error(`No video stream found in ${film.id}'s video`);
+  const interval = previewInterval(duration);
+  const previewHeight = Math.max(2, Math.round((previewWidth * height) / width / 2) * 2);
   assets[film.id] = {
     duration,
-    ...probe.streams[0],
+    width,
+    height,
+    previews: {
+      interval,
+      width: previewWidth,
+      height: previewHeight,
+      ...(await preparePreviews(film.id, video, previewWidth, previewHeight, interval)),
+    },
     ...(liveLineup.includes(film.id) ? { segments: await prepareSegments(film.id, video, duration) } : {}),
   };
 }
