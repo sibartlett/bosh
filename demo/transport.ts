@@ -22,6 +22,7 @@ const unavailable = () =>
     },
     { status: 403 },
   );
+const invalid = (message: string) => json({ code: "invalid", message }, { status: 400 });
 const missing = () => json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
 
 export function createTransport(
@@ -60,14 +61,20 @@ export function createTransport(
   };
   // Each mark's undo: the marks it changed, as they were.
   const undo = new Map<string, Map<string, WatchState | undefined>>();
-  const mark = (ids: string[], watched: boolean, restore?: string | null) => {
-    const restored = restore ? undo.get(restore) : undefined;
+  /**
+   * Marks `ids` watched or not, or puts an earlier mark back: as the server,
+   * each keeps its place and whether it's hidden. Undefined for an undo this
+   * page no longer has.
+   */
+  const mark = (ids: string[], change: { watched?: boolean | null; restore?: string | null }) => {
+    const restored = change.restore ? undo.get(change.restore) : undefined;
+    if (change.restore && !restored) return;
     const token = newUuid();
     undo.set(token, new Map(ids.map((id) => [id, state.watch[id]])));
     for (const id of ids) {
       state.watch[id] = restored?.has(id)
         ? (restored.get(id) ?? { position: 0, watched: false })
-        : { position: 0, watched, hidden: false };
+        : { position: 0, ...state.watch[id], watched: !!change.watched };
     }
     save(state, profile);
     return token;
@@ -122,7 +129,8 @@ export function createTransport(
       live.clear();
       undo.clear();
       profile = next.id;
-      Object.assign(state, load(profile));
+      // Every key, so nothing of the last profile's stays.
+      Object.assign(state, { ratings: {} }, load(profile));
       selectProfile(profile);
       return json(signedIn(profile));
     }
@@ -358,7 +366,8 @@ export function createTransport(
     if (method === "PUT" && episodesMark && data.detail(showId)) {
       const body = (await request.json()) as Schema["EpisodesChange"];
       const ids = data.episodes.map((film) => film.id);
-      const token = mark(ids, !!body.watched, body.restore);
+      const token = mark(ids, body);
+      if (!token) return invalid("This can no longer be undone.");
       return json({
         episodes: ids.map((id) => ({ id, watched: state.watch[id]?.watched ?? false })),
         undo: token,
@@ -383,14 +392,18 @@ export function createTransport(
         return json({ hidden: body.hidden, was_hidden: previous?.hidden ?? false });
       }
       if (change[2] === "rating") {
-        const { rating } = body as Schema["RatingChange"];
+        const { rating } = body as Partial<Schema["RatingChange"]>;
+        if (rating !== null && !(Number.isInteger(rating) && rating! >= 1 && rating! <= 10)) {
+          return invalid("A rating is 1 to 10, or null to clear it.");
+        }
         const was_rating = state.ratings?.[id] ?? null;
         const { [id]: _, ...others } = state.ratings ?? {};
         state.ratings = rating ? { ...others, [id]: rating } : others;
         save(state, profile);
         return json({ rating: rating ?? null, was_rating } satisfies Schema["RatingState"]);
       }
-      const token = mark([id], body.watched, body.restore);
+      const token = mark([id], body);
+      if (!token) return invalid("This can no longer be undone.");
       return json({
         watched: state.watch[id]!.watched,
         was_watched: previous?.watched ?? false,

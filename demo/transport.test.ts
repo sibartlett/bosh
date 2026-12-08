@@ -316,3 +316,22 @@ test("a collection's artwork answers as the editor reads it", async () => {
   expect(artwork.poster.chosen).toBe("automatic");
   expect(artwork.backdrop.works).toEqual([]);
 });
+
+test("marks keep places, stale undos and bad ratings are refused, and ratings stay with their profile", async () => {
+  const fetch = transport();
+  const put = async (path: string, body: unknown) => fetch(url(path), { method: "PUT", body: JSON.stringify(body) });
+  expect((await put("/shows/caminandes/watched", { restore: "gone" })).status).toBe(400);
+  expect((await put("/works/sintel/watched", { restore: "gone" })).status).toBe(400);
+  for (const rating of [0, 11, 2.5, undefined])
+    expect((await put("/works/sintel/rating", { rating })).status).toBe(400);
+
+  await put("/works/sintel/hidden", { hidden: true });
+  await put("/works/sintel/watched", { watched: true });
+  await put("/works/sintel/watched", { watched: false });
+  const sintel = await (await fetch(url("/works/sintel"))).json();
+  expect(sintel.resume.position_ms).toBe(302_000);
+
+  await put("/works/sintel/rating", { rating: 6 });
+  await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
+  expect((await (await fetch(url("/works/sintel"))).json()).rating).toBeNull();
+});
