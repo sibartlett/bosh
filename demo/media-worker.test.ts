@@ -80,8 +80,25 @@ test("a width gets its sized copy, with the copy's own type and ETag", async () 
   expect((await response.arrayBuffer()).byteLength).toBe(600);
 });
 
-test("a width the client doesn't ask for gets the whole picture", async () => {
-  const response = await get("sintel-poster.jpg?width=300");
+test("a width the client doesn't ask for isn't looked up", async () => {
+  const media = { DEMO_MEDIA: bucket({ "hero-poster.jpg": poster, "hero-poster.w300.webp": small }) };
+  const request = new Request("https://bosh.media/demo/media/hero-poster.jpg?width=300");
+  const response: Response = await worker.fetch(request, media);
+  expect(response.headers.get("ETag")).toBe('"poster"');
+});
+
+test("a copy that can't be read falls back to the whole picture", async () => {
+  const stored = bucket({ "hero-poster.jpg": poster });
+  const failing = {
+    head: stored.head,
+    get: (key: string, options?: { range?: Headers }) =>
+      key.includes(".w")
+        ? Promise.reject(new Error("get: We encountered an internal error (10001)"))
+        : stored.get(key, options),
+  };
+  const request = new Request("https://bosh.media/demo/media/hero-poster.jpg?width=240");
+  const response: Response = await worker.fetch(request, { DEMO_MEDIA: failing });
+  expect(response.status).toBe(200);
   expect(response.headers.get("ETag")).toBe('"poster"');
 });
 
@@ -95,7 +112,7 @@ test("a copy not uploaded falls back to the whole picture", async () => {
   }
 });
 
-test("a malformed or too wide width gets the whole picture", async () => {
+test("a malformed width, or one the client doesn't ask for, gets the whole picture", async () => {
   for (const width of ["", "abc", "0", "-240", "240.5", "1e3", "0240", "2000", "99999999999999999999", "%F0%9F"]) {
     const response = await get(`sintel-poster.jpg?width=${width}`);
     expect(response.status).toBe(200);

@@ -1,3 +1,5 @@
+import { pictureWidths, sizedFile } from "../demo/media-format.ts";
+
 const mediaPath = "/demo/media/";
 
 export default {
@@ -39,14 +41,13 @@ async function route(request, env) {
 const picture = /\.(?:jpe?g|png|webp)$/i;
 
 /**
- * The copy of picture `key` that `?width=` asks for, made beside it by
- * demo/prepare-media.ts at each width the client asks for
- * (web/src/pictures.ts), which asks for no others. None when no width or a
- * malformed one is asked, or `key` isn't a picture.
+ * The copy of picture `key` that `?width=` asks for, which demo/prepare-media.ts
+ * makes beside it at each width the client asks for. None when another width,
+ * or none, is asked, or `key` isn't a picture.
  */
 function sizedKey(key, width) {
-  if (!/^[1-9]\d{0,4}$/.test(width ?? "") || !picture.test(key)) return undefined;
-  return `${key.replace(picture, "")}.w${width}.webp`;
+  const size = pictureWidths.find((each) => String(each) === width);
+  return size && picture.test(key) ? sizedFile(key, size) : undefined;
 }
 
 async function serveMedia(request, bucket, encodedKey) {
@@ -60,8 +61,9 @@ async function serveMedia(request, bucket, encodedKey) {
   const range = !request.headers.has("If-Range") && request.headers.has("Range") ? request.headers : undefined;
   // A copy not uploaded yet falls back to the whole picture.
   const sized = sizedKey(key, new URL(request.url).searchParams.get("width"));
-  const object =
-    (sized && (await lookUp(request, bucket, sized, range))) || (await lookUp(request, bucket, key, range));
+  // A copy that can't be read falls back too; only the whole picture's errors are the response's.
+  const copy = sized && (await lookUp(request, bucket, sized, range).catch(() => null));
+  const object = copy || (await lookUp(request, bucket, key, range));
   if (object instanceof Response) return object;
   if (!object) return new Response(null, { status: 404 });
 
