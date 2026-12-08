@@ -1045,16 +1045,16 @@ impl Plan {
                     // HDR10+'s only FFmpeg's own decoder brings.
                     let on_rkmpp = |e: &EncoderInfo| e.accel == HwAccel::Rkmpp && e.hardware;
                     let rockchip_job = on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp);
+                    // What Rockchip's start-up tests brought to memory.
+                    let rkmpp = ff.caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp);
+                    let rkmpp_to_memory = rkmpp.is_some_and(|p| p.to_memory.contains(&key));
                     let rkmpp_decodes = rockchip_job
                         && !deinterlace
                         && !turned
                         && rga
                         && !metadata_read
-                        && ff.caps.gpu_pipelines.iter().any(|p| {
-                            p.accel == HwAccel::Rkmpp
-                                && p.to_memory.contains(&key)
-                                && (!ten_bits || p.p010.contains(&key))
-                        });
+                        && rkmpp_to_memory
+                        && (!ten_bits || rkmpp.is_some_and(|p| p.p010.contains(&key)));
                     let hw_decode = match pipeline {
                         Pipeline::Vulkan { .. } => Some("vulkan".to_owned()),
                         Pipeline::D3d11 { .. } => Some("d3d11va".to_owned()),
@@ -1068,28 +1068,26 @@ impl Plan {
                     // takes most of a board's cores at 4K: the job says so,
                     // as the conditions above go.
                     if rockchip_job && hw_decode.is_none() {
-                        let decodes = ff
-                            .caps
-                            .gpu_pipelines
-                            .iter()
-                            .any(|p| p.accel == HwAccel::Rkmpp && p.to_memory.contains(&key));
                         let why = if !hardware_decoding {
                             "hardware decoding is off".to_owned()
                         } else if deinterlace {
                             "the video is interlaced".to_owned()
                         } else if turned {
                             "the picture is turned".to_owned()
-                        } else if !rga && src_width < 68 {
-                            format!("RGA takes no video under 68 pixels wide ({src_width}x{src_height})")
+                        } else if !rga && src_width < RGA_MIN_WIDTH {
+                            format!("RGA takes no video under {RGA_MIN_WIDTH} pixels wide ({src_width}x{src_height})")
                         } else if !rga {
-                            format!("RGA scales 8 times at most, not {src_width}x{src_height} to {width}x{height}")
+                            format!(
+                                "RGA scales {RGA_MAX_SCALE} times at most, not {src_width}x{src_height} to \
+                                 {width}x{height}"
+                            )
                         } else if metadata_read && dolby_vision_metadata {
                             // MPP's decoder brings it too, untried (above).
                             "the tone mapper reads its Dolby Vision metadata, untried from Rockchip's decoder"
                                 .to_owned()
                         } else if metadata_read {
                             "the tone mapper reads its HDR10+ metadata, which only FFmpeg's decoder brings".to_owned()
-                        } else if !decodes
+                        } else if !rkmpp_to_memory
                             && ff.caps.rockchip_chip_unknown
                             && matches!(key.as_str(), "hevc" | "hevc10" | "vp9" | "vp9-10" | "av1")
                         {
@@ -1097,7 +1095,7 @@ impl Plan {
                             // these codecs' decoders; the start-up log says
                             // which Docker option is missing.
                             "Rockchip's MPP can't read the device tree, so it decodes no HEVC, VP9 or AV1".to_owned()
-                        } else if !decodes {
+                        } else if !rkmpp_to_memory {
                             format!("no start-up test showed Rockchip's decoder taking {key}")
                         } else {
                             format!("no start-up test showed RGA bringing {key} to memory in 10 bits (P010)")
@@ -1127,13 +1125,10 @@ impl Plan {
                             && (tonemap != Some(Tonemapper::Libplacebo)
                                 || matches!(accel, HwAccel::Qsv | HwAccel::Rkmpp))
                             // Rockchip's by its own test of frames to memory.
-                            && ff.caps.gpu_pipelines.iter().any(|p| {
-                                p.accel == *accel
-                                    && match accel {
-                                        HwAccel::Rkmpp => p.to_memory.contains(&key),
-                                        _ => p.codecs.contains(&key),
-                                    }
-                            })
+                            && match accel {
+                                HwAccel::Rkmpp => rkmpp_to_memory,
+                                _ => ff.caps.gpu_pipelines.iter().any(|p| p.accel == *accel && p.codecs.contains(&key)),
+                            }
                     });
                     // Dolby Vision that OpenCL could tone map by its metadata
                     // where libplacebo can't keep up, unless libplacebo is
@@ -2548,9 +2543,14 @@ pub fn rkmpp_scale(w: i64, h: i64, format: &str) -> String {
 /// which RGA3 (RK3588) takes and RGA2 too, from sources 68 pixels wide or
 /// more, which RGA3 needs.
 pub fn rga_fits(src: (i64, i64), out: (i64, i64)) -> bool {
-    let within = |a: i64, b: i64| a > 0 && b > 0 && a <= 8 * b && b <= 8 * a;
-    src.0 >= 68 && within(src.0, out.0) && within(src.1, out.1)
+    let within = |a: i64, b: i64| a > 0 && b > 0 && a <= RGA_MAX_SCALE * b && b <= RGA_MAX_SCALE * a;
+    src.0 >= RGA_MIN_WIDTH && within(src.0, out.0) && within(src.1, out.1)
 }
+
+/// RGA3's narrowest source, and how many times RGA scales either way
+/// ([`rga_fits`]).
+const RGA_MIN_WIDTH: i64 = 68;
+const RGA_MAX_SCALE: i64 = 8;
 
 /// `num`:`den` as H.264's and HEVC's VUI write a sample aspect ratio, in
 /// lowest terms below 65536 (16 bits each); `None` for square pixels.

@@ -1260,7 +1260,8 @@ async fn detect_gpu_pipelines(
     }
     // Rockchip: MPP's decoder into RGA's scaler into MPP's encoder, at a
     // size its jobs have (RK_TEST_SIZE).
-    let rkmpp_nv12 = crate::plan::rkmpp_scale(RK_TEST_SIZE.0, RK_TEST_SIZE.1, "nv12");
+    let (rk_w, rk_h) = RK_TEST_SIZE;
+    let rkmpp_nv12 = crate::plan::rkmpp_scale(rk_w, rk_h, "nv12");
     let rkmpp =
         cfg!(target_os = "linux") && working("h264_rkmpp") && hwaccel("rkmpp") && filters.contains("scale_rkrga");
     if rkmpp {
@@ -1339,7 +1340,8 @@ async fn detect_gpu_pipelines(
                 cmd.extend(args);
                 cmd.push(&out_arg);
                 let output = run(ffmpeg, &cmd, Duration::from_secs(60)).await;
-                if !passed(&output) {
+                let ok = passed(&output);
+                if !ok {
                     // Its codec then goes untested, which would leave a GPU
                     // that decodes it unused without a word.
                     tracing::info!(
@@ -1347,7 +1349,7 @@ async fn detect_gpu_pipelines(
                         ffmpeg_said(output.as_ref(), &dir)
                     );
                 }
-                passed(&output).then_some((key, out))
+                ok.then_some((key, out))
             }
         }))
         .await
@@ -1384,20 +1386,21 @@ async fn detect_gpu_pipelines(
             if passed(&first) {
                 return true;
             }
-            if first.is_none() || rockchip_closed {
-                tracing::info!("Rockchip's test of {what} failed: {}", ffmpeg_said(first.as_ref(), dir));
-                return false;
-            }
-            let again = {
-                let _alone = limiter.acquire_many(AT_ONCE).await.ok();
-                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                run(ffmpeg, &refs, Duration::from_secs(30)).await
+            let failed = if first.is_none() || rockchip_closed {
+                first
+            } else {
+                let again = {
+                    let _alone = limiter.acquire_many(AT_ONCE).await.ok();
+                    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                    run(ffmpeg, &refs, Duration::from_secs(30)).await
+                };
+                if passed(&again) {
+                    tracing::info!("Rockchip's test of {what} passed when tried again alone");
+                    return true;
+                }
+                again
             };
-            if passed(&again) {
-                tracing::info!("Rockchip's test of {what} passed when tried again alone");
-                return true;
-            }
-            tracing::info!("Rockchip's test of {what} failed: {}", ffmpeg_said(again.as_ref(), dir));
+            tracing::info!("Rockchip's test of {what} failed: {}", ffmpeg_said(failed.as_ref(), dir));
             false
         }
     };
@@ -1522,8 +1525,7 @@ async fn detect_gpu_pipelines(
     let rkmpp_memory_tests = futures::future::join_all(clips.iter().filter(|_| rkmpp).map(|(key, clip)| {
         let download = |format: &str| {
             let mut args = base("error", &crate::plan::RKMPP_DECODE, clip);
-            let (w, h) = RK_TEST_SIZE;
-            let vf = format!("{},hwdownload,format={format}", crate::plan::rkmpp_scale(w, h, format));
+            let vf = format!("{},hwdownload,format={format}", crate::plan::rkmpp_scale(rk_w, rk_h, format));
             args.extend(["-vf".to_string(), vf, "-f".into(), "null".into(), "-".into()]);
             run_rockchip_test(args, format!("{key} to memory in {format}"))
         };
