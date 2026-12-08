@@ -199,8 +199,9 @@ Jellyfin user to the apps:
 - **A user's `Name`** is the name it signs in with, as Jellyfin's is:
   tools that import users (LatestArr) take it as the username. The main
   profile's is its account's name, whatever the profile is called;
-  another profile, which signs in by Quick Connect or an app password,
-  keeps its own name.
+  another profile keeps its own name, which the sign-in screen lists it
+  by (with its account's added where two accounts share it); until then it
+  signs in by Quick Connect or an app password.
   It is the same wherever the API gives a user: the sign-in answer,
   `/Users/Me`, `/Users`, `/Users/{id}` and the sessions' `UserName`.
   Apps greet the user by it, as they greet Jellyfin's by its username.

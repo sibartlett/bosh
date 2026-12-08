@@ -1790,12 +1790,13 @@ async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<Read
     let fields = movie.fields;
     // An episode's entry names the movie but doesn't group it: saved videos
     // often share a title and year (a channel's "Weekly Update"), so they
-    // group by their files' names, and take its title as a field.
+    // group by their files' names, and take its title and year as fields,
+    // by which they're matched.
     if movie.kind != nfo::NfoKind::Episode {
         sidecar.title = fields.title.clone();
         sidecar.year = fields.year.and_then(|year| i32::try_from(year).ok());
-        sidecar.edition = fields.edition.clone();
     }
+    sidecar.edition = fields.edition.clone();
     sidecar.locked = movie.locked;
     if movie.kind == nfo::NfoKind::Link {
         return Ok(ReadNfo { sidecar, fields: None });

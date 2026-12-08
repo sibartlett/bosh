@@ -401,9 +401,9 @@ impl Catalog {
         else {
             return Ok(());
         };
-        // What the file's NFO gave before: one that gave no fields and no
-        // lock leaves nothing for its going to take back.
-        let gave = nfo_of(&row.sidecars).is_none_or(|had| had.said || had.locked);
+        // Whether the file's NFO gave fields or a lock before: one that
+        // didn't, or no NFO, leaves nothing to take back.
+        let gave = nfo_of(&row.sidecars).is_some_and(|had| had.said || had.locked);
         let nfo = nfo.map(|nfo| NfoSidecar {
             said: fields.is_some(),
             gives: fields.map(gives_of).unwrap_or_default(),

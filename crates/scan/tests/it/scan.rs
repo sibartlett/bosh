@@ -1344,6 +1344,37 @@ async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
     assert_eq!(s.scan().await, Scanned::default(), "read once");
 }
 
+/// An NFO that gave nothing, read again and still saying nothing, takes
+/// nothing back: what another copy's NFO gave stays, that copy away or not.
+#[tokio::test]
+async fn an_nfo_that_gave_nothing_takes_nothing_back() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", &HEAT_NFO.replace("</movie>", "<lockdata>true</lockdata></movie>"), OLD);
+    s.file("Elsewhere/Heat (1995).mkv", 300_000);
+    s.text("Elsewhere/Heat (1995).nfo", "not an NFO", OLD);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+    let files = s.catalog.location_files(s.location).await.unwrap();
+    let elsewhere = files.iter().find(|f| f.path == "Elsewhere/Heat (1995).mkv").unwrap();
+    // The copy whose NFO gave the fields is away.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET missing_since = 1 WHERE path = 'Heat (1995)/Heat (1995).mkv'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let name_of = |_: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
+    let nfo = elsewhere.nfo.clone().unwrap();
+    assert!(!nfo.said);
+    s.catalog.set_nfo(elsewhere.id, Some(&nfo), None, &name_of).await.unwrap();
+    let (summary, _, _, _, locked) = s.work_fields("Heat").await;
+    assert_eq!(
+        (summary.as_deref(), locked),
+        (Some("A group of professional bank robbers start to feel the heat."), true)
+    );
+}
+
 /// Saved videos often share a title and year: an episode's entry names
 /// each, but they stay apart, grouped by their files' names.
 #[tokio::test]
