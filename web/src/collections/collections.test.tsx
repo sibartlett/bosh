@@ -722,6 +722,7 @@ test("deleting a playlist asks first: Cancel goes back to More, a refusal is sai
   const again = await screen.findByRole("dialog", { name: "Delete Family Night?" });
   await user.click(within(again).getByRole("button", { name: "Delete the playlist" }));
   expect(await within(again).findByText("The playlist wasn't deleted.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(within(again).getByRole("button", { name: "Cancel" })));
 
   refuse = false;
   await user.click(within(again).getByRole("button", { name: "Delete the playlist" }));
