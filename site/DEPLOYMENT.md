@@ -36,6 +36,9 @@ keys relative to that directory and the correct content types, including
 `/demo/media/` and supports byte ranges. It serves the demo shell for deep
 links under `/demo/`.
 
+Turn on **Always Use HTTPS** for the zone, so plain-HTTP requests redirect. Static
+responses carry HSTS from [`public/_headers`](public/_headers).
+
 ## Screenshot refresh
 
 Run `bun run screenshots` from `site/` on a machine with Chrome and `cwebp`.

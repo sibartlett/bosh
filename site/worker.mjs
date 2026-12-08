@@ -13,7 +13,8 @@ export default {
       url.pathname.startsWith("/demo/") &&
       !/^\/demo\/(?:assets|avatars|media)(?:\/|$)/.test(url.pathname) &&
       !url.pathname.split("/").at(-1).includes(".") &&
-      request.headers.get("Accept")?.includes("text/html")
+      // Browsers' script requests carry Sec-Fetch-Dest; link-preview fetchers often send no HTML Accept.
+      (request.headers.get("Accept")?.includes("text/html") || !request.headers.has("Sec-Fetch-Dest"))
     ) {
       return env.ASSETS.fetch(new Request(new URL("/demo/", url), { method: request.method }));
     }

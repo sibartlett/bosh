@@ -136,7 +136,9 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
       ]);
     });
 
-    if (capture.file?.endsWith(".jpg")) {
+    const format = outputFile(capture).split(".").at(-1);
+    if (format !== "jpg" && format !== "webp") throw new Error(`Unsupported capture format: ${format}`);
+    if (format === "jpg") {
       const jpeg = resolve(directory, capture.file);
       await page.screenshot({ path: jpeg, type: "jpeg", quality: 85, animations: "disabled" });
       return jpeg;

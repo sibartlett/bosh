@@ -1,7 +1,6 @@
 import { createElement } from "react";
 import { setApiTransport } from "../web/src/api";
 import { mount } from "../web/src/mount";
-import icon from "../web/src/brand/icon.svg";
 import { chooseTarget } from "../web/src/remote/socket";
 import { startDevices } from "./cast-controls";
 import { demoUrl, mediaUrl } from "./catalog";
@@ -12,8 +11,6 @@ import { lineup } from "./schedule";
 import { reset } from "./state";
 import { DemoTools } from "./DemoTools";
 import "./demo.css";
-
-document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = icon;
 
 function restartDemo() {
   reset();

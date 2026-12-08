@@ -1,24 +1,11 @@
 ---
 import "../styles/site.css";
 
-const { title, description } = Astro.props;
-const origin = "https://bosh.media";
-const canonical = new URL(Astro.url.pathname, origin).href;
-const socialImage = `${origin}/assets/social.jpg`;
-const software = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "Bosh",
-  applicationCategory: "MultimediaApplication",
-  applicationSubCategory: "Media server",
-  operatingSystem: "Linux, macOS, Windows",
-  description,
-  url: `${origin}/`,
-  image: socialImage,
-  isAccessibleForFree: true,
-  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-  sameAs: ["https://github.com/sibartlett/bosh"],
-};
+const { title, description, image, imageAlt, structuredData } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const imageUrl = image && new URL(image, Astro.site).href;
+// JSON.stringify leaves "<" alone, which could close the script element early.
+const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", "\\u003c");
 ---
 <!doctype html>
 <html lang="en">
@@ -35,12 +22,16 @@ const software = {
   <meta property="og:title" content={title} />
   <meta property="og:description" content={description} />
   <meta property="og:url" content={canonical} />
-  <meta property="og:image" content={socialImage} />
-  <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="Bosh Home showing the fictional movie Low Water" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <script type="application/ld+json" set:html={JSON.stringify(software)} />
+  {imageUrl && (
+    <>
+      <meta property="og:image" content={imageUrl} />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content={imageAlt} />
+      <meta name="twitter:card" content="summary_large_image" />
+    </>
+  )}
+  {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
