@@ -716,8 +716,10 @@ Jellyfin-compatible API.
 **Never through a token**, whatever its scopes, only in the web client's own
 session:
 
-- the account's own sign-in name, password, PINs, two-step sign-in,
-  sessions and tokens;
+- the account's own sign-in name (changing it; the Jellyfin-compatible
+  API gives the main profile's as its user's `Name`, as Jellyfin gives a
+  username: [jellyfin.md](jellyfin.md#profiles-and-users)), password,
+  PINs, two-step sign-in, sessions and tokens;
 - the owner's and administrators' roles;
 - anything that holds the server's secrets: its settings, connections'
   settings and secrets, pairings and sharing, the transcoder's settings,
@@ -833,7 +835,8 @@ in from Pley: the two servers stay separate.
   by the connection's own address. Behind a proxy every request shares
   that address, so the limits per address act as limits for everyone.
 - Sign-in names, passwords, PINs, codes, tokens and keys never appear in
-  logs, errors or answers.
+  logs, errors or answers, but for the main profile's sign-in name as the
+  Jellyfin-compatible API's `UserDto.Name`, to that account's own tokens.
 - The pages that sign in, approve and manage accounts load nothing from
   outside the server.
 - A change of role or limits applies to the profile's sessions and tokens

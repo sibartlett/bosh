@@ -1491,7 +1491,7 @@ pub(crate) async fn session_list(
             .filter(|session| playback.queue_owner(*session) == Some(who.profile))
             .map(|session| playback.queue_items(session))
             .unwrap_or_default();
-        let seen = Seen { who, device_id: session_device, user, user_name, language, now: &now, queue };
+        let seen = Seen { device_id: session_device, user, user_name, language, now: &now, queue };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
     }
     // The caller's own, as Jellyfin always lists it, though it's no
@@ -1517,7 +1517,7 @@ pub(crate) async fn session_list(
             Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,
             None => None,
         };
-        let seen = Seen { who, device_id, user, user_name, language, now: &now, queue: Default::default() };
+        let seen = Seen { device_id, user, user_name, language, now: &now, queue: Default::default() };
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }
     let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
@@ -1557,8 +1557,6 @@ fn hide_unseen(session: &mut SessionInfo, shown: &HashMap<Uuid, Shown>, queued: 
 
 /// What a session's listing says beside its target.
 struct Seen<'a> {
-    /// Who it's listed to.
-    who: Who,
     device_id: String,
     /// The profile it's listed as ([`user_of`]), and its name.
     user: Option<Uuid>,
