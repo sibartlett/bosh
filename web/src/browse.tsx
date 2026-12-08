@@ -62,6 +62,7 @@ export function Picture(props: {
   widths?: readonly number[];
   sizes?: string;
   eager?: boolean;
+  onLoad?: () => void;
   onError?: () => void;
 }) {
   const [loaded, setLoaded] = useState(false);
@@ -79,7 +80,10 @@ export function Picture(props: {
       height={props.height ?? undefined}
       loading={props.eager ? "eager" : "lazy"}
       decoding="async"
-      onLoad={() => setLoaded(true)}
+      onLoad={() => {
+        setLoaded(true);
+        props.onLoad?.();
+      }}
       onError={props.onError}
     />
   );

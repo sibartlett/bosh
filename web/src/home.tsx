@@ -13,7 +13,7 @@ import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
-import { wideWidths } from "./pictures";
+import { cancelPreload, preload, wideWidths } from "./pictures";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
@@ -287,6 +287,13 @@ function ContinueRow({
 
 type HomeFeature = components["schemas"]["HomeFeature"];
 
+// A slide's backdrop is laid out across the page; it and the ones fetched
+// ahead are asked for at this size, so they're the same in the cache.
+const backdropSizes = "100vw";
+
+// How long a backdrop, shown or fetched ahead, may keep the next waiting.
+const fetchAheadWait = 10_000;
+
 function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
   const { t } = useTranslation("home");
   // The work shown stays shown as arrivals come in during a scan.
@@ -299,6 +306,67 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     items.findIndex(({ work }) => work.id === selected),
   );
   const { work, library, season } = items[index]!;
+  // Every slide's backdrop is fetched once the one shown has come (or
+  // failed, or there's none, or kept it waiting too long), one at a time
+  // from the shown one on, so moving doesn't wait for it, nor does what's
+  // on screen.
+  const shown = work.backdrop?.address;
+  const [came, setCame] = useState<string | null>(null);
+  const settled = !shown || came === shown;
+  useEffect(() => {
+    if (settled || !shown) return;
+    const timer = window.setTimeout(() => setCame(shown), fetchAheadWait);
+    return () => window.clearTimeout(timer);
+  }, [settled, shown]);
+  // The addresses fetched, tried or under way, and the one under way.
+  const fetched = useRef(new Set<string>());
+  const fetching = useRef<{ address: string; image: HTMLImageElement; timer: number } | null>(null);
+  const [fetchedCount, setFetchedCount] = useState(0);
+  useEffect(() => {
+    const under = fetching.current;
+    // One whose slide has gone is let go, to be fetched again if it's back.
+    if (under && !items.some(({ work }) => work.backdrop?.address === under.address)) {
+      cancelPreload(under.image);
+      window.clearTimeout(under.timer);
+      fetched.current.delete(under.address);
+      fetching.current = null;
+    }
+    if (!settled) return;
+    if (shown) fetched.current.add(shown);
+    if (fetching.current) return;
+    const next = [...items.slice(index), ...items.slice(0, index)]
+      .map(({ work }) => work.backdrop)
+      .find((backdrop) => backdrop && !fetched.current.has(backdrop.address));
+    if (!next) return;
+    fetched.current.add(next.address);
+    const image = preload(next.address, next.width, wideWidths, backdropSizes);
+    // The next once this one has come or failed. One that keeps it waiting
+    // too long is let go: its slide fetches it when it's shown.
+    const done = () => {
+      if (fetching.current?.image !== image) return;
+      window.clearTimeout(fetching.current.timer);
+      fetching.current = null;
+      setFetchedCount((count) => count + 1);
+    };
+    const timer = window.setTimeout(() => {
+      cancelPreload(image);
+      done();
+    }, fetchAheadWait);
+    fetching.current = { address: next.address, image, timer };
+    image.addEventListener("load", done);
+    image.addEventListener("error", done);
+  }, [settled, shown, items, index, fetchedCount]);
+  useEffect(
+    () => () => {
+      if (fetching.current) {
+        cancelPreload(fetching.current.image);
+        window.clearTimeout(fetching.current.timer);
+      }
+      fetching.current = null;
+      fetched.current.clear();
+    },
+    [],
+  );
   const name = libraries.find((entry) => entry.id === library)?.name;
   const details = `/works/${work.id}`;
   const move = (step: number) => {
@@ -341,8 +409,10 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
             src={work.backdrop.address}
             srcWidth={work.backdrop.width}
             widths={wideWidths}
-            sizes="100vw"
+            sizes={backdropSizes}
             eager
+            onLoad={() => setCame(shown ?? null)}
+            onError={() => setCame(shown ?? null)}
           />
         )}
         <div className="feature-top">

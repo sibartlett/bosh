@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { Shelf } from "./browse";
+import { fillEvery, Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
@@ -196,6 +196,175 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/s1");
   await user.click(within(hero).getByRole("button", { name: "Previous title" }));
   expect(within(hero).getByRole("heading", { name: "Heat" })).toBeTruthy();
+});
+
+test("Home's carousel fetches every slide's backdrop, one at a time once the one shown has come, and each new arrival's once", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  const fetched: HTMLImageElement[] = [];
+  vi.stubGlobal(
+    "Image",
+    class extends window.Image {
+      done = false;
+      constructor() {
+        super();
+        this.addEventListener("load", () => (this.done = true));
+        fetched.push(this);
+      }
+      override get complete() {
+        return this.done;
+      }
+    },
+  );
+  const addresses = () => fetched.map((image) => image.getAttribute("src"));
+  const backdrop = (id: string) => ({
+    address: `/api/v1/works/${id}/artwork/backdrop?v=cd`,
+    width: 1920,
+    height: 1080,
+    hash: "cd",
+  });
+  const heatBackdrop = "/api/v1/works/w1/artwork/backdrop?v=cd";
+  const ronin = work("w2", "Ronin", 1998, { backdrop: backdrop("w2") });
+  const tenet = work("w3", "Tenet", 2020, { backdrop: backdrop("w3") });
+  const sneakers = work("w4", "Sneakers", 1992, { backdrop: backdrop("w4") });
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/home": () => {
+      asked += 1;
+      const featured = [heat, ronin, work("w5", "Pi", 1998), tenet];
+      if (asked > 1) featured.push(sneakers);
+      return { status: 200, body: { rows: [], featured: featured.map((w) => ({ work: w, library: "l1" })) } };
+    },
+  });
+  start("/");
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  const shown = hero.querySelector<HTMLImageElement>("img.backdrop")!;
+  expect(shown.getAttribute("src")).toBe(heatBackdrop);
+  // Nothing more while the shown one comes.
+  expect(fetched).toEqual([]);
+
+  fireEvent.load(shown);
+  await waitFor(() => expect(addresses()).toEqual([backdrop("w2").address]));
+
+  // The next once that one has come.
+  fireEvent.load(fetched[0]!);
+  await waitFor(() => expect(addresses()).toEqual([backdrop("w2").address, backdrop("w3").address]));
+  fireEvent.load(fetched[1]!);
+
+  // A scan brings Sneakers: only its backdrop is fetched.
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  await vi.waitFor(() => expect(within(hero).getByText("1 / 5")).toBeTruthy());
+  await vi.advanceTimersByTimeAsync(fillEvery + 1000);
+  expect(addresses()).toEqual([backdrop("w2").address, backdrop("w3").address, backdrop("w4").address]);
+  // As the slide will ask for it, so it's the one cached.
+  expect(shown.getAttribute("sizes")).toBe("100vw");
+  for (const image of fetched) {
+    const address = image.getAttribute("src")!;
+    expect(image.getAttribute("srcset")).toBe(shown.getAttribute("srcset")!.replaceAll(heatBackdrop, address));
+    expect(image.getAttribute("sizes")).toBe("100vw");
+  }
+
+  // Left, the one still coming is let go; those come stay.
+  cleanup();
+  expect(fetched.map((image) => image.hasAttribute("src"))).toEqual([true, true, false]);
+});
+
+test("Home's carousel moves on past a backdrop that fails, and lets go of one whose slide has gone", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  const fetched: HTMLImageElement[] = [];
+  vi.stubGlobal(
+    "Image",
+    class extends window.Image {
+      constructor() {
+        super();
+        fetched.push(this);
+      }
+    },
+  );
+  const backdrop = (id: string) => ({
+    address: `/api/v1/works/${id}/artwork/backdrop?v=cd`,
+    width: 1920,
+    height: 1080,
+    hash: "cd",
+  });
+  const ronin = work("w2", "Ronin", 1998, { backdrop: backdrop("w2") });
+  const tenet = work("w3", "Tenet", 2020, { backdrop: backdrop("w3") });
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/home": () => {
+      asked += 1;
+      const featured = asked > 1 ? [heat, ronin] : [heat, ronin, tenet];
+      return { status: 200, body: { rows: [], featured: featured.map((w) => ({ work: w, library: "l1" })) } };
+    },
+  });
+  start("/");
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  fireEvent.load(hero.querySelector("img.backdrop")!);
+  await waitFor(() => expect(fetched.map((image) => image.getAttribute("src"))).toEqual([backdrop("w2").address]));
+
+  // Ronin's fails: Tenet's is next.
+  fireEvent.error(fetched[0]!);
+  await waitFor(() => expect(fetched[1]?.getAttribute("src")).toBe(backdrop("w3").address));
+
+  // A scan takes Tenet off the carousel while its backdrop comes.
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  await vi.waitFor(() => expect(within(hero).getByText("1 / 2")).toBeTruthy());
+  expect(fetched[1]!.hasAttribute("src")).toBe(false);
+  expect(fetched).toHaveLength(2);
+});
+
+test("Home's carousel lets go of a backdrop that's too slow, and waits while a slide moved to brings its own", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const fetched: HTMLImageElement[] = [];
+  vi.stubGlobal(
+    "Image",
+    class extends window.Image {
+      constructor() {
+        super();
+        fetched.push(this);
+      }
+    },
+  );
+  const backdrop = (id: string) => ({
+    address: `/api/v1/works/${id}/artwork/backdrop?v=cd`,
+    width: 1920,
+    height: 1080,
+    hash: "cd",
+  });
+  const featured = [
+    heat,
+    work("w2", "Ronin", 1998, { backdrop: backdrop("w2") }),
+    work("w3", "Tenet", 2020, { backdrop: backdrop("w3") }),
+    work("w4", "Sneakers", 1992, { backdrop: backdrop("w4") }),
+  ];
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [], featured: featured.map((w) => ({ work: w, library: "l1" })) },
+    }),
+  });
+  start("/");
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  fireEvent.load(hero.querySelector("img.backdrop")!);
+  await waitFor(() => expect(fetched).toHaveLength(1));
+
+  // Ronin's takes too long: it's let go, and Tenet's is next.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(fetched[0]!.hasAttribute("src")).toBe(false);
+  await waitFor(() =>
+    expect(fetched.map((image) => image.getAttribute("src"))).toEqual([null, backdrop("w3").address]),
+  );
+
+  // Moved to Ronin, nothing more is fetched until its own has come.
+  fireEvent.click(within(hero).getByRole("button", { name: "Next title" }));
+  const shown = hero.querySelector<HTMLImageElement>("img.backdrop")!;
+  expect(shown.getAttribute("src")).toBe(backdrop("w2").address);
+  fireEvent.load(fetched[1]!);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(fetched).toHaveLength(2);
+  fireEvent.load(shown);
+  await waitFor(() => expect(fetched[2]?.getAttribute("src")).toBe(backdrop("w4").address));
 });
 
 test("Play's ▾ plays from the start, just this time", async () => {

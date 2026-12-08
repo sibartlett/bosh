@@ -43,3 +43,35 @@ export function sized(
   const set = srcSet(picture.address, picture.width, widths);
   return set ? { srcSet: set, sizes } : {};
 }
+
+/**
+ * Fetches `address` as a picture `width` wide offered at `widths` and laid
+ * out as `sizes` would be, so it's in the browser's cache when a `Picture`
+ * with the same ones is shown. Quietly, behind what's on screen. Undo it
+ * with `cancelPreload` if it's no longer wanted.
+ */
+export function preload(
+  address: string,
+  width: number | null | undefined,
+  widths: readonly number[],
+  sizes: string,
+): HTMLImageElement {
+  const image = new Image();
+  image.decoding = "async";
+  image.fetchPriority = "low";
+  const set = srcSet(address, width, widths);
+  if (set) {
+    image.sizes = sizes;
+    image.srcset = set;
+  }
+  image.src = address;
+  return image;
+}
+
+/** Stops a `preload` still under way; one already fetched stays cached. */
+export function cancelPreload(image: HTMLImageElement) {
+  if (image.complete) return;
+  // `src` first: without `srcset`, it alone would be fetched.
+  image.removeAttribute("src");
+  image.removeAttribute("srcset");
+}
