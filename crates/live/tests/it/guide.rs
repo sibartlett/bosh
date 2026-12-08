@@ -143,8 +143,14 @@ async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
 
 #[tokio::test]
 async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
-    let first =
-        guide_of(&[programme("first.uk", 60, 180, "Old"), programme("second.uk", 6000, 6060, "Later")].concat());
+    let first = guide_of(
+        &[
+            programme("first.uk", 60, 180, "Old"),
+            programme("first.uk", 310, 315, "Gap"),
+            programme("second.uk", 6000, 6060, "Later"),
+        ]
+        .concat(),
+    );
     let setup = Setup::new(first).await;
     // One long over, as a guide that's always cut off would leave.
     let past = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap().as_millisecond() - 8 * 3_600_000;
@@ -159,13 +165,18 @@ async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(setup.titles().await, ["Later", "Old", "Past"]);
+    assert_eq!(setup.titles().await, ["Gap", "Later", "Old", "Past"]);
 
     // More than a write's worth (2,000) before the cut: the first channel's
     // five-minute programmes from an hour on, then the second's.
     let programmes: String = ["first.uk", "second.uk"]
         .iter()
-        .flat_map(|c| (0..1_100).map(move |i| programme(c, 60 + 5 * i, 65 + 5 * i, &format!("{c} {i}"))))
+        // The first's 50th left out: a gap.
+        .flat_map(|c| {
+            (0..1_100)
+                .filter(move |i| (*c, *i) != ("first.uk", 50))
+                .map(move |i| programme(c, 60 + 5 * i, 65 + 5 * i, &format!("{c} {i}")))
+        })
         .collect();
     let cut = guide_of(&programmes);
     let at = cut.find("second.uk 1000").unwrap();
@@ -173,7 +184,9 @@ async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
     assert!(setup.live.refresh_guide(setup.guide).await.is_err());
     let titles = setup.titles().await;
     assert!(titles.contains(&"Later".to_owned()), "what nothing new overlaps stays");
+    assert!(titles.contains(&"Gap".to_owned()), "between new programs, too");
     assert!(!titles.contains(&"Old".to_owned()), "what the programs written overlap goes");
     assert!(!titles.contains(&"Past".to_owned()), "what's long over goes");
     assert!(titles.contains(&"first.uk 0".to_owned()), "a write's worth was kept");
+    assert!(titles.contains(&"second.uk 999".to_owned()), "and what was read after it");
 }

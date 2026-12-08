@@ -153,6 +153,9 @@ pub fn read<R: BufRead>(
     mut program_read: impl FnMut(Entry) -> bool,
 ) -> Result<(), ReadError> {
     let mut reader = Reader::from_reader(input);
+    // Providers write `Tom & Jerry` as it is: read as written, rather than
+    // the whole guide refused for it.
+    reader.config_mut().allow_dangling_amp = true;
     let mut wanted_fn = Some(wanted);
     let mut keep: HashSet<String> = HashSet::new();
     let mut buf = Vec::new();
@@ -180,17 +183,7 @@ pub fn read<R: BufRead>(
     // the guide.
     let mut depth = 0usize;
     loop {
-        let event = match reader.read_event_into(&mut buf) {
-            Ok(event) => event,
-            // A reference not closed is cut off only where the guide ends
-            // (a provider's `Tom & Jerry` isn't).
-            Err(quick_xml::Error::IllFormed(IllFormedError::UnclosedReference))
-                if rooted && reader.get_mut().fill_buf().is_ok_and(<[u8]>::is_empty) =>
-            {
-                return Err(ReadError::CutOff);
-            }
-            Err(err) => return Err(fail(rooted)(err)),
-        };
+        let event = reader.read_event_into(&mut buf).map_err(fail(rooted))?;
         match &event {
             Event::Start(_) => depth += 1,
             Event::End(_) => depth = depth.saturating_sub(1),
@@ -581,9 +574,10 @@ mod tests {
             assert!(matches!(cut(at), Err(ReadError::CutOff)), "cut {why}");
         }
         assert!(cut(GUIDE.len()).is_ok());
-        // A provider's `&` alone, in a guide that ends, isn't a cut.
+        // A provider's `&` alone is read as written.
         let amp = GUIDE.replace("Episode 7", "Tom & Jerry");
-        assert!(matches!(read_all(amp.as_bytes(), window(), &["bbc1.uk"]), Err(ReadError::Xml(_))));
+        let (_, programs) = read_all(amp.as_bytes(), window(), &["bbc1.uk"]).unwrap();
+        assert_eq!(programs[0].subtitle.as_deref(), Some("Tom & Jerry"));
     }
 
     #[test]

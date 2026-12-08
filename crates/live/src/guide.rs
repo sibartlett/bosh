@@ -20,6 +20,10 @@ const PROGRAMS_A_DAY: usize = 200;
 /// Programs written in one transaction, so a large guide never holds the
 /// database's writer for long.
 const PROGRAMS_A_WRITE: usize = 2_000;
+/// How long before a program the guide had a new one that overlaps it may
+/// start, after a read that failed part way: longer ones are rare, and a
+/// whole read tidies them.
+const OVERLAP_LOOKED_BACK: i64 = 12 * 3_600_000;
 
 /// A guide, as administrators see it.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -186,7 +190,7 @@ impl Live {
         // Written as they come, a batch at a time, each marked with this
         // refresh; those it didn't see go at the end.
         let mut stream = source.programs(&wanted, window);
-        let mut failed = loop {
+        let failed = loop {
             let program = match stream.next().await {
                 Some(Ok(program)) => program,
                 Some(Err(err)) => {
@@ -201,25 +205,17 @@ impl Live {
                 batch.push(program);
             }
             if batch.len() >= PROGRAMS_A_WRITE {
-                match self.write_programs(id, now, &mut batch).await {
-                    Ok(written) => kept += written,
-                    Err(err) => break Some(err),
-                }
+                kept += self.write_programs(id, now, &mut batch).await?;
             }
         };
         drop(stream);
         // Those read whole before a failure are written too: the reader
         // gives only programmes that ended.
-        match self.write_programs(id, now, &mut batch).await {
-            Ok(written) => kept += written,
-            Err(err) => failed = failed.or(Some(err)),
-        }
+        kept += self.write_programs(id, now, &mut batch).await?;
         // A read that fails part way (a guide cut off before its end) leaves
         // the programs it had: those it didn't see go only after a whole read.
         if let Some(err) = failed {
-            if let Err(tidy) = self.after_part_read(id, now, now - KEPT_BEHIND).await {
-                tracing::warn!(guide = %id, "a guide read part way can't be tidied: {tidy}");
-            }
+            self.after_part_read(id, now, now - KEPT_BEHIND).await;
             return Err(err);
         }
 
@@ -246,34 +242,39 @@ impl Live {
     }
 
     /// After a read of a guide that failed part way, with what came before
-    /// it written: on each channel written, the programs it had within the
-    /// span written go, as do those over before `kept_from`, so a guide
-    /// that's always cut off neither shows two programs at once nor keeps
-    /// its past for ever. The rest stay until a whole read.
-    async fn after_part_read(&self, id: Uuid, seen: i64, kept_from: i64) -> Result<(), LiveError> {
-        let mut tx = self.0.db.write().await?;
-        // Each channel's span once, so each program it had is looked at once.
-        sqlx::query!(
-            "WITH written AS MATERIALIZED (
-                 SELECT channel, MIN(start) AS first, MAX(stop) AS last FROM live_programs
-                 WHERE guide = ?1 AND seen = ?2 GROUP BY channel)
-             DELETE FROM live_programs WHERE guide = ?1 AND seen != ?2
-               AND (stop <= ?3 OR EXISTS (SELECT 1 FROM written w WHERE w.channel = live_programs.channel
-                                            AND live_programs.start < w.last AND w.first < live_programs.stop))",
-            id,
-            seen,
-            kept_from
-        )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
+    /// it written: the programs it had that those overlap go, as do those
+    /// over before `kept_from`, so a guide that's always cut off neither
+    /// shows two programs at once nor keeps its past for ever. The rest stay
+    /// until a whole read. What fails here is logged: the read's failure is
+    /// the refresh's.
+    async fn after_part_read(&self, id: Uuid, seen: i64, kept_from: i64) {
+        let tidied = async {
+            let mut tx = self.0.db.write().await?;
+            // A new program is looked for from `OVERLAP_LOOKED_BACK` before
+            // each the guide had, so each looks at a few hours of its channel.
+            sqlx::query!(
+                "DELETE FROM live_programs AS o WHERE o.guide = ?1 AND o.seen != ?2
+                   AND (o.stop <= ?3 OR EXISTS (SELECT 1 FROM live_programs n
+                          WHERE n.guide = ?1 AND n.channel = o.channel
+                            AND n.start > o.start - ?4 AND n.start < o.stop
+                            AND n.seen = ?2 AND n.stop > o.start))",
+                id,
+                seen,
+                kept_from,
+                OVERLAP_LOOKED_BACK
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Ok::<_, LiveError>(())
+        };
+        if let Err(err) = tidied.await {
+            tracing::warn!(guide = %id, "a guide read part way can't be tidied: {err}");
+        }
         self.0.on_air.forget();
-        // The guide's channels were written before its programs were read.
-        self.rebuild().await?;
         if let Err(err) = self.match_programs(Some(id)).await {
             tracing::warn!(guide = %id, "a guide's programs can't be matched to works: {err}");
         }
-        Ok(())
     }
 
     /// Writes a batch of a guide's programs, marked as seen by the refresh
