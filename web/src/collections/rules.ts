@@ -6,6 +6,7 @@
 import { count, date, orList } from "../format";
 import { i18n, locale, t } from "../i18n";
 import { starWords } from "../myList/myList";
+import { languageName } from "../names";
 
 /** A value as the server keeps it. */
 export type Value = string | number | boolean;
@@ -391,41 +392,6 @@ export function opName(op: string): string {
 /** A choice's name: "4K", "Unwatched". */
 export function choiceName(value: string): string {
   return has(`rules.choices.${value}`) ? say(`rules.choices.${value}`) : value;
-}
-
-/** A language's name from its three letters ("eng" → "English"). */
-export function languageName(code: string): string {
-  const two: Record<string, string> = {
-    eng: "en",
-    spa: "es",
-    fra: "fr",
-    fre: "fr",
-    deu: "de",
-    ger: "de",
-    ita: "it",
-    por: "pt",
-    jpn: "ja",
-    kor: "ko",
-    zho: "zh",
-    chi: "zh",
-    hin: "hi",
-    rus: "ru",
-    ara: "ar",
-    nld: "nl",
-    dut: "nl",
-    swe: "sv",
-    nor: "no",
-    dan: "da",
-    fin: "fi",
-    pol: "pl",
-    tur: "tr",
-    heb: "he",
-  };
-  try {
-    return new Intl.DisplayNames([locale()], { type: "language" }).of(two[code] ?? code) ?? code;
-  } catch {
-    return code;
-  }
 }
 
 /** A kind, counted: "movies", "1 movie". */

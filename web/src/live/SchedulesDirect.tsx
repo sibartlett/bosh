@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api, call } from "../api";
 import { count } from "../format";
-import { countryName } from "../limits/data";
+import { countryName } from "../names";
 import { AreaHead, asError, fieldError, Section, useSay } from "../settings/common";
 import { serverSettingsQuery } from "../settings/ServerArea";
 import { connectionsQuery } from "../settings/tmdb";

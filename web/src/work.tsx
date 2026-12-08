@@ -46,7 +46,8 @@ import { NothingHere } from "./nothingHere";
 import { FromTheStart, PlayButton } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { useSetCurrentLibrary } from "./shell";
-import { languageName, subtitleLabel } from "./subtitles";
+import { languageName } from "./names";
+import { subtitleLabel } from "./subtitles";
 import { MissingArt, Picture } from "./browse";
 import { wideWidths } from "./pictures";
 import {

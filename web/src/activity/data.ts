@@ -12,6 +12,7 @@ import { qualityName } from "../quality";
 import type { components } from "../schema";
 import { pagedQuery } from "../queries";
 import { codecName, mbps, outWords, rangeName } from "../player/playbackWords";
+import { languageName } from "../names";
 
 export type Range = "24h" | "7d" | "30d";
 export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
@@ -216,42 +217,6 @@ function containerName(container: string | null | undefined): string {
   const key = `activity:containers.${first}`;
   return /^[a-z0-9]+$/.test(first) && i18n.exists(key) ? t(key as "activity:containers.matroska") : first.toUpperCase();
 }
-
-/** A language's name in the language shown, from its code ("eng", "en"). */
-function languageName(code: string): string {
-  try {
-    const names = new Intl.DisplayNames([i18n.language], { type: "language" });
-    return names.of(code.length === 3 ? (THREE[code] ?? code) : code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** The three-letter codes files carry most, as two. */
-const THREE: Record<string, string> = {
-  eng: "en",
-  fre: "fr",
-  fra: "fr",
-  ger: "de",
-  deu: "de",
-  spa: "es",
-  ita: "it",
-  jpn: "ja",
-  kor: "ko",
-  chi: "zh",
-  zho: "zh",
-  por: "pt",
-  rus: "ru",
-  dut: "nl",
-  nld: "nl",
-  swe: "sv",
-  nor: "no",
-  dan: "da",
-  fin: "fi",
-  pol: "pl",
-  hin: "hi",
-  ara: "ar",
-};
 
 /** Why it plays as it does, in Activity's words (about the player, not this browser). */
 export function reasonWords(reason: string): string {

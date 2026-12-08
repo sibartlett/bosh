@@ -2,6 +2,7 @@
 // the same lists as setup's "Your server" step (mockups/web/signin.html),
 // with whatever the server has already kept, so it's never hidden.
 import { locale, t } from "../i18n";
+import { countryName } from "../names";
 
 /** BCP 47 tags, each named in its own language. */
 const languages = ["de", "en", "es", "fr", "it", "nl", "pt", "sv", "ja"];
@@ -27,16 +28,6 @@ export function languageName(tag: string): string {
     first = name.charAt(0).toUpperCase();
   }
   return first + name.slice(1);
-}
-
-/** A language's name in the interface's language ("French"). */
-export function languageNameShown(tag: string): string {
-  return named("language", tag, locale());
-}
-
-/** A country's name in the interface's language. */
-export function countryName(code: string): string {
-  return named("region", code, locale());
 }
 
 /** The languages to choose from, by name, with `current` among them. */

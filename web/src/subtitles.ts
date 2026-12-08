@@ -1,23 +1,13 @@
 // The Subtitles menu's words (specs/web.md#the-player): the server lists a
 // copy's tracks; these name them, and fetch those shown beside the stream.
-import { locale, t } from "./i18n";
+import { t } from "./i18n";
 import type { components } from "./schema";
+import { languageName } from "./names";
 
 export type SubtitleTrack = components["schemas"]["SubtitleTrackInfo"];
 
 /** How often subtitles still being read are fetched again. */
 export const AGAIN_EVERY_MS = 5_000;
-
-/** A language's name in the language shown, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
-export function languageName(code: string): string {
-  try {
-    const name = new Intl.DisplayNames(locale(), { type: "language" }).of(code);
-    if (name && name.toLowerCase() !== code.toLowerCase()) return name;
-  } catch {
-    // Not a code the browser takes.
-  }
-  return code;
-}
 
 /** A track's name in the menu: "English · SDH", "French · Forced", "Commentary", "English · File" (a subtitle file beside the video). */
 export function subtitleLabel(track: SubtitleTrack): string {

@@ -45,10 +45,11 @@ import {
   useFlash,
   useSay,
 } from "./common";
-import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
+import { countryChoices, followsServer, languageChoices, languageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
 import { LibraryBackground, PreviewsLine } from "./BackgroundWork";
 import { serverSettingsQuery } from "./ServerArea";
+import { countryName } from "../names";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
 type Folder = components["schemas"]["LocationInfo"];

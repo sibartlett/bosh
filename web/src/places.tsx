@@ -4,21 +4,13 @@
 // here, in the person's language. The address always stays, in mono.
 import type { ReactElement } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { locale, t } from "./i18n";
+import { t } from "./i18n";
 import type { components } from "./schema";
 import { cx } from "./ui/cx";
+import { countryName } from "./names";
 
 export type Place = components["schemas"]["PlaceView"];
 type PlacesBy = components["schemas"]["PlacesByView"];
-
-/** A country's name in the person's language; its code when the browser has none. */
-export function countryName(code: string): string {
-  try {
-    return new Intl.DisplayNames([locale()], { type: "region" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
 
 /**
  * Where an address is, in words: "Portugal", "Private network",

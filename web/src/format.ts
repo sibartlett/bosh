@@ -2,7 +2,7 @@
 // picture, an audio track. In the language shown (specs/web.md#languages):
 // the words from its catalog, numbers and dates through its `Intl`.
 import { locale, t } from "./i18n";
-import { languageName } from "./subtitles";
+import { languageName } from "./names";
 
 /** "2 hr 10 min", "42 min", "under a minute". */
 export function duration(ms: number): string {

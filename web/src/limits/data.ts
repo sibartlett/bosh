@@ -114,15 +114,6 @@ export function ratingFor(system: RatingSystem | undefined, age: number): string
   return (under.at(-1) ?? system.ratings[0])?.rating ?? null;
 }
 
-/** A country's name in the language shown ("United Kingdom"), from its ISO code. */
-export function countryName(code: string): string {
-  try {
-    return new Intl.DisplayNames([locale()], { type: "region" }).of(code.toUpperCase()) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 /** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */
 export function startingCountry(
   systems: readonly RatingSystem[],
