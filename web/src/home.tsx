@@ -291,6 +291,9 @@ type HomeFeature = components["schemas"]["HomeFeature"];
 // ahead are asked for at this size, so they're the same in the cache.
 const backdropSizes = "100vw";
 
+// How long a backdrop fetched ahead may keep the next one waiting.
+const fetchAheadWait = 10_000;
+
 function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
   const { t } = useTranslation("home");
   // The work shown stays shown as arrivals come in during a scan.
@@ -306,42 +309,56 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
   // Every slide's backdrop is fetched once the one shown has come (or
   // failed, or there's none), one at a time from the shown one on, so moving
   // doesn't wait for it, nor does what's on screen.
-  const [shownSettled, setShownSettled] = useState(false);
-  const settled = shownSettled || !work.backdrop;
+  const shown = work.backdrop?.address;
+  const [came, setCame] = useState<string | null>(null);
+  const settled = !shown || came === shown;
   // The addresses fetched or under way, and the one under way.
   const fetched = useRef(new Set<string>());
-  const fetching = useRef<{ address: string; image: HTMLImageElement } | null>(null);
+  const fetching = useRef<{ address: string; image: HTMLImageElement; timer: number } | null>(null);
+  // Those still coming, the one under way and any it stopped waiting for.
+  const coming = useRef(new Set<HTMLImageElement>());
   const [fetchedCount, setFetchedCount] = useState(0);
-  const shown = work.backdrop?.address;
   useEffect(() => {
-    if (!settled) return;
-    if (shown) fetched.current.add(shown);
     const under = fetching.current;
-    if (under) {
-      // One whose slide has gone is let go, to be fetched again if it's back.
-      if (items.some(({ work }) => work.backdrop?.address === under.address)) return;
+    // One whose slide has gone is let go, to be fetched again if it's back.
+    if (under && !items.some(({ work }) => work.backdrop?.address === under.address)) {
       cancelPreload(under.image);
+      coming.current.delete(under.image);
+      window.clearTimeout(under.timer);
       fetched.current.delete(under.address);
       fetching.current = null;
     }
+    if (!settled) return;
+    if (shown) fetched.current.add(shown);
+    if (fetching.current) return;
     const next = [...items.slice(index), ...items.slice(0, index)]
       .map(({ work }) => work.backdrop)
       .find((backdrop) => backdrop && !fetched.current.has(backdrop.address));
     if (!next) return;
     fetched.current.add(next.address);
     const image = preload(next.address, next.width, wideWidths, backdropSizes);
-    fetching.current = { address: next.address, image };
+    // The next once this one has come, failed, or kept it waiting too long.
     const done = () => {
       if (fetching.current?.image !== image) return;
+      window.clearTimeout(fetching.current.timer);
       fetching.current = null;
       setFetchedCount((count) => count + 1);
     };
-    image.addEventListener("load", done);
-    image.addEventListener("error", done);
+    fetching.current = { address: next.address, image, timer: window.setTimeout(done, fetchAheadWait) };
+    const images = coming.current;
+    images.add(image);
+    const ended = () => {
+      images.delete(image);
+      done();
+    };
+    image.addEventListener("load", ended);
+    image.addEventListener("error", ended);
   }, [settled, shown, items, index, fetchedCount]);
   useEffect(
     () => () => {
-      if (fetching.current) cancelPreload(fetching.current.image);
+      if (fetching.current) window.clearTimeout(fetching.current.timer);
+      for (const image of coming.current) cancelPreload(image);
+      coming.current.clear();
       fetching.current = null;
       fetched.current.clear();
     },
@@ -391,8 +408,8 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
             widths={wideWidths}
             sizes={backdropSizes}
             eager
-            onLoad={() => setShownSettled(true)}
-            onError={() => setShownSettled(true)}
+            onLoad={() => setCame(shown ?? null)}
+            onError={() => setCame(shown ?? null)}
           />
         )}
         <div className="feature-top">
