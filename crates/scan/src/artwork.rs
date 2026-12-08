@@ -345,25 +345,27 @@ impl BlobRepair {
 impl metadata::blobs::Repair for BlobRepair {
     fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
-            match self.catalog.blob_missing(hash).await {
-                Ok(missing) => {
-                    // A provider's picture is chosen meanwhile, and may need
-                    // fetching too.
-                    if missing.works > 0
-                        && let Err(err) = metadata::artwork::queue(&self.jobs, jobs::Class::New).await
-                    {
-                        tracing::warn!("fetching pictures can't be queued: {err}");
-                    }
-                    if let Err(err) = crate::queue(&self.jobs, &missing.to_scan, jobs::Class::New).await {
-                        tracing::warn!("scans can't be queued: {err}");
-                    }
-                    true
-                }
+            let missing = match self.catalog.blob_missing(hash).await {
+                Ok(missing) => missing,
                 Err(err) => {
                     tracing::error!(hash, "a missing blob can't be recorded: {err}");
-                    false
+                    return false;
                 }
+            };
+            // A provider's picture is chosen meanwhile, and may need
+            // fetching too. Either not queued, it's tried again.
+            let mut queued = true;
+            if missing.works > 0
+                && let Err(err) = metadata::artwork::queue(&self.jobs, jobs::Class::New).await
+            {
+                tracing::warn!("fetching pictures can't be queued: {err}");
+                queued = false;
             }
+            if let Err(err) = crate::queue(&self.jobs, &missing.to_scan, jobs::Class::New).await {
+                tracing::warn!("scans can't be queued: {err}");
+                queued = false;
+            }
+            queued
         })
     }
 }

@@ -65,9 +65,6 @@ const REPORTED_AT_MOST: usize = 4096;
 struct Repairs {
     repair: Arc<OnceLock<Arc<dyn Repair>>>,
     reported: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
-    /// Blobs stored so far, to notice one stored while a request found it
-    /// missing.
-    puts: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Repairs {
@@ -80,20 +77,25 @@ impl Repairs {
         reported.insert(hash.to_owned())
     }
 
-    fn puts(&self) -> u64 {
-        self.puts.load(std::sync::atomic::Ordering::Acquire)
-    }
-
-    /// `hash` is stored again: if it goes missing again, it's reported.
-    fn stored(&self, hash: &str) {
-        self.puts.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        self.forget(hash);
-    }
-
-    /// `hash` is reported again when next found missing.
+    /// `hash` is stored again, or its report didn't go through: it's
+    /// reported when next found missing.
     fn forget(&self, hash: &str) {
         if let Ok(mut reported) = self.reported.lock() {
             reported.remove(hash);
+        }
+    }
+}
+
+/// Forgets a report on drop unless it went through.
+struct Unreported<'a> {
+    repairs: &'a Repairs,
+    hash: Option<&'a str>,
+}
+
+impl Drop for Unreported<'_> {
+    fn drop(&mut self) {
+        if let Some(hash) = self.hash {
+            self.repairs.forget(hash);
         }
     }
 }
@@ -153,7 +155,6 @@ impl Blobs {
         if crate::resize::unchanged(if_none_match, &ask.etag(hash)) {
             return Ok(Served::NotModified);
         }
-        let puts = self.repairs.puts();
         match self.made(hash, ask).await? {
             Some(Made { bytes, format: Some(format), .. }) => return Ok(Served::Picture { bytes, format }),
             Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
@@ -162,11 +163,12 @@ impl Blobs {
         if let Some(repair) = self.repairs.repair.get()
             && self.repairs.first_report(hash)
         {
-            // Stored whole meanwhile (fetched again), it isn't missing; a
-            // repair that failed is tried again.
-            let stored_meanwhile = self.repairs.puts() != puts && self.read(hash).await?.is_some();
-            if stored_meanwhile || !repair.missing(hash).await {
-                self.repairs.forget(hash);
+            // A repair that failed, or a request ended before it did, is
+            // tried again at the next. (One stored just as it was found
+            // missing is fetched once more, at worst.)
+            let mut unreported = Unreported { repairs: &self.repairs, hash: Some(hash) };
+            if repair.missing(hash).await {
+                unreported.hash = None;
             }
         }
         Ok(Served::Missing)
@@ -212,7 +214,7 @@ impl Blobs {
     pub async fn put(&self, bytes: Vec<u8>) -> io::Result<String> {
         let root = self.root.clone();
         let hash = tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)??;
-        self.repairs.stored(&hash);
+        self.repairs.forget(&hash);
         Ok(hash)
     }
 
@@ -385,6 +387,30 @@ mod tests {
         blobs.serve(&hash, &Ask::default(), []).await.unwrap();
         blobs.serve(&hash, &Ask::default(), []).await.unwrap();
         assert_eq!(failing.0.load(std::sync::atomic::Ordering::Relaxed), 2);
+    }
+
+    /// A repair that never ends: its request is dropped first.
+    struct Endless(std::sync::atomic::AtomicUsize);
+
+    impl Repair for Endless {
+        fn missing<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repair_whose_request_ended_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let endless = Arc::new(Endless(std::sync::atomic::AtomicUsize::new(0)));
+        blobs.on_missing(endless.clone());
+        let (hash, ask) = ("c".repeat(64), Ask::default());
+        for _ in 0..2 {
+            let served = blobs.serve(&hash, &ask, []);
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(20), served).await.is_err());
+        }
+        assert_eq!(endless.0.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
     #[tokio::test]
