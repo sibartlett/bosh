@@ -1,3 +1,5 @@
+import { cardWidths, wideWidths } from "../web/src/pictures";
+
 export const videoWidth = 1280;
 export const videoHeight = 720;
 export const liveFolder = "linear-720p";
@@ -34,12 +36,11 @@ export const previewSet = (id: string, interval: number, width: number) =>
   `${previewsFolder}/${id}-${interval}-${width}-v${previewVersion}`;
 
 /**
- * The widths the web client asks a picture for with `?width=`
- * (web/src/pictures.ts: `cardWidths` and `wideWidths`). The media script makes
- * a WebP copy of each poster and backdrop at each one narrower than it, and
- * site/worker.mjs serves those copies.
+ * The widths the web client asks a picture for with `?width=`. The media
+ * script makes a WebP copy of each poster and backdrop at each one narrower
+ * than it, and site/worker.mjs serves those copies.
  */
-export const pictureWidths = [240, 480, 720, 1080, 1280, 1920];
+export const pictureWidths = [...new Set([...cardWidths, ...wideWidths])];
 
 /** A picture's copy `width` wide, beside it: `sintel-poster.jpg` → `sintel-poster.w240.webp`. */
 export const sizedFile = (file: string, width: number) => `${file.replace(/\.[^.]+$/, "")}.w${width}.webp`;

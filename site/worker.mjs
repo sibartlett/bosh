@@ -36,23 +36,17 @@ async function route(request, env) {
   return new Response(null, { status: 404 });
 }
 
-/**
- * The widths the web client asks a picture for (web/src/pictures.ts), which
- * demo/prepare-media.ts makes as WebP copies beside each poster and backdrop.
- */
-const pictureWidths = [240, 480, 720, 1080, 1280, 1920];
 const picture = /\.(?:jpe?g|png|webp)$/i;
 
 /**
- * The prepared copy of picture `key` that `?width=` asks for: the narrowest at
- * least that wide, as the server rounds up (crates/metadata/src/resize.rs).
- * None when no width, a malformed one or one past the widest is asked, or
- * `key` isn't a picture.
+ * The copy of picture `key` that `?width=` asks for, made beside it by
+ * demo/prepare-media.ts at each width the client asks for
+ * (web/src/pictures.ts), which asks for no others. None when no width or a
+ * malformed one is asked, or `key` isn't a picture.
  */
 function sizedKey(key, width) {
-  if (!width || !/^\d{1,5}$/.test(width) || !picture.test(key)) return undefined;
-  const size = pictureWidths.find((each) => each >= Number(width));
-  return size && Number(width) > 0 ? `${key.replace(picture, "")}.w${size}.webp` : undefined;
+  if (!/^[1-9]\d{0,4}$/.test(width ?? "") || !picture.test(key)) return undefined;
+  return `${key.replace(picture, "")}.w${width}.webp`;
 }
 
 async function serveMedia(request, bucket, encodedKey) {

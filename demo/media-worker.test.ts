@@ -2,7 +2,6 @@
 // the sized copies the media script makes, and the whole picture when a
 // copy isn't uploaded.
 import { expect, test } from "bun:test";
-import { cardWidths, wideWidths } from "../web/src/pictures";
 // @ts-expect-error The Worker is plain JavaScript, without types.
 import worker from "../site/worker.mjs";
 import { pictureWidths, sizedFile } from "./media-format";
@@ -46,12 +45,10 @@ function bucket(objects: Record<string, Stored>) {
 const bytes = (length: number) => new Uint8Array(length).map((_, i) => i % 251);
 const poster = { bytes: bytes(6000), type: "image/jpeg", etag: "poster" };
 const small = { bytes: bytes(600), type: "image/webp", etag: "small" };
-const larger = { bytes: bytes(1200), type: "image/webp", etag: "larger" };
 const env = {
   DEMO_MEDIA: bucket({
     "sintel-poster.jpg": poster,
     "sintel-poster.w240.webp": small,
-    "sintel-poster.w480.webp": larger,
     "spring-poster.jpg": poster,
     "sintel-720p.mp4": { bytes: bytes(9000), type: "video/mp4", etag: "video" },
   }),
@@ -61,9 +58,16 @@ function get(path: string, headers: Record<string, string> = {}, method = "GET")
   return worker.fetch(new Request(`https://bosh.media/demo/media/${path}`, { method, headers }), env);
 }
 
-test("the widths made are the ones the client asks for", () => {
-  expect(pictureWidths).toEqual([...new Set([...cardWidths, ...wideWidths])].sort((a, b) => a - b));
-  expect(sizedFile("sintel-poster.jpg", 240)).toBe("sintel-poster.w240.webp");
+test("each width made is served for the client's ask", async () => {
+  const copies = Object.fromEntries(
+    pictureWidths.map((width, i) => [sizedFile("hero-poster.jpg", width), { ...small, etag: `copy-${i}` }]),
+  );
+  const media = { DEMO_MEDIA: bucket({ "hero-poster.jpg": poster, ...copies }) };
+  for (const [i, width] of pictureWidths.entries()) {
+    const request = new Request(`https://bosh.media/demo/media/hero-poster.jpg?width=${width}`);
+    const response: Response = await worker.fetch(request, media);
+    expect(response.headers.get("ETag")).toBe(`"copy-${i}"`);
+  }
 });
 
 test("a width gets its sized copy, with the copy's own type and ETag", async () => {
@@ -76,9 +80,9 @@ test("a width gets its sized copy, with the copy's own type and ETag", async () 
   expect((await response.arrayBuffer()).byteLength).toBe(600);
 });
 
-test("a width between those made gets the next wider copy", async () => {
+test("a width the client doesn't ask for gets the whole picture", async () => {
   const response = await get("sintel-poster.jpg?width=300");
-  expect(response.headers.get("ETag")).toBe('"larger"');
+  expect(response.headers.get("ETag")).toBe('"poster"');
 });
 
 test("a copy not uploaded falls back to the whole picture", async () => {
@@ -92,7 +96,7 @@ test("a copy not uploaded falls back to the whole picture", async () => {
 });
 
 test("a malformed or too wide width gets the whole picture", async () => {
-  for (const width of ["", "abc", "0", "-240", "240.5", "1e3", "2000", "99999999999999999999", "%F0%9F"]) {
+  for (const width of ["", "abc", "0", "-240", "240.5", "1e3", "0240", "2000", "99999999999999999999", "%F0%9F"]) {
     const response = await get(`sintel-poster.jpg?width=${width}`);
     expect(response.status).toBe(200);
     expect(response.headers.get("ETag")).toBe('"poster"');

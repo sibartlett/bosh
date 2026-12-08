@@ -39,9 +39,9 @@ links under `/demo/`.
 The client asks for a poster or backdrop at a width with `?width=`. The media
 script makes a WebP copy of each beside it, named for the width:
 `sintel-poster.w240.webp` for `sintel-poster.jpg?width=240`. Upload these
-`*.w<width>.webp` files with `image/webp`. The Worker serves the narrowest copy at
-least as wide as asked, and the whole picture when there's none, so a deploy
-ahead of the copies still works. To upload them with the site's Wrangler, from
+`*.w<width>.webp` files with `image/webp`. The Worker serves the copy at the width asked,
+and the whole picture when there's none, so a deploy ahead of the copies still
+works. To upload them with the site's Wrangler, from
 `site/` once signed in:
 
 ```sh
