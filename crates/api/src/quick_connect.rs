@@ -84,10 +84,7 @@ pub(crate) async fn look_up(
     headers: HeaderMap,
     request: Result<Json<QuickConnectLookup>, JsonRejection>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notACode").into_response();
     };
@@ -162,10 +159,7 @@ pub(crate) async fn approve(
     headers: HeaderMap,
     request: Result<Json<QuickConnectApproval>, JsonRejection>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notAnApproval").into_response();
     };
@@ -210,10 +204,7 @@ pub(crate) async fn undo(
     headers: HeaderMap,
     request: Result<Json<QuickConnectUndo>, JsonRejection>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notARequest").into_response();
     };

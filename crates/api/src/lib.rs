@@ -35,10 +35,7 @@ macro_rules! internal_error {
 /// session's only.
 macro_rules! with_session {
     ($state:expr, $headers:expr) => {
-        match $crate::auth::session(&$state, &$headers).await {
-            Ok(viewer) => viewer,
-            Err(response) => return *response,
-        }
+        take!($crate::auth::session(&$state, &$headers).await)
     };
 }
 

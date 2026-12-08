@@ -581,7 +581,7 @@ impl Playback {
     pub async fn prune_history(&self) -> Result<Pruned, db::DbError> {
         let keep = self.history_kept().await?;
         let cutoff = self.history_cutoff(keep);
-        let minutes_before = self.wall_ms() - i64::try_from(MINUTES_KEPT.as_millis()).unwrap_or(i64::MAX);
+        let minutes_before = self.wall_ms() - context::ms(MINUTES_KEPT);
         let mut tx = self.db().write().await?;
         let plays = match cutoff {
             Some(cutoff) => sqlx::query!("DELETE FROM history WHERE ended IS NOT NULL AND ended < ?1", cutoff)

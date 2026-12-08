@@ -121,13 +121,8 @@ pub(crate) fn whole_path(root: &str, path: &str) -> String {
     if root.ends_with('/') { format!("{root}{path}") } else { format!("{root}/{path}") }
 }
 
-/// The latest year a name's year may be, as the scanner reads names.
-fn max_year(state: &AppState) -> i32 {
-    context::time::max_year(state.context.clock().now())
-}
-
 fn info(state: &AppState, waiting: Waiting) -> WaitingInfo {
-    let name = scan::names::parse_movie(&waiting.path, max_year(state));
+    let name = scan::names::parse_movie(&waiting.path, context::time::max_year(state.context.clock().now()));
     let provider = waiting.provider.clone();
     WaitingInfo {
         id: waiting.work.id,
@@ -177,10 +172,7 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
-    let (limit, after) = match page_of(&query) {
-        Ok(page) => page,
-        Err(response) => return *response,
-    };
+    let (limit, after) = take!(page_of(&query));
     match state.catalog.waiting_works_after(query.library, after, limit).await {
         Ok(list) => Json(WaitingList {
             total: list.total,
@@ -236,7 +228,7 @@ pub(crate) struct CloseCallList {
 fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
     let provider = closed.provider.clone();
     let parsed = closed.path.as_deref().map(|path| {
-        let name = scan::names::parse_movie(path, max_year(state));
+        let name = scan::names::parse_movie(path, context::time::max_year(state.context.clock().now()));
         ParsedName {
             title: name.title,
             year: name.year,
@@ -287,10 +279,7 @@ pub(crate) async fn close_calls(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
-    let (limit, after) = match page_of(&query) {
-        Ok(page) => page,
-        Err(response) => return *response,
-    };
+    let (limit, after) = take!(page_of(&query));
     match state.catalog.close_calls_after(query.library, after, limit).await {
         Ok(list) => Json(CloseCallList {
             total: list.total,
@@ -382,10 +371,7 @@ pub(crate) async fn own(
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
-    let waiting = match waiting(&state, work).await {
-        Ok(waiting) => waiting,
-        Err(response) => return *response,
-    };
+    let waiting = take!(waiting(&state, work).await);
     match state.catalog.make_owners_own(&waiting.work).await {
         Ok(true) => {
             publish(&state, waiting.library);

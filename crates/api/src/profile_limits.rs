@@ -282,10 +282,7 @@ pub(crate) async fn get_limits(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = match asking(&state, &viewer, id).await {
-        Ok(asking) => asking,
-        Err(response) => return *response,
-    };
+    let asking = take!(asking(&state, &viewer, id).await);
     match limits_info(&state, &viewer, &asking).await {
         Ok(info) => Json(info).into_response(),
         Err(response) => *response,
@@ -326,10 +323,7 @@ pub(crate) async fn set_limits(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = match asking(&state, &viewer, id).await {
-        Ok(asking) => asking,
-        Err(response) => return *response,
-    };
+    let asking = take!(asking(&state, &viewer, id).await);
     // A main profile sets its other profiles' limits, never its own.
     if !asking.admin && asking.target.id == viewer.profile {
         return may_not();
@@ -361,10 +355,7 @@ pub(crate) async fn set_limits(
     if !asking.admin
         && let Some(ids) = limits.libraries.as_mut()
     {
-        let asker = match effective(&state, &viewer).await {
-            Ok(asker) => asker,
-            Err(response) => return *response,
-        };
+        let asker = take!(effective(&state, &viewer).await);
         let stored = match state.seer.limits().of(asking.target.id).await {
             Ok(stored) => stored,
             Err(err) => return unreadable(err),
@@ -566,10 +557,7 @@ pub(crate) async fn sees(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = match asking(&state, &viewer, id).await {
-        Ok(asking) => asking,
-        Err(response) => return *response,
-    };
+    let asking = take!(asking(&state, &viewer, id).await);
     let target_admin = asking.target.role.is_admin();
     let effective = match state.seer.effective(asking.target.id, target_admin).await {
         Ok(effective) => effective,
@@ -577,14 +565,7 @@ pub(crate) async fn sees(
     };
     // A main profile is told only of what it sees itself: the libraries it
     // sees, by name, and the works in them as the whole.
-    let asker = if asking.admin {
-        Effective::none()
-    } else {
-        match self::effective(&state, &viewer).await {
-            Ok(asker) => asker,
-            Err(response) => return *response,
-        }
-    };
+    let asker = if asking.admin { Effective::none() } else { take!(self::effective(&state, &viewer).await) };
     let (works, all) = match state.catalog.seen_count(&effective.access).await {
         Ok(counts) => counts,
         Err(err) => return unreadable(err),
@@ -694,10 +675,7 @@ pub(crate) async fn check(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let asking = match asking(&state, &viewer, id).await {
-        Ok(asking) => asking,
-        Err(response) => return *response,
-    };
+    let asking = take!(asking(&state, &viewer, id).await);
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "search.badQuery").into_response();
     };
@@ -706,10 +684,7 @@ pub(crate) async fn check(
     }
     // The person asking finds only what they may see themselves, and is
     // told only of the libraries they see.
-    let asker = match effective(&state, &viewer).await {
-        Ok(asker) => asker,
-        Err(response) => return *response,
-    };
+    let asker = take!(effective(&state, &viewer).await);
     let found = match state.search.works(&query.q, viewer.profile, &asker.access, CHECKED_AT_MOST).await {
         Ok(found) => found,
         Err(err) => return unreadable(err),

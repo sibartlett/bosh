@@ -122,18 +122,12 @@ pub(crate) enum RowKind {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
-    let Some(viewer) = state.auth.viewer(&headers).await else {
-        return ApiError::unauthorized().into_response();
-    };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(crate::profile_limits::signed_in(&state, &headers).await);
     let libraries = match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
-    let access = without_hidden(&libraries, effective.access);
+    let access = without_hidden(&libraries, access);
     // The rows' libraries, in the profile's order: those it sees and shows.
     let shown: Vec<_> =
         libraries.into_iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library).collect();
@@ -614,14 +608,8 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
-    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
-        Ok(labels) => labels,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
+    let labels = take!(crate::profile_limits::sees_labels(&state, &viewer).await);
     match detail(&state, viewer.profile, viewer.admin, labels, &effective.access, id).await {
         Ok(Some(detail)) => {
             // Opened: its seek previews are made now, so they're likely

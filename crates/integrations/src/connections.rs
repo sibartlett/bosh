@@ -218,10 +218,6 @@ impl Connections {
         self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn now_ms(&self) -> i64 {
-        self.inner.context.now_ms()
-    }
-
     /// Numbers an open that starts now.
     fn begin(&self) -> Going {
         let turn = self.state().begin();
@@ -280,7 +276,7 @@ impl Connections {
                     } else {
                         state.failed.remove(&id);
                         let previous = state.open.insert(id, live);
-                        self.inner.board.set(id, Health::Online, self.now_ms());
+                        self.inner.board.set(id, Health::Online, self.inner.context.now_ms());
                         Ok(previous)
                     }
                 };
@@ -321,7 +317,7 @@ impl Connections {
                     let state = self.state();
                     let latest = state.decided.get(&id).is_none_or(|decided| *decided <= turn);
                     if latest && !state.closing && !state.open.contains_key(&id) && state.failed.contains(&id) {
-                        self.inner.board.set(id, Health::offline(reason.clone()), self.now_ms());
+                        self.inner.board.set(id, Health::offline(reason.clone()), self.inner.context.now_ms());
                     }
                     return Err(failure(err, reason));
                 }
@@ -338,7 +334,7 @@ impl Connections {
                         self.inner.board.remove(id);
                     } else {
                         state.failed.insert(id);
-                        self.inner.board.set(id, Health::offline(reason.clone()), self.now_ms());
+                        self.inner.board.set(id, Health::offline(reason.clone()), self.inner.context.now_ms());
                     }
                     previous
                 };
@@ -483,7 +479,7 @@ impl Connections {
             state.decide(id, turn);
             state.forget();
             state.failed.insert(id);
-            self.inner.board.set(id, Health::offline(reason), self.now_ms());
+            self.inner.board.set(id, Health::offline(reason), self.inner.context.now_ms());
             state.open.remove(&id)
         };
         if let Some(previous) = previous {
@@ -710,7 +706,7 @@ impl Connections {
             // or opened again while it was checked.
             let state = self.state();
             if state.open.get(&id).is_some_and(|live| Arc::ptr_eq(&live.connection, &connection)) {
-                self.inner.board.set(id, health, self.now_ms());
+                self.inner.board.set(id, health, self.inner.context.now_ms());
             }
         }
     }

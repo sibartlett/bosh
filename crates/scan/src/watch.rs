@@ -15,8 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use catalog::{Catalog, WatchTarget};
-use context::Context;
-use context::ms;
+use context::{Context, ms};
 use futures_util::StreamExt;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -137,7 +136,7 @@ impl Watcher {
     /// locations gone, moved or offline. An offline location's scan looks
     /// at it again, and its watch starts when it's back.
     fn refresh(self: &Arc<Self>, jobs: &Jobs, watching: &mut HashMap<Uuid, Watching>, targets: Vec<WatchTarget>) {
-        let now = self.now_ms();
+        let now = self.context.now_ms();
         let wanted: HashMap<Uuid, &WatchTarget> =
             targets.iter().filter(|t| t.reachable).map(|t| (t.location, t)).collect();
         watching.retain(|location, watch| {
@@ -241,7 +240,7 @@ impl Watcher {
     pub async fn walks_due(&self) -> Result<Vec<Uuid>, catalog::CatalogError> {
         let targets = self.targets().await?;
         // After reading: a scan begun meanwhile isn't from the future.
-        let now = self.now_ms();
+        let now = self.context.now_ms();
         Ok(targets
             .into_iter()
             .filter(|t| {
@@ -252,10 +251,6 @@ impl Watcher {
             })
             .map(|t| t.location)
             .collect())
-    }
-
-    fn now_ms(&self) -> i64 {
-        self.context.now_ms()
     }
 }
 

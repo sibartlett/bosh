@@ -329,7 +329,8 @@ impl Matcher {
         }
         let language = provider_language(&detail.language, &detail.country);
         let country = detail.country.as_str();
-        let tried_before = self.now_ms().saturating_sub(i64::try_from(TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+        let tried_before =
+            self.context.now_ms().saturating_sub(i64::try_from(TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
         let mut after = None;
         loop {
             if stop() {
@@ -344,7 +345,7 @@ impl Matcher {
             after = Some((last.added, last.id));
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
-            let now = Now { at: self.now_ms(), wait: self.wait_for_probe(library).await? };
+            let now = Now { at: self.context.now_ms(), wait: self.wait_for_probe(library).await? };
             let (works, language, catalog) = (&works, language.as_str(), &self.catalog);
             let held: HashMap<Uuid, (i64, i64, i64)> = {
                 let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
@@ -457,7 +458,7 @@ impl Matcher {
             };
             after = Some(last.work);
             let (calls, language, catalog) = (&calls, language.as_str(), &self.catalog);
-            let now = Now { at: self.now_ms(), wait: context::ms(WAIT_FOR_PROBE) };
+            let now = Now { at: self.context.now_ms(), wait: context::ms(WAIT_FOR_PROBE) };
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..calls.len())
                 .map(|n| async move {
                     let Some(call) = calls.get(n).filter(|call| call.provider == own && call.chosen.is_some()) else {
@@ -605,10 +606,6 @@ impl Matcher {
                 return Err(err.into());
             }
         }
-    }
-
-    fn now_ms(&self) -> i64 {
-        self.context.now_ms()
     }
 }
 

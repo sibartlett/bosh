@@ -449,10 +449,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     match page(&state, backups).await {
         Ok(page) => Json(page).into_response(),
         Err(err) => failed(&err),
@@ -521,10 +518,7 @@ pub(crate) async fn change(
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     let Ok(Json(change)) = change else {
         return ApiError::new(ErrorCode::BadRequest, "serverBackups.notSettings").into_response();
     };
@@ -575,10 +569,7 @@ pub(crate) async fn set_passphrase(
     if let Err(response) = admin_session(&state, &headers).await {
         return *response;
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "serverBackups.notPassphrase").into_response();
     };
@@ -667,10 +658,7 @@ pub(crate) async fn check(State(state): State<AppState>, headers: HeaderMap, Url
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     let path = match backups.path_of(&id).await {
         Ok(Some(path)) => path,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -769,10 +757,7 @@ pub(crate) async fn upload(State(state): State<AppState>, headers: HeaderMap, bo
     if let Err(response) = admin_session(&state, &headers).await {
         return *response;
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     receive(&state, backups, body).await
 }
 
@@ -806,10 +791,7 @@ pub(crate) async fn restore(
     if let Err(response) = admin_session(&state, &headers).await {
         return *response;
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "serverBackups.notWhatToRestore").into_response();
     };
@@ -916,10 +898,7 @@ pub(crate) async fn setup_upload(
     if let Err(err) = state.accounts.check_setup_code(&code, &device(&headers, address)).await {
         return crate::auth::error(err);
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     receive(&state, backups, body).await
 }
 
@@ -954,10 +933,7 @@ pub(crate) async fn setup_restore(
     if let Err(err) = state.accounts.check_setup_code(&request.code, &device(&headers, address)).await {
         return crate::auth::error(err);
     }
-    let backups = match backups(&state) {
-        Ok(backups) => backups,
-        Err(response) => return *response,
-    };
+    let backups = take!(backups(&state));
     let Some(path) = upload_path(backups.data(), &request.upload).filter(|p| p.is_file()) else {
         return ApiError::not_found().into_response();
     };

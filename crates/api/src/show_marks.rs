@@ -140,10 +140,7 @@ async fn mark(
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "watched.notAMark").into_response();
     };
-    let effective = match crate::profile_limits::effective(state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(state, &viewer).await);
     let access = &effective.access;
     match covered(state, access, viewer.profile, show, season).await {
         Ok(Some(_)) => {}

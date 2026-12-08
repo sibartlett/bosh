@@ -442,7 +442,7 @@ impl Catalog {
         };
         let tries = u32::try_from(tries).unwrap_or(u32::MAX).saturating_add(1);
         let wait = probe_again_after(tries);
-        let at = now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let at = now.saturating_add(context::ms(wait));
         let stored = i64::from(tries);
         sqlx::query!(
             "UPDATE files SET probe_tries = ?2, probe_retry_at = ?3, probe_retry_seq = change_seq WHERE id = ?1",

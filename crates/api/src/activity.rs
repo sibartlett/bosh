@@ -220,10 +220,7 @@ pub(crate) struct SourceAudioView {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let profiles = match state.accounts.activity_profiles(&viewer).await {
         Ok(profiles) => by_id(profiles),
         Err(err) => return error(err),
@@ -321,10 +318,7 @@ pub(crate) struct SendingTo {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let profiles = match state.accounts.activity_profiles(&viewer).await {
         Ok(profiles) => by_id(profiles),
         Err(err) => return error(err),
@@ -624,10 +618,7 @@ pub(crate) async fn stop(
     id: Result<Path<Uuid>, PathRejection>,
     body: Bytes,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };

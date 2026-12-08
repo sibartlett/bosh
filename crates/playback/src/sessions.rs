@@ -2707,9 +2707,7 @@ impl Playback {
                 None => report.position_ms.max(0),
             };
             let expected = match session.state {
-                PlayState::Playing => {
-                    session.position.saturating_add(i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-                }
+                PlayState::Playing => session.position.saturating_add(context::ms(since)),
                 _ => session.position,
             };
             let seek = (position - expected).abs() >= SEEK_AT_LEAST_MS;
@@ -3611,7 +3609,7 @@ impl Playback {
             // One being registered, not yet shown, is left out until it is.
             .filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
             .map(|s| {
-                let since = i64::try_from(now.saturating_sub(s.last_report).as_millis()).unwrap_or(i64::MAX);
+                let since = context::ms(now.saturating_sub(s.last_report));
                 let moved = if s.state == PlayState::Playing { s.position.saturating_add(since) } else { s.position };
                 let position_ms = match s.duration {
                     Some(duration) => moved.clamp(0, duration),

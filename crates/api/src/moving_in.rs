@@ -148,10 +148,7 @@ fn failed(err: MoveError) -> Response {
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn sign_in(State(state): State<AppState>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
-    let (viewer, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, mi) = take!(admin_session(&state, &headers).await);
     // No body starts the PIN flow.
     let request = if body.iter().all(u8::is_ascii_whitespace) {
         SignInRequest::default()
@@ -189,10 +186,7 @@ pub(crate) async fn sign_in(State(state): State<AppState>, headers: HeaderMap, b
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn sign_in_state(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     match mi.sign_in_state().await {
         Ok(state) => Json(state).into_response(),
         Err(err) => failed(err),
@@ -215,10 +209,7 @@ pub(crate) async fn sign_in_state(State(state): State<AppState>, headers: Header
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn servers(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     match mi.servers().await {
         Ok(servers) => Json(servers).into_response(),
         Err(err) => failed(err),
@@ -248,10 +239,7 @@ pub(crate) async fn choose_server(
     headers: HeaderMap,
     body: Result<Json<ServerRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, mi) = take!(admin_session(&state, &headers).await);
     let Ok(Json(request)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
@@ -278,10 +266,7 @@ pub(crate) async fn choose_server(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn plan(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     match mi.plan().await {
         Ok(plan) => Json(plan).into_response(),
         Err(err) => failed(err),
@@ -311,10 +296,7 @@ pub(crate) async fn check_folder(
     headers: HeaderMap,
     body: Result<Json<FolderRequest>, JsonRejection>,
 ) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     let Ok(Json(request)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
@@ -347,10 +329,7 @@ pub(crate) async fn check_pin(
     headers: HeaderMap,
     body: Result<Json<PinRequest>, JsonRejection>,
 ) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     let Ok(Json(request)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
@@ -384,10 +363,7 @@ pub(crate) async fn start(
     headers: HeaderMap,
     body: Result<Json<StartRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, mi) = take!(admin_session(&state, &headers).await);
     let Ok(Json(request)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
@@ -412,10 +388,7 @@ pub(crate) async fn start(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     match mi.state().await {
         Ok(state) => Json(state).into_response(),
         Err(err) => failed(err),
@@ -440,10 +413,7 @@ pub(crate) async fn get(State(state): State<AppState>, headers: HeaderMap) -> Re
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn report(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     match mi.report().await {
         Ok(Some(report)) => Json(report).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
@@ -466,10 +436,7 @@ pub(crate) async fn report(State(state): State<AppState>, headers: HeaderMap) ->
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn stop(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (_, mi) = match admin_session(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, mi) = take!(admin_session(&state, &headers).await);
     match mi.stop().await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(err),

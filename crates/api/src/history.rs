@@ -167,17 +167,11 @@ pub(crate) async fn list(
     headers: HeaderMap,
     query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Response {
-    let viewer = match admin(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(admin(&state, &headers).await);
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::Invalid, "activity.notAFilter").into_response();
     };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(query.limit));
     // Where the page before ended: its last play's start, and its id.
     let before = match paging::after::<i64>(query.after.as_deref()) {
         Ok(after) => after.map(|(id, at)| (at, id)),
@@ -392,10 +386,7 @@ pub(crate) async fn kept_out(
     headers: HeaderMap,
     query: Result<Query<KeptOutQuery>, QueryRejection>,
 ) -> Response {
-    let viewer = match admin(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(admin(&state, &headers).await);
     let Some(keep) = query.ok().and_then(|Query(q)| keep_of(&q.keep)) else {
         return ApiError::invalid("keep", "activity.notAKeep").into_response();
     };

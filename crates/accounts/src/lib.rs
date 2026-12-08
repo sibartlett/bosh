@@ -33,8 +33,7 @@ use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use context::Context;
-use context::ms;
+use context::{Context, ms};
 use db::{Db, DbError};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;

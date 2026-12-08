@@ -674,7 +674,7 @@ impl Previews {
         for key in &keys {
             self.remove_sheets(key).await;
         }
-        let kept = i64::try_from(RETRIES_KEPT.as_millis()).unwrap_or(i64::MAX);
+        let kept = context::ms(RETRIES_KEPT);
         if let Err(err) = self.catalog.forget_old_preview_retries(self.context.now_ms().saturating_sub(kept)).await {
             tracing::warn!("seek previews' old tries again can't be forgotten: {err}");
         }
@@ -1259,7 +1259,7 @@ pub fn quietest(plays: &[u64; 24]) -> (u8, u8) {
 /// hourly looks are an hour apart as queued, give or take the queue's turn:
 /// a minute's grace.
 fn made_none_for_an_hour(since: i64, held: i64, now: i64) -> bool {
-    let hour = i64::try_from(PREVIEWS_EVERY.as_millis()).unwrap_or(i64::MAX) - 60_000;
+    let hour = context::ms(PREVIEWS_EVERY) - 60_000;
     now.saturating_sub(since.max(held)) >= hour
 }
 

@@ -382,10 +382,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     listed(&state, &viewer, &effective).await
 }
 
@@ -449,10 +446,7 @@ pub(crate) async fn add(
     headers: HeaderMap,
     request: Result<Json<NewLibraryRequest>, JsonRejection>,
 ) -> Response {
-    let viewer = match admin(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(admin(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "libraries.notALibrary").into_response();
     };
@@ -640,10 +634,7 @@ pub(crate) async fn change(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<LibraryChangeRequest>, JsonRejection>,
 ) -> Response {
-    let viewer = match admin(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(admin(&state, &headers).await);
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -753,10 +744,7 @@ pub(crate) async fn add_location(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    let location = match checked_location(&state, request).await {
-        Ok(location) => location,
-        Err(response) => return *response,
-    };
+    let location = take!(checked_location(&state, request).await);
     match state.catalog.add_location(id, location).await {
         Ok(Some(location)) => {
             publish(&state, id);
@@ -887,10 +875,7 @@ pub(crate) async fn order(
     headers: HeaderMap,
     request: Result<Json<LibraryOrderRequest>, JsonRejection>,
 ) -> Response {
-    let viewer = match admin(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(admin(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "libraries.notAnOrder").into_response();
     };
@@ -899,10 +884,7 @@ pub(crate) async fn order(
     }
     // What the answer needs is read before the order is saved, so a saved
     // order isn't answered as an error (#198).
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     match state.catalog.order_libraries(&request.libraries).await {
         Ok(()) => {
             for library in &request.libraries {
@@ -1560,10 +1542,7 @@ pub(crate) async fn works(
     let Ok(Query(query)) = query else {
         return bad();
     };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(query.limit));
     // Where the page before ended: its last work's sort title and id.
     let after = match query.after.as_deref().map(paging::read) {
         Some(Some((id, title))) => Some((title, id)),

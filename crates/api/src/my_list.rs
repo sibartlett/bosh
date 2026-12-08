@@ -194,19 +194,13 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "myList.badQuery").into_response();
     };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(query.limit));
     // Where the page before ended: when its last work was added, and its id.
     let after = match paging::after::<i64>(query.after.as_deref()) {
         Ok(after) => after.map(|(id, at)| (at, id)),
         Err(response) => return *response,
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let page = match state.catalog.my_list(&effective.access, viewer.profile, after, limit, true).await {
         Ok(page) => page,
         Err(err) => return internal(&err),

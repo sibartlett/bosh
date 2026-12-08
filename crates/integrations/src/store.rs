@@ -128,10 +128,6 @@ impl Store {
         Self { db, context, key }
     }
 
-    fn now(&self) -> i64 {
-        self.context.now_ms()
-    }
-
     /// Saves a new connection of `integration`. `settings` is the JSON
     /// sent, secrets and all.
     pub async fn create(
@@ -150,7 +146,7 @@ impl Store {
         settings::require(&schema, |n| split.config.as_map().contains_key(n) || secrets.contains_key(n))?;
 
         let id = self.context.new_id();
-        let now = self.now();
+        let now = self.context.now_ms();
         let (integration_id, roles_json, config_json) = (integration.id(), json(&roles), json(split.config.as_map()));
         let mut tx = self.db.write().await?;
         sqlx::query!(
@@ -204,7 +200,7 @@ impl Store {
         let roles = check_roles(integration, roles)?;
         let schema = integration.config_schema();
         let split = settings::split(&schema, settings)?;
-        let now = self.now();
+        let now = self.context.now_ms();
         let (roles_json, config_json) = (json(&roles), json(split.config.as_map()));
 
         let mut tx = self.db.write().await?;

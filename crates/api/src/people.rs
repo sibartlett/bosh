@@ -134,10 +134,7 @@ pub(crate) async fn get(
     };
     // Someone with nothing the profile can see isn't there for it
     // (catalog.md#people), and isn't asked of the provider.
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let mut person = match detail(&state, viewer.profile, &effective.access, id).await {
         Ok(Some(person)) if !person.works.is_empty() => person,
         Ok(_) => return ApiError::not_found().into_response(),
@@ -232,10 +229,7 @@ pub(crate) async fn photo(
         return ApiError::not_found().into_response();
     };
     // Someone in nothing the profile sees isn't there for it.
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     match state.catalog.people_counts(&effective.access, &[id]).await {
         Ok(counts) if counts.get(&id).is_some_and(|n| *n > 0) => {}
         Ok(_) => return ApiError::not_found().into_response(),

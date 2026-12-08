@@ -8,7 +8,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use ::logs::read::{self, Filters, Pos, Shown, Tail};
 use ::logs::{Level, Levels, Log};
@@ -272,22 +272,16 @@ pub(crate) async fn page(
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let logs = match logs_of(&state) {
-        Ok(logs) => logs,
-        Err(response) => return *response,
-    };
+    let logs = take!(logs_of(&state));
     let Ok(Query(query)) = query else { return bad("errors.unreadableRequest") };
-    let Asked { log, filters } = match asked(
+    let Asked { log, filters } = take!(asked(
         query.log.as_deref(),
         query.level.as_deref(),
         query.area.as_deref(),
         query.since.as_deref(),
         query.until.as_deref(),
         query.q.as_deref(),
-    ) {
-        Ok(asked) => asked,
-        Err(response) => return *response,
-    };
+    ));
     let (before, from, to) =
         match (place(query.before.as_deref()), place(query.from.as_deref()), place(query.to.as_deref())) {
             (Ok(before), Ok(from), Ok(to)) => (before, from, to),
@@ -313,10 +307,7 @@ pub(crate) async fn page(
     }
     let exists = read::exists(&path);
     let first = before.is_none();
-    let page = match blocking(move || read::page(&path, log, &filters, before, limit, first)).await {
-        Ok(page) => page,
-        Err(response) => return *response,
-    };
+    let page = take!(blocking(move || read::page(&path, log, &filters, before, limit, first)).await);
     let transcoder_connected =
         (log == Log::Transcoder).then(|| state.playback.get().is_some_and(|p| p.transcoder().is_some()));
     Json(LogPage {
@@ -379,26 +370,17 @@ pub(crate) async fn follow(
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let logs = match logs_of(&state) {
-        Ok(logs) => logs,
-        Err(response) => return *response,
-    };
+    let logs = take!(logs_of(&state));
     let Ok(Query(query)) = query else { return bad("errors.unreadableRequest") };
-    let Asked { log, filters } = match asked(
+    let Asked { log, filters } = take!(asked(
         query.log.as_deref(),
         query.level.as_deref(),
         query.area.as_deref(),
         None,
         None,
         query.q.as_deref(),
-    ) {
-        Ok(asked) => asked,
-        Err(response) => return *response,
-    };
-    let from = match place(query.from.as_deref()) {
-        Ok(from) => from,
-        Err(response) => return *response,
-    };
+    ));
+    let from = take!(place(query.from.as_deref()));
     let path = read::path_of(&logs.data_dir, log);
     let tail = match from {
         Some(from) => Tail::new(&path, log, from),
@@ -546,10 +528,7 @@ pub(crate) async fn request(
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let logs = match logs_of(&state) {
-        Ok(logs) => logs,
-        Err(response) => return *response,
-    };
+    let logs = take!(logs_of(&state));
     if !is_request_id(&id) {
         return bad("logs.badRequestId");
     }
@@ -564,10 +543,7 @@ pub(crate) async fn request(
         Ok((lines, read::reaches(&server), read::reaches(&transcoder)))
     })
     .await;
-    let (lines, server_reaches, transcoder_reaches) = match found {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (lines, server_reaches, transcoder_reaches) = take!(found);
     if support {
         return support_text(::logs::support::text(&lines, true));
     }
@@ -594,12 +570,11 @@ pub(crate) struct RaiseView {
 
 impl RaiseView {
     fn of(raise: &::logs::Raise) -> Self {
-        let ms = raise.until.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_millis());
         Self {
             log: raise.log.as_str().to_owned(),
             area: raise.area.clone(),
             level: raise.level.as_str().to_owned(),
-            until: rfc3339(i64::try_from(ms).unwrap_or(i64::MAX)),
+            until: rfc3339(context::unix_ms(raise.until)),
         }
     }
 }
@@ -679,10 +654,7 @@ pub(crate) async fn raise(
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let logs = match logs_of(&state) {
-        Ok(logs) => logs,
-        Err(response) => return *response,
-    };
+    let logs = take!(logs_of(&state));
     let Ok(Json(body)) = body else { return bad("errors.unreadableRequest") };
     let Some(log) = Log::parse(&body.log) else { return bad("logs.badLog") };
     let level = match Level::parse(&body.level) {
@@ -738,10 +710,7 @@ pub(crate) async fn lower(
     if let Err(response) = admin(&state, &headers).await {
         return *response;
     }
-    let logs = match logs_of(&state) {
-        Ok(logs) => logs,
-        Err(response) => return *response,
-    };
+    let logs = take!(logs_of(&state));
     let Ok(Query(query)) = query else { return bad("logs.badLog") };
     let Some(log) = Log::parse(&query.log) else { return bad("logs.badLog") };
     let area = query.area.filter(|a| !a.is_empty());

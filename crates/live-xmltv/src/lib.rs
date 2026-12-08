@@ -28,15 +28,14 @@ use integrations::{
     Opened, OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, Summary,
 };
 use live_api::{
-    DateTime, GUIDE_AT_MOST, GuideChannel, GuideChannelId, GuideError, GuideSource, LiveError, Program, guide_error,
+    DateTime, GUIDE_AT_MOST, GuideChannel, GuideChannelId, GuideError, GuideSource, LiveError, Origin, Program,
+    guide_error, origin, web_address,
 };
 use schemars::Schema;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-/// The secret that holds a guide's address.
 pub use live_api::origin::ADDRESS;
-pub use live_api::{Origin, origin, web_address};
 /// The setting that names a guide's file.
 pub const FILE: &str = "file";
 /// How long a guide may take to start coming.

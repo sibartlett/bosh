@@ -886,16 +886,10 @@ pub(crate) async fn work(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let viewer = match crate::libraries::manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(crate::libraries::manager(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Some(made) = state.previews.get() else { return no_previews() };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let work = match state.catalog.work_to_play(&effective.access, id).await {
         Ok(Some(work)) => work,
         Ok(None) => return ApiError::not_found().into_response(),

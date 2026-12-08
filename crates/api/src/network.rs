@@ -93,10 +93,7 @@ async fn casting(state: &AppState, headers: &HeaderMap) -> Result<Casting, Box<R
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     match casting.status().await {
         Ok(status) => Json(NetworkStatus::from(status)).into_response(),
         Err(err) => cast_error(err),
@@ -124,10 +121,7 @@ pub(crate) async fn change_settings(
     headers: HeaderMap,
     change: Result<Json<NetworkChange>, JsonRejection>,
 ) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     let Ok(Json(change)) = change else {
         return ApiError::new(ErrorCode::BadRequest, "casting.network.notSettings").into_response();
     };
@@ -156,10 +150,7 @@ pub(crate) async fn change_settings(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list_devices(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     match casting.added().await {
         Ok(added) => {
             Json(added.into_iter().map(|(id, found)| AddedDevice::new(id, found)).collect::<Vec<_>>()).into_response()
@@ -191,10 +182,7 @@ pub(crate) async fn add_device(
     headers: HeaderMap,
     body: Result<Json<AddDevice>, JsonRejection>,
 ) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "casting.network.notADevice").into_response();
     };
@@ -227,10 +215,7 @@ pub(crate) async fn forget_device(
     headers: HeaderMap,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     let Ok(Path(id)) = path else { return ApiError::not_found().into_response() };
     match casting.forget_added(id).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
@@ -253,10 +238,7 @@ pub(crate) async fn forget_device(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list_pairings(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     match casting.pairings().await {
         Ok(pairings) => Json(
             pairings
@@ -290,10 +272,7 @@ pub(crate) async fn forget_pairing(
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
 ) -> Response {
-    let casting = match casting(&state, &headers).await {
-        Ok(casting) => casting,
-        Err(response) => return *response,
-    };
+    let casting = take!(casting(&state, &headers).await);
     let Ok(Path(device_id)) = path else { return ApiError::not_found().into_response() };
     match casting.forget_pairing(&device_id).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),

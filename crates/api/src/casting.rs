@@ -198,10 +198,7 @@ fn device_path(path: Result<Path<String>, PathRejection>) -> Option<String> {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (casting, _) = match caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (casting, _) = take!(caster(&state, &headers).await);
     let status = match casting.status().await {
         Ok(status) => status,
         Err(err) => return cast_error(err),
@@ -243,10 +240,7 @@ pub(crate) async fn cast(
     headers: HeaderMap,
     body: Result<Json<CastBody>, JsonRejection>,
 ) -> Response {
-    let (casting, viewer) = match caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (casting, viewer) = take!(caster(&state, &headers).await);
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "casting.notACast").into_response();
     };
@@ -300,10 +294,7 @@ pub(crate) async fn show_pin(
     headers: HeaderMap,
     path: Result<Path<String>, PathRejection>,
 ) -> Response {
-    let (casting, _) = match caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (casting, _) = take!(caster(&state, &headers).await);
     let Some(id) = device_path(path).map(|id| casting.device_key(&id)) else {
         return ApiError::not_found().into_response();
     };
@@ -341,10 +332,7 @@ pub(crate) async fn pair(
     path: Result<Path<String>, PathRejection>,
     body: Result<Json<PairingBody>, JsonRejection>,
 ) -> Response {
-    let (casting, _) = match caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (casting, _) = take!(caster(&state, &headers).await);
     let Some(id) = device_path(path).map(|id| casting.device_key(&id)) else {
         return ApiError::not_found().into_response();
     };
@@ -535,10 +523,7 @@ pub(crate) async fn cast_channel(
     headers: HeaderMap,
     body: Result<Json<CastChannelBody>, JsonRejection>,
 ) -> Response {
-    let (casting, viewer, who) = match channel_caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (casting, viewer, who) = take!(channel_caster(&state, &headers).await);
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "casting.notAChannelCast").into_response();
     };
@@ -584,10 +569,7 @@ pub(crate) async fn step_channel(
     headers: HeaderMap,
     body: Result<Json<ChannelStepBody>, JsonRejection>,
 ) -> Response {
-    let (casting, viewer, who) = match channel_caster(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (casting, viewer, who) = take!(channel_caster(&state, &headers).await);
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "casting.notAChannelCast").into_response();
     };

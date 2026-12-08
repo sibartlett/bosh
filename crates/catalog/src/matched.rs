@@ -951,9 +951,8 @@ async fn write_provider_artwork(
 ) -> Result<(), CatalogError> {
     // Only a failure for good waits longer than a passing one can; a wait
     // longer than any was set by a clock since put back, and is over.
-    let passing = now.saturating_add(i64::try_from(FETCH_AGAIN_AT_MOST.as_millis()).unwrap_or(i64::MAX));
-    let longest =
-        now.saturating_add(i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX));
+    let passing = now.saturating_add(context::ms(FETCH_AGAIN_AT_MOST));
+    let longest = now.saturating_add(context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST));
     // Each picture by its kind and address, apart by a character no kind
     // has: one listed only under another kind isn't listed.
     let addresses =

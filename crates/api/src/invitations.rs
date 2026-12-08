@@ -226,10 +226,7 @@ pub(crate) async fn make(
     headers: HeaderMap,
     Json(request): Json<InvitationRequest>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let new = NewInvitation {
         note: request.note,
         role: Role::from(request.role),
@@ -265,10 +262,7 @@ pub(crate) async fn make(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     match state.accounts.invitations(&viewer).await {
         Ok(list) => Json(list.into_iter().map(InvitationView::from).collect::<Vec<_>>()).into_response(),
         Err(err) => error(err),
@@ -294,10 +288,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn withdraw(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     match state.accounts.withdraw_invitation(&viewer, id).await {
         Ok(invitation) => Json(InvitationView::from(invitation)).into_response(),
         // The words sign-in gives ("Ask for another") are the invitee's:

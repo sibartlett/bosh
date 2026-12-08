@@ -44,22 +44,22 @@ pub fn date(days: i64) -> String {
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC, to the second:
 /// `2026-11-22T19:04:11Z`.
 pub fn rfc3339(ms: i64) -> String {
-    let (date, of_day) = date_and_seconds(ms);
-    format!("{date}T{:02}:{:02}:{:02}Z", of_day / 3600, of_day % 3600 / 60, of_day % 60)
+    stamp(ms, "")
 }
 
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC with seven digits of
 /// fractions, as .NET writes times: `2026-11-22T19:04:11.1230000Z`.
 pub fn rfc3339_ticks(ms: i64) -> String {
-    let (date, of_day) = date_and_seconds(ms);
-    let fraction = ms.rem_euclid(1000) * 10_000;
-    format!("{date}T{:02}:{:02}:{:02}.{fraction:07}Z", of_day / 3600, of_day % 3600 / 60, of_day % 60)
+    stamp(ms, &format!(".{:07}", ms.rem_euclid(1000) * 10_000))
 }
 
-/// The date of `ms` and the seconds into its day.
-fn date_and_seconds(ms: i64) -> (String, i64) {
+/// `ms` as RFC 3339, `fraction` after its seconds.
+fn stamp(ms: i64, fraction: &str) -> String {
     let secs = ms.div_euclid(1000);
-    (date(secs.div_euclid(86_400)), secs.rem_euclid(86_400))
+    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
+    let of_day = secs.rem_euclid(86_400);
+    let (hour, minute, second) = (of_day / 3600, of_day % 3600 / 60, of_day % 60);
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}Z")
 }
 
 /// The latest year a name's year may be at `now`: next year, as films are

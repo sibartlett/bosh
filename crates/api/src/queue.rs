@@ -414,10 +414,7 @@ pub(crate) async fn add(
     body: Result<Json<AddBody>, JsonRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, true).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, changer) = take!(changer(&state, &headers, session, true).await);
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "queue.notARequest").into_response();
     };
@@ -458,10 +455,7 @@ pub(crate) async fn shuffle(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, true).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, changer) = take!(changer(&state, &headers, session, true).await);
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     answer(&state, language, playback.queue_shuffle(session, &changer).await).await
 }
@@ -509,10 +503,7 @@ pub(crate) async fn move_entry(
     body: Result<Json<MoveBody>, JsonRejection>,
 ) -> Response {
     let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, true).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, changer) = take!(changer(&state, &headers, session, true).await);
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "queue.notARequest").into_response();
     };
@@ -549,10 +540,7 @@ pub(crate) async fn remove(
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Response {
     let Ok(Path((session, entry))) = path else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, false).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, changer) = take!(changer(&state, &headers, session, false).await);
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     let result = playback.queue_remove(session, &changer, entry).await;
     used(&state, &headers, &changer, &result).await;
@@ -585,10 +573,7 @@ pub(crate) async fn clear(
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
-    let (_, changer) = match changer(&state, &headers, session, false).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (_, changer) = take!(changer(&state, &headers, session, false).await);
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     let result = playback.queue_clear(session, &changer).await;
     used(&state, &headers, &changer, &result).await;

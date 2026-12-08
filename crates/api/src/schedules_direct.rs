@@ -109,10 +109,7 @@ pub(crate) async fn account(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let lineups = match self::lineups(&state, &headers, id).await {
-        Ok(lineups) => lineups,
-        Err(response) => return *response,
-    };
+    let lineups = take!(self::lineups(&state, &headers, id).await);
     let status = match lineups.account().await {
         Ok(status) => status,
         Err(err) => return failed(&err),
@@ -175,10 +172,7 @@ pub(crate) async fn countries(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let lineups = match self::lineups(&state, &headers, id).await {
-        Ok(lineups) => lineups,
-        Err(response) => return *response,
-    };
+    let lineups = take!(self::lineups(&state, &headers, id).await);
     match lineups.countries().await {
         Ok(countries) => Json(SdCountryList {
             items: countries
@@ -255,10 +249,7 @@ pub(crate) async fn headends(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<HeadendsQuery>, QueryRejection>,
 ) -> Response {
-    let lineups = match self::lineups(&state, &headers, id).await {
-        Ok(lineups) => lineups,
-        Err(response) => return *response,
-    };
+    let lineups = take!(self::lineups(&state, &headers, id).await);
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "connections.schedulesDirect.whereMissing").into_response();
     };
@@ -353,10 +344,7 @@ async fn change(
     let Ok(Path((id, lineup))) = path else {
         return ApiError::not_found().into_response();
     };
-    let lineups = match self::lineups(&state, &headers, Ok(Path(id))).await {
-        Ok(lineups) => lineups,
-        Err(response) => return *response,
-    };
+    let lineups = take!(self::lineups(&state, &headers, Ok(Path(id))).await);
     // In a task of its own: a change the service makes is counted against
     // the account's day whether or not the client waits.
     let changing =
@@ -423,10 +411,7 @@ pub(crate) async fn stations(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let lineups = match self::lineups(&state, &headers, id).await {
-        Ok(lineups) => lineups,
-        Err(response) => return *response,
-    };
+    let lineups = take!(self::lineups(&state, &headers, id).await);
     match lineups.stations().await {
         Ok(stations) => Json(SdStationList {
             items: stations

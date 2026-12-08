@@ -1376,10 +1376,7 @@ pub(crate) async fn get_libraries(State(state): State<AppState>, headers: Header
         Err(err) => return error(err),
     };
     let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
-    let effective = match crate::profile_limits::effective(&state, &target).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &target).await);
     match state.catalog.profile_libraries(id).await {
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
@@ -1438,10 +1435,7 @@ pub(crate) async fn set_hidden_libraries(
         return refused;
     }
     let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
-    let effective = match crate::profile_limits::effective(&state, &target).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &target).await);
     libraries_set(state.catalog.set_hidden_libraries(id, &effective.access, &request.hidden).await)
 }
 

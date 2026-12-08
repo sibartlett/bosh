@@ -32,7 +32,6 @@ use url::Url;
 
 pub use playlist::{Entry, Playlist, parse};
 
-/// The secret that holds a playlist's address.
 pub use live_api::origin::ADDRESS;
 /// The setting that names a playlist's file.
 pub const FILE: &str = "file";

@@ -275,10 +275,7 @@ pub(crate) async fn runs(
         return *response;
     }
     let Ok(Query(query)) = query else { return paging::bad_query() };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(query.limit));
     // Where the page before ended: its last run's end, and its id.
     let before = match paging::after::<i64>(query.after.as_deref()) {
         Ok(after) => after.map(|(id, at)| (at, id)),

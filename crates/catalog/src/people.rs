@@ -391,7 +391,7 @@ impl Catalog {
         limit: u32,
     ) -> Result<Vec<PhotoToFetch>, CatalogError> {
         let now = self.context.now_ms();
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let limit = i64::from(limit);
         let hosts = crate::artwork::host_patterns(hosts);
         let rows = sqlx::query!(
@@ -418,7 +418,7 @@ impl Catalog {
             return Ok(0);
         }
         let now = self.context.now_ms();
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let hosts = crate::artwork::host_patterns(hosts);
         // Those due now, as `photos_to_fetch_past` would read them.
         let n = sqlx::query_scalar!(
@@ -476,7 +476,7 @@ impl Catalog {
         };
         let tries = u32::try_from(tries.saturating_add(1)).unwrap_or(u32::MAX);
         let wait = if for_good { FETCH_AGAIN_FOR_GOOD } else { fetch_again_after(tries) };
-        let retry_at = now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let retry_at = now.saturating_add(context::ms(wait));
         sqlx::query!(
             "UPDATE people SET photo_tries = ?2, photo_retry_at = ?3 WHERE id = ?1",
             photo.person,
