@@ -1575,6 +1575,9 @@ confirmed web-client session:
 - Posters at the size shown, from the server's fixed widths
   ([api.md](api.md#media-addresses)), lazily, with their dominant color
   first.
+- Home's carousel shows its slide's backdrop first; once that has come,
+  every other slide's is fetched quietly at the size the slide will ask
+  for, and each new arrival's once, so moving doesn't wait for one.
 - The client's files come compressed (brotli or gzip) and are kept by the
   browser: the page is asked about each time, the rest kept a year
   ([ops.md](ops.md#the-web-client)).

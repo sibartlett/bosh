@@ -13,7 +13,7 @@ import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
-import { wideWidths } from "./pictures";
+import { cancelPreload, preload, wideWidths } from "./pictures";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
@@ -299,6 +299,29 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     items.findIndex(({ work }) => work.id === selected),
   );
   const { work, library, season } = items[index]!;
+  // Every slide's backdrop is fetched once the one shown has come (or
+  // failed), so moving doesn't wait for it, nor does what's on screen.
+  const [shownSettled, setShownSettled] = useState(false);
+  const settled = shownSettled || !work.backdrop;
+  // Each address fetched, and its image (none for the slide's own).
+  const preloaded = useRef(new Map<string, HTMLImageElement | null>());
+  const shown = work.backdrop?.address;
+  useEffect(() => {
+    if (!settled) return;
+    if (shown && !preloaded.current.has(shown)) preloaded.current.set(shown, null);
+    for (const { work } of items) {
+      const backdrop = work.backdrop;
+      if (!backdrop || preloaded.current.has(backdrop.address)) continue;
+      preloaded.current.set(backdrop.address, preload(backdrop.address, backdrop.width, wideWidths, "100vw"));
+    }
+  }, [settled, shown, items]);
+  useEffect(() => {
+    const images = preloaded.current;
+    return () => {
+      for (const image of images.values()) if (image) cancelPreload(image);
+      images.clear();
+    };
+  }, []);
   const name = libraries.find((entry) => entry.id === library)?.name;
   const details = `/works/${work.id}`;
   const move = (step: number) => {
@@ -343,6 +366,8 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
             widths={wideWidths}
             sizes="100vw"
             eager
+            onLoad={() => setShownSettled(true)}
+            onError={() => setShownSettled(true)}
           />
         )}
         <div className="feature-top">
