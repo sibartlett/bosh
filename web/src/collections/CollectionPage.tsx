@@ -9,11 +9,11 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
-import { Failure, type Me, type WorkInfo } from "../api";
+import { Failure, isAdmin, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, Picture, PlayMark, PosterGrid } from "../browse";
 import { wideWidths } from "../pictures";
 import { NothingHere } from "../nothingHere";
-import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
+import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { Button, buttonClass, EmptyState, Icon, LoadMore, Menu, pagesItems, Problem, Skeleton, Stale } from "../ui";
 import {
   allCollectionWorks,
@@ -32,10 +32,12 @@ import {
 import { CollectionCover, worksWord } from "./covers";
 import { useCollectionManage, type CollectionNote } from "./manage";
 import { OrderedList } from "./OrderedList";
-import { onTv, usePlayList } from "./playing";
+import { onTv } from "../shell/tv";
+import { usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import "./collections.css";
+import { pagedQuery } from "../queries";
 
 export function CollectionPage({ me }: { me: Me }) {
   const { id = "" } = useParams();
@@ -76,11 +78,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const [failed, setFailed] = useState<string>();
   const { say, live } = useSay();
   const works = useInfiniteQuery({
-    queryKey: ["collection-works", id, sort],
     // A page's `next` is good for its own order only: each order is its own list.
-    queryFn: ({ pageParam }) => collectionWorks(id, sort, pageParam),
-    initialPageParam: "",
-    getNextPageParam: (page) => page.next ?? undefined,
+    ...pagedQuery(["collection-works", id, sort], (after) => collectionWorks(id, sort, after)),
     enabled: !!collection,
   });
   const player = usePlayList();

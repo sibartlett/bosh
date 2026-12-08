@@ -8,7 +8,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { api } from "../api";
 import { i18n } from "../i18n";
 import { playsOn, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
-import { onTv } from "../shell/sidebar";
+import { onTv } from "../shell/tv";
 import type { Busy } from "./watch";
 
 /** The devices a channel casts to: Google Cast and AirPlay (the account's own players don't take one). */

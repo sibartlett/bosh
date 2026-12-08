@@ -40,7 +40,8 @@ import {
 import { CardWithMenu } from "./CardMenu";
 import { PlaylistCardMenu } from "./listMenus";
 import { OrderedList } from "./OrderedList";
-import { onTv, usePlayList } from "./playing";
+import { onTv } from "../shell/tv";
+import { usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
 import "./collections.css";

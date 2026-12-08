@@ -4,7 +4,7 @@
 // and nothing here hints at it. Positions move on each second between
 // answers; the event stream says when a session starts, changes or ends.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Me } from "../api";
+import { isAdmin, type Me } from "../api";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Problem, Skeleton, Notice, EmptyState } from "../ui";
@@ -28,7 +28,7 @@ export function NowPlaying() {
   const { t } = useTranslation("activity");
   const sessions = useQuery(sessionsQuery);
   const me = useQueryClient().getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   const now = useSecond();
   const say = useSay();
   const [stopping, setStopping] = useState<Session | null>(null);

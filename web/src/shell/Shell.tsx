@@ -26,17 +26,13 @@ import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from 
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
-import { isSidebarKey, onTv, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import { onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
 export const librariesQuery = { queryKey: ["libraries"], queryFn: () => call(api.GET("/api/v1/libraries")) };
-
-/** Whether the profile administers the server. */
-export function isAdmin(me: Me): boolean {
-  return me.profile.role !== "member";
-}
 
 /** The library a work's page is in, as the page says once it knows, with its setter. */
 const PageLibrary = createContext<[string | null, (library: string | null) => void]>([null, () => undefined]);

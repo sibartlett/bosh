@@ -2,10 +2,11 @@
 // DESIGN.md#collections-and-playlists): what the server keeps of them, how
 // they're asked for and changed, and what shows them is brought up to
 // date after each change.
-import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
-import { api, call, type Me } from "../api";
+import type { QueryClient } from "@tanstack/react-query";
+import { api, call, isAdmin, type Me } from "../api";
 import type { components } from "../schema";
 import { allPages } from "../ui";
+import { pagedQuery } from "../queries";
 
 export type Collection = components["schemas"]["CollectionInfo"];
 export type CollectionList = components["schemas"]["CollectionList"];
@@ -73,12 +74,9 @@ function libraryCollectionsPage(library: string, sort: LibrarySort, find: string
 /** The Collections tab's grid, a page at a time: a new order or search starts from the first. */
 export function libraryCollectionsPages(library: string, sort: LibrarySort = "title", find = "") {
   const q = find.trim();
-  return infiniteQueryOptions({
-    queryKey: ["collections", "library", library, "pages", sort, q],
-    queryFn: ({ pageParam }) => libraryCollectionsPage(library, sort, q, pageParam),
-    initialPageParam: "",
-    getNextPageParam: (page) => page.next ?? undefined,
-  });
+  return pagedQuery(["collections", "library", library, "pages", sort, q], (after) =>
+    libraryCollectionsPage(library, sort, q, after),
+  );
 }
 
 /** Every one of a library's collections, A to Z: for what offers them all (a work's More, the rows, the editor). */
@@ -145,12 +143,7 @@ export function entriesPage(id: string, after: string, limit?: number) {
 
 /** A playlist's entries, a page at a time. */
 export function entriesPages(id: string) {
-  return infiniteQueryOptions({
-    queryKey: ["playlists", "entries", id],
-    queryFn: ({ pageParam }) => entriesPage(id, pageParam),
-    initialPageParam: "",
-    getNextPageParam: (page) => page.next ?? undefined,
-  });
+  return pagedQuery(["playlists", "entries", id], (after) => entriesPage(id, after));
 }
 
 /** Every entry of a playlist, read anew from the server: for Shuffle, and finding a work's entry. */
@@ -246,7 +239,7 @@ export function refreshPlaylists(client: QueryClient): Promise<unknown> {
 
 /** Whether this profile sees labels: administrators and an account's main profile (DESIGN.md#what-a-limited-profile-sees). */
 export function seesLabels(me: Me | undefined): boolean {
-  return !!me && (me.profile.role !== "member" || me.profile.main);
+  return isAdmin(me) || !!me?.profile.main;
 }
 
 /**
@@ -256,7 +249,7 @@ export function seesLabels(me: Me | undefined): boolean {
  * (DESIGN.md#adding-to-a-playlist).
  */
 export function mayBeLimited(me: Me | undefined): boolean {
-  return !!me && me.profile.role === "member" && !me.profile.main;
+  return !!me && !isAdmin(me) && !me.profile.main;
 }
 
 /** The tool that keeps a collection, by its token's name, or "another tool". */

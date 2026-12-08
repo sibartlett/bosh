@@ -13,14 +13,15 @@ import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { BoxSetsTab } from "./boxSets/BoxSets";
 import { CollectionsTab, LibrarySections, RecommendedTab } from "./collections/LibraryTabs";
-import { api, call, Failure, type Me } from "./api";
+import { api, call, Failure, isAdmin, type Me } from "./api";
 import { count } from "./format";
-import { isAdmin, librariesQuery, useScanning } from "./shell";
+import { librariesQuery, useScanning } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
 import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale } from "./ui";
+import { pagedQuery } from "./queries";
 
 /** How many works a page asks for. */
 const PAGE = 100;
@@ -156,12 +157,9 @@ function Library({ id, me }: { id: string; me: Me }) {
   // which a scan fills as it goes.
   const [filters, setFilters] = useFilters();
   const filtered = filtering(filters);
-  const works = useInfiniteQuery({
-    queryKey: filtered ? ["works", id, "filtered", filters] : ["works", id],
-    queryFn: ({ pageParam }) => worksPage(id, pageParam, filters),
-    initialPageParam: "",
-    getNextPageParam: (page) => page.next ?? undefined,
-  });
+  const works = useInfiniteQuery(
+    pagedQuery(filtered ? ["works", id, "filtered", filters] : ["works", id], (after) => worksPage(id, after, filters)),
+  );
   // While it's scanned, its first page alone, put in place of the one
   // shown; the pages after it wait for the scan's end. Only while it's
   // scanned, and only one newer than what's shown: an answer that comes

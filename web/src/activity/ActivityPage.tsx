@@ -6,8 +6,8 @@
 import { Link, Navigate, NavLink, Route, Routes } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { Me } from "../api";
-import { isAdmin, useLive } from "../shell";
+import { isAdmin, type Me } from "../api";
+import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
 import { buttonClass, Button, EmptyState, Icon, Notice } from "../ui";
 import { Dashboard } from "./Dashboard";

@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Me } from "../api";
 import { aboutFields, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { Button, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { accountQuery, profileQuery, roleName, type Profile } from "./data";
@@ -23,7 +23,7 @@ export function ProfilesArea({ me }: { me: Me }) {
   const account = useQuery(accountQuery);
   const flash = useFlash();
   const [adding, setAdding] = useState(false);
-  const admin = me.profile.role !== "member";
+  const admin = isAdmin(me);
   return (
     <div className="flex flex-col gap-6" aria-busy={account.isPending || undefined}>
       <AccountHead title={t("areas.profiles.name")} line={t("profiles.line")} />
@@ -165,7 +165,7 @@ export function ProfileEdit({ me, id }: { me: Me; id: string }) {
       {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
       {profile.error && !profile.data && <Problem error={profile.error} retry={() => void profile.refetch()} />}
       {profile.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
-      {profile.data && <EditParts profile={profile.data} admin={me.profile.role !== "member"} />}
+      {profile.data && <EditParts profile={profile.data} admin={isAdmin(me)} />}
     </div>
   );
 }

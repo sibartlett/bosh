@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Me } from "../api";
+import { isAdmin, type Me } from "../api";
 import { librariesQuery } from "../shell";
 import { announce, Icon } from "../ui";
 import { CardFoot, CardMenu, focusAfterLeaving, type CardMenuProps, type CardNote } from "./CardMenu";
@@ -19,7 +19,7 @@ import { usePlayList } from "./playing";
 
 /** Whether a collection's card has a ⋯: one that holds something, or any for administrators. */
 export function collectionHasMenu(collection: Collection, me: Me | undefined): boolean {
-  return collection.count > 0 || (!!me && me.profile.role !== "member");
+  return collection.count > 0 || isAdmin(me);
 }
 
 /** Play and Shuffle, as the page has them. */
@@ -60,7 +60,7 @@ export function CollectionCardMenu({ collection, more, onDone }: CardMenuProps &
   const { t } = useTranslation("collections");
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   const libraries = useQuery({ ...librariesQuery, enabled: admin });
   const libraryName = libraries.data?.items.find((l) => l.id === collection.library)?.name ?? "";
   const [menu, setMenu] = useState(true);

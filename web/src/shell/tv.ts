@@ -297,7 +297,7 @@ function onKey(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const pad = fromPad.has(e);
   // Listening for a controller alone (the layout left off): its keys only.
-  if (!pad && !tvOn()) return;
+  if (!pad && !onTv()) return;
   const here = document.activeElement;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
@@ -372,7 +372,10 @@ function listen() {
 }
 
 let firstFrame: number | undefined;
-const tvOn = () => document.documentElement.classList.contains("tv");
+/** Whether TV mode is on (`html.tv`): false where there is no page, as in a test without one. */
+export function onTv(): boolean {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("tv");
+}
 const tvWatchers = new Set<() => void>();
 
 /** Hears TV mode turn on: pages that read it as they draw draw again. */
@@ -383,7 +386,7 @@ export function watchTv(changed: () => void): () => void {
 
 /** Whether TV mode is on, drawn again when it turns on. */
 export function useTvMode(): boolean {
-  return useSyncExternalStore(watchTv, tvOn);
+  return useSyncExternalStore(watchTv, onTv);
 }
 
 /** Turns TV mode on, where this is a TV's browser: before the page draws. */
@@ -400,7 +403,7 @@ export function startTv() {
  */
 export function turnOnTv() {
   listen();
-  if (tvOn() || turnedOff) return;
+  if (onTv() || turnedOff) return;
   try {
     if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") return;
     if (sessionStorage.getItem(TV_KEY) === "0") return;
@@ -412,7 +415,7 @@ export function turnOnTv() {
   tvWatchers.forEach((changed) => changed());
   // Once the page has drawn again for TV mode.
   firstFrame = requestAnimationFrame(() => {
-    if (tvOn() && !document.querySelector("section.player:not(.mini)")) focusFirst();
+    if (onTv() && !document.querySelector("section.player:not(.mini)")) focusFirst();
   });
 }
 
@@ -455,7 +458,7 @@ export function focusPageStart() {
 export function useTvFocus() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!document.documentElement.classList.contains("tv")) return;
+    if (!onTv()) return;
     // After the page has moved focus to its title.
     const later = setTimeout(focusFirst, 60);
     return () => {

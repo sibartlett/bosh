@@ -10,11 +10,10 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Me } from "../api";
 import { meQuery } from "../signin/session";
 import { count } from "../format";
 import { locale } from "../i18n";
-import { isAdmin } from "../shell";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import { myGroupsQuery } from "./data";
 import { ChannelGrid } from "./guide/ChannelGrid";

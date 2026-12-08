@@ -4,7 +4,6 @@
 // numbers from the job record, and the last 24 hours. Times and days are
 // on the server's clock, as quiet hours and nights are, so one page never
 // says two clocks; with no zone known yet, the viewer's.
-import { keepPreviousData } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { count, date } from "../format";
 import { i18n, locale, t } from "../i18n";
@@ -102,23 +101,6 @@ export const busyQuery = {
   queryFn: () => call(api.GET("/api/v1/jobs/busy")),
   refetchInterval: NUMBERS_AGAIN_MS,
 } as const;
-
-/** A page of runs: of one job kind, or all; failures only, or everything. */
-export function runsQuery(kind: string | null, failures: boolean) {
-  return {
-    queryKey: ["activity", "runs", kind, failures],
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      call(
-        api.GET("/api/v1/jobs/runs", {
-          params: { query: { kind: kind ?? undefined, failures: failures || undefined, after: pageParam } },
-        }),
-      ),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last: RunsPage) => last.next ?? undefined,
-    placeholderData: keepPreviousData,
-    refetchInterval: NUMBERS_AGAIN_MS,
-  };
-}
 
 /** Seek previews' runs over the last 7 nights and more, for when each night's were made. */
 export const previewRunsQuery = {

@@ -23,7 +23,7 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { InCollections, useWorkListItems } from "./collections/WorkItems";
-import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail } from "./api";
+import { api, call, type CopyInfo, Failure, isAdmin, type Me, type WorkDetail, workQuery } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
@@ -45,7 +45,7 @@ import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
 import { FromTheStart, PlayButton } from "./play";
 import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
-import { isAdmin, useSetCurrentLibrary } from "./shell";
+import { useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { MissingArt, Picture } from "./browse";
 import { wideWidths } from "./pictures";

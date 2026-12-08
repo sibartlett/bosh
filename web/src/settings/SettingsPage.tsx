@@ -6,9 +6,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
-import type { Me } from "../api";
+import { isAdmin, type Me } from "../api";
 import { useTranslation } from "react-i18next";
-import { isAdmin } from "../shell";
 import { cx, EmptyState, Icon } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
 import { Announcer } from "./common";

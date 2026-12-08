@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, type Me } from "./api";
+import { api, call, Failure, isAdmin, type Me } from "./api";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
@@ -81,6 +81,7 @@ import {
 import { QIcon } from "./queue/icons";
 import { deviceId, deviceProfile, type DeviceProfile } from "./profile";
 import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } from "./shell/events";
+import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
@@ -268,7 +269,7 @@ export function PlayerPage(props: {
   }, []);
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   // The work, for its title, picture, place and copies' tracks: as its page has it.
   const info = useQuery({
     queryKey: ["work", work],
@@ -1193,7 +1194,7 @@ export function PlayerPage(props: {
   // is then reached with the controls.
   const offered = mini || card ? null : intro && skipAlone ? "intro" : upNext.card ? "upnext" : null;
   useEffect(() => {
-    if (!document.documentElement.classList.contains("tv")) return;
+    if (!onTv()) return;
     const active = document.activeElement;
     const idle = active === null || active === document.body || active === playButton.current;
     if (offered && idle) {

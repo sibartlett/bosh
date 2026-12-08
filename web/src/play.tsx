@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
-import { workQuery, type CopyInfo, type Me } from "./api";
+import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
@@ -363,7 +363,7 @@ function Unavailable({ work }: { work: string }) {
   const { t } = useTranslation(["player", "common"]);
   const client = useQueryClient();
   const me = client.getQueryData<Me>(["me"]);
-  const admin = !!me && me.profile.role !== "member";
+  const admin = isAdmin(me);
   // The work's page has its copies already, and isn't asked again for
   // them; elsewhere they're asked for.
   const detail = useQuery({

@@ -9,7 +9,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { api, call, Failure, tryAgainIn, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Me, tryAgainIn } from "../api";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import type { components } from "../schema";
@@ -135,7 +135,7 @@ export function QuickConnectArea({ me }: { me: Me }) {
       <div className="flex flex-col gap-6">
         {head}
         <Notice tone="trouble" icon="lock" title={t("quickConnect.offTitle")} className="max-w-[44rem]">
-          {me.profile.role === "member" ? t("quickConnect.offAsk") : t("quickConnect.offAdmin")}
+          {!isAdmin(me) ? t("quickConnect.offAsk") : t("quickConnect.offAdmin")}
         </Notice>
       </div>
     );

@@ -5,7 +5,7 @@
 // must stay live (who's signed in, Activity, Live TV, a scan, the moves
 // and tasks, settings and administration) is asked for on every visit, as
 // before.
-import { QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, QueryClient, type QueryKey } from "@tanstack/react-query";
 import { retry } from "./api";
 
 /** How long an answer is current. */
@@ -44,4 +44,21 @@ export function newQueryClient(): QueryClient {
   });
   for (const first of LIVE) client.setQueryDefaults([first], { staleTime: 0 });
   return client;
+}
+
+/**
+ * A listing read a page at a time (specs/api.md#listings): the first page
+ * asks with no `after` (`""`), each one after from where the last said the
+ * next starts, and a page without `next` is the last.
+ */
+export function pagedQuery<T extends { next?: string | null }, K extends QueryKey>(
+  queryKey: K,
+  page: (after: string) => Promise<T>,
+) {
+  return infiniteQueryOptions({
+    queryKey,
+    queryFn: ({ pageParam }) => page(pageParam),
+    initialPageParam: "",
+    getNextPageParam: (last: T) => last.next ?? undefined,
+  });
 }

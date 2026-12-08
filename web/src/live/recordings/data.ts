@@ -9,6 +9,7 @@ import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
 import { programLine, timeOfDay } from "../player/data";
 import type { ProgramView } from "../watch";
+import { pagedQuery } from "../../queries";
 
 export type Rule = components["schemas"]["Rule"];
 export type RuleKind = components["schemas"]["RuleKind"];
@@ -42,11 +43,9 @@ export const scheduleQuery = {
 
 /** The recordings that ended (recorded, missed and failed), the latest first, a page at a time. */
 export const recordedQuery = infiniteQueryOptions({
-  queryKey: [...recordingsKey, "recorded"],
-  queryFn: ({ pageParam }) =>
-    call(api.GET("/api/v1/live/recordings", { params: { query: pageParam ? { after: pageParam } : {} } })),
-  initialPageParam: "",
-  getNextPageParam: (page) => page.next ?? undefined,
+  ...pagedQuery([...recordingsKey, "recorded"], (after) =>
+    call(api.GET("/api/v1/live/recordings", { params: { query: after ? { after } : {} } })),
+  ),
   retry: false,
   staleTime: 30_000,
 });

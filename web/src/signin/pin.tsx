@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Failure, tryAgainIn, type Me } from "../api";
 import { t } from "../i18n";
 import { cx, Icon } from "../ui";
+import { onTv } from "../shell/tv";
 import { useSwitchProfile } from "./session";
 
 /** Why a switch was refused, as the PIN's screens say it. */
@@ -61,8 +62,7 @@ export function refusedWords(refusal: PinRefusal, name: string): { title: string
  * it went there.
  */
 export function typeFocus(field: HTMLInputElement | null): boolean {
-  const typing =
-    document.documentElement.classList.contains("tv") || (globalThis.matchMedia?.("(pointer: fine)").matches ?? true);
+  const typing = onTv() || (globalThis.matchMedia?.("(pointer: fine)").matches ?? true);
   if (typing && field) field.focus();
   return typing && !!field;
 }

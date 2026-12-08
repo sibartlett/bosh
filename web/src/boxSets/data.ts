@@ -2,9 +2,10 @@
 // series, as the server gives them to the profile looking, its limits
 // already applied: what's asked for, and how an administrator's change is
 // sent and shown.
-import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { api, call, type WorkInfo } from "../api";
 import type { components } from "../schema";
+import { pagedQuery } from "../queries";
 
 export type BoxSetCard = components["schemas"]["BoxSetCard"];
 export type BoxSetPage = components["schemas"]["BoxSetPage"];
@@ -14,17 +15,11 @@ export type BoxSetChange = components["schemas"]["BoxSetChange"];
 
 /** A library's box sets, by name, a page at a time. */
 export function libraryBoxSetsQuery(library: string) {
-  return infiniteQueryOptions({
-    queryKey: ["box-sets", "library", library],
-    queryFn: ({ pageParam }) =>
-      call(
-        api.GET("/api/v1/libraries/{id}/box-sets", {
-          params: { path: { id: library }, query: pageParam ? { after: pageParam } : {} },
-        }),
-      ),
-    initialPageParam: "",
-    getNextPageParam: (page) => page.next ?? undefined,
-  });
+  return pagedQuery(["box-sets", "library", library], (after) =>
+    call(
+      api.GET("/api/v1/libraries/{id}/box-sets", { params: { path: { id: library }, query: after ? { after } : {} } }),
+    ),
+  );
 }
 
 export function boxSetQuery(id: string) {

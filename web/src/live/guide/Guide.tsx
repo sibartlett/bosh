@@ -28,6 +28,7 @@ import { useNavigate } from "react-router";
 import { count } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon } from "../../ui";
+import { onTv } from "../../shell/tv";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
@@ -50,7 +51,6 @@ import {
   type Section,
 } from "./views";
 
-const onTv = () => typeof document !== "undefined" && document.documentElement.classList.contains("tv");
 const matches = (query: string) => typeof globalThis.matchMedia === "function" && globalThis.matchMedia(query).matches;
 /** A phone: up to 680px wide, not a TV. */
 const onPhone = () => !onTv() && matches("(max-width: 680px)");

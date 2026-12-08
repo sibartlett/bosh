@@ -17,6 +17,7 @@ import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
 import { useRecording } from "./useRecording";
 import "./recordings.css";
+import { isAdmin } from "../../api";
 
 /** Who's signed in, and whether they record: the player has no `me` of its own. */
 export function useRecorder() {
@@ -24,7 +25,7 @@ export function useRecorder() {
   const records = useRecords(!!me.data);
   return {
     profile: me.data?.profile.id ?? "",
-    admin: !!me.data && me.data.profile.role !== "member",
+    admin: isAdmin(me.data),
     records: records === true && !!me.data,
   };
 }

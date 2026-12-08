@@ -10,12 +10,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import type { Me } from "./api";
+import { isAdmin, type Me } from "./api";
 import { andList, count, scanLeft } from "./format";
 import { i18n } from "./i18n";
 import { filesReady, useFirstScans, type FirstScan } from "./scanStatus";
 import type { components } from "./schema";
-import { isAdmin } from "./shell";
 import { Button, buttonClass, cx, Icon, type IconName } from "./ui";
 
 type Line = components["schemas"]["HomeLine"];

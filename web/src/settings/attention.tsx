@@ -4,7 +4,7 @@
 // its path and its best candidates, and the files it couldn't read, with
 // the reason. Under the works waiting, the close calls: works matched
 // without a clear lead, quiet, for a look.
-import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
@@ -30,6 +30,7 @@ import {
   Skeleton,
 } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
+import { pagedQuery } from "../queries";
 
 type Waiting = components["schemas"]["WaitingInfo"];
 type Candidate = components["schemas"]["CandidateInfo"];
@@ -41,12 +42,9 @@ type CloseCall = components["schemas"]["CloseCallInfo"];
 const after = (pageParam: string) => (pageParam ? { after: pageParam } : {});
 
 /** The works waiting, newest first, a page at a time; the first page's `total` counts them all. */
-export const needsMatchPagesQuery = infiniteQueryOptions({
-  queryKey: [...needsMatchKey, "pages"],
-  queryFn: ({ pageParam }) => call(api.GET("/api/v1/libraries/needs-match", { params: { query: after(pageParam) } })),
-  initialPageParam: "",
-  getNextPageParam: (page) => page.next ?? undefined,
-});
+export const needsMatchPagesQuery = pagedQuery([...needsMatchKey, "pages"], (from) =>
+  call(api.GET("/api/v1/libraries/needs-match", { params: { query: after(from) } })),
+);
 
 /**
  * The close calls (specs/scanning.md#needs-a-match): works matched
@@ -54,20 +52,14 @@ export const needsMatchPagesQuery = infiniteQueryOptions({
  * check, a page at a time. They aren't waiting: they play as matched, and
  * the tab's count leaves them out.
  */
-export const closeCallsQuery = infiniteQueryOptions({
-  queryKey: ["settings", "close-calls"],
-  queryFn: ({ pageParam }) => call(api.GET("/api/v1/libraries/close-calls", { params: { query: after(pageParam) } })),
-  initialPageParam: "",
-  getNextPageParam: (page) => page.next ?? undefined,
-});
+export const closeCallsQuery = pagedQuery(["settings", "close-calls"], (from) =>
+  call(api.GET("/api/v1/libraries/close-calls", { params: { query: after(from) } })),
+);
 
 /** The files with problems, a page at a time. */
-export const problemsQuery = infiniteQueryOptions({
-  queryKey: ["settings", "problems"],
-  queryFn: ({ pageParam }) => call(api.GET("/api/v1/libraries/problems", { params: { query: after(pageParam) } })),
-  initialPageParam: "",
-  getNextPageParam: (page) => page.next ?? undefined,
-});
+export const problemsQuery = pagedQuery(["settings", "problems"], (from) =>
+  call(api.GET("/api/v1/libraries/problems", { params: { query: after(from) } })),
+);
 
 const back = () => ({ to: "/settings/libraries", label: translate("settings:libraries.back") });
 

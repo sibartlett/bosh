@@ -15,13 +15,13 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { api, call, Failure, type Me } from "../api";
+import { api, call, Failure, isAdmin, type Me } from "../api";
 import { libraryKindOf, MissingArt, Picture } from "../browse";
 import { CollectionArtworkDialog, collectionArtworkQuery, savedPick, type ArtworkDraft } from "./artwork";
 import { CollectionCover } from "./covers";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
-import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
+import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { accountsQuery, askedAccountsQuery } from "../users/data";
 import { Button, buttonClass, EmptyState, Icon, kindIcon, Notice, Problem, Spinner, Switch } from "../ui";
 import {

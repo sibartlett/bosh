@@ -10,6 +10,7 @@ import { channels, count, date, decimal, resolution } from "../format";
 import { i18n, t } from "../i18n";
 import { qualityName } from "../quality";
 import type { components } from "../schema";
+import { pagedQuery } from "../queries";
 
 export type Range = "24h" | "7d" | "30d";
 export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
@@ -55,11 +56,9 @@ export type HistoryFilter = { profile?: string; library?: string; device?: strin
 /** History's pages, newest first; each names where the next starts. */
 export function historyQuery(filter: HistoryFilter) {
   return {
-    queryKey: ["activity", "history", filter],
-    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      call(api.GET("/api/v1/activity/history", { params: { query: { ...filter, after: pageParam } } })),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last: HistoryPage) => last.next ?? undefined,
+    ...pagedQuery(["activity", "history", filter], (after) =>
+      call(api.GET("/api/v1/activity/history", { params: { query: { ...filter, after: after || undefined } } })),
+    ),
     // The filters stay on screen, with what they showed, while the next
     // filter's plays come.
     placeholderData: keepPreviousData,

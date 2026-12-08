@@ -12,7 +12,7 @@
 // whatever was chosen, its control hidden and `[` doing nothing, so the
 // page gets the width its rows need; the choice stands for when it's tall.
 import { useSyncExternalStore } from "react";
-import { watchTv } from "./tv";
+import { onTv, watchTv } from "./tv";
 
 export type SidebarChoice = "expanded" | "collapsed";
 
@@ -41,11 +41,6 @@ function narrow(): boolean {
 /** A short window (a phone on its side), which keeps to the icons. */
 export function shortWindow(): boolean {
   return globalThis.matchMedia?.(shortQuery).matches ?? false;
-}
-
-/** Whether this is a TV's browser (shell/tv.ts), which keeps its own sidebar. */
-export function onTv(): boolean {
-  return document.documentElement.classList.contains("tv");
 }
 
 function collapsedNow(): boolean {
