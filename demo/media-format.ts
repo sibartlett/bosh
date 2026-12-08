@@ -2,6 +2,7 @@ export const videoWidth = 1280;
 export const videoHeight = 720;
 export const liveFolder = "linear-720p";
 export const mediaIndex = "index-720p.json";
+export const previewsFolder = "previews-720p";
 export const videoFile = (id: string) => `${id}-720p.mp4`;
 
 /** A film's still, taken from its video: the backdrop it falls back to. */
@@ -18,3 +19,16 @@ export function artworkFile({
 }) {
   return kind === "backdrop" ? `${id}.${extension}` : `${id}-${kind}.${extension}`;
 }
+
+/** Seek previews laid out as the server lays them out (crates/transcoder/src/trickplay.rs): 320 wide, 10 × 10 to a sheet. */
+export const previewWidth = 320;
+export const previewColumns = 10;
+export const previewRows = 10;
+/** Raised when the way sheets are made changes, so a new set replaces the old. */
+const previewVersion = 1;
+/** A thumbnail every 2–10 s, about 360 for a film, as the server's default. */
+export const previewInterval = (duration: number) =>
+  Math.floor(Math.min(10_000, Math.max(2_000, duration / 360)) / 1000) * 1000;
+/** A set's folder, named by what made it, as the server names its sets. */
+export const previewSet = (id: string, interval: number, width: number) =>
+  `${previewsFolder}/${id}-${interval}-${width}-v${previewVersion}`;
