@@ -416,6 +416,9 @@ Wave 1 settled these:
 - Guides are XMLTV (by address or file), the provider's own (Xtream, the
   tuner's), or Schedules Direct ([below](#schedules-direct)). A guide
   address can hold credentials, so it is treated as a secret.
+- A program whose start or end isn't a time (the 31st of February, the
+  25th hour) is left out, never rolled over into the next day or month,
+  and the guide's read logs how many were.
 - Days kept ahead: 1 to 14, default 7.
 - **Programs are matched to works**: a program with a series and episode
   numbers, or a title and year, is matched to its show and episode or its

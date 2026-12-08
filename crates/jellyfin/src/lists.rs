@@ -55,7 +55,8 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 
 /// The box sets the caller sees, in `library` or every library it sees:
 /// the collections there, built-in ones apart, with something in them for
-/// it (or a rule about the person looking), by title, each as it sees it.
+/// it (or a rule about the person looking; every one for an administrator),
+/// by title, each as it sees it.
 async fn box_sets(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -71,10 +72,11 @@ async fn box_sets(
     }
     let access = &caller.limits.access;
     let mut looks = catalog.collection_looks(access, caller.token.profile, &collections).await?;
+    let admin = caller.token.role.is_admin();
     let mut found = Vec::new();
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        if look.count == 0 && !catalog.listed_when_empty(access, caller.token.profile, &collection).await? {
+        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, admin).await? {
             continue;
         }
         found.push((collection, look));
@@ -96,8 +98,12 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
             if collection.builtin.is_some() {
                 continue;
             }
+            // An administrator sees every one: nothing need be counted.
+            if caller.token.role.is_admin() {
+                return Ok(true);
+            }
             let (_, count) = catalog.collection_works(access, profile, &collection, None, 0, 1).await?;
-            if count > 0 || catalog.listed_when_empty(access, profile, &collection).await? {
+            if catalog.collection_shown(access, profile, &collection, count, false).await? {
                 return Ok(true);
             }
         }
@@ -106,7 +112,8 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
 }
 
 /// The box set `id`, if the caller sees it: in a library it sees, as
-/// [`box_sets`] says, or any but a built-in one for an administrator.
+/// [`box_sets`] says (an empty one only by an administrator, unless only
+/// its rule about the person looking empties it).
 async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(Collection, CollectionLook)>> {
     let catalog = &jellyfin.inner.catalog;
     let Some(collection) = catalog.collection(id).await? else { return Ok(None) };
@@ -120,11 +127,8 @@ async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opt
         .await?
         .remove(&id)
         .unwrap_or_default();
-    // An administrator opens an empty one too, as just made by `POST /Collections`.
-    if look.count == 0
-        && !caller.token.role.is_admin()
-        && !catalog.listed_when_empty(access, caller.token.profile, &collection).await?
-    {
+    let admin = caller.token.role.is_admin();
+    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, admin).await? {
         return Ok(None);
     }
     Ok(Some((collection, look)))
@@ -153,19 +157,6 @@ fn cover_tag(jellyfin: &Jellyfin, owner: Uuid, cover: &Cover) -> String {
     }
 }
 
-/// A cover's shape: a composed one's is the server's.
-fn cover_shape(cover: &Cover) -> catalog::Picture {
-    match cover {
-        Cover::Own(picture) | Cover::Work(_, picture) => picture.clone(),
-        Cover::Composed(composed) => catalog::Picture {
-            kind: "poster".to_owned(),
-            hash: composed.key.clone(),
-            width: Some(i64::from(metadata::cover::WIDTH)),
-            height: Some(i64::from(metadata::cover::HEIGHT)),
-        },
-    }
-}
-
 /// Keeps the composed covers among `covers`, so a tag given for one opens
 /// it without a token.
 async fn remember<'a>(jellyfin: &Jellyfin, covers: impl Iterator<Item = &'a Cover>) -> JfResult<()> {
@@ -184,8 +175,8 @@ async fn poster(jellyfin: &Jellyfin, work: Option<Uuid>) -> JfResult<Option<cata
 /// A collection as a `BoxSet`: its cover as the caller sees it (none when
 /// it holds nothing for it), and its backdrop.
 fn box_set_item(jellyfin: &Jellyfin, collection: &Collection, look: &CollectionLook) -> Item {
-    let cover = look.poster.as_ref().filter(|c| look.count > 0 || !matches!(c, Cover::Composed(_)));
-    let shape = cover.map(cover_shape);
+    let cover = look.shown_poster();
+    let shape = cover.map(|c| metadata::cover::shape(c, "poster"));
     let mut item = Folder {
         id: collection.id,
         name: collection.title.clone(),
@@ -216,7 +207,7 @@ async fn tmdb_box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResul
 }
 
 fn tmdb_box_set_item(jellyfin: &Jellyfin, view: &BoxSetView) -> Item {
-    let shape = view.cover.as_ref().map(cover_shape);
+    let shape = view.cover.as_ref().map(|c| metadata::cover::shape(c, "poster"));
     let mut item = Folder {
         id: view.set.id,
         name: view.set.name.clone(),
@@ -296,8 +287,13 @@ pub(crate) async fn list_picture(
                 .await?
                 .remove(&id)
                 .unwrap_or_default();
+            // One hidden from a token's profile (empty for it) shows none.
+            let admin = caller.is_some_and(|c| c.token.role.is_admin());
+            if caller.is_some() && !catalog.collection_shown(&access, profile, &collection, look.count, admin).await? {
+                return Err(JfError::NotFound);
+            }
             match kind {
-                "poster" => look.poster.filter(|c| look.count > 0 || !matches!(c, Cover::Composed(_))),
+                "poster" => look.shown_poster().cloned(),
                 "backdrop" => look.backdrop,
                 _ => None,
             }

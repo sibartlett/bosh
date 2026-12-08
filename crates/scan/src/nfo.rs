@@ -817,15 +817,7 @@ fn date_of(text: &str) -> Option<String> {
         return None;
     }
     let (year, month, day) = (digits(0..4)?, digits(5..7)?, digits(8..10)?);
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => return None,
-    };
-    (year_in_range(year) && (1..=days).contains(&day)).then(|| date.to_owned())
+    (year_in_range(year) && context::time::days_from_civil(year, month, day).is_some()).then(|| date.to_owned())
 }
 
 fn year_of(text: &str) -> Option<i64> {

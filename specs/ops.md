@@ -267,7 +267,10 @@ Two places, each for its own kind of setting:
   `bosh backup`: kept apart from the daily ones until the next backup
   (the list's `kept_as` says `until_next_backup`).
 - **One file** (`bosh-YYYY-MM-DD-HHMM.backup`), a SQLite database
-  itself, so restoring is copying a file (OPS-1).
+  itself, so restoring is copying a file (OPS-1). A copy that doesn't say
+  when it was made is dated by its name, in UTC; a name whose date or
+  time isn't one (the 31st of February, `2460`) leaves it undated, and
+  says so in the log.
 - In Settings → Backups, the owner enters the backup passphrase twice (12
   characters at least). The server derives a key with Argon2id (64 MiB,
   three passes, one lane) and encrypts `identity.key` and `secret.key`

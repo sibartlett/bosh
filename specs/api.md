@@ -221,6 +221,10 @@ Every answer that isn't a success carries:
   people; clients never parse it.
 - `details` holds what the code says it holds (the field that failed, the
   connections in use, when to try again).
+- A value the catalog refuses (a rating out of range, an Undo out of
+  date, a rule it can't use) is `invalid` (422) wherever it's sent, with
+  the field or the rule's place in `details`; `bad_request` (400) is for
+  a request that can't be read at all.
 - `request_id` is the request's id, as its log lines carry it
   ([ops.md](ops.md#logs)).
 - Validation errors list every field that failed: `"details": { "fields": [{

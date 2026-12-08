@@ -521,6 +521,9 @@ fn run_once(
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
             .build();
         previews.set_jobs(jobs.clone());
+        // A picture found gone from `blobs/` as it's served, by the API or
+        // the Jellyfin-compatible API, is fetched again.
+        blobs.on_missing(scan::artwork::BlobRepair::new(catalog.clone(), jobs.clone()));
         // Which disks the libraries' folders are on, for previews' turns;
         // off the start, as a share may be slow to answer.
         tokio::spawn(previews.clone().find_storages_once_up());

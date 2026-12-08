@@ -209,6 +209,32 @@ impl ApiError {
         }
     }
 
+    /// A catalog's refusal as the API says it: a field or a smart rule
+    /// that can't be used is `invalid` (422), said where it's wrong; `None`
+    /// for the server's own failure, which the caller logs and words.
+    pub fn from_catalog(err: &catalog::CatalogError) -> Option<Self> {
+        match err {
+            catalog::CatalogError::Invalid { field, why } => Some(Self::invalid(field, *why)),
+            catalog::CatalogError::Rule(problem) => Some(Self::rule(problem)),
+            _ => None,
+        }
+    }
+
+    /// A catalog's refusal as its answer ([`Self::from_catalog`]), else
+    /// `otherwise`'s: the server's own failure, logged and worded there.
+    pub(crate) fn refused_or(err: &catalog::CatalogError, otherwise: impl FnOnce() -> Response) -> Response {
+        Self::from_catalog(err).map_or_else(otherwise, IntoResponse::into_response)
+    }
+
+    /// A smart rule that can't be used, said where it's wrong.
+    pub fn rule(problem: &catalog::RuleProblem) -> Self {
+        Self::new(ErrorCode::Invalid, problem.why.clone()).with_details(serde_json::json!({
+            "condition": problem.condition,
+            "part": problem.part,
+            "suggestion": problem.suggestion,
+        }))
+    }
+
     pub fn with_details(mut self, details: serde_json::Value) -> Self {
         self.details = Some(details);
         self

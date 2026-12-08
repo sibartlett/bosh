@@ -8,13 +8,115 @@
 //! picture leave the same file. One found damaged (cut short by a copy) is
 //! written again when the picture is next stored, and is never read as
 //! the blob.
+//!
+//! Pictures are served from here the one way, by the API and the
+//! Jellyfin-compatible API alike ([`Blobs::serve`]): one gone from the
+//! store or damaged there is fetched again ([`Repair`]); one asked for by
+//! the tag it has now is kept a year ([`KEPT`]), any other checked each time
+//! by its `ETag` ([`CHECKED`]); and one opened by itself runs nothing
+//! ([`SANDBOX`]).
 
+use std::fmt;
+use std::future::Future;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 
 use sha2::{Digest, Sha256};
 
+use crate::picture::Format;
 use crate::resize::{Ask, Made, Resizer};
+
+/// How long a picture asked for by the tag it has now is kept: a changed
+/// picture has a new tag, and so a new address.
+pub const KEPT: &str = "private, max-age=31536000, immutable";
+/// A picture asked for without its tag, or an old one, is checked each
+/// time by its `ETag`.
+pub const CHECKED: &str = "private, no-cache";
+/// A picture's `Content-Security-Policy`: opened by itself, it runs nothing.
+pub const SANDBOX: &str = "default-src 'none'; sandbox";
+
+/// The `Cache-Control` of a picture, `tagged` when asked for by the tag it
+/// has now.
+pub fn cache_control(tagged: bool) -> &'static str {
+    if tagged { KEPT } else { CHECKED }
+}
+
+/// What's done about a blob found gone from the store, or damaged there,
+/// as it's served (ops.md#restoring): the pictures that refer to it are
+/// fetched again. A repair of the server's own state, not a change anyone
+/// asked for, so a `GET` may make it. Answers whether it was recorded: one
+/// that wasn't (the database busy) is tried again at the next request.
+pub trait Repair: Send + Sync {
+    fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+}
+
+/// The most missing blobs remembered as reported: past it, they're all
+/// forgotten, and reported again when next asked for.
+const REPORTED_AT_MOST: usize = 4096;
+
+/// The [`Repair`] the server set at start, and the blobs reported to it
+/// since they were last stored, shared by every copy of the store: a blob
+/// is reported once, not at each request for it (an app asks for one
+/// picture at several sizes, and one that can't be fetched again stays
+/// missing).
+#[derive(Clone, Default)]
+struct Repairs {
+    repair: Arc<OnceLock<Arc<dyn Repair>>>,
+    reported: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+}
+
+impl Repairs {
+    /// Whether `hash` is reported now: not since it was last stored.
+    fn first_report(&self, hash: &str) -> bool {
+        let Ok(mut reported) = self.reported.lock() else { return true };
+        if reported.len() >= REPORTED_AT_MOST {
+            reported.clear();
+        }
+        reported.insert(hash.to_owned())
+    }
+
+    /// `hash` is stored again, or its report didn't go through: it's
+    /// reported when next found missing.
+    fn forget(&self, hash: &str) {
+        if let Ok(mut reported) = self.reported.lock() {
+            reported.remove(hash);
+        }
+    }
+}
+
+/// Forgets a report on drop unless it went through.
+struct Unreported<'a> {
+    repairs: &'a Repairs,
+    hash: Option<&'a str>,
+}
+
+impl Drop for Unreported<'_> {
+    fn drop(&mut self) {
+        if let Some(hash) = self.hash {
+            self.repairs.forget(hash);
+        }
+    }
+}
+
+impl fmt::Debug for Repairs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.repair.get().is_some() { "Repairs(set)" } else { "Repairs(none)" })
+    }
+}
+
+/// A picture asked of the store, as [`Blobs::serve`] answers.
+#[derive(Debug)]
+pub enum Served {
+    /// The client has it already: its `If-None-Match` names the `ETag`.
+    NotModified,
+    /// The picture, made as asked, and what its own bytes say it is.
+    Picture { bytes: Vec<u8>, format: Format },
+    /// Gone from the store, damaged there, or not a picture: it's being
+    /// fetched again.
+    Missing,
+}
 
 /// The blob store, in a folder of its own. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -22,13 +124,54 @@ pub struct Blobs {
     root: PathBuf,
     /// Makes pictures the size asked for.
     resizer: Resizer,
+    repairs: Repairs,
 }
 
 impl Blobs {
     /// The store in `root`: `<data>/blobs`. It's made when the first blob
     /// is written.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), resizer: Resizer::uncached() }
+        Self { root: root.into(), resizer: Resizer::uncached(), repairs: Repairs::default() }
+    }
+
+    /// Sets what's done about a blob found missing as it's served, for this
+    /// store and every copy of it: once, at start (later ones are left).
+    pub fn on_missing(&self, repair: Arc<dyn Repair>) {
+        let _ = self.repairs.repair.set(repair);
+    }
+
+    /// The blob `hash` as a picture, made as `ask` asks; `NotModified` when
+    /// the request's `If-None-Match` values name its `ETag` (`ask.etag(hash)`),
+    /// and nothing is read. One gone, damaged or that isn't a picture (only
+    /// what its own bytes say counts, never what a server once said) is
+    /// [`Served::Missing`], and fetched again: reported once until it's
+    /// stored again.
+    pub async fn serve<'a>(
+        &self,
+        hash: &str,
+        ask: &Ask,
+        if_none_match: impl IntoIterator<Item = &'a str>,
+    ) -> io::Result<Served> {
+        if crate::resize::unchanged(if_none_match, &ask.etag(hash)) {
+            return Ok(Served::NotModified);
+        }
+        match self.made(hash, ask).await? {
+            Some(Made { bytes, format: Some(format), .. }) => return Ok(Served::Picture { bytes, format }),
+            Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
+            None => {}
+        }
+        if let Some(repair) = self.repairs.repair.get()
+            && self.repairs.first_report(hash)
+        {
+            // A repair that failed, or a request ended before it did, is
+            // tried again at the next. (One stored just as it was found
+            // missing is fetched once more, at worst.)
+            let mut unreported = Unreported { repairs: &self.repairs, hash: Some(hash) };
+            if repair.missing(hash).await {
+                unreported.hash = None;
+            }
+        }
+        Ok(Served::Missing)
     }
 
     /// The same, resizing pictures with `resizer` (one keeping what it
@@ -48,7 +191,7 @@ impl Blobs {
     /// as for [`Blobs::read`]. A blob gone from the store is `None` even
     /// when a variant of it is kept, so that it's noticed and fetched
     /// again; one damaged there is noticed when it's next read whole.
-    pub async fn made(&self, hash: &str, ask: &Ask) -> io::Result<Option<Made>> {
+    pub(crate) async fn made(&self, hash: &str, ask: &Ask) -> io::Result<Option<Made>> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(None);
         };
@@ -70,7 +213,9 @@ impl Blobs {
     /// Stores `bytes`, if they aren't already, and answers their hash.
     pub async fn put(&self, bytes: Vec<u8>) -> io::Result<String> {
         let root = self.root.clone();
-        tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)?
+        let hash = tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)??;
+        self.repairs.forget(&hash);
+        Ok(hash)
     }
 
     /// Removes the blob with `hash`, if it's there: only for one nothing
@@ -188,6 +333,84 @@ mod tests {
         assert_eq!(blobs.read(&hash).await.unwrap(), None, "what's there isn't the blob");
         assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
         assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[derive(Default)]
+    struct Counted(std::sync::Mutex<Vec<String>>);
+
+    impl Repair for Counted {
+        fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            self.0.lock().unwrap().push(hash.to_owned());
+            Box::pin(async { true })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_blob_is_reported_once_until_it_is_stored_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let counted = Arc::new(Counted::default());
+        blobs.clone().on_missing(counted.clone());
+        let hash = "a".repeat(64);
+        for width in [None, Some(240), Some(480)] {
+            let ask = Ask { max_width: width, ..Ask::default() };
+            assert!(matches!(blobs.serve(&hash, &ask, []).await.unwrap(), Served::Missing));
+        }
+        assert_eq!(*counted.0.lock().unwrap(), [hash], "once, at whatever size");
+
+        let stored = blobs.put(b"abc".to_vec()).await.unwrap();
+        std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
+        blobs.serve(&stored, &Ask::default(), []).await.unwrap();
+        blobs.put(b"abc".to_vec()).await.unwrap();
+        std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
+        blobs.serve(&stored, &Ask::default(), []).await.unwrap();
+        assert_eq!(counted.0.lock().unwrap().len(), 3, "stored again, then gone again: reported again");
+    }
+
+    /// A repair that can't be recorded.
+    struct Failing(std::sync::atomic::AtomicUsize);
+
+    impl Repair for Failing {
+        fn missing<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Box::pin(async { false })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repair_that_failed_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let failing = Arc::new(Failing(std::sync::atomic::AtomicUsize::new(0)));
+        blobs.on_missing(failing.clone());
+        let hash = "b".repeat(64);
+        blobs.serve(&hash, &Ask::default(), []).await.unwrap();
+        blobs.serve(&hash, &Ask::default(), []).await.unwrap();
+        assert_eq!(failing.0.load(std::sync::atomic::Ordering::Relaxed), 2);
+    }
+
+    /// A repair that never ends: its request is dropped first.
+    struct Endless(std::sync::atomic::AtomicUsize);
+
+    impl Repair for Endless {
+        fn missing<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repair_whose_request_ended_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let endless = Arc::new(Endless(std::sync::atomic::AtomicUsize::new(0)));
+        blobs.on_missing(endless.clone());
+        let (hash, ask) = ("c".repeat(64), Ask::default());
+        for _ in 0..2 {
+            let served = blobs.serve(&hash, &ask, []);
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(20), served).await.is_err());
+        }
+        assert_eq!(endless.0.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
     #[tokio::test]

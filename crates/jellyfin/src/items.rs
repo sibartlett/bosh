@@ -2255,20 +2255,15 @@ async fn picture(
     // A collection's, a box set's or a playlist's cover or backdrop.
     if let Some((cover, tagged)) = crate::lists::list_picture(jellyfin, caller.0.as_ref(), work, kind, q).await? {
         let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
-        let hash = match cover {
-            catalog::Cover::Own(picture) | catalog::Cover::Work(_, picture) => picture.hash,
-            catalog::Cover::Composed(composed) => {
-                match metadata::cover::picture(&jellyfin.inner.catalog, blobs, &composed.key, &composed.posters).await {
-                    Ok(Some(hash)) => hash,
-                    Ok(None) => return Err(JfError::NotFound),
-                    Err(err) => {
-                        tracing::error!(%work, "can't make a cover: {err}");
-                        return Err(JfError::Internal);
-                    }
-                }
+        let hash = match metadata::cover::hash(&jellyfin.inner.catalog, blobs, &cover).await {
+            Ok(Some(hash)) => hash,
+            Ok(None) => return Err(JfError::NotFound),
+            Err(err) => {
+                tracing::error!(%work, "can't make a cover: {err}");
+                return Err(JfError::Internal);
             }
         };
-        return served_as(blobs, work, &hash, tagged, q, headers).await;
+        return served_as(blobs, &hash, tagged, q, headers).await;
     }
     // A channel's logo is its primary picture.
     if kind == "poster"
@@ -2281,7 +2276,7 @@ async fn picture(
     if kind == "poster"
         && let Some(photo) = person_photo(jellyfin, caller.0.as_ref(), work).await?
     {
-        return served(blobs, work, &photo, q, headers).await;
+        return served(blobs, &photo, q, headers).await;
     }
     if let Some(caller) = caller.0
         && !catalog.sees(&caller.limits.access, work).await?
@@ -2298,7 +2293,7 @@ async fn picture(
         picture = catalog.chosen_picture(work, "thumb").await?;
     }
     let picture = picture.ok_or(JfError::NotFound)?;
-    served(blobs, work, &picture, q, headers).await
+    served(blobs, &picture, q, headers).await
 }
 
 /// A person's photo, when `id` is a person: seen through their works with
@@ -2316,39 +2311,21 @@ async fn person_photo(jellyfin: &Jellyfin, caller: Option<&Caller>, id: Uuid) ->
 }
 
 /// A picture from the blob store, at the size asked for.
-async fn served(
-    blobs: &metadata::Blobs,
-    work: Uuid,
-    picture: &catalog::Picture,
-    q: &Q,
-    headers: &HeaderMap,
-) -> JfResult<Response> {
+async fn served(blobs: &metadata::Blobs, picture: &catalog::Picture, q: &Q, headers: &HeaderMap) -> JfResult<Response> {
     let tagged = q.get("tag").is_some_and(|t| t == tag(&picture.hash));
-    served_as(blobs, work, &picture.hash, tagged, q, headers).await
+    served_as(blobs, &picture.hash, tagged, q, headers).await
 }
 
 /// The picture `hash` from the blob store, at the size asked for: kept for
 /// good when it was asked for by the tag it has now.
 async fn served_as(
     blobs: &metadata::Blobs,
-    work: Uuid,
     hash: &str,
     tagged: bool,
     q: &Q,
     headers: &HeaderMap,
 ) -> JfResult<Response> {
-    let asked = crate::pictures::Asked { ask: crate::pictures::ask(q), source: hash, tagged, headers };
-    if let Some(unchanged) = asked.unchanged() {
-        return Ok(unchanged);
-    }
-    match blobs.made(hash, &asked.ask).await {
-        Ok(Some(made)) => asked.served(made),
-        Ok(None) => Err(JfError::NotFound),
-        Err(err) => {
-            tracing::error!(%work, "can't read a picture from the blob store: {err}");
-            Err(JfError::Internal)
-        }
-    }
+    crate::pictures::Asked { ask: crate::pictures::ask(q), source: hash, tagged, headers }.served(blobs).await
 }
 
 #[cfg(test)]

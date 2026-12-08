@@ -501,6 +501,15 @@ the administrator turns it off.
 
 - Pictures are stored once in the blob store by SHA-256, as in Pley; the
   catalog refers to them by hash.
+- **Served one way**, by `/api/v1` and the Jellyfin-compatible API alike:
+  asked for by the hash or tag it has now, a picture is kept a year
+  (`private, max-age=31536000, immutable`); otherwise it's `private,
+  no-cache`, checked each time by its `ETag`; and it carries
+  `Content-Security-Policy: default-src 'none'; sandbox`, so opened by
+  itself it runs nothing. One gone from the blob store, or damaged there
+  (its bytes aren't its hash, or aren't a picture), is answered `404` and
+  fetched again: the pictures that name it are fetched anew, and those
+  beside files read again by a scan of their locations.
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`
   (an episode's still), `banner`, `disc`, `square` (album and podcast
   covers), each with its source and language.
@@ -753,7 +762,10 @@ times watched and last watched, and the Jellyfin-compatible API's
   profile nothing (Top Unwatched, all watched) is listed and says so: it
   isn't hidden by a limit. One the profile's limits empty is hidden
   still: with its viewer conditions all taken as met, it finds nothing
-  the profile may see.
+  the profile may see. Administrators see every one, empty ones too, as
+  they manage them; everyone else is shown neither, listed nor opened by
+  its id. The rule is the same in Bosh's own API and web client and in the
+  Jellyfin-compatible API ([jellyfin.md](jellyfin.md#collections-playlists-and-editing)).
 - **How one is made** (its rule, its source: a tool, a move from Plex) is shown to administrators only; others read a collection's
   name, summary and works, and, for a rule about the person looking,
   that it's made for whoever is looking.

@@ -435,21 +435,9 @@ fn parse_date(text: &str) -> Option<i64> {
     let text = text.trim();
     let number = |from: usize, to: usize| -> Option<i64> { text.get(from..to)?.parse().ok() };
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let days_in_month = match month {
-        2 if leap => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        1..=12 => 31,
-        _ => return None,
-    };
-    if !(1..=days_in_month).contains(&day) {
-        return None;
-    }
     let (hour, minute, second) =
         if text.len() >= 19 { (number(11, 13)?, number(14, 16)?, number(17, 19)?) } else { (0, 0, 0) };
-    let days = context::time::days_from_civil(year, month, day);
-    Some(((days * 86_400) + hour * 3600 + minute * 60 + second) * 1000)
+    context::time::utc_ms(year, month, day, hour, minute, second)
 }
 
 #[cfg(test)]
@@ -525,5 +513,8 @@ mod tests {
         assert_eq!(parse_date("yesterday"), None);
         assert_eq!(parse_date("2026-02-30"), None);
         assert_eq!(parse_date("2028-02-29"), Some(1_835_395_200_000));
+        assert_eq!(parse_date("2026-11-26T24:30:00.000Z"), None);
+        assert_eq!(parse_date("2026-11-26T12:60:00.000Z"), None);
+        assert_eq!(parse_date("2026-11-26T12:30:61.000Z"), None);
     }
 }

@@ -65,6 +65,7 @@ async fn server(viewer: Option<Viewer>) -> Server {
     // Nothing runs the queue: what's queued stays to be seen.
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
     let blobs = Blobs::new(dir.path().join("blobs"));
+    blobs.on_missing(scan::artwork::BlobRepair::new(catalog.clone(), jobs.clone()));
     let api = Api::new(context, db, accounts, catalog.clone(), connections, jobs.clone(), Arc::new(Signed(viewer)))
         .with_blobs(blobs.clone());
     let added = catalog

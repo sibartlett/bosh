@@ -152,6 +152,14 @@ pub struct CollectionLook {
     pub backdrop: Option<Cover>,
 }
 
+impl CollectionLook {
+    /// Its cover as shown (catalog.md#a-collections-cover): none composed
+    /// when it holds nothing for the viewer, its own picture still.
+    pub fn shown_poster(&self) -> Option<&Cover> {
+        self.poster.as_ref().filter(|c| self.count > 0 || !matches!(c, Cover::Composed(_)))
+    }
+}
+
 /// A library's collections' cover works, by collection, as everyone would
 /// see them, and when they were picked.
 #[derive(Debug)]

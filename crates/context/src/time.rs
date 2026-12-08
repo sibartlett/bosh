@@ -1,44 +1,55 @@
-//! Days since 1970 and calendar dates, and times written as text, in UTC.
-//!
-//! By Howard Hinnant's algorithms (proleptic Gregorian calendar), for any
-//! day an `i64` of milliseconds since 1970 reaches: unlike `jiff`'s dates,
-//! which end at the year 9999, and which refuse a day past its month's end
-//! where these roll it over. Callers that care check the day themselves.
+//! Days since 1970 and calendar dates, and times written as text, in UTC,
+//! on `jiff`'s calendar (the years -9999 to 9999). A date that isn't one
+//! (the 31st of February, the 25th hour) is refused, never rolled over.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
-/// The year, month (1 to 12) and day (1 to 31) `days` after 1970-01-01.
-pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
+use jiff::civil::{Date, DateTime};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
+
+const EPOCH: Date = jiff::civil::date(1970, 1, 1);
+const DAY_SECS: i64 = 86_400;
+
+/// The date `days` after 1970-01-01; past the years `jiff` takes, its
+/// first or last day.
+pub fn date_of(days: i64) -> Date {
+    EPOCH.checked_add(SignedDuration::from_secs(days.saturating_mul(DAY_SECS))).unwrap_or(if days < 0 {
+        Date::MIN
+    } else {
+        Date::MAX
+    })
 }
 
-/// The days from 1970-01-01 to a date, the inverse of [`civil_from_days`]
-/// for a `month` of 1 to 12. A day past the month's end runs on into the
-/// next (the 31st of February is the 3rd of March, or the 2nd in a leap
-/// year).
-pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let yoe = year.rem_euclid(400);
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+/// The days from 1970-01-01 to `date`.
+pub fn days_of(date: Date) -> i64 {
+    date.duration_since(EPOCH).as_secs().div_euclid(DAY_SECS)
+}
+
+/// The days from 1970-01-01 to a date, `None` when there's no such date
+/// (a `month` past 12, the 31st of February).
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
+    Some(days_of(civil_date(year, month, day)?))
 }
 
 /// The date `days` after 1970-01-01, as `YYYY-MM-DD`.
 pub fn date(days: i64) -> String {
-    let (year, month, day) = civil_from_days(days);
-    format!("{year:04}-{month:02}-{day:02}")
+    let date = date_of(days);
+    format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
+}
+
+/// A time of day on a date in UTC, as milliseconds since 1970; `None` when
+/// the date isn't one or the time is past its day's (hour 24, minute 60;
+/// `jiff` has no leap seconds).
+pub fn utc_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> Option<i64> {
+    let small = |n: i64| i8::try_from(n).ok();
+    let time = jiff::civil::Time::new(small(hour)?, small(minute)?, small(second)?, 0).ok()?;
+    let at = TimeZone::UTC.to_timestamp(DateTime::from_parts(civil_date(year, month, day)?, time)).ok()?;
+    Some(at.as_millisecond())
+}
+
+fn civil_date(year: i64, month: i64, day: i64) -> Option<Date> {
+    Date::new(i16::try_from(year).ok()?, i8::try_from(month).ok()?, i8::try_from(day).ok()?).ok()
 }
 
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC, to the second:
@@ -53,40 +64,67 @@ pub fn rfc3339_ticks(ms: i64) -> String {
     stamp(ms, &format!(".{:07}", ms.rem_euclid(1000) * 10_000))
 }
 
-/// `ms` as RFC 3339, `fraction` after its seconds.
+/// `ms` as RFC 3339, `fraction` after its seconds; past the years `jiff`
+/// takes, its first or last second.
 fn stamp(ms: i64, fraction: &str) -> String {
-    let secs = ms.div_euclid(1000);
-    let (year, month, day) = civil_from_days(secs.div_euclid(86_400));
-    let of_day = secs.rem_euclid(86_400);
-    let (hour, minute, second) = (of_day / 3600, of_day % 3600 / 60, of_day % 60);
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}Z")
+    let at = Timestamp::from_millisecond(ms).unwrap_or(if ms < 0 { Timestamp::MIN } else { Timestamp::MAX });
+    let t = TimeZone::UTC.to_datetime(at);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{fraction}Z",
+        t.year(),
+        t.month(),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second()
+    )
 }
 
-/// The latest year a name's year may be at `now`: next year, as films are
-/// named a year ahead. A year here is the average Gregorian year's
-/// seconds, which can be a day or so off at the turn of a year.
+/// The latest year a name's year may be at `now`: next year in UTC, as
+/// films are named a year ahead.
 pub fn max_year(now: SystemTime) -> i32 {
-    let secs = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-    let years = i32::try_from(secs / 31_556_952).unwrap_or(0);
-    1970_i32.saturating_add(years).saturating_add(1)
+    let year = Timestamp::try_from(now).map_or(Date::MAX.year(), |at| TimeZone::UTC.to_datetime(at).year());
+    i32::from(year) + 1
 }
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, UNIX_EPOCH};
 
     use super::*;
 
     #[test]
     fn days_and_dates_go_both_ways() {
         for days in [-719_468, -1, 0, 1, 11_016, 20_513, 2_932_896] {
-            let (y, m, d) = civil_from_days(days);
-            assert_eq!(days_from_civil(y, m, d), days, "{days}");
+            let d = date_of(days);
+            assert_eq!(days_from_civil(d.year().into(), d.month().into(), d.day().into()), Some(days), "{days}");
         }
-        assert_eq!(civil_from_days(0), (1970, 1, 1));
-        assert_eq!(civil_from_days(-1), (1969, 12, 31));
+        assert_eq!(date(0), "1970-01-01");
+        assert_eq!(date(-1), "1969-12-31");
         assert_eq!(date(11_016), "2000-02-29");
-        assert_eq!(days_from_civil(2026, 2, 31), days_from_civil(2026, 3, 3));
+        assert_eq!(date(i64::MAX), "9999-12-31");
+    }
+
+    #[test]
+    fn dates_that_arent_are_refused() {
+        assert_eq!(days_from_civil(2026, 2, 31), None);
+        assert_eq!(days_from_civil(2026, 2, 29), None);
+        assert_eq!(days_from_civil(2028, 2, 29), Some(21_243));
+        assert_eq!(days_from_civil(2026, 13, 1), None);
+        assert_eq!(days_from_civil(2026, 0, 1), None);
+        assert_eq!(days_from_civil(2026, 4, 31), None);
+        assert_eq!(days_from_civil(40_000, 1, 1), None);
+    }
+
+    #[test]
+    fn times_past_their_day_are_refused() {
+        assert_eq!(utc_ms(1970, 1, 2, 0, 0, 0), Some(86_400_000));
+        assert_eq!(utc_ms(2026, 11, 26, 12, 30, 0), Some(1_795_696_200_000));
+        assert_eq!(utc_ms(2026, 11, 26, 24, 0, 0), None);
+        assert_eq!(utc_ms(2026, 11, 26, 23, 60, 0), None);
+        assert_eq!(utc_ms(2026, 11, 26, 23, 59, 60), None);
+        assert_eq!(utc_ms(2026, 11, 26, -1, 0, 0), None);
+        assert_eq!(utc_ms(2026, 2, 30, 0, 0, 0), None);
     }
 
     #[test]
@@ -101,7 +139,14 @@ mod tests {
 
     #[test]
     fn names_may_run_a_year_ahead() {
+        let at = |secs| UNIX_EPOCH + Duration::from_secs(secs);
         assert_eq!(max_year(UNIX_EPOCH), 1971);
-        assert_eq!(max_year(UNIX_EPOCH + Duration::from_secs(1_795_000_000)), 2027);
+        assert_eq!(max_year(at(1_795_000_000)), 2027);
+        // The first hours of 2028 (a year of average length ran on past
+        // them): next year is 2029.
+        assert_eq!(max_year(at(1_830_297_600 + 3_600)), 2029);
+        assert_eq!(max_year(at(1_830_297_600 - 1)), 2028);
+        // The first hours of 1971.
+        assert_eq!(max_year(at(31_536_000 + 3_600)), 1972);
     }
 }
