@@ -184,7 +184,7 @@ impl Record {
         if state != PlayState::Playing {
             return self.played_ms;
         }
-        let gap = i64::try_from(since.min(GAP_COUNTED_AT_MOST).as_millis()).unwrap_or(0);
+        let gap = context::ms(since.min(GAP_COUNTED_AT_MOST));
         self.played_ms.saturating_add(gap)
     }
 

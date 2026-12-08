@@ -4,23 +4,26 @@
 
 use std::path::Path;
 
-/// Every source file in this crate's `src`, its folders' too, by file
-/// name: read from the folder rather than listed, so a new file's queries
-/// are checked too.
+/// Every source file in this crate's `src`, its folders' too, by its path
+/// there (`access.rs`): read from the folder rather than listed, so a new
+/// file's queries are checked too.
 pub(crate) fn sources() -> Vec<(String, String)> {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut sources = Vec::new();
-    read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut sources);
+    read(&src, &src, &mut sources);
     sources.sort();
     sources
 }
 
-fn read(folder: &Path, sources: &mut Vec<(String, String)>) {
+fn read(src: &Path, folder: &Path, sources: &mut Vec<(String, String)>) {
     for entry in std::fs::read_dir(folder).expect("the crate's sources") {
-        let path = entry.expect("a source file").path();
-        if path.is_dir() {
-            read(&path, sources);
+        let entry = entry.expect("a source file");
+        let path = entry.path();
+        // A link isn't followed, so one back up the tree can't loop.
+        if entry.file_type().expect("a source file's type").is_dir() {
+            read(src, &path, sources);
         } else if path.extension().is_some_and(|e| e == "rs") {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let name = path.strip_prefix(src).unwrap_or(&path).to_string_lossy().replace('\\', "/");
             sources.push((name, std::fs::read_to_string(&path).expect("a source file's text")));
         }
     }

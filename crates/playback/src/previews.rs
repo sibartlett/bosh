@@ -1140,7 +1140,7 @@ impl Previews {
     /// which the fewest plays started over the last 30 days, on the
     /// server's clock; 2:00 to 6:00 AM until anything has played.
     pub async fn learned_quiet_hours(&self, now_ms: i64, zone: &context::Zone) -> Result<(u8, u8), DbError> {
-        let since = now_ms.saturating_sub(LEARNED_OVER.as_millis() as i64);
+        let since = now_ms.saturating_sub(context::ms(LEARNED_OVER));
         let started = sqlx::query_scalar!("SELECT started FROM history WHERE started >= ?1", since)
             .fetch_all(self.db.read())
             .await?;
