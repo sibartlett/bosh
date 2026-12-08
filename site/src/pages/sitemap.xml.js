@@ -1,19 +1,30 @@
 import { execFileSync } from "node:child_process";
 
-// Each page's lastmod is the date of the newest commit to its sources, left out outside a git checkout.
-const tests = ":(top,exclude,glob)**/*.test.*";
+// Each page's lastmod is the date of the newest commit to what it ships. It's left out without
+// a full git checkout: a shallow clone would date every page to its newest commit.
+const unshipped = [":(top,exclude,glob)**/*.test.*", ":(top,exclude,glob)**/*.md"];
 const pages = [
-  { path: "/", sources: ["site/src/pages/index.astro", "site/src/layouts", "site/src/styles", "site/public/assets"] },
-  { path: "/demo/", sources: ["demo", "web/src", "site/scripts/assemble-demo.mjs", tests] },
+  { path: "/", sources: ["site/src", "site/public/assets", ":(top,exclude)site/src/pages/sitemap.xml.js"] },
+  {
+    path: "/demo/",
+    sources: [
+      "demo",
+      "web/src",
+      "web/vite.config.ts",
+      "web/package.json",
+      "web/bun.lock",
+      "site/scripts/assemble-demo.mjs",
+    ],
+  },
 ];
 
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+
 function lastModified(sources) {
-  const pathspecs = sources.map((source) => (source.startsWith(":") ? source : `:(top)${source}`));
   try {
-    const date = execFileSync("git", ["log", "-1", "--format=%cs", "--", ...pathspecs], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    if (git("rev-parse", "--is-shallow-repository") !== "false") return undefined;
+    const pathspecs = sources.map((source) => (source.startsWith(":") ? source : `:(top)${source}`));
+    const date = git("log", "-1", "--format=%cs", "--", ...pathspecs, ...unshipped);
     return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
   } catch {
     return undefined;

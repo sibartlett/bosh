@@ -50,7 +50,7 @@ links carry `X-Robots-Tag: noindex`, so only `/demo/` itself is indexed.
 answers yes, AI training no. It points to `/sitemap.xml`, which the build writes from
 [`src/pages/sitemap.xml.js`](src/pages/sitemap.xml.js): the homepage and `/demo/`,
 each with the date of the newest commit to its sources as `<lastmod>`, left out
-when git can't give one.
+without a full git clone.
 [`public/llms.txt`](public/llms.txt) describes the site for language models.
 
 ## Screenshot refresh
