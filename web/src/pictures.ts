@@ -71,6 +71,7 @@ export function preload(
 /** Stops a `preload` still under way; one already fetched stays cached. */
 export function cancelPreload(image: HTMLImageElement) {
   if (image.complete) return;
-  image.removeAttribute("srcset");
+  // `src` first: without `srcset`, it alone would be fetched.
   image.removeAttribute("src");
+  image.removeAttribute("srcset");
 }

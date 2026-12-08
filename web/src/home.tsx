@@ -304,28 +304,49 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
   );
   const { work, library, season } = items[index]!;
   // Every slide's backdrop is fetched once the one shown has come (or
-  // failed), so moving doesn't wait for it, nor does what's on screen.
+  // failed, or there's none), one at a time from the shown one on, so moving
+  // doesn't wait for it, nor does what's on screen.
   const [shownSettled, setShownSettled] = useState(false);
   const settled = shownSettled || !work.backdrop;
-  // Each address fetched, and its image (none for the slide's own).
-  const preloaded = useRef(new Map<string, HTMLImageElement | null>());
+  // The addresses fetched or under way, and the one under way.
+  const fetched = useRef(new Set<string>());
+  const fetching = useRef<{ address: string; image: HTMLImageElement } | null>(null);
+  const [fetchedCount, setFetchedCount] = useState(0);
   const shown = work.backdrop?.address;
   useEffect(() => {
     if (!settled) return;
-    if (shown && !preloaded.current.has(shown)) preloaded.current.set(shown, null);
-    for (const { work } of items) {
-      const backdrop = work.backdrop;
-      if (!backdrop || preloaded.current.has(backdrop.address)) continue;
-      preloaded.current.set(backdrop.address, preload(backdrop.address, backdrop.width, wideWidths, backdropSizes));
+    if (shown) fetched.current.add(shown);
+    const under = fetching.current;
+    if (under) {
+      // One whose slide has gone is let go, to be fetched again if it's back.
+      if (items.some(({ work }) => work.backdrop?.address === under.address)) return;
+      cancelPreload(under.image);
+      fetched.current.delete(under.address);
+      fetching.current = null;
     }
-  }, [settled, shown, items]);
-  useEffect(() => {
-    const images = preloaded.current;
-    return () => {
-      for (const image of images.values()) if (image) cancelPreload(image);
-      images.clear();
+    const next = [...items.slice(index), ...items.slice(0, index)]
+      .map(({ work }) => work.backdrop)
+      .find((backdrop) => backdrop && !fetched.current.has(backdrop.address));
+    if (!next) return;
+    fetched.current.add(next.address);
+    const image = preload(next.address, next.width, wideWidths, backdropSizes);
+    fetching.current = { address: next.address, image };
+    const done = () => {
+      if (fetching.current?.image !== image) return;
+      fetching.current = null;
+      setFetchedCount((count) => count + 1);
     };
-  }, []);
+    image.addEventListener("load", done);
+    image.addEventListener("error", done);
+  }, [settled, shown, items, index, fetchedCount]);
+  useEffect(
+    () => () => {
+      if (fetching.current) cancelPreload(fetching.current.image);
+      fetching.current = null;
+      fetched.current.clear();
+    },
+    [],
+  );
   const name = libraries.find((entry) => entry.id === library)?.name;
   const details = `/works/${work.id}`;
   const move = (step: number) => {

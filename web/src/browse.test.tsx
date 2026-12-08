@@ -198,19 +198,25 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(within(hero).getByRole("heading", { name: "Heat" })).toBeTruthy();
 });
 
-test("Home's carousel fetches every slide's backdrop once the one shown has come, and each new arrival's once", async () => {
+test("Home's carousel fetches every slide's backdrop, one at a time once the one shown has come, and each new arrival's once", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const stream = events();
   const fetched: HTMLImageElement[] = [];
   vi.stubGlobal(
     "Image",
     class extends window.Image {
+      done = false;
       constructor() {
         super();
+        this.addEventListener("load", () => (this.done = true));
         fetched.push(this);
+      }
+      override get complete() {
+        return this.done;
       }
     },
   );
+  const addresses = () => fetched.map((image) => image.getAttribute("src"));
   const backdrop = (id: string) => ({
     address: `/api/v1/works/${id}/artwork/backdrop?v=cd`,
     width: 1920,
@@ -238,30 +244,28 @@ test("Home's carousel fetches every slide's backdrop once the one shown has come
   expect(fetched).toEqual([]);
 
   fireEvent.load(shown);
-  await waitFor(() =>
-    expect(fetched.map((image) => image.getAttribute("src"))).toEqual([backdrop("w2").address, backdrop("w3").address]),
-  );
+  await waitFor(() => expect(addresses()).toEqual([backdrop("w2").address]));
   // As the slide will ask for it, so it's the one cached.
-  for (const image of fetched) {
-    const address = image.getAttribute("src")!;
-    expect(image.getAttribute("srcset")).toBe(shown.getAttribute("srcset")!.replaceAll(heatBackdrop, address));
-    expect(image.getAttribute("sizes")).toBe("100vw");
-    expect(shown.getAttribute("sizes")).toBe("100vw");
-  }
+  expect(fetched[0]!.getAttribute("srcset")).toBe(
+    shown.getAttribute("srcset")!.replaceAll(heatBackdrop, backdrop("w2").address),
+  );
+  expect(fetched[0]!.getAttribute("sizes")).toBe("100vw");
+  expect(shown.getAttribute("sizes")).toBe("100vw");
+
+  // The next once that one has come.
+  fireEvent.load(fetched[0]!);
+  await waitFor(() => expect(addresses()).toEqual([backdrop("w2").address, backdrop("w3").address]));
+  fireEvent.load(fetched[1]!);
 
   // A scan brings Sneakers: only its backdrop is fetched.
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   await vi.waitFor(() => expect(within(hero).getByText("1 / 5")).toBeTruthy());
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(fetched.map((image) => image.getAttribute("src"))).toEqual([
-    backdrop("w2").address,
-    backdrop("w3").address,
-    backdrop("w4").address,
-  ]);
+  expect(addresses()).toEqual([backdrop("w2").address, backdrop("w3").address, backdrop("w4").address]);
 
-  // Left, what's still coming is let go.
+  // Left, the one still coming is let go; those come stay.
   cleanup();
-  expect(fetched.every((image) => !image.hasAttribute("src"))).toBe(true);
+  expect(fetched.map((image) => image.hasAttribute("src"))).toEqual([true, true, false]);
 });
 
 test("Play's ▾ plays from the start, just this time", async () => {
