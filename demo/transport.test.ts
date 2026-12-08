@@ -393,6 +393,14 @@ test("the guide pages through every channel, by group, search, number and favori
   const second = await get(`/live/guide?${window}&limit=10&cursor=${first.next}`);
   expect(second.rows[0].channel.id).not.toBe(first.rows[0].channel.id);
 
+  const channels = await get("/live/channels");
+  expect(channels.items).toHaveLength(all);
+  for (const channel of channels.items) {
+    expect(channel).toMatchObject({ logo: true, logo_plate: "panel" });
+    const logo = new URL(`./public/channel-logos/${channel.id}.svg`, import.meta.url);
+    expect(await Bun.file(logo).exists(), channel.name).toBe(true);
+  }
+
   const group = groups.items[1];
   const grouped = await get(`/live/guide?${window}&group=${group.id}`);
   expect(grouped.total).toBe(group.channels);

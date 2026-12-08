@@ -8,6 +8,9 @@ import type { State } from "./state";
 type Schema = components["schemas"];
 type Query = URLSearchParams;
 
+/** The station marks have backgrounds of their own. */
+export const channelArtwork = { logo: true, logo_plate: "panel" } as const;
+
 /** The channels the first look shows as watched most in the home this week. */
 const watchedMost = ["animation-shorts", "little-screen", "shorts-24", "sunny-side", "night-owl"];
 /** How many channels Recently watched keeps. */
@@ -21,7 +24,7 @@ export function channelView(channel: LiveChannel, favorites: readonly string[] =
     name: channel.name,
     group: channel.group,
     favorite: favorites.includes(channel.id),
-    logo: false,
+    ...channelArtwork,
     twin: false,
     offline: false,
     quality: "hd",

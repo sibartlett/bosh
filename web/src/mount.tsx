@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
 import { setLanguage } from "./i18n";
+import { ChannelLogoUrl } from "./live/logoUrl";
 import { newQueryClient } from "./queries";
 import { keepScreens } from "./screens";
 import { HeaderActions } from "./shell/headerActions";
@@ -22,9 +23,14 @@ startGamepad();
 /** Draws the client in `root`: under `basename`, with a host's own controls in its headers, keeping screens unless told not to. */
 export function mount(
   root: HTMLElement,
-  options: { basename?: string; headerActions?: ReactNode; keepScreens?: boolean } = {},
+  options: {
+    basename?: string;
+    headerActions?: ReactNode;
+    keepScreens?: boolean;
+    channelLogoUrl?: (id: string) => string | undefined;
+  } = {},
 ) {
-  const { basename, headerActions, keepScreens: keeping = true } = options;
+  const { basename, headerActions, keepScreens: keeping = true, channelLogoUrl } = options;
   const client = newQueryClient();
   // The last screens, kept for whoever saw them and shown again at once.
   if (keeping) keepScreens(client);
@@ -33,7 +39,9 @@ export function mount(
       <QueryClientProvider client={client}>
         <BrowserRouter basename={basename}>
           <HeaderActions.Provider value={headerActions ?? null}>
-            <App />
+            <ChannelLogoUrl.Provider value={channelLogoUrl ?? null}>
+              <App />
+            </ChannelLogoUrl.Provider>
           </HeaderActions.Provider>
         </BrowserRouter>
       </QueryClientProvider>

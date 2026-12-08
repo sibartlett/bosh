@@ -3,7 +3,7 @@ import { casting, devices } from "./devices";
 import { libraries, ownerId, serverName, zone } from "./household";
 import { episodeCount, movies, showTitle } from "./catalog";
 import { day, hour, noItems, relativeTime } from "./clock";
-import { channel } from "./live";
+import { channel, channelArtwork } from "./live";
 import { channelGroups, lineup as channels } from "./schedule";
 
 type Schema = components["schemas"];
@@ -269,7 +269,7 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
         shown: true,
         hidden: false,
         offline: false,
-        logo: false,
+        ...channelArtwork,
         twin: false,
         set: [],
         feeds: [],

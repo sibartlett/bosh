@@ -1,10 +1,11 @@
 // A channel's logo on its plate, shared by Settings → Live TV, the guide
 // and the player; apart from the rest of parts.tsx so the player, loaded on
 // demand, doesn't bring Settings' words with it.
-import { useState } from "react";
+import { useContext, useState } from "react";
 import type { components } from "../schema";
 import { cx } from "../ui";
 import { initials } from "./data";
+import { ChannelLogoUrl } from "./logoUrl";
 import "./logo.css";
 
 export type LogoPlate = components["schemas"]["LogoPlate"];
@@ -37,6 +38,7 @@ export function ChannelLogo(props: {
 }) {
   // The channel whose logo failed: one drawn in its place has its own.
   const [failed, setFailed] = useState<string | null>(null);
+  const logoUrl = useContext(ChannelLogoUrl);
   const shown = props.logo && failed !== props.id;
   // Said here: kept for the places that can't say it. Not known (null, as a
   // view fetched before the server read it says) or not said: as kept, so
@@ -56,7 +58,7 @@ export function ChannelLogo(props: {
     >
       {shown ? (
         <img
-          src={`/api/v1/live/channels/${props.id}/logo`}
+          src={logoUrl?.(props.id) ?? `/api/v1/live/channels/${props.id}/logo`}
           alt=""
           loading="lazy"
           decoding="async"

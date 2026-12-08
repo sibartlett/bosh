@@ -4,10 +4,11 @@ import { mount } from "../web/src/mount";
 import icon from "../web/src/brand/icon.svg";
 import { chooseTarget } from "../web/src/remote/socket";
 import { startDevices } from "./cast-controls";
-import { mediaUrl } from "./catalog";
+import { demoUrl, mediaUrl } from "./catalog";
 import { createTransport } from "./transport";
 import { mediaIndex } from "./media-format";
 import { startLive } from "./live";
+import { lineup } from "./schedule";
 import { reset } from "./state";
 import { DemoTools } from "./DemoTools";
 import "./demo.css";
@@ -21,6 +22,7 @@ function restartDemo() {
 }
 
 const root = document.querySelector<HTMLElement>("#root")!;
+const demoChannels = new Set(lineup.map(({ id }) => id));
 // The live channel's worker registers while the media index loads.
 const liveReady = startLive();
 try {
@@ -39,6 +41,7 @@ try {
   mount(root, {
     basename: import.meta.env.BASE_URL,
     headerActions: createElement(DemoTools, { restart: restartDemo }),
+    channelLogoUrl: (id) => (demoChannels.has(id) ? demoUrl(`channel-logos/${id}.svg`) : undefined),
     // The demo's own state is the record; screens kept from before a reset would be stale.
     keepScreens: false,
   });
