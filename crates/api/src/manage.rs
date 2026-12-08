@@ -24,7 +24,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
-use crate::artwork::{IMMUTABLE, PictureBytes, answer, serve_blob};
+use crate::artwork::{PictureBytes, answer, serve_blob};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{invalid, manager, publish};
 
@@ -379,7 +379,7 @@ pub(crate) async fn candidate_poster(
     let Some(format) = metadata::picture::Format::of(&bytes) else {
         return ApiError::not_found().into_response();
     };
-    answer(StatusCode::OK, &format!("\"{hash}\""), IMMUTABLE, Some(format), Body::from(bytes))
+    answer(StatusCode::OK, &format!("\"{hash}\""), metadata::blobs::KEPT, Some(format), Body::from(bytes))
 }
 
 /// The language and country a library fetches in, or the server's.
@@ -701,8 +701,7 @@ pub(crate) async fn change_fields(
     let fields = match state.catalog.edit_work(work, &edits).await {
         Ok(Some(fields)) => fields,
         Ok(None) => return ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { field, why }) => return invalid(field, why),
-        Err(err) => return internal(&err),
+        Err(err) => return ApiError::from_catalog(&err).map_or_else(|| internal(&err), IntoResponse::into_response),
     };
     state.search.refresh();
     // A rating changed changes who may see the work, now playing too.

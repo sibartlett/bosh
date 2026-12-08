@@ -29,7 +29,7 @@ use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, Rgb, RgbImage};
 use tokio::sync::Semaphore;
 
-use catalog::Catalog;
+use catalog::{Catalog, Cover, Picture};
 
 use crate::blobs::Blobs;
 use crate::picture::Format;
@@ -159,6 +159,40 @@ fn fit(picture: &RgbImage, width: u32, height: u32, down: f64, filter: fir::Filt
 /// Lays `picture` on `cover` with its top left at `x`, `y`.
 fn place(cover: &mut RgbImage, picture: &RgbImage, x: u32, y: u32) {
     image::imageops::replace(cover, picture, i64::from(x), i64::from(y));
+}
+
+/// A cover's shape, as a listing gives it: its own or its work's picture,
+/// or for a composed one a picture of `kind` the server's size, named by
+/// its key.
+pub fn shape(cover: &Cover, kind: &str) -> Picture {
+    match cover {
+        Cover::Own(picture) | Cover::Work(_, picture) => picture.clone(),
+        Cover::Composed(composed) => Picture {
+            kind: kind.to_owned(),
+            hash: composed.key.clone(),
+            width: Some(i64::from(WIDTH)),
+            height: Some(i64::from(HEIGHT)),
+        },
+    }
+}
+
+/// What a cover's address names it by: its picture's hash, or a composed
+/// one's key. Asked for by it, the cover is kept a year.
+pub fn key(cover: &Cover) -> &str {
+    match cover {
+        Cover::Own(picture) | Cover::Work(_, picture) => &picture.hash,
+        Cover::Composed(composed) => &composed.key,
+    }
+}
+
+/// The blob a cover is served from: its picture's, or a composed one's
+/// ([`picture`]), made now if it isn't yet; none when a poster can't be
+/// read.
+pub async fn hash(catalog: &Catalog, blobs: &Blobs, cover: &Cover) -> io::Result<Option<String>> {
+    match cover {
+        Cover::Own(picture) | Cover::Work(_, picture) => Ok(Some(picture.hash.clone())),
+        Cover::Composed(composed) => picture(catalog, blobs, &composed.key, &composed.posters).await,
+    }
 }
 
 /// The picture of the composed cover `key`, made from `posters` if it

@@ -59,11 +59,11 @@ pub fn made_from_name(name: &str) -> Option<i64> {
     let number = |range: std::ops::Range<usize>| rest.get(range)?.parse::<i64>().ok();
     let (year, month, day, hour, minute) =
         (number(0..4)?, number(5..7)?, number(8..10)?, number(11..13)?, number(13..15)?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
-        return None;
+    let made = context::time::utc_ms(year, month, day, hour, minute, 0);
+    if made.is_none() {
+        tracing::warn!(name, "a backup's name has a date that isn't one; its time is left unknown");
     }
-    let days = context::time::days_from_civil(year, month, day);
-    Some((days * 86_400 + hour * 3_600 + minute * 60) * 1_000)
+    made
 }
 
 #[cfg(test)]
@@ -87,6 +87,9 @@ mod tests {
         assert_eq!(made_from_name("bosh-2026-11-23-2219.backup"), Some(1_795_472_340_000));
         assert_eq!(made_from_name("bosh-2000-02-29-0000-before-upgrade-2.backup"), Some(951_782_400_000));
         assert_eq!(made_from_name("bosh-2000-13-29-0000.backup"), None);
+        assert_eq!(made_from_name("bosh-2026-02-31-1200.backup"), None);
+        assert_eq!(made_from_name("bosh-2026-11-23-2400.backup"), None);
+        assert_eq!(made_from_name("bosh-2026-11-23-2360.backup"), None);
         assert_eq!(made_from_name("notes.backup"), None);
     }
 

@@ -19,7 +19,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use catalog::Picture;
-use jobs::Class;
+use metadata::blobs::Served;
 use metadata::picture::Format;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -30,10 +30,6 @@ use crate::error::{ApiError, ErrorCode};
 
 /// The kinds of picture a work has (catalog.md#artwork).
 pub(crate) const KINDS: &[&str] = &["poster", "backdrop", "logo", "thumb", "banner", "disc", "square"];
-/// How long a picture at an address with its hash is kept.
-pub(crate) const IMMUTABLE: &str = "private, max-age=31536000, immutable";
-/// A picture asked for without its hash is checked each time.
-const CHECKED: &str = "private, no-cache";
 
 /// A picture, as a listing gives it.
 #[derive(Serialize, ToSchema, Clone)]
@@ -143,39 +139,27 @@ pub(crate) async fn get(
     serve_blob(&state, &headers, &picture.hash, &asked).await
 }
 
-/// The picture in the blob store as `hash`, as wide as `asked` asks: cached
-/// for a year when asked for with its hash, else checked each time by its
-/// `ETag`. One gone from the store, or damaged there, is fetched again.
+/// The picture in the blob store as `hash`, as wide as `asked` asks, as
+/// [`metadata::Blobs::serve`] serves pictures: kept a year when asked for
+/// with its hash, else checked each time by its `ETag`. One gone from the
+/// store, or damaged there, is fetched again.
 pub(crate) async fn serve_blob(state: &AppState, headers: &HeaderMap, hash: &str, asked: &PictureQuery) -> Response {
     let Some(blobs) = state.blobs.get() else {
         return ApiError::not_found().into_response();
     };
     let ask = metadata::Ask { max_width: asked.width(), ..metadata::Ask::default() };
     let etag = ask.etag(hash);
-    let cache = if asked.v.as_deref() == Some(hash) { IMMUTABLE } else { CHECKED };
+    let cache = metadata::blobs::cache_control(asked.v.as_deref() == Some(hash));
     let values = headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok());
-    if metadata::unchanged(values, &etag) {
-        return answer(StatusCode::NOT_MODIFIED, &etag, cache, None, Body::empty());
-    }
-    let made = match blobs.made(hash, &ask).await {
-        Ok(Some(made)) => made,
-        Ok(None) => {
-            missing(state, hash).await;
-            return ApiError::not_found().into_response();
-        }
+    match blobs.serve(hash, &ask, values).await {
+        Ok(Served::NotModified) => answer(StatusCode::NOT_MODIFIED, &etag, cache, None, Body::empty()),
+        Ok(Served::Picture { bytes, format }) => answer(StatusCode::OK, &etag, cache, Some(format), Body::from(bytes)),
+        Ok(Served::Missing) => ApiError::not_found().into_response(),
         Err(err) => {
             tracing::error!(hash, "can't read a picture from the blob store: {err}");
-            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
+            ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
         }
-    };
-    // Only what its own bytes say it is: never what a server once said. One
-    // that isn't a picture was damaged in the data folder.
-    let Some(format) = made.format else {
-        tracing::error!(hash, "a blob isn't a picture: it's fetched again");
-        missing(state, hash).await;
-        return ApiError::not_found().into_response();
-    };
-    answer(StatusCode::OK, &etag, cache, Some(format), Body::from(made.bytes))
+    }
 }
 
 pub(crate) fn answer(
@@ -194,29 +178,6 @@ pub(crate) fn answer(
     if let Some(format) = format {
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(format.content_type()));
     }
-    // A picture opened by itself runs nothing.
-    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(metadata::blobs::SANDBOX));
     response
-}
-
-/// A blob gone from the data folder, or damaged there (ops.md#restoring):
-/// the pictures that refer to it are fetched again, and those beside files
-/// read again by a scan of their locations. A repair of the server's own
-/// state, not a change anyone asked for, so a `GET` may make it.
-async fn missing(state: &AppState, hash: &str) {
-    match state.catalog.blob_missing(hash).await {
-        Ok(missing) => {
-            // A provider's picture is chosen meanwhile, and may need
-            // fetching too.
-            if missing.works > 0
-                && let Err(err) = metadata::artwork::queue(&state.jobs, Class::New).await
-            {
-                tracing::warn!("fetching pictures can't be queued: {err}");
-            }
-            if let Err(err) = scan::queue(&state.jobs, &missing.to_scan, Class::New).await {
-                tracing::warn!("scans can't be queued: {err}");
-            }
-        }
-        Err(err) => tracing::error!(hash, "a missing blob can't be recorded: {err}"),
-    }
 }

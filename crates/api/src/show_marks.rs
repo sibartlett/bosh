@@ -76,6 +76,7 @@ pub(crate) struct EpisodesMarked {
     responses(
         (status = 200, description = "Marked", body = EpisodesMarked),
         (status = 400, description = "The body isn't a mark, its `restore` can't be read, or it covers too many episodes", body = ApiError),
+        (status = 422, description = "The `restore` is out of date, or doesn't name what it would put back", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such show", body = ApiError),
     ),
@@ -110,6 +111,7 @@ pub(crate) async fn mark_show(
     responses(
         (status = 200, description = "Marked", body = EpisodesMarked),
         (status = 400, description = "The body isn't a mark, its `restore` can't be read, or it covers too many episodes", body = ApiError),
+        (status = 422, description = "The `restore` is out of date, or doesn't name what it would put back", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such show or season", body = ApiError),
     ),

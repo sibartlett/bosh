@@ -189,9 +189,8 @@ impl Month {
     /// The month `ms` milliseconds since 1970 falls in, in UTC (limits read
     /// this month in the server's time zone: `ProfileLimits::now`).
     pub fn of_ms(ms: i64) -> Self {
-        let days = ms.div_euclid(86_400_000);
-        let (year, month, _) = context::time::civil_from_days(days);
-        Self { year, month: u8::try_from(month).unwrap_or(1) }
+        let date = context::time::date_of(ms.div_euclid(86_400_000));
+        Self { year: i64::from(date.year()), month: u8::try_from(date.month()).unwrap_or(1) }
     }
 
     /// The month after this one.

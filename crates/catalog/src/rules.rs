@@ -623,15 +623,8 @@ pub(crate) fn day_number(date: &str) -> Option<i64> {
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return None;
     }
-    let year: i64 = date.get(0..4)?.parse().ok()?;
-    let month: i64 = date.get(5..7)?.parse().ok()?;
-    let day: i64 = date.get(8..10)?.parse().ok()?;
-    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-    let days_in = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if !(1..=12).contains(&month) || day < 1 || day > *days_in.get(usize::try_from(month - 1).ok()?)? {
-        return None;
-    }
-    Some(context::time::days_from_civil(year, month, day))
+    let number = |range: std::ops::Range<usize>| date.get(range)?.parse::<i64>().ok();
+    context::time::days_from_civil(number(0..4)?, number(5..7)?, number(8..10)?)
 }
 
 const DAY_MS: i64 = 86_400_000;

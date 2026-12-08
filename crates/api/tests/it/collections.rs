@@ -410,6 +410,16 @@ async fn a_collections_cover_is_composed_or_chosen() {
     let id = made["id"].as_str().unwrap().to_owned();
     let empty = json(s.send("owner", Method::POST, &uri, Some(json!({ "title": "Nothing", "works": [] }))).await).await;
     assert!(empty["poster"].is_null(), "{empty}");
+    // An administrator opens and lists an empty one, to manage it; others
+    // don't see it.
+    let empty_id = empty["id"].as_str().unwrap();
+    s.ok("owner", Method::GET, &format!("/api/v1/collections/{empty_id}"), None).await;
+    let listed = s.ok("owner", Method::GET, &uri, None).await;
+    assert!(listed["items"].as_array().unwrap().iter().any(|c| c["id"] == empty_id), "{listed}");
+    let hidden = s.send("sam", Method::GET, &format!("/api/v1/collections/{empty_id}"), None).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    let listed = s.ok("sam", Method::GET, &uri, None).await;
+    assert!(listed["items"].as_array().unwrap().iter().all(|c| c["id"] != empty_id), "{listed}");
 
     // Composed: served at the size it's made.
     let seen = s.ok("sam", Method::GET, &format!("/api/v1/collections/{id}"), None).await;

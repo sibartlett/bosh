@@ -5,21 +5,24 @@
 //! `foregroundLayer`, `percentPlayed`, `unplayedCount` and
 //! `addPlayedIndicator` are taken and left alone.
 //!
-//! Asked for with its current `tag`, a picture is kept a year, as a changed
-//! picture has a new tag; without, a day. Its `ETag` names the picture and
-//! what was asked of it, so an app that has it is answered `304`.
+//! Served as the API serves pictures ([`metadata::Blobs::serve`]): asked
+//! for with its current `tag`, a picture is kept a year, as a changed
+//! picture has a new tag; without, it's checked each time. Its `ETag` names
+//! the picture and what was asked of it, so an app that has it is answered
+//! `304`; and one gone from the blob store is fetched again. Every answer
+//! here carries the sandbox's `Content-Security-Policy` already
+//! (jellyfin.md#reaching-it).
 
 use axum::body::Body as HttpBody;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use metadata::blobs::Served;
 use metadata::{Ask, Made, Want};
 
 use crate::client::Q;
 use crate::{JfError, JfResult};
 
-/// Kept a year when asked for with the tag it has now.
-const TAGGED: &str = "private, max-age=31536000, immutable";
-/// Kept a day otherwise, as before.
+/// A picture with no tag of its own to check is kept a day.
 const UNTAGGED: &str = "private, max-age=86400";
 
 /// A picture with no tag of its own to check (a channel's logo), made as
@@ -83,10 +86,6 @@ impl Asked<'_> {
         self.ask.etag(self.source)
     }
 
-    fn cache(&self) -> &'static str {
-        if self.tagged { TAGGED } else { UNTAGGED }
-    }
-
     /// `304` when the app has it already: nothing need be read.
     pub(crate) fn unchanged(&self) -> Option<Response> {
         let etag = self.etag();
@@ -94,11 +93,21 @@ impl Asked<'_> {
         metadata::unchanged(values, &etag).then(|| self.answer(StatusCode::NOT_MODIFIED, None, HttpBody::empty()))
     }
 
-    /// The picture made.
-    pub(crate) fn served(&self, made: Made) -> JfResult<Response> {
-        // Only what its own bytes say it is.
-        let format = made.format.ok_or(JfError::NotFound)?;
-        Ok(self.answer(StatusCode::OK, Some(format.content_type()), HttpBody::from(made.bytes)))
+    /// The blob `source` from the store, as [`metadata::Blobs::serve`]
+    /// serves it.
+    pub(crate) async fn served(&self, blobs: &metadata::Blobs) -> JfResult<Response> {
+        let values = self.headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|v| v.to_str().ok());
+        match blobs.serve(self.source, &self.ask, values).await {
+            Ok(Served::NotModified) => Ok(self.answer(StatusCode::NOT_MODIFIED, None, HttpBody::empty())),
+            Ok(Served::Picture { bytes, format }) => {
+                Ok(self.answer(StatusCode::OK, Some(format.content_type()), HttpBody::from(bytes)))
+            }
+            Ok(Served::Missing) => Err(JfError::NotFound),
+            Err(err) => {
+                tracing::error!(hash = self.source, "can't read a picture from the blob store: {err}");
+                Err(JfError::Internal)
+            }
+        }
     }
 
     /// A picture whose type is known otherwise (a profile's), made.
@@ -113,7 +122,7 @@ impl Asked<'_> {
         if let Some(content_type) = content_type {
             headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
         }
-        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(self.cache()));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(metadata::blobs::cache_control(self.tagged)));
         if let Ok(etag) = HeaderValue::from_str(&self.etag()) {
             headers.insert(header::ETAG, etag);
         }

@@ -79,6 +79,8 @@ struct Server {
     still: Vec<u8>,
     logo: Vec<u8>,
     limits: limits::ProfileLimits,
+    /// The blob store the server serves from.
+    blobs: metadata::Blobs,
 }
 
 /// Severance, rated TV-MA: a special, five episodes in its first season
@@ -360,7 +362,7 @@ async fn server() -> Server {
         accounts.clone(),
         catalog.clone(),
         playback,
-        Some(blobs),
+        Some(blobs.clone()),
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
         api.server_language(),
@@ -382,6 +384,7 @@ async fn server() -> Server {
         still,
         logo,
         limits: profile_limits,
+        blobs,
     }
 }
 
@@ -2207,6 +2210,67 @@ async fn a_collections_cover_without_a_token_shows_only_what_everyone_sees() {
     assert_eq!(restored.status(), StatusCode::NOT_FOUND);
 }
 
+/// An empty collection is hidden in Jellyfin's apps, from administrators
+/// too, even opened by its id: they manage empty ones in the web client.
+#[tokio::test]
+async fn an_empty_collection_is_hidden_from_administrators_too() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let bluey = work(&s.db, "show", "Bluey").await;
+    let uri = format!("/Collections?name=Empty&ids={}", hex(bluey));
+    let empty = json(s.send(Method::POST, &uri, None, Some(&token)).await).await["Id"].as_str().unwrap().to_owned();
+    let opened = s.send(Method::GET, &format!("/Users/{user}/Items/{empty}"), None, Some(&token)).await;
+    assert_eq!(opened.status(), StatusCode::OK, "it holds Bluey");
+    let uri = format!("/Collections/{empty}/Items?ids={}", hex(bluey));
+    assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+
+    for uri in [format!("/Users/{user}/Items/{empty}"), format!("/Items/{empty}/Images/Backdrop")] {
+        let answer = s.send(Method::GET, &uri, None, Some(&token)).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    let listed = s.get(&token, &format!("/Users/{user}/Items?IncludeItemTypes=BoxSet&Recursive=true")).await;
+    let ids: Vec<&str> = listed["Items"].as_array().unwrap().iter().filter_map(|i| i["Id"].as_str()).collect();
+    assert!(!ids.contains(&empty.as_str()), "{ids:?}");
+    // Still the administrator's to fill.
+    let uri = format!("/Collections/{empty}/Items?ids={}", hex(bluey));
+    assert_eq!(s.send(Method::POST, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
+    let opened = s.send(Method::GET, &format!("/Users/{user}/Items/{empty}"), None, Some(&token)).await;
+    assert_eq!(opened.status(), StatusCode::OK);
+}
+
+/// What a test's blob store was asked to fetch again.
+#[derive(Default)]
+struct Noted(std::sync::Mutex<Vec<String>>);
+
+impl metadata::blobs::Repair for Noted {
+    fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        self.0.lock().unwrap().push(hash.to_owned());
+        Box::pin(async {})
+    }
+}
+
+/// A picture gone from the blob store is fetched again, as the API's are.
+#[tokio::test]
+async fn a_picture_gone_from_the_blob_store_is_fetched_again() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let noted = Arc::new(Noted::default());
+    s.blobs.on_missing(noted.clone());
+    let bluey = work(&s.db, "show", "Bluey").await;
+    choose(&s.db, &s.blobs, bluey, "poster", jpeg(200, 300), 0xd000).await;
+    let hash: String =
+        sqlx::query_scalar("SELECT blob FROM artwork WHERE work_id = ?1 AND kind = 'poster' AND chosen = 1")
+            .bind(bluey)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    let hash = hash.trim_start_matches("blob:").to_owned();
+    std::fs::remove_file(s._dir.path().join("blobs").join(&hash[..2]).join(&hash)).unwrap();
+    let answer = s.send(Method::GET, &format!("/Items/{}/Images/Primary", hex(bluey)), None, Some(&token)).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    assert_eq!(*noted.0.lock().unwrap(), [hash]);
+}
+
 /// The size of a picture's bytes, as its header says.
 fn size_of(bytes: &[u8]) -> (u32, u32) {
     let (_, width, height) = metadata::picture::read(bytes).unwrap();
@@ -2252,9 +2316,13 @@ async fn pictures_come_at_the_size_asked_for() {
     assert_ne!(other.headers()["etag"], etag.as_str());
     // Rounded up to one of a few widths.
     assert_eq!(size_of(&bytes(other).await), (320, 480));
-    // Without its tag, or with an old one, it's kept a day.
+    // Without its tag, or with an old one, it's checked each time, as the
+    // API's pictures are.
     let old = s.send(Method::GET, &format!("/Items/{id}/Images/Primary?maxWidth=600&tag=0123"), None, None).await;
-    assert_eq!(old.headers()["cache-control"], "private, max-age=86400");
+    assert_eq!(old.headers()["cache-control"], "private, no-cache");
+    let untagged = s.send(Method::GET, &format!("/Items/{id}/Images/Primary"), None, None).await;
+    assert_eq!(untagged.headers()["cache-control"], "private, no-cache");
+    assert!(untagged.headers()["content-security-policy"].to_str().unwrap().contains("sandbox"));
 
     // jellyfin-web's: large enough to cover the box.
     let uri = format!("/Items/{id}/Images/Primary?fillHeight=396&fillWidth=264&quality=96&tag={tag}");

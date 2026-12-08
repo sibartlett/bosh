@@ -327,6 +327,43 @@ async fn read_picture(source: &dyn Source, blobs: &Blobs, entry: &Entry) -> Resu
     Ok(sidecar)
 }
 
+/// What's done about a blob found missing as it's served
+/// ([`metadata::blobs::Repair`], ops.md#restoring): the pictures that refer
+/// to it are fetched again, a provider's chosen meanwhile, and those beside
+/// files read again by a scan of their locations.
+pub struct BlobRepair {
+    catalog: catalog::Catalog,
+    jobs: jobs::Jobs,
+}
+
+impl BlobRepair {
+    pub fn new(catalog: catalog::Catalog, jobs: jobs::Jobs) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self { catalog, jobs })
+    }
+}
+
+impl metadata::blobs::Repair for BlobRepair {
+    fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            match self.catalog.blob_missing(hash).await {
+                Ok(missing) => {
+                    // A provider's picture is chosen meanwhile, and may need
+                    // fetching too.
+                    if missing.works > 0
+                        && let Err(err) = metadata::artwork::queue(&self.jobs, jobs::Class::New).await
+                    {
+                        tracing::warn!("fetching pictures can't be queued: {err}");
+                    }
+                    if let Err(err) = crate::queue(&self.jobs, &missing.to_scan, jobs::Class::New).await {
+                        tracing::warn!("scans can't be queued: {err}");
+                    }
+                }
+                Err(err) => tracing::error!(hash, "a missing blob can't be recorded: {err}"),
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -57,52 +57,26 @@ pub(crate) struct PictureLink {
 pub(crate) fn cover_info(owner: &str, kind: &str, cover: Cover) -> PictureInfo {
     match cover {
         Cover::Work(work, picture) => PictureInfo::new(work, picture),
-        Cover::Own(picture) => {
-            let address = format!("{owner}/artwork/{kind}?v={}", picture.hash);
-            PictureInfo::at(address, picture)
-        }
-        Cover::Composed(composed) => {
-            let address = format!("{owner}/artwork/{kind}?v={}", composed.key);
-            let picture = Picture {
-                kind: kind.to_owned(),
-                hash: composed.key,
-                width: Some(i64::from(metadata::cover::WIDTH)),
-                height: Some(i64::from(metadata::cover::HEIGHT)),
-            };
-            PictureInfo::at(address, picture)
+        Cover::Own(_) | Cover::Composed(_) => {
+            let picture = metadata::cover::shape(&cover, kind);
+            PictureInfo::at(format!("{owner}/artwork/{kind}?v={}", picture.hash), picture)
         }
     }
 }
 
 /// `cover`, as `asked`: a picture as it's stored, or a composed one, made
-/// now if it isn't yet. One asked for by its key (`v`) is kept a year, as
-/// a picture asked for by its hash is.
+/// now if it isn't yet ([`metadata::cover::hash`]). One asked for by its
+/// key (`v`) is kept a year, as a picture asked for by its hash is.
 pub(crate) async fn serve_cover(
     state: &AppState,
     headers: &HeaderMap,
     cover: Option<Cover>,
     asked: PictureQuery,
 ) -> Response {
-    match cover {
-        None => ApiError::not_found().into_response(),
-        Some(Cover::Own(picture) | Cover::Work(_, picture)) => serve_blob(state, headers, &picture.hash, &asked).await,
-        Some(Cover::Composed(composed)) => {
-            serve_composed(state, headers, &composed.key, &composed.posters, asked).await
-        }
-    }
-}
-
-async fn serve_composed(
-    state: &AppState,
-    headers: &HeaderMap,
-    key: &str,
-    posters: &[String],
-    asked: PictureQuery,
-) -> Response {
-    let Some(blobs) = state.blobs.get() else { return ApiError::not_found().into_response() };
-    match metadata::cover::picture(&state.catalog, blobs, key, posters).await {
+    let (Some(cover), Some(blobs)) = (cover, state.blobs.get()) else { return ApiError::not_found().into_response() };
+    match metadata::cover::hash(&state.catalog, blobs, &cover).await {
         Ok(Some(hash)) => {
-            let v = (asked.v.as_deref() == Some(key)).then(|| hash.clone());
+            let v = (asked.v.as_deref() == Some(metadata::cover::key(&cover))).then(|| hash.clone());
             serve_blob(state, headers, &hash, &PictureQuery { v, ..asked }).await
         }
         Ok(None) => ApiError::not_found().into_response(),
@@ -291,7 +265,8 @@ pub(crate) async fn cover(
             return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
         }
     };
-    serve_composed(&state, &headers, &key, &posters, PictureQuery::of(query)).await
+    let cover = Cover::Composed(catalog::ComposedCover { key, posters, works: Vec::new() });
+    serve_cover(&state, &headers, Some(cover), PictureQuery::of(query)).await
 }
 
 /// Where an administrator sees a picture by its hash.

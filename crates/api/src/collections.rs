@@ -205,15 +205,11 @@ pub(crate) async fn infos(
     let mut infos = Vec::with_capacity(collections.len());
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        if look.count == 0 && !admin && !state.catalog.listed_when_empty(access, profile, &collection).await? {
+        if !state.catalog.collection_shown(access, profile, &collection, look.count, admin).await? {
             continue;
         }
         let owner = format!("/api/v1/collections/{}", collection.id);
-        // Empty for the profile, it has no picture (its own aside).
-        let poster = look
-            .poster
-            .filter(|p| look.count > 0 || !matches!(p, catalog::Cover::Composed(_)))
-            .map(|p| cover_info(&owner, "poster", p));
+        let poster = look.shown_poster().cloned().map(|p| cover_info(&owner, "poster", p));
         let backdrop = look.backdrop.map(|b| cover_info(&owner, "backdrop", b));
         infos.push(info(collection, language, look.count, poster, backdrop, admin));
     }
@@ -267,7 +263,7 @@ async fn visible(
         return Ok(None);
     };
     let (_, count) = state.catalog.collection_works(access, viewer.profile, &collection, None, 0, 1).await?;
-    if count == 0 && !viewer.admin && !state.catalog.listed_when_empty(access, viewer.profile, &collection).await? {
+    if !state.catalog.collection_shown(access, viewer.profile, &collection, count, viewer.admin).await? {
         return Ok(None);
     }
     Ok(Some((collection, count)))
@@ -666,26 +662,17 @@ async fn checked_rule(state: &AppState, rule: &serde_json::Value, library: Uuid)
 
 /// A refused rule, said where it's wrong.
 pub(crate) fn rule_problem(problem: &catalog::RuleProblem) -> Response {
-    ApiError::new(ErrorCode::Invalid, problem.why.clone())
-        .with_details(serde_json::json!({
-            "condition": problem.condition,
-            "part": problem.part,
-            "suggestion": problem.suggestion,
-        }))
-        .into_response()
+    ApiError::rule(problem).into_response()
 }
 
 /// A catalog refusal as its answer: a field or a rule that can't be
 /// used, or the server's own failure.
 pub(crate) fn failed(err: &CatalogError) -> Response {
-    match err {
-        CatalogError::Invalid { field, why } => ApiError::invalid(field, *why).into_response(),
-        CatalogError::Rule(problem) => rule_problem(problem),
-        err => {
-            tracing::error!("a collection or a playlist can't be kept: {err}");
-            ApiError::new(ErrorCode::Internal, "catalog.collections.notKept").into_response()
-        }
+    if let Some(refused) = ApiError::from_catalog(err) {
+        return refused.into_response();
     }
+    tracing::error!("a collection or a playlist can't be kept: {err}");
+    ApiError::new(ErrorCode::Internal, "catalog.collections.notKept").into_response()
 }
 
 /// Refused when a collection is to go on `place`'s rows, isn't there yet,
@@ -1636,8 +1623,7 @@ pub(crate) async fn choose_artwork(
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(false) => ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
-        Err(err) => internal(&err),
+        Err(err) => ApiError::from_catalog(&err).map_or_else(|| internal(&err), IntoResponse::into_response),
     }
 }
 

@@ -572,7 +572,7 @@ async fn a_double_episode_is_marked_as_one() {
     s.watched(SAM.profile, s1e2).await;
     let undo = json!({ "watched": true, "restore": unmarked["undo"] });
     let refused = s.send("sam", Method::PUT, &format!("/api/v1/works/{s1e2}/watched"), Some(undo)).await;
-    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "the catalog's refusal");
     assert_eq!(watched_of(&s.show_page("sam").await), 2, "both still as the play left them");
 
     // Its own mark unchanged, its Undo still names it.

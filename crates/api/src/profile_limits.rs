@@ -835,8 +835,10 @@ pub(crate) async fn set_work_labels(
             Json(LabelList { items }).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),
-        Err(catalog::CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
-        Err(err) => unreadable(err),
+        Err(err) => match ApiError::from_catalog(&err) {
+            Some(refused) => refused.into_response(),
+            None => unreadable(err),
+        },
     }
 }
 

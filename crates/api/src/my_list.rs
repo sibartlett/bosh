@@ -49,7 +49,8 @@ pub(crate) struct ListState {
     request_body = ListChange,
     responses(
         (status = 200, description = "Changed", body = ListState),
-        (status = 400, description = "The body isn't a change, or My List doesn't hold that work", body = ApiError),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 422, description = "That work can't be in My List", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),
@@ -115,7 +116,8 @@ pub(crate) struct RatingState {
     request_body = RatingChange,
     responses(
         (status = 200, description = "Rated", body = RatingState),
-        (status = 400, description = "The body isn't a rating from 1 to 10", body = ApiError),
+        (status = 400, description = "The body isn't a rating", body = ApiError),
+        (status = 422, description = "The rating isn't from 1 to 10", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),
@@ -217,8 +219,8 @@ pub(crate) async fn list(
 }
 
 fn failed(err: &CatalogError) -> Response {
-    if let CatalogError::Invalid { why, .. } = err {
-        return ApiError::new(ErrorCode::BadRequest, *why).into_response();
+    if let Some(refused) = ApiError::from_catalog(err) {
+        return refused.into_response();
     }
     tracing::error!("a change to My List or a rating can't be kept: {err}");
     ApiError::new(ErrorCode::Internal, "myList.notKept").into_response()

@@ -209,8 +209,9 @@ pub(crate) async fn change_server(
     }
     let changed = match Catalog::set_defaults_in(&mut tx, change.language.as_deref(), change.country.as_deref()).await {
         Ok(changed) => changed,
-        Err(CatalogError::Invalid { field, why }) => return invalid(field, why),
-        Err(err) => return catalog_failed(&err),
+        Err(err) => {
+            return ApiError::from_catalog(&err).map_or_else(|| catalog_failed(&err), IntoResponse::into_response);
+        }
     };
     if let Err(err) = tx.commit().await {
         return save_failed(&err);

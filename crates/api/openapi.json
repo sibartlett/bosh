@@ -20121,6 +20121,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "The `restore` is out of date, or doesn't name what it would put back",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -20188,6 +20198,16 @@
           },
           "404": {
             "description": "There's no such show",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The `restore` is out of date, or doesn't name what it would put back",
             "content": {
               "application/json": {
                 "schema": {
@@ -21367,7 +21387,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a change, or My List doesn't hold that work",
+            "description": "The body isn't a change",
             "content": {
               "application/json": {
                 "schema": {
@@ -21388,6 +21408,16 @@
           },
           "404": {
             "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "That work can't be in My List",
             "content": {
               "application/json": {
                 "schema": {
@@ -21569,7 +21599,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a rating from 1 to 10",
+            "description": "The body isn't a rating",
             "content": {
               "application/json": {
                 "schema": {
@@ -21590,6 +21620,16 @@
           },
           "404": {
             "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The rating isn't from 1 to 10",
             "content": {
               "application/json": {
                 "schema": {
@@ -21721,6 +21761,16 @@
           },
           "404": {
             "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The `restore` is out of date: the mark has changed since",
             "content": {
               "application/json": {
                 "schema": {

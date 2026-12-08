@@ -8,13 +8,71 @@
 //! picture leave the same file. One found damaged (cut short by a copy) is
 //! written again when the picture is next stored, and is never read as
 //! the blob.
+//!
+//! Pictures are served from here the one way, by the API and the
+//! Jellyfin-compatible API alike ([`Blobs::serve`]): one gone from the
+//! store or damaged there is fetched again ([`Repair`]); one asked for by
+//! the tag it has now is kept a year ([`KEPT`]), any other checked each time
+//! by its `ETag` ([`CHECKED`]); and one opened by itself runs nothing
+//! ([`SANDBOX`]).
 
+use std::fmt;
+use std::future::Future;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, OnceLock};
 
 use sha2::{Digest, Sha256};
 
+use crate::picture::Format;
 use crate::resize::{Ask, Made, Resizer};
+
+/// How long a picture asked for by the tag it has now is kept: a changed
+/// picture has a new tag, and so a new address.
+pub const KEPT: &str = "private, max-age=31536000, immutable";
+/// A picture asked for without its tag, or an old one, is checked each
+/// time by its `ETag`.
+pub const CHECKED: &str = "private, no-cache";
+/// A picture's `Content-Security-Policy`: opened by itself, it runs nothing.
+pub const SANDBOX: &str = "default-src 'none'; sandbox";
+
+/// The `Cache-Control` of a picture, `tagged` when asked for by the tag it
+/// has now.
+pub fn cache_control(tagged: bool) -> &'static str {
+    if tagged { KEPT } else { CHECKED }
+}
+
+/// What's done about a blob found gone from the store, or damaged there,
+/// as it's served (ops.md#restoring): the pictures that refer to it are
+/// fetched again. A repair of the server's own state, not a change anyone
+/// asked for, so a `GET` may make it.
+pub trait Repair: Send + Sync {
+    fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+}
+
+/// The [`Repair`] the server set at start, shared by every copy of the
+/// store.
+#[derive(Clone, Default)]
+struct Repairs(Arc<OnceLock<Arc<dyn Repair>>>);
+
+impl fmt::Debug for Repairs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(if self.0.get().is_some() { "Repairs(set)" } else { "Repairs(none)" })
+    }
+}
+
+/// A picture asked of the store, as [`Blobs::serve`] answers.
+#[derive(Debug)]
+pub enum Served {
+    /// The client has it already: its `If-None-Match` names the `ETag`.
+    NotModified,
+    /// The picture, made as asked, and what its own bytes say it is.
+    Picture { bytes: Vec<u8>, format: Format },
+    /// Gone from the store, damaged there, or not a picture: it's being
+    /// fetched again.
+    Missing,
+}
 
 /// The blob store, in a folder of its own. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -22,13 +80,48 @@ pub struct Blobs {
     root: PathBuf,
     /// Makes pictures the size asked for.
     resizer: Resizer,
+    repairs: Repairs,
 }
 
 impl Blobs {
     /// The store in `root`: `<data>/blobs`. It's made when the first blob
     /// is written.
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), resizer: Resizer::uncached() }
+        Self { root: root.into(), resizer: Resizer::uncached(), repairs: Repairs::default() }
+    }
+
+    /// Sets what's done about a blob found missing as it's served, for this
+    /// store and every copy of it: once, at start (later ones are left).
+    pub fn on_missing(&self, repair: Arc<dyn Repair>) {
+        let _ = self.repairs.0.set(repair);
+    }
+
+    /// The blob `hash` as a picture, made as `ask` asks; `NotModified` when
+    /// the request's `If-None-Match` values name its `ETag` (`ask.etag(hash)`),
+    /// and nothing is read. One gone, damaged or that isn't a picture (only
+    /// what its own bytes say counts, never what a server once said) is
+    /// [`Served::Missing`], and fetched again.
+    pub async fn serve<'a>(
+        &self,
+        hash: &str,
+        ask: &Ask,
+        if_none_match: impl IntoIterator<Item = &'a str>,
+    ) -> io::Result<Served> {
+        if crate::resize::unchanged(if_none_match, &ask.etag(hash)) {
+            return Ok(Served::NotModified);
+        }
+        match self.made(hash, ask).await? {
+            Some(Made { bytes, format: Some(format), .. }) => Ok(Served::Picture { bytes, format }),
+            made => {
+                if made.is_some() {
+                    tracing::error!(hash, "a blob isn't a picture: it's fetched again");
+                }
+                if let Some(repair) = self.repairs.0.get() {
+                    repair.missing(hash).await;
+                }
+                Ok(Served::Missing)
+            }
+        }
     }
 
     /// The same, resizing pictures with `resizer` (one keeping what it

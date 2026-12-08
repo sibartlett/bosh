@@ -1333,11 +1333,13 @@ fn too_many(order: &[Uuid], hidden: &[Uuid]) -> Option<Response> {
 fn libraries_set(result: Result<(), catalog::CatalogError>) -> Response {
     match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(catalog::CatalogError::Invalid { field, why }) => ApiError::invalid(field, why).into_response(),
-        Err(err) => {
-            tracing::error!("a profile's libraries can't be set: {err}");
-            ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
-        }
+        Err(err) => ApiError::from_catalog(&err).map_or_else(
+            || {
+                tracing::error!("a profile's libraries can't be set: {err}");
+                ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
+            },
+            IntoResponse::into_response,
+        ),
     }
 }
 

@@ -148,6 +148,7 @@ pub fn read<R: BufRead>(
     let mut text_of: Option<String> = None;
     let mut episode_system = String::new();
     let mut text = String::new();
+    let mut bad_times = 0usize;
     let fail = |err: quick_xml::Error| match err {
         quick_xml::Error::Io(io) if io.kind() == std::io::ErrorKind::FileTooLarge => ReadError::TooLarge,
         err => ReadError::Xml(err.to_string()),
@@ -178,8 +179,17 @@ pub fn read<R: BufRead>(
                     }
                 }
                 let id = attribute(&e, "channel").unwrap_or_default();
-                let start = attribute(&e, "start").as_deref().and_then(parse_time);
-                let stop = attribute(&e, "stop").as_deref().and_then(parse_time);
+                let start = attribute(&e, "start").map(|t| parse_time(&t).ok_or(()));
+                let stop = attribute(&e, "stop").map(|t| parse_time(&t).ok_or(()));
+                // A time that isn't one (the 31st of February, the 25th
+                // hour) leaves its program out.
+                let (start, stop) = match (start.transpose(), stop.transpose()) {
+                    (Ok(start), Ok(stop)) => (start, stop),
+                    _ => {
+                        bad_times += 1;
+                        (None, None)
+                    }
+                };
                 program = match (start, stop) {
                     (Some(start), Some(stop))
                         if keep.contains(&id) && stop > window.start && start < window.end && stop > start =>
@@ -290,6 +300,9 @@ pub fn read<R: BufRead>(
         }
         buf.clear();
     }
+    if bad_times > 0 {
+        tracing::warn!(programs = bad_times, "the guide's programs with times that aren't left out");
+    }
     if let Some(wanted) = wanted_fn.take() {
         let _ = wanted();
     }
@@ -361,17 +374,15 @@ pub fn parse_time(text: &str) -> Option<Millis> {
     let (year, month, day) = (digits(0..4)?, digits(4..6)?, digits(6..8)?);
     let (hour, minute) = (digits(8..10).unwrap_or(0), digits(10..12).unwrap_or(0));
     let second = digits(12..14).unwrap_or(0);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 || second > 60 {
-        return None;
-    }
-    let mut secs = context::time::days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
+    // A leap second is read as the second before it.
+    let mut ms = context::time::utc_ms(year, month, day, hour, minute, if second == 60 { 59 } else { second })?;
     if let Some(offset) = offset.filter(|o| o.len() >= 5) {
         let sign = if offset.starts_with('-') { -1 } else { 1 };
         let h: i64 = offset.get(1..3)?.parse().ok()?;
         let m: i64 = offset.get(3..5)?.parse().ok()?;
-        secs -= sign * (h * 3600 + m * 60);
+        ms -= sign * (h * 3600 + m * 60) * 1000;
     }
-    Some(secs * 1000)
+    Some(ms)
 }
 
 /// `xmltv_ns`: `season.episode.part`, counted from 0, each maybe `n/total`.
@@ -448,6 +459,8 @@ mod tests {
     <episode-num system="onscreen">S2 E14</episode-num></programme>
   <programme start="20261029200000 +0000" stop="20261029210000 +0000" channel="itv.uk"><title>Not wanted</title></programme>
   <programme start="20200101000000 +0000" stop="20200101010000 +0000" channel="bbc1.uk"><title>Long gone</title></programme>
+  <programme start="20261029250000 +0000" stop="20261029260000 +0000" channel="bbc1.uk"><title>No such hour</title></programme>
+  <programme start="20261030200000 +0000" stop="20261031246000 +0000" channel="bbc1.uk"><title>No such end</title></programme>
 </tv>"#;
 
     #[test]
@@ -502,6 +515,10 @@ mod tests {
         assert_eq!(parse_time("19700101000000 -0130"), Some(5_400_000));
         assert_eq!(parse_time("197001010100+0100"), Some(0));
         assert_eq!(parse_time("2026"), None);
+        assert_eq!(parse_time("20260231120000 +0000"), None);
+        assert_eq!(parse_time("20261029240000 +0000"), None);
+        assert_eq!(parse_time("20261029236000 +0000"), None);
+        assert_eq!(parse_time("20261029235960 +0000"), parse_time("20261029235959 +0000"));
         assert_eq!(onscreen("1x05"), (Some(1), Some(5)));
     }
 }

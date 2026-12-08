@@ -261,12 +261,15 @@ async fn a_rating_is_set_and_cleared() {
     );
     let page = s.ok("sam", Method::GET, &format!("/api/v1/works/{heat}"), None).await;
     assert_eq!(page["rating"], Value::Null);
-    for bad in [json!({ "rating": 0 }), json!({ "rating": 11 }), json!({ "rating": "five" }), json!([])] {
-        assert_eq!(
-            s.send("sam", Method::PUT, &uri, Some(bad.clone())).await.status(),
-            StatusCode::BAD_REQUEST,
-            "{bad}"
-        );
+    // A body that isn't a rating can't be read; one out of range is the
+    // catalog's refusal, as every catalog refusal is.
+    for (bad, status) in [
+        (json!({ "rating": 0 }), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({ "rating": 11 }), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({ "rating": "five" }), StatusCode::BAD_REQUEST),
+        (json!([]), StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(s.send("sam", Method::PUT, &uri, Some(bad.clone())).await.status(), status, "{bad}");
     }
     s.list("sam", heat, true).await;
     assert_eq!(changes.recv().await.unwrap().fields, [DataField::Rating], "the clear");

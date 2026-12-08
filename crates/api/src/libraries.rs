@@ -468,8 +468,10 @@ pub(crate) async fn add(
             .map(|l| NewLocation { connection: l.connection.unwrap_or_default(), root: l.root.clone() })
             .collect(),
     };
-    if let Err(CatalogError::Invalid { field, why }) = new.check() {
-        return invalid(field, why);
+    if let Err(err) = new.check()
+        && let Some(refused) = ApiError::from_catalog(&err)
+    {
+        return refused.into_response();
     }
     let mut locations = Vec::with_capacity(request.locations.len());
     for location in request.locations {
@@ -494,7 +496,6 @@ pub(crate) async fn add(
                 Err(err) => internal(&err),
             }
         }
-        Err(CatalogError::Invalid { field, why }) => invalid(field, why),
         Err(err) => internal(&err),
     }
 }
@@ -700,7 +701,6 @@ pub(crate) async fn change(
             }
         }
         Ok(None) => ApiError::not_found().into_response(),
-        Err(CatalogError::Invalid { field, why }) => invalid(field, why),
         Err(err) => internal(&err),
     }
 }
@@ -1735,7 +1735,12 @@ pub(crate) fn invalid(field: &'static str, why: impl Into<Text>) -> Response {
     ApiError::invalid(field, why).into_response()
 }
 
+/// A catalog refusal as its answer (`ApiError::from_catalog`), or the
+/// server's own failure.
 fn internal(err: &CatalogError) -> Response {
+    if let Some(refused) = ApiError::from_catalog(err) {
+        return refused.into_response();
+    }
     internal_error!("libraries.unreadable", "the libraries can't be read or written: {err}")
 }
 

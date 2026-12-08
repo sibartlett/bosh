@@ -698,10 +698,8 @@ fn day_of(value: &str) -> Option<String> {
         return ((1..=12).contains(&m) && (1..=31).contains(&d) && (1800..=3000).contains(&y))
             .then(|| value.to_owned());
     }
-    let seconds: i64 = value.parse().ok()?;
-    let days = seconds.div_euclid(86_400);
-    let (y, m, d) = context::time::civil_from_days(days);
-    (1800..=3000).contains(&y).then(|| format!("{y:04}-{m:02}-{d:02}"))
+    let days = value.parse::<i64>().ok()?.div_euclid(86_400);
+    (1800..=3000).contains(&context::time::date_of(days).year()).then(|| context::time::date(days))
 }
 
 #[cfg(test)]

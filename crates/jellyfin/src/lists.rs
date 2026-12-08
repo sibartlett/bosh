@@ -74,7 +74,7 @@ async fn box_sets(
     let mut found = Vec::new();
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        if look.count == 0 && !catalog.listed_when_empty(access, caller.token.profile, &collection).await? {
+        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, false).await? {
             continue;
         }
         found.push((collection, look));
@@ -97,7 +97,7 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
                 continue;
             }
             let (_, count) = catalog.collection_works(access, profile, &collection, None, 0, 1).await?;
-            if count > 0 || catalog.listed_when_empty(access, profile, &collection).await? {
+            if catalog.collection_shown(access, profile, &collection, count, false).await? {
                 return Ok(true);
             }
         }
@@ -106,7 +106,8 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
 }
 
 /// The box set `id`, if the caller sees it: in a library it sees, as
-/// [`box_sets`] says, or any but a built-in one for an administrator.
+/// [`box_sets`] says, administrators too (an empty one is hidden in
+/// Jellyfin's apps, as in their lists).
 async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(Collection, CollectionLook)>> {
     let catalog = &jellyfin.inner.catalog;
     let Some(collection) = catalog.collection(id).await? else { return Ok(None) };
@@ -120,11 +121,7 @@ async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opt
         .await?
         .remove(&id)
         .unwrap_or_default();
-    // An administrator opens an empty one too, as just made by `POST /Collections`.
-    if look.count == 0
-        && !caller.token.role.is_admin()
-        && !catalog.listed_when_empty(access, caller.token.profile, &collection).await?
-    {
+    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, false).await? {
         return Ok(None);
     }
     Ok(Some((collection, look)))
@@ -153,19 +150,6 @@ fn cover_tag(jellyfin: &Jellyfin, owner: Uuid, cover: &Cover) -> String {
     }
 }
 
-/// A cover's shape: a composed one's is the server's.
-fn cover_shape(cover: &Cover) -> catalog::Picture {
-    match cover {
-        Cover::Own(picture) | Cover::Work(_, picture) => picture.clone(),
-        Cover::Composed(composed) => catalog::Picture {
-            kind: "poster".to_owned(),
-            hash: composed.key.clone(),
-            width: Some(i64::from(metadata::cover::WIDTH)),
-            height: Some(i64::from(metadata::cover::HEIGHT)),
-        },
-    }
-}
-
 /// Keeps the composed covers among `covers`, so a tag given for one opens
 /// it without a token.
 async fn remember<'a>(jellyfin: &Jellyfin, covers: impl Iterator<Item = &'a Cover>) -> JfResult<()> {
@@ -184,8 +168,8 @@ async fn poster(jellyfin: &Jellyfin, work: Option<Uuid>) -> JfResult<Option<cata
 /// A collection as a `BoxSet`: its cover as the caller sees it (none when
 /// it holds nothing for it), and its backdrop.
 fn box_set_item(jellyfin: &Jellyfin, collection: &Collection, look: &CollectionLook) -> Item {
-    let cover = look.poster.as_ref().filter(|c| look.count > 0 || !matches!(c, Cover::Composed(_)));
-    let shape = cover.map(cover_shape);
+    let cover = look.shown_poster();
+    let shape = cover.map(|c| metadata::cover::shape(c, "poster"));
     let mut item = Folder {
         id: collection.id,
         name: collection.title.clone(),
@@ -216,7 +200,7 @@ async fn tmdb_box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResul
 }
 
 fn tmdb_box_set_item(jellyfin: &Jellyfin, view: &BoxSetView) -> Item {
-    let shape = view.cover.as_ref().map(cover_shape);
+    let shape = view.cover.as_ref().map(|c| metadata::cover::shape(c, "poster"));
     let mut item = Folder {
         id: view.set.id,
         name: view.set.name.clone(),
@@ -296,8 +280,12 @@ pub(crate) async fn list_picture(
                 .await?
                 .remove(&id)
                 .unwrap_or_default();
+            // One hidden from a token's profile (empty for it) shows none.
+            if caller.is_some() && !catalog.collection_shown(&access, profile, &collection, look.count, false).await? {
+                return Err(JfError::NotFound);
+            }
             match kind {
-                "poster" => look.poster.filter(|c| look.count > 0 || !matches!(c, Cover::Composed(_))),
+                "poster" => look.shown_poster().cloned(),
                 "backdrop" => look.backdrop,
                 _ => None,
             }

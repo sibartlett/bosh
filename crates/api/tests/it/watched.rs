@@ -209,14 +209,14 @@ async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
     let marked = s.mark("sam", json!({ "watched": true })).await;
     // The earlier Undo is out of date once another mark came.
     let stale = json!({ "watched": false, "restore": unmarked["undo"] });
-    assert_eq!(s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
 
     // A play that finishes it since: Undo would take it back, so it's refused.
     s.clock.advance(Duration::from_secs(60));
     s.play(SAM, 590_000).await;
     let stale = json!({ "watched": false, "restore": marked["undo"] });
     let response = s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await;
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST, "the play since isn't taken back");
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "the play since isn't taken back");
     assert_eq!(s.work("sam").await["watched"], true);
 
     // Choosing subtitles meanwhile doesn't stand in Undo's way.
@@ -232,10 +232,17 @@ async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
         .skip(3)
         .collect::<Vec<_>>()
         .join(".");
-    for was in ["w1.1.99999999999999", "w1.9999999999.1", "w1.1.-", "w0.0.5"] {
+    // Out of bounds, the catalog's refusal; one that can't be read, the
+    // request's.
+    for (was, status) in [
+        ("w1.1.99999999999999", StatusCode::UNPROCESSABLE_ENTITY),
+        ("w1.9999999999.1", StatusCode::UNPROCESSABLE_ENTITY),
+        ("w1.1.-", StatusCode::UNPROCESSABLE_ENTITY),
+        ("w0.0.5", StatusCode::BAD_REQUEST),
+    ] {
         let body = json!({ "watched": true, "restore": format!("{was}.{now}") });
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body)).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{was}");
+        assert_eq!(response.status(), status, "{was}");
     }
 }
 
@@ -252,7 +259,7 @@ async fn an_old_undo_is_refused_once_the_mark_came_back_to_what_it_left() {
     s.mark("sam", json!({ "watched": false })).await;
     let stale = json!({ "watched": true, "restore": unmarked["undo"] });
     let response = s.send(Some("sam"), Method::PUT, &uri, Some(stale)).await;
-    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(s.work("sam").await["watched"], false);
 }
 

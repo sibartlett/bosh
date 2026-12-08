@@ -456,11 +456,15 @@ slow on an Apple TV.
   **`cropWhitespace`**, `backgroundColor`, `foregroundLayer`,
   `percentPlayed`, `unplayedCount` and `addPlayedIndicator` are taken and
   left alone.
-- **Caching**: asked for with its current `tag`, a picture is
-  `Cache-Control: private, max-age=31536000, immutable` (a changed picture
-  has a new tag); without it, or with an old one, `private,
-  max-age=86400`. Its `ETag` names the picture and what was asked of it;
-  `If-None-Match` with it is answered `304` without reading the picture.
+- **Caching**, as the API serves pictures: asked for with its current
+  `tag`, a picture is `Cache-Control: private, max-age=31536000,
+  immutable` (a changed picture has a new tag); without it, or with an
+  old one, `private, no-cache`, checked each time. Its `ETag` names the
+  picture and what was asked of it; `If-None-Match` with it is answered
+  `304` without reading the picture. One gone from the blob store, or
+  damaged there, is `404` and fetched again, as the API's are
+  ([catalog.md](catalog.md#artwork)). A picture with no tag of its own (a
+  channel's logo) is kept a day.
 - **Bounded work**: at most two pictures are resized at once, on the
   processor pool; a picture's size is read from its header first, and one
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
@@ -1092,7 +1096,10 @@ As Pley does it:
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
   `Primary` image tag, as on Jellyfin's own server, and the app draws its
-  own placeholder. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
+  own placeholder. A collection that holds nothing for the profile is
+  hidden here, from administrators too, even opened by its id (one made
+  by `POST /Collections` with no works among them, until something is
+  added): administrators see and manage empty ones in the web client. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
   /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
   `204`); until tokens have scopes (phase 1c) they take an
   administrator's profile's token, and a collection made here is kept by
