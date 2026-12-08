@@ -3,7 +3,8 @@ name: Web
 # The web client's checks (specs/practices.md#ci): its API client generated
 # from the server's OpenAPI document, the types, the formatting, the tests
 # and the build. Then the demo, as it runs the client: its types (not its
-# tests', which have no Bun types here) and its tests.
+# tests', which have no Bun types here) and its tests, which cover the
+# site's Worker serving its media.
 # On pull requests and pushes to main that change the client or the
 # document, and by hand.
 on:
@@ -11,6 +12,7 @@ on:
     paths:
       - web/**
       - demo/**
+      - site/worker.mjs
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -22,6 +24,7 @@ on:
     paths:
       - web/**
       - demo/**
+      - site/worker.mjs
       - crates/api/openapi.json
       - package.json
       - bun.lock

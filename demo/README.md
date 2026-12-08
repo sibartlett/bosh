@@ -8,7 +8,7 @@ stored in the browser, and Reset demo restores the sample household.
 
 ## Run locally
 
-Install Bun, curl and FFmpeg (including ffprobe). From the repository root:
+Install Bun, curl, FFmpeg (including ffprobe) and WebP's `cwebp`. From the repository root:
 
 ```sh
 cd web
@@ -36,7 +36,8 @@ the demo at `/demo/`, and the R2 media bucket.
 
 [media.json](media.json) and [artwork.json](artwork.json) record source files,
 authors and licenses. The media script prepares portrait posters and widescreen
-stills, creates seekable 720p MP4s with seek previews (thumbnail sheets made as the server makes them) and packages the shorts the live channels play as 720p
+stills, with WebP copies of each at the widths the client asks for
+([pictures.ts](../web/src/pictures.ts)) narrower than the picture, creates seekable 720p MP4s with seek previews (thumbnail sheets made as the server makes them) and packages the shorts the live channels play as 720p
 HLS segments. Widescreen films keep their original framing in the 1280 × 720
 video. *Agent 327: Operation Barbershop* uses Blender's published 720p video and
 artwork as supplied, with on-demand playback only. These generated files stay

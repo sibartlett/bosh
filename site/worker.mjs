@@ -1,3 +1,5 @@
+import { pictureWidths, sizedFile } from "../demo/media-format.ts";
+
 const mediaPath = "/demo/media/";
 
 export default {
@@ -36,6 +38,18 @@ async function route(request, env) {
   return new Response(null, { status: 404 });
 }
 
+const picture = /\.(?:jpe?g|png|webp)$/i;
+
+/**
+ * The copy of picture `key` that `?width=` asks for, which demo/prepare-media.ts
+ * makes beside it at each width the client asks for. None when another width,
+ * or none, is asked, or `key` isn't a picture.
+ */
+function sizedKey(key, width) {
+  const size = pictureWidths.find((each) => String(each) === width);
+  return size && picture.test(key) ? sizedFile(key, size) : undefined;
+}
+
 async function serveMedia(request, bucket, encodedKey) {
   let key;
   try {
@@ -45,16 +59,11 @@ async function serveMedia(request, bucket, encodedKey) {
   }
   if (!key) return new Response(null, { status: 404 });
   const range = !request.headers.has("If-Range") && request.headers.has("Range") ? request.headers : undefined;
-  let object;
-  try {
-    object = request.method === "HEAD" ? await bucket.head(key) : await bucket.get(key, { range });
-  } catch (error) {
-    if (!range || !(error instanceof Error) || !error.message.endsWith("(10039)")) throw error;
-    const whole = await bucket.head(key);
-    return whole
-      ? new Response(null, { status: 416, headers: { "Content-Range": `bytes */${whole.size}` } })
-      : new Response(null, { status: 404 });
-  }
+  // A copy not uploaded yet falls back to the whole picture.
+  const sized = sizedKey(key, new URL(request.url).searchParams.get("width"));
+  const object =
+    (sized && (await lookUp(request, bucket, sized, range))) || (await lookUp(request, bucket, key, range));
+  if (object instanceof Response) return object;
   if (!object) return new Response(null, { status: 404 });
 
   const headers = new Headers();
@@ -80,4 +89,15 @@ async function serveMedia(request, bucket, encodedKey) {
   }
   headers.set("Content-Length", String(object.size));
   return new Response(object.body ?? null, { headers });
+}
+
+/** `key`'s object (only its metadata for HEAD), a 416 for a range past its end, or none. */
+async function lookUp(request, bucket, key, range) {
+  try {
+    return request.method === "HEAD" ? await bucket.head(key) : await bucket.get(key, { range });
+  } catch (error) {
+    if (!range || !(error instanceof Error) || !error.message.endsWith("(10039)")) throw error;
+    const whole = await bucket.head(key);
+    return whole && new Response(null, { status: 416, headers: { "Content-Range": `bytes */${whole.size}` } });
+  }
 }

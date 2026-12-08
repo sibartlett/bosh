@@ -32,9 +32,28 @@ zone in the same Cloudflare account and no other DNS record at `bosh.media`.
 Prepare new media with `bun run media` in `demo/`. When media changes, upload
 `demo/public/media/` to the existing bucket before deploying the site. Preserve
 keys relative to that directory and the correct content types, including
-`video/mp4` and `video/mp2t`. The Worker streams those objects at
+`video/mp4`, `video/mp2t` and `image/webp`. The Worker streams those objects at
 `/demo/media/` and supports byte ranges. It serves the demo shell for deep
 links under `/demo/`.
+
+The client asks for a poster or backdrop at a width with `?width=`. The media
+script makes a WebP copy of each beside it, named for the width:
+`sintel-poster.w240.webp` for `sintel-poster.jpg?width=240`. Upload these
+`*.w<width>.webp` files with `image/webp`. The Worker serves the copy at the width asked,
+and the whole picture when there's none, so a deploy ahead of the copies still
+works. To upload them with the site's Wrangler, run this from `site/` after
+`bun run media`, once signed in:
+
+```sh
+(set -e; for file in ../demo/public/media/*.w*.webp; do
+  bun x wrangler r2 object put "bosh-demo-media/${file##*/}" --file "$file" \
+    --content-type image/webp --remote
+done)
+```
+
+It stops at the first failed upload; run it again to finish. A copy is made
+again only when its picture is newer, so delete the copies before
+`bun run media` after changing how they're encoded.
 
 The zone redirects plain HTTP and `www.bosh.media` to `https://bosh.media`: **Always
 Use HTTPS** is on, `www` has a proxied `AAAA 100::` record, and a redirect rule sends
