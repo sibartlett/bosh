@@ -11,6 +11,7 @@ import { i18n, t } from "../i18n";
 import { qualityName } from "../quality";
 import type { components } from "../schema";
 import { pagedQuery } from "../queries";
+import { codecName, mbps, outWords, rangeName } from "../player/playbackWords";
 
 export type Range = "24h" | "7d" | "30d";
 export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
@@ -156,28 +157,6 @@ export function appWithoutVersion(session: Session): string {
   return appName(session).replace(/\s+v?[\d.]+$/, "");
 }
 
-/** How the stream plays, by what the transcoder makes, as the player's badge says it. */
-export function playsAs(session: Session): "direct" | "remux" | "audio" | "transcode" {
-  const { method, output } = session;
-  if (method === "direct" || !output) return method;
-  if (output.video && !output.video.copied) return "transcode";
-  if (output.audio && !output.audio.copied) return "audio";
-  return method === "transcode" ? "transcode" : "remux";
-}
-
-/** The play-mode badge's words: "Direct Play", "Direct Stream", "Video Transcoding". */
-export function modeWords(session: Session): string {
-  const as = playsAs(session);
-  if (as !== "transcode") return t(`player:mode.${as}`);
-  const audioConverted = session.output?.audio ? !session.output.audio.copied : true;
-  return audioConverted ? t("player:mode.videoAudio") : t("player:mode.video");
-}
-
-/** Whether the transcoder handles it, and whether it converts the video. */
-export function usesTranscoder(session: Session): boolean {
-  return session.method !== "direct";
-}
-
 /** What the session plays at: "1080p · Original", "720p · Automatic". */
 export function qualityWords(session: Session): string {
   const out = session.output?.video;
@@ -188,21 +167,6 @@ export function qualityWords(session: Session): string {
   return [lines, chosen].filter(Boolean).join(" · ");
 }
 
-function rangeName(range: string | null | undefined): string | null {
-  if (!range) return null;
-  const key = `work:ranges.${range}`;
-  return i18n.exists(key) ? t(key as "work:ranges.sdr") : range;
-}
-
-function codecName(codec: string): string {
-  const key = `player:codecs.${codec}`;
-  return i18n.exists(key) ? t(key as "player:codecs.h264") : codec;
-}
-
-function mbpsWords(kbps: number): string {
-  return t("common:quality.mbps", { mbps: mbpsOf(kbps) });
-}
-
 /** The copy as "From" says it: "4K · Dolby Vision · 24.6 Mbps". */
 export function copyWords(session: Session): string | null {
   const source = session.copy.source;
@@ -210,8 +174,8 @@ export function copyWords(session: Session): string | null {
   const video = source.video;
   const parts = [
     video ? resolution(video.width, video.height) : null,
-    video ? rangeName(video.dynamic_range) : null,
-    source.kbps ? mbpsWords(source.kbps) : null,
+    video?.dynamic_range ? rangeName(video.dynamic_range) : null,
+    source.kbps ? mbps(source.kbps) : null,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
@@ -221,15 +185,11 @@ export function ioRows(session: Session): [string, string, string][] {
   const source = session.copy.source;
   const video = source?.video;
   const audio = source?.audio;
-  const direct = session.method === "direct";
-  const out = session.output;
-  const asItIs = t("player:details.asItIs");
-  const copied = t("player:details.copied");
   const videoIn = video
     ? [
         codecName(video.codec),
         video.width && video.height ? `${video.width}×${video.height}` : null,
-        rangeName(video.dynamic_range),
+        video.dynamic_range ? rangeName(video.dynamic_range) : null,
         video.dv_profile ? `DV ${video.dv_profile}` : null,
       ]
         .filter(Boolean)
@@ -240,36 +200,12 @@ export function ioRows(session: Session): [string, string, string][] {
         .filter(Boolean)
         .join(" · ")
     : "—";
-  const videoOut = direct
-    ? asItIs
-    : !out?.video
-      ? "—"
-      : out.video.copied
-        ? copied
-        : [
-            codecName(out.video.codec),
-            resolution(out.video.width, out.video.height),
-            out.video.kbps ? mbpsWords(out.video.kbps) : null,
-            out.video.tone_mapped ? t("player:details.toneMapped") : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-  const audioOut = direct
-    ? asItIs
-    : !out?.audio
-      ? "—"
-      : out.audio.copied
-        ? copied
-        : [codecName(out.audio.codec), channels(out.audio.channels)].filter(Boolean).join(" · ");
-  const containerOut = direct
-    ? t("player:details.byteRanges")
-    : out
-      ? t("player:details.hls", { segments: out.segments === "fmp4" ? "fMP4" : "TS" })
-      : "HLS";
+  // An older server, which doesn't say what it sends: HLS, its streams unsaid.
+  const out = outWords(session) ?? { video: "—", audio: "—", container: "HLS" };
   return [
-    [t("player:details.video"), videoIn, videoOut],
-    [t("player:details.audio"), audioIn, audioOut],
-    [t("player:details.container"), containerName(source?.container), containerOut],
+    [t("player:details.video"), videoIn, out.video],
+    [t("player:details.audio"), audioIn, out.audio],
+    [t("player:details.container"), containerName(source?.container), out.container],
   ];
 }
 

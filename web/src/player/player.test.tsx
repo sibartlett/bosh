@@ -621,7 +621,7 @@ test("the badge says how it plays, opens How it plays, and follows a new stream"
 });
 
 test("each way of playing has its own words on the badge", async () => {
-  const { modeWords } = await import("./panels");
+  const { modeWords } = await import("./playbackWords");
   const copied = {
     copied: true,
     codec: "hevc",
@@ -653,7 +653,7 @@ test("each way of playing has its own words on the badge", async () => {
 });
 
 test("the Out column names a size by its lines, whichever way it stands", async () => {
-  const { outWords } = await import("./panels");
+  const { outWords } = await import("./playbackWords");
   const video = (width: number, height: number, kbps: number) => ({
     ...decision,
     method: "transcode",

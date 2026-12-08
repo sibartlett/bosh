@@ -19,14 +19,13 @@ import {
   deviceName,
   ioRows,
   mbpsOf,
-  modeWords,
-  playsAs,
   qualityWords,
   reasonWords,
   timeOf,
   type Session,
   SESSIONS_AGAIN_MS,
 } from "./data";
+import { modeWords, playsAs } from "../player/playbackWords";
 
 const deviceIcons: Record<Session["device"]["kind"], IconName> = {
   browser: "computer",

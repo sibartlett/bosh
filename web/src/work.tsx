@@ -75,6 +75,7 @@ import { ListButton, RatingButton } from "./myList/actions";
 import { libraryHome } from "./libraryHome";
 import { loadAhead } from "./ahead";
 import "./work.css";
+import { rangeName } from "./player/playbackWords";
 
 type Credit = components["schemas"]["CreditInfo"];
 type Candidate = components["schemas"]["CandidateInfo"];
@@ -475,7 +476,7 @@ function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLi
     ];
   }
   const audio = copy.audio_tracks.find((track) => track.id === copy.audio) ?? copy.audio_tracks[0];
-  const range = copy.dynamic_range ? rangeWord(copy.dynamic_range) : t("work:notYetRead");
+  const range = copy.dynamic_range ? rangeName(copy.dynamic_range) : t("work:notYetRead");
   const { bytes, files } = copyBytes(copy);
   const place = [files > 0 ? size(bytes) : null, where].filter(Boolean).join(" · ");
   const lines: NoteLine[] = [{ text: [range, audio ? audioLabel(audio) : null].filter(Boolean).join(" · ") }];
@@ -877,12 +878,6 @@ export function Credits({ work }: { work: Pick<WorkDetail, "id" | "title" | "cre
 
 /* ---- Copies and files ---- */
 
-/** A dynamic range's name: "HDR10", "Dolby Vision"; one the client doesn't know, as the server names it. */
-function rangeWord(range: string): string {
-  const key = `work:ranges.${range}`;
-  return i18n.exists(key) ? t(key as `work:ranges.${"sdr" | "hdr10" | "hdr10plus" | "hlg" | "dolby_vision"}`) : range;
-}
-
 /** A file's video in a line: "hevc · 3840 × 1600 · 52.1 Mbps". */
 function videoLine(file: components["schemas"]["FileInfo"]): string {
   const rate = file.bit_rate ? t("common:size.mbps", { n: decimal(file.bit_rate / 1_000_000, 1) }) : null;
@@ -917,7 +912,7 @@ export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInf
               const title = [
                 copy.edition,
                 resolution(copy.width, copy.height) ?? t("notYetRead"),
-                copy.dynamic_range ? rangeWord(copy.dynamic_range) : null,
+                copy.dynamic_range ? rangeName(copy.dynamic_range) : null,
               ]
                 .filter(Boolean)
                 .join(" · ");
