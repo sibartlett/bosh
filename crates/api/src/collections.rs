@@ -205,8 +205,7 @@ pub(crate) async fn infos(
     let mut infos = Vec::with_capacity(collections.len());
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        // Administrators see empty ones too, to manage them.
-        if !admin && !state.catalog.collection_shown(access, profile, &collection, look.count).await? {
+        if !state.catalog.collection_shown(access, profile, &collection, look.count, admin).await? {
             continue;
         }
         let owner = format!("/api/v1/collections/{}", collection.id);
@@ -264,7 +263,7 @@ async fn visible(
         return Ok(None);
     };
     let (_, count) = state.catalog.collection_works(access, viewer.profile, &collection, None, 0, 1).await?;
-    if !viewer.admin && !state.catalog.collection_shown(access, viewer.profile, &collection, count).await? {
+    if !state.catalog.collection_shown(access, viewer.profile, &collection, count, viewer.admin).await? {
         return Ok(None);
     }
     Ok(Some((collection, count)))

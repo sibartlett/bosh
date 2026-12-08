@@ -715,3 +715,41 @@ async fn home_assistant_shows_an_episode_playing_with_its_show() {
     assert_eq!(picture.status(), StatusCode::OK);
     assert_eq!(picture.into_body().collect().await.unwrap().to_bytes().to_vec(), s.backdrop);
 }
+
+/// An empty collection is an administrator's alone: a member neither
+/// lists it, nor opens it by its id, nor sees the Collections view for it.
+#[tokio::test]
+async fn an_empty_collection_is_hidden_from_members() {
+    let s = server().await;
+    let (admin, admins, _) = s.sign_in("sam").await;
+    let made =
+        s.call(Some(&admin), Method::POST, &format!("/Collections?name=Empty&ids={}", s.work.simple()), None).await;
+    assert_eq!(made.status(), StatusCode::OK);
+    let empty = json(made).await["Id"].as_str().unwrap().to_owned();
+    let uri = format!("/Collections/{empty}/Items?ids={}", s.work.simple());
+    assert_eq!(s.call(Some(&admin), Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
+
+    s.join("max").await;
+    let (member, members, _) = s.sign_in("max").await;
+    let (s, empty) = (&s, empty.as_str());
+    let boxsets = |token: String, user: String| async move {
+        let views = s.get(&token, &format!("/Users/{user}/Views")).await;
+        let has_view = views["Items"].as_array().unwrap().iter().any(|v| v["CollectionType"] == "boxsets");
+        let listed = s.get(&token, &format!("/Users/{user}/Items?IncludeItemTypes=BoxSet&Recursive=true")).await;
+        let ids: Vec<String> =
+            listed["Items"].as_array().unwrap().iter().filter_map(|i| i["Id"].as_str().map(str::to_owned)).collect();
+        let opened = s.call(Some(&token), Method::GET, &format!("/Users/{user}/Items/{empty}"), None).await.status();
+        (has_view, ids, opened)
+    };
+    let (view, ids, opened) = boxsets(admin.clone(), admins).await;
+    assert_eq!((view, ids.iter().any(|i| i == empty), opened), (true, true, StatusCode::OK), "the administrator's");
+    let (view, ids, opened) = boxsets(member.clone(), members.clone()).await;
+    assert_eq!((view, ids.is_empty(), opened), (false, true, StatusCode::NOT_FOUND), "not a member's");
+
+    // One with something in it the member sees, the empty one still not.
+    let made =
+        s.call(Some(&admin), Method::POST, &format!("/Collections?name=Full&ids={}", s.work.simple()), None).await;
+    let full = json(made).await["Id"].as_str().unwrap().to_owned();
+    let (view, ids, opened) = boxsets(member, members).await;
+    assert_eq!((view, ids, opened), (true, vec![full], StatusCode::NOT_FOUND), "a member's");
+}

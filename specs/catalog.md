@@ -762,10 +762,10 @@ times watched and last watched, and the Jellyfin-compatible API's
   profile nothing (Top Unwatched, all watched) is listed and says so: it
   isn't hidden by a limit. One the profile's limits empty is hidden
   still: with its viewer conditions all taken as met, it finds nothing
-  the profile may see. Administrators see every one in Bosh's own API and
-  web client, empty ones too, as they manage them there; the
-  Jellyfin-compatible API hides an empty one from them as from anyone,
-  even opened by its id ([jellyfin.md](jellyfin.md#collections-playlists-and-editing)).
+  the profile may see. Administrators see every one, empty ones too, as
+  they manage them; everyone else is shown neither, listed nor opened by
+  its id. The rule is the same in Bosh's own API and web client and in the
+  Jellyfin-compatible API ([jellyfin.md](jellyfin.md#collections-playlists-and-editing)).
 - **How one is made** (its rule, its source: a tool, a move from Plex) is shown to administrators only; others read a collection's
   name, summary and works, and, for a rule about the person looking,
   that it's made for whoever is looking.

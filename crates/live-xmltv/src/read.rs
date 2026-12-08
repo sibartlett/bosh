@@ -180,6 +180,8 @@ pub fn read<R: BufRead>(
                 }
                 let id = attribute(&e, "channel").unwrap_or_default();
                 let (start, stop) = (attribute(&e, "start"), attribute(&e, "stop"));
+                // An empty stop is no stop: the program lasts an hour.
+                let stop = stop.filter(|s| !s.trim().is_empty());
                 let (start_at, stop_at) = (start.as_deref().and_then(parse_time), stop.as_deref().and_then(parse_time));
                 // A time that isn't one (the 31st of February, the 25th
                 // hour) leaves its program out.
@@ -451,7 +453,7 @@ mod tests {
     <rating system="UK"><value>12</value></rating>
     <new />
   </programme>
-  <programme start="20261029210000 +0100" channel="bbc1.uk"><title>News</title><live/>
+  <programme start="20261029210000 +0100" stop=" " channel="bbc1.uk"><title>News</title><live/>
     <episode-num system="onscreen">S2 E14</episode-num></programme>
   <programme start="20261029200000 +0000" stop="20261029210000 +0000" channel="itv.uk"><title>Not wanted</title></programme>
   <programme start="20200101000000 +0000" stop="20200101010000 +0000" channel="bbc1.uk"><title>Long gone</title></programme>

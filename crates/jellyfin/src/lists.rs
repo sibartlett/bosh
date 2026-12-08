@@ -55,7 +55,8 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 
 /// The box sets the caller sees, in `library` or every library it sees:
 /// the collections there, built-in ones apart, with something in them for
-/// it (or a rule about the person looking), by title, each as it sees it.
+/// it (or a rule about the person looking; every one for an administrator),
+/// by title, each as it sees it.
 async fn box_sets(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -71,10 +72,11 @@ async fn box_sets(
     }
     let access = &caller.limits.access;
     let mut looks = catalog.collection_looks(access, caller.token.profile, &collections).await?;
+    let admin = caller.token.role.is_admin();
     let mut found = Vec::new();
     for collection in collections {
         let look = looks.remove(&collection.id).unwrap_or_default();
-        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count).await? {
+        if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, admin).await? {
             continue;
         }
         found.push((collection, look));
@@ -96,8 +98,12 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
             if collection.builtin.is_some() {
                 continue;
             }
+            // An administrator sees every one: nothing need be counted.
+            if caller.token.role.is_admin() {
+                return Ok(true);
+            }
             let (_, count) = catalog.collection_works(access, profile, &collection, None, 0, 1).await?;
-            if catalog.collection_shown(access, profile, &collection, count).await? {
+            if catalog.collection_shown(access, profile, &collection, count, false).await? {
                 return Ok(true);
             }
         }
@@ -106,8 +112,8 @@ async fn any_box_set(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
 }
 
 /// The box set `id`, if the caller sees it: in a library it sees, as
-/// [`box_sets`] says, administrators too (an empty one is hidden in
-/// Jellyfin's apps, as in their lists).
+/// [`box_sets`] says (an empty one only by an administrator, unless only
+/// its rule about the person looking empties it).
 async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<(Collection, CollectionLook)>> {
     let catalog = &jellyfin.inner.catalog;
     let Some(collection) = catalog.collection(id).await? else { return Ok(None) };
@@ -121,7 +127,8 @@ async fn box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Opt
         .await?
         .remove(&id)
         .unwrap_or_default();
-    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count).await? {
+    let admin = caller.token.role.is_admin();
+    if !catalog.collection_shown(access, caller.token.profile, &collection, look.count, admin).await? {
         return Ok(None);
     }
     Ok(Some((collection, look)))
@@ -281,7 +288,8 @@ pub(crate) async fn list_picture(
                 .remove(&id)
                 .unwrap_or_default();
             // One hidden from a token's profile (empty for it) shows none.
-            if caller.is_some() && !catalog.collection_shown(&access, profile, &collection, look.count).await? {
+            let admin = caller.is_some_and(|c| c.token.role.is_admin());
+            if caller.is_some() && !catalog.collection_shown(&access, profile, &collection, look.count, admin).await? {
                 return Err(JfError::NotFound);
             }
             match kind {

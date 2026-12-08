@@ -1096,10 +1096,13 @@ As Pley does it:
   client shows: its chosen poster, else the cover the server composes
   ([catalog.md](catalog.md#a-collections-cover)); an empty one has no
   `Primary` image tag, as on Jellyfin's own server, and the app draws its
-  own placeholder. A collection that holds nothing for the profile is
-  hidden here, from administrators too, even opened by its id (one made
-  by `POST /Collections` with no works among them, until something is
-  added): administrators see and manage empty ones in the web client. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
+  own placeholder. A collection that holds nothing for the profile (one
+  made by `POST /Collections` with no works among them, until something is
+  added) follows the web client's rule
+  ([catalog.md](catalog.md#collections-and-playlists)): administrators see it, listed
+  under `IncludeItemTypes=BoxSet`, in the Collections view and opened by
+  its id; anyone else is shown none of these (`404` by its id), unless it
+  holds a rule about the person looking. `POST /Collections?name&ids&parentId`, and `POST` and `DELETE
   /Collections/{id}/Items?ids`, answer as Jellyfin does (`{"Id"}`, then
   `204`); until tokens have scopes (phase 1c) they take an
   administrator's profile's token, and a collection made here is kept by

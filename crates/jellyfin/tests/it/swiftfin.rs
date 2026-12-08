@@ -2210,39 +2210,29 @@ async fn a_collections_cover_without_a_token_shows_only_what_everyone_sees() {
     assert_eq!(restored.status(), StatusCode::NOT_FOUND);
 }
 
-/// An empty collection is hidden in Jellyfin's apps, from administrators
-/// too, even opened by its id: they manage empty ones in the web client.
+/// An empty collection is an administrator's to see in Jellyfin's apps,
+/// as in the web client: listed, opened by its id, its own poster shown.
 #[tokio::test]
-async fn an_empty_collection_is_hidden_from_administrators_too() {
+async fn an_administrator_sees_an_empty_collection() {
     let s = server().await;
     let (token, user) = s.sign_in().await;
     let bluey = work(&s.db, "show", "Bluey").await;
     let uri = format!("/Collections?name=Empty&ids={}", hex(bluey));
     let empty = json(s.send(Method::POST, &uri, None, Some(&token)).await).await["Id"].as_str().unwrap().to_owned();
-    let opened = s.send(Method::GET, &format!("/Users/{user}/Items/{empty}"), None, Some(&token)).await;
-    assert_eq!(opened.status(), StatusCode::OK, "it holds Bluey");
-    // A poster of its own, which shows only while it's shown.
     let hash = s.blobs.put(jpeg(200, 300)).await.unwrap();
     let own = catalog::ArtSet::Own { source: "upload", hash, width: Some(200), height: Some(300) };
     let id = Uuid::parse_str(&empty).unwrap();
     assert!(s.catalog.set_collection_art(id, Some(own), None).await.unwrap());
-    let poster = s.send(Method::GET, &format!("/Items/{empty}/Images/Primary"), None, Some(&token)).await;
-    assert_eq!(poster.status(), StatusCode::OK);
     let uri = format!("/Collections/{empty}/Items?ids={}", hex(bluey));
     assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
 
-    for uri in [format!("/Users/{user}/Items/{empty}"), format!("/Items/{empty}/Images/Primary")] {
-        let answer = s.send(Method::GET, &uri, None, Some(&token)).await;
-        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
-    }
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{empty}")).await;
+    assert_eq!(opened["ChildCount"], 0, "{opened}");
+    let poster = s.send(Method::GET, &format!("/Items/{empty}/Images/Primary"), None, Some(&token)).await;
+    assert_eq!(poster.status(), StatusCode::OK, "its own poster");
     let listed = s.get(&token, &format!("/Users/{user}/Items?IncludeItemTypes=BoxSet&Recursive=true")).await;
     let ids: Vec<&str> = listed["Items"].as_array().unwrap().iter().filter_map(|i| i["Id"].as_str()).collect();
-    assert!(!ids.contains(&empty.as_str()), "{ids:?}");
-    // Still the administrator's to fill.
-    let uri = format!("/Collections/{empty}/Items?ids={}", hex(bluey));
-    assert_eq!(s.send(Method::POST, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
-    let opened = s.send(Method::GET, &format!("/Users/{user}/Items/{empty}"), None, Some(&token)).await;
-    assert_eq!(opened.status(), StatusCode::OK);
+    assert!(ids.contains(&empty.as_str()), "{ids:?}");
 }
 
 /// What a test's blob store was asked to fetch again.
