@@ -31,8 +31,9 @@ async function route(request, env) {
     const shell = new Request(new URL("/demo/", url), request);
     shell.headers.delete("Range");
     shell.headers.delete("If-Range");
-    // Static assets answer /demo/ itself, so only deep links get here; they share its shell and stay unindexed.
     const response = await env.ASSETS.fetch(shell);
+    // Static assets answer /demo/ itself; its deep links share the shell and stay unindexed.
+    if (url.pathname === "/demo/") return response;
     const unindexed = new Response(response.body, response);
     unindexed.headers.set("X-Robots-Tag", "noindex");
     return unindexed;

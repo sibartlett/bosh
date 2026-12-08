@@ -42,13 +42,15 @@ it to the apex with a 301. Static responses carry HSTS, `X-Content-Type-Options:
 and `Referrer-Policy: strict-origin-when-cross-origin` from
 [`public/_headers`](public/_headers), and the Worker adds the same three to its own.
 The content-hashed files under `/_astro/` and `/demo/assets/` are cached for a year
-as immutable; everything else keeps Cloudflare's default of revalidating. Demo deep
+as immutable, and demo media from R2 for a day (its `.json` files revalidate);
+everything else keeps Cloudflare's default of revalidating. Demo deep
 links carry `X-Robots-Tag: noindex`, so only `/demo/` itself is indexed.
 
 [`public/robots.txt`](public/robots.txt) sets the content signals: search and AI
 answers yes, AI training no. It points to `/sitemap.xml`, which the build writes from
 [`src/pages/sitemap.xml.js`](src/pages/sitemap.xml.js): the homepage and `/demo/`,
-each with the date of the newest commit to its sources as `<lastmod>`.
+each with the date of the newest commit to its sources as `<lastmod>`, left out
+when git can't give one.
 [`public/llms.txt`](public/llms.txt) describes the site for language models.
 
 ## Screenshot refresh
