@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
 import { pages, useFetchAhead } from "./ahead";
-import type { Me } from "./api";
+import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
 import { i18n, useLanguage, withWords, type Language } from "./i18n";
@@ -59,7 +59,7 @@ export function App() {
       {/* Beside the pages, so what plays carries on from page to page. */}
       <PlayerLayer />
       {/* This browser as a player and a remote of the account, on every page. */}
-      <RemoteLink />
+      {usesServerTransport() && <RemoteLink />}
       {/* The password again, for any administration request refused until it's confirmed. */}
       <ConfirmAdmin />
     </SharedEvents>

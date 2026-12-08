@@ -1,0 +1,21 @@
+{
+  "name": "bosh-site",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "dev": "bun --bun astro dev",
+    "build": "bun --bun astro build && bun run build:demo",
+    "build:demo": "bun run --cwd ../demo build:app && bun scripts/assemble-demo.mjs",
+    "screenshots": "bun capture/screenshots.mjs",
+    "preview": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "astro": "7.4.14"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2",
+    "wrangler": "4.171.1"
+  }
+}

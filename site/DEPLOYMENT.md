@@ -1,0 +1,48 @@
+# Bosh public website deployment
+
+The Astro build serves the public website. The separate Vite demo still builds from
+`demo/` and mounts the real client from `web/`.
+
+## Build locally
+
+From the repository root:
+
+```sh
+bun install --cwd web --frozen-lockfile
+bun install --cwd site --frozen-lockfile
+cd site
+bun run build
+```
+
+Astro emits the homepage into `site/dist/`. The build puts the compiled demo
+under `site/dist/demo/` and excludes the separately hosted media. The homepage
+uses its checked-in screenshots. Use `bun run dev` from `site/` to work on the
+homepage or `bun run preview` after a build to exercise the combined routes
+with Wrangler.
+
+## Cloudflare
+
+The [Wrangler configuration](wrangler.jsonc) keeps
+the `bosh-site` Worker and the private `bosh-demo-media` R2 bucket. The Worker
+serves `bosh.media` as its custom domain, and has no `workers.dev` address. Deploy
+from an up-to-date `main`: `bun run build`, then `bun run deploy`, from `site/`.
+Each deploy attaches the domain if it isn't already; it needs the `bosh.media`
+zone in the same Cloudflare account and no other DNS record at `bosh.media`.
+
+Prepare new media with `bun run media` in `demo/`. When media changes, upload
+`demo/public/media/` to the existing bucket before deploying the site. Preserve
+keys relative to that directory and the correct content types, including
+`video/mp4` and `video/mp2t`. The Worker streams those objects at
+`/demo/media/` and supports byte ranges. It serves the demo shell for deep
+links under `/demo/`.
+
+## Screenshot refresh
+
+Run `bun run screenshots` from `site/` on a machine with Chrome and `cwebp`.
+It uses the fixture and artwork under `site/capture/` and writes seven WebPs
+under `site/public/assets/`. Pass `--url http://localhost:5173/demo/` to capture a
+running demo. To capture locally from a build, use `bun run --cwd ../demo build`
+to prepare the demo and its media first.
+
+Review the screenshots before committing them. The normal site build uses the
+published WebPs. The original install call to action is saved under `site/reference/`.

@@ -52,13 +52,8 @@ type Part = "rail" | "bar" | "panel" | "page";
  * the page (the player's details) keeps Up and Down to itself, too.
  */
 function part(el: Element): Part {
-  return el.closest("[data-tv=rail]")
-    ? "rail"
-    : el.closest("[data-tv=bar]")
-      ? "bar"
-      : el.closest("[data-tv=panel]")
-        ? "panel"
-        : "page";
+  const name = el.closest("[data-tv=rail], [data-tv=bar], [data-tv=panel]")?.getAttribute("data-tv");
+  return (name as Part | undefined) ?? "page";
 }
 
 function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {

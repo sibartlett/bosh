@@ -4,9 +4,10 @@
 // rest; Light or dark at the sidebar's foot on setup. On phones the sidebar
 // becomes a band at the top. Sign-in lays its card over the whole window,
 // on the server's art.
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
+import { HeaderActions } from "../shell/headerActions";
 import { useBeforeProfile } from "../shell/look";
 import { applyTheme, themes, useTheme } from "../shell/theme";
 import { cx, Icon, Logo } from "../ui";
@@ -27,6 +28,7 @@ export function Door(props: {
   /** Which screen it shows, where that changes without the address (the code, then the account). */
   screen?: string;
 }) {
+  const headerActions = useContext(HeaderActions);
   const onArt = props.art !== undefined;
   const main = useMoveFocus(props.screen);
   // Before a profile is chosen, or as one signs in: Bosh's own look, its green logo.
@@ -60,6 +62,7 @@ export function Door(props: {
           <Logo label="Bosh" className="h-auto w-[100px] wide:w-[150px]" />
         </div>
         {props.side}
+        {headerActions}
       </aside>
       <main
         id="content"

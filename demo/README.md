@@ -1,0 +1,81 @@
+# Bosh browser demo
+
+The demo mounts the production web client with a local implementation of the
+Bosh API. This sample household has 15 movies, a three-episode show and 28 Live
+TV channels in four groups. The library includes every released film in Blender Studio's Open
+Movies catalog and the first Caminandes short. Playback progress and My List are
+stored in the browser, and Reset demo restores the sample household.
+
+## Run locally
+
+Install Bun, curl and FFmpeg (including ffprobe). From the repository root:
+
+```sh
+cd web
+bun install --frozen-lockfile
+bun run generate
+cd ../demo
+bun run media
+bun run dev
+```
+
+Open the `/demo/` address printed by Vite. To preview the demo alongside the
+public website, follow the [site deployment guide](../site/DEPLOYMENT.md).
+To build the demo for static hosting, run `bun run build` in this directory. The build downloads and packages the media
+if needed, checks the code against the generated API schema and writes `dist/`.
+Serve that directory at `/demo/`. Configure the host to serve
+`/demo/index.html` for demo client routes, retaining normal file serving for
+`assets/`, `avatars/`, `media/` and `live-worker.js`.
+
+## Cloudflare preview
+
+The [site deployment guide](../site/DEPLOYMENT.md) covers the public website,
+the demo at `/demo/`, and the R2 media bucket.
+
+## Media and Live TV
+
+[media.json](media.json) and [artwork.json](artwork.json) record source files,
+authors and licenses. The media script prepares portrait posters and widescreen
+stills, creates seekable 720p MP4s and packages the shorts the live channels play as 720p
+HLS segments. Widescreen films keep their original framing in the 1280 × 720
+video. *Agent 327: Operation Barbershop* uses Blender's published 720p video and
+artwork as supplied, with on-demand playback only. These generated files stay
+out of Git. Each encode and its derived images carry the source license, including
+ShareAlike for *Gran Dillama*, *Cosmos Laundromat: First Cycle*, and the *Singularity*
+stream sourced from Blender's PeerTube channel.
+
+[metadata.ts](metadata.ts) records principal cast and crew, known release dates,
+and illustrative demo age ratings. The demo uses those credits on title pages
+and for person search and filmographies.
+
+The guide and the service worker use the same UTC schedule
+([schedule.ts](schedule.ts)). Every channel plays the same eight shorts, so
+adding channels adds no media: each cycles through its own 30- to 120-minute
+blocks, each looping a reel of some of those shorts, and most are shifted by
+15-minute steps so programs don't all start together. The next block starts on
+time, even when the previous reel is mid-clip. A channel's segment list is laid
+out the first time it's tuned. The
+worker serves a rolling HLS playlist and the host serves the video files.
+Browser Live TV playback needs HTTPS or localhost and an enabled service worker.
+Its playhead can differ from the program clock by a few seconds due to HLS
+buffering.
+
+The demo opens as Alex, the server owner. The profile picker can switch to
+Riley or Maya, each with its own browser-local watch progress, My List,
+look (theme, text size and fonts) and autoplay.
+On the first visit, the demo saves a birthday that makes Maya eight in the
+browser's local calendar. The birthday advances the age limit on
+the first of that month each year. Maya's library and playback follow the age
+limit, and Live TV is off while the lineup is above it.
+
+Each browser tab seeds sample history, logs and account dates from its start
+time and keeps those timestamps through reloads. Live TV follows the current
+clock. Reset demo creates a new start time and birthday along with fresh watch
+progress and My List.
+
+Den TV (Google Cast) and Living Room Apple TV (AirPlay) simulate on-demand
+Play, Pause, Resume, and Stop for on-demand media. They also simulate tuning
+Live TV, following program changes, moving playback between devices, and
+stopping. Choose This browser or Watch here to play the actual media. Admin
+actions that would change a server, contact a service, manage accounts, or
+make recordings return a demo-only message.

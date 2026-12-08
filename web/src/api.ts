@@ -36,6 +36,27 @@ type ErrorBody = components["schemas"]["Error"];
  */
 export const ASKS = "X-Bosh-Asks";
 
+let localTransport: typeof globalThis.fetch | undefined;
+
+/** Set by an alternate entry point before mounting the client. */
+export function setApiTransport(fetch: typeof globalThis.fetch) {
+  localTransport = fetch;
+}
+
+/** Dispatches API requests that need to bypass the typed client's retry flow. */
+export function fetchApi(request: Request) {
+  return (localTransport ?? globalThis.fetch)(request);
+}
+
+export function usesServerTransport() {
+  return localTransport === undefined;
+}
+
+/** Whether the server's event streams can be opened: not without EventSource, nor without the server. */
+export function streamsEvents() {
+  return localTransport === undefined && typeof EventSource !== "undefined";
+}
+
 export const api = createClient<paths>({
   // The server that served the page.
   baseUrl: globalThis.location?.origin ?? "",
@@ -57,7 +78,7 @@ export const api = createClient<paths>({
       () => {
         const first = !sent;
         sent = true;
-        return globalThis.fetch(first ? request : again);
+        return fetchApi(first ? request : again);
       },
       read ? "read" : "action",
     );

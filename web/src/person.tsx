@@ -31,6 +31,7 @@ function departmentOf(role: string): Department {
   const of: Record<string, Department> = {
     cast: "acting",
     director: "directing",
+    creator: "writing",
     writer: "writing",
     producer: "producing",
     composer: "music",

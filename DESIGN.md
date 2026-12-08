@@ -6,6 +6,11 @@ builds the real client from it. What the client does is in
 [specs/web.md](specs/web.md); who it's for and why is in
 [PRODUCT.md](PRODUCT.md). This document says how it looks and behaves.
 
+The [public website homepage](site/src/pages/index.astro) uses Figtree, green
+and dark surfaces, a scroll tour, and a footer dedication.
+The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
+and screenshot refresh.
+
 To open the mockup, serve the folder (`python3 -m http.server 8765` in
 `mockups/web`) and open `index.html` or `signin.html`. Artwork isn't in git;
 without it, posters and stills show their placeholders. Every state below

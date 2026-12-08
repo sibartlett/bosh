@@ -1,0 +1,342 @@
+import type { components } from "../web/src/schema";
+import films from "./media.json";
+import artwork from "./artwork.json";
+import { biographies, foldName, showMetadata, titleMetadata, withinAge } from "./metadata";
+import { artworkFile, stillFile } from "./media-format";
+import type { State, WatchState } from "./state";
+
+type Schema = components["schemas"];
+type Asset = { duration: number; width: number; height: number; segments?: number[] };
+export type Assets = Record<string, Asset>;
+
+export const allMovieIds = films.filter((film) => film.episode === null).map((film) => film.id);
+export const visibleMovies = (age: number | null) =>
+  allMovieIds.filter((id) => withinAge(titleMetadata[id]?.contentRating, age));
+export const seesShow = (age: number | null) => withinAge(showMetadata.contentRating, age);
+export const episodeCount = films.length - allMovieIds.length;
+export const movies = { id: "movies", name: "Movies", kind: "movies", works: allMovieIds.length };
+export const shows = { id: "shows", name: "TV Shows", kind: "shows", works: 1 };
+export const showId = "caminandes";
+export const showTitle = "Caminandes";
+export const showYear = 2013;
+const seasonId = "caminandes-season-1";
+// The order these titles arrived on the sample server, independent of their release dates.
+const arrivalOrder = [
+  ...new Set(["wing-it", "singularity", "charge", "spring", "big-buck-bunny", "sprite-fright", ...allMovieIds, showId]),
+];
+const featuredLimit = 6;
+/** An address under the demo's base. */
+export const demoUrl = (path: string) => `${import.meta.env.BASE_URL ?? "/demo/"}${path}`;
+export const mediaUrl = (file: string) => demoUrl(`media/${file}`);
+
+const artworkPicture = (picture: (typeof artwork)[number], width: number, height: number): Schema["PictureInfo"] => {
+  const file = artworkFile(picture);
+  return { address: mediaUrl(file), hash: file, width: picture.width ?? width, height: picture.height ?? height };
+};
+const posters = new Map(
+  artwork
+    .filter(({ kind }) => !kind || kind === "poster")
+    .map((picture) => [picture.id, artworkPicture(picture, 600, 900)]),
+);
+const backdrops = new Map(
+  artwork.filter(({ kind }) => kind === "backdrop").map((picture) => [picture.id, artworkPicture(picture, 1280, 720)]),
+);
+const portraits = new Map(
+  artwork
+    .filter(({ kind }) => kind === "portrait")
+    .map((picture) => [
+      picture.id,
+      {
+        address: mediaUrl(artworkFile(picture)),
+        hash: `${picture.id}-portrait`,
+      } satisfies Schema["PhotoInfo"],
+    ]),
+);
+const withPortraits = (credits: Schema["CreditInfo"][]) =>
+  credits.map((credit) => ({
+    ...credit,
+    photo: portraits.get(credit.person),
+  }));
+const seriesCredits = withPortraits(showMetadata.credits);
+
+export function catalog(assets: Assets, state: State, age: number | null = null) {
+  const movieIds = visibleMovies(age);
+  const showVisible = seesShow(age);
+  const movieLibrary = { ...movies, works: movieIds.length };
+  const showLibrary = { ...shows, works: Number(showVisible) };
+  const libraries = [movieLibrary, showLibrary];
+  const playable = films
+    .filter((film) => (film.episode === null ? movieIds.includes(film.id) : showVisible))
+    .map((film) => {
+      const asset = assets[film.id];
+      if (!asset) throw new Error(`Missing media for ${film.id}`);
+      const metadata = titleMetadata[film.id];
+      if (!metadata) throw new Error(`Missing metadata for ${film.id}`);
+      const { width, height, duration } = asset;
+      const picture = backdrops.get(film.id) ?? { address: mediaUrl(stillFile(film.id)), hash: film.id, width, height };
+      const episode = film.episode === null ? null : { id: showId, title: showTitle, season: 1, number: film.episode };
+      const library = episode ? showLibrary : movieLibrary;
+      const copy: Schema["CopyInfo"] = {
+        id: `${film.id}-copy`,
+        available: true,
+        duration_ms: duration,
+        width,
+        height,
+        video_codec: "h264",
+        dynamic_range: "sdr",
+        audio: 1,
+        audio_tracks: [{ id: 1, codec: "aac", channels: 2, default: true, language: metadata.audioLanguage }],
+        subtitle_tracks: [],
+      };
+      const credits = withPortraits(metadata.credits);
+      return { ...film, metadata, credits, duration, picture, library, episode, copy };
+    });
+
+  const filmById = (id: string) => playable.find((film) => film.id === id);
+  const episodes = playable
+    .filter((film) => film.episode !== null)
+    .sort((first, second) => first.episode!.number - second.episode!.number);
+  const still = episodes[0]?.picture;
+  const seen = (id: string) => state.watch[id]?.watched ?? false;
+  const resume = (id: string): Schema["ResumeInfo"] | null => {
+    const watch: WatchState | undefined = state.watch[id];
+    const film = filmById(id);
+    return film && watch && !watch.watched && watch.position >= 1000
+      ? { position_ms: watch.position, duration_ms: film.duration }
+      : null;
+  };
+  const top = showVisible ? [...movieIds, showId] : movieIds;
+  const recent = arrivalOrder.filter((id) => top.includes(id));
+  const watchedEpisodes = () => episodes.filter((film) => seen(film.id)).length;
+
+  function detail(id: string): Schema["WorkDetail"] | undefined {
+    const common = {
+      id,
+      available: true,
+      origin: "owners_own",
+      genres: ["Animation"],
+      ids: [],
+      listable: id === showId || movieIds.includes(id),
+      in_my_list: state.list.includes(id),
+      watched: seen(id),
+      resume: resume(id),
+      rating: state.ratings?.[id] ?? null,
+    };
+    if (id === showId && showVisible)
+      return {
+        ...common,
+        credits: seriesCredits,
+        kind: "show",
+        title: showTitle,
+        year: showYear,
+        content_rating: showMetadata.contentRating,
+        summary: "Koro the llama explores Patagonia and meets a few obstacles along the way.",
+        library: showLibrary,
+        poster: posters.get(showId),
+        backdrop: still,
+        copies: [],
+        watched: watchedEpisodes() === episodes.length,
+      };
+    const film = filmById(id);
+    return (
+      film && {
+        ...common,
+        kind: film.episode ? "episode" : "movie",
+        title: film.title,
+        year: film.year,
+        date: film.metadata.date,
+        credits: film.credits,
+        content_rating: film.metadata.contentRating,
+        summary: film.summary,
+        genres: film.genres ?? common.genres,
+        library: film.library,
+        poster: posters.get(id) ?? film.picture,
+        backdrop: film.picture,
+        duration_ms: film.duration,
+        copies: [film.copy],
+        show: film.episode,
+      }
+    );
+  }
+
+  function card(id: string): Schema["WorkInfo"] {
+    const work = detail(id)!;
+    const film = filmById(id);
+    return {
+      ...work,
+      copies: id === showId ? episodes.length : 1,
+      ...(id === showId
+        ? { seasons: 1, watched_episodes: watchedEpisodes(), left: episodes.length - watchedEpisodes() }
+        : {}),
+      ...(film?.episode
+        ? {
+            episode: {
+              show: showId,
+              show_title: showTitle,
+              season: 1,
+              number: film.episode.number,
+              next: !work.resume,
+              duration_ms: film.duration,
+              still: film.picture,
+            },
+          }
+        : {}),
+    };
+  }
+
+  function show(): Schema["ShowDetail"] {
+    const next = episodes.find((film) => resume(film.id)) ?? episodes.find((film) => !seen(film.id)) ?? episodes[0]!;
+    const watched = watchedEpisodes();
+    return {
+      ...detail(showId)!,
+      episode_order: "aired",
+      episode_orders: ["aired"],
+      status: "ended",
+      episodes: episodes.length,
+      watched_episodes: watched,
+      seasons: [
+        {
+          id: seasonId,
+          number: 1,
+          title: "Season 1",
+          episodes: episodes.length,
+          aired: episodes.length,
+          copied: episodes.length,
+          available: episodes.length,
+          missing: 0,
+          watched,
+          left: episodes.length - watched,
+          poster: posters.get(showId),
+        },
+      ],
+      next: {
+        id: next.id,
+        season: 1,
+        number: next.episode!.number,
+        title: next.title,
+        duration_ms: next.duration,
+        resume: resume(next.id),
+        why: resume(next.id) ? "resume" : watched === 0 ? "start" : watched === episodes.length ? "caught_up" : "next",
+      },
+    };
+  }
+
+  function season(): Schema["SeasonDetail"] {
+    return {
+      id: seasonId,
+      show: showId,
+      title: "Season 1",
+      number: 1,
+      poster: posters.get(showId),
+      episodes: episodes.map((film) => ({
+        id: film.id,
+        number: film.episode!.number,
+        title: film.title,
+        summary: film.summary,
+        date: film.metadata.date,
+        runtime_ms: film.duration,
+        copies: 1,
+        available: true,
+        state: "here",
+        watched: seen(film.id),
+        resume: resume(film.id),
+        still: film.picture,
+      })),
+    };
+  }
+
+  function home(library?: string): Schema["Home"] {
+    const inLibrary = (id: string) => !library || detail(id)?.library?.id === library;
+    const continuing = playable.filter(
+      (film) => inLibrary(film.id) && resume(film.id) && !state.watch[film.id]?.hidden,
+    );
+    return {
+      featured: library
+        ? []
+        : recent.slice(0, featuredLimit).map((id) => ({
+            work: card(id),
+            ...(id === showId ? { library: shows.id, season: 1 } : { library: movies.id }),
+          })),
+      rows: [
+        { kind: "continue_watching", title: "Continue Watching", items: continuing.map((film) => card(film.id)) },
+        ...(!library ? [{ kind: "my_list" as const, title: "My List", items: myList() }] : []),
+        ...libraries
+          .map(({ id }) => id)
+          .filter((id) => !library || id === library)
+          .map((id) => ({
+            kind: "recently_added" as const,
+            library: id,
+            title: id === movies.id ? "Recently Added Movies" : "Recently Added TV Shows",
+            items: recent.filter((work) => detail(work)?.library?.id === id).map(card),
+          })),
+      ],
+    };
+  }
+
+  const people = new Map<string, { name: string; works: Map<string, Schema["RoleInfo"][]> }>();
+  const creditedWorks = [...top, ...episodes.map((film) => film.id)]
+    .map((id) => detail(id)!)
+    .sort((first, second) => (second.date ?? String(second.year)).localeCompare(first.date ?? String(first.year)));
+  for (const work of creditedWorks) {
+    for (const { person, name, role, character } of work.credits) {
+      const credits = people.get(person) ?? { name, works: new Map<string, Schema["RoleInfo"][]>() };
+      const roles = credits.works.get(work.id) ?? [];
+      roles.push({ role, character });
+      credits.works.set(work.id, roles);
+      people.set(person, credits);
+    }
+  }
+
+  function person(id: string): Schema["PersonDetail"] | undefined {
+    const credits = people.get(id);
+    return (
+      credits && {
+        id,
+        name: credits.name,
+        photo: portraits.get(id),
+        ...biographies[id],
+        works: [...credits.works].map(([work, roles]) => ({ work: card(work), roles })),
+      }
+    );
+  }
+
+  function findPeople(query: string): Schema["PersonFound"][] {
+    const terms = foldName(query)
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+    if (terms.length === 0) return [];
+    const found: Schema["PersonFound"][] = [];
+    for (const [id, { name, works }] of people) {
+      const words = foldName(name).split(/[^a-z0-9]+/);
+      if (!terms.every((term) => words.some((word) => word.startsWith(term)))) continue;
+      const counts = new Map<string, number>();
+      for (const roles of works.values()) {
+        for (const { role } of roles) counts.set(role, (counts.get(role) ?? 0) + 1);
+      }
+      const [role] = [...counts].sort(([, first], [, second]) => second - first)[0]!;
+      found.push({ id, name, role, works: works.size, photo: portraits.get(id) });
+    }
+    return found.sort((first, second) => second.works - first.works || first.name.localeCompare(second.name));
+  }
+
+  function myList() {
+    return state.list.filter((id) => top.includes(id)).map(card);
+  }
+
+  return {
+    filmById,
+    episodes,
+    movieIds,
+    libraries,
+    detail,
+    card,
+    show,
+    season,
+    home,
+    resume,
+    top,
+    myList,
+    person,
+    findPeople,
+  };
+}

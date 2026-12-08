@@ -1,0 +1,88 @@
+---
+import Site from "../layouts/Site.astro";
+---
+
+<Site
+  title="Bosh — Stream what you own"
+  description="Bosh is the self-hosted media server for your movies, shows, and live TV."
+>
+<main id="main" tabindex="-1">
+  <section class="hero" aria-labelledby="headline">
+    <div class="shell">
+      <div class="hero-lead">
+        <h1 id="headline">Stream what <span>you own.</span></h1>
+        <div class="pitch">
+          <p>Bosh is a self-hosted media server for your movies, shows, and live TV. Run it on your own hardware and give everyone at home their own profile.</p>
+          <a href="#library" class="button">Take the tour <svg fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
+        </div>
+      </div>
+      <figure class="hero-image">
+        <picture>
+          <source media="(max-width:560px)" srcset="/assets/preview-home-small.webp" width="390" height="720">
+          <img src="/assets/preview-library.webp" width="1440" height="960" alt="Bosh Home showing the fictional movie Low Water" fetchpriority="high">
+        </picture>
+        <figcaption>Bosh Home with a fictional sample library.</figcaption>
+      </figure>
+    </div>
+  </section>
+  <div class="tour">
+    <nav class="chapter-nav" aria-label="Product tour">
+      <div class="shell">
+        <a href="#library"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-library"/></svg>Library</a>
+        <a href="#live"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-guide"/></svg>Live TV</a>
+        <a href="#devices"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-cast"/></svg>Devices</a>
+      </div>
+    </nav>
+    <div class="shell tour-body">
+      <div class="tour-text">
+        <section class="chapter" id="library" aria-labelledby="library-title">
+          <h2 id="library-title">Your next episode is waiting.</h2>
+          <p>Bosh fills in artwork and sorts your shows by season. Each profile keeps its own watch history, so everyone can resume where they left off.</p>
+          <figure class="chapter-media">
+            <picture>
+              <source media="(max-width:560px)" srcset="/assets/preview-show-small.webp" width="390" height="720">
+              <img src="/assets/preview-show.webp" width="1440" height="910" alt="Bosh’s series page for the fictional show The Last Train, with artwork, season information, and a Play button" loading="lazy">
+            </picture>
+            <figcaption>Browse seasons and play episodes from a show page.</figcaption>
+          </figure>
+        </section>
+        <section class="chapter" id="live" aria-labelledby="live-title">
+          <h2 id="live-title">See what’s on. Save it for later.</h2>
+          <p>Add channels from an IPTV playlist or an HDHomeRun tuner. Browse the guide, pause live TV, and schedule recordings.</p>
+          <figure class="chapter-media">
+            <picture>
+              <source media="(max-width:560px)" srcset="/assets/preview-guide-small.webp" width="390" height="720">
+              <img src="/assets/preview-guide.webp" width="1440" height="850" alt="Bosh’s Live TV guide with a marker for what’s on now" loading="lazy">
+            </picture>
+            <figcaption>The Live TV guide with a fictional channel lineup.</figcaption>
+          </figure>
+        </section>
+        <section class="chapter" id="devices" aria-labelledby="devices-title">
+          <h2 id="devices-title">Ready for the big screen.</h2>
+          <p>Watch in your browser or use <strong>compatible Jellyfin clients</strong> on iPhone, iPad, Android, Apple TV, and Android TV.</p>
+          <p class="extra">Send a movie, episode, or live channel to a compatible TV or receiver with <strong>AirPlay or Google Cast</strong>.</p>
+          <figure class="chapter-media is-phone">
+            <picture>
+              <img src="/assets/preview-mobile.webp" width="390" height="660" alt="Bosh’s casting menu with an AirPlay receiver and a Google Cast TV" loading="lazy">
+            </picture>
+            <figcaption>Choose where to play from Bosh’s web app.</figcaption>
+          </figure>
+        </section>
+      </div>
+      <figure class="visual" aria-hidden="true"></figure>
+    </div>
+  </div>
+  <section class="setup" id="try-bosh" aria-labelledby="try-bosh-title">
+    <div class="shell">
+      <div>
+        <h2 id="try-bosh-title">Take Bosh for a spin</h2>
+        <p>Explore a sample library and live TV guide while we prepare the first release.</p>
+      </div>
+      <a class="button" href="/demo/">Open the live demo</a>
+    </div>
+  </section>
+</main>
+</Site>
+<script>
+  import "../scripts/tour.js";
+</script>

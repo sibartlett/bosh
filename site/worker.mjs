@@ -1,0 +1,68 @@
+const mediaPath = "/demo/media/";
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+    }
+    if (url.pathname.startsWith(mediaPath)) {
+      return serveMedia(request, env.DEMO_MEDIA, url.pathname.slice(mediaPath.length));
+    }
+    if (
+      url.pathname.startsWith("/demo/") &&
+      !/^\/demo\/(?:assets|avatars|media)(?:\/|$)/.test(url.pathname) &&
+      !url.pathname.split("/").at(-1).includes(".") &&
+      request.headers.get("Accept")?.includes("text/html")
+    ) {
+      return env.ASSETS.fetch(new Request(new URL("/demo/", url), { method: request.method }));
+    }
+    return new Response(null, { status: 404 });
+  },
+};
+
+async function serveMedia(request, bucket, encodedKey) {
+  let key;
+  try {
+    key = decodeURIComponent(encodedKey);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+  if (!key) return new Response(null, { status: 404 });
+  const range = !request.headers.has("If-Range") && request.headers.has("Range") ? request.headers : undefined;
+  let object;
+  try {
+    object = request.method === "HEAD" ? await bucket.head(key) : await bucket.get(key, { range });
+  } catch (error) {
+    if (!range || !(error instanceof Error) || !error.message.endsWith("(10039)")) throw error;
+    const whole = await bucket.head(key);
+    return whole
+      ? new Response(null, { status: 416, headers: { "Content-Range": `bytes */${whole.size}` } })
+      : new Response(null, { status: 404 });
+  }
+  if (!object) return new Response(null, { status: 404 });
+
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("ETag", object.httpEtag);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Last-Modified", object.uploaded.toUTCString());
+  headers.set("Cache-Control", key.endsWith(".json") ? "no-cache" : "public, max-age=86400");
+  const tags = request.headers
+    .get("If-None-Match")
+    ?.split(",")
+    .map((tag) => tag.trim().replace(/^W\//, ""));
+  if (tags?.some((tag) => tag === "*" || tag === object.httpEtag)) {
+    await object.body?.cancel();
+    return new Response(null, { status: 304, headers });
+  }
+
+  if (range && object.range?.length < object.size) {
+    const { offset, length } = object.range;
+    headers.set("Content-Range", `bytes ${offset}-${offset + length - 1}/${object.size}`);
+    headers.set("Content-Length", String(length));
+    return new Response(object.body, { status: 206, headers });
+  }
+  headers.set("Content-Length", String(object.size));
+  return new Response(object.body ?? null, { headers });
+}
