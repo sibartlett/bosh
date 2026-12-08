@@ -1190,12 +1190,7 @@ progress.home-strip-bar {
   .home-strip-step-name,
   .home-strip-paren,
   .home-strip-lib {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   progress.home-strip-bar {
     width: 48px;

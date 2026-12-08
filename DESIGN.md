@@ -3749,7 +3749,14 @@ What the mockup uses, and the rules for the client:
      Light or dark), `AdminIndicator`.
   2. `Button`, `IconButton`, `Field` (with its error and hint), `Switch`,
      `NumberStepper`, `Notice`, `Badge`, `Dialog`, `Menu`, `Skeleton`,
-     `Spinner`, `EmptyState`, `ServerBar`.
+     `Spinner`, `EmptyState`, `ServerBar`; with them `AskFirst` (the
+     question before what can't be undone, everywhere it's asked),
+     `MenuButton` (a menu's trigger: More, ⋯, Rate) and `UndoNote` (the
+     status line under a page's actions: what was done, and **Undo**).
+     Text kept for screen readers only is Tailwind's `sr-only`
+     (`@apply sr-only` in a part's CSS), and the focus ring is the one rule
+     in `styles.css`: a part's CSS changes only where it's drawn (a card's
+     picture) or its offset.
   3. Browsing: `Poster` (with its placeholder and badges), `Shelf`,
      `PosterGrid`, `Hero`, `WorkPage` (banner and sheet), `EpisodeRow`,
      `SeasonTabs`, `CopiesPicker`, `ScanStatus`; with collections and

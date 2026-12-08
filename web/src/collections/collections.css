@@ -3,7 +3,6 @@
    playlist's page, reordering a list, the editor and its rule builder, the
    rows, and adding to a playlist. Tokens only. */
 
-.cl-icon,
 .cl-page .icon {
   width: 18px;
   height: 18px;
@@ -13,12 +12,6 @@
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.cl-icon.tiny {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.9;
-  vertical-align: -2px;
 }
 
 /* ---- A card's menu: ⋯ at the poster's corner ---- */
@@ -49,11 +42,6 @@
   transition:
     opacity 0.15s,
     background-color 0.15s;
-}
-.card-more .cl-icon {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.4;
 }
 .card .entry strong,
 .card .entry small {
@@ -140,9 +128,6 @@
   font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
-.cl-for-you .cl-icon {
-  color: var(--color-primary-soft);
-}
 .cl-source {
   display: flex;
   gap: 10px;
@@ -156,10 +141,6 @@
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-ink-soft);
-}
-.cl-source > .cl-icon {
-  margin-top: 1px;
-  color: var(--color-primary-soft);
 }
 .cl-source p {
   margin: 0;
@@ -200,14 +181,6 @@
   padding-inline: 12px;
   font: 500 var(--text-base) var(--font-sans);
 }
-.cl-actions .sheet-secondary .cl-icon {
-  width: 18px;
-  height: 18px;
-}
-.cl-actions :is(a, button):focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 .cl-note {
   min-height: 0;
   margin: 8px 0 0;
@@ -223,15 +196,6 @@
 }
 .more-menu [aria-pressed="true"] > svg {
   color: var(--color-primary-strong);
-}
-.cl-tools {
-  margin-top: 0;
-}
-.cl-tools select {
-  margin-left: 6px;
-}
-.cl-in {
-  margin-top: var(--space-section);
 }
 /* Playlists: square covers, four posters when there are four */
 .pl-cover {
@@ -309,10 +273,6 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.pl-row:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 
 /* ---- Reordering a list: a playlist, a collection by hand ---- */
 .ord {
@@ -340,11 +300,6 @@
   place-items: center;
   color: var(--color-faint);
   cursor: grab;
-}
-.ord-grip .cl-icon {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2.6;
 }
 .ord-n {
   font: 500 var(--text-sm) var(--font-sans);
@@ -545,78 +500,7 @@
   background: var(--color-tint-soft);
 }
 
-/* ---- Skeletons ---- */
-.cl-skel {
-  display: block;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(90deg, var(--color-well) 30%, var(--color-sunken) 50%, var(--color-well) 70%) 0 0/300%
-    100%;
-  animation: cl-shimmer 1.6s linear infinite;
-}
-.cl-skel.poster {
-  aspect-ratio: 2/3;
-}
-.cl-skel.square {
-  aspect-ratio: 1;
-  width: 72px;
-}
-.cl-skel.line {
-  height: 14px;
-  margin: 10px 0;
-}
-.cl-skel.line.tall {
-  height: 44px;
-}
-.cl-skel.w30 {
-  width: 30%;
-}
-.cl-skel.w40 {
-  width: 40%;
-}
-.cl-skel.w60 {
-  width: 60%;
-}
-.cl-skel.w80 {
-  width: 80%;
-}
-.cl-skel-row {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: clamp(135px, 16vw, 210px);
-  gap: 16px;
-  overflow: hidden;
-}
-.cl-skel-shelf {
-  margin: 24px 0 var(--space-section);
-}
-.cl-skel-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(162px, 100%), 1fr));
-  gap: 24px var(--space-grid);
-}
-.cl-skel-plrow {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--color-line);
-}
-.cl-skel-plrow .line {
-  flex: 0 1 240px;
-}
-.cl-head .cl-skel.square.cl-head-art {
-  width: 100%;
-}
-@keyframes cl-shimmer {
-  to {
-    background-position: -300% 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cl-skel {
-    animation: none;
-  }
-}
+/* ---- A page shown stale ---- */
 .cl-stale {
   margin-bottom: 20px;
 }
@@ -646,12 +530,6 @@
   letter-spacing: calc(-0.035em * var(--font-display-tracking));
   text-wrap: balance;
   overflow-wrap: anywhere;
-}
-.cl-ed-main .seg {
-  margin: 0;
-}
-.cl-kind-hint {
-  margin: -12px 0 0;
 }
 .cl-editor select,
 .cl-cond input,
@@ -975,9 +853,6 @@
   font-size: var(--text-sm);
   color: var(--color-primary-strong);
 }
-.cl-viewer-note .cl-icon {
-  margin-top: 3px;
-}
 .cl-as {
   display: grid;
   gap: 4px;
@@ -1287,19 +1162,6 @@
 .tv .cl-head {
   grid-template-columns: clamp(150px, 13vw, 200px) minmax(0, 1fr);
 }
-.cl-tools select {
-  min-height: 40px;
-  padding: 6px 36px 6px 12px;
-  border: 1px solid var(--color-line-control);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-raised);
-  color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
-}
-.cl-tools select:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 1px;
-}
 .cl-limit {
   flex-wrap: nowrap;
 }
@@ -1384,8 +1246,6 @@
     color: var(--color-ink-soft);
   }
   .cl-rule-sum summary:focus-visible {
-    outline: 3px solid var(--color-focus);
-    outline-offset: 2px;
     border-radius: var(--radius-xs);
   }
   .cl-rule-sum .cl-words {
@@ -1429,9 +1289,6 @@
     content: "";
     position: absolute;
     inset: -10px;
-  }
-  .cl-tools select {
-    min-height: 44px;
   }
 }
 
@@ -1677,9 +1534,6 @@
   width: 16px;
   height: 16px;
 }
-.cl-in .shelf {
-  margin-top: 0;
-}
 .cl-tabtools {
   display: flex;
   flex-wrap: wrap;
@@ -1769,9 +1623,6 @@
 .cl-arrange .icon {
   width: 16px;
   height: 16px;
-}
-.cl-nothing {
-  margin-top: var(--space-section);
 }
 
 /* ---- The editor's fields ---- */
@@ -1882,14 +1733,6 @@
   width: 16px;
   height: 16px;
 }
-.cl-tag-or {
-  border: 0;
-  background: transparent;
-  color: var(--color-primary-strong);
-  font: 600 var(--text-sm) var(--font-sans);
-  cursor: pointer;
-  padding: 4px 6px;
-}
 .cl-cond.bad {
   box-shadow: inset 3px 0 0 var(--color-danger);
   padding-left: 10px;
@@ -1924,14 +1767,6 @@
 .rows-row.is-locked strong {
   color: var(--color-ink-soft);
 }
-.rows-saved {
-  margin: 12px 0 0;
-  font-size: var(--text-sm);
-  color: var(--color-primary-strong);
-}
-.rows-saved:empty {
-  display: none;
-}
 .rows-text small span + span:before {
   content: " · ";
 }
@@ -1963,9 +1798,6 @@
 .pl-page .library-head {
   margin-bottom: 12px;
 }
-.pl-head-actions {
-  margin-left: auto;
-}
 
 /* ---- Reorder: phones' ⋯ ---- */
 .ord-menu {
@@ -1993,31 +1825,6 @@
 .ord-art {
   position: relative;
   container-type: inline-size;
-}
-.ord-note {
-  min-height: 0;
-  margin: 8px 0;
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-}
-.ord-note:empty {
-  display: none;
-}
-.ord-words {
-  margin: 0 0 12px;
-  max-width: 68ch;
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-}
-
-/* ---- The queue: Add to a playlist and Save as a playlist ---- */
-.q-row.is-now .q-keep {
-  margin-left: auto;
-  flex: none;
-  position: relative;
-}
-.q-save {
-  position: relative;
 }
 
 /* ---- TV: no card menus, no editing ---- */

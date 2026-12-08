@@ -1081,7 +1081,7 @@ export default function LivePlayer(props: {
       {mini && (
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
-            <span className="p-sr">{t("player:ui.openThe")} </span>
+            <span className="sr-only">{t("player:ui.openThe")} </span>
             <strong>{programTitle ?? name}</strong>
             <small>
               <span className="lv-mini-ch">{label}</span>
@@ -1146,7 +1146,7 @@ export default function LivePlayer(props: {
           )}
         </div>
       )}
-      <p className="p-sr" aria-live="polite">
+      <p className="sr-only" aria-live="polite">
         <span key={said.n}>{said.text}</span>
       </p>
     </section>

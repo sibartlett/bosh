@@ -5,6 +5,8 @@
    .shell[data-rail="collapsed"]; .shell[data-rail-moving] while it eases.
    Plain CSS, outside Tailwind's layers, so it wins over the utilities on
    the same elements. */
+/* `@apply sr-only` hides what screen readers still read, as Tailwind does. */
+@reference "tailwindcss";
 
 .rail-head {
   display: flex;
@@ -166,12 +168,7 @@
   }
   /* The names stay in the page for screen readers, out of sight. */
   .shell[data-rail="collapsed"] .rail-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   /* "Libraries" becomes a hairline, as on the TV. */
   .shell[data-rail="collapsed"] .rail-label {

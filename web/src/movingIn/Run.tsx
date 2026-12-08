@@ -10,10 +10,10 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call } from "../api";
 import { andList, count, date, timeOfDay, when } from "../format";
-import { AreaHead, AskFirst, useSay } from "../settings/common";
+import { AreaHead, useSay } from "../settings/common";
 import { t as i18nT } from "../i18n";
 import { serverQuery } from "../signin/session";
-import { Button, buttonClass, cx, Icon, Notice, Spinner, type IconName } from "../ui";
+import { AskFirst, Button, buttonClass, cx, Icon, Notice, Spinner, type IconName } from "../ui";
 import {
   area,
   moveQuery,

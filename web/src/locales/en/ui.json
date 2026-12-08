@@ -60,5 +60,11 @@
     "body": "Your changes aren't saved.",
     "keep": "Keep editing",
     "discard": "Discard changes"
-  }
+  },
+  "ask": {
+    "cancel": "Cancel",
+    "close": "Close",
+    "wentWrong": "Something went wrong."
+  },
+  "undo": "Undo"
 }

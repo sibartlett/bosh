@@ -88,8 +88,7 @@
     "specialsName": "Specials",
     "marked": "{{name}} marked as watched.",
     "unmarked": "{{name}} marked as unwatched.",
-    "undone": "Undone.",
-    "undo": "Undo"
+    "undone": "Undone."
   },
   "row": {
     "twoInOne": "Two episodes, one file",

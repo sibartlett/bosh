@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { AskFirst } from "../settings/common";
+import { AskFirst } from "../ui";
 
 /** The link Leave clicks again, which goes as it would have. */
 let passing: HTMLAnchorElement | null = null;

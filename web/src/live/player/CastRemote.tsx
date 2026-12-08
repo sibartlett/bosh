@@ -569,7 +569,7 @@ export default function CastRemote(props: {
                   <span>{timeOfDay(now.now.stop)}</span>
                   {now.next && <span className="lv-next">{t("watch.next", { title: now.next.title })}</span>}
                 </div>
-                <p className="p-sr">
+                <p className="sr-only">
                   {now.next
                     ? t("cast.endsAtNext", {
                         title: now.now.title,
@@ -702,7 +702,7 @@ export default function CastRemote(props: {
       {mini && (
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
-            <span className="p-sr">{t("cast.openRemoteFor")}</span>
+            <span className="sr-only">{t("cast.openRemoteFor")}</span>
             <strong>{programTitle ?? name}</strong>
             <small>
               <PIcon name="cast" className="lv-mini-cast" />
@@ -734,7 +734,7 @@ export default function CastRemote(props: {
           )}
         </div>
       )}
-      <p className="p-sr" aria-live="polite">
+      <p className="sr-only" aria-live="polite">
         <span key={said.n}>{said.text}</span>
       </p>
     </section>

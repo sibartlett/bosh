@@ -132,6 +132,64 @@ export function Menu(props: {
   );
 }
 
+/**
+ * A button that opens a menu by it (More, ⋯, Rate), and the menu: both go
+ * in the caller's `relative` box, with whatever else sits there (the
+ * dialogs the menu opens). The button closes its open menu, keeping focus.
+ */
+export function MenuButton(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The button, for focus to come back to once a dialog its menu opened has closed. */
+  trigger?: RefObject<HTMLButtonElement | null>;
+  /** What the button shows. */
+  button: ReactNode;
+  buttonClassName?: string;
+  /** The button's name, when it shows only an icon or a value. */
+  buttonLabel?: string;
+  buttonTitle?: string;
+  /** The menu's name. */
+  label: string;
+  /** Its sheet's heading, with Done, on phones. */
+  title?: string;
+  /** Where the menu sits by the button, and its look. */
+  menuClassName?: string;
+  children: ReactNode;
+}) {
+  const own = useRef<HTMLButtonElement>(null);
+  const trigger = props.trigger ?? own;
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={props.buttonClassName}
+        aria-label={props.buttonLabel}
+        title={props.buttonTitle}
+        aria-expanded={props.open}
+        aria-haspopup="dialog"
+        onClick={() => {
+          if (!props.open) return props.onOpenChange(true);
+          props.onOpenChange(false);
+          trigger.current?.focus();
+        }}
+      >
+        {props.button}
+      </button>
+      <Menu
+        label={props.label}
+        title={props.title}
+        open={props.open}
+        onClose={() => props.onOpenChange(false)}
+        trigger={trigger}
+        className={props.menuClassName}
+      >
+        {props.children}
+      </Menu>
+    </>
+  );
+}
+
 /** A row in a menu: a link or a button, `tint` where you are. */
 export const menuItemClass =
   "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left text-base text-ink no-underline hover:bg-well [&[aria-current]]:bg-tint [&[aria-current]]:text-primary-strong";

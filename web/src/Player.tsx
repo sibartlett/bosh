@@ -1810,7 +1810,7 @@ export function PlayerPage(props: {
       {mini && (
         <div className="p-mini-bar">
           <button type="button" className="p-mini-open" onClick={() => props.onExpand(title ?? undefined)}>
-            <span className="p-sr">{t("player:ui.openThe")} </span>
+            <span className="sr-only">{t("player:ui.openThe")} </span>
             <strong>{title ?? t("player:ui.playing")}</strong>
           </button>
           <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
@@ -1839,7 +1839,7 @@ export function PlayerPage(props: {
           </span>
         </div>
       )}
-      <p className="p-sr" aria-live="polite">
+      <p className="sr-only" aria-live="polite">
         <span key={said.n}>{said.text}</span>
       </p>
     </section>

@@ -10,8 +10,9 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { count } from "../format";
-import { AreaHead, AskFirst, asError, useFlash, useSay } from "../settings/common";
+import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
+  AskFirst,
   Button,
   cx,
   Dialog,

@@ -591,7 +591,7 @@ function GuidePage({
               aria-haspopup="dialog"
               onClick={() => (many ? setPicker(true) : setMenu({ kind: "group" }))}
             >
-              <span className="lv-tbar-k">{t("guide.show")}</span>
+              <span className="sr-only">{t("guide.show")}</span>
               <span className="lv-tbar-v">{find ? t("guide.found") : viewName()}</span>
               <Icon name="down" className="lv-icon lv-tbar-chev" />
             </button>

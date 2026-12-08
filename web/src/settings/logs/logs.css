@@ -3,6 +3,8 @@
    Color stays in the level column: errors and warnings are found by
    scanning down it, and the messages stay ink, so a bad hour doesn't turn
    the page red. */
+/* `@apply sr-only` hides what screen readers still read, as Tailwind does. */
+@reference "tailwindcss";
 
 .lg-tabs {
   margin-bottom: 16px;
@@ -176,10 +178,6 @@
 }
 .lg-sum:hover {
   background: var(--color-well);
-}
-.lg-sum:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 .lg-sum svg {
   width: 14px;
@@ -401,10 +399,6 @@ html.tv .lg-row:focus {
   scrollbar-width: thin;
   border-bottom: 1px solid var(--color-line);
 }
-.lg-scroll:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 .lg-top {
   display: flex;
   gap: 8px;
@@ -570,12 +564,7 @@ html.tv .lg-row:focus {
     justify-content: center;
   }
   .lg-wide {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   /* The page scrolls; the filters' bar sticks under the toolbar. */
   .lg-tools {
@@ -804,10 +793,5 @@ html.tv .lg-story .lg-row {
 /* Off TV the notice below says the transcoder isn't connected; the tab
    keeps only its dot. */
 html:not(.tv) .lg-head-acts .lg-tab-note .lg-wide {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  @apply sr-only;
 }

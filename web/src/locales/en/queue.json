@@ -19,7 +19,6 @@
   "drag": "Drag to move",
   "shuffle": "Shuffle",
   "clear": "Clear",
-  "undo": "Undo",
   "addedOn": "Added on {{device}}",
   "episode": "S{{season, number}} E{{episode, number}}",
   "codeTitle": "{{code}} · {{title}}",

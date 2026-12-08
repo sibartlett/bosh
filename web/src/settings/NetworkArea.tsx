@@ -9,9 +9,9 @@ import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { date } from "../format";
 import type { components } from "../schema";
-import { Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
+import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { PlacesSection } from "./PlacesSection";
-import { AreaHead, AskFirst, asError, fieldError, Section, useSay } from "./common";
+import { AreaHead, asError, fieldError, Section, useSay } from "./common";
 
 /** Bosh's option to listen on the network, as it takes it: the same in every language. */
 const LISTEN = "--listen 0.0.0.0:2674";
