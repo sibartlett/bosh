@@ -3,7 +3,7 @@
 // and the words they share with the guide, the program's detail and the
 // player. A member sees only its own profile's; administrators see
 // everyone's, each named with whose it is.
-import { infiniteQueryOptions, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api, call, Failure } from "../../api";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
@@ -40,13 +40,13 @@ export const scheduleQuery = {
 };
 
 /** The recordings that ended (recorded, missed and failed), the latest first, a page at a time. */
-export const recordedQuery = infiniteQueryOptions({
+export const recordedQuery = {
   ...pagedQuery([...recordingsKey, "recorded"], (after) =>
     call(api.GET("/api/v1/live/recordings", { params: { query: after ? { after } : {} } })),
   ),
   retry: false,
   staleTime: 30_000,
-});
+};
 
 /**
  * Whether the profile records: its limits' `live_tv.record` (or an

@@ -9,17 +9,14 @@ const languages = ["de", "en", "es", "fr", "it", "nl", "pt", "sv", "ja"];
 /** ISO 3166 codes, named in the interface's language. */
 const countries = ["AU", "CA", "FR", "DE", "IE", "NL", "NZ", "ES", "GB", "US"];
 
-function named(type: "language" | "region", code: string, locale: string): string {
-  try {
-    return new Intl.DisplayNames([locale], { type }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 /** A language's name in itself ("Français"), first letter up. */
-export function languageName(tag: string): string {
-  const name = named("language", tag, tag);
+export function ownLanguageName(tag: string): string {
+  let name = tag;
+  try {
+    name = new Intl.DisplayNames([tag], { type: "language" }).of(tag) ?? tag;
+  } catch {
+    // A tag the browser doesn't take: as it is.
+  }
   let first: string;
   try {
     first = name.charAt(0).toLocaleUpperCase(tag);
@@ -34,7 +31,7 @@ export function languageName(tag: string): string {
 export function languageChoices(current: string): { value: string; label: string }[] {
   const tags = languages.includes(current) ? languages : [...languages, current];
   return tags
-    .map((tag) => ({ value: tag, label: languageName(tag) }))
+    .map((tag) => ({ value: tag, label: ownLanguageName(tag) }))
     .sort((a, b) => a.label.localeCompare(b.label, locale()));
 }
 

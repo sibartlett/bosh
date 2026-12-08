@@ -20,6 +20,7 @@ import { DiscardQuestion, useBackOut, useFormChanged } from "./backOut";
 import { Button, IconButton } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
+import { closeModal, showModal } from "./modal";
 
 /** What a dialog that edits says of its changes. */
 export type Editor = {
@@ -33,17 +34,6 @@ export type Editor = {
   /** The question's line: "Your changes to Tenet's details aren't saved." */
   discard?: string;
 };
-
-/** Shows a `<dialog>` as a modal (jsdom has no showModal). */
-export function showModal(element: HTMLDialogElement) {
-  if (typeof element.showModal === "function") element.showModal();
-  else element.setAttribute("open", "");
-}
-
-function closeModal(element: HTMLDialogElement) {
-  if (typeof element.close === "function") element.close();
-  else element.removeAttribute("open");
-}
 
 /**
  * A `<dialog>` of its own, shown as a modal while it's drawn: `opened`

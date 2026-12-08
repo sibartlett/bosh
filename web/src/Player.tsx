@@ -88,6 +88,7 @@ import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
+import { matches } from "./ui";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -236,7 +237,7 @@ function stopOf(error: unknown): StopNote | undefined {
 
 /** Whether the pointer is coarse (a finger), where a tap shows the controls rather than pausing. */
 function coarse(): boolean {
-  return globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+  return matches("(pointer: coarse)");
 }
 
 export function PlayerPage(props: {

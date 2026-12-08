@@ -30,10 +30,20 @@ const THREE: Record<string, string> = {
   zho: "zh",
 };
 
+const namers = new Map<string, Intl.DisplayNames>();
+
+/** Names of `type` in the language shown, made once for each language. */
+function namer(type: "language" | "region"): Intl.DisplayNames {
+  const key = `${locale()} ${type}`;
+  let names = namers.get(key);
+  if (!names) namers.set(key, (names = new Intl.DisplayNames([locale()], { type })));
+  return names;
+}
+
 /** A language's name in the language shown, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
 export function languageName(code: string): string {
   try {
-    const name = new Intl.DisplayNames([locale()], { type: "language" }).of(THREE[code] ?? code);
+    const name = namer("language").of(THREE[code] ?? code);
     if (name && name.toLowerCase() !== code.toLowerCase()) return name;
   } catch {
     // Not a code the browser takes.
@@ -44,7 +54,7 @@ export function languageName(code: string): string {
 /** A country's name in the language shown ("United Kingdom"), from its ISO code; the code where the browser has none. */
 export function countryName(code: string): string {
   try {
-    return new Intl.DisplayNames([locale()], { type: "region" }).of(code.toUpperCase()) ?? code;
+    return namer("region").of(code.toUpperCase()) ?? code;
   } catch {
     return code;
   }

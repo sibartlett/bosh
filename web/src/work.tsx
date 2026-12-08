@@ -148,7 +148,7 @@ export function useMe(): Me | undefined {
 function Loaded({ work }: { work: WorkDetail }) {
   const { t } = useTranslation(["work", "common"]);
   const me = useMe();
-  const admin = me ? isAdmin(me) : false;
+  const admin = isAdmin(me);
   const [chosen, setChosen] = useState<Chosen>({ copy: "best" });
   // What an administrator's last action did, said above the actions; a
   // match that merged it into another says so on that one's page.

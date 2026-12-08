@@ -15,7 +15,7 @@ import { PlaceLine, PlacesCredit } from "../places";
 import type { components } from "../schema";
 import { asError } from "../settings/common";
 import { Face } from "../signin/Face";
-import { Button, cx, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { Button, cx, Field, Icon, Notice, Problem, Skeleton, useUntil } from "../ui";
 import { picksQuery, type Pick } from "./data";
 import { AccountHead } from "./parts";
 import { codeFrom, takeCode } from "./quickConnectLink";
@@ -88,11 +88,7 @@ export function QuickConnectArea({ me }: { me: Me }) {
   const heading = useRef<HTMLHeadingElement>(null);
   // While locked, the countdown moves, and the lock lifts on its own when it ends.
   const now = useNow(locked !== null, 15_000);
-  useEffect(() => {
-    if (locked === null) return;
-    const timer = window.setTimeout(() => setLocked(null), Math.max(0, locked - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [locked]);
+  useUntil(locked, () => setLocked(null));
   const lookup = useMutation({
     mutationFn: (typed: string) => call(api.POST("/api/v1/quick-connect/lookup", { body: { code: typed } })),
     // When it ends, by this browser's clock: from the seconds the server says are left, as the clocks may differ.
@@ -346,11 +342,7 @@ function Check(props: {
   const minutes = Math.max(1, Math.ceil((props.endsAt - now) / 60_000));
   const { endsAt, onGone } = props;
   const approving = approve.isPending;
-  useEffect(() => {
-    if (approving) return;
-    const timer = window.setTimeout(onGone, Math.max(0, endsAt - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [endsAt, onGone, approving]);
+  useUntil(approving ? null : endsAt, onGone);
   const shownError =
     approve.error &&
     approve.error instanceof Failure &&

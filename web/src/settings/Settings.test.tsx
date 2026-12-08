@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { forgetShellShown } from "../shell/Shell";
 import { at, me, serve, start, type Handler } from "../testing";
 import { useFlash } from "./common";
-import { languageName } from "./places";
+import { ownLanguageName } from "./places";
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
 const shows = { id: "l2", name: "Shows", kind: "shows" };
@@ -248,8 +248,8 @@ test("the time zone saves when it's chosen, and can follow the computer's again"
 });
 
 test("a language the browser can't name as a locale doesn't break the page", () => {
-  expect(languageName("en-a")).toBeTruthy();
-  expect(languageName("fr")).toBe("Français");
+  expect(ownLanguageName("en-a")).toBeTruthy();
+  expect(ownLanguageName("fr")).toBe("Français");
 });
 
 const tmdb = (secrets: boolean, state = "online") => ({

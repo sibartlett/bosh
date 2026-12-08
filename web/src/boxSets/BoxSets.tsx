@@ -79,7 +79,7 @@ export function BoxSetCover({ set, className }: { set: Pick<Card, "poster" | "ha
 export function BoxSetCard({ set }: { set: Card }) {
   const { t } = useTranslation("collections");
   const me = useQueryClient().getQueryData<Me>(["me"]);
-  const admin = !!me && isAdmin(me);
+  const admin = isAdmin(me);
   const line = useFilmsLine()(set);
   const card = (handlers: CardHandlers = {}) => (
     <Link
