@@ -61,9 +61,8 @@ async function serveMedia(request, bucket, encodedKey) {
   const range = !request.headers.has("If-Range") && request.headers.has("Range") ? request.headers : undefined;
   // A copy not uploaded yet falls back to the whole picture.
   const sized = sizedKey(key, new URL(request.url).searchParams.get("width"));
-  // A copy that can't be read falls back too; only the whole picture's errors are the response's.
-  const copy = sized && (await lookUp(request, bucket, sized, range).catch(() => null));
-  const object = copy || (await lookUp(request, bucket, key, range));
+  const object =
+    (sized && (await lookUp(request, bucket, sized, range))) || (await lookUp(request, bucket, key, range));
   if (object instanceof Response) return object;
   if (!object) return new Response(null, { status: 404 });
 

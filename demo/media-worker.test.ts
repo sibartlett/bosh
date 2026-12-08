@@ -87,21 +87,6 @@ test("a width the client doesn't ask for isn't looked up", async () => {
   expect(response.headers.get("ETag")).toBe('"poster"');
 });
 
-test("a copy that can't be read falls back to the whole picture", async () => {
-  const stored = bucket({ "hero-poster.jpg": poster });
-  const failing = {
-    head: stored.head,
-    get: (key: string, options?: { range?: Headers }) =>
-      key.includes(".w")
-        ? Promise.reject(new Error("get: We encountered an internal error (10001)"))
-        : stored.get(key, options),
-  };
-  const request = new Request("https://bosh.media/demo/media/hero-poster.jpg?width=240");
-  const response: Response = await worker.fetch(request, { DEMO_MEDIA: failing });
-  expect(response.status).toBe(200);
-  expect(response.headers.get("ETag")).toBe('"poster"');
-});
-
 test("a copy not uploaded falls back to the whole picture", async () => {
   for (const path of ["spring-poster.jpg?width=240", "sintel-poster.jpg?width=720", "sintel-poster.jpg"]) {
     const response = await get(path);
