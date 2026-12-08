@@ -574,10 +574,10 @@ export default function CastRemote(props: {
                     ? t("cast.endsAtNext", {
                         title: now.now.title,
                         time: timeOfDay(now.now.stop),
-                        left,
+                        count: left,
                         next: now.next.title,
                       })
-                    : t("cast.endsAt", { title: now.now.title, time: timeOfDay(now.now.stop), left })}
+                    : t("cast.endsAt", { title: now.now.title, time: timeOfDay(now.now.stop), count: left })}
                 </p>
               </>
             )}

@@ -18,13 +18,12 @@ import {
   copyWords,
   deviceName,
   ioRows,
-  mbpsOf,
   qualityWords,
   reasonWords,
   type Session,
   SESSIONS_AGAIN_MS,
 } from "./data";
-import { modeWords, playsAs } from "../player/playbackWords";
+import { mbps, modeWords, playsAs } from "../player/playbackWords";
 
 const deviceIcons: Record<Session["device"]["kind"], IconName> = {
   browser: "computer",
@@ -90,10 +89,7 @@ export function SessionCard({
   const at = session.position_ms;
   const percent = length > 0 ? Math.min(100, (at / length) * 100) : 0;
   const copy = copyWords(session);
-  const rate =
-    session.state === "paused" || session.kbps == null
-      ? null
-      : t("common:quality.mbps", { mbps: mbpsOf(session.kbps) });
+  const rate = session.state === "paused" || session.kbps == null ? null : mbps(session.kbps);
   return (
     <li id={`sess-${session.id}`} className="sess" aria-label={t("card.label", { title, name: who, device })}>
       <div className="sess-art">

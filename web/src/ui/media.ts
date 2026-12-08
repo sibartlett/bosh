@@ -1,6 +1,6 @@
 // What the screen and the person's settings say, by CSS media queries
 // (DESIGN.md#breakpoints, DESIGN.md#motion).
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 /** Whether `query` matches now; false where the browser can't ask. */
 export function matches(query: string): boolean {
@@ -9,14 +9,15 @@ export function matches(query: string): boolean {
 
 /** Whether `query` matches, drawn again when that changes. */
 export function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (changed) => {
+  const subscribe = useCallback(
+    (changed: () => void) => {
       const list = globalThis.matchMedia?.(query);
       list?.addEventListener("change", changed);
       return () => list?.removeEventListener("change", changed);
     },
-    () => matches(query),
+    [query],
   );
+  return useSyncExternalStore(subscribe, () => matches(query));
 }
 
 /** A phone's width (DESIGN.md#breakpoints). */
