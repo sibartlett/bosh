@@ -17,7 +17,7 @@ import { Icon, Menu, Problem, Spinner, useModal } from "../../ui";
 import { castOf, casts, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
-import { programLine, timeSpan } from "../player/data";
+import { minutesLeft, programLine, progressAt, timeSpan } from "../player/data";
 import { markWords, type Recording, type Rule } from "../recordings/data";
 import { RecordMark } from "../recordings/Mark";
 import { useRecording } from "../recordings/useRecording";
@@ -58,8 +58,8 @@ export function ProgramDialog(props: {
         : t("program.today")
       : start.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
   const line = programLine(p);
-  const left = Math.max(1, Math.round((p.stop - now) / 60_000));
-  const share = on ? (now - p.start) / (p.stop - p.start) : 0;
+  const left = minutesLeft(p, now);
+  const share = on ? progressAt(p, now) : 0;
   const recording = useRecording(props.channel, p, props.records && !past, props.profile);
   const [said, setSaid] = useState("");
   // The recording a Stop question is about; it goes when that stops recording.

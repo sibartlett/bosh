@@ -33,7 +33,7 @@ import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
-import { programLine, timeSpan } from "../player/data";
+import { minutesLeft, programLine, progressAt, timeSpan } from "../player/data";
 import { airingKey, markWords, type Recording } from "../recordings/data";
 import { RecordDot } from "../recordings/Mark";
 import type { ChannelView, ProgramView } from "../watch";
@@ -823,7 +823,7 @@ const Row = memo(function Row(props: {
             const art = !!p.work && w >= STILL_FROM;
             const past = props.now >= p.stop;
             const on = p.start <= props.now && props.now < p.stop;
-            const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
+            const left = minutesLeft(p, props.now);
             const line = programLine(p);
             const words = [p.title, line, t("guide.at", { time: timeOfDay(p.start) })];
             if (on) words.push(t("guide.onNow", { count: left }));
@@ -883,12 +883,7 @@ const Row = memo(function Row(props: {
                     )}
                   </span>
                 </span>
-                {on && (
-                  <span
-                    className="lv-cell-progress"
-                    style={{ width: `${((props.now - p.start) / (p.stop - p.start)) * 100}%` }}
-                  />
-                )}
+                {on && <span className="lv-cell-progress" style={{ width: `${progressAt(p, props.now) * 100}%` }} />}
               </button>
             );
           })}

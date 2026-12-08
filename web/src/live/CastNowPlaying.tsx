@@ -13,7 +13,7 @@ import { sendCommand, type Target } from "../remote/socket";
 import { Icon } from "../ui";
 import { dismissCastStop, stepChannel, type CastStopped } from "./cast";
 import { ChannelLogo } from "./logo";
-import { channelQuery, neighborsQuery, nowAndNext } from "./player/data";
+import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, progressAt } from "./player/data";
 import { channelLabel } from "./watch";
 import { timeOfDay } from "../format";
 import "./castMenu.css";
@@ -70,8 +70,8 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
   const up = neighbors.data?.up;
   const down = neighbors.data?.down;
   const [note, setNote] = useState<{ text: string; who: string | null } | null>(null);
-  const left = now.now ? Math.max(0, Math.round((now.now.stop - Date.now()) / 60_000)) : 0;
-  const share = now.now ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start))) : 0;
+  const left = now.now ? minutesLeft(now.now, Date.now()) : 0;
+  const share = now.now ? progressAt(now.now, Date.now()) : 0;
   const step = (direction: "next" | "previous") => {
     setNote(null);
     void stepChannel(target.id, direction).then((answer) => {

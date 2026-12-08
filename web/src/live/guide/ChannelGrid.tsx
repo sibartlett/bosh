@@ -18,7 +18,7 @@ import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
-import { programLine } from "../player/data";
+import { minutesLeft, programLine, progressAt } from "../player/data";
 import { airingKey, type Recording } from "../recordings/data";
 import { RecordMark } from "../recordings/Mark";
 import type { ChannelView, ProgramView } from "../watch";
@@ -268,8 +268,8 @@ function Card(props: {
   const spoken = spokenName(channel, props.under);
   const label = channel.number ? `${channel.number} ${spoken}` : spoken;
   const region = twinRegion(channel, props.under);
-  const left = on ? Math.max(1, Math.round((on.stop - props.now) / MINUTE)) : 0;
-  const pct = on ? Math.round(((props.now - on.start) / (on.stop - on.start)) * 100) : 0;
+  const left = on ? minutesLeft(on, props.now) : 0;
+  const pct = on ? Math.round(progressAt(on, props.now) * 100) : 0;
   const line = on ? programLine(on) : null;
   const mark = on ? props.marks.get(airingKey(channel.id, on.start)) : undefined;
   const watch = castOn
