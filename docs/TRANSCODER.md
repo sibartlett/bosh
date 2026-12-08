@@ -1129,9 +1129,9 @@ the start-up test.
   -hwaccel_output_format drm_prime`, then
   `scale_rkrga=…:format=nv12:force_original_aspect_ratio=disable` into the
   encoder. MPP's decoders have no software fallback, so this takes only
-  codecs that passed it at start-up (`gpu_pipelines[].codecs`). A
-  software encoder standing in for MPP's gets its frames through RGA
-  (below), or from the CPU where the codec failed that test.
+  codecs that passed it at start-up and the test into memory below too
+  (`gpu_pipelines[].codecs`), as a software encoder standing in for MPP's
+  gets its frames that way.
 - **Into memory.** Frames for CPU filters, x264, or MPP's encoder where
   they failed the zero-copy test go through `scale_rkrga=…,hwdownload`:
   NV12 (`gpu_pipelines[].to_memory`), or P010 for the tone mapper where

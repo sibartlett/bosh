@@ -1660,7 +1660,7 @@ async fn detect_gpu_pipelines(
         pipelines: pipeline_results
             .into_iter()
             .map(|(accel, results)| {
-                let codecs = ok_keys(results);
+                let mut codecs = ok_keys(results);
                 let main10 = match accel {
                     HwAccel::Qsv => main10.iter().filter(|k| codecs.contains(k)).cloned().collect(),
                     _ => Vec::new(),
@@ -1669,7 +1669,12 @@ async fn detect_gpu_pipelines(
                 // that isn't zero-copy, the CPU's tone mapping and OpenCL's
                 // among them: tested apart, so that a codec its decoder
                 // takes to memory is decoded on the chip even where it
-                // failed the test straight into the encoder.
+                // failed the test straight into the encoder. Zero-copy
+                // counts only where they come to memory too, for a
+                // software encoder standing in for MPP's.
+                if accel == HwAccel::Rkmpp {
+                    codecs.retain(|k| rkmpp_memory.contains(k));
+                }
                 let (to_memory, p010) = match accel {
                     HwAccel::Rkmpp => (rkmpp_memory.clone(), rkmpp_p010.clone()),
                     _ => (Vec::new(), Vec::new()),
@@ -1904,7 +1909,7 @@ mod tests {
         // …nor where it didn't finish.
         std::fs::remove_file(&count).unwrap();
         assert!(!test(&hangs, false, 2000).run(&[], "h264").await);
-        assert!(runs() <= 1);
+        assert_eq!(runs(), 1);
         // Every permit given back.
         assert_eq!(limiter.available_permits(), AT_ONCE as usize);
     }

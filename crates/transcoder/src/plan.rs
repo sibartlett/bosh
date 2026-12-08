@@ -545,14 +545,6 @@ impl VideoOut {
     /// decoder ([`qsv_opencl_dovi`]): a plan moved there
     /// ([`Plan::with_share`]). One planned for OpenCL takes frames from
     /// memory.
-    /// The GPU decoder this video's frames come from, if any, with a
-    /// software encoder standing in (`stand_in`) or not: MPP's frames go to
-    /// one only where RGA brings them to memory (`gpu_scale`), else the CPU
-    /// decodes, as for a codec that passed only the zero-copy test.
-    fn hw_decoder(&self, stand_in: bool) -> Option<&str> {
-        self.hw_decode.as_deref().filter(|d| !(stand_in && *d == "rkmpp" && self.gpu_scale != Some(HwAccel::Rkmpp)))
-    }
-
     fn maps_to_opencl(&self) -> bool {
         self.opencl_dovi && self.tonemap == Some(Tonemapper::Opencl)
     }
@@ -1095,8 +1087,6 @@ impl Plan {
                                 .to_owned()
                         } else if metadata_read {
                             "the tone mapper reads its HDR10+ metadata, which only FFmpeg's decoder brings".to_owned()
-                        } else if !rkmpp_to_memory && rkmpp.is_some_and(|p| p.codecs.contains(&key)) {
-                            format!("no start-up test showed RGA bringing {key} to memory")
                         } else if !rkmpp_to_memory
                             && ff.caps.rockchip_chip_unknown
                             && matches!(key.as_str(), "hevc" | "hevc10" | "vp9" | "vp9-10" | "av1")
@@ -1369,11 +1359,7 @@ impl Plan {
             tonemap_quick_sync: v.tonemap == Some(Tonemapper::QuickSync),
             tonemap_quality: (v.tonemap == Some(Tonemapper::Libplacebo)).then_some(v.tonemap_quality),
             encoder: if v.copy { None } else { encoder_override.or(v.encoder.as_ref()).map(|e| e.name.clone()) },
-            decoder: Some(if v.copy {
-                "copy".into()
-            } else {
-                v.hw_decoder(encoder_override.is_some()).unwrap_or("cpu").to_owned()
-            }),
+            decoder: Some(if v.copy { "copy".into() } else { v.hw_decode.clone().unwrap_or_else(|| "cpu".into()) }),
             pipeline: Some(
                 if v.copy {
                     "copy"
@@ -1387,7 +1373,7 @@ impl Plan {
                         Pipeline::Vulkan { encode_on_gpu: false } | Pipeline::D3d11 { encode_on_gpu: false } => {
                             "hybrid"
                         }
-                        Pipeline::Software if v.hw_decoder(encoder_override.is_some()).is_some() => "hybrid",
+                        Pipeline::Software if v.hw_decode.is_some() => "hybrid",
                         Pipeline::Software => "cpu",
                     }
                 }
@@ -1957,12 +1943,11 @@ impl Plan {
                         _ if vaapi => a.push_all(["-vaapi_device", vaapi_device()]),
                         _ => {}
                     }
-                    let decoder = v.hw_decoder(ctx.encoder.is_some());
-                    if decoder == Some("rkmpp") {
+                    if v.hw_decode.as_deref() == Some("rkmpp") {
                         // Its frames on its device, for RGA (`scales_on_gpu`).
                         a.push_all(RKMPP_DECODE);
-                    } else if let Some(dec) = decoder {
-                        a.push_all(["-hwaccel", dec]);
+                    } else if let Some(dec) = &v.hw_decode {
+                        a.push_all(["-hwaccel", dec.as_str()]);
                         // Decoded on the GPU that encodes.
                         if upload && dec == "d3d11va" {
                             a.push_all(["-hwaccel_device", "dx"]);
@@ -4160,43 +4145,6 @@ mod tests {
             assert!(args.contains("scale_rkrga=w=1920:h=1080") && args.contains("hwdownload"), "{args}");
             assert!(args.contains("-c:v h264_rkmpp"), "{args}");
         }
-    }
-
-    #[test]
-    fn rockchip_frames_that_never_reached_memory_stay_zero_copy() {
-        // Straight into its encoder passed, to memory didn't: zero-copy
-        // still, but a software encoder standing in gets the CPU's frames,
-        // MPP's being ones it can't read.
-        let ff = rockchip_without_memory();
-        let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ff, None).unwrap();
-        let v = plan.video.as_ref().unwrap();
-        assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Gpu(HwAccel::Rkmpp), Some("rkmpp")));
-        let ctx = ArgsContext {
-            input: Path::new("/media/movie.mkv"),
-            encoder: Some(&ff.caps.encoders[1]),
-            relative_split_times: true,
-            preset: None,
-            shader_cache: None,
-        };
-        let args: Vec<String> = plan.ffmpeg_args(&ctx, 0, 2).iter().map(|a| a.to_string_lossy().into_owned()).collect();
-        let args = args.join(" ");
-        assert!(!args.contains("rkmpp") && !args.contains("scale_rkrga"), "{args}");
-        assert!(args.contains("-c:v libx264"), "{args}");
-        let said = plan.video_plan(&media(DynamicRange::Sdr, None), Some(&ff.caps.encoders[1])).unwrap();
-        assert_eq!((said.decoder.as_deref(), said.pipeline.as_deref()), (Some("cpu"), Some("cpu")));
-        // A job that needs memory decodes on the CPU, and says what failed.
-        let hdr = ten_bit(media(DynamicRange::Hdr10, None));
-        let plan = Plan::build(&request(), &hdr, &ff, None).unwrap();
-        assert_eq!(plan.video.as_ref().unwrap().hw_decode, None);
-        assert_eq!(cpu_decoding(&plan).as_deref(), Some("no start-up test showed RGA bringing hevc10 to memory"));
-    }
-
-    /// A Rockchip board whose HEVC passed straight into its encoder, 10-bit
-    /// too, but reached memory in no test.
-    fn rockchip_without_memory() -> Ffmpeg {
-        let mut ff = rockchip(&["hevc", "hevc10"], &["hevc10"]);
-        ff.caps.gpu_pipelines[0].to_memory.clear();
-        ff
     }
 
     /// Why the job says the CPU decodes for Rockchip's encoder, if it does.
