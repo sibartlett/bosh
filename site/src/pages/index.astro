@@ -1,10 +1,29 @@
 ---
 import Site from "../layouts/Site.astro";
+
+const image = "/assets/social.jpg";
+const description =
+  "Bosh is a self-hosted media server for movies, shows, and live TV, with a profile for everyone at home, IPTV and HDHomeRun recording, and Jellyfin app support.";
+// Describes the software only. Add an operating system and offer once a release ships.
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Bosh",
+  applicationCategory: "MultimediaApplication",
+  applicationSubCategory: "Media server",
+  description,
+  url: new URL("/", Astro.site).href,
+  image: new URL(image, Astro.site).href,
+  sameAs: ["https://github.com/sibartlett/bosh"],
+};
 ---
 
 <Site
-  title="Bosh — Stream what you own"
-  description="Bosh is the self-hosted media server for your movies, shows, and live TV."
+  title="Bosh — Self-hosted media server for movies, shows, and live TV"
+  description={description}
+  {image}
+  imageAlt="Bosh Home showing the fictional movie Low Water"
+  structuredData={structuredData}
 >
 <main id="main" tabindex="-1">
   <section class="hero" aria-labelledby="headline">
@@ -82,7 +101,7 @@ import Site from "../layouts/Site.astro";
     </div>
   </section>
 </main>
-</Site>
 <script>
   import "../scripts/tour.js";
 </script>
+</Site>

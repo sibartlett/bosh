@@ -36,11 +36,14 @@ keys relative to that directory and the correct content types, including
 `/demo/media/` and supports byte ranges. It serves the demo shell for deep
 links under `/demo/`.
 
+Turn on **Always Use HTTPS** for the zone, so plain-HTTP requests redirect. Static
+responses carry HSTS from [`public/_headers`](public/_headers).
+
 ## Screenshot refresh
 
 Run `bun run screenshots` from `site/` on a machine with Chrome and `cwebp`.
 It uses the fixture and artwork under `site/capture/` and writes seven WebPs
-under `site/public/assets/`. Pass `--url http://localhost:5173/demo/` to capture a
+and the link preview image, `social.jpg`, under `site/public/assets/`. Pass `--url http://localhost:5173/demo/` to capture a
 running demo. To capture locally from a build, use `bun run --cwd ../demo build`
 to prepare the demo and its media first.
 

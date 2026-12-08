@@ -2,24 +2,33 @@ const mediaPath = "/demo/media/";
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    }
-    if (url.pathname.startsWith(mediaPath)) {
-      return serveMedia(request, env.DEMO_MEDIA, url.pathname.slice(mediaPath.length));
-    }
-    if (
-      url.pathname.startsWith("/demo/") &&
-      !/^\/demo\/(?:assets|avatars|media)(?:\/|$)/.test(url.pathname) &&
-      !url.pathname.split("/").at(-1).includes(".") &&
-      request.headers.get("Accept")?.includes("text/html")
-    ) {
-      return env.ASSETS.fetch(new Request(new URL("/demo/", url), { method: request.method }));
-    }
-    return new Response(null, { status: 404 });
+    // public/_headers covers static assets only; responses made here need HSTS too.
+    const response = await route(request, env);
+    const secured = new Response(response.body, response);
+    secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+    return secured;
   },
 };
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  if (url.pathname.startsWith(mediaPath)) {
+    return serveMedia(request, env.DEMO_MEDIA, url.pathname.slice(mediaPath.length));
+  }
+  if (
+    url.pathname.startsWith("/demo/") &&
+    !/^\/demo\/(?:assets|avatars|media)(?:\/|$)/.test(url.pathname) &&
+    !url.pathname.split("/").at(-1).includes(".") &&
+    // Browsers' script requests carry Sec-Fetch-Dest; link-preview fetchers often send no HTML Accept.
+    (request.headers.get("Accept")?.includes("text/html") || !request.headers.has("Sec-Fetch-Dest"))
+  ) {
+    return env.ASSETS.fetch(new Request(new URL("/demo/", url), { method: request.method }));
+  }
+  return new Response(null, { status: 404 });
+}
 
 async function serveMedia(request, bucket, encodedKey) {
   let key;

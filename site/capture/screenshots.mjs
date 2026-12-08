@@ -34,7 +34,14 @@ const captures = [
     artwork: "lastTrain",
     casting: true,
   },
+  // Link previews on social sites and chat apps.
+  { name: "social", file: "social.jpg", width: 1200, height: 630, path: "", title: "Home", artwork: "lowWater" },
 ];
+
+const outputFile = ({ name, file }) => file ?? `preview-${name}.webp`;
+for (const capture of captures) {
+  if (!/\.(?:jpg|webp)$/.test(outputFile(capture))) throw new Error(`Unsupported capture file: ${outputFile(capture)}`);
+}
 
 async function serveBuiltDemo() {
   const root = fileURLToPath(new URL("../../demo/dist/", import.meta.url));
@@ -132,8 +139,13 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
       ]);
     });
 
+    if (outputFile(capture).endsWith(".jpg")) {
+      const jpeg = resolve(directory, capture.file);
+      await page.screenshot({ path: jpeg, type: "jpeg", quality: 85, animations: "disabled" });
+      return jpeg;
+    }
     const png = resolve(directory, `${name}.png`);
-    const webp = resolve(directory, `preview-${name}.webp`);
+    const webp = resolve(directory, outputFile(capture));
     await page.screenshot({ path: png, animations: "disabled" });
     const encode = Bun.spawnSync([encoder, "-quiet", "-q", "89", png, "-o", webp], { stderr: "pipe" });
     if (!encode.success) throw new Error(encode.stderr.toString() || "cwebp failed");
@@ -175,12 +187,12 @@ async function main([option, value, ...extra]) {
     const outputs = [];
     for (const capture of captures) {
       const output = await takeScreenshot(browser, demo, capture, artwork, directory, encoder);
-      outputs.push([capture.name, output]);
+      outputs.push([outputFile(capture), output]);
     }
     // Keep the existing set intact if any view fails to capture.
-    for (const [name, output] of outputs) {
-      await rename(output, resolve(assets, `preview-${name}.webp`));
-      console.log(`Captured preview-${name}.webp`);
+    for (const [file, output] of outputs) {
+      await rename(output, resolve(assets, file));
+      console.log(`Captured ${file}`);
     }
   } finally {
     await browser?.close();
