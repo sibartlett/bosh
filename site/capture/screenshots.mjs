@@ -39,6 +39,9 @@ const captures = [
 ];
 
 const outputFile = ({ name, file }) => file ?? `preview-${name}.webp`;
+for (const capture of captures) {
+  if (!/\.(?:jpg|webp)$/.test(outputFile(capture))) throw new Error(`Unsupported capture file: ${outputFile(capture)}`);
+}
 
 async function serveBuiltDemo() {
   const root = fileURLToPath(new URL("../../demo/dist/", import.meta.url));
@@ -136,9 +139,7 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
       ]);
     });
 
-    const format = outputFile(capture).split(".").at(-1);
-    if (format !== "jpg" && format !== "webp") throw new Error(`Unsupported capture format: ${format}`);
-    if (format === "jpg") {
+    if (outputFile(capture).endsWith(".jpg")) {
       const jpeg = resolve(directory, capture.file);
       await page.screenshot({ path: jpeg, type: "jpeg", quality: 85, animations: "disabled" });
       return jpeg;

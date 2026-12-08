@@ -27,10 +27,10 @@ const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", 
       <meta property="og:image" content={imageUrl} />
       <meta property="og:image:width" content="1200" />
       <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={imageAlt} />
-      <meta name="twitter:card" content="summary_large_image" />
+      {imageAlt && <meta property="og:image:alt" content={imageAlt} />}
     </>
   )}
+  <meta name="twitter:card" content={imageUrl ? "summary_large_image" : "summary"} />
   {jsonLd && <script type="application/ld+json" set:html={jsonLd} />}
 </head>
 <body>
