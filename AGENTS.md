@@ -32,6 +32,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
   - `cargo deny check`
   - `bun run format:check`, `bun scripts/check-spelling.mjs` and `node scripts/check-boundaries.mjs` at the root
   - `cd web && bun run check`, when the web client, the API or `openapi.json` changed
+- **Simplify** a batch that adds code: `/simplify` once, before the first review, so the review sees what it changed.
+  Skip it for a change that mostly deletes or rewords.
 - **Review** in rounds, as practices.md § Review says: `/code-review xhigh` on the whole change, then `high` on each
   round's fixes, at most three rounds. Then `/security-review` once. The security review is not the last step: push and
   open the pull request after it.
