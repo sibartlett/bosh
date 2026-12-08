@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
 import { meQuery } from "../signin/session";
-import { count } from "../format";
+import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import { myGroupsQuery } from "./data";
@@ -43,7 +43,7 @@ import {
 } from "./guide/views";
 import { ChannelLogo, RegionTag } from "./parts";
 import { twinRegion } from "./region";
-import { timeOfDay, timeSpan } from "./player/data";
+import { timeSpan } from "./player/data";
 import { Menu } from "./guide/Menu";
 import { NoProvider } from "./Providers";
 import { marksOf, rulesQuery, scheduleQuery, useRecords } from "./recordings/data";

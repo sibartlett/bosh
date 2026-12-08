@@ -13,8 +13,9 @@ import { sendCommand, type Target } from "../remote/socket";
 import { Icon } from "../ui";
 import { dismissCastStop, stepChannel, type CastStopped } from "./cast";
 import { ChannelLogo } from "./logo";
-import { channelQuery, neighborsQuery, nowAndNext, timeOfDay } from "./player/data";
+import { channelQuery, neighborsQuery, nowAndNext } from "./player/data";
 import { channelLabel } from "./watch";
+import { timeOfDay } from "../format";
 import "./castMenu.css";
 
 const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";

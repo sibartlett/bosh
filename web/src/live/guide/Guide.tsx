@@ -25,7 +25,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { count } from "../../format";
+import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon, matches } from "../../ui";
 import { onTv } from "../../shell/tv";
@@ -33,7 +33,7 @@ import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
-import { programLine, timeOfDay, timeSpan } from "../player/data";
+import { programLine, timeSpan } from "../player/data";
 import { airingKey, markWords, type Recording } from "../recordings/data";
 import { RecordDot } from "../recordings/Mark";
 import type { ChannelView, ProgramView } from "../watch";

@@ -9,7 +9,7 @@ import { useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call } from "../api";
-import { andList, count, date, when } from "../format";
+import { andList, count, date, timeOfDay, when } from "../format";
 import { AreaHead, AskFirst, useSay } from "../settings/common";
 import { t as i18nT } from "../i18n";
 import { serverQuery } from "../signin/session";
@@ -43,9 +43,9 @@ function at(ms: number): string {
 /** "November 23, 3:12 to 3:58 PM", for a run's start and end. */
 export function span(started: number, ended: number | null | undefined): string {
   const day = date(started, { month: "long", day: "numeric" });
-  const from = date(started, { hour: "numeric", minute: "2-digit" });
+  const from = timeOfDay(started);
   if (!ended) return `${day}, ${from}`;
-  const to = date(ended, { hour: "numeric", minute: "2-digit" });
+  const to = timeOfDay(ended);
   return `${day}, ${from}–${to}`;
 }
 

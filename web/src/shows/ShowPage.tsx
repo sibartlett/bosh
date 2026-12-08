@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { Failure, isAdmin, type WorkDetail, workQuery } from "../api";
 import { showFolder, useFolders } from "../folders";
-import { duration, timeLeft } from "../format";
+import { duration, longDate, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { useSetCurrentLibrary } from "../shell";
@@ -23,7 +23,6 @@ import { InCollections } from "../collections/WorkItems";
 import {
   Credits,
   WorkBanner,
-  longDate,
   MoreMenu,
   PlaybackLine,
   shownCopy,

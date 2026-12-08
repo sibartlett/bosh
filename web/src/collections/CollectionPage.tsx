@@ -36,8 +36,8 @@ import { onTv } from "../shell/tv";
 import { usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
 import { useSay } from "./say";
-import "./collections.css";
 import { pagedQuery } from "../queries";
+import "./collections.css";
 
 export function CollectionPage({ me }: { me: Me }) {
   const { id = "" } = useParams();

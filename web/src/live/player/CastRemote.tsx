@@ -33,9 +33,10 @@ import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRe
 import { channelLabel, stop as stopSession, type Busy } from "../watch";
 import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
-import { channelQuery, neighborsQuery, nowAndNext, programLine, timeOfDay, timeSpan } from "./data";
+import { channelQuery, neighborsQuery, nowAndNext, programLine, timeSpan } from "./data";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
+import { timeOfDay } from "../../format";
 import "../../player/player.css";
 import "./livePlayer.css";
 

@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { clock } from "../format";
+import { clock, timeOfDay } from "../format";
 import { PlaceLine, placeName } from "../places";
 import { Face } from "../signin/Face";
 import { Icon, type IconName } from "../ui";
@@ -21,7 +21,6 @@ import {
   mbpsOf,
   qualityWords,
   reasonWords,
-  timeOf,
   type Session,
   SESSIONS_AGAIN_MS,
 } from "./data";
@@ -276,7 +275,7 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
           )}
         </dd>
         <dt>{t("details.started")}</dt>
-        <dd>{timeOf(new Date(session.started))}</dd>
+        <dd>{timeOfDay(new Date(session.started))}</dd>
       </dl>
     </>
   );

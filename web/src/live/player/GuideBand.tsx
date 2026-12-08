@@ -10,7 +10,8 @@ import { api, call } from "../../api";
 import { PIcon } from "../../player/icons";
 import { ChannelLogo } from "../logo";
 import type { ChannelView, ProgramView } from "../watch";
-import { nowAndNext, timeOfDay } from "./data";
+import { nowAndNext } from "./data";
+import { timeOfDay } from "../../format";
 
 const HOUR = 3_600_000;
 

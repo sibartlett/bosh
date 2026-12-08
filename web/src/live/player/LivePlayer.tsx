@@ -36,18 +36,10 @@ import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
-import {
-  behindWords,
-  channelQuery,
-  neighborsQuery,
-  nowAndNext,
-  programLine,
-  spokenBehind,
-  timeOfDay,
-  timeSpan,
-} from "./data";
+import { behindWords, channelQuery, neighborsQuery, nowAndNext, programLine, spokenBehind, timeSpan } from "./data";
 import { playHls, playTs, type Stream } from "./stream";
 import { every } from "./ticker";
+import { timeOfDay } from "../../format";
 import "../../player/player.css";
 import "./livePlayer.css";
 

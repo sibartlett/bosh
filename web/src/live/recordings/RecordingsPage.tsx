@@ -12,7 +12,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../../api";
-import { count, size } from "../../format";
+import { count, size, startOfDay, timeOfDay } from "../../format";
 import { usePlay } from "../../play";
 import { AskFirst, asError } from "../../settings/common";
 import {
@@ -29,7 +29,7 @@ import {
   VirtualList,
 } from "../../ui";
 import { ChannelLogo } from "../logo";
-import { timeOfDay, timeSpan } from "../player/data";
+import { timeSpan } from "../player/data";
 import {
   dayName,
   keepWords,
@@ -220,9 +220,7 @@ const DAY_HEIGHT = 240;
 function byDay(items: readonly Recording[]): [number, Recording[]][] {
   const days = new Map<number, Recording[]>();
   for (const r of items) {
-    const d = new Date(r.start);
-    d.setHours(0, 0, 0, 0);
-    const key = d.getTime();
+    const key = startOfDay(r.start);
     days.set(key, [...(days.get(key) ?? []), r]);
   }
   return [...days];

@@ -3,7 +3,7 @@
 // when an episode still to air arrives, and the episode's address, the
 // show's with the season and the episode.
 import type { components } from "../schema";
-import { date } from "../format";
+import { date, dayKey } from "../format";
 import { t } from "../i18n";
 
 export type ShowDetail = components["schemas"]["ShowDetail"];
@@ -61,8 +61,7 @@ export function seasonName(number: number): string {
 
 /** Today in the browser's calendar, `YYYY-MM-DD`, as air dates are written. */
 export function today(now = new Date()): string {
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  return dayKey(now);
 }
 
 /** Days from today to a `YYYY-MM-DD`, by the calendar. */

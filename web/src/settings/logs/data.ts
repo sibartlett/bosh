@@ -3,6 +3,7 @@
 import { api, call } from "../../api";
 import { t } from "../../i18n";
 import type { components } from "../../schema";
+import { startOfDay } from "../../format";
 
 export type LogName = "server" | "transcoder";
 export type LogLine = components["schemas"]["LogLineView"];
@@ -76,9 +77,7 @@ export function windowOf(filters: Filters, now: Date): { since?: string; until?:
     };
   }
   if (filters.time === "today") {
-    const midnight = new Date(now);
-    midnight.setHours(0, 0, 0, 0);
-    return { since: midnight.toISOString() };
+    return { since: new Date(startOfDay(now)).toISOString() };
   }
   return { since: new Date(now.getTime() - (SPANS[filters.time] ?? 60 * MINUTE)).toISOString() };
 }

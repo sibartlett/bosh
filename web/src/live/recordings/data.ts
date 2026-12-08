@@ -7,9 +7,10 @@ import { infiniteQueryOptions, useQuery } from "@tanstack/react-query";
 import { api, call, Failure } from "../../api";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
-import { programLine, timeOfDay } from "../player/data";
+import { programLine } from "../player/data";
 import type { ProgramView } from "../watch";
 import { pagedQuery } from "../../queries";
+import { daysFrom, timeOfDay } from "../../format";
 
 export type Rule = components["schemas"]["Rule"];
 export type RuleKind = components["schemas"]["RuleKind"];
@@ -189,9 +190,7 @@ export async function stopFinished(recording: Pick<Recording, "id">): Promise<vo
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
 export function dayName(ms: number, now = Date.now()): string {
-  const day = startOfDay(ms);
-  const today = startOfDay(now);
-  const days = Math.round((day - today) / 86_400_000);
+  const days = daysFrom(now, ms);
   if (days === 0) return t("live:rec.today");
   if (days === 1) return t("live:rec.tomorrow");
   if (days === -1) return t("live:rec.yesterday");
@@ -200,15 +199,9 @@ export function dayName(ms: number, now = Date.now()): string {
   return new Date(ms).toLocaleDateString(locale(), options);
 }
 
-function startOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
 /** "tonight at 9:00 PM", "today at 2:00 PM", "tomorrow at 9:00 PM", "yesterday at 9:00 PM", "Thursday at 9:00 PM". */
 export function whenWords(ms: number, now = Date.now()): string {
-  const days = Math.round((startOfDay(ms) - startOfDay(now)) / 86_400_000);
+  const days = daysFrom(now, ms);
   const time = timeOfDay(ms);
   if (days === 0)
     return new Date(ms).getHours() >= 17 ? t("live:rec.tonightAt", { time }) : t("live:rec.todayAt", { time });

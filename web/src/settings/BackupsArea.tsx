@@ -9,14 +9,14 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
-import { date, size, when } from "../format";
+import { daysFrom, size, timeOfDay, when } from "../format";
 import { locale, t as translate } from "../i18n";
 import { Badge, Button, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import {
   backupsQuery,
   madeAt,
   nextAt,
-  timeOfDay,
+  clockTime,
   type BackupEntry,
   type BackupFailure,
   type BackupsPage,
@@ -393,11 +393,7 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
   const said = when(entry.made);
   // Today's and yesterday's say their time; older ones add it.
   const then = new Date(entry.made);
-  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const time =
-    Math.round((day(new Date()) - day(then)) / 86_400_000) > 1
-      ? date(then, { hour: "numeric", minute: "2-digit" })
-      : "";
+  const time = daysFrom(then, new Date()) > 1 ? timeOfDay(then) : "";
   const kind =
     // Its group says it was made with Back up now.
     entry.kept_as === "until_next_backup"
@@ -481,7 +477,7 @@ function When({ data }: { data: BackupsPage }) {
     onSuccess: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
       setSaved(true);
-      say(t("when.saved", { time: timeOfDay(answer.daily_at) }));
+      say(t("when.saved", { time: clockTime(answer.daily_at) }));
     },
   });
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
@@ -493,7 +489,7 @@ function When({ data }: { data: BackupsPage }) {
         <Choose
           label={t("when.label")}
           value={data.daily_at}
-          choices={hours.map((hh) => ({ value: hh, label: timeOfDay(hh) }))}
+          choices={hours.map((hh) => ({ value: hh, label: clockTime(hh) }))}
           onChange={(value) => save.mutate(value)}
           error={fieldError(save.error, "daily_at")}
           disabled={save.isPending}

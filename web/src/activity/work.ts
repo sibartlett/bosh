@@ -5,10 +5,9 @@
 // on the server's clock, as quiet hours and nights are, so one page never
 // says two clocks; with no zone known yet, the viewer's.
 import { api, call, Failure } from "../api";
-import { count, date } from "../format";
+import { count, date, dayKey, timeOfDay } from "../format";
 import { i18n, locale, t } from "../i18n";
 import type { components } from "../schema";
-import { timeOf } from "./data";
 
 export type KindSummary = components["schemas"]["KindSummaryView"];
 export type Run = components["schemas"]["RunView"];
@@ -191,7 +190,7 @@ function hourIn(at: Date, zone?: string): number {
  * 6:00 AM", or "Next on Dec 3".
  */
 export function nextWords(at: Date, now = new Date(), zone?: string): string {
-  const time = timeOf(at, zone);
+  const time = timeOfDay(at, zone);
   const days = -daysAgo(at, now, zone);
   if (days === 0)
     return hourIn(at, zone) >= 18 ? t("activity:tasks.next.tonight", { time }) : t("activity:tasks.next.at", { time });
@@ -205,7 +204,7 @@ export function nextWords(at: Date, now = new Date(), zone?: string): string {
 
 /** When something ran, with its day where it isn't plain: "8:31 PM", "this morning, 3:00 AM", "last night, 3:00 AM", "Nov 22, 3:00 AM". */
 export function ranAt(at: Date, now = new Date(), zone?: string): string {
-  const time = timeOf(at, zone);
+  const time = timeOfDay(at, zone);
   const days = daysAgo(at, now, zone);
   if (days === 0)
     return hourIn(at, zone) < 12 && hourIn(now, zone) >= 12 ? t("activity:tasks.ran.morning", { time }) : time;
@@ -317,7 +316,7 @@ export function spanWords(ms: number): string {
 
 /** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */
 export function comingTime(at: Date, now: Date, zone?: string): string {
-  const time = timeOf(at, zone);
+  const time = timeOfDay(at, zone);
   const days = -daysAgo(at, now, zone);
   if (days <= 0 || (days === 1 && hourIn(at, zone) < 6 && hourIn(now, zone) >= 12)) return time;
   if (days === 1) return t("activity:tasks.coming.tomorrow", { time });
@@ -337,33 +336,9 @@ export function nightState(start: Date, from: number, to: number, now: Date): "d
   return now.getTime() >= quietStart ? "now" : "later";
 }
 
-/** `at`'s day on `zone`'s calendar (the viewer's with none), as "2026-11-24". */
-export function dayKey(at: Date, zone: string | undefined): string {
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(at);
-  } catch {
-    return at.toDateString();
-  }
-}
-
 /** A night's day as the server's calendar has it: its noon's date. */
 export function nightKey(at: Date, zone: string | undefined): string {
-  const noonBefore = new Date(at.getTime() - 12 * 3_600_000);
-  try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone: zone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(noonBefore);
-  } catch {
-    return noonBefore.toDateString();
-  }
+  return dayKey(at.getTime() - 12 * 3_600_000, zone);
 }
 
 /**

@@ -9,15 +9,14 @@ import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Segmented } from "../account/parts";
 import { api, call } from "../api";
-import { count, date, percent } from "../format";
+import { count, date, dayKey, percent, timeOfDay } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { Button, controlClass, cx, Field, Icon, Problem, Skeleton, Spinner } from "../ui";
-import { jobsQuery, subjectWords, timeOf } from "./data";
+import { jobsQuery, subjectWords } from "./data";
 import { backgroundQuery } from "./background";
 import {
-  dayKey,
   daysAgo,
   nightKey,
   nightState,
@@ -332,8 +331,8 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
 
 /** A run's time: a span for one that took a minute or more. */
 function timeWords(row: Row, zone?: string): string {
-  if (row.ended.getTime() - row.started.getTime() < 60_000) return timeOf(row.ended, zone);
-  return t("activity:tasks.history.span", { from: timeOf(row.started, zone), to: timeOf(row.ended, zone) });
+  if (row.ended.getTime() - row.started.getTime() < 60_000) return timeOfDay(row.ended, zone);
+  return t("activity:tasks.history.span", { from: timeOfDay(row.started, zone), to: timeOfDay(row.ended, zone) });
 }
 
 /** Who keeps what was asked to try again. */
@@ -355,7 +354,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
       gave.length === 0
         ? t("tasks.history.nightMade")
         : gave.length === 1
-          ? t("tasks.history.nightGaveOnce", { time: timeOf(new Date(gave[0]!.ended), zone) })
+          ? t("tasks.history.nightGaveOnce", { time: timeOfDay(new Date(gave[0]!.ended), zone) })
           : t("tasks.history.nightGave", { count: gave.length });
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
@@ -598,10 +597,10 @@ function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: st
   const state = file.retry?.state;
   const trying = state === "waiting" || state === "making";
   const made = state === "made";
-  const ended = file.retry?.ended ? timeOf(new Date(file.retry.ended), zone) : "";
+  const ended = file.retry?.ended ? timeOfDay(new Date(file.retry.ended), zone) : "";
   return (
     <li className={cx("tk-row", trying ? "is-retrying" : !made && "is-failed")}>
-      <time dateTime={row.ended.toISOString()}>{timeOf(row.ended, zone)}</time>
+      <time dateTime={row.ended.toISOString()}>{timeOfDay(row.ended, zone)}</time>
       <span className="tk-what">
         <strong>{workName("previews")}</strong>
         <span>{file.library.name}</span>
@@ -901,5 +900,5 @@ function Nights() {
 function hourAt(h: number): string {
   const hour = ((h % 24) + 24) % 24;
   const whole = Math.floor(hour);
-  return timeOf(new Date(2000, 0, 1, whole, Math.round((hour - whole) * 60)));
+  return timeOfDay(new Date(2000, 0, 1, whole, Math.round((hour - whole) * 60)));
 }

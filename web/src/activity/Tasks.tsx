@@ -7,10 +7,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { count, duration } from "../format";
+import { count, duration, timeOfDay } from "../format";
 import { moveQuery } from "../movingIn/data";
 import { prefersStill, Problem, Skeleton, Stale } from "../ui";
-import { jobsQuery, timeOf } from "./data";
+import { jobsQuery } from "./data";
 import { cardModels, groupOf, GROUPS, TaskRow, useRetriesSaid } from "./TaskCards";
 import { TaskHistory } from "./TaskHistory";
 import { backgroundQuery, hourOf, noneMade } from "./background";
@@ -295,7 +295,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
     <Trans
       t={t}
       i18nKey={quietBusy === 0 ? "tasks.day.noneQuiet" : gaveWay ? "tasks.day.gaveWay" : "tasks.day.busyQuiet"}
-      values={{ busy: duration(quietBusy * 60_000), at: gaveWay ? timeOf(gaveWay.start, zone) : "" }}
+      values={{ busy: duration(quietBusy * 60_000), at: gaveWay ? timeOfDay(gaveWay.start, zone) : "" }}
       components={{ b: <b /> }}
     />
   );
@@ -303,7 +303,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
     ? t("tasks.day.nothing")
     : t(quietBusy === 0 ? "tasks.day.noneQuiet" : gaveWay ? "tasks.day.gaveWay" : "tasks.day.busyQuiet", {
         busy: duration(quietBusy * 60_000),
-        at: gaveWay ? timeOf(gaveWay.start, zone) : "",
+        at: gaveWay ? timeOfDay(gaveWay.start, zone) : "",
       }).replace(/<\/?b>/g, "");
   const bands: [number, number][] = [];
   slots.forEach((s, i) => {
@@ -370,7 +370,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
               {slots.map((s) => (
                 <tr key={s.start.toISOString()}>
                   <th scope="row">
-                    {s.quiet ? t("tasks.day.fromQuiet", { time: timeOf(s.start, zone) }) : timeOf(s.start, zone)}
+                    {s.quiet ? t("tasks.day.fromQuiet", { time: timeOfDay(s.start, zone) }) : timeOfDay(s.start, zone)}
                   </th>
                   <td>{s.playing ? t("tasks.day.minutes", { count: s.playing }) : "–"}</td>
                   <td>{s.busy ? t("tasks.day.minutes", { count: s.busy }) : "–"}</td>

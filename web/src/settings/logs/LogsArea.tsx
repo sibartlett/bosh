@@ -61,6 +61,7 @@ import {
   type Raise,
   type TimeChoice,
 } from "./data";
+import { dayKey, timeOfDay } from "../../format";
 import "./logs.css";
 import { placeName, PlacesCredit } from "../../places";
 
@@ -71,7 +72,6 @@ const LONG = 220;
 
 const clock = () =>
   new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-const shortClock = () => new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" });
 const longDay = () => new Intl.DateTimeFormat(locale(), { month: "long", day: "numeric" });
 
 function hms(iso: string): string {
@@ -82,18 +82,13 @@ function millis(iso: string): string {
   return iso.slice(20, 23);
 }
 
-/** The local day of a time: "2026-12-02". */
-function dayOf(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 function useDayName() {
   const { t } = useTranslation("settings");
   /** A day's name; `inSentence`, "today" rather than "Today". */
   return (day: string, inSentence = false) => {
-    const today = dayOf(new Date().toISOString());
-    const yesterday = dayOf(new Date(Date.now() - 864e5).toISOString());
+    const now = new Date();
+    const today = dayKey(now);
+    const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12));
     if (day === today) return inSentence ? t("logs.todayInSentence") : t("logs.today");
     if (day === yesterday) return inSentence ? t("logs.yesterdayInSentence") : t("logs.yesterday");
     return longDay().format(new Date(`${day}T12:00:00`));
@@ -470,7 +465,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
           className="mt-4"
           title={
             lines.length
-              ? t("logs.gone", { time: shortClock().format(new Date(lines[lines.length - 1]!.time)) })
+              ? t("logs.gone", { time: timeOfDay(new Date(lines[lines.length - 1]!.time)) })
               : t("logs.goneNow")
           }
           action={
@@ -585,7 +580,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
         onRaise={(area, level) => {
           setRaising(false);
           void changeLevels(raise(log, area, level)).then(() => {
-            const until = shortClock().format(new Date(Date.now() + 3600e3));
+            const until = timeOfDay(new Date(Date.now() + 3600e3));
             say(t("logs.raised.said", { area: area ? areaName(log, area) : t("logs.raised.everyArea"), time: until }));
           });
         }}
@@ -597,7 +592,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
 function RaisedStrip(props: { raise: Raise; log: LogName; base: string; onAnother: () => void; onBack: () => void }) {
   const { t } = useTranslation("settings");
   const area = props.raise.area ? areaName(props.log, props.raise.area) : t("logs.raised.everyArea");
-  const time = shortClock().format(new Date(props.raise.until));
+  const time = timeOfDay(new Date(props.raise.until));
   return (
     <div className="lg-raised mt-4" role="status">
       <Icon name="raise" className="size-[18px]" />
@@ -789,7 +784,7 @@ function Bar(props: {
       </p>
     );
   } else if (!live(filters)) {
-    const at = (value: string) => (value ? shortClock().format(new Date(value)) : "…");
+    const at = (value: string) => (value ? timeOfDay(new Date(value)) : "…");
     state = (
       <p className="lg-state">
         <Icon name="clock" className="size-4" />
@@ -867,7 +862,7 @@ function Top(props: { page: Loaded; filters: Filters; loading: boolean; onLoad: 
     );
   }
   const reaches = props.page.reaches;
-  const day = reaches ? dayName(dayOf(reaches), true) : "";
+  const day = reaches ? dayName(dayKey(reaches), true) : "";
   const first = props.page.lines[0];
   // The window reaches past the log's oldest line: it starts here.
   const startsHere = reaches && first && first.time === reaches;
@@ -895,12 +890,12 @@ function Days(props: {
   const dayName = useDayName();
   const days: [string, LogLine[]][] = [];
   for (const line of props.lines) {
-    const day = dayOf(line.time);
+    const day = dayKey(line.time);
     const last = days[days.length - 1];
     if (last && last[0] === day) last[1].push(line);
     else days.push([day, [line]]);
   }
-  const today = dayOf(new Date().toISOString());
+  const today = dayKey(new Date());
   const headed = days.length > 1 || days[0]?.[0] !== today;
   return (
     <>
@@ -1001,7 +996,7 @@ function Line(props: {
           <div>
             <dt>{t("logs.facts.written")}</dt>
             <dd>
-              {dayName(dayOf(line.time))}, {hms(line.time)}.{millis(line.time)}
+              {dayName(dayKey(line.time))}, {hms(line.time)}.{millis(line.time)}
             </dd>
           </div>
           <div>
@@ -1110,7 +1105,7 @@ function RaiseDialog(props: {
       setLevel("debug");
     }
   }, [props.open, props.log]);
-  const until = shortClock().format(new Date(Date.now() + 3600e3));
+  const until = timeOfDay(new Date(Date.now() + 3600e3));
   return (
     <Dialog
       open={props.open}
@@ -1247,7 +1242,7 @@ function RequestView({ id }: { id: string }) {
                 />
               </strong>{" "}
               {reaches
-                ? t("logs.request.notFoundLine", { day: dayName(dayOf(reaches), true) })
+                ? t("logs.request.notFoundLine", { day: dayName(dayKey(reaches), true) })
                 : t("logs.request.notFoundNoLog")}
             </p>
             <Link to="/settings/logs" className={buttonClass("secondary", "min-h-8")}>
@@ -1282,7 +1277,7 @@ function RequestView({ id }: { id: string }) {
             <dt>{t("logs.request.when")}</dt>
             <dd>
               {t("logs.request.whenRange", {
-                day: dayName(dayOf(first.time)),
+                day: dayName(dayKey(first.time)),
                 from: hms(first.time),
                 to: hms(last.time),
               })}

@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useParams } from "react-router";
 import { api, call, Failure } from "./api";
-import { count, date as formatDate } from "./format";
+import { count, longDate } from "./format";
 import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
@@ -69,13 +69,6 @@ function partIn(work: PersonWork): string {
         ? t("person:as", { characters: characters.join(" / ") })
         : t("person:cast");
   return [playing, [...new Set(jobs)].join(", ")].filter(Boolean).join(" · ");
-}
-
-/** "July 30, 1970", from `YYYY-MM-DD`. */
-function longDate(date: string): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  if (Number.isNaN(day.getTime())) return date;
-  return formatDate(day, { dateStyle: "long", timeZone: "UTC" });
 }
 
 /** A round photo, or their initials. */

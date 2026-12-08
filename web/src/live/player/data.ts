@@ -3,7 +3,7 @@
 // on and next), the channels either side for channel up and down, and
 // times behind live in words.
 import { api, call } from "../../api";
-import { clock } from "../../format";
+import { clock, timeOfDay } from "../../format";
 import { locale, t } from "../../i18n";
 import { episodeCode } from "../../shows/episodes";
 import type { ChannelView, ProgramView } from "../watch";
@@ -68,11 +68,6 @@ export function nowAndNext(
 export function programLine(program: Pick<ProgramView, "season" | "episode" | "subtitle">): string | null {
   const code = program.season != null && program.episode != null ? episodeCode(program.season, program.episode) : null;
   return [code, program.subtitle].filter(Boolean).join(" · ") || null;
-}
-
-/** A time of day as the language shown writes it: "8:00 PM". */
-export function timeOfDay(ms: number): string {
-  return new Date(ms).toLocaleTimeString(locale(), { hour: "numeric", minute: "2-digit" });
 }
 
 /** "8:00 – 9:00 PM", as the guide writes a program's time. */

@@ -2,7 +2,7 @@
 // Tasks and for Settings, which keeps the settings (DESIGN.md#background-work).
 // Without words of its own, so Settings can load it without Activity's.
 import { api, call, Failure, retry } from "../api";
-import { date } from "../format";
+import { timeOfDay } from "../format";
 
 /** Seek previews and quiet hours as the server has them (Settings shows them too). */
 export const backgroundQuery = {
@@ -14,7 +14,7 @@ export const backgroundQuery = {
 
 /** An hour on the server's clock as the language shown writes it: "2:00 AM". */
 export function hourOf(hour: number): string {
-  return date(new Date(2000, 0, 1, hour), { hour: "numeric", minute: "2-digit" });
+  return timeOfDay(new Date(2000, 0, 1, hour));
 }
 
 /**

@@ -11,10 +11,11 @@ import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
 import { buttonClass, Button, EmptyState, Icon, Notice } from "../ui";
 import { Dashboard } from "./Dashboard";
-import { sessionsQuery, timeOf } from "./data";
+import { sessionsQuery } from "./data";
 import { History } from "./History";
 import { NowPlaying } from "./NowPlaying";
 import { Tasks } from "./Tasks";
+import { timeOfDay } from "../format";
 import "../work.css";
 import "./activity.css";
 
@@ -77,7 +78,7 @@ function Head() {
         {lostAt === null ? (
           <span className="live">{t("live")}</span>
         ) : (
-          <span className="live is-stale">{t("updatedAt", { time: timeOf(lostAt) })}</span>
+          <span className="live is-stale">{t("updatedAt", { time: timeOfDay(lostAt) })}</span>
         )}
       </div>
       <nav className="section-links act-tabs" aria-label={t("tabs.label")}>
@@ -101,7 +102,7 @@ function Head() {
             </Button>
           }
         >
-          {t("lost.line", { time: timeOf(lostAt) })}
+          {t("lost.line", { time: timeOfDay(lostAt) })}
         </Notice>
       )}
     </>
