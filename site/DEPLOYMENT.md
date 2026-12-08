@@ -36,8 +36,12 @@ keys relative to that directory and the correct content types, including
 `/demo/media/` and supports byte ranges. It serves the demo shell for deep
 links under `/demo/`.
 
-Turn on **Always Use HTTPS** for the zone, so plain-HTTP requests redirect. Static
-responses carry HSTS from [`public/_headers`](public/_headers).
+The zone redirects plain HTTP and `www.bosh.media` to `https://bosh.media`: **Always
+Use HTTPS** is on, `www` has a proxied `AAAA 100::` record, and a redirect rule sends
+it to the apex with a 301. Static responses carry HSTS from
+[`public/_headers`](public/_headers), and the Worker adds it to its own.
+[`public/robots.txt`](public/robots.txt) sets the content signals: search and AI
+answers yes, AI training no.
 
 ## Screenshot refresh
 
