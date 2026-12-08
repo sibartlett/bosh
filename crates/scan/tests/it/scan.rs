@@ -1344,8 +1344,9 @@ async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
     assert_eq!(s.scan().await, Scanned::default(), "read once");
 }
 
-/// An NFO that gave nothing, read again and still saying nothing, takes
-/// nothing back: what another copy's NFO gave stays, that copy away or not.
+/// An NFO that gave nothing, read again and still saying nothing, or one
+/// that says nothing coming beside a file that had none, takes nothing
+/// back: what another copy's NFO gave stays while that copy is away.
 #[tokio::test]
 async fn an_nfo_that_gave_nothing_takes_nothing_back() {
     let s = setup().await;
@@ -1353,8 +1354,9 @@ async fn an_nfo_that_gave_nothing_takes_nothing_back() {
     s.text("Heat (1995)/Heat (1995).nfo", &HEAT_NFO.replace("</movie>", "<lockdata>true</lockdata></movie>"), OLD);
     s.file("Elsewhere/Heat (1995).mkv", 300_000);
     s.text("Elsewhere/Heat (1995).nfo", "not an NFO", OLD);
+    s.file("Third/Heat (1995).mkv", 300_000);
     s.scan().await;
-    assert_eq!(s.works().await, ["Heat (1995): 2/2"]);
+    assert_eq!(s.works().await, ["Heat (1995): 3/3"]);
     let files = s.catalog.location_files(s.location).await.unwrap();
     let elsewhere = files.iter().find(|f| f.path == "Elsewhere/Heat (1995).mkv").unwrap();
     // The copy whose NFO gave the fields is away.
@@ -1368,11 +1370,16 @@ async fn an_nfo_that_gave_nothing_takes_nothing_back() {
     let nfo = elsewhere.nfo.clone().unwrap();
     assert!(!nfo.said);
     s.catalog.set_nfo(elsewhere.id, Some(&nfo), None, &name_of).await.unwrap();
+    let kept = (Some("A group of professional bank robbers start to feel the heat.".to_owned()), true);
     let (summary, _, _, _, locked) = s.work_fields("Heat").await;
-    assert_eq!(
-        (summary.as_deref(), locked),
-        (Some("A group of professional bank robbers start to feel the heat."), true)
-    );
+    assert_eq!((summary, locked), kept);
+    // A file with no NFO gains one that says nothing.
+    let third = files.iter().find(|f| f.path == "Third/Heat (1995).mkv").unwrap();
+    assert!(third.nfo.is_none());
+    let junk = catalog::NfoSidecar { path: "Third/Heat (1995).nfo".into(), size: 10, ..catalog::NfoSidecar::default() };
+    s.catalog.set_nfo(third.id, Some(&junk), None, &name_of).await.unwrap();
+    let (summary, _, _, _, locked) = s.work_fields("Heat").await;
+    assert_eq!((summary, locked), kept);
 }
 
 /// Saved videos often share a title and year: an episode's entry names
