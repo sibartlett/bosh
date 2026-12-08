@@ -110,6 +110,17 @@ test("a width is ignored for media other than pictures", async () => {
   expect(response.headers.get("ETag")).toBe('"video"');
 });
 
+test("a copy that can't be read is an error, not the whole picture", async () => {
+  const stored = bucket({ "hero-poster.jpg": poster });
+  const failing = {
+    head: stored.head,
+    get: (key: string, options?: { range?: Headers }) =>
+      key.endsWith(".w240.webp") ? Promise.reject(new Error("get: internal error (10001)")) : stored.get(key, options),
+  };
+  const request = new Request("https://bosh.media/demo/media/hero-poster.jpg?width=240");
+  await expect(worker.fetch(request, { DEMO_MEDIA: failing })).rejects.toThrow("10001");
+});
+
 test("a range of a sized copy is a range of the copy", async () => {
   const response = await get("sintel-poster.jpg?width=240", { Range: "bytes=100-199" });
   expect(response.status).toBe(206);
