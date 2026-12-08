@@ -139,9 +139,11 @@ export interface LiveChannel {
 }
 
 /** The demo's channels, in channel order. */
-export const lineup: LiveChannel[] = channelGroups.flatMap(({ id: group }, g) =>
-  names[group].map((name, n) => {
-    const i = g * names[group].length + n;
+export const lineup: LiveChannel[] = channelGroups
+  .flatMap(({ id: group }, g) =>
+    names[group].map((name, n) => ({ group, name, number: String((g + 1) * 100 + n + 1) })),
+  )
+  .map(({ group, name, number }, i) => {
     if (i === 0) {
       return {
         id: channelId,
@@ -161,7 +163,7 @@ export const lineup: LiveChannel[] = channelGroups.flatMap(({ id: group }, g) =>
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, ""),
-      number: String((g + 1) * 100 + n + 1),
+      number,
       name,
       group,
       offset: ((i * 15) % 60) * minute,
@@ -170,8 +172,14 @@ export const lineup: LiveChannel[] = channelGroups.flatMap(({ id: group }, g) =>
         minutes: lengths[(i + k * 3) % lengths.length]!,
       })),
     };
-  }),
-);
+  });
+
+/** The channel after (or before) `id` in channel order, round at the ends; undefined for one the demo hasn't. */
+export function stepChannel(id: string, direction: "next" | "previous"): LiveChannel | undefined {
+  const at = lineup.findIndex((c) => c.id === id);
+  if (at < 0) return;
+  return lineup[(at + (direction === "next" ? 1 : -1) + lineup.length) % lineup.length];
+}
 
 const built = new WeakMap<Assets, ReturnType<typeof build>>();
 

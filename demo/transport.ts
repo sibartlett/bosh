@@ -123,12 +123,16 @@ export function createTransport(
       const started = channelCasting?.start(body.device, body.channel);
       if (!started) return missing();
       if (body.replaces) live.release(body.replaces);
+      live.watched(started.channel.id);
       return json(started);
     }
     if (method === "POST" && path === "/api/v1/cast/channel/step") {
       const body = (await request.json()) as Schema["ChannelStepBody"];
+      if (body.direction !== "next" && body.direction !== "previous") return badRequest("Say next or previous.");
       const started = channelCasting?.step(body.device, body.direction);
-      return started ? json(started) : missing();
+      if (!started) return missing();
+      live.watched(started.channel.id);
+      return json(started);
     }
     if (method === "POST" && path === "/api/v1/auth/switch") {
       const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
@@ -145,7 +149,7 @@ export function createTransport(
       undo.clear();
       profile = next.id;
       // Every key, so nothing of the last profile's stays.
-      Object.assign(state, { ratings: {}, favorites: [], recentChannels: [], pins: undefined }, load(profile));
+      Object.assign(state, { ratings: {}, favorites: [], recentChannels: [] }, load(profile));
       selectProfile(profile);
       return json(signedIn(profile));
     }

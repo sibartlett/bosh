@@ -4,7 +4,7 @@ import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
 import type { Assets } from "./catalog";
 import { devices } from "./devices";
-import { lineup, schedule } from "./schedule";
+import { lineup, schedule, stepChannel } from "./schedule";
 
 type Schema = components["schemas"];
 /** What a device can do while it plays a work rather than the channel. */
@@ -134,13 +134,10 @@ export function startDevices(assets: Assets): LiveCasting {
       return started;
     },
     step(device, direction) {
-      // The lineup's order, round at the ends.
       const target = findTarget(device);
       const cast = target && casting.get(target.id);
-      if (!cast) return;
-      const at = lineup.findIndex((c) => c.id === cast.channel.id);
-      const next = lineup[(at + (direction === "next" ? 1 : -1) + lineup.length) % lineup.length]!;
-      return this.start(target.id, next.id);
+      const next = cast && stepChannel(cast.channel.id, direction);
+      return next && this.start(target.id, next.id);
     },
     clear() {
       if (casting.size === 0) return;

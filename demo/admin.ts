@@ -259,23 +259,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
         providers: [],
       })),
     },
-    "/api/v1/live/lineup": {
-      counts: { all: channels.length, shown: channels.length, hidden: 0, no_guide: 0, offline: 0 },
-      total: channels.length,
-      items: channels.map((channel) => ({
-        id: channel.id,
-        number: channel.number,
-        name: channel.name,
-        shown: true,
-        hidden: false,
-        offline: false,
-        ...channelArtwork,
-        twin: false,
-        set: [],
-        feeds: [],
-        apart: [],
-      })),
-    },
     "/api/v1/live/discover": noItems,
     "/api/v1/live/schedule": { items: [scheduled] },
     "/api/v1/live/recordings": { items: [recorded], total: 1 },
@@ -361,6 +344,37 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
   };
   if (Object.hasOwn(data, path)) return data[path as keyof ReadFixtures];
   switch (path) {
+    case "/api/v1/live/lineup": {
+      // Every channel is shown, online and on the demo guide: only Shown and All have any.
+      const group = url.searchParams.get("group");
+      const q = url.searchParams.get("q")?.trim();
+      const matching = channels.filter(
+        (c) =>
+          (!group || c.group === group) && (!q || c.name.toLowerCase().includes(q.toLowerCase()) || c.number === q),
+      );
+      const state = url.searchParams.get("state");
+      const items = !state || state === "shown" ? matching : [];
+      return {
+        counts: { all: matching.length, shown: matching.length, hidden: 0, no_guide: 0, offline: 0 },
+        total: items.length,
+        items: items.map((channel) => ({
+          id: channel.id,
+          number: channel.number,
+          name: channel.name,
+          group: channel.group,
+          guide: "demo-guide",
+          guide_channel: channel.number,
+          shown: true,
+          hidden: false,
+          offline: false,
+          ...channelArtwork,
+          twin: false,
+          set: [],
+          feeds: [],
+          apart: [],
+        })),
+      } satisfies Schema["EditorPage"];
+    }
     case `/api/v1/live/rules/${rule.id}`:
       return rule;
     case `/api/v1/live/recordings/${recorded.id}`:

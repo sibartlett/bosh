@@ -425,9 +425,45 @@ test("the guide pages through every channel, by group, search, number and favori
   expect(watching.stream).toEndWith(`/live/${starred}.m3u8`);
   expect(watching.state.channel.id).toBe(starred);
   expect((await get(`/live/channels?recent=true`)).items[0].id).toBe(starred);
+  expect(await get("/live/start")).toMatchObject({ groups: [groups.items[0].id], pinned: false, recent: true });
+});
 
-  expect(await (await send("PUT", "/live/pins", { groups: [group.id, "nope"] })).json()).toEqual({
-    groups: [group.id],
+test("the guide's filters and stars answer as the server does", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (method: string, path: string) => fetch(url(path), { method });
+  const names = async (path: string) => (await get(path)).items.map((channel: { number: string }) => channel.number);
+
+  // Favorites in channel order, starring twice changes nothing, and the answers carry no body.
+  expect((await send("PUT", "/live/channels/pocket-pictures/favorite")).status).toBe(204);
+  await send("PUT", "/live/channels/animation-shorts/favorite");
+  await send("PUT", "/live/channels/pocket-pictures/favorite");
+  expect(await names("/live/channels?favorites=true")).toEqual(["101", "305"]);
+  expect((await get("/live/channels?favorites=false")).total).toBe((await get("/live/channels")).total);
+  expect((await send("PUT", "/live/channels/no-such/favorite")).status).toBe(404);
+  expect((await send("DELETE", "/live/channels/no-such/favorite")).status).toBe(204);
+
+  // A number matches exactly.
+  expect(await names("/live/channels?q=10")).toEqual([]);
+  expect(await names("/live/channels?q=101")).toEqual(["101"]);
+
+  expect((await fetch(url("/live/guide?from=0&to=400000000"))).status).toBe(422);
+  const lineup = await get("/live/lineup?group=demo-family");
+  expect(lineup.total).toBe(7);
+  expect(lineup.items.every((c: { group: string; guide: string }) => c.group === "demo-family" && c.guide)).toBe(true);
+  expect((await get("/live/lineup?state=no_guide")).total).toBe(0);
+});
+
+test("casting a channel puts it in Recently watched, and a step must say which way", async () => {
+  const device = "cast:demo-den";
+  const started = { device, channel: { id: "llama-land", name: "Llama Land", number: "203" }, session: "demo-cast" };
+  const fetch = createTransport(assets, Promise.resolve(true), {
+    start: () => started,
+    step: () => started,
+    clear: () => {},
   });
-  expect(await get("/live/start")).toMatchObject({ groups: [group.id], pinned: true, recent: true });
+  const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
+  await post("/cast/channel", { device, channel: "llama-land" });
+  expect((await (await fetch(url("/live/channels?recent=true"))).json()).items[0].id).toBe("llama-land");
+  expect((await post("/cast/channel/step", { device, direction: "up" })).status).toBe(400);
 });

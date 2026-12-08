@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { channelId, lineup, liveLineup, schedule } from "./schedule";
+import { channelId, lineup, liveLineup, schedule, stepChannel } from "./schedule";
 
 const clocks = schedule(
   Object.fromEntries(
@@ -56,4 +56,13 @@ test("every channel streams from its own timetable", () => {
   expect(other.playlist(start)).toContain("#EXTM3U");
   expect(other.playlist(start)).not.toBe(clock.playlist(start));
   expect(clocks.channel("no-such-channel")).toBeUndefined();
+});
+
+test("channel up and down go round the lineup at both ends", () => {
+  const first = lineup[0]!;
+  const last = lineup.at(-1)!;
+  expect(stepChannel(first.id, "previous")).toBe(last);
+  expect(stepChannel(last.id, "next")).toBe(first);
+  expect(stepChannel(first.id, "next")).toBe(lineup[1]);
+  expect(stepChannel("no-such-channel", "next")).toBeUndefined();
 });

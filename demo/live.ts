@@ -7,12 +7,12 @@ import type { State } from "./state";
 
 type Schema = components["schemas"];
 type Query = URLSearchParams;
+/** A boolean filter: on only when it says true. */
+const flag = (query: Query, name: string) => query.get(name) === "true";
 
 /** The station marks have backgrounds of their own. */
 export const channelArtwork = { logo: true, logo_plate: "panel" } as const;
 
-/** The channels the first look shows as watched most in the home this week. */
-const watchedMost = ["animation-shorts", "little-screen", "shorts-24", "sunny-side", "night-owl"];
 /** How many channels Recently watched keeps. */
 const recentAtMost = 20;
 
@@ -53,20 +53,19 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
     }));
   }
 
-  /** The channels a view shows, in its order: a group, Favorites, Recently watched, watched most, or a search. */
+  /** The channels a view shows, in its order: a group, Favorites, Recently watched, or a search. */
   function view(query: Query): LiveChannel[] {
-    const pick = (ids: readonly string[]) => ids.flatMap((id) => byId(id) ?? []);
-    let channels = query.has("favorites")
-      ? pick(favorites())
-      : query.has("recent")
-        ? pick(recent())
-        : query.has("watched_most")
-          ? pick(watchedMost)
-          : lineup;
+    // Favorites in channel order, as the server lists them; Recently watched, most recent first.
+    let channels = flag(query, "favorites")
+      ? lineup.filter((c) => favorites().includes(c.id))
+      : flag(query, "recent")
+        ? recent().flatMap((id) => byId(id) ?? [])
+        : lineup;
     const group = query.get("group");
     if (group) channels = channels.filter((c) => c.group === group);
-    const q = query.get("q")?.trim().toLowerCase();
-    if (q) channels = channels.filter((c) => c.name.toLowerCase().includes(q) || c.number.startsWith(q));
+    // A name, or exactly a number.
+    const q = query.get("q")?.trim();
+    if (q) channels = channels.filter((c) => c.name.toLowerCase().includes(q.toLowerCase()) || c.number === q);
     return channels;
   }
 
@@ -76,6 +75,12 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
     const limit = Math.min(most, Math.max(1, Number(query.get("limit")) || 100));
     const next = from + limit < items.length ? String(from + limit) : null;
     return { items: items.slice(from, from + limit), next };
+  }
+
+  /** A channel tuned here or cast: first in Recently watched. */
+  function watched(id: string) {
+    state.recentChannels = [id, ...recent().filter((other) => other !== id)].slice(0, recentAtMost);
+    save();
   }
 
   function sessionState(session: string, report?: Schema["LiveReportBody"]): Schema["LiveSessionState"] {
@@ -107,7 +112,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
             items: channelGroups.map((group, index) => ({
               ...group,
               channels: lineup.filter((c) => c.group === group.id).length,
-              pinned: state.pins?.includes(group.id) ?? false,
+              pinned: false,
               start_here: index === 0,
             })),
           } satisfies Schema["Groups"]);
@@ -115,8 +120,8 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
           return json({
             favorites: favorites().length > 0,
             recent: recent().length > 0,
-            groups: state.pins ?? [channelGroup.id],
-            pinned: state.pins !== undefined,
+            groups: [channelGroup.id],
+            pinned: false,
           } satisfies Schema["Start"]);
         case "/api/v1/live/channels": {
           const channels = view(query);
@@ -135,7 +140,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
           const from = Number(query.get("from"));
           const to = Number(query.get("to"));
           if (!(Number.isFinite(from) && Number.isFinite(to) && to > from && to - from <= 3 * 86_400_000)) {
-            return json({ code: "bad_request", message: "The window is at most three days." }, { status: 400 });
+            return json({ code: "invalid", message: "The window is at most three days." }, { status: 422 });
           }
           const only = query.get("channel");
           const channels = only ? lineup.filter((c) => c.id === only) : view(query);
@@ -148,19 +153,18 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
         }
       }
     }
-    if (request.method === "PUT" && url.pathname === "/api/v1/live/pins") {
-      const { groups } = (await request.json()) as Schema["Pins"];
-      state.pins = groups.filter((id) => channelGroups.some((group) => group.id === id)).slice(0, 8);
-      save();
-      return json({ groups: state.pins } satisfies Schema["Pins"]);
-    }
     const favorite = /^\/api\/v1\/live\/channels\/([^/]+)\/favorite$/.exec(url.pathname);
-    if (favorite && byId(favorite[1]!) && (request.method === "PUT" || request.method === "DELETE")) {
+    if (favorite && (request.method === "PUT" || request.method === "DELETE")) {
       const id = favorite[1]!;
+      if (!byId(id)) {
+        return request.method === "PUT"
+          ? json({ code: "not_found", message: "There's no such channel." }, { status: 404 })
+          : new Response(null, { status: 204 });
+      }
       const others = favorites().filter((starred) => starred !== id);
       state.favorites = request.method === "PUT" ? [...others, id] : others;
       save();
-      return json({});
+      return new Response(null, { status: 204 });
     }
     const watch = /^\/api\/v1\/live\/channels\/([^/]+)\/watch$/.exec(url.pathname);
     if (request.method === "POST" && watch && byId(watch[1]!)) {
@@ -171,8 +175,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
         );
       }
       const id = watch[1]!;
-      state.recentChannels = [id, ...recent().filter((watched) => watched !== id)].slice(0, recentAtMost);
-      save();
+      watched(id);
       const session = newUuid();
       sessions.set(session, id);
       const stream = demoUrl(`live/${id}.m3u8`);
@@ -197,6 +200,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
   }
   return {
     request: requestLive,
+    watched,
     release: (session: string) => sessions.delete(session),
     clear: () => sessions.clear(),
   };
