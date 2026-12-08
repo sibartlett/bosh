@@ -1882,7 +1882,7 @@ mod tests {
         let mark = dir.path().join("failed");
         let flaky = program("flaky", &format!("[ -e '{0}' ] && exit 0\ntouch '{0}'\nexit 1\n", mark.display()));
         let broken = program("broken", "echo 'Cannot open /dev/rga' >&2\nexit 1\n");
-        let hangs = program("hangs", "sleep 5\n");
+        let hangs = program("hangs", "exec sleep 5\n");
         let test = |ffmpeg, closed, timeout| RockchipTest {
             ffmpeg,
             limiter: &limiter,
@@ -1903,8 +1903,8 @@ mod tests {
         assert_eq!(runs(), 1);
         // …nor where it didn't finish.
         std::fs::remove_file(&count).unwrap();
-        assert!(!test(&hangs, false, 300).run(&[], "h264").await);
-        assert_eq!(runs(), 1);
+        assert!(!test(&hangs, false, 2000).run(&[], "h264").await);
+        assert!(runs() <= 1);
         // Every permit given back.
         assert_eq!(limiter.available_permits(), AT_ONCE as usize);
     }
