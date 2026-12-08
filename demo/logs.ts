@@ -1,4 +1,5 @@
 import type { components } from "../web/src/schema";
+import { json } from "./respond";
 
 type Schema = components["schemas"];
 type Log = "server" | "transcoder";
@@ -44,7 +45,7 @@ export function demoLogs(started: number) {
   return ({ pathname, searchParams: query }: URL): Response | undefined => {
     const requestPath = /^\/api\/v1\/server\/logs\/requests\/([^/]+)$/.exec(pathname);
     if (requestPath)
-      return Response.json({
+      return json({
         lines: lines.filter((line) => line.request === requestPath[1]),
         server_reaches: reaches("server"),
         transcoder_reaches: reaches("transcoder"),
@@ -86,7 +87,7 @@ export function demoLogs(started: number) {
 
     const limit = Math.max(1, Math.min(1000, Number(query.get("limit")) || 200));
     const page = matching.slice(-limit);
-    return Response.json({
+    return json({
       lines: page,
       earlier: page.length < matching.length ? page[0]?.at : null,
       end: lines.at(-1)!.at,

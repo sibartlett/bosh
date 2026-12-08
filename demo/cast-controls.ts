@@ -1,6 +1,7 @@
 import { api, call } from "../web/src/api";
-import { chooseTarget, currentRemote, setLocalTargets, type Command, type Target } from "../web/src/remote/socket";
+import { setLocalTargets, type Command, type Target } from "../web/src/remote/socket";
 import type { components } from "../web/src/schema";
+import { newUuid } from "../web/src/profile";
 import type { Assets } from "./catalog";
 import { devices } from "./devices";
 import { channel } from "./live";
@@ -102,9 +103,6 @@ export function startDevices(assets: Assets): LiveCasting {
     throw new Error("This device control is unavailable in the demo.");
   }
 
-  const chosen = currentRemote().chosen;
-  const previous = targets.find(({ device }) => device === chosen?.id);
-  if (previous) chooseTarget(previous);
   publish();
   return {
     start(device, channelId) {
@@ -115,7 +113,7 @@ export function startDevices(assets: Assets): LiveCasting {
       const started = {
         device: target.id,
         channel: { id: channel.id, name: channel.name, number: channel.number },
-        session: crypto.randomUUID(),
+        session: newUuid(),
       };
       casting.set(target.id, started);
       const google = target.kind === "google_cast";

@@ -14,6 +14,8 @@ demo/dist/
 demo/public/media/
 demo/public/live-worker.js
 site/dist/
+site/.astro/
+site/.wrangler/
 target/
 bun.lock
 

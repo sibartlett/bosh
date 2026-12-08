@@ -1,4 +1,5 @@
 import type { components } from "../web/src/schema";
+import { newUuid } from "../web/src/profile";
 import { catalog, mediaUrl, movies, showId, showTitle, type Assets } from "./catalog";
 import type { LiveCasting } from "./cast-controls";
 import { serverRead } from "./admin";
@@ -9,20 +10,19 @@ import { mediaViews } from "./media-views";
 import { videoFile } from "./media-format";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
+import { json } from "./respond";
 import { load, save, selectedProfile, selectProfile, type WatchState } from "./state";
 
 type Schema = components["schemas"];
 const unavailable = () =>
-  Response.json(
+  json(
     {
       code: "forbidden",
       message: "This action is unavailable in the demo.",
     },
     { status: 403 },
   );
-const json = Response.json;
-const missing = () =>
-  Response.json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
+const missing = () => json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
 
 export function createTransport(
   assets: Assets,
@@ -58,7 +58,20 @@ export function createTransport(
     const episode = data.filmById(id)?.episode;
     return episode ? data.episodes.find((film) => film.episode?.number === episode.number + 1) : undefined;
   };
-  const undo = new Map<string, WatchState | undefined>();
+  // Each mark's undo: the marks it changed, as they were.
+  const undo = new Map<string, Map<string, WatchState | undefined>>();
+  const mark = (ids: string[], watched: boolean, restore?: string | null) => {
+    const restored = restore ? undo.get(restore) : undefined;
+    const token = newUuid();
+    undo.set(token, new Map(ids.map((id) => [id, state.watch[id]])));
+    for (const id of ids) {
+      state.watch[id] = restored?.has(id)
+        ? (restored.get(id) ?? { position: 0, watched: false })
+        : { position: 0, watched, hidden: false };
+    }
+    save(state, profile);
+    return token;
+  };
 
   return async (input, init) => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
@@ -116,7 +129,7 @@ export function createTransport(
     if (method === "GET") {
       switch (path) {
         case "/api/v1/auth/setup":
-          return json({ needed: false });
+          return json({ needed: false, keys_needed: false, docker: false } satisfies Schema["SetupState"]);
         case "/api/v1/me":
           return json(signedIn(profile));
         case "/api/v1/server":
@@ -141,12 +154,17 @@ export function createTransport(
           return json({ items: [playlist] });
         case `/api/v1/playlists/${playlist.id}`:
           return json(playlist);
-        case `/api/v1/playlists/${playlist.id}/entries`:
-          return json({ items: entries() } satisfies Schema["EntryList"]);
+        case `/api/v1/playlists/${playlist.id}/entries`: {
+          const items = entries();
+          return json({ items, total: items.length } satisfies Schema["EntryPage"]);
+        }
         case `/api/v1/collections/${collection.id}`:
           return json(collection);
         case `/api/v1/collections/${collection.id}/artwork`:
-          return json({ kinds: [] });
+          return json({
+            poster: { chosen: "automatic", works: [], automatic: collection.poster ?? null },
+            backdrop: { chosen: "automatic", works: [] },
+          } satisfies Schema["CollectionArtwork"]);
         case `/api/v1/collections/${collection.id}/works`:
           return json({ items: data.movieIds.map(data.card), total: collection.count });
         case "/api/v1/search": {
@@ -182,7 +200,7 @@ export function createTransport(
           }
           const items = [...counts]
             .sort(([first], [second]) => first.localeCompare(second))
-            .map(([name, count]) => ({ name, count }));
+            .map(([name, works]) => ({ name, works }) satisfies Schema["GenreInfo"]);
           return json({ items });
         }
         const genre = url.searchParams.get("genre");
@@ -287,7 +305,7 @@ export function createTransport(
       const body = (await request.json()) as Schema["PlayBody"];
       const film = data.filmById(body.work);
       if (!film) return missing();
-      const session = crypto.randomUUID();
+      const session = newUuid();
       sessions.set(session, film.id);
       return json({
         session,
@@ -336,7 +354,17 @@ export function createTransport(
         },
       } satisfies Schema["ReportAnswer"]);
     }
-    const change = /^\/api\/v1\/works\/([^/]+)\/(my-list|hidden|watched)$/.exec(path);
+    const episodesMark = new RegExp(`^/api/v1/shows/${showId}(?:/seasons/1)?/watched$`).test(path);
+    if (method === "PUT" && episodesMark && data.detail(showId)) {
+      const body = (await request.json()) as Schema["EpisodesChange"];
+      const ids = data.episodes.map((film) => film.id);
+      const token = mark(ids, !!body.watched, body.restore);
+      return json({
+        episodes: ids.map((id) => ({ id, watched: state.watch[id]?.watched ?? false })),
+        undo: token,
+      } satisfies Schema["EpisodesMarked"]);
+    }
+    const change = /^\/api\/v1\/works\/([^/]+)\/(my-list|hidden|watched|rating)$/.exec(path);
     if (method === "PUT" && change && data.detail(change[1]!)) {
       const id = change[1]!;
       const previous = state.watch[id];
@@ -354,15 +382,17 @@ export function createTransport(
         save(state, profile);
         return json({ hidden: body.hidden, was_hidden: previous?.hidden ?? false });
       }
-      const token = crypto.randomUUID();
-      undo.set(token, previous);
-      state.watch[id] =
-        body.restore && undo.has(body.restore)
-          ? (undo.get(body.restore) ?? { position: 0, watched: false })
-          : { position: 0, watched: body.watched, hidden: false };
-      save(state, profile);
+      if (change[2] === "rating") {
+        const { rating } = body as Schema["RatingChange"];
+        const was_rating = state.ratings?.[id] ?? null;
+        const { [id]: _, ...others } = state.ratings ?? {};
+        state.ratings = rating ? { ...others, [id]: rating } : others;
+        save(state, profile);
+        return json({ rating: rating ?? null, was_rating } satisfies Schema["RatingState"]);
+      }
+      const token = mark([id], body.watched, body.restore);
       return json({
-        watched: state.watch[id].watched,
+        watched: state.watch[id]!.watched,
         was_watched: previous?.watched ?? false,
         resume: data.resume(id),
         undo: token,

@@ -2,13 +2,14 @@ name: Web
 
 # The web client's checks (specs/practices.md#ci): its API client generated
 # from the server's OpenAPI document, the types, the formatting, the tests
-# and the build.
+# and the build. Then the demo's types and tests, as it runs the client.
 # On pull requests and pushes to main that change the client or the
 # document, and by hand.
 on:
   pull_request:
     paths:
       - web/**
+      - demo/**
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -19,6 +20,7 @@ on:
     branches: [main]
     paths:
       - web/**
+      - demo/**
       - crates/api/openapi.json
       - package.json
       - bun.lock
@@ -57,3 +59,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run build
+      - run: bun run check
+        working-directory: demo
+      - run: bun test
+        working-directory: demo

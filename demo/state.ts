@@ -12,6 +12,8 @@ export interface WatchState {
 export interface State {
   watch: Record<string, WatchState>;
   list: string[];
+  /** The profile's own ratings, 1 to 10, by work. */
+  ratings?: Record<string, number>;
 }
 
 const fresh = (): State => ({

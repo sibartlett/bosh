@@ -1,6 +1,8 @@
 import type { components } from "../web/src/schema";
+import { newUuid } from "../web/src/profile";
 import { demoUrl, type Assets } from "./catalog";
 import { channelId, schedule } from "./schedule";
+import { json } from "./respond";
 
 type Schema = components["schemas"];
 export const channelGroup = { id: "demo-channels", name: "Open Movies" };
@@ -19,7 +21,6 @@ export const channel: Schema["ChannelView"] = {
 export function liveApi(assets: Assets, ready: Promise<boolean>) {
   const clock = schedule(assets);
   const sessions = new Set<string>();
-  const json = Response.json;
   function programmes(from: number, to: number): Schema["ProgramView"][] {
     return clock.programmes(from, to).map((programme) => ({
       ...programme,
@@ -81,7 +82,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>) {
           { status: 503 },
         );
       }
-      const session = crypto.randomUUID();
+      const session = newUuid();
       sessions.add(session);
       const stream = demoUrl(`live/${channel.id}.m3u8`);
       return json(
@@ -127,6 +128,7 @@ export async function startLive(): Promise<boolean> {
       };
       navigator.serviceWorker.addEventListener("controllerchange", changed);
       changed();
+      if (!navigator.serviceWorker.controller) registration.active?.postMessage("claim");
     });
   } catch {
     return false;

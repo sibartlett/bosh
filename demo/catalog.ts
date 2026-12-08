@@ -120,6 +120,7 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
       in_my_list: state.list.includes(id),
       watched: seen(id),
       resume: resume(id),
+      rating: state.ratings?.[id] ?? null,
     };
     if (id === showId && showVisible)
       return {

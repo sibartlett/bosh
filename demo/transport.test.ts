@@ -190,7 +190,7 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   expect(agent.backdrop.address).toEndWith("/media/agent-327.jpg");
   expect(liveLineup).not.toContain("agent-327");
   expect((await get("/collections/demo-open-movies/works")).total).toBe(total);
-  expect((await get("/libraries/movies/genres")).items).toContainEqual({ name: "Science Fiction", count: 4 });
+  expect((await get("/libraries/movies/genres")).items).toContainEqual({ name: "Science Fiction", works: 4 });
   expect((await get("/libraries/movies/works?genre=Science+Fiction")).items.map((work) => work.id)).toEqual([
     "charge",
     "tears-of-steel",
@@ -293,4 +293,26 @@ test("admin logs show sample activity and TMDB exposes only a masked key", async
     config: {},
     health: { state: "online" },
   });
+});
+
+test("a viewer marks a whole show, puts it back, and rates a work", async () => {
+  const fetch = transport();
+  const put = async (path: string, body: unknown) =>
+    (await fetch(url(path), { method: "PUT", body: JSON.stringify(body) })).json();
+  const before = (await (await fetch(url("/shows/caminandes"))).json()).watched;
+  const marked = await put("/shows/caminandes/watched", { watched: true });
+  expect(marked.episodes.length).toBeGreaterThan(0);
+  expect(marked.episodes.every((episode: { watched: boolean }) => episode.watched)).toBe(true);
+  await put("/shows/caminandes/seasons/1/watched", { restore: marked.undo });
+  expect((await (await fetch(url("/shows/caminandes"))).json()).watched).toBe(before);
+
+  expect(await put("/works/sintel/rating", { rating: 8 })).toEqual({ rating: 8, was_rating: null });
+  expect((await (await fetch(url("/works/sintel"))).json()).rating).toBe(8);
+  expect(await put("/works/sintel/rating", { rating: null })).toEqual({ rating: null, was_rating: 8 });
+});
+
+test("a collection's artwork answers as the editor reads it", async () => {
+  const artwork = await (await transport()(url("/collections/demo-open-movies/artwork"))).json();
+  expect(artwork.poster.chosen).toBe("automatic");
+  expect(artwork.backdrop.works).toEqual([]);
 });
