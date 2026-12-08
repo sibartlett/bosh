@@ -979,7 +979,9 @@ impl Plan {
                             .gpu_pipelines
                             .iter()
                             .filter(|p| hdr.is_none() || p.accel == HwAccel::Nvenc || p.main10.contains(&key))
-                            .filter(|p| p.accel != HwAccel::Rkmpp || rga)
+                            // Rockchip's frames come to memory too, for a
+                            // software encoder standing in for MPP's.
+                            .filter(|p| p.accel != HwAccel::Rkmpp || (rga && p.to_memory.contains(&key)))
                             .find(|p| p.accel == encoder.accel && p.codecs.contains(&key))
                             .map_or(Pipeline::Software, |p| match p.accel {
                                 HwAccel::Amf => Pipeline::D3d11 { encode_on_gpu: true },
@@ -1095,6 +1097,8 @@ impl Plan {
                             // these codecs' decoders; the start-up log says
                             // which Docker option is missing.
                             "Rockchip's MPP can't read the device tree, so it decodes no HEVC, VP9 or AV1".to_owned()
+                        } else if !rkmpp_to_memory && rkmpp.is_some_and(|p| p.codecs.contains(&key)) {
+                            format!("no start-up test showed RGA bringing {key} to memory")
                         } else if !rkmpp_to_memory {
                             format!("no start-up test showed Rockchip's decoder taking {key}")
                         } else {
@@ -4145,6 +4149,19 @@ mod tests {
             assert!(args.contains("scale_rkrga=w=1920:h=1080") && args.contains("hwdownload"), "{args}");
             assert!(args.contains("-c:v h264_rkmpp"), "{args}");
         }
+    }
+
+    #[test]
+    fn rockchip_stays_off_the_chip_where_its_frames_never_reached_memory() {
+        // Straight into its encoder passed, to memory didn't: a software
+        // encoder standing in would get frames it can't read, so the CPU
+        // decodes, and says what failed.
+        let mut ff = rockchip(&["hevc"], &[]);
+        ff.caps.gpu_pipelines[0].to_memory.clear();
+        let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ff, None).unwrap();
+        let v = plan.video.as_ref().unwrap();
+        assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Software, None));
+        assert_eq!(cpu_decoding(&plan).as_deref(), Some("no start-up test showed RGA bringing hevc to memory"));
     }
 
     /// Why the job says the CPU decodes for Rockchip's encoder, if it does.

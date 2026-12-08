@@ -1179,6 +1179,57 @@ struct GpuDetection {
 const RK_CLIP_SIZE: &str = "1280x720";
 const RK_TEST_SIZE: (i64, i64) = (640, 360);
 
+/// GPU tests run at once at start-up, and how long each may take.
+const AT_ONCE: u32 = 6;
+const TEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A Rockchip start-up test that fails is tried once more alone, nothing
+/// else running, and what FFmpeg said is logged where it fails again: what
+/// these pass decides whether jobs decode a codec on the chip or on the
+/// CPU, which can't keep up with 4K HDR, and nothing else would say why.
+/// Not one that didn't finish: tried alone, each that hangs would hold the
+/// start up for its whole timeout. Nor where Bosh may not open MPP's or
+/// RGA's device (`closed`), which the start-up log names: every test fails
+/// again.
+struct RockchipTest<'a> {
+    ffmpeg: &'a Path,
+    /// The tests' permits, [`AT_ONCE`] of them.
+    limiter: &'a Semaphore,
+    closed: bool,
+    /// The test clips' folder, left out of what's logged.
+    dir: &'a Path,
+    timeout: Duration,
+}
+
+impl RockchipTest<'_> {
+    async fn run(&self, args: &[String], what: &str) -> bool {
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let first = {
+            let _permit = self.limiter.acquire().await.ok();
+            run(self.ffmpeg, &refs, self.timeout).await
+        };
+        let passed = |output: &Option<Output>| matches!(output, Some(Output { success: true, .. }));
+        if passed(&first) {
+            return true;
+        }
+        let failed = if first.is_none() || self.closed {
+            first
+        } else {
+            let again = {
+                let _alone = self.limiter.acquire_many(AT_ONCE).await.ok();
+                run(self.ffmpeg, &refs, self.timeout).await
+            };
+            if passed(&again) {
+                tracing::info!("Rockchip's test of {what} passed when tried again alone");
+                return true;
+            }
+            again
+        };
+        tracing::info!("Rockchip's test of {what} failed: {}", ffmpeg_said(failed.as_ref(), self.dir));
+        false
+    }
+}
+
 /// x265's options for the 10-bit test clip: a 1000-nit P3 mastering display
 /// and the content's light levels, HDR10's static metadata.
 const HDR10_TEST_PARAMS: &str = "log-level=error:max-cll=1000,400:\
@@ -1323,7 +1374,6 @@ async fn detect_gpu_pipelines(
     // The test clips: on a Rockchip board at a size like a job's, as MPP
     // and RGA see few videos as small as the others' clips.
     let clip_size = if rkmpp { RK_CLIP_SIZE } else { "320x240" };
-    const AT_ONCE: u32 = 6;
     let limiter = Arc::new(Semaphore::new(AT_ONCE as usize));
     let passed = |output: &Option<Output>| matches!(output, Some(Output { success: true, .. }));
     let source = format!("testsrc2=size={clip_size}:rate=25:duration=0.4");
@@ -1362,46 +1412,21 @@ async fn detect_gpu_pipelines(
         async move {
             let _permit = limiter.acquire().await.ok();
             let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-            run(ffmpeg, &refs, Duration::from_secs(30)).await
+            run(ffmpeg, &refs, TEST_TIMEOUT).await
         }
     };
     let run_test = |args: Vec<String>| {
         let output = run_logged(args);
         async move { passed(&output.await) }
     };
-    // A Rockchip test that fails is tried once more alone, nothing else
-    // running, and what FFmpeg said is logged where it fails again: what
-    // these pass decides whether jobs decode a codec on the chip or on the
-    // CPU, which can't keep up with 4K HDR, and nothing else would say why.
-    // Not one that didn't finish: tried alone, each that hangs would hold
-    // the start up for its whole timeout. Nor where Bosh may not open MPP's
-    // or RGA's device, which the start-up log names: every test fails again.
+    // Rockchip's tests, tried again alone where they fail ([`RockchipTest`]).
     let rockchip_closed = rkmpp && !devices::rockchip_devices_closed().is_empty();
     let run_rockchip_test = |args: Vec<String>, what: String| {
-        let first = run_logged(args.clone());
         let limiter = limiter.clone();
         let dir = &dir;
         async move {
-            let first = first.await;
-            if passed(&first) {
-                return true;
-            }
-            let failed = if first.is_none() || rockchip_closed {
-                first
-            } else {
-                let again = {
-                    let _alone = limiter.acquire_many(AT_ONCE).await.ok();
-                    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
-                    run(ffmpeg, &refs, Duration::from_secs(30)).await
-                };
-                if passed(&again) {
-                    tracing::info!("Rockchip's test of {what} passed when tried again alone");
-                    return true;
-                }
-                again
-            };
-            tracing::info!("Rockchip's test of {what} failed: {}", ffmpeg_said(failed.as_ref(), dir));
-            false
+            let test = RockchipTest { ffmpeg, limiter: &limiter, closed: rockchip_closed, dir, timeout: TEST_TIMEOUT };
+            test.run(&args, &what).await
         }
     };
     let base = |loglevel: &str, pre: &[&str], clip: &Path| -> Vec<String> {
@@ -1837,6 +1862,51 @@ mod tests {
         assert_eq!(sizes("*s=3840x2160*").await, [(1920, 1080), (1080, 1920)]);
         assert_eq!(sizes("*s=3840x2160*|*s=1080x1920*").await, [(1920, 1080)]);
         assert_eq!(sizes("*s=3840x2160*|*s=1920x1080*|*s=1080x1920*").await, [(320, 240)]);
+    }
+
+    /// A Rockchip test failing once is tried again alone, but not one that
+    /// hung, nor where a device is closed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_rockchip_test_that_fails_is_tried_once_more_alone() {
+        let dir = crate::testing::tempdir();
+        let limiter = Semaphore::new(AT_ONCE as usize);
+        let count = dir.path().join("count");
+        // Fails `fails` times, then passes; counts its runs.
+        let program = |name: &str, body: &str| {
+            let path = dir.path().join(name);
+            crate::testing::write_program(&path, &format!("#!/bin/sh\necho x >> '{}'\n{body}", count.display()));
+            path
+        };
+        let runs = || std::fs::read_to_string(&count).map_or(0, |t| t.lines().count());
+        let mark = dir.path().join("failed");
+        let flaky = program("flaky", &format!("[ -e '{0}' ] && exit 0\ntouch '{0}'\nexit 1\n", mark.display()));
+        let broken = program("broken", "echo 'Cannot open /dev/rga' >&2\nexit 1\n");
+        let hangs = program("hangs", "sleep 5\n");
+        let test = |ffmpeg, closed, timeout| RockchipTest {
+            ffmpeg,
+            limiter: &limiter,
+            closed,
+            dir: dir.path(),
+            timeout: Duration::from_millis(timeout),
+        };
+        // Passes when tried again.
+        assert!(test(&flaky, false, 5000).run(&[], "h264").await);
+        assert_eq!(runs(), 2);
+        // Fails twice.
+        std::fs::remove_file(&count).unwrap();
+        assert!(!test(&broken, false, 5000).run(&[], "h264").await);
+        assert_eq!(runs(), 2);
+        // Not tried again where Bosh may not open a device…
+        std::fs::remove_file(&count).unwrap();
+        assert!(!test(&broken, true, 5000).run(&[], "h264").await);
+        assert_eq!(runs(), 1);
+        // …nor where it didn't finish.
+        std::fs::remove_file(&count).unwrap();
+        assert!(!test(&hangs, false, 300).run(&[], "h264").await);
+        assert_eq!(runs(), 1);
+        // Every permit given back.
+        assert_eq!(limiter.available_permits(), AT_ONCE as usize);
     }
 
     /// A size's test failing once, as MPP short of memory at boot may, is
