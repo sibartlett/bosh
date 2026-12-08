@@ -6,6 +6,7 @@ const description =
   "Bosh is a self-hosted media server for movies, shows, and live TV, with a profile for everyone at home, IPTV and HDHomeRun recording, and Jellyfin app support.";
 const home = new URL("/", Astro.site).href;
 const imageUrl = new URL(image, Astro.site).href;
+const appId = `${home}#app`;
 const license = "https://www.gnu.org/licenses/agpl-3.0.html";
 const repository = "https://github.com/sibartlett/bosh";
 // No softwareVersion until a release ships, and never ratings or reviews.
@@ -15,7 +16,7 @@ const structuredData = {
     { "@type": "WebSite", "@id": `${home}#website`, name: "Bosh", url: home },
     {
       "@type": "SoftwareApplication",
-      "@id": `${home}#app`,
+      "@id": appId,
       name: "Bosh",
       alternateName: "Bosh media server",
       applicationCategory: "MultimediaApplication",
@@ -35,7 +36,7 @@ const structuredData = {
       codeRepository: repository,
       programmingLanguage: "Rust",
       license,
-      targetProduct: { "@id": `${home}#app` },
+      targetProduct: { "@id": appId },
     },
   ],
 };

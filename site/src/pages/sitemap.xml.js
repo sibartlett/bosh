@@ -11,9 +11,7 @@ function lastModified(sources) {
     const args = ["log", "-1", "--format=%cs", "--", ...sources.map((source) => `:(top)${source}`)];
     const date = execFileSync("git", args, { encoding: "utf8" }).trim();
     if (date) return date;
-  } catch {
-    // Not a git checkout: fall through to the build date.
-  }
+  } catch {}
   return new Date().toISOString().slice(0, 10);
 }
 
