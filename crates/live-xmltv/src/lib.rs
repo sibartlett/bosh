@@ -35,9 +35,7 @@ use schemars::Schema;
 use tokio::io::AsyncWriteExt;
 use url::Url;
 
-pub use live_api::origin::ADDRESS;
-/// The setting that names a guide's file.
-pub const FILE: &str = "file";
+pub use live_api::origin::{ADDRESS, FILE};
 /// How long a guide may take to start coming.
 const START_WAIT: Duration = Duration::from_secs(60);
 /// How long a guide may take to come whole.

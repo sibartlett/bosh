@@ -122,7 +122,7 @@ pub(crate) enum RowKind {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
-    let (viewer, access) = take!(crate::profile_limits::signed_in(&state, &headers).await);
+    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
     let libraries = match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),

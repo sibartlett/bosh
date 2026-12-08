@@ -22,8 +22,8 @@ macro_rules! take {
 /// (so the line keeps its area), and answers 500 with the message `key`.
 macro_rules! internal_error {
     ($key:expr, $($log:tt)+) => {{
-        tracing::error!($($log)+);
-        axum::response::IntoResponse::into_response($crate::error::ApiError::new(
+        ::tracing::error!($($log)+);
+        ::axum::response::IntoResponse::into_response($crate::error::ApiError::new(
             $crate::error::ErrorCode::Internal,
             $key,
         ))

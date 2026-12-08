@@ -21,7 +21,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{WorkInfo, cards};
 use crate::paging;
 use crate::pictures::cover_info;
-use crate::profile_limits::signed_in;
+use crate::profile_limits::viewer_and_access;
 use crate::{AppState, Viewer};
 
 /// A box set, as a listing gives it.
@@ -261,7 +261,7 @@ pub(crate) async fn list(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<BoxSetsQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(library)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -320,7 +320,7 @@ pub(crate) async fn get(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -358,7 +358,7 @@ pub(crate) async fn of_work(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(work)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -683,7 +683,7 @@ pub(crate) async fn artwork(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     query: Result<Query<PictureQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path((id, kind))) = path else {
         return ApiError::not_found().into_response();
     };

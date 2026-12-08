@@ -4,8 +4,9 @@
 
 use std::path::Path;
 
-/// Every source file of this crate, by file name: read from the folder
-/// rather than listed, so a new file's queries are checked too.
+/// Every source file in this crate's `src` (which has no subfolders), by
+/// file name: read from the folder rather than listed, so a new file's
+/// queries are checked too.
 pub(crate) fn sources() -> Vec<(String, String)> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut sources: Vec<(String, String)> = std::fs::read_dir(&folder)

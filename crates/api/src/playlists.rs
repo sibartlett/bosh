@@ -20,7 +20,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
 use crate::paging;
-use crate::profile_limits::signed_in;
+use crate::profile_limits::viewer_and_access;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -130,7 +130,7 @@ async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<P
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let answer = async {
         let mut items = Vec::new();
         for playlist in state.catalog.playlists(viewer.profile).await? {
@@ -198,7 +198,7 @@ pub(crate) async fn add(
     headers: HeaderMap,
     request: Result<Json<NewPlaylistRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
     };
@@ -250,7 +250,7 @@ pub(crate) async fn get(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let playlist = take!(own(&state, &viewer, id).await);
     match info(&state, &access, playlist).await {
@@ -299,7 +299,7 @@ pub(crate) async fn change(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<PlaylistChangeRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
@@ -380,7 +380,7 @@ pub(crate) async fn entries(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EntriesQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Query(query)) = query else { return paging::bad_query() };
     let limit = take!(paging::limit(query.limit));
@@ -473,7 +473,7 @@ pub(crate) async fn add_entries(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<AddEntriesRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notWorks").into_response();
@@ -628,7 +628,7 @@ pub(crate) async fn save_queue(
     session: Result<Path<Uuid>, PathRejection>,
     request: Option<Json<SaveQueueRequest>>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
     let Some(playback) = state.playback.get() else {
         return ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response();

@@ -31,7 +31,7 @@ use crate::language::Lang;
 use crate::libraries::{WorkInfo, cards, manager};
 use crate::paging;
 use crate::pictures::cover_info;
-use crate::profile_limits::signed_in;
+use crate::profile_limits::viewer_and_access;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -300,7 +300,7 @@ pub(crate) async fn list(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<CollectionsQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badListQuery").into_response();
@@ -394,7 +394,7 @@ pub(crate) async fn get(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let found = match visible(&state, &viewer, &access, id).await {
         Ok(Some((collection, _))) => collection,
@@ -461,7 +461,7 @@ pub(crate) async fn works(
     id: Result<Path<Uuid>, PathRejection>,
     page: Result<Query<WorksPage>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Query(page)) = page else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badQuery").into_response();
@@ -1412,7 +1412,7 @@ pub(crate) async fn artwork(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     query: Result<Query<crate::artwork::PictureQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = take!(signed_in(&state, &headers).await);
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path((id, kind))) = path else { return ApiError::not_found().into_response() };
     if !matches!(kind.as_str(), "poster" | "backdrop") {
         return ApiError::not_found().into_response();

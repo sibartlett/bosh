@@ -32,9 +32,7 @@ use url::Url;
 
 pub use playlist::{Entry, Playlist, parse};
 
-pub use live_api::origin::ADDRESS;
-/// The setting that names a playlist's file.
-pub const FILE: &str = "file";
+pub use live_api::origin::{ADDRESS, FILE};
 /// How long a playlist may take to come.
 const PLAYLIST_WAIT: Duration = Duration::from_secs(120);
 

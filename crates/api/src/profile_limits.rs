@@ -47,7 +47,7 @@ pub(crate) async fn effective_in(state: &AppState, viewer: &Viewer, library: Uui
 }
 
 /// Who asks, and what they may see; 401 when no one's signed in.
-pub(crate) async fn signed_in(
+pub(crate) async fn viewer_and_access(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<(Viewer, catalog::Access), Box<Response>> {

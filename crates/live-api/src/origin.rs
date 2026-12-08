@@ -11,6 +11,9 @@ use crate::local_file;
 
 /// The secret that holds a playlist's or a guide's address.
 pub const ADDRESS: &str = "address";
+/// The setting that names a playlist's or a guide's file, as [`origin`]
+/// reads it.
+pub const FILE: &str = "file";
 
 /// Where a playlist or a guide is read from.
 #[derive(Debug, Clone, PartialEq, Eq)]
