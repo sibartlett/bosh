@@ -419,6 +419,13 @@ Wave 1 settled these:
 - A program whose start or end isn't a time (the 31st of February, the
   25th hour) is left out, never rolled over into the next day or month,
   and the guide's read logs how many were.
+- A guide that ends before its `</tv>` (a download that broke off, a
+  provider that stopped writing part way, a gzipped stream cut short or
+  damaged) is refused, never read as the whole guide: the source keeps the
+  programs it had, and its refresh error shows it couldn't be read until a
+  later refresh reads it whole. Its programs are read only after its
+  channels, which come first, so a guide cut among its channels is refused
+  as it opens. What follows its `</tv>` isn't read.
 - Days kept ahead: 1 to 14, default 7.
 - **Programs are matched to works**: a program with a series and episode
   numbers, or a title and year, is matched to its show and episode or its

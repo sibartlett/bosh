@@ -187,7 +187,13 @@ impl Live {
         // refresh; those it didn't see go at the end.
         let mut stream = source.programs(&wanted, window);
         while let Some(program) = stream.next().await {
-            let program = program.map_err(|err| LiveError::Provider(guide_reason(&err)))?;
+            // A read that fails part way (a guide cut off before its end)
+            // leaves the programs it had: those it didn't see go only after
+            // a whole read.
+            let program = program.map_err(|err| {
+                tracing::warn!(guide = %id, "a guide's programs can't be read: {err}");
+                LiveError::Provider(guide_reason(&err))
+            })?;
             let count = counts.entry(program.channel.0.clone()).or_default();
             if *count < per_channel {
                 *count += 1;
