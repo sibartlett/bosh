@@ -335,3 +335,41 @@ test("marks keep places, stale undos and bad ratings are refused, and ratings st
   await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
   expect((await (await fetch(url("/works/sintel"))).json()).rating).toBeNull();
 });
+
+test("undo puts back only the mark, refuses what changed since, and leaves what it didn't cover", async () => {
+  const fetch = transport();
+  const put = async (path: string, body: unknown) => fetch(url(path), { method: "PUT", body: JSON.stringify(body) });
+  const work = async (id: string) => (await fetch(url(`/works/${id}`))).json();
+
+  const first = await (await put("/works/sintel/watched", { watched: true })).json();
+  await put("/works/sintel/hidden", { hidden: true });
+  expect((await put("/works/sintel/watched", { restore: first.undo })).status).toBe(200);
+  const sintel = await work("sintel");
+  expect(sintel.watched).toBe(false);
+  expect(sintel.resume.position_ms).toBe(302_000);
+  // Used once.
+  expect((await put("/works/sintel/watched", { restore: first.undo })).status).toBe(400);
+
+  const marked = await (await put("/works/sintel/watched", { watched: true })).json();
+  await put("/works/sintel/watched", { watched: false });
+  expect((await put("/works/sintel/watched", { restore: marked.undo })).status).toBe(400);
+
+  // A token for one work leaves the show's other episodes as they are.
+  const episode = await (await put("/works/gran-dillama/watched", { watched: true })).json();
+  await put("/works/llama-drama/watched", { watched: true });
+  const show = await (await put("/shows/caminandes/watched", { restore: episode.undo })).json();
+  expect(show.episodes.find((mark: { id: string }) => mark.id === "llama-drama").watched).toBe(true);
+  expect(show.episodes.find((mark: { id: string }) => mark.id === "gran-dillama").watched).toBe(false);
+
+  for (const [path, body] of [
+    ["/works/sintel/watched", {}],
+    ["/works/sintel/watched", { restore: "" }],
+    ["/shows/caminandes/watched", {}],
+    ["/works/sintel/hidden", {}],
+    ["/works/sintel/my-list", {}],
+  ] as const) {
+    const answer = await put(path, body);
+    expect(answer.status).toBe(400);
+    expect((await answer.json()).code).toBe("bad_request");
+  }
+});

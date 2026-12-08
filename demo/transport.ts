@@ -11,7 +11,7 @@ import { videoFile } from "./media-format";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { json } from "./respond";
-import { load, save, selectedProfile, selectProfile, type WatchState } from "./state";
+import { load, save, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
 const unavailable = () =>
@@ -22,7 +22,7 @@ const unavailable = () =>
     },
     { status: 403 },
   );
-const invalid = (message: string) => json({ code: "invalid", message }, { status: 400 });
+const badRequest = (message: string) => json({ code: "bad_request", message }, { status: 400 });
 const missing = () => json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
 
 export function createTransport(
@@ -59,25 +59,40 @@ export function createTransport(
     const episode = data.filmById(id)?.episode;
     return episode ? data.episodes.find((film) => film.episode?.number === episode.number + 1) : undefined;
   };
-  // Each mark's undo: the marks it changed, as they were.
-  const undo = new Map<string, Map<string, WatchState | undefined>>();
+  const watchedNow = (id: string) => state.watch[id]?.watched ?? false;
+  // Each mark's undo: each work's watched mark before it, and after.
+  const undo = new Map<string, Map<string, { before: boolean; after: boolean }>>();
   /**
-   * Marks `ids` watched or not, or puts an earlier mark back: as the server,
-   * each keeps its place and whether it's hidden. Undefined for an undo this
-   * page no longer has.
+   * Marks `ids` watched or not, or puts an earlier mark back, as the server
+   * does: only the mark changes, each work keeping its place and whether it's
+   * hidden. An undo leaves the works it didn't cover, and those whose mark has
+   * changed since (or, `together`, refuses them all). A message for a request
+   * the server would refuse.
    */
-  const mark = (ids: string[], change: { watched?: boolean | null; restore?: string | null }) => {
-    const restored = change.restore ? undo.get(change.restore) : undefined;
-    if (change.restore && !restored) return;
-    const token = newUuid();
-    undo.set(token, new Map(ids.map((id) => [id, state.watch[id]])));
+  const mark = (
+    ids: string[],
+    change: { watched?: boolean | null; restore?: string | null },
+    together: boolean,
+  ): { undo: string } | { refused: string } => {
+    const restoring = change.restore !== undefined && change.restore !== null;
+    const restored = restoring ? undo.get(change.restore!) : undefined;
+    if (restoring && !restored) return { refused: "This can no longer be undone." };
+    if (!restoring && typeof change.watched !== "boolean") return { refused: "Say whether it's watched." };
+    const marks = new Map<string, boolean>();
     for (const id of ids) {
-      state.watch[id] = restored?.has(id)
-        ? (restored.get(id) ?? { position: 0, watched: false })
-        : { position: 0, ...state.watch[id], watched: !!change.watched };
+      const was = restored?.get(id);
+      if (restored && (!was || was.after !== watchedNow(id))) {
+        if (together) return { refused: "This changed since, so it can't be undone." };
+        continue;
+      }
+      marks.set(id, was ? was.before : change.watched!);
     }
+    if (restoring) undo.delete(change.restore!);
+    const token = newUuid();
+    undo.set(token, new Map([...marks].map(([id, after]) => [id, { before: watchedNow(id), after }])));
+    for (const [id, watched] of marks) state.watch[id] = { position: 0, ...state.watch[id], watched };
     save(state, profile);
-    return token;
+    return { undo: token };
   };
 
   return async (input, init) => {
@@ -366,11 +381,11 @@ export function createTransport(
     if (method === "PUT" && episodesMark && data.detail(showId)) {
       const body = (await request.json()) as Schema["EpisodesChange"];
       const ids = data.episodes.map((film) => film.id);
-      const token = mark(ids, body);
-      if (!token) return invalid("This can no longer be undone.");
+      const marked = mark(ids, body, false);
+      if ("refused" in marked) return badRequest(marked.refused);
       return json({
         episodes: ids.map((id) => ({ id, watched: state.watch[id]?.watched ?? false })),
-        undo: token,
+        undo: marked.undo,
       } satisfies Schema["EpisodesMarked"]);
     }
     const change = /^\/api\/v1\/works\/([^/]+)\/(my-list|hidden|watched|rating)$/.exec(path);
@@ -379,6 +394,7 @@ export function createTransport(
       const previous = state.watch[id];
       const body = await request.json();
       if (change[2] === "my-list") {
+        if (typeof body.listed !== "boolean") return badRequest("Say whether it's listed.");
         const was_listed = state.list.includes(id);
         state.list = body.listed
           ? [id, ...state.list.filter((work) => work !== id)]
@@ -387,6 +403,7 @@ export function createTransport(
         return json({ listed: body.listed, was_listed });
       }
       if (change[2] === "hidden") {
+        if (typeof body.hidden !== "boolean") return badRequest("Say whether it's hidden.");
         state.watch[id] = { position: 0, watched: false, ...previous, hidden: body.hidden };
         save(state, profile);
         return json({ hidden: body.hidden, was_hidden: previous?.hidden ?? false });
@@ -394,7 +411,7 @@ export function createTransport(
       if (change[2] === "rating") {
         const { rating } = body as Partial<Schema["RatingChange"]>;
         if (rating !== null && !(Number.isInteger(rating) && rating! >= 1 && rating! <= 10)) {
-          return invalid("A rating is 1 to 10, or null to clear it.");
+          return badRequest("A rating is 1 to 10, or null to clear it.");
         }
         const was_rating = state.ratings?.[id] ?? null;
         const { [id]: _, ...others } = state.ratings ?? {};
@@ -402,13 +419,13 @@ export function createTransport(
         save(state, profile);
         return json({ rating: rating ?? null, was_rating } satisfies Schema["RatingState"]);
       }
-      const token = mark([id], body);
-      if (!token) return invalid("This can no longer be undone.");
+      const marked = mark([id], body, true);
+      if ("refused" in marked) return badRequest(marked.refused);
       return json({
         watched: state.watch[id]!.watched,
         was_watched: previous?.watched ?? false,
         resume: data.resume(id),
-        undo: token,
+        undo: marked.undo,
       });
     }
     return method === "GET" ? missing() : unavailable();
