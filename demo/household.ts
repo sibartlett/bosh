@@ -57,7 +57,7 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
     subtitles: "off",
     picture: `${profilePictures}${name.toLowerCase()}.webp`,
     appearance: { theme: "bosh", fonts: "bosh", size: "standard" },
-    playing: { autoplay: false },
+    playing: { autoplay: true },
   });
   const household = [
     profile(ownerId, "Alex", accountId, true, "owner"),
@@ -284,5 +284,11 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
     return view;
   }
 
-  return { householdProfile, signedIn, householdRead, changeProfile };
+  /** Any profile the demo has, the guest's included, with whether it's of the household. */
+  function anyProfile(id: string) {
+    const view = [...household, guest].find((each) => each.id === id);
+    return view && { view, household: view.account === accountId };
+  }
+
+  return { householdProfile, signedIn, householdRead, changeProfile, anyProfile };
 }

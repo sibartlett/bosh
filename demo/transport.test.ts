@@ -474,21 +474,85 @@ test("a profile changes its own look and autoplay, which show wherever its profi
   const patch = (id: string, body: unknown) =>
     fetch(url(`/profiles/${id}`), { method: "PATCH", body: JSON.stringify(body) });
   const me = (await get("/me")).profile;
+  const page = "0b6f9a4e-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
 
-  const changed = await patch(me.id, { appearance: { theme: "plum", order: { page: "p", n: 1 } } });
+  const changed = await patch(me.id, { appearance: { theme: "plum", order: { page, n: 1 } } });
   expect(changed.status).toBe(200);
   expect((await changed.json()).appearance).toEqual({ theme: "plum", fonts: "bosh", size: "standard" });
-  await patch(me.id, { appearance: { size: "larger" }, playing: { autoplay: true } });
+  expect(me.playing.autoplay).toBe(true);
+  await patch(me.id, { appearance: { size: "larger" }, playing: { autoplay: false } });
   expect((await get("/me")).profile).toMatchObject({
     appearance: { theme: "plum", fonts: "bosh", size: "larger" },
-    playing: { autoplay: true },
+    playing: { autoplay: false },
   });
-  expect((await get(`/profiles/${me.id}`)).appearance.theme).toBe("plum");
+  // An older choice from the same page that lands late leaves the later one standing.
+  await patch(me.id, { appearance: { theme: "slate", order: { page, n: 3 } } });
+  await patch(me.id, { appearance: { theme: "tide", fonts: "plain", order: { page, n: 2 } } });
+  expect((await get("/me")).profile.appearance).toEqual({ theme: "slate", fonts: "plain", size: "larger" });
+  expect((await get(`/profiles/${me.id}`)).appearance.theme).toBe("slate");
 
   const refused = await patch(me.id, { appearance: { theme: "neon" } });
   expect(refused.status).toBe(422);
   expect((await refused.json()).details.fields).toHaveProperty(["appearance.theme"]);
-  expect((await patch("demo-riley", { appearance: { theme: "tide" } })).status).toBe(403);
+  const notMine = await patch("demo-riley", { appearance: { theme: "tide" } });
+  expect(notMine.status).toBe(403);
+  expect((await notMine.json()).details.reason).toBe("appearance_not_yours");
+  expect((await (await patch("demo-riley", { playing: { autoplay: true } })).json()).details.reason).toBe(
+    "playing_not_yours",
+  );
+  expect((await patch("demo-riley", { appearance: {} })).status).toBe(200);
+  // The owner reaches the guest's profile as an administrator: there, but not theirs to choose for.
+  expect((await (await patch("demo-sam", { appearance: { theme: "tide" } })).json()).details.reason).toBe(
+    "appearance_not_yours",
+  );
+  expect((await patch("demo-nobody", { appearance: {} })).status).toBe(404);
+  for (const shapeless of [
+    { appearance: { colour: "tide" } },
+    { appearance: "plum" },
+    null,
+    { playing: { autoplay: "yes" } },
+  ]) {
+    const answer = await patch(me.id, shapeless);
+    expect(answer.status).toBe(422);
+    expect((await answer.json()).details).toBeUndefined();
+  }
+  expect((await patch(me.id, { appearance: { theme: "tide", order: { page: "p", n: 1 } } })).status).toBe(422);
+  expect((await fetch(url(`/profiles/${me.id}`), { method: "PATCH", body: "{" })).status).toBe(400);
   expect((await patch(me.id, { name: "Someone" })).status).toBe(403);
   expect((await get("/me")).profile.name).toBe(me.name);
+  // Another member of the household doesn't reach the rest of it.
+  await fetch(url("/auth/switch"), { method: "POST", body: JSON.stringify({ profile: "demo-riley" }) });
+  const member = await patch(me.id, { appearance: {} });
+  expect(member.status).toBe(403);
+  expect((await member.json()).details.reason).toBe("not_yours");
+});
+
+test("three titles autoplayed in a row ask whether anyone's still watching, until something is touched", async () => {
+  const fetch = transport();
+  const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
+  const play = async (autoplayed: boolean) =>
+    (await (await post("/play", { work: "llama-drama", autoplayed })).json()) as {
+      session: string;
+      duration_ms: number;
+    };
+  const nearTheEnd = async (touched = false) => {
+    const { session, duration_ms } = await play(true);
+    const body = { state: "playing", position_ms: duration_ms - 5_000, touched, waits: [] };
+    return (await (await post(`/playback/${session}/report`, body)).json()).next;
+  };
+
+  await play(false);
+  expect(await nearTheEnd()).toMatchObject({ autoplay: true, still_watching: false });
+  await nearTheEnd();
+  expect(await nearTheEnd()).toMatchObject({ autoplay: false, still_watching: true });
+  // A press during the next one starts the run again.
+  expect(await nearTheEnd(true)).toMatchObject({ autoplay: true, still_watching: false });
+
+  // With autoplay off, nothing plays on, so nothing asks.
+  await fetch(url("/profiles/demo-profile"), {
+    method: "PATCH",
+    body: JSON.stringify({ playing: { autoplay: false } }),
+  });
+  for (let n = 0; n < 3; n++) await nearTheEnd();
+  expect(await nearTheEnd()).toMatchObject({ autoplay: false, still_watching: false });
 });

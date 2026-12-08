@@ -61,7 +61,8 @@ Its playhead can differ from the program clock by a few seconds due to HLS
 buffering.
 
 The demo opens as Alex, the server owner. The profile picker can switch to
-Riley or Maya, with separate browser-local watch progress and My List.
+Riley or Maya, each with its own browser-local watch progress, My List,
+look (theme, text size and fonts) and autoplay.
 On the first visit, the demo saves a birthday that makes Maya eight in the
 browser's local calendar. The birthday advances the age limit on
 the first of that month each year. Maya's library and playback follow the age

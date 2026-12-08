@@ -26,6 +26,59 @@ const themes: readonly string[] = ["bosh", "tide", "plum", "cocoa", "slate"] sat
 const fontSets: readonly string[] = ["bosh", "plain", "clear", "marquee"] satisfies Schema["FontSetName"][];
 const sizes: readonly string[] = ["standard", "larger"] satisfies Schema["TextSizeName"][];
 const badRequest = (message: string) => json({ code: "bad_request", message }, { status: 400 });
+const subtitleSettings: readonly string[] = ["off", "foreign", "always"] satisfies Schema["SubtitlesName"][];
+const forbidden = (reason: string) =>
+  json({ code: "forbidden", message: "Only the profile itself chooses this.", details: { reason } }, { status: 403 });
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+// A page's id, written any way the server reads one: hyphenated, plain, braced or as a URN.
+const uuid = /^(?:urn:uuid:)?(?:[0-9a-f]{32}|\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?)$/i;
+
+type Change = {
+  appearance?: {
+    theme?: string | null;
+    fonts?: string | null;
+    size?: string | null;
+    order?: { page: string; n: number } | null;
+  } | null;
+  playing?: { autoplay?: boolean | null } | null;
+};
+
+/** Whether a profile change has the shape the server parses: each part an object of its own fields, of their types. */
+function changeShaped(body: unknown): body is Change & Record<string, unknown> {
+  const only = (value: Record<string, unknown>, keys: string[]) =>
+    Object.keys(value).every((key) => keys.includes(key));
+  const text = (value: unknown) => value == null || typeof value === "string";
+  if (!isObject(body)) return false;
+  // The rest of a profile's details, each text or none; subtitles one of its settings.
+  const details = ["name", "language", "audio_language", "subtitle_language", "subtitles"];
+  if (!only(body, ["appearance", "playing", ...details])) return false;
+  if (!details.every((key) => text(body[key]))) return false;
+  if (body.subtitles != null && !subtitleSettings.includes(body.subtitles as string)) return false;
+  const { appearance, playing } = body;
+  if (appearance != null) {
+    if (!isObject(appearance) || !only(appearance, ["theme", "fonts", "size", "order"])) return false;
+    if (![appearance.theme, appearance.fonts, appearance.size].every(text)) return false;
+    const order = appearance.order;
+    if (
+      order != null &&
+      !(
+        isObject(order) &&
+        only(order, ["page", "n"]) &&
+        typeof order.page === "string" &&
+        uuid.test(order.page) &&
+        Number.isSafeInteger(order.n) &&
+        (order.n as number) >= 0
+      )
+    )
+      return false;
+  }
+  if (playing != null) {
+    if (!isObject(playing) || !only(playing, ["autoplay"])) return false;
+    if (playing.autoplay != null && typeof playing.autoplay !== "boolean") return false;
+  }
+  return true;
+}
 const missing = () => json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
 
 export function createTransport(
@@ -34,8 +87,14 @@ export function createTransport(
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
-  const { householdProfile, householdRead, signedIn, changeProfile } = createHousehold(clock, load);
+  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile } = createHousehold(clock, load);
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
+  // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
+  const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
+  // Whether the signed-in profile plays on to the next episode.
+  const autoplaying = () => householdProfile(profile)?.playing.autoplay ?? true;
+  // Titles autoplay started in a row, with nothing touched: after three the next waits for "Still watching?".
+  const run = { work: "", count: 0 };
   const state = load(profile);
   let age = profileAge(profile, clock.birthday);
   const rebuild = () => {
@@ -138,32 +197,53 @@ export function createTransport(
       return json(started);
     }
     const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);
-    if (method === "PATCH" && profilePath && householdProfile(profilePath[1]!)) {
-      const body = (await request.json()) as Schema["ProfileChangeRequest"];
+    if (method === "PATCH" && profilePath) {
+      const id = profilePath[1]!;
+      const body: unknown = await request.json().catch(() => undefined);
+      if (body === undefined) return badRequest("The body isn't JSON.");
+      // A body the request's shape doesn't take is refused first, as the server's parsing does, without naming a field.
+      if (!changeShaped(body)) return json({ code: "invalid", message: "A field can't be used." }, { status: 422 });
+      // Who reaches the profile: itself, the main profile for the rest of its account, an administrator for another
+      // account's. Anyone else isn't let in, or doesn't find it.
+      const target = anyProfile(id);
+      const viewer = householdProfile(profile)!;
+      if (!target || (!target.household && viewer.role !== "owner" && viewer.role !== "administrator"))
+        return missing();
+      if (id !== profile && target.household && !viewer.main) return forbidden("not_yours");
       // Its look and autoplay; the rest of a profile's details stay as the sample household has them.
-      if (Object.keys(body).some((key) => key !== "appearance" && key !== "playing")) return unavailable();
-      if (profilePath[1] !== profile) {
-        return json(
-          { code: "forbidden", message: "Only the profile itself chooses this.", details: { reason: "not_yours" } },
-          { status: 403 },
-        );
+      if (Object.keys(body).some((key) => body[key] != null && key !== "appearance" && key !== "playing")) {
+        return unavailable();
+      }
+      const { theme, fonts, size, order } = body.appearance ?? {};
+      const chosen = { theme, fonts, size };
+      const autoplay = body.playing?.autoplay;
+      // How Bosh looks, and how it plays, are the profile's own to choose.
+      if (id !== profile) {
+        if (Object.values(chosen).some((value) => value != null)) return forbidden("appearance_not_yours");
+        if (autoplay != null) return forbidden("playing_not_yours");
+        return json(target.view);
       }
       const fields: Record<string, string> = {};
-      const { theme, fonts, size } = body.appearance ?? {};
-      if (theme != null && !themes.includes(theme)) fields["appearance.theme"] = "Not a theme.";
-      if (fonts != null && !fontSets.includes(fonts)) fields["appearance.fonts"] = "Not a font set.";
-      if (size != null && !sizes.includes(size)) fields["appearance.size"] = "Not a text size.";
-      const autoplay = body.playing?.autoplay;
-      if (autoplay != null && typeof autoplay !== "boolean") fields["playing.autoplay"] = "Not on or off.";
+      const lists = { theme: themes, fonts: fontSets, size: sizes };
+      const said = { theme: "Not a theme.", fonts: "Not a font set.", size: "Not a text size." };
+      for (const name of ["theme", "fonts", "size"] as const) {
+        const value = chosen[name];
+        if (value != null && !lists[name].includes(value)) fields[`appearance.${name}`] = said[name];
+      }
       if (Object.keys(fields).length) {
         return json({ code: "invalid", message: "A field can't be used.", details: { fields } }, { status: 422 });
       }
-      const appearance = {
-        ...state.appearance,
-        ...(theme ? { theme } : {}),
-        ...(fonts ? { fonts } : {}),
-        ...(size ? { size } : {}),
-      };
+      // A part a later choice from the same page already set stays, however the requests arrive.
+      const appearance: Partial<Schema["AppearanceView"]> = { ...state.appearance };
+      const page = order ? `${profile}:${order.page.replace(/[^0-9a-f]/gi, "").toLowerCase()}` : undefined;
+      const standing = (page && choiceOrders.get(page)) || { theme: 0, fonts: 0, size: 0 };
+      for (const name of ["theme", "fonts", "size"] as const) {
+        const value = chosen[name];
+        if (value == null || (order && standing[name] > order.n)) continue;
+        Object.assign(appearance, { [name]: value });
+        if (order) standing[name] = order.n;
+      }
+      if (page) choiceOrders.set(page, standing);
       state.appearance = appearance;
       if (autoplay != null) state.autoplay = autoplay;
       save(state, profile);
@@ -182,6 +262,9 @@ export function createTransport(
       sessions.clear();
       live.clear();
       undo.clear();
+      // A new session: its autoplay run and its pages' choices start again.
+      Object.assign(run, { work: "", count: 0 });
+      choiceOrders.clear();
       profile = next.id;
       // Every key, so nothing of the last profile's stays.
       Object.assign(
@@ -351,7 +434,7 @@ export function createTransport(
           session: queue[1]!,
           held_by: "server",
           kind: "video",
-          autoplay: false,
+          autoplay: autoplaying(),
           now,
           next: [],
           version: 0,
@@ -373,6 +456,8 @@ export function createTransport(
       if (!film) return missing();
       const session = newUuid();
       sessions.set(session, film.id);
+      run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
+      run.work = film.id;
       return json({
         session,
         copy: film.copy.id,
@@ -400,6 +485,8 @@ export function createTransport(
       const body = (await request.json()) as Schema["ReportBody"];
       const film = data.filmById(sessions.get(report[1]!) ?? "");
       if (!film) return missing();
+      // Someone pressed something, or paused: autoplay's run starts again.
+      if (body.touched || body.state === "paused") run.count = 0;
       const watched = body.position_ms >= film.duration - 1000;
       const previous = state.watch[film.id];
       state.watch[film.id] = {
@@ -410,12 +497,13 @@ export function createTransport(
       save(state, profile);
       const following = nextEpisode(film.id);
       if (!following || body.position_ms < film.duration - 30_000) return json({} satisfies Schema["ReportAnswer"]);
+      const still = autoplaying() && run.count >= 3;
       return json({
         next: {
-          autoplay: false,
+          autoplay: autoplaying() && !still,
           count_s: 10,
           from_source: true,
-          still_watching: false,
+          still_watching: still,
           entry: entry(following.id),
         },
       } satisfies Schema["ReportAnswer"]);
