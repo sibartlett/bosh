@@ -287,6 +287,10 @@ function ContinueRow({
 
 type HomeFeature = components["schemas"]["HomeFeature"];
 
+// A slide's backdrop is laid out across the page; it and the ones fetched
+// ahead are asked for at this size, so they're the same in the cache.
+const backdropSizes = "100vw";
+
 function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
   const { t } = useTranslation("home");
   // The work shown stays shown as arrivals come in during a scan.
@@ -312,7 +316,7 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     for (const { work } of items) {
       const backdrop = work.backdrop;
       if (!backdrop || preloaded.current.has(backdrop.address)) continue;
-      preloaded.current.set(backdrop.address, preload(backdrop.address, backdrop.width, wideWidths, "100vw"));
+      preloaded.current.set(backdrop.address, preload(backdrop.address, backdrop.width, wideWidths, backdropSizes));
     }
   }, [settled, shown, items]);
   useEffect(() => {
@@ -364,7 +368,7 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
             src={work.backdrop.address}
             srcWidth={work.backdrop.width}
             widths={wideWidths}
-            sizes="100vw"
+            sizes={backdropSizes}
             eager
             onLoad={() => setShownSettled(true)}
             onError={() => setShownSettled(true)}
