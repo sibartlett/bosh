@@ -13,7 +13,7 @@ import { locale } from "../../i18n";
 import { AskFirst, asError } from "../../settings/common";
 import { useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
-import { Icon, Menu, Problem, Spinner } from "../../ui";
+import { Icon, Menu, Problem, Spinner, useModal } from "../../ui";
 import { castOf, casts, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
@@ -41,18 +41,8 @@ export function ProgramDialog(props: {
   onClose: () => void;
 }) {
   const { t } = useTranslation("live");
-  const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (typeof element.showModal === "function") element.showModal();
-    else element.setAttribute("open", "");
-    heading.current?.focus({ preventScroll: true });
-    return () => {
-      if (typeof element.close === "function" && element.open) element.close();
-    };
-  }, []);
+  const modal = useModal({ onClose: props.onClose, opened: () => heading.current?.focus({ preventScroll: true }) });
   const { channel, program: p } = props;
   const now = Date.now();
   const on = p.start <= now && now < p.stop;
@@ -116,18 +106,7 @@ export function ProgramDialog(props: {
     p.rating,
   ].filter(Boolean);
   return (
-    <dialog
-      ref={dialog}
-      className="lv-dialog"
-      aria-labelledby="lv-dlg-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        props.onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === dialog.current) props.onClose();
-      }}
-    >
+    <dialog {...modal} className="lv-dialog" aria-labelledby="lv-dlg-title">
       <div className="lv-dlg-hero">
         <ProgramPicture
           work={p.work}
