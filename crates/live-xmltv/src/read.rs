@@ -25,6 +25,7 @@ use live_api::{
     GuideChannel, GuideChannelId, LIST_AT_MOST, LONG_TEXT_AT_MOST, NAME_AT_MOST, Program, ProgramRating, TITLE_AT_MOST,
     bounded,
 };
+use quick_xml::errors::{IllFormedError, SyntaxError};
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -128,10 +129,6 @@ pub enum ReadError {
     /// channel after the cut would go.
     #[error("the guide stops part way through, as a download that broke off does")]
     CutOff,
-    /// Its file can't be read to its end (a gzipped guide whose data is
-    /// damaged).
-    #[error("the guide's file can't be read: {0}")]
-    Unreadable(String),
     /// The reader was told to stop.
     #[error("stopped")]
     Stopped,
@@ -163,13 +160,13 @@ pub fn read<R: BufRead>(
     let mut text = String::new();
     let mut bad_times = 0usize;
     let fail = |err: quick_xml::Error| match err {
-        quick_xml::Error::Io(io) => match io.kind() {
-            std::io::ErrorKind::FileTooLarge => ReadError::TooLarge,
-            std::io::ErrorKind::UnexpectedEof => ReadError::CutOff,
-            _ => ReadError::Unreadable(io.to_string()),
-        },
-        // Each says the guide ended within something it had begun.
-        err if cut_off(&err) => ReadError::CutOff,
+        quick_xml::Error::Io(io) if io.kind() == std::io::ErrorKind::FileTooLarge => ReadError::TooLarge,
+        // Each says the guide ended within something it had begun: a
+        // gzipped stream, a tag, an element skipped to its end. (`<!` and
+        // something unknown may be anything.)
+        quick_xml::Error::Io(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => ReadError::CutOff,
+        quick_xml::Error::Syntax(s) if !matches!(s, SyntaxError::InvalidBangMarkup) => ReadError::CutOff,
+        quick_xml::Error::IllFormed(IllFormedError::MissingEndTag(_)) => ReadError::CutOff,
         err => ReadError::Xml(err.to_string()),
     };
     // The first element is `<tv>`, or this isn't a guide (a web page, say).
@@ -331,18 +328,6 @@ pub fn read<R: BufRead>(
 }
 
 const HOUR: Millis = 3_600_000;
-
-/// Whether `err` says the guide ended within something it had begun: a tag,
-/// a comment, an element skipped to its end.
-fn cut_off(err: &quick_xml::Error) -> bool {
-    use quick_xml::errors::{IllFormedError, SyntaxError};
-    match err {
-        // `<!` and something unknown may be anything.
-        quick_xml::Error::Syntax(SyntaxError::InvalidBangMarkup) => false,
-        quick_xml::Error::Syntax(_) | quick_xml::Error::IllFormed(IllFormedError::MissingEndTag(_)) => true,
-        _ => false,
-    }
-}
 
 fn read_program_text(p: &mut Entry, name: &str, value: &str, episode_system: &str) {
     match name {
@@ -512,8 +497,7 @@ mod tests {
 
     #[test]
     fn reads_the_programmes_of_the_channels_wanted() {
-        let from = parse_time("20261029000000").unwrap_or_default();
-        let (channels, programs) = read_all(GUIDE.as_bytes(), from..from + 14 * 86_400_000, &["bbc1.uk"]).unwrap();
+        let (channels, programs) = read_all(GUIDE.as_bytes(), window(), &["bbc1.uk"]).unwrap();
         assert_eq!(channels.len(), 2);
         assert_eq!(channels[0].names, ["BBC One", "BBC1"]);
         assert_eq!(channels[0].logo.as_ref().map(Url::as_str), Some("https://l/bbc1.png"));
@@ -549,18 +533,17 @@ mod tests {
     #[test]
     fn a_guide_cut_off_before_its_end_is_refused() {
         let cut = |at: usize| read_all(&GUIDE.as_bytes()[..at], window(), &["bbc1.uk"]);
-        let within_programme = GUIDE.find("<sub-title>").unwrap();
-        assert!(matches!(cut(within_programme), Err(ReadError::CutOff)), "cut within a programme");
-        let after_programme = GUIDE.find("</programme>").unwrap() + "</programme>".len();
-        assert!(matches!(cut(after_programme), Err(ReadError::CutOff)), "cut between elements");
-        let before_end = GUIDE.rfind("</tv>").unwrap();
-        assert!(matches!(cut(before_end), Err(ReadError::CutOff)), "only its </tv> missing");
-        let within_skipped = GUIDE.find("Not wanted").unwrap();
-        assert!(matches!(cut(within_skipped), Err(ReadError::CutOff)), "cut within a programme skipped");
-        let within_tag = GUIDE.find("channel=\"itv.uk\"").unwrap();
-        assert!(matches!(cut(within_tag), Err(ReadError::CutOff)), "cut within a tag");
-        let within_channels = GUIDE.find("<channel id=\"itv.uk\"").unwrap();
-        assert!(matches!(cut(within_channels), Err(ReadError::CutOff)), "cut among its channels");
+        let after = |s: &str| GUIDE.find(s).unwrap() + s.len();
+        for (at, why) in [
+            (GUIDE.find("<sub-title>").unwrap(), "within a programme"),
+            (after("</programme>"), "between elements"),
+            (GUIDE.rfind("</tv>").unwrap(), "only its </tv> missing"),
+            (GUIDE.find("Not wanted").unwrap(), "within a programme skipped"),
+            (GUIDE.find("channel=\"itv.uk\"").unwrap(), "within a tag"),
+            (GUIDE.find("<channel id=\"itv.uk\"").unwrap(), "among its channels"),
+        ] {
+            assert!(matches!(cut(at), Err(ReadError::CutOff)), "cut {why}");
+        }
         assert!(cut(GUIDE.len()).is_ok());
     }
 
@@ -613,7 +596,7 @@ mod tests {
         for b in &mut damaged[20..60] {
             *b = !*b;
         }
-        assert!(matches!(read_gz(&damaged), Err(ReadError::Unreadable(_))), "{:?}", read_gz(&damaged));
+        assert!(read_gz(&damaged).is_err());
     }
 
     #[test]
