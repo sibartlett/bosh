@@ -46,9 +46,10 @@ pub fn cache_control(tagged: bool) -> &'static str {
 /// What's done about a blob found gone from the store, or damaged there,
 /// as it's served (ops.md#restoring): the pictures that refer to it are
 /// fetched again. A repair of the server's own state, not a change anyone
-/// asked for, so a `GET` may make it.
+/// asked for, so a `GET` may make it. Answers whether it was recorded: one
+/// that wasn't (the database busy) is tried again at the next request.
 pub trait Repair: Send + Sync {
-    fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 }
 
 /// The most missing blobs remembered as reported: past it, they're all
@@ -64,6 +65,9 @@ const REPORTED_AT_MOST: usize = 4096;
 struct Repairs {
     repair: Arc<OnceLock<Arc<dyn Repair>>>,
     reported: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    /// Blobs stored so far, to notice one stored while a request found it
+    /// missing.
+    puts: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Repairs {
@@ -76,8 +80,18 @@ impl Repairs {
         reported.insert(hash.to_owned())
     }
 
+    fn puts(&self) -> u64 {
+        self.puts.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// `hash` is stored again: if it goes missing again, it's reported.
     fn stored(&self, hash: &str) {
+        self.puts.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.forget(hash);
+    }
+
+    /// `hash` is reported again when next found missing.
+    fn forget(&self, hash: &str) {
         if let Ok(mut reported) = self.reported.lock() {
             reported.remove(hash);
         }
@@ -139,6 +153,7 @@ impl Blobs {
         if crate::resize::unchanged(if_none_match, &ask.etag(hash)) {
             return Ok(Served::NotModified);
         }
+        let puts = self.repairs.puts();
         match self.made(hash, ask).await? {
             Some(Made { bytes, format: Some(format), .. }) => return Ok(Served::Picture { bytes, format }),
             Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
@@ -147,7 +162,12 @@ impl Blobs {
         if let Some(repair) = self.repairs.repair.get()
             && self.repairs.first_report(hash)
         {
-            repair.missing(hash).await;
+            // Stored whole meanwhile (fetched again), it isn't missing; a
+            // repair that failed is tried again.
+            let stored_meanwhile = self.repairs.puts() != puts && self.read(hash).await?.is_some();
+            if stored_meanwhile || !repair.missing(hash).await {
+                self.repairs.forget(hash);
+            }
         }
         Ok(Served::Missing)
     }
@@ -317,9 +337,9 @@ mod tests {
     struct Counted(std::sync::Mutex<Vec<String>>);
 
     impl Repair for Counted {
-        fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
             self.0.lock().unwrap().push(hash.to_owned());
-            Box::pin(async {})
+            Box::pin(async { true })
         }
     }
 
@@ -343,6 +363,28 @@ mod tests {
         std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
         blobs.serve(&stored, &Ask::default(), []).await.unwrap();
         assert_eq!(counted.0.lock().unwrap().len(), 3, "stored again, then gone again: reported again");
+    }
+
+    /// A repair that can't be recorded.
+    struct Failing(std::sync::atomic::AtomicUsize);
+
+    impl Repair for Failing {
+        fn missing<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Box::pin(async { false })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_repair_that_failed_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let failing = Arc::new(Failing(std::sync::atomic::AtomicUsize::new(0)));
+        blobs.on_missing(failing.clone());
+        let hash = "b".repeat(64);
+        blobs.serve(&hash, &Ask::default(), []).await.unwrap();
+        blobs.serve(&hash, &Ask::default(), []).await.unwrap();
+        assert_eq!(failing.0.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
     #[tokio::test]

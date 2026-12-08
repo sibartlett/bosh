@@ -2250,9 +2250,9 @@ async fn an_empty_collection_is_hidden_from_administrators_too() {
 struct Noted(std::sync::Mutex<Vec<String>>);
 
 impl metadata::blobs::Repair for Noted {
-    fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         self.0.lock().unwrap().push(hash.to_owned());
-        Box::pin(async {})
+        Box::pin(async { true })
     }
 }
 

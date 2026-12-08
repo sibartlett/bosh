@@ -343,7 +343,7 @@ impl BlobRepair {
 }
 
 impl metadata::blobs::Repair for BlobRepair {
-    fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
             match self.catalog.blob_missing(hash).await {
                 Ok(missing) => {
@@ -357,8 +357,12 @@ impl metadata::blobs::Repair for BlobRepair {
                     if let Err(err) = crate::queue(&self.jobs, &missing.to_scan, jobs::Class::New).await {
                         tracing::warn!("scans can't be queued: {err}");
                     }
+                    true
                 }
-                Err(err) => tracing::error!(hash, "a missing blob can't be recorded: {err}"),
+                Err(err) => {
+                    tracing::error!(hash, "a missing blob can't be recorded: {err}");
+                    false
+                }
             }
         })
     }
