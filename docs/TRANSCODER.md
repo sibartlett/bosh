@@ -214,7 +214,7 @@ before using what it names:
 | `dolby_vision` | Dolby Vision profile 5 renders with correct colors (needs libplacebo) |
 | `vulkan_decode` | codecs the GPU decodes straight into Vulkan memory, for libplacebo |
 | `vulkan_encode` | `h264_vulkan` encodes libplacebo's output on the GPU |
-| `gpu_pipelines` | GPU-only decode → scale → encode pipelines, with the codecs each passed for, and `main10`: those Quick Sync's keeps in 10 bits into its HEVC Main 10 encoder (HDR kept); `p010`: those Rockchip's scaler downloads in 10 bits ([Rockchip](#rockchip)) |
+| `gpu_pipelines` | GPU-only decode → scale → encode pipelines, with the codecs each passed for, and `main10`: those Quick Sync's keeps in 10 bits into its HEVC Main 10 encoder (HDR kept); `p010` and `to_memory`: those Rockchip's scaler brings to memory in 10 bits and in 8 ([Rockchip](#rockchip)) |
 | `qsv_tonemap` | Quick Sync's scaler (VAAPI's `tonemap_vaapi` on Linux) tone maps HDR10 its decoder decoded into `h264_qsv` ([Sharing the GPU](#sharing-the-gpu)) |
 | `qsv_opencl_dovi` | OpenCL tone maps Dolby Vision by its metadata between FFmpeg's decoder on Direct3D 11 and `h264_qsv`, the frames mapped rather than copied (Windows, pley-ffmpeg and jellyfin-ffmpeg; [Sharing the GPU](#sharing-the-gpu)) |
 | `vaapi_tonemappers` | tone mappers whose frames reach a VAAPI encoder ([VAAPI encoders](#vaapi-encoders)) |
@@ -1049,7 +1049,8 @@ Each candidate encoder is test-encoded at start, not just listed:
 - Forced keyframes are IDR frames, so every segment decodes on its own.
 - Results are cached in `capabilities.json`, keyed by the FFmpeg binary's
   size and modification time and by the GPUs present (render nodes and their
-  drivers, NVIDIA's driver), so a GPU added later is tested. `--redetect`
+  drivers, NVIDIA's driver, Rockchip's devices and whether Bosh may open
+  them), so a GPU added, or given its group, later is tested. `--redetect`
   ignores the cache.
 - Quick Sync's encoders are also test-encoded in low-power mode (Intel's
   fixed-function encoder, `-low_power 1`), Main 10 too for HEVC; where that
@@ -1127,15 +1128,36 @@ the start-up test.
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
   -hwaccel_output_format drm_prime`, then
   `scale_rkrga=…:format=nv12:force_original_aspect_ratio=disable` into the
-  encoder. MPP's decoders have no software fallback, so they decode only
-  codecs that passed (`gpu_pipelines`).
-- **Into memory.** Frames for CPU filters or x264 go through
-  `scale_rkrga=…,hwdownload`: NV12, or P010 for the tone mapper where RGA3
-  (RK3588) makes it (`gpu_pipelines[].p010`). Otherwise 10-bit video is
-  decoded on the CPU (MPP's 10-bit frames are packed NV15).
+  encoder. MPP's decoders have no software fallback, so this takes only
+  codecs that passed it at start-up (`gpu_pipelines[].codecs`).
+- **Into memory.** Frames for CPU filters, x264, or MPP's encoder where
+  they failed the zero-copy test go through `scale_rkrga=…,hwdownload`:
+  NV12 (`gpu_pipelines[].to_memory`), or P010 for the tone mapper where
+  RGA3 (RK3588) makes it (`gpu_pipelines[].p010`). MPP decodes the codecs
+  that passed these tests, whatever the zero-copy test said. Otherwise
+  10-bit video is decoded on the CPU (MPP's 10-bit frames are packed
+  NV15).
+- **Start-up tests** decode 720p clips and scale them to 360p, as jobs
+  ask MPP and RGA for, where other GPUs' tests take 320x240 to 160x120.
 - **CPU decoding** for video past RGA's limits (8× scaling, under 68
-  pixels wide), interlaced video, and Dolby Vision or HDR10+ that
-  libplacebo or OpenCL reads. MPP still encodes.
+  pixels wide), interlaced video, Dolby Vision that libplacebo or OpenCL
+  reads, and HDR10+ that libplacebo reads. MPP still encodes. OpenCL reads
+  no HDR10+, only the static HDR10 metadata MPP's decoder brings too: MPP
+  decodes HDR10+ for it.
+- **Saying why.** The start-up log lists the codecs MPP's decoder passed
+  for and those RGA brings to memory in 10 bits
+  (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
+  [h264, hevc, hevc10], in 10 bits for tone mapping [hevc10]`), or that it
+  decodes nothing. A Rockchip test that fails is tried again with no other
+  test running, and where it fails again the log quotes what FFmpeg said
+  (its first line and its last two, without the test folder's path); one
+  that didn't finish isn't tried again, which would hold up the start. A
+  test clip that can't be made is logged too. Where MPP's or RGA's device
+  is there and Bosh may not open it, the log warns at every start, naming
+  the device: a test by hand as root opens it. A job that MPP encodes and
+  the CPU decodes says why among its warnings (`decoding on the CPU: the
+  video is interlaced`, or that MPP can't read the device tree); the log's
+  line for a new job names the source's HDR, its decoder and the warnings.
 - **Pixel shape.** MPP writes no sample aspect ratio, so `h264_metadata` or
   `hevc_metadata` writes the source's (`MediaStream.sample_aspect_ratio`).
   Video under 1920 pixels wide whose media info says none (probed before
@@ -1228,9 +1250,11 @@ the start-up test.
   (25 MB a frame of 4K HDR), and some Intel drivers give it no HEVC at
   all; VAAPI's scaler makes no 10 bits. Direct3D 11 (VAAPI on Linux) still
   decodes 8-bit video kept at its size (its copy to memory costs the CPU
-  less), interlaced and turned video, and Dolby Vision and HDR10+ that
-  libplacebo tone maps: Quick Sync's decoder reads neither's metadata, and
-  Dolby Vision profile 5's colors are in it. A software encoder standing in
+  less), interlaced and turned video, Dolby Vision that libplacebo or
+  OpenCL reads, and HDR10+ that libplacebo reads: Quick Sync's decoder
+  reads none of that metadata, and Dolby Vision profile 5's colors are in
+  it. OpenCL reads no HDR10+, only the static HDR10 metadata Quick Sync's
+  decoder brings too: Quick Sync decodes HDR10+ for it. A software encoder standing in
   for Quick Sync's gets its frames through `vpp_qsv`.
 - **Where that decoder fails.** Some Intel drivers give Direct3D 11 no HEVC,
   and FFmpeg then decodes on the CPU. For Dolby Vision over an HDR10 base
@@ -1298,7 +1322,7 @@ available tone mapper:
   `tonemap=bt2390:tonemap_mode=max`: Hable came out a fifth too dark
   there, and against a film's own SDR grade this mode was as bright as
   the grade with the fewest highlights clipped. FFmpeg's own keeps Hable. HDR10
-  whose frames carry no mastering display is tone mapped there from
+  and HDR10+ whose frames carry no mastering display is tone mapped there from
   1000 cd/m² too (`peak=10`, in 100 cd/m²), as libplacebo does it; a
   stream with content light levels alone is taken for 1000 cd/m² as well.
 - Dolby Vision profiles 7 and 8 have an HDR10- or HLG-compatible base layer

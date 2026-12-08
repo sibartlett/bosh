@@ -147,7 +147,14 @@ converts on the processor.
   so leave it out there.
 - If `/dev/rga` or `/dev/dma_heap` belongs to another group than
   `/dev/mpp_service`, add that group too (`group_add` in
-  `compose.override.yaml`, or `--group-add`).
+  `compose.override.yaml`, or `--group-add`). Bosh sends every frame MPP
+  decodes through RGA: without RGA's device the processor decodes while
+  the chip still encodes, and the log warns "Bosh may not open /dev/rga"
+  at every start. A device only root may open needs a group on the host:
+  a udev rule such as `KERNEL=="rga", GROUP="video", MODE="0660"` (the
+  group `stat -c %G /dev/mpp_service` names), then `sudo udevadm control
+  --reload && sudo udevadm trigger` and the container recreated. A test by
+  hand as root (`docker exec -u 0`) opens devices Bosh's user can't.
 - **Still on the processor?** `docker exec bosh ls -l /dev/mpp_service
   /dev/rga /dev/dma_heap` should list them all (missing on the host: not
   Rockchip's kernel), each readable and writable by Bosh's user: by its
