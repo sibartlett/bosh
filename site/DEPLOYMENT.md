@@ -23,9 +23,11 @@ with Wrangler.
 ## Cloudflare
 
 The [Wrangler configuration](wrangler.jsonc) keeps
-the `bosh-site` Worker and the private `bosh-demo-media` R2 bucket. Run
-`bun run deploy` from `site/` after the build when ready to update the preview.
-A custom domain can be attached to that same Worker.
+the `bosh-site` Worker and the private `bosh-demo-media` R2 bucket. The Worker
+serves `bosh.media` as its custom domain, and has no `workers.dev` address. Deploy
+from an up-to-date `main`: `bun run build`, then `bun run deploy`, from `site/`.
+Each deploy attaches the domain if it isn't already; it needs the `bosh.media`
+zone in the same Cloudflare account and no other DNS record at `bosh.media`.
 
 Prepare new media with `bun run media` in `demo/`. When media changes, upload
 `demo/public/media/` to the existing bucket before deploying the site. Preserve

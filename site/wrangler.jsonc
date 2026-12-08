@@ -2,7 +2,8 @@
   "name": "bosh-site",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-08",
-  "workers_dev": true,
+  "workers_dev": false,
+  "routes": [{ "pattern": "bosh.media", "custom_domain": true }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
