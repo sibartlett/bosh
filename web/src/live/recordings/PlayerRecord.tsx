@@ -9,8 +9,8 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { meQuery } from "../../signin/session";
-import { Problem } from "../../ui";
-import { AskFirst, asError } from "../../settings/common";
+import { AskFirst, Problem } from "../../ui";
+import { asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
 import { markWords, useRecords, type Recording } from "./data";
 import { RecordMark } from "./Mark";
@@ -229,7 +229,7 @@ function Record(props: {
           {recording.unrecord.error != null && <Problem error={asError(recording.unrecord.error)} />}
         </div>
       )}
-      <span className="p-sr" role="status">
+      <span className="sr-only" role="status">
         {said}
       </span>
       {stopping && (

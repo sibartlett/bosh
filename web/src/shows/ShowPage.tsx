@@ -16,7 +16,7 @@ import { duration, longDate, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { useSetCurrentLibrary } from "../shell";
-import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { Icon, kindIcon, Notice, Problem, Skeleton, UndoNote, type Note } from "../ui";
 import { MissingArt } from "../browse";
 import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
@@ -30,7 +30,6 @@ import {
   useMe,
   type Chosen,
   type Flash,
-  type Note,
 } from "../work";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
@@ -178,10 +177,10 @@ function Loaded({
     try {
       const undo = await markEpisodes(client, show.id, "show", watched);
       setNote({
-        message: watched ? t("mark.allWatched") : t("mark.allUnwatched"),
+        text: watched ? t("mark.allWatched") : t("mark.allUnwatched"),
         undo: () => {
           void undo().then(
-            () => setNote({ message: t("work:mark.undone") }),
+            () => setNote({ text: t("work:mark.undone") }),
             (error: Error) => setFlash({ tone: "problem", title: error.message }),
           );
         },
@@ -283,18 +282,7 @@ function Loaded({
               />
             )}
             {caughtUp && <p className="next-note">{caughtUp}</p>}
-            <p className="work-note" role="status">
-              {note && (
-                <>
-                  {note.message}
-                  {note.undo && (
-                    <button type="button" className="link-button" onClick={note.undo}>
-                      {t("work:undo")}
-                    </button>
-                  )}
-                </>
-              )}
-            </p>
+            <UndoNote className="work-note" note={note} />
           </div>
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {(show.summary || starring.length > 0 || creators.length > 0) && (

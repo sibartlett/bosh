@@ -1,15 +1,17 @@
 // What Settings' areas share (DESIGN.md#saving-on-its-own,
 // #confirming-before-what-cant-be-undone): the one live region that says
-// what saved, the quiet "Saved" mark, an area's heading, a section, a
-// choice from a list, and the question before what can't be undone. The
-// look comes from the shared components (web/src/ui).
+// what saved, the quiet "Saved" mark, an area's heading, a section and a
+// choice from a list. The look comes from the shared components
+// (web/src/ui).
 import { useTranslation } from "react-i18next";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
-import { Button, cx, Dialog, Field, Icon, Problem } from "../ui";
-import { t } from "../i18n";
+import { cx, Field, Icon } from "../ui";
 import { areaLine, areaName, type AreaId } from "./areas";
+
+/** The failure as an `Error`, for the shared `Problem` (the shared components' own). */
+export { asError } from "../ui";
 
 /** Says a quiet change in the page's one polite live region. */
 const SayContext = createContext<(words: string) => void>(() => {});
@@ -56,11 +58,6 @@ export function fieldError(error: unknown, field: string): string | undefined {
 /** Whether a failure is about fields, which say so beside themselves. */
 export function aboutFields(error: unknown): boolean {
   return error instanceof Failure && Object.keys(error.fields).length > 0;
-}
-
-/** The failure as an `Error`, for the shared `Problem`. */
-export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(t("settings:wentWrong"));
 }
 
 /** An area's heading and its line, with the way back on phones (or to a list). */
@@ -138,72 +135,6 @@ export function Choose(props: {
         </select>
       )}
     </Field>
-  );
-}
-
-/**
- * A question before what can't be undone: a heading, what will happen,
- * the action named for what it does, and Cancel, which has focus.
- */
-export function AskFirst(props: {
-  title: string;
-  children: ReactNode;
-  confirm: string;
-  busy?: string | false;
-  error?: unknown;
-  /** The action's look: danger, unless it can be undone (Disable, Make an administrator). */
-  kind?: "danger" | "primary";
-  /** Nothing's left to confirm (what it'd do can't be done now): only the way out. */
-  over?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const { t } = useTranslation(["common", "settings"]);
-  // The safe choice has focus once the dialog is open (its own effect
-  // opens it, before this one runs).
-  const cancel = useRef<HTMLButtonElement>(null);
-  // Once it's sent, it happens: Cancel and Escape wait for the answer. If
-  // the browser shut the dialog all the same (a second Escape), it's shown
-  // again, so the answer, or what went wrong, is seen.
-  const box = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(0);
-  // And again once an answer comes back, when Cancel can be pressed again.
-  useEffect(() => {
-    if (!props.busy) cancel.current?.focus();
-  }, [shown, props.busy]);
-  const close = () => {
-    if (!props.busy) {
-      props.onCancel();
-      return;
-    }
-    requestAnimationFrame(() => {
-      if (box.current?.querySelector("dialog")?.open === false) setShown((n) => n + 1);
-    });
-  };
-  return (
-    <div ref={box} className="contents">
-      <Dialog
-        key={shown}
-        open
-        onClose={close}
-        title={props.title}
-        actions={
-          <>
-            {!props.over && (
-              <Button kind={props.kind ?? "danger"} busy={props.busy} onClick={props.onConfirm}>
-                {props.confirm}
-              </Button>
-            )}
-            <Button kind="secondary" onClick={close} disabled={Boolean(props.busy)} ref={cancel}>
-              {props.over ? t("settings:closeDialog") : t("settings:cancel")}
-            </Button>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-2 text-base text-ink-soft">{props.children}</div>
-        {props.error != null && <Problem error={asError(props.error)} />}
-      </Dialog>
-    </div>
   );
 }
 

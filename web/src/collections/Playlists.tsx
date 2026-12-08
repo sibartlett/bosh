@@ -14,17 +14,18 @@ import { Failure, type Me } from "../api";
 import { PlayMark } from "../browse";
 import { NothingHere } from "../nothingHere";
 import {
+  AskFirst,
   Button,
   buttonClass,
-  Dialog,
   EmptyState,
   Icon,
   LoadMore,
-  Menu,
+  MenuButton,
   pagesItems,
   Problem,
   Skeleton,
   Stale,
+  UndoNote,
 } from "../ui";
 import { PlaylistCover, titlesCount } from "./covers";
 import {
@@ -259,14 +260,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
               />
             )}
           </div>
-          <p className="cl-note" role="status">
-            {note?.text}
-            {note?.undo && (
-              <button type="button" className="link-button" onClick={note.undo}>
-                {t("undo")}
-              </button>
-            )}
-          </p>
+          <UndoNote className="cl-note" note={note} />
         </div>
       </div>
       {entries.error && !entries.data && <Problem error={entries.error} retry={() => void entries.refetch()} />}
@@ -357,11 +351,13 @@ function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: 
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const back = () => {
     setAsking(false);
-    trigger.current?.focus();
+    setDeleteError(null);
+    // Once the dialog has gone: while it's open, the page under it can't take focus.
+    setTimeout(() => trigger.current?.focus(), 0);
   };
   const remove = async () => {
     setDeleting(true);
@@ -373,31 +369,27 @@ function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: 
       setAsking(false);
       onDeleted();
     } catch (error) {
-      setDeleteError((error as Error).message);
+      setDeleteError(error);
     } finally {
       setDeleting(false);
     }
   };
   return (
     <div className="more-group">
-      <button
-        ref={trigger}
-        type="button"
-        className="sheet-secondary"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="more" />
-        {t("more.title")}
-      </button>
-      <Menu
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName="sheet-secondary"
+        button={
+          <>
+            <Icon name="more" />
+            {t("more.title")}
+          </>
+        }
         label={t("playlist.more", { name: playlist.title })}
         title={t("more.title")}
-        open={open}
-        onClose={() => setOpen(false)}
-        trigger={trigger}
-        className="more-menu"
+        menuClassName="more-menu"
       >
         <Link to={`/playlists/${playlist.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
           <Icon name="pencil" />
@@ -423,23 +415,20 @@ function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: 
           <Icon name="trash" />
           <span>{t("playlist.delete")}</span>
         </button>
-      </Menu>
-      <Dialog
-        open={asking}
-        onClose={back}
-        title={t("playlist.deleteTitle", { name: playlist.title })}
-        description={t("playlist.deleteBody")}
-        actions={
-          <>
-            <Button onClick={back}>{t("delete.cancel")}</Button>
-            <Button kind="danger-fill" busy={deleting && t("delete.deleting")} onClick={() => void remove()}>
-              {t("playlist.deleteConfirm")}
-            </Button>
-          </>
-        }
-      >
-        {deleteError && <p className="text-sm text-danger">{deleteError}</p>}
-      </Dialog>
+      </MenuButton>
+      {asking && (
+        <AskFirst
+          title={t("playlist.deleteTitle", { name: playlist.title })}
+          confirm={t("playlist.deleteConfirm")}
+          kind="danger-fill"
+          busy={deleting && t("delete.deleting")}
+          error={deleteError}
+          onConfirm={() => void remove()}
+          onCancel={back}
+        >
+          <p>{t("playlist.deleteBody")}</p>
+        </AskFirst>
+      )}
     </div>
   );
 }

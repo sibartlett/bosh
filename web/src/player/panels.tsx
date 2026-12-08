@@ -339,7 +339,7 @@ export function SettingsPanel(props: {
         onDone={props.onClose}
       />
       <fieldset className="p-list">
-        <legend className="p-sr">{t("panels.quality")}</legend>
+        <legend className="sr-only">{t("panels.quality")}</legend>
         <Option
           name="p-quality"
           checked={chosen === "original"}
@@ -385,7 +385,7 @@ export function SettingsPanel(props: {
         onDone={props.onClose}
       />
       <fieldset className="p-list">
-        <legend className="p-sr">{t("panels.speed")}</legend>
+        <legend className="sr-only">{t("panels.speed")}</legend>
         {SPEEDS.map((rate) => (
           <Option key={rate} name="p-speed" checked={props.rate === rate} onChoose={() => props.onRate(rate)}>
             {speedLabel(rate)}
@@ -515,7 +515,7 @@ export function Details(props: {
           <thead>
             <tr>
               <th scope="col">
-                <span className="p-sr">{t("details.stream")}</span>
+                <span className="sr-only">{t("details.stream")}</span>
               </th>
               <th scope="col">{t("details.in")}</th>
               <th scope="col">{t("details.out")}</th>

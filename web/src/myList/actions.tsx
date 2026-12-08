@@ -15,7 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
-import { Icon, Menu } from "../ui";
+import { Icon, MenuButton } from "../ui";
 import { patchWork, refreshList, refreshRating, setListed, setRating, starShort, starWords } from "./myList";
 import "./myList.css";
 
@@ -263,30 +263,26 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
   };
   return (
     <div className="more-group rate-group">
-      <button
-        ref={trigger}
-        type="button"
-        className={["sheet-secondary rate-chip", rating && "is-rated"].filter(Boolean).join(" ")}
-        aria-label={t("rating.chip", { value: starWords(rating) })}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        title={t("rating.name")}
-        onClick={() => (open ? close() : setOpen(true))}
-      >
-        <Icon name="star" />
-        {rating ? <b>{starShort(rating)}</b> : t("rating.rate")}
-      </button>
-      <Menu
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName={["sheet-secondary rate-chip", rating && "is-rated"].filter(Boolean).join(" ")}
+        buttonLabel={t("rating.chip", { value: starWords(rating) })}
+        buttonTitle={t("rating.name")}
+        button={
+          <>
+            <Icon name="star" />
+            {rating ? <b>{starShort(rating)}</b> : t("rating.rate")}
+          </>
+        }
         label={t("rating.for", { title: work.title })}
         title={t("rating.name")}
-        open={open}
-        onClose={() => setOpen(false)}
-        trigger={trigger}
-        className="more-menu rate-menu"
+        menuClassName="more-menu rate-menu"
       >
         <p className="menu-head">{t("rating.name")}</p>
         <RatingStars rating={rating} rate={rate} onChosen={close} autoFocus={open} />
-      </Menu>
+      </MenuButton>
     </div>
   );
 }

@@ -14,7 +14,19 @@ import { GridSkeleton, Picture, PlayMark, PosterGrid } from "../browse";
 import { wideWidths } from "../pictures";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
-import { Button, buttonClass, EmptyState, Icon, LoadMore, Menu, pagesItems, Problem, Skeleton, Stale } from "../ui";
+import {
+  Button,
+  buttonClass,
+  EmptyState,
+  Icon,
+  LoadMore,
+  MenuButton,
+  pagesItems,
+  Problem,
+  Skeleton,
+  Stale,
+  UndoNote,
+} from "../ui";
 import {
   allCollectionWorks,
   change,
@@ -246,19 +258,13 @@ function Collection_({ id, me }: { id: string; me: Me }) {
               />
             )}
           </div>
-          <p className="cl-note" role="status">
-            {note?.text}
-            {note?.undo && (
-              <button type="button" className="link-button" onClick={note.undo}>
-                {t("undo")}
-              </button>
-            )}
+          <UndoNote className="cl-note" note={note}>
             {note?.arrange && (
               <Link className="link-button" to={note.arrange}>
                 {t("rows.arrangeShort")}
               </Link>
             )}
-          </p>
+          </UndoNote>
         </div>
       </div>
       {works.error && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
@@ -474,24 +480,20 @@ function CollectionMore(props: {
   };
   return (
     <div className="more-group">
-      <button
-        ref={trigger}
-        type="button"
-        className="sheet-secondary"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="more" />
-        {t("more.title")}
-      </button>
-      <Menu
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName="sheet-secondary"
+        button={
+          <>
+            <Icon name="more" />
+            {t("more.title")}
+          </>
+        }
         label={t("more.for", { name: collection.title })}
         title={t("more.title")}
-        open={open}
-        onClose={() => setOpen(false)}
-        trigger={trigger}
-        className="more-menu"
+        menuClassName="more-menu"
       >
         {manage.items({
           close: () => setOpen(false),
@@ -512,7 +514,7 @@ function CollectionMore(props: {
             </button>
           ),
         })}
-      </Menu>
+      </MenuButton>
       {manage.dialogs}
     </div>
   );

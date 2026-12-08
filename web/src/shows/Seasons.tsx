@@ -16,7 +16,7 @@ import { workQuery } from "../api";
 import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
 import { usePlayWhere } from "../play";
-import { Icon, Problem, Spinner } from "../ui";
+import { Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
 import {
   airDate,
   arrives,
@@ -34,7 +34,7 @@ import {
   type ShowDetail,
 } from "./episodes";
 import { markable, markEpisode, markEpisodes, playable, seasonQuery } from "./progress";
-import { EpisodeQueueMenu, type Said } from "./queueSlot";
+import { EpisodeQueueMenu } from "./queueSlot";
 
 export function Episodes({
   show,
@@ -138,7 +138,7 @@ function Season({
   const client = useQueryClient();
   const navigate = useNavigate();
   const season = useQuery(seasonQuery(show.id, number));
-  const [said, setSaid] = useState<Said | null>(null);
+  const [said, setSaid] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
   const markButton = useRef<HTMLButtonElement>(null);
   // The row an address opens is in view and focused, once drawn: the
@@ -188,19 +188,19 @@ function Season({
       const undo = await markEpisodes(client, show.id, { season: number }, watched);
       const name = specials ? t("season.specialsName") : seasonName(number);
       setSaid({
-        message: watched ? t("season.marked", { name }) : t("season.unmarked", { name }),
+        text: watched ? t("season.marked", { name }) : t("season.unmarked", { name }),
         undo: () => {
           void undo().then(
             () => {
-              setSaid({ message: t("season.undone") });
+              setSaid({ text: t("season.undone") });
               markButton.current?.focus();
             },
-            (error: Error) => setSaid({ message: error.message }),
+            (error: Error) => setSaid({ text: error.message }),
           );
         },
       });
     } catch (error) {
-      setSaid({ message: (error as Error).message });
+      setSaid({ text: (error as Error).message });
     } finally {
       setBusy(false);
     }
@@ -238,18 +238,7 @@ function Season({
                 : t("season.markWatched", { number })}
           </button>
         )}
-        <p className="work-note" role="status">
-          {said && (
-            <>
-              {said.message}
-              {said.undo && (
-                <button type="button" className="link-button" onClick={said.undo}>
-                  {t("season.undo")}
-                </button>
-              )}
-            </>
-          )}
-        </p>
+        <UndoNote className="work-note" note={said} />
       </div>
       <ol className="episode-list">
         {rows.map((row) => (
@@ -294,7 +283,7 @@ function EpisodeRow(props: {
   episode: EpisodeInfo;
   open: boolean;
   onToggle: () => void;
-  onSaid: (said: Said) => void;
+  onSaid: (said: Note) => void;
   admin: boolean;
 }) {
   const { show, season, episode, open, admin } = props;

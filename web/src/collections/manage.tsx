@@ -8,14 +8,12 @@ import { useState, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { count } from "../format";
-import { Button, Dialog, Icon } from "../ui";
+import { AskFirst, Icon, type Note } from "../ui";
 import { CollectionArtworkDialog } from "./artwork";
 import { change, collectionQuery, refreshCollections, rowsQuery, toolName, type Collection } from "./data";
 
 /** What a collection's action says: its words, an Undo, and where to arrange the rows. */
-export interface CollectionNote {
-  text: string;
-  undo?: () => void;
+export interface CollectionNote extends Note {
   arrange?: string;
 }
 
@@ -37,7 +35,7 @@ export function useCollectionManage(props: {
   const client = useQueryClient();
   const [dialog, setDialog] = useState<"art" | "delete" | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
   const homeRows = useQuery({ ...rowsQuery("home"), enabled: props.open || dialog === "delete" });
   const libraryRows = useQuery({
     ...rowsQuery("library", collection.library),
@@ -93,7 +91,7 @@ export function useCollectionManage(props: {
       setDialog(null);
       props.onDeleted(refreshCollections(client));
     } catch (error) {
-      setDeleteError((error as Error).message);
+      setDeleteError(error);
     } finally {
       setDeleting(false);
     }
@@ -191,28 +189,27 @@ export function useCollectionManage(props: {
           }}
         />
       )}
-      <Dialog
-        open={dialog === "delete"}
-        onClose={shut}
-        title={t("delete.title", { name: collection.title })}
-        description={[
-          t("delete.worksStay"),
-          leaves.length ? t("delete.leaves", { rows: leaves.join(t("delete.and")) }) : null,
-          made?.builtin ? t("delete.builtin") : null,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-        actions={
-          <>
-            <Button onClick={shut}>{t("delete.cancel")}</Button>
-            <Button kind="danger-fill" busy={deleting && t("delete.deleting")} onClick={() => void remove()}>
-              {t("delete.confirm")}
-            </Button>
-          </>
-        }
-      >
-        {deleteError && <p className="text-sm text-danger">{deleteError}</p>}
-      </Dialog>
+      {dialog === "delete" && (
+        <AskFirst
+          title={t("delete.title", { name: collection.title })}
+          confirm={t("delete.confirm")}
+          kind="danger-fill"
+          busy={deleting && t("delete.deleting")}
+          error={deleteError}
+          onConfirm={() => void remove()}
+          onCancel={shut}
+        >
+          <p>
+            {[
+              t("delete.worksStay"),
+              leaves.length ? t("delete.leaves", { rows: leaves.join(t("delete.and")) }) : null,
+              made?.builtin ? t("delete.builtin") : null,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </p>
+        </AskFirst>
+      )}
     </>
   );
   return { items, dialogs, dialogOpen: dialog !== null };

@@ -11,9 +11,10 @@ import { api, call } from "../api";
 import { andList, count, size, when } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
-import { AreaHead, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
+import { AreaHead, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import {
+  AskFirst,
   Badge,
   Button,
   buttonClass,

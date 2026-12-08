@@ -4,6 +4,7 @@
    spring and the night-* tokens, never light-dark() ones. The small player
    sits on the page, so it takes the page's tokens. Plain CSS on the tokens,
    unlayered, as browse.css is. */
+@reference "tailwindcss";
 
 .player {
   position: fixed;
@@ -27,14 +28,6 @@
 .player h4,
 .player p {
   margin: 0;
-}
-.p-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 .p-icon {
   width: 24px;
@@ -660,10 +653,6 @@ html.tv .p-preview {
   border-radius: var(--radius-sm);
   background: var(--color-forest);
 }
-.p-upnext-kicker {
-  font-size: var(--text-xs);
-  color: var(--color-on-night-soft);
-}
 .p-upnext h3 {
   margin-top: 2px;
   font: 600 var(--text-md)/1.3 var(--font-sans);
@@ -735,8 +724,7 @@ html.tv .p-preview {
   background: var(--color-night-raised);
   box-shadow: var(--shadow-lg);
 }
-.p-panel[hidden],
-.p-view[hidden] {
+.p-panel[hidden] {
   display: none;
 }
 #p-tracks {
@@ -828,11 +816,6 @@ html.tv .p-preview {
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid color-mix(in srgb, var(--color-on-night) 14%, transparent);
-}
-#p-settings .p-view[data-view="main"] .p-rows {
-  margin: 0;
-  padding: 0;
-  border: 0;
 }
 .p-row {
   display: flex;
@@ -1124,10 +1107,6 @@ html.tv .p-preview {
 }
 .p-facts dd {
   margin: 0;
-}
-.p-path {
-  font-family: var(--font-mono);
-  overflow-wrap: anywhere;
 }
 .p-details .p-hint {
   padding: 8px 0 0;
@@ -1467,12 +1446,7 @@ body.has-mini main {
     padding-inline: 12px;
   }
   .p-upnext-queue .p-upnext-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   .p-queue {
     top: auto;

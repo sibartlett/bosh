@@ -36,7 +36,7 @@ import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
 import { markEpisodes, showQuery } from "../shows/progress";
-import { announce, Icon, Menu, type IconName } from "../ui";
+import { announce, Icon, Menu, UndoNote, type IconName, type Note } from "../ui";
 import { onTv } from "../shell/tv";
 import { useWaiting } from "../waiting";
 import { markWatched, refreshWatchState } from "../watchState";
@@ -405,30 +405,21 @@ export function CardMenu(props: {
 }
 
 /** What a card's last action said, with Undo, and where to arrange the rows. */
-export interface CardNote {
-  text: string;
-  undo?: () => void;
+export interface CardNote extends Note {
   arrange?: { to: string; label: string };
 }
 
 /** Under a card's menu: what its last item did. */
 export function CardFoot({ note }: { note: CardNote | null }) {
-  const { t } = useTranslation("work");
   const navigate = useNavigate();
   return (
-    <p className="card-note" role="status">
-      {note?.text}
-      {note?.undo && (
-        <button type="button" className="link-button" onClick={note.undo}>
-          {t("undo")}
-        </button>
-      )}
+    <UndoNote className="card-note" note={note}>
       {note?.arrange && (
         <button type="button" className="link-button" onClick={() => void navigate(note.arrange?.to ?? "/")}>
           {note.arrange.label}
         </button>
       )}
-    </p>
+    </UndoNote>
   );
 }
 

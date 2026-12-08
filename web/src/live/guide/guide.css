@@ -3,6 +3,7 @@
    picker), a first look and a number typed, as mockups/web/live.css draws
    them. Plain CSS on the tokens, unlayered. Channel logos are parts.tsx's
    ChannelLogo, on its neutral plate. */
+@reference "tailwindcss";
 
 .lv-icon {
   width: 20px;
@@ -589,9 +590,6 @@
   font-weight: 400;
   font-size: var(--text-xs);
   color: var(--color-muted);
-}
-.lv-empty {
-  margin-top: 8px;
 }
 /* A program's detail and a rule: dialogs on paper */
 dialog.lv-dialog {
@@ -1458,12 +1456,7 @@ dialog [tabindex="-1"]:focus {
     white-space: nowrap;
   }
   .lv-controls .lv-day-name small {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   .lv-controls > .lv-groups {
     grid-row: 2;
@@ -1508,11 +1501,7 @@ dialog [tabindex="-1"]:focus {
 }
 @media (max-width: 680px) {
   .lv-chan-text .lv-oncast span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
+    @apply sr-only;
   }
   .lv-chan-text:has(.lv-oncast) {
     display: flex;
@@ -1909,11 +1898,7 @@ html.tv .lv-cell-run {
 .lv-cell.is-short .lv-cell-clip,
 .lv-cell.is-short .lv-cell-art,
 .lv-cell.is-short .lv-cell-tags {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
+  @apply sr-only;
 }
 .lv-cell.is-short::before {
   content: "";
@@ -2056,23 +2041,11 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
 .lv-tbar-btn:hover {
   background: var(--color-well);
 }
-.lv-tbar-btn:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 .lv-tbar-group {
   flex: 1 1 auto;
 }
 .lv-tbar-day {
   flex: none;
-}
-.lv-tbar-k {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 .lv-tbar-v {
   display: inline-flex;
@@ -2121,12 +2094,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
 
 @media (max-width: 680px), (max-height: 500px) {
   html:not(.tv) .lv-page .lv-head h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   html:not(.tv) .lv-controls.has-tbar {
     display: block;
@@ -2180,12 +2148,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     display: none;
   }
   .lv-page .lv-head h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   .lv-page .lv-head .section-links {
     width: 100%;
@@ -2300,13 +2263,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   }
   /* The heading stays for screen readers; its tabs are the toolbar's. */
   html:not(.tv) .lv-page.has-tbar > .lv-head {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    @apply sr-only;
   }
   html:not(.tv) .lv-page.has-tbar > .lv-head .section-links {
     display: none;

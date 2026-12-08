@@ -33,7 +33,8 @@
     "tryAgain": "Try again",
     "stale": "This page couldn't be brought up to date.",
     "retry": "Retry",
-    "seeInLog": "See it in the log"
+    "seeInLog": "See it in the log",
+    "wentWrong": "Something went wrong."
   },
   "stepper": {
     "fewer": "Fewer: {{label}}",
@@ -60,5 +61,10 @@
     "body": "Your changes aren't saved.",
     "keep": "Keep editing",
     "discard": "Discard changes"
-  }
+  },
+  "ask": {
+    "cancel": "Cancel",
+    "close": "Close"
+  },
+  "undo": "Undo"
 }

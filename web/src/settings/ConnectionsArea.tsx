@@ -6,8 +6,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
-import { Badge, Button, buttonClass, Field, Notice, Problem, Skeleton } from "../ui";
-import { AreaHead, AskFirst, asError, Section, useSay } from "./common";
+import { AskFirst, Badge, Button, buttonClass, Field, Notice, Problem, Skeleton } from "../ui";
+import { AreaHead, asError, Section, useSay } from "./common";
 import {
   connectionsQuery,
   integrationsQuery,

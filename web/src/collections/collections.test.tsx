@@ -690,6 +690,46 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
   expect(sent.some((s) => s.route === "PUT /api/v1/playlists/p1/entries/e4/position")).toBe(false);
 });
 
+test("deleting a playlist asks first: Cancel goes back to More, a refusal is said, and Delete goes", async () => {
+  let refuse = true;
+  const sent = signedIn({
+    "GET /api/v1/playlists/p1": () => ({
+      status: 200,
+      body: { id: "p1", title: "Family Night", count: 0, covers: [], smart: false, created: 1, updated: 1 },
+    }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: [] } }),
+    "DELETE /api/v1/playlists/p1": () =>
+      refuse ? { status: 500, body: { code: "internal", message: "The playlist wasn't deleted." } } : { status: 204 },
+  });
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  const more = await screen.findByRole("button", { name: "More" });
+  await user.click(more);
+  await user.click(screen.getByRole("button", { name: "Delete the playlist" }));
+  const ask = await screen.findByRole("dialog", { name: "Delete Family Night?" });
+  expect(ask.getAttribute("aria-describedby")).toBeTruthy();
+  expect(document.getElementById(ask.getAttribute("aria-describedby")!)?.textContent).toBe(
+    "The titles stay where they are; only the playlist goes.",
+  );
+  expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Cancel" }));
+  await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Delete Family Night?" })).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(more));
+
+  await user.click(more);
+  await user.click(screen.getByRole("button", { name: "Delete the playlist" }));
+  const again = await screen.findByRole("dialog", { name: "Delete Family Night?" });
+  await user.click(within(again).getByRole("button", { name: "Delete the playlist" }));
+  expect(await within(again).findByText("The playlist wasn't deleted.")).toBeTruthy();
+  await waitFor(() => expect(document.activeElement).toBe(within(again).getByRole("button", { name: "Cancel" })));
+
+  refuse = false;
+  await user.click(within(again).getByRole("button", { name: "Delete the playlist" }));
+  await waitFor(() => expect(at.current).toBe("/playlists"));
+  expect(sent.filter((s) => s.route === "DELETE /api/v1/playlists/p1")).toHaveLength(2);
+});
+
 test("a smart playlist's rows are numbered, without Move or Remove, its rule above them", async () => {
   signedIn({
     "GET /api/v1/playlists/p2": () => ({

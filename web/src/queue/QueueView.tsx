@@ -12,6 +12,7 @@ import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
 import { onTv } from "../shell/tv";
+import { UndoNote } from "../ui";
 import {
   change,
   entryLabel,
@@ -323,14 +324,11 @@ export function QueueView(props: {
   return (
     <div ref={root} className="q-view">
       {note && (
-        <p className="q-note" role="status">
-          <span>{note.text}</span>
-          {note.undo && (
-            <button type="button" className="q-link q-undo" onClick={undo}>
-              {t("undo")}
-            </button>
-          )}
-        </p>
+        <UndoNote
+          className="q-note"
+          note={{ text: note.text, undo: note.undo && undo }}
+          undoClassName="q-link q-undo"
+        />
       )}
       <div className="q-body">
         {now && (

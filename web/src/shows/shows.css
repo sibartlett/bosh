@@ -84,11 +84,6 @@ html:not(.tv) .tv-start-status {
   color: var(--color-primary-strong);
   box-shadow: var(--shadow-xs);
 }
-.season-tabs button:focus-visible,
-.episode-still:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 .season-single {
   font-size: var(--text-base);
   font-weight: 500;
@@ -255,10 +250,6 @@ button.episode-still[aria-disabled="true"] img {
 .ep-seen:focus-visible {
   opacity: 1;
 }
-.ep-seen:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
 /* A missing episode's ring sits on the dashed frame, not a picture. */
 .is-missing .ep-seen:not([aria-pressed="true"]),
 .is-blank + .ep-seen:not([aria-pressed="true"]) {
@@ -301,10 +292,6 @@ button.episode-still[aria-disabled="true"] img {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
-}
-.ep-open:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 .ep-open .icon {
   display: inline-block;
@@ -502,10 +489,6 @@ body:has(section.player.mini) .episodes {
 .ep-more:hover {
   background: var(--color-well);
   color: var(--color-ink);
-}
-.ep-more:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
 }
 .ep-more .icon {
   width: 20px;

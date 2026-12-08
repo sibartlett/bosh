@@ -12,8 +12,8 @@ import { api, call, type Me } from "../api";
 import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
-import { aboutFields, AskFirst, asError, fieldError, useSay } from "../settings/common";
-import { Button, Dialog, DialogCancel, Field, Icon, Problem, Skeleton, Stale, type IconName } from "../ui";
+import { aboutFields, asError, fieldError, useSay } from "../settings/common";
+import { AskFirst, Button, Dialog, DialogCancel, Field, Icon, type IconName, Problem, Skeleton, Stale } from "../ui";
 import { appsQuery, type AppPassword, type Apps, type JellyfinApp } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
 

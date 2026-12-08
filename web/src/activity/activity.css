@@ -843,9 +843,8 @@
   justify-content: flex-end;
   gap: 4px;
 }
-/* Quiet buttons in rows: the card's foot, and Tasks' rows. */
-.sess-button,
-.act-button {
+/* Quiet buttons in a session card's foot. */
+.sess-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -859,14 +858,9 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.sess-button:hover,
-.act-button:hover {
+.sess-button:hover {
   color: var(--color-ink);
   background: var(--color-well);
-}
-.act-button[aria-disabled="true"] {
-  cursor: default;
-  opacity: 0.7;
 }
 .sess-button .icon {
   width: 16px;
@@ -967,11 +961,7 @@
   font: var(--font-display-weight) var(--text-subheading) / var(--text-subheading--line-height) var(--font-display);
   letter-spacing: calc(-0.02em * var(--font-display-tracking));
 }
-.tasks-sec > h2:focus {
-  outline: none;
-}
 .tasks-sec > h2:focus-visible {
-  outline: 3px solid var(--color-focus);
   outline-offset: 4px;
 }
 
@@ -1039,12 +1029,7 @@
 .wl-row.is-problem .wl-who > .wl-icon {
   color: var(--color-danger);
 }
-.wl-who > span:focus {
-  outline: none;
-}
 .wl-who > span:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
   border-radius: 2px;
 }
 .wl-now {
@@ -1579,7 +1564,6 @@
 }
 
 /* ---------- States ---------- */
-.act .empty-state,
 .act section.bg-sunken {
   margin-bottom: var(--space-grid);
 }
@@ -1672,7 +1656,6 @@
 }
 @media (pointer: coarse) {
   .sess-button,
-  .act-button,
   .act-small {
     min-height: 44px;
   }

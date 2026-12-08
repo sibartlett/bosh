@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useOutletContext } from "react-router";
 import { Failure, isAdmin, type Me } from "../api";
+import { t } from "../i18n";
 import { Button, buttonClass } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
@@ -56,6 +57,11 @@ export function Notice(props: {
       </div>
     </div>
   );
+}
+
+/** A failure as an `Error`, for `Problem`: what isn't one says something went wrong. */
+export function asError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(t("ui:notice.wentWrong"));
 }
 
 /** What went wrong, in the server's words, with Try again where it can help. */

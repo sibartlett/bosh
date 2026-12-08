@@ -83,6 +83,8 @@ export function Dialog(props: {
   title: string;
   /** What will happen. */
   description?: ReactNode;
+  /** The id of what says it, drawn in the dialog's body (beside `description`, or instead). */
+  describedBy?: string;
   children?: ReactNode;
   /** The action, then Cancel. */
   actions?: ReactNode;
@@ -117,7 +119,9 @@ export function Dialog(props: {
     <dialog
       ref={dialog}
       aria-labelledby={`${id}-title`}
-      aria-describedby={props.description ? `${id}-description` : undefined}
+      aria-describedby={
+        [props.description && `${id}-description`, props.describedBy].filter(Boolean).join(" ") || undefined
+      }
       onClose={(event) => {
         // Closed by the browser itself (a second Escape): the page hears it.
         // Not a close the page asked for, heard after it opened it again.

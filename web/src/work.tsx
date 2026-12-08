@@ -63,12 +63,14 @@ import {
   fieldsOf,
   Icon,
   kindIcon,
-  Menu,
+  MenuButton,
   Notice,
   Problem,
   Skeleton,
   Spinner,
   Stale,
+  UndoNote,
+  type Note,
   type NoticeTone,
 } from "./ui";
 import { markWatched, refreshWatchState, type WatchedChange, type WatchedState } from "./watchState";
@@ -246,18 +248,7 @@ function Loaded({ work }: { work: WorkDetail }) {
                 folders={folders}
               />
             )}
-            <p className="work-note" role="status">
-              {note && (
-                <>
-                  {note.message}
-                  {note.undo && (
-                    <button type="button" className="link-button" onClick={note.undo}>
-                      {t("undo")}
-                    </button>
-                  )}
-                </>
-              )}
-            </p>
+            <UndoNote className="work-note" note={note} />
           </div>
           {unidentified && known !== undefined && <Unmatched work={work} waiting={waiting} />}
           {(work.summary || directors.length > 0) && (
@@ -569,37 +560,33 @@ export function PlaybackLine(props: {
   };
   return (
     <div className="play-line">
-      <button
-        ref={trigger}
-        type="button"
-        className="play-settings"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="sliders" />
-        <span>
-          {line.length > 0
-            ? line.map((part, i) => (
-                <Fragment key={i}>
-                  {i > 0 && " · "}
-                  {part}
-                </Fragment>
-              ))
-            : t("plays.title")}
-        </span>
-        <Icon name="down" />
-      </button>
       <p className="sr-only" role="status">
         {said}
       </p>
-      <Menu
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName="play-settings"
+        button={
+          <>
+            <Icon name="sliders" />
+            <span>
+              {line.length > 0
+                ? line.map((part, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && " · "}
+                      {part}
+                    </Fragment>
+                  ))
+                : t("plays.title")}
+            </span>
+            <Icon name="down" />
+          </>
+        }
         label={t("plays.title")}
         title={t("plays.title")}
-        open={open}
-        onClose={() => setOpen(false)}
-        trigger={trigger}
-        className="settings-menu"
+        menuClassName="settings-menu"
       >
         <div className="ps-groups">
           {work.copies.length > 1 && (
@@ -671,7 +658,7 @@ export function PlaybackLine(props: {
         {(copy.audio_tracks.length > 0 || copy.subtitle_tracks.length > 0) && (
           <p className="picker-note">{work.kind === "show" ? t("plays.remembersShow") : t("plays.remembersMovie")}</p>
         )}
-      </Menu>
+      </MenuButton>
     </div>
   );
 }
@@ -717,12 +704,6 @@ function Choice(props: {
 export interface Flash {
   tone: NoticeTone;
   title: string;
-}
-
-/** What a mark did, said under the actions, and how to undo it. */
-export interface Note {
-  message: string;
-  undo?: () => void;
 }
 
 /** The back link a person's page offers, to this work. */
@@ -1261,14 +1242,14 @@ export function MoreMenu(props: {
       client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
       void refreshWatchState(client, work.id);
       if (undoing) {
-        onMarked({ message: t("mark.undone") });
+        onMarked({ text: t("mark.undone") });
         // The Undo pressed has gone: back to More.
         trigger.current?.focus();
         return;
       }
       const undo = { watched: state.was_watched, restore: state.undo };
       onMarked({
-        message: state.watched ? t("mark.watched") : t("mark.unwatched"),
+        text: state.watched ? t("mark.watched") : t("mark.unwatched"),
         undo: () => mark.mutate({ body: undo, undoing: true }),
       });
     },
@@ -1299,24 +1280,20 @@ export function MoreMenu(props: {
   const lists = useWorkListItems({ work, admin: props.admin, trigger, menuOpen: open });
   return (
     <div className="more-group">
-      <button
-        ref={trigger}
-        type="button"
-        className="sheet-secondary"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="more" />
-        {t("more.title")}
-      </button>
-      <Menu
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName="sheet-secondary"
+        button={
+          <>
+            <Icon name="more" />
+            {t("more.title")}
+          </>
+        }
         label={t("more.for", { title: work.title })}
         title={t("more.title")}
-        open={open}
-        onClose={() => setOpen(false)}
-        trigger={trigger}
-        className="more-menu"
+        menuClassName="more-menu"
       >
         {queueable && (
           <QueueMenuItems
@@ -1329,11 +1306,11 @@ export function MoreMenu(props: {
             }}
             onAdded={(added) =>
               onMarked({
-                message: added.message,
+                text: added.message,
                 undo: () =>
                   void added.undo().then(
                     (said) => {
-                      onMarked({ message: said });
+                      onMarked({ text: said });
                       trigger.current?.focus();
                     },
                     (error: Error) => onDone({ tone: "problem", title: error.message }),
@@ -1407,7 +1384,7 @@ export function MoreMenu(props: {
             </button>
           </>
         )}
-      </Menu>
+      </MenuButton>
       {lists.pickers}
       <WorkManageDialog work={work} which={dialog} onClose={close} onDone={onDone} />
     </div>
