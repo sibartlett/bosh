@@ -7,7 +7,7 @@ import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { Badge, Button, buttonClass, Field, Notice, Problem, Skeleton } from "../ui";
-import { AreaHead, AskFirst, asError, LaterNote, Section, useSay } from "./common";
+import { AreaHead, AskFirst, asError, Section, useSay } from "./common";
 import {
   connectionsQuery,
   integrationsQuery,
@@ -23,7 +23,6 @@ import {
 export { connectionsQuery, integrationsQuery } from "./tmdb";
 
 export function ConnectionsArea() {
-  const { t } = useTranslation("settings");
   const integrations = useQuery(integrationsQuery);
   const connections = useQuery(connectionsQuery);
   const error = integrations.error ?? connections.error;
@@ -43,7 +42,6 @@ export function ConnectionsArea() {
       )}
       {loading && !error && <Skeleton className="h-56 w-full max-w-[44rem]" />}
       {integrations.data && connections.data && <Tmdb builtIn={builtIn} connection={tmdb} />}
-      <LaterNote>{t("connections.later")}</LaterNote>
     </div>
   );
 }

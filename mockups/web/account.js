@@ -1,8 +1,7 @@
 // Account (phase 1b): the person's own pages, under the user menu's top
 // row. Profile and Quick Connect for every profile; the account's profiles,
-// sign-in, sessions and apps for its main profile. Passkeys and single
-// sign-on show their place, for later phases; Notifications and Your data
-// join the side list when they're built, not before.
+// sign-in, sessions and apps for its main profile. Notifications and Your
+// data join the side list when they're built, not before.
 // Loaded after household.js and users.js.
 (() => {
   const A = window.boshAdmin,
@@ -398,14 +397,6 @@
             : `<p class="area-sub">A code from an authenticator app after your password, so a password alone can't get in.${required ? " <strong>This server requires it</strong>: you set it up when you signed in." : ""}</p><button type="button" class="btn primary" data-2s-on>Turn on…</button>`
         }
         <p class="hint si-apps">Jellyfin's apps can't ask for a code, so with two-step on, sign them in with Quick Connect or an app password.</p>
-      </section>
-      <section class="pb-section" aria-labelledby="si-pk-h">
-        <div class="pb-head"><h2 id="si-pk-h">Passkeys</h2><span class="pill later-pill">${svg("clock")}Later</span></div>
-        <div class="later-note">${svg("clock")}<p>Signing in with your fingerprint, face or a security key is being considered. If it comes, your passkeys are listed here.</p></div>
-      </section>
-      <section class="pb-section" aria-labelledby="si-sso-h">
-        <div class="pb-head"><h2 id="si-sso-h">Single sign-on</h2><span class="pill later-pill">${svg("clock")}Phase 1d</span></div>
-        <div class="later-note">${svg("clock")}<p>Once the server signs in through a provider like Authentik, link your identity here, or unlink it.</p></div>
       </section>`;
   }
 
@@ -453,8 +444,7 @@
           const items = S.apps.filter((x) => x.kind === k && (isMain() || x.profile === mock.profile.id));
           return `<section class="pb-section" aria-labelledby="ad-${k}-h"><div class="pb-head"><h2 id="ad-${k}-h">${t}</h2><small class="head-count">${items.length}</small></div><p class="area-sub">${line}</p>
         ${items.length ? `<ul class="sess-list">${items.map(row).join("")}</ul>` : '<p class="empty-line">None.</p>'}
-        ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}
-        ${k === "tool" ? `<div class="later-note">${svg("clock")}<p>Making tool tokens, with their scopes and the addresses they work from, comes in phase 1c with the Plex-compatible API.</p></div>` : ""}</section>`;
+        ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}</section>`;
         })
         .join("")}
       ${PL().credit(S.apps.filter((x) => isMain() || x.profile === mock.profile.id).map((x) => x.addr))}`;
@@ -1168,7 +1158,7 @@
   });
 })();
 
-// Settings → Other apps: Quick Connect on or off; the rest comes later.
+// Settings → Other apps: Quick Connect on or off.
 (() => {
   const A = window.boshAdmin,
     { svg } = A;
@@ -1177,8 +1167,7 @@
   window.boshAreas["other-apps"] = {
     page: () => `<header class="area-head"><a class="area-back phone-only" href="#settings">${svg("left")}Settings</a><div class="area-title"><h1 tabindex="-1">Other apps</h1></div><p class="area-line">Jellyfin apps, like Swiftfin and Infuse, sign in to Bosh as to a Jellyfin server.</p></header>
       <section class="pb-section" aria-labelledby="oa-jf-h"><div class="pb-head"><h2 id="oa-jf-h">Jellyfin apps</h2><span class="saved-note" id="saved-oa" hidden>${svg("check")}Saved</span></div>
-        <div class="switch-row"><label class="switch" for="oa-qc"><input type="checkbox" role="switch" id="oa-qc"${on ? " checked" : ""} aria-describedby="oa-qc-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Quick Connect</span></label><p class="hint" id="oa-qc-desc">${on ? "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password." : "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password."}</p></div></section>
-      <div class="later-note">${svg("clock")}<p>Answering apps that look for servers on the network, Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh.</p></div>`,
+        <div class="switch-row"><label class="switch" for="oa-qc"><input type="checkbox" role="switch" id="oa-qc"${on ? " checked" : ""} aria-describedby="oa-qc-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">Quick Connect</span></label><p class="hint" id="oa-qc-desc">${on ? "On: an app shows a code, and someone signed in to Bosh approves it in Account → Quick Connect. Apps sign in without a password." : "Off: apps hide their Quick Connect button, codes waiting end, and apps sign in with a password."}</p></div></section>`,
     mount: () => {
       document.getElementById("oa-qc")?.addEventListener("change", (e) => {
         on = e.target.checked;

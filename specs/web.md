@@ -1070,6 +1070,9 @@ Under the profile's picture → Account:
 - **Sign-in**: password (changing it asks whether to sign out elsewhere,
   checked by default; [accounts.md](accounts.md#passwords)), passkeys,
   two-step sign-in, the single sign-on identity linked (link or unlink).
+  Built as the password alone: the others join it as they're built, with
+  no place or note for them before, as Administration's areas do
+  ([below](#administration)).
 - **Sessions**: browsers signed in, with where and when; sign out one or
   everywhere.
 - **Apps and devices**: app grants, Jellyfin tokens, app passwords (new:
@@ -1142,7 +1145,9 @@ Automation and Notifications Upkeep, with their phases.
   characters, or none, with what's missing without it). Changing the
   language or country says what's fetched again in the background. The
   other areas, and the rest of these two, come with their phases; an
-  area's entry joins the list with it.
+  area's entry joins the list with it. Until then an area shows only
+  what's built: no note of what comes in a later version, no disabled
+  stand-in for it, and its line says what it does today.
 - Libraries has three tabs, each with its count: Libraries, Needs a match
   and Files with problems ([scanning.md](scanning.md#needs-a-match)). A
   library's card shows its scan as it runs (the stages found, read,

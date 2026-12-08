@@ -1,15 +1,13 @@
 // Settings → Other apps (specs/web.md#administration): the Jellyfin apps'
 // Quick Connect, and answering apps looking for servers on the network
-// (specs/jellyfin.md#discovery), each on or off. Jellyfin's own port,
-// profiles on the apps' sign-in screen and the Plex-compatible API come
-// later.
+// (specs/jellyfin.md#discovery), each on or off.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import type { components } from "../schema";
 import { Notice, Problem, Skeleton, Switch } from "../ui";
-import { AreaHead, asError, LaterNote, Section, useSay } from "./common";
+import { AreaHead, asError, Section, useSay } from "./common";
 
 type Settings = components["schemas"]["OtherAppsSettings"];
 type Change = components["schemas"]["OtherAppsSettingsChange"];
@@ -103,7 +101,6 @@ export function OtherAppsArea() {
           {save.error != null && <Problem error={asError(save.error)} />}
         </Section>
       )}
-      <LaterNote>{t("otherApps.later")}</LaterNote>
     </div>
   );
 }

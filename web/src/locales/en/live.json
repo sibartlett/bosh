@@ -112,10 +112,6 @@
     "order": "Channels play from the first provider that has them, in this order: drag a card, or use its arrows.",
     "orderSaid": "Order saved: {{names}}",
     "then": ", then ",
-    "later": {
-      "title": "Coming with Live TV",
-      "sharing": "Sharing Live TV with paired servers comes with phase 2: which groups a paired server gets."
-    },
     "watching": "Watching and recording",
     "bufferLabel": "Pause buffer, in minutes",
     "bufferHint": "How far back people can pause and rewind a channel. Each channel playing keeps this much on the scratch disk: about {{size}} in HD.",

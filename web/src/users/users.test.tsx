@@ -499,13 +499,11 @@ test("only the owner invites an administrator", async () => {
   expect(await screen.findByText("Only Simon, the owner, invites administrators.")).toBeTruthy();
 });
 
-test("sign-in and home: two-step and single sign-on wait for phase 1d; home is set for each account", async () => {
+test("home network: home is set for each account", async () => {
   const sent = signedIn({
     [`PATCH /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: { ...priyaA, home: true } }),
   });
-  start("/settings/users/sign-in");
-  expect(await screen.findByRole("heading", { name: "Two-step sign-in" })).toBeTruthy();
-  expect(screen.getAllByText("Phase 1d")).toHaveLength(2);
+  start("/settings/users/home");
   const owner = await screen.findByRole("switch", { name: "Simon lives here" });
   expect((owner as HTMLButtonElement).disabled).toBe(true);
   // Disabled accounts aren't listed.

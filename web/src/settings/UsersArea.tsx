@@ -8,7 +8,7 @@ import { AccountPage } from "../users/AccountPage";
 import { AccountsPage } from "../users/AccountsPage";
 import { InvitationsPage, NewInvitation } from "../users/Invitations";
 import { ProfilePage } from "../users/ProfilePage";
-import { SignInHome } from "../users/SignInHome";
+import { HomeNetwork } from "../users/HomeNetwork";
 
 export function UsersArea({ me }: { me: Me }) {
   return (
@@ -16,7 +16,7 @@ export function UsersArea({ me }: { me: Me }) {
       <Route index element={<AccountsPage me={me} />} />
       <Route path="invitations" element={<InvitationsPage me={me} />} />
       <Route path="invitations/new" element={<NewInvitation me={me} />} />
-      <Route path="sign-in" element={<SignInHome me={me} />} />
+      <Route path="home" element={<HomeNetwork me={me} />} />
       <Route path="a/:account" element={<OneAccount me={me} />} />
       <Route path="a/:account/:profile" element={<OneProfile me={me} />} />
       <Route path="*" element={<Navigate to="/settings/users" replace />} />

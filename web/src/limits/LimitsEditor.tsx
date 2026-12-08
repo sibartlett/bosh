@@ -1,18 +1,18 @@
 // A profile's limits (DESIGN.md#the-limits-editor), the same editor for
 // administrators (Settings → Users) and an account's main profile
-// (Account → Profiles): Libraries, Age limit, Labels, Playing, then what
-// later phases add. Every change saves on its own and says "Saved".
+// (Account → Profiles): Libraries, Age limit, Labels and Playing. Every
+// change saves on its own and says "Saved".
 // Narrow, never widen: under a main profile with limits, the editor opens
 // saying so, and choices past them are grayed out, not hidden.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Library } from "../api";
 import { Segmented } from "../account/parts";
 import { count, date } from "../format";
 import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
-import { cx, Icon, LaterBox, Notice, NumberStepper, PhasePill, Problem, Skeleton, Switch } from "../ui";
+import { cx, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
 import {
   AGE_AT_MOST,
   ageOf,
@@ -269,7 +269,6 @@ function Editor(props: {
           if (words) say(words);
         }}
       />
-      <LaterParts limits={limits} name={name} />
     </div>
   );
 }
@@ -816,37 +815,6 @@ function PlayingPart(props: {
       )}
       {flag("subtitles", t("playing.subtitles"), t("playing.subtitlesLine"))}
       <FieldProblem error={props.error} />
-    </Section>
-  );
-}
-
-/** What later phases add, drawn disabled where it will go (DESIGN.md#later-phases-on-todays-pages). */
-function LaterParts({ limits, name }: { limits: Limits; name: string }) {
-  const { t } = useTranslation(["limits", "common"]);
-  return (
-    <>
-      <Later id="limits-downloads" title={t("later.downloads")} pill={t("later.downloadsPhase")}>
-        <Switch
-          label={t("later.downloadsKeep")}
-          checked={limits.downloads}
-          disabled
-          hint={t("later.downloadsLine")}
-          onChange={() => undefined}
-        />
-      </Later>
-      <Later id="limits-wanting" title={t("later.wanting")} pill={t("later.wantingPhase")}>
-        <LaterBox>{t("later.wantingLine", { name })}</LaterBox>
-      </Later>
-    </>
-  );
-}
-
-function Later(props: { id: string; title: string; pill: string; children: ReactNode }) {
-  return (
-    <Section id={props.id} title={props.title} badge={<PhasePill>{props.pill}</PhasePill>}>
-      <fieldset disabled className="opacity-80">
-        {props.children}
-      </fieldset>
     </Section>
   );
 }

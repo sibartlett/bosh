@@ -374,19 +374,15 @@
   /* ---------- Settings ---------- */
 
   const areas = [
-    [
-      "server",
-      "Server",
-      "Its name, language and country, history, quiet hours, identity, updates, storage, and restarting.",
-    ],
+    ["server", "Server", "Its name, language and country, time zone, how long history is kept, and quiet hours."],
     ["libraries", "Libraries", "Your libraries, the folders each one reads, their scans, and what needs a match."],
     ["moving-in", "Moving in", "Bring a Plex server over: its libraries, people and what they watched."],
-    ["connections", "Connections", "The services Bosh talks to, like TMDB, with their health and settings."],
+    ["connections", "Connections", "TMDB, its key, and whether it's working."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "The transcoder, its limits, video conversion and subtitles."],
-    ["network", "Network", "Watching away from home, casting, and places for addresses."],
-    ["users", "Users", "Accounts and profiles, invitations, and how people sign in."],
-    ["other-apps", "Other apps", "Jellyfin apps and Plex-compatible tools."],
+    ["network", "Network", "Casting, and places for addresses."],
+    ["users", "Users", "Accounts and profiles, invitations, and who lives here."],
+    ["other-apps", "Other apps", "Jellyfin apps' Quick Connect, and answering apps looking for servers."],
     ["activity", "Activity", "What’s playing, what the server is doing, and what was watched."],
     ["backups", "Backups", "When backups run, where they go, and restoring one."],
     ["logs", "Logs", "What the server and the transcoder write, with secrets already removed."],
@@ -534,7 +530,7 @@
     else if (area === "connections") body = connectionsPage();
     // Areas other scripts draw (users.js, backups.js): boshAreas[id] = { page(parts), mount(parts) }.
     else if (window.boshAreas?.[area]) body = window.boshAreas[area].page(parts);
-    else body = laterPage(area);
+    else body = areaHead(area);
     view.innerHTML = `<div class="settings-page${area ? "" : " at-index"}">${settingsNav(area)}<div class="settings-body">${body}</div></div>`;
     S.flash = "";
     if (area === "libraries" && sub && sub !== "match" && sub !== "problems")
@@ -546,10 +542,6 @@
   addEventListener("load", () => {
     firstPaint = false;
   });
-
-  function laterPage(id) {
-    return `${areaHead(id)}<div class="later-note">${svg("clock")}<p>This area isn't designed yet: it comes in a later phase.</p></div>`;
-  }
 
   /* Libraries */
 
@@ -1135,8 +1127,7 @@
         <p class="area-sub">How long Activity keeps who played what. Watched marks and resume points stay whatever you choose. Backups hold History as it was when they were made.</p>
         <div class="row">${choose("sv-history", "Keep plays for", ["3 months", "1 year", "2 years", "Forever"], sv.history)}</div>
       </section>
-      ${quietHoursSection()}
-      <div class="later-note">${svg("clock")}<p>Identity, updates, storage and restarting come here in a later phase.</p></div>`;
+      ${quietHoursSection()}`;
   }
 
   /* Connections: phase 1a has only TMDB */
@@ -1169,8 +1160,7 @@
         </form>`
         }
         <p class="credit"><img class="credit-logo" src="credits/tmdb.svg" width="96" height="12" alt="TMDB"><span>This product uses the TMDB API but is not endorsed or certified by TMDB.</span></p>
-      </section>
-      <div class="later-note">${svg("clock")}<p>The other services Bosh talks to, like TVmaze and fanart.tv, are listed here in a later phase.</p></div>`;
+      </section>`;
   }
 
   /* ---------- The administrator's indicator, in the toolbar ---------- */

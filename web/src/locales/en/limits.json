@@ -139,15 +139,6 @@
     "subtitles": "Add subtitles to copies",
     "subtitlesLine": "Uploading them, or fetching them from a subtitle service."
   },
-  "later": {
-    "downloads": "Downloads",
-    "downloadsPhase": "Phase 6, with the apps",
-    "downloadsKeep": "Download copies to keep offline",
-    "downloadsLine": "Off by default for members.",
-    "wanting": "Wanting and requests",
-    "wantingPhase": "Phases 7 and 8",
-    "wantingLine": "Whether {{name}} may want titles for Radarr and Sonarr to find, and later ask for them, comes here."
-  },
   "sees": {
     "title": "What {{name}} sees",
     "of_one": "of {{of}} work",

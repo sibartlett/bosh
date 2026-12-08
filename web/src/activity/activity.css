@@ -293,19 +293,6 @@
   font-weight: 500;
   border-top: 0;
 }
-.dash-later {
-  margin-top: 12px;
-}
-.dash-later h2 {
-  font: 600 var(--text-md)/1.3 var(--font-sans);
-  margin: 0;
-}
-.later-pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 12px;
-  margin-top: 12px;
-}
 
 /* ---------- History ---------- */
 .hist-filters {

@@ -116,7 +116,6 @@
       <section class="pb-section" aria-labelledby="bk-where-h">
         <div class="pb-head"><h2 id="bk-where-h">Where</h2><span class="saved-note" id="saved-bk-where" hidden>${svg("check")}Saved</span></div>
         <form class="row" id="bk-where-form" novalidate><div class="field grow"><label for="bk-folder">Folder on the server</label><input id="bk-folder" class="mono" value="${esc(B.folder)}" spellcheck="false" aria-describedby="bk-folder-hint"><p class="hint" id="bk-folder-hint">Each backup is one file, about 420 MB; 12 kept take 4.7 GB, and the disk has 812 GB free. A NAS share mounted on the server keeps them off its own disk.</p></div><button class="btn secondary">Save</button></form>
-        <div class="later-note">${svg("clock")}<p>A second copy in a bucket or on WebDAV comes in a later phase.</p></div>
       </section>
       <section class="pb-section" aria-labelledby="bk-keys-h">
         <div class="pb-head"><h2 id="bk-keys-h">The server's keys</h2>${B.passphrase ? `<span class="pill keys">${svg("key")}In backups</span>` : '<span class="pill">Left out</span>'}</div>

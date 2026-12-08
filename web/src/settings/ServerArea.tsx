@@ -1,5 +1,5 @@
-// Settings → Server: of it, phase 1a has what setup's "Your server" step
-// lets you skip: the server's name, the language and country titles,
+// Settings → Server: what setup's "Your server" step lets you skip, the
+// server's name, the language and country titles,
 // summaries and ratings are fetched in, and its time zone. Changing the
 // language or country says what's looked up again in the background.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Field, Notice, Problem, Skeleton } from "../ui";
-import { aboutFields, AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
+import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useSay } from "./common";
 import { QuietHoursSection } from "./BackgroundWork";
 import { HistoryKept } from "./HistoryKept";
 import {
@@ -32,7 +32,6 @@ export const serverSettingsQuery = {
 };
 
 export function ServerArea() {
-  const { t } = useTranslation("settings");
   const settings = useQuery(serverSettingsQuery);
   return (
     <div className="flex flex-col gap-section" aria-busy={settings.isPending || undefined}>
@@ -42,7 +41,6 @@ export function ServerArea() {
       {settings.data && <ServerForm {...settings.data} name={settings.data.name ?? ""} />}
       <HistoryKept />
       <QuietHoursSection />
-      <LaterNote>{t("server.later")}</LaterNote>
     </div>
   );
 }

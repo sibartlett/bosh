@@ -21,23 +21,23 @@
     },
     "users": {
       "name": "Users",
-      "line": "Accounts and profiles, invitations, and how people sign in."
+      "line": "Accounts and profiles, invitations, and who lives here."
     },
     "server": {
       "name": "Server",
-      "line": "Its name, language and country, identity, updates, storage, and restarting."
+      "line": "Its name, language and country, time zone, how long history is kept, and quiet hours."
     },
     "network": {
       "name": "Network",
-      "line": "Casting, and places for addresses; later, watching away from home and relays."
+      "line": "Casting, and places for addresses."
     },
     "connections": {
       "name": "Connections",
-      "line": "The services Bosh talks to, like TMDB, with their health and settings."
+      "line": "TMDB, its key, and whether it's working."
     },
     "other-apps": {
       "name": "Other apps",
-      "line": "Jellyfin apps and Plex-compatible tools."
+      "line": "Jellyfin apps' Quick Connect, and answering apps looking for servers."
     },
     "backups": {
       "name": "Backups",

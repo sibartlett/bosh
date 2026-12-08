@@ -470,14 +470,6 @@ test("a wrong current password, or a common new one, is said beside its field", 
   expect(screen.getByText("Not a common password").closest("li")?.className).toContain("text-danger");
 });
 
-test("the later phases keep their places on Sign-in", async () => {
-  signedIn();
-  start("/account/sign-in");
-  for (const name of ["Two-step sign-in", "Passkeys", "Single sign-on"])
-    expect(await screen.findByRole("heading", { level: 2, name })).toBeTruthy();
-  expect(screen.getAllByText("Phase 1d")).toHaveLength(2);
-});
-
 test("sessions: where and when; one signed out, then everywhere else", async () => {
   let list = sessions;
   const sent = signedIn({

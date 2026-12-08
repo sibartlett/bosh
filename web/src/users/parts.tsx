@@ -22,7 +22,7 @@ export function UsersTabs() {
   const tabs = [
     { to: "/settings/users", label: t("tabs.accounts") },
     { to: "/settings/users/invitations", label: t("tabs.invitations"), count: waiting },
-    { to: "/settings/users/sign-in", label: t("tabs.signIn") },
+    { to: "/settings/users/home", label: t("homeNetwork") },
   ];
   return (
     <nav aria-label={t("tabs.label")} className="tabs flex flex-wrap gap-1 border-b border-line">

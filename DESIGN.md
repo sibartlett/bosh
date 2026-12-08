@@ -1765,7 +1765,7 @@ accounts, 30 and a phone. Above 8 accounts a search field appears; a segmented f
 (Away from home network, Disabled), each with its count, an empty one left
 out, is there from the first account, so 3 accounts and 30 read the same
 way (the mock's **30 accounts** switch).
-Tabs: Accounts, Invitations (with its count), Sign-in and home.
+Tabs: Accounts, Invitations (with its count), Home network.
 
 **Account or profile** is said where people choose. Above the list, two
 short lines: an account is a person who signs in (invite them); a profile
@@ -1785,9 +1785,8 @@ and Add a profile dialogs each say the other exists.
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
 for an account's main profile (`#account/profiles/kids`): the same editor
 in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
-away from home, conversion, subtitles); Live TV; then what later phases
-add, drawn disabled with their phase pill (Downloads) or as a line
-(Wanting and requests). Every change saves on its own and says "Saved".
+away from home, conversion, subtitles); Live TV. Every change saves on
+its own and says "Saved".
 
 - **Age limit**: a segmented choice (No limit, A rating, An age, A
   birthday). All three come down to an age, and a readout under it says so
@@ -1984,8 +1983,7 @@ Portugal), `/590317/check` (a private network that isn't the home's),
   "Jellyfin apps", a Quick Connect switch, on by default, whose hint says
   what on means ("an app shows a code, and someone signed in to Bosh
   approves it in Account → Quick Connect") or off means (apps hide their
-  button, codes waiting end), saving on its own. What else the area will
-  hold is a later-phase note under it.
+  button, codes waiting end), saving on its own.
 
 ### Activity
 
@@ -2084,8 +2082,7 @@ to play.
   940px the transcoder and memory, then [the network](#the-network) and
   [Sending now](#sending-now) side by side, so what was sent over the
   range sits beside who it's going to now; the processor across the
-  width, free space, and then **Later phases** (Live TV by provider,
-  paired servers) as later notes under a small heading, not a card.
+  width, then free space.
 - **History**: at its foot, a `muted` line: "Plays are kept for a year.
   Change in Settings → Server." (Settings → Server → History is a select:
   3 months, 1 year, 2 years, Forever; shortening it asks first, naming how
@@ -3130,10 +3127,6 @@ the device plays from live with no pause or seek. The mock's **Live TV
   Focus after moving stays on the cast button, which now names the
   device; after Watch here, on play and pause.
 
-**Sharing Live TV with paired servers** comes with phase 2: a later-note
-at the foot of Settings → Live TV's Providers says where (which groups a
-pairing's viewers get, and the most connections each pairing may use).
-
 ### Settings → Live TV
 
 `#settings/live-tv` (Providers), `/providers/new[/xtream|m3u|hdhomerun]`,
@@ -3152,7 +3145,7 @@ as the section links, each with a count of what needs a look.
   danger, so red stays the recording mark's. The line above says the order is the feed order.
   Under the cards, **Watching and recording**: the pause buffer (a
   stepper, 1–60 minutes, and what it costs on disk) and the recordings
-  folder; then the paired-servers later-note.
+  folder.
 - **Add a provider**: the kind as three cards (Xtream, M3U playlist,
   HDHomeRun), then its form: Xtream's server, user name and password; a
   playlist by address or file with its guide's address; an HDHomeRun
@@ -3409,7 +3402,7 @@ says what it does and that no address leaves the server.
     a `well` field with no border, its hint naming `places_file`, and no
     **Use this file**. The facts and credit as for a file.
 - In the web client the section follows Casting's devices and AirPlay
-  pairings, the network's other sections, before the later note.
+  pairings, the network's other sections.
 - Turning it off deletes the downloaded list, and places go at once.
 - Phones: one column; the choice keeps its two segments.
 
@@ -3513,19 +3506,15 @@ as Robin").
 
 ### Later phases on today's pages
 
-What a later phase adds is drawn where it will go, so the page doesn't
-reshuffle when it arrives: a disabled fieldset with a phase pill, or a
-`.later-note` (a dashed box with a clock) saying what comes and when.
-Single sign-on and asking everyone for two-step sign-in (phase 1d, on
-Sign-in and home) and passkeys use these, as does Settings → Other apps
-for what comes after Quick Connect's switch. A whole area or page that
-isn't built isn't drawn at all: Settings and Account list only what's
-built ([The shell](#the-shell)). **More like this in Kids Movies** (a later phase) will sit
-under an unavailable work's notice and on Nothing here, offering works
-the profile can play from the same library; it isn't drawn, since those
-pages face the person watching, where a later-phase note doesn't belong. **Wanting and requests** (phases 7 and 8) get one line at
-the foot of the limits editor, not a drawn section: what they'll limit
-isn't settled enough to draw.
+Settings shows only what's built. What a later phase adds isn't drawn
+there: no notes saying what comes in a later version, no disabled
+stand-ins, no phase pills. A whole area or page that isn't built isn't
+listed either ([The shell](#the-shell)), and an area's line says what it
+does today. Account → Sign-in is the same: it shows the password until
+two-step sign-in, passkeys and single sign-on are built. **More like this in Kids
+Movies** (a later phase) will sit under an unavailable work's notice and
+on Nothing here, offering works the profile can play from the same
+library; it isn't drawn, since those pages face the person watching.
 
 ### A one-time code field
 
@@ -3811,12 +3800,10 @@ What the mockup uses, and the rules for the client:
   words for the administrator, that it has made an account and to disable
   that account to stop it signing in.
 - **Home** stays an account's setting, not a profile's: on the account's
-  page and, for all accounts at once, on Sign-in and home.
+  page and, for all accounts at once, on Users' Home network tab.
 - **The restore's notice** says how many people are watching, never who.
 - **The account filter** keeps three segments (Everyone, Administrators,
   No two-step); Away from home and Disabled are in More.
-- **Two-step for everyone** on Sign-in and home is phase 1d: drawn as a
-  later phase, its switch disabled, like single sign-on beside it.
 - **A new profile** starts at its main profile's limits, and the dialog
   says so.
 - **PINs**: a profile's PIN is set only by that profile or the account's

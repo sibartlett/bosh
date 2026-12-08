@@ -16,15 +16,12 @@ import { signInQuery } from "../movingIn/data";
 import { buttonClass, Skeleton } from "../ui";
 import { plexPath, setupProgressQuery } from "./progress";
 
-/** What's read now: movie libraries, for this version; the others later. */
+/** What's read now: movie libraries, named so when there are others. */
 function reading(found: number, others: number): string {
   const shown = { count: found, shown: count(found) };
-  return others > 0
-    ? t("setup:ready.readingLater", {
-        reading: t("setup:ready.readingMovies", shown),
-        later: t("setup:ready.later", { count: others }),
-      })
-    : t("setup:ready.reading", { reading: t("setup:ready.readingAll", shown) });
+  return t("setup:ready.reading", {
+    reading: others > 0 ? t("setup:ready.readingMovies", shown) : t("setup:ready.readingAll", shown),
+  });
 }
 
 export function Ready() {
@@ -91,7 +88,7 @@ export function Ready() {
           </>
         ) : items.length > 0 ? (
           <>
-            <Lede className="mx-auto max-w-[34rem]">{t("ready.notYet", { count: items.length })}</Lede>
+            <Lede className="mx-auto max-w-[34rem]">{t("ready.notYet")}</Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/settings/libraries/new" className={buttonClass("primary", button)}>
                 {t("ready.add")}

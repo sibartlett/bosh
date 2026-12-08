@@ -20,7 +20,6 @@
     }
   },
   "server": {
-    "later": "Identity, updates, storage and restarting come here in a later version.",
     "saidSaved": "Saved.",
     "nameEmpty": "Enter a name. People see it when they sign in.",
     "nameTitle": "Name",
@@ -57,7 +56,6 @@
     "shorten": "Keep {{keep, lowercase}}"
   },
   "connections": {
-    "later": "The other services Bosh talks to, like TVmaze and fanart.tv, are listed here in a later version.",
     "took": "Saved. TMDB took the key.",
     "removedOwn": "Your key is removed. Bosh uses its own.",
     "removed": "Your key is removed.",
@@ -101,7 +99,6 @@
   },
   "network": {
     "line": "Casting to TVs on your network, and where addresses are.",
-    "later": "Watching away from home, the server's addresses and relays come in a later version of Bosh.",
     "castingOn": "Casting on. Saved.",
     "castingOff": "Casting off. Saved.",
     "casting": "Casting",
@@ -112,7 +109,7 @@
     "unreachableMore": "Bosh listens only on this computer, behind a reverse proxy, so a TV can't fetch what it plays. Start it listening on the network (<listen/>, or your port) to cast.",
     "bridge": "Bosh runs in Docker without the host's network.",
     "bridgeMore": "Looking for devices doesn't reach past Docker's own network, and a TV can't fetch what it plays from Bosh's address there. Run the container with the host's network (<host/>) to cast.",
-    "whoCasts": "For now, the profiles of the owner's account cast. Accounts marked as your household's will, once Bosh can mark them.",
+    "whoCasts": "The profiles of the owner's account cast.",
     "added": "Added {{name}}.",
     "forgot": "Forgot {{name}}.",
     "addressEmpty": "Enter the device's IP address.",
@@ -314,14 +311,14 @@
     },
     "onlyReads": "Nothing on disk is touched: Bosh only reads.",
     "back": "Libraries",
-    "addLine": "Choose what kind it is and the folders it reads. Bosh scans a movie library as soon as it's added; other kinds fill in a later version.",
+    "addLine": "Choose what kind it is and the folders it reads. Bosh scans a movie library as soon as it's added.",
     "noSuch": "No such library",
     "noSuchLine": "That library isn't on this server any more.",
     "library": "Library",
-    "lineLater": "Its name, language and folders. Bosh reads movie libraries for now; this one fills in a later version.",
+    "lineLater": "Its name, language and folders. Bosh reads movie libraries for now.",
     "line": "Its name, language and folders. A folder added is scanned at once; one taken away takes its copies with it.",
     "addedScanning": "Added {{name}}. Its first scan has started; works appear as they're found.",
-    "addedLater": "Added {{name}}. Bosh reads movie libraries for now; this one fills in a later version.",
+    "addedLater": "Added {{name}}. Bosh reads movie libraries for now.",
     "nameEmpty": "Enter a name. People see it in their libraries.",
     "foldersEmpty": "Choose at least one folder.",
     "name": "Name",
@@ -531,8 +528,7 @@
     "discoveryFailedTitle": "Bosh can't listen on UDP port 7359.",
     "discoveryFailedMore": "The server's log says why. Until then, apps don't find Bosh by themselves: type its address in them. Bosh tries again every minute.",
     "notOnIpv4Title": "Apps can't find Bosh by themselves.",
-    "notOnIpv4More": "They look over IPv4, and Bosh listens on an IPv6 address alone (listen in bosh.toml). Type its address in them.",
-    "later": "Jellyfin's own port (8096), profiles on the apps' sign-in screen and the Plex-compatible API for tools come in a later version of Bosh."
+    "notOnIpv4More": "They look over IPv4, and Bosh listens on an IPv6 address alone (listen in bosh.toml). Type its address in them."
   },
   "background": {
     "title": "Background work",

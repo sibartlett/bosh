@@ -1,13 +1,11 @@
 // Account → Sign-in, for the account's main profile: changing the
-// password, which asks whether to sign out everywhere else (ticked), and
-// the places of what later phases bring: two-step sign-in, passkeys and
-// single sign-on.
+// password, which asks whether to sign out everywhere else (ticked).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure, type Me } from "../api";
 import { asError, Section } from "../settings/common";
-import { Button, cx, Field, Icon, LaterBox, Notice, PhasePill, Problem } from "../ui";
+import { Button, cx, Field, Icon, Notice, Problem } from "../ui";
 import { AccountHead } from "./parts";
 
 export function SignInArea({ me }: { me: Me }) {
@@ -26,15 +24,6 @@ export function SignInArea({ me }: { me: Me }) {
         }
       />
       <PasswordPart name={me.account.name} />
-      <Section id="sign-in-two-step" title={t("signIn.twoStep")} badge={<PhasePill>{t("phase1d")}</PhasePill>}>
-        <LaterBox>{t("signIn.twoStepLater")}</LaterBox>
-      </Section>
-      <Section id="sign-in-passkeys" title={t("signIn.passkeys")} badge={<PhasePill>{t("later")}</PhasePill>}>
-        <LaterBox>{t("signIn.passkeysLater")}</LaterBox>
-      </Section>
-      <Section id="sign-in-sso" title={t("signIn.sso")} badge={<PhasePill>{t("phase1d")}</PhasePill>}>
-        <LaterBox>{t("signIn.ssoLater")}</LaterBox>
-      </Section>
     </div>
   );
 }

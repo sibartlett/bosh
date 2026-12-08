@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
-import { Button, cx, Dialog, Field, Icon, LaterBox, Problem } from "../ui";
+import { Button, cx, Dialog, Field, Icon, Problem } from "../ui";
 import { t } from "../i18n";
 import { areaLine, areaName, type AreaId } from "./areas";
 
@@ -93,11 +93,6 @@ export function AreaHead(props: {
       {line && <p className="max-w-[44rem] text-base text-ink-soft">{line}</p>}
     </header>
   );
-}
-
-/** What an area doesn't hold yet, that a later version brings. */
-export function LaterNote({ children }: { children: ReactNode }) {
-  return <LaterBox width="max-w-[44rem]">{children}</LaterBox>;
 }
 
 /** A part of an area: its heading, the "Saved" mark beside it, and what's in it. */

@@ -710,7 +710,6 @@
   const chip = (label, kind, locked) =>
     `<li class="lbl-chip ${kind}${locked ? " locked" : ""}">${svg(kind === "hide" ? "hidden" : "check")}<span>${esc(label)}</span>${locked ? `<span class="adm-sr">, set by the main profile</span>${svg("lock", "lbl-lock")}` : `<button type="button" class="lbl-x" data-lbl-remove="${kind}" data-lbl="${esc(label)}" aria-label="Stop ${kind === "hide" ? "hiding" : "showing"} ${esc(label)}">${svg("close")}</button>`}</li>`;
   const savedNote = (key) => `<span class="saved-note" id="saved-lim-${key}" hidden>${svg("check")}Saved</span>`;
-  const later = (text) => `<span class="pill later-pill">${svg("clock")}${text}</span>`;
 
   function editor(id) {
     const p = profiles[id],
@@ -838,14 +837,7 @@
           : ""
       }
     </section>
-    <section class="pb-section lim lim-later" aria-labelledby="lim-dl-h">
-      <div class="pb-head"><h2 id="lim-dl-h">Downloads</h2>${later("Phase 6, with the apps")}</div>
-      <fieldset disabled class="lim-later-set">${lsw("lim-downloads", "Download copies to keep offline", l.downloads, false, "Off by default for members.")}</fieldset>
-    </section>
-    <section class="pb-section lim lim-later" aria-labelledby="lim-want-h">
-      <div class="pb-head"><h2 id="lim-want-h">Wanting and requests</h2>${later("Phases 7 and 8")}</div>
-      <p class="area-sub">Whether ${name} may want titles for Radarr and Sonarr to find, and later ask for them, comes here.</p>
-    </section>`;
+`;
   }
   const lsw = (id, label, on, locked, desc) =>
     `<div class="switch-row${locked ? " is-locked" : ""}"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on && !locked ? " checked" : ""}${locked ? " disabled" : ""} aria-describedby="${id}-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span></label><p class="hint" id="${id}-desc">${locked ? "Off for the main profile, so off here too." : desc}</p></div>`;
