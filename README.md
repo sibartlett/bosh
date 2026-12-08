@@ -1,7 +1,8 @@
 # Bosh
 
 A self-hosted media server in Rust, under the AGPL ([LICENSING.md](LICENSING.md)),
-that learns from Pley, Plex and Jellyfin.
+that learns from Pley, Plex and Jellyfin. The website, with a demo in the
+browser, is [bosh.media](https://bosh.media).
 
 It isn't ready for others yet. Phases 1a to 1b3 (movies, the household,
 shows, and Activity) are built and wait on their checks by hand. Most of

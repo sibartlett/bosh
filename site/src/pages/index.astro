@@ -4,17 +4,40 @@ import Site from "../layouts/Site.astro";
 const image = "/assets/social.jpg";
 const description =
   "Bosh is a self-hosted media server for movies, shows, and live TV, with a profile for everyone at home, IPTV and HDHomeRun recording, and Jellyfin app support.";
-// Describes the software only. Add an operating system and offer once a release ships.
+const home = new URL("/", Astro.site).href;
+const imageUrl = new URL(image, Astro.site).href;
+const license = "https://www.gnu.org/licenses/agpl-3.0.html";
+const repository = "https://github.com/sibartlett/bosh";
+// No softwareVersion until a release ships, and never ratings or reviews.
 const structuredData = {
   "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "Bosh",
-  applicationCategory: "MultimediaApplication",
-  applicationSubCategory: "Media server",
-  description,
-  url: new URL("/", Astro.site).href,
-  image: new URL(image, Astro.site).href,
-  sameAs: ["https://github.com/sibartlett/bosh"],
+  "@graph": [
+    { "@type": "WebSite", "@id": `${home}#website`, name: "Bosh", url: home },
+    {
+      "@type": "SoftwareApplication",
+      "@id": `${home}#app`,
+      name: "Bosh",
+      alternateName: "Bosh media server",
+      applicationCategory: "MultimediaApplication",
+      applicationSubCategory: "Media server",
+      operatingSystem: "Linux, macOS, Windows",
+      description,
+      url: home,
+      image: imageUrl,
+      screenshot: imageUrl,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      license,
+      sameAs: [repository],
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      name: "Bosh",
+      codeRepository: repository,
+      programmingLanguage: "Rust",
+      license,
+      targetProduct: { "@id": `${home}#app` },
+    },
+  ],
 };
 ---
 
