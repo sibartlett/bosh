@@ -21770,7 +21770,7 @@
             }
           },
           "422": {
-            "description": "The `restore` is out of date: the mark has changed since",
+            "description": "The `restore` is out of date (the mark has changed since) or out of bounds",
             "content": {
               "application/json": {
                 "schema": {

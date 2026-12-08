@@ -70,7 +70,7 @@ pub(crate) struct WatchedState {
     responses(
         (status = 200, description = "Marked", body = WatchedState),
         (status = 400, description = "The body isn't a mark, or its `restore` can't be read", body = ApiError),
-        (status = 422, description = "The `restore` is out of date: the mark has changed since", body = ApiError),
+        (status = 422, description = "The `restore` is out of date (the mark has changed since) or out of bounds", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),

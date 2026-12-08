@@ -59,11 +59,7 @@ pub fn made_from_name(name: &str) -> Option<i64> {
     let number = |range: std::ops::Range<usize>| rest.get(range)?.parse::<i64>().ok();
     let (year, month, day, hour, minute) =
         (number(0..4)?, number(5..7)?, number(8..10)?, number(11..13)?, number(13..15)?);
-    let made = context::time::utc_ms(year, month, day, hour, minute, 0);
-    if made.is_none() {
-        tracing::warn!(name, "a backup's name has a date that isn't one; its time is left unknown");
-    }
-    made
+    context::time::utc_ms(year, month, day, hour, minute, 0)
 }
 
 #[cfg(test)]

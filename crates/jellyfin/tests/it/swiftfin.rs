@@ -2221,10 +2221,17 @@ async fn an_empty_collection_is_hidden_from_administrators_too() {
     let empty = json(s.send(Method::POST, &uri, None, Some(&token)).await).await["Id"].as_str().unwrap().to_owned();
     let opened = s.send(Method::GET, &format!("/Users/{user}/Items/{empty}"), None, Some(&token)).await;
     assert_eq!(opened.status(), StatusCode::OK, "it holds Bluey");
+    // A poster of its own, which shows only while it's shown.
+    let hash = s.blobs.put(jpeg(200, 300)).await.unwrap();
+    let own = catalog::ArtSet::Own { source: "upload", hash, width: Some(200), height: Some(300) };
+    let id = Uuid::parse_str(&empty).unwrap();
+    assert!(s.catalog.set_collection_art(id, Some(own), None).await.unwrap());
+    let poster = s.send(Method::GET, &format!("/Items/{empty}/Images/Primary"), None, Some(&token)).await;
+    assert_eq!(poster.status(), StatusCode::OK);
     let uri = format!("/Collections/{empty}/Items?ids={}", hex(bluey));
     assert_eq!(s.send(Method::DELETE, &uri, None, Some(&token)).await.status(), StatusCode::NO_CONTENT);
 
-    for uri in [format!("/Users/{user}/Items/{empty}"), format!("/Items/{empty}/Images/Backdrop")] {
+    for uri in [format!("/Users/{user}/Items/{empty}"), format!("/Items/{empty}/Images/Primary")] {
         let answer = s.send(Method::GET, &uri, None, Some(&token)).await;
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
     }

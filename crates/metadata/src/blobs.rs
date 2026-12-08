@@ -51,14 +51,42 @@ pub trait Repair: Send + Sync {
     fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 }
 
-/// The [`Repair`] the server set at start, shared by every copy of the
-/// store.
+/// The most missing blobs remembered as reported: past it, they're all
+/// forgotten, and reported again when next asked for.
+const REPORTED_AT_MOST: usize = 4096;
+
+/// The [`Repair`] the server set at start, and the blobs reported to it
+/// since they were last stored, shared by every copy of the store: a blob
+/// is reported once, not at each request for it (an app asks for one
+/// picture at several sizes, and one that can't be fetched again stays
+/// missing).
 #[derive(Clone, Default)]
-struct Repairs(Arc<OnceLock<Arc<dyn Repair>>>);
+struct Repairs {
+    repair: Arc<OnceLock<Arc<dyn Repair>>>,
+    reported: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+}
+
+impl Repairs {
+    /// Whether `hash` is reported now: not since it was last stored.
+    fn first_report(&self, hash: &str) -> bool {
+        let Ok(mut reported) = self.reported.lock() else { return true };
+        if reported.len() >= REPORTED_AT_MOST {
+            reported.clear();
+        }
+        reported.insert(hash.to_owned())
+    }
+
+    /// `hash` is stored again: if it goes missing again, it's reported.
+    fn stored(&self, hash: &str) {
+        if let Ok(mut reported) = self.reported.lock() {
+            reported.remove(hash);
+        }
+    }
+}
 
 impl fmt::Debug for Repairs {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.0.get().is_some() { "Repairs(set)" } else { "Repairs(none)" })
+        f.write_str(if self.repair.get().is_some() { "Repairs(set)" } else { "Repairs(none)" })
     }
 }
 
@@ -93,14 +121,15 @@ impl Blobs {
     /// Sets what's done about a blob found missing as it's served, for this
     /// store and every copy of it: once, at start (later ones are left).
     pub fn on_missing(&self, repair: Arc<dyn Repair>) {
-        let _ = self.repairs.0.set(repair);
+        let _ = self.repairs.repair.set(repair);
     }
 
     /// The blob `hash` as a picture, made as `ask` asks; `NotModified` when
     /// the request's `If-None-Match` values name its `ETag` (`ask.etag(hash)`),
     /// and nothing is read. One gone, damaged or that isn't a picture (only
     /// what its own bytes say counts, never what a server once said) is
-    /// [`Served::Missing`], and fetched again.
+    /// [`Served::Missing`], and fetched again: reported once until it's
+    /// stored again.
     pub async fn serve<'a>(
         &self,
         hash: &str,
@@ -115,7 +144,9 @@ impl Blobs {
             Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
             None => {}
         }
-        if let Some(repair) = self.repairs.0.get() {
+        if let Some(repair) = self.repairs.repair.get()
+            && self.repairs.first_report(hash)
+        {
             repair.missing(hash).await;
         }
         Ok(Served::Missing)
@@ -160,7 +191,9 @@ impl Blobs {
     /// Stores `bytes`, if they aren't already, and answers their hash.
     pub async fn put(&self, bytes: Vec<u8>) -> io::Result<String> {
         let root = self.root.clone();
-        tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)?
+        let hash = tokio::task::spawn_blocking(move || put(&root, &bytes)).await.map_err(io::Error::other)??;
+        self.repairs.stored(&hash);
+        Ok(hash)
     }
 
     /// Removes the blob with `hash`, if it's there: only for one nothing
@@ -278,6 +311,38 @@ mod tests {
         assert_eq!(blobs.read(&hash).await.unwrap(), None, "what's there isn't the blob");
         assert_eq!(blobs.put(b"abc".to_vec()).await.unwrap(), hash);
         assert_eq!(blobs.read(&hash).await.unwrap().as_deref(), Some(&b"abc"[..]));
+    }
+
+    #[derive(Default)]
+    struct Counted(std::sync::Mutex<Vec<String>>);
+
+    impl Repair for Counted {
+        fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            self.0.lock().unwrap().push(hash.to_owned());
+            Box::pin(async {})
+        }
+    }
+
+    #[tokio::test]
+    async fn a_missing_blob_is_reported_once_until_it_is_stored_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let counted = Arc::new(Counted::default());
+        blobs.clone().on_missing(counted.clone());
+        let hash = "a".repeat(64);
+        for width in [None, Some(240), Some(480)] {
+            let ask = Ask { max_width: width, ..Ask::default() };
+            assert!(matches!(blobs.serve(&hash, &ask, []).await.unwrap(), Served::Missing));
+        }
+        assert_eq!(*counted.0.lock().unwrap(), [hash.clone()], "once, at whatever size");
+
+        let stored = blobs.put(b"abc".to_vec()).await.unwrap();
+        std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
+        blobs.serve(&stored, &Ask::default(), []).await.unwrap();
+        blobs.put(b"abc".to_vec()).await.unwrap();
+        std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
+        blobs.serve(&stored, &Ask::default(), []).await.unwrap();
+        assert_eq!(counted.0.lock().unwrap().len(), 3, "stored again, then gone again: reported again");
     }
 
     #[tokio::test]

@@ -184,7 +184,7 @@ pub fn read<R: BufRead>(
                 // A time that isn't one (the 31st of February, the 25th
                 // hour) leaves its program out.
                 let bad = (start.is_some() && start_at.is_none()) || (stop.is_some() && stop_at.is_none());
-                bad_times += usize::from(bad);
+                bad_times += usize::from(bad && keep.contains(&id));
                 let (start, stop) = if bad { (None, None) } else { (start_at, stop_at) };
                 program = match (start, stop) {
                     (Some(start), Some(stop))
@@ -297,7 +297,7 @@ pub fn read<R: BufRead>(
         buf.clear();
     }
     if bad_times > 0 {
-        tracing::warn!(programs = bad_times, "the guide's programs with times that aren't left out");
+        tracing::warn!(programs = bad_times, "programs whose times aren't real times were left out of the guide");
     }
     if let Some(wanted) = wanted_fn.take() {
         let _ = wanted();

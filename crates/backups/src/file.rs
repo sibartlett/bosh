@@ -687,7 +687,10 @@ async fn read_info(conn: &mut SqliteConnection, path: &Path) -> Result<Info, Fil
         info.uploads = u64::try_from(row.try_get::<i64, _>(4).map_err(damaged)?).unwrap_or(0);
         info.uploads_left_out = u64::try_from(row.try_get::<i64, _>(5).map_err(damaged)?).unwrap_or(0);
     } else if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-        info.made = names::made_from_name(name).unwrap_or(0);
+        info.made = names::made_from_name(name).unwrap_or_else(|| {
+            tracing::warn!(name, "a backup's name doesn't say a time that is one: it's left undated");
+            0
+        });
         if names::is_before_upgrade(name) {
             info.kind = Some(Kind::BeforeUpgrade);
         }
