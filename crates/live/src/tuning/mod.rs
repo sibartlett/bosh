@@ -606,7 +606,7 @@ impl Tuning {
             small: watch.small,
             tuner: tuner.clone(),
             delivery,
-            started_ms: inner.now_ms(),
+            started_ms: inner.context.now_ms(),
             last_seen: now,
             last_read: now,
             readers: 0,
@@ -941,7 +941,7 @@ impl Tuning {
 
     /// The program now on a session's channel.
     pub async fn now_on(&self, channel: Uuid) -> Option<Now> {
-        self.0.live.now_on(channel, self.0.now_ms()).await.ok().flatten()
+        self.0.live.now_on(channel, self.0.context.now_ms()).await.ok().flatten()
     }
 
     /// Stops a session; `on_purpose`, its tuner stops at once when no one
@@ -1003,7 +1003,7 @@ impl Tuning {
     /// The live sessions now, newest first, for Activity.
     pub async fn activity(&self) -> Vec<LiveSession> {
         let now = self.0.now();
-        let now_ms = self.0.now_ms();
+        let now_ms = self.0.context.now_ms();
         let mut sessions: Vec<LiveSession> = {
             let state = self.0.state();
             state
@@ -1545,11 +1545,6 @@ impl Inner {
 
     pub(crate) fn now(&self) -> Duration {
         self.context.clock().elapsed()
-    }
-
-    fn now_ms(&self) -> i64 {
-        let since = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
     }
 
     fn transcoder(&self) -> Option<Transcoder> {

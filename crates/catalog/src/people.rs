@@ -15,7 +15,7 @@ use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use crate::artwork::{FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FOR_GOOD, fetch_again_after};
-use crate::{Access, Catalog, CatalogError, Picture, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, Picture, next_seq};
 
 /// A provider's credit, to write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,7 +332,7 @@ impl Catalog {
 
     /// Writes what a provider says of `person`, except what the owner set.
     pub async fn write_person(&self, person: Uuid, facts: &PersonFacts) -> Result<bool, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(sources) = sqlx::query_scalar!("SELECT field_sources FROM people WHERE id = ?1", person)
             .fetch_optional(&mut *tx)
@@ -382,21 +382,16 @@ impl Catalog {
 
     /// People's photos with an address and nothing fetched, in the order
     /// of their ids, after `after`, with the waits
-    /// [`Catalog::artwork_to_fetch`] keeps for works' pictures.
-    pub async fn photos_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<PhotoToFetch>, CatalogError> {
-        self.photos_to_fetch_past(after, &[], limit).await
-    }
-
-    /// [`Catalog::photos_to_fetch`], passing over photos on the servers
-    /// `hosts` names (those taken as down).
+    /// [`Catalog::artwork_to_fetch`] keeps for works' pictures, passing over
+    /// photos on the servers `hosts` names (those taken as down).
     pub async fn photos_to_fetch_past(
         &self,
         after: Option<Uuid>,
         hosts: &[String],
         limit: u32,
     ) -> Result<Vec<PhotoToFetch>, CatalogError> {
-        let now = now_ms(&self.context);
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let now = self.context.now_ms();
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let limit = i64::from(limit);
         let hosts = crate::artwork::host_patterns(hosts);
         let rows = sqlx::query!(
@@ -422,8 +417,8 @@ impl Catalog {
         if hosts.is_empty() {
             return Ok(0);
         }
-        let now = now_ms(&self.context);
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let now = self.context.now_ms();
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let hosts = crate::artwork::host_patterns(hosts);
         // Those due now, as `photos_to_fetch_past` would read them.
         let n = sqlx::query_scalar!(
@@ -467,7 +462,7 @@ impl Catalog {
     /// `photo` couldn't be fetched: tried again later, as a work's picture
     /// is. Returns how many times in a row; 0 when it changed meanwhile.
     pub async fn photo_later(&self, photo: &PhotoToFetch, for_good: bool) -> Result<u32, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(tries) = sqlx::query_scalar!(
             r#"SELECT photo_tries AS "tries!: i64" FROM people WHERE id = ?1 AND photo_url = ?2 AND photo IS NULL"#,
@@ -481,7 +476,7 @@ impl Catalog {
         };
         let tries = u32::try_from(tries.saturating_add(1)).unwrap_or(u32::MAX);
         let wait = if for_good { FETCH_AGAIN_FOR_GOOD } else { fetch_again_after(tries) };
-        let retry_at = now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let retry_at = now.saturating_add(context::ms(wait));
         sqlx::query!(
             "UPDATE people SET photo_tries = ?2, photo_retry_at = ?3 WHERE id = ?1",
             photo.person,
@@ -498,7 +493,7 @@ impl Catalog {
     /// any more, or its answer can't be read): it isn't asked again
     /// until the work is refreshed.
     pub async fn credits_not_found(&self, work: Uuid) -> Result<(), CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         sqlx::query!("UPDATE works SET credits_refreshed = ?2 WHERE id = ?1", work, now).execute(&mut *tx).await?;
         tx.commit().await?;

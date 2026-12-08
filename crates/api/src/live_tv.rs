@@ -91,15 +91,6 @@ impl live::tuning::Allowed for LiveAllowed {
     }
 }
 
-macro_rules! take {
-    ($e:expr) => {
-        match $e {
-            Ok(value) => value,
-            Err(response) => return *response,
-        }
-    };
-}
-
 // ---- Providers ----
 
 #[derive(Serialize, ToSchema)]

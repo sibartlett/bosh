@@ -2707,9 +2707,7 @@ impl Playback {
                 None => report.position_ms.max(0),
             };
             let expected = match session.state {
-                PlayState::Playing => {
-                    session.position.saturating_add(i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
-                }
+                PlayState::Playing => session.position.saturating_add(context::ms(since)),
                 _ => session.position,
             };
             let seek = (position - expected).abs() >= SEEK_AT_LEAST_MS;
@@ -3611,7 +3609,7 @@ impl Playback {
             // One being registered, not yet shown, is left out until it is.
             .filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
             .map(|s| {
-                let since = i64::try_from(now.saturating_sub(s.last_report).as_millis()).unwrap_or(i64::MAX);
+                let since = context::ms(now.saturating_sub(s.last_report));
                 let moved = if s.state == PlayState::Playing { s.position.saturating_add(since) } else { s.position };
                 let position_ms = match s.duration {
                     Some(duration) => moved.clamp(0, duration),
@@ -3702,13 +3700,7 @@ impl Playback {
         let converted =
             played.output.as_ref().and_then(|o| o.video.as_ref()).filter(|v| !v.copied).and_then(|v| v.kbps);
         let kbps = played.quality.playing.map(QualityId::kbps).or(converted).or(original_kbps);
-        let started_ms = self
-            .inner
-            .context
-            .clock()
-            .now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let started_ms = self.inner.context.now_ms();
         let shown = Shown {
             ready: true,
             client: request.client.clone().bounded(),
@@ -3873,8 +3865,7 @@ impl Playback {
 
     /// The time of day, in ms since 1970.
     pub(crate) fn wall_ms(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.inner.context.now_ms()
     }
 }
 

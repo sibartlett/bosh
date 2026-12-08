@@ -10,6 +10,7 @@ use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use jobs::{Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -19,7 +20,6 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::paging;
 use crate::tasks::{ClassName, KIND_NAME_AT_MOST, SubjectView, Subjects, admin, internal, watching};
-use crate::time::rfc3339;
 
 /// Days the stats cover unless asked.
 const STATS_DAYS: u32 = 7;
@@ -275,10 +275,7 @@ pub(crate) async fn runs(
         return *response;
     }
     let Ok(Query(query)) = query else { return paging::bad_query() };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(query.limit));
     // Where the page before ended: its last run's end, and its id.
     let before = match paging::after::<i64>(query.after.as_deref()) {
         Ok(after) => after.map(|(id, at)| (at, id)),

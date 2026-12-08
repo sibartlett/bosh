@@ -36,7 +36,7 @@ use crate::items::{Item, QueryResult, TICKS_PER_MS, check_user};
 use crate::live_tv::{
     Asked, LiveItem, failed, moment, program_airing, recording_program, seeing, series_timer, status,
 };
-use crate::users::{iso, now_ms};
+use crate::users::iso;
 use crate::{Caller, Jellyfin, JfError, JfResult};
 
 /// How far ahead timers are listed: the longest guide, and then some.
@@ -468,7 +468,7 @@ async fn timers(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
     let Some(recorder) = recorder(&jellyfin, &caller) else {
         return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
     };
-    let now = now_ms(&jellyfin);
+    let now = jellyfin.inner.context.now_ms();
     let channel = q.get("ChannelId").and_then(parse);
     let series = q.get("SeriesTimerId").and_then(parse);
     // A series timer's are read on their own, so none are past the most.
@@ -643,7 +643,7 @@ async fn next_of(
     recorder: &Recorder,
     rule: Option<Uuid>,
 ) -> JfResult<HashMap<Uuid, RecordingView>> {
-    let now = now_ms(jellyfin);
+    let now = jellyfin.inner.context.now_ms();
     recorder.recordings.next_of_rules(&recorder.asker, now, now + AHEAD, rule).await.map_err(failed)
 }
 
@@ -770,7 +770,7 @@ pub(crate) async fn programs_of_rule(
         Err(live::LiveError::NotFound(_)) => return Ok(Json(QueryResult::new(Vec::new(), 0, start))),
         Err(err) => return Err(failed(err)),
     };
-    let now = now_ms(jellyfin);
+    let now = jellyfin.inner.context.now_ms();
     let views =
         recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, Some(rule)).await.map_err(failed)?;
     let views: Vec<&RecordingView> = views.iter().collect();
@@ -952,7 +952,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     let status = q.get("Status");
     let in_progress = q.flag("IsInProgress").or_else(|| status.map(|s| s.eq_ignore_ascii_case("InProgress")));
     if in_progress == Some(true) {
-        let now = now_ms(&jellyfin);
+        let now = jellyfin.inner.context.now_ms();
         let views = recorder.recordings.schedule_of(&recorder.asker, now, now + 1).await.map_err(failed)?;
         let views: Vec<&RecordingView> = views
             .iter()
@@ -982,7 +982,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     // page is built: listed again for a first page, else as kept.
     // The generation is read first: a change while listing leaves the
     // list kept out of date.
-    let (token, asked, now) = (caller.token.id, list_asked(&q), now_ms(&jellyfin));
+    let (token, asked, now) = (caller.token.id, list_asked(&q), jellyfin.inner.context.now_ms());
     let listed_for = ListedFor {
         generation: recorder.recordings.generation(&recorder.asker),
         admin: recorder.asker.admin,

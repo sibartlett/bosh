@@ -33,7 +33,7 @@ pub mod watch;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use catalog::{
     ArtworkSidecar, Catalog, CatalogError, FileFacts, Group, GroupFile, GroupPart, KnownFile, LocalFields, Named,
@@ -356,7 +356,7 @@ impl Scanner {
     /// the scans running.
     #[cfg(feature = "test-util")]
     pub fn pretend(&self, library: Uuid, location: Uuid) -> impl Drop + '_ {
-        Running::start(self, library, location, self.now_ms())
+        Running::start(self, library, location, self.context.now_ms())
     }
 
     /// How far each scan running now has got, by location.
@@ -370,7 +370,7 @@ impl Scanner {
     /// A file read: its progress moves on, and the reading's pace counts
     /// from the first.
     fn read_one(&self, location: Uuid, grouped: bool) {
-        let now = self.now_ms();
+        let now = self.context.now_ms();
         self.progresses.change(location, |p| {
             p.read += 1;
             if grouped {
@@ -483,7 +483,7 @@ impl Scanner {
         let Some(kind) = Kind::of(&target.kind) else {
             return Ok(());
         };
-        let started = self.now_ms();
+        let started = self.context.now_ms();
         let _running = Running::start(self, target.library, location, started);
         // The next walk counts from this one's start, whatever it finds.
         self.catalog.set_walked(location, started).await?;
@@ -504,8 +504,8 @@ impl Scanner {
         let found = u64::try_from(listing.movies.len()).unwrap_or(u64::MAX);
         self.progresses.change(location, |p| p.found = found);
 
-        let now = self.now_ms();
-        let settled_before = now.saturating_sub(i64::try_from(SETTLE.as_millis()).unwrap_or(i64::MAX));
+        let now = self.context.now_ms();
+        let settled_before = now.saturating_sub(context::ms(SETTLE));
         // A time far in the future (a wrong clock, an archive's) never
         // settles by waiting: it's taken as settled.
         let unsettled = |entry: &Entry| {
@@ -592,7 +592,7 @@ impl Scanner {
         // Read by folder, then name, whatever the listing's order: a
         // folder's own files together, and the same order each time.
         new.sort_by(|a, b| folder_and_name(a.path.as_str()).cmp(&folder_and_name(b.path.as_str())));
-        let max_year = self.max_year();
+        let max_year = context::time::max_year(self.context.clock().now());
         let gone_by_id: HashMap<Uuid, &KnownFile> = gone.iter().map(|k| (k.id, *k)).collect();
         let mut moves: Vec<(&KnownFile, ReadFile<'_>)> = Vec::new();
         // New files held until everything's read: those of a stack key a
@@ -650,7 +650,7 @@ impl Scanner {
         };
         let batch_files = self.batch_files.load(std::sync::atomic::Ordering::Relaxed);
         let mut since_batch = 0_usize;
-        let mut batch_at = self.now_ms();
+        let mut batch_at = self.context.now_ms();
         // A location found again is reachable once its gone files are
         // missing, at the end: before, their works would show as playable.
         let mut reachable = !gone.is_empty();
@@ -682,7 +682,9 @@ impl Scanner {
             // Enough read, or stopping: the keys read whole go in their
             // copies, so what was read isn't read again.
             if !batch.is_empty()
-                && (stopping || since_batch >= batch_files || self.now_ms().saturating_sub(batch_at) >= BATCH_MS)
+                && (stopping
+                    || since_batch >= batch_files
+                    || self.context.now_ms().saturating_sub(batch_at) >= BATCH_MS)
             {
                 let done: Vec<String> = batch
                     .keys()
@@ -700,7 +702,7 @@ impl Scanner {
                         self.follow_up(job, location, true, true).await;
                     }
                     since_batch = 0;
-                    batch_at = self.now_ms();
+                    batch_at = self.context.now_ms();
                 }
             }
             if stopping {
@@ -1136,19 +1138,6 @@ impl Scanner {
             .collect();
         self.catalog.set_nfo_ratings(b.location, &rated).await?;
         Ok(())
-    }
-
-    fn now_ms(&self) -> i64 {
-        let since = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-    }
-
-    /// The latest year a name's year may be; one later is a title's
-    /// (`Blade Runner 2049`). Next year, as films are named a year ahead.
-    fn max_year(&self) -> i32 {
-        let secs = self.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        let years = i32::try_from(secs / 31_556_952).unwrap_or(0);
-        1970_i32.saturating_add(years).saturating_add(1)
     }
 }
 

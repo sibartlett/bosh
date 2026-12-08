@@ -32,8 +32,7 @@ use crate::libraries::{invalid, manager, publish};
 const CHOOSABLE: &[&str] = &["poster", "backdrop"];
 
 fn internal(err: &dyn std::fmt::Display) -> Response {
-    tracing::error!("a work can't be changed: {err}");
-    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
+    internal_error!("errors.internal", "a work can't be changed: {err}")
 }
 
 // ---- Fix the match --------------------------------------------------------

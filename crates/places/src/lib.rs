@@ -19,9 +19,9 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
-use context::Context;
+use context::{Context, ms};
 use db::{Db, DbError};
 use futures_util::StreamExt;
 use integrations::{Call, OutsideClient, OutsideError, StatusCode};
@@ -312,10 +312,6 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
-}
-
 impl Places {
     /// Places for a server whose outside requests go through `http`. Off
     /// until [`Places::load`] reads the settings.
@@ -346,8 +342,7 @@ impl Places {
     }
 
     fn now(&self) -> i64 {
-        let now = self.inner.context.clock().now();
-        now.duration_since(UNIX_EPOCH).map_or(0, ms)
+        self.inner.context.now_ms()
     }
 
     fn list_path(&self) -> PathBuf {

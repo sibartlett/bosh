@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::played::{Resume, as_json};
-use crate::{Access, Catalog, CatalogError, ShowCounts, WorkAccess, now_ms};
+use crate::{Access, Catalog, CatalogError, ShowCounts, WorkAccess};
 
 /// Shows looked at for Continue Watching at a time, for each card it
 /// holds.
@@ -293,7 +293,7 @@ impl Catalog {
         profile: Uuid,
         show: Uuid,
     ) -> Result<Vec<ShowEpisode>, CatalogError> {
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let mut read = self.db.read().begin().await?;
         let mut episodes: Vec<ShowEpisode> = sqlx::query!(
@@ -378,7 +378,7 @@ impl Catalog {
         if profiles.is_empty() {
             return Ok(Vec::new());
         }
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let ids: Vec<Uuid> = profiles.iter().map(|(p, _)| *p).collect();
         let wanted = as_json(&ids);
         let mut read = self.db.read().begin().await?;
@@ -566,7 +566,7 @@ impl Catalog {
         // (caught up) isn't read, so caught-up shows played since don't
         // push one in progress past the pages; one Next up's rules find
         // nothing in gives no card.
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let page = i64::from(limit.saturating_mul(SHOWS_PER_CARD).max(1));
         let mut offset = 0_i64;
         let mut found = 0;

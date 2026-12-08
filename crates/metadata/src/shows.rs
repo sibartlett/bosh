@@ -56,7 +56,7 @@ impl Matcher {
             return Ok(());
         };
         let asked_in = provider_language(language, country);
-        let tried_before = self.now_ms().saturating_sub(i64::try_from(crate::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+        let tried_before = self.context.now_ms().saturating_sub(context::ms(crate::TRY_AGAIN_AFTER));
         let mut after = None;
         loop {
             if stop() {

@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime};
 
 use context::{Context, Zone};
 use db::{Db, DbError};
@@ -450,10 +450,6 @@ struct Inner {
 /// it was checked (a quick check, and a schema this version opens).
 type Seen = (u64, Option<SystemTime>, Result<Info, Problem>, bool);
 
-fn ms(t: SystemTime) -> i64 {
-    i64::try_from(t.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis()).unwrap_or(i64::MAX)
-}
-
 impl Backups {
     /// Backups of the database `db` in the data folder `data`, sealing
     /// `keys` (the server's, `None` if they can't be read) with the
@@ -483,7 +479,7 @@ impl Backups {
     }
 
     fn now(&self) -> i64 {
-        ms(self.inner.context.clock().now())
+        self.inner.context.now_ms()
     }
 
     fn stage_lock(&self) -> MutexGuard<'_, Option<Stage>> {
@@ -810,7 +806,7 @@ impl Backups {
             db: &self.inner.db,
             data: &self.inner.data,
             kind,
-            made: ms(now),
+            made: context::unix_ms(now),
             keys: self.inner.keys.as_ref(),
             uploads: &uploads,
             run: self.inner.context.new_id(),

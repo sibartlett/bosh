@@ -12,6 +12,7 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use places::{Place, Places, PlacesError, Source};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -19,7 +20,6 @@ use utoipa::ToSchema;
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
-use crate::time::rfc3339;
 
 /// What a place is.
 #[derive(Serialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -308,10 +308,7 @@ pub(crate) async fn change_places(
     headers: HeaderMap,
     change: Result<Json<PlacesChange>, JsonRejection>,
 ) -> Response {
-    let places = match places(&state, &headers).await {
-        Ok(places) => places,
-        Err(response) => return *response,
-    };
+    let places = take!(places(&state, &headers).await);
     let Ok(Json(change)) = change else {
         return ApiError::new(ErrorCode::BadRequest, "addressPlaces.notSettings").into_response();
     };
@@ -346,10 +343,7 @@ pub(crate) async fn change_places(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn update_places(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let places = match places(&state, &headers).await {
-        Ok(places) => places,
-        Err(response) => return *response,
-    };
+    let places = take!(places(&state, &headers).await);
     match places.try_now().await {
         Ok(status) => Json(PlacesView::from(status)).into_response(),
         Err(err) => places_error(err),

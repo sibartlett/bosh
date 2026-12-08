@@ -1113,7 +1113,7 @@ async fn keep(
             }
             None => {
                 let data = jellyfin.inner.catalog.people_data(profile, &[work]).await?;
-                let now = crate::users::now_ms(jellyfin);
+                let now = jellyfin.inner.context.now_ms();
                 data.get(&work)
                     .is_some_and(|d| d.watched && d.last_watched.is_some_and(|at| now - at < WATCHED_AGAIN_AFTER_MS))
             }

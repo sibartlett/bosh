@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::io::Read;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use context::Context;
 use integrations::{Call, Method, OutsideClient, OutsideError, Reason, StatusCode};
@@ -134,12 +134,6 @@ pub(crate) fn error_of(code: i64) -> SdError {
         2005 | 2006 => SdError::Refused(reason("postal_code_refused")),
         code => SdError::Malformed(format!("error {code}")),
     }
-}
-
-/// The milliseconds since 1970 on `context`'s clock.
-pub(crate) fn now_ms(context: &Context) -> i64 {
-    let since = context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
 }
 
 /// A token, and when it's to be renewed (ms since 1970).
@@ -277,7 +271,7 @@ impl Client {
     /// The session's token: the one kept, or a new one.
     async fn token(&self, stale: Option<&HeaderValue>) -> Result<HeaderValue, SdError> {
         let mut token = self.session.token.lock().await;
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         if let Some(kept) = token.as_ref()
             && kept.renew_at > now
             && stale != Some(&kept.value)
@@ -374,7 +368,7 @@ impl Client {
         at_most: usize,
         interactive: bool,
     ) -> Result<T, SdError> {
-        if let Some(why) = self.session.held(now_ms(&self.context)) {
+        if let Some(why) = self.session.held(self.context.now_ms()) {
             return Err(why);
         }
         let body = match body {
@@ -412,13 +406,13 @@ impl Client {
                     // A locked or disabled account: the token goes, and the
                     // service isn't asked again for a while.
                     *self.session.token.lock().await = None;
-                    return Err(self.hold(err, now_ms(&self.context)));
+                    return Err(self.hold(err, self.context.now_ms()));
                 }
                 Err(err @ SdError::Busy(_)) => {
                     if !slowed {
                         self.http.budget().slow_down(None);
                     }
-                    return Err(self.hold(err, now_ms(&self.context)));
+                    return Err(self.hold(err, self.context.now_ms()));
                 }
                 other => return other,
             }

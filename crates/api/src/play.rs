@@ -726,10 +726,7 @@ pub(crate) async fn play(
     let Some(playback) = state.playback.get() else {
         return unavailable();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let request = PlayRequest {
         no_copy: playback::NoCopy::default(),
         work: body.work,
@@ -852,10 +849,7 @@ pub(crate) async fn read_ahead(
     let Some(playback) = state.playback.get() else {
         return StatusCode::NO_CONTENT.into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let request = PlayRequest {
         no_copy: playback::NoCopy::default(),
         work: body.work,

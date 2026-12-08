@@ -423,12 +423,6 @@ impl Casting {
         self.inner.context.clock().elapsed()
     }
 
-    /// Milliseconds since 1970.
-    fn millis(&self) -> i64 {
-        let since = self.inner.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-    }
-
     /// Reads what is kept: the switch, the devices added by address and
     /// the household's accounts.
     pub async fn load(&self) -> Result<(), CastError> {
@@ -683,7 +677,7 @@ impl Casting {
             },
         };
         let found = found.ok_or(CastError::Invalid("casting.invalid.noDevice"))?;
-        let now = self.millis();
+        let now = self.inner.context.now_ms();
         let id = self.inner.context.new_id();
         store::add(&self.inner.db, id, &found, now).await?;
         // The row kept is the one at the address: an earlier one's id.
@@ -817,7 +811,7 @@ impl Casting {
                 return Err(err);
             }
         };
-        let now = self.millis();
+        let now = self.inner.context.now_ms();
         store::save_pairing(
             &self.inner.db,
             &self.inner.sealer,

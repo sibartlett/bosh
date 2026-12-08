@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use crate::played::as_json;
 use crate::ranks::ProfileAccess;
-use crate::{Access, Catalog, CatalogError, ShowCounts, WatchStatus, now_ms};
+use crate::{Access, Catalog, CatalogError, ShowCounts, WatchStatus};
 
 /// The job that keeps each profile's show watch states: its subject is
 /// [`WATCH_CHANGED`] or [`WATCH_ALL`].
@@ -192,7 +192,7 @@ impl Catalog {
         shows: &[Uuid],
     ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
         let mut read = self.db.read().acquire().await?;
-        show_watch_in(&mut read, access, profile, shows, now_ms(&self.context) / 1000).await
+        show_watch_in(&mut read, access, profile, shows, self.context.now_ms() / 1000).await
     }
 
     /// The profiles there are, whose show watch states are kept.
@@ -227,7 +227,7 @@ impl Catalog {
                 return Ok(pass);
             }
             let after = pass.after;
-            let today = now_ms(&self.context) / 1000;
+            let today = self.context.now_ms() / 1000;
             // The shows to work out next, read before the write so counting
             // them holds no one up: the write works each out again from
             // what it reads, so one changed meanwhile is still right.
@@ -441,7 +441,7 @@ watch AS MATERIALIZED (
         profile: Uuid,
     ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
         let mut read = self.db.read().acquire().await?;
-        kept_in(&mut read, profile, access, now_ms(&self.context) / 1000, None).await
+        kept_in(&mut read, profile, access, self.context.now_ms() / 1000, None).await
     }
 
     /// Every show's state for `profile` as `access` sees it, worked out
@@ -452,7 +452,7 @@ watch AS MATERIALIZED (
         access: &Access,
         profile: Uuid,
     ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
-        let today = now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         // In a write that's never kept: the kept states are set aside.
         let mut tx = self.db.write().await?;
         sqlx::query!("DELETE FROM show_watch WHERE profile_id = ?1", profile).execute(&mut *tx).await?;
@@ -702,6 +702,7 @@ fn from_checkpoint(bytes: &[u8]) -> Option<(Uuid, Option<Uuid>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sql_copies::squashed;
 
     #[test]
     fn a_runs_summary_counts_in_words() {
@@ -715,23 +716,6 @@ mod tests {
         assert_eq!(from_checkpoint(&checkpoint(profile, Some(show))), Some((profile, Some(show))));
         assert_eq!(from_checkpoint(&checkpoint(profile, None)), Some((profile, None)));
         assert_eq!(from_checkpoint(&[1, 2, 3]), None, "garbled: from the start");
-    }
-
-    /// `sql` with each run of white space as one space.
-    fn squashed(sql: &str) -> String {
-        let mut out = String::new();
-        let mut chars = sql.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c.is_whitespace() {
-                while chars.peek().is_some_and(|c| c.is_whitespace()) {
-                    chars.next();
-                }
-                out.push(' ');
-            } else {
-                out.push(c);
-            }
-        }
-        out
     }
 
     /// Whether `source` starts with `canonical`, each `?P`, `?T`, `?L` and
@@ -766,17 +750,11 @@ mod tests {
 
     #[test]
     fn every_query_works_a_shows_watch_state_out_alike() {
-        let sources = [
-            include_str!(concat!("watch_state", ".rs")),
-            include_str!(concat!("filtered", ".rs")),
-            include_str!(concat!("queried", ".rs")),
-            include_str!(concat!("rules", ".rs")),
-        ];
         let canonical = squashed(WATCH_SQL);
         let start = "watch_kept AS MATERIALIZED (";
         let (mut uses, mut matched) = (0, 0);
-        for source in sources {
-            let source = squashed(source);
+        for (_, source) in crate::sql_copies::sources() {
+            let source = squashed(&source);
             for (at, _) in source.match_indices(start) {
                 uses += 1;
                 if alike(&canonical, &source[at..]).is_some() {

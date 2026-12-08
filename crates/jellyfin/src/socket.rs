@@ -20,7 +20,7 @@
 //! doesn't keep it from ending when idle.
 
 use std::collections::HashMap;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::State;
@@ -443,8 +443,7 @@ impl Socket {
                 return None;
             }
         };
-        let now = self.jellyfin.inner.context.clock().now();
-        let at_ms = now.duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        let at_ms = self.jellyfin.inner.context.now_ms();
         Some(Told { change, at_ms })
     }
 

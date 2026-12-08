@@ -277,14 +277,8 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
-    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
-        Ok(labels) => labels,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
+    let labels = take!(crate::profile_limits::sees_labels(&state, &viewer).await);
     match show(&state, viewer.profile, labels, &effective.access, id).await {
         Ok(Some(detail)) => Json(detail).into_response(),
         Ok(None) => ApiError::not_found().into_response(),
@@ -415,10 +409,7 @@ pub(crate) async fn season(
     let Ok(Path((id, number))) = path else {
         return ApiError::not_found().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     match season_detail(&state, viewer.profile, &effective.access, id, number).await {
         Ok(Some(detail)) => Json(detail).into_response(),
         Ok(None) => ApiError::not_found().into_response(),

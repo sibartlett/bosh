@@ -21,6 +21,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{WorkInfo, cards};
 use crate::paging;
 use crate::pictures::cover_info;
+use crate::profile_limits::viewer_and_access;
 use crate::{AppState, Viewer};
 
 /// A box set, as a listing gives it.
@@ -169,17 +170,8 @@ pub(crate) struct BoxSetArtwork {
     backdrop: BoxSetArtworkSide,
 }
 
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
-    let Some(viewer) = state.auth.viewer(headers).await else {
-        return Err(Box::new(ApiError::unauthorized().into_response()));
-    };
-    let effective = crate::profile_limits::effective(state, &viewer).await?;
-    Ok((viewer, effective.access))
-}
-
 fn internal(err: &CatalogError) -> Response {
-    tracing::error!("box sets can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "boxSets.unreadable").into_response()
+    internal_error!("boxSets.unreadable", "box sets can't be read or written: {err}")
 }
 
 pub(crate) fn card(view: &BoxSetView, admin: bool) -> BoxSetCard {
@@ -269,10 +261,7 @@ pub(crate) async fn list(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<BoxSetsQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(signed_in) => signed_in,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(library)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -282,10 +271,7 @@ pub(crate) async fn list(
         Err(response) => return *response,
     };
     // Where the page before ended: its last set's sort name, and its id.
-    let after = match paging::after::<String>(query.after.as_deref()) {
-        Ok(after) => after,
-        Err(response) => return *response,
-    };
+    let after = take!(paging::after::<String>(query.after.as_deref()));
     match state.catalog.library(library).await {
         Ok(Some(_)) if access.sees_library(library) => {}
         Ok(_) => return ApiError::not_found().into_response(),
@@ -334,10 +320,7 @@ pub(crate) async fn get(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(signed_in) => signed_in,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -375,10 +358,7 @@ pub(crate) async fn of_work(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(signed_in) => signed_in,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(work)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -421,10 +401,7 @@ pub(crate) async fn change(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<BoxSetChange>, JsonRejection>,
 ) -> Response {
-    let viewer = match crate::libraries::manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(crate::libraries::manager(&state, &headers).await);
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
@@ -706,10 +683,7 @@ pub(crate) async fn artwork(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     query: Result<Query<PictureQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(signed_in) => signed_in,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path((id, kind))) = path else {
         return ApiError::not_found().into_response();
     };

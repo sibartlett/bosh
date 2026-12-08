@@ -23,55 +23,22 @@ use integrations::{
 };
 use live_api::http::{InUse, fetch_logo, tune_address, unavailable};
 use live_api::{
-    ConnectionStatus, Feed, FeedId, LiveCapabilities, LiveError, LiveProvider, PLAYLIST_AT_MOST, Quality, Tuned,
-    is_divider, quality_in,
+    ConnectionStatus, Feed, FeedId, LiveCapabilities, LiveError, LiveProvider, Origin, PLAYLIST_AT_MOST, Quality,
+    Tuned, is_divider, origin, quality_in, web_address,
 };
 use reqwest::header::{HeaderValue, USER_AGENT};
 use schemars::Schema;
-use serde::Deserialize;
 use url::Url;
 
 pub use playlist::{Entry, Playlist, parse};
 
-/// The secret that holds a playlist's address.
-pub const ADDRESS: &str = "address";
-/// The setting that names a playlist's file.
-pub const FILE: &str = "file";
+pub use live_api::origin::{ADDRESS, FILE};
 /// How long a playlist may take to come.
 const PLAYLIST_WAIT: Duration = Duration::from_secs(120);
 
 /// The `m3u` integration.
 #[derive(Debug, Clone, Default)]
 pub struct M3u;
-
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct Settings {
-    file: Option<String>,
-}
-
-/// Where a playlist is read from.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Origin {
-    Address(Url),
-    File(std::path::PathBuf),
-}
-
-fn web_address(text: &str) -> Option<Url> {
-    let url = Url::parse(text.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
-}
-
-fn origin(config: &Config, secrets: &Secrets) -> Result<Origin, &'static str> {
-    let settings: Settings = config.parse().map_err(|_| "settings_invalid")?;
-    let address = secrets.get(ADDRESS).map(|a| a.expose().trim().to_owned()).filter(|a| !a.is_empty());
-    let file = settings.file.map(|f| f.trim().to_owned()).filter(|f| !f.is_empty());
-    match (address, file) {
-        (Some(address), None) => web_address(&address).map(Origin::Address).ok_or("live.address_not_web"),
-        (None, Some(file)) => live_api::local_file(&file).map(Origin::File).ok_or("live.file_elsewhere"),
-        _ => Err("live.address_or_file"),
-    }
-}
 
 impl Integration for M3u {
     fn id(&self) -> &'static str {

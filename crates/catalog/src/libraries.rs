@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     Catalog, CatalogError, LOCATIONS_AT_MOST, LibraryDetail, Location, NAME_AT_MOST, NewLocation, ROOT_AT_MOST,
-    invalid, is_country, is_language, local, next_seq, now_ms, scanned,
+    invalid, is_country, is_language, local, next_seq, scanned,
 };
 
 /// What changes in a library; a field not sent stays. A language or
@@ -274,7 +274,7 @@ impl Catalog {
         .fetch_all(&mut *tx)
         .await?;
         sqlx::query!("DELETE FROM locations WHERE id = ?1", location).execute(&mut *tx).await?;
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         for work in works {
             scanned::remove_empty_copies(&mut tx, work).await?;
             scanned::availability(&mut tx, work, now).await?;

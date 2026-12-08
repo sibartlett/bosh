@@ -41,7 +41,7 @@ use crate::client::{Body, Q};
 use crate::ids::{hex, parse, same};
 use crate::items::{QueryResult, TICKS_PER_MS, check_user};
 use crate::profile::{self, AUDIO_CODECS, VIDEO_CODECS, device_profile};
-use crate::users::{iso, now_ms};
+use crate::users::iso;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller};
 
 /// Live streams playing remembered at most (each ended one is forgotten as
@@ -910,7 +910,7 @@ async fn guide_info(State(jellyfin): State<Jellyfin>, _caller: Caller) -> JfResu
         Some(tuning) => tuning.live().settings().await.map_err(failed)?.days_ahead,
         None => 0,
     };
-    let now = now_ms(&jellyfin);
+    let now = jellyfin.inner.context.now_ms();
     Ok(Json(GuideInfo { start_date: iso(now), end_date: iso(now + i64::from(days) * 86_400_000) }))
 }
 
@@ -1030,7 +1030,7 @@ async fn channels(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfR
         HashMap::new()
     } else {
         let ids: Vec<Uuid> = page.items.iter().map(|c| c.id).collect();
-        live.programs_at(&ids, now_ms(&jellyfin)).await.map_err(failed)?
+        live.programs_at(&ids, jellyfin.inner.context.now_ms()).await.map_err(failed)?
     };
     let on_now: Vec<&AppProgram> = now.values().collect();
     let extras = extras(&jellyfin, &caller, &on_now).await?;
@@ -1081,7 +1081,7 @@ pub(crate) async fn search(
     let live = tuning.live();
     let page = live.app_channels(&seeing, &query).await.map_err(failed)?;
     let ids: Vec<Uuid> = page.items.iter().map(|c| c.id).collect();
-    let mut now = live.programs_at(&ids, now_ms(jellyfin)).await.map_err(failed)?;
+    let mut now = live.programs_at(&ids, jellyfin.inner.context.now_ms()).await.map_err(failed)?;
     let on_now: Vec<&AppProgram> = now.values().collect();
     let extras = extras(jellyfin, caller, &on_now).await?;
     let items: Vec<LiveItem> = page
@@ -1102,7 +1102,7 @@ async fn seen_channel(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, sources: b
     let (Some(tuning), Some(seeing)) = (jellyfin.tuning(), seeing(caller)) else { return Ok(None) };
     let live = tuning.live();
     let Some(channel) = live.app_channel(&seeing, id).await.map_err(failed)? else { return Ok(None) };
-    let mut now = live.programs_at(&[id], now_ms(jellyfin)).await.map_err(failed)?;
+    let mut now = live.programs_at(&[id], jellyfin.inner.context.now_ms()).await.map_err(failed)?;
     let on_now: Vec<&AppProgram> = now.values().collect();
     let extras = extras(jellyfin, caller, &on_now).await?;
     let on = now.remove(&id).map(|p| program_item(jellyfin, &p, &extras));

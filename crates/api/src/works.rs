@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::artwork::PictureInfo;
-use crate::error::{ApiError, ErrorCode};
+use crate::error::ApiError;
 use crate::language::Lang;
 use crate::libraries::{ProviderId, ResumeInfo, WorkInfo, cards, cards_with};
 use crate::people::CreditInfo;
@@ -122,18 +122,12 @@ pub(crate) enum RowKind {
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers: HeaderMap) -> Response {
-    let Some(viewer) = state.auth.viewer(&headers).await else {
-        return ApiError::unauthorized().into_response();
-    };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(crate::profile_limits::viewer_and_access(&state, &headers).await);
     let libraries = match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
-    let access = without_hidden(&libraries, effective.access);
+    let access = without_hidden(&libraries, access);
     // The rows' libraries, in the profile's order: those it sees and shows.
     let shown: Vec<_> =
         libraries.into_iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library).collect();
@@ -365,13 +359,7 @@ pub(crate) async fn library_home(
         return ApiError::unauthorized().into_response();
     };
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
-    if !effective.access.sees_library(library) {
-        return ApiError::not_found().into_response();
-    }
+    let effective = take!(crate::profile_limits::effective_in(&state, &viewer, library).await);
     let detail = match state.catalog.library(library).await {
         Ok(Some(detail)) => detail,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -620,14 +608,8 @@ pub(crate) async fn get(
     let Ok(Path(id)) = id else {
         return ApiError::not_found().into_response();
     };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
-    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
-        Ok(labels) => labels,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
+    let labels = take!(crate::profile_limits::sees_labels(&state, &viewer).await);
     match detail(&state, viewer.profile, viewer.admin, labels, &effective.access, id).await {
         Ok(Some(detail)) => {
             // Opened: its seek previews are made now, so they're likely
@@ -754,6 +736,5 @@ fn file_info(part: &catalog::PartToPlay) -> FileInfo {
 }
 
 pub(crate) fn internal(err: &CatalogError) -> Response {
-    tracing::error!("the catalog can't be read: {err}");
-    ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response()
+    internal_error!("errors.catalogUnreadable", "the catalog can't be read: {err}")
 }

@@ -18,6 +18,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -27,7 +28,6 @@ use crate::auth::{PeerAddress, RoleName, device, error};
 use crate::error::{ApiError, ErrorCode};
 use crate::places::{PlaceView, place_of};
 use crate::settings::present;
-use crate::time::rfc3339;
 
 /// When subtitles show.
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
@@ -1376,10 +1376,7 @@ pub(crate) async fn get_libraries(State(state): State<AppState>, headers: Header
         Err(err) => return error(err),
     };
     let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
-    let effective = match crate::profile_limits::effective(&state, &target).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &target).await);
     match state.catalog.profile_libraries(id).await {
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
@@ -1438,10 +1435,7 @@ pub(crate) async fn set_hidden_libraries(
         return refused;
     }
     let target = crate::Viewer { account: profile.account, profile: profile.id, admin: profile.role.is_admin() };
-    let effective = match crate::profile_limits::effective(&state, &target).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &target).await);
     libraries_set(state.catalog.set_hidden_libraries(id, &effective.access, &request.hidden).await)
 }
 

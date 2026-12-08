@@ -9,6 +9,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -16,7 +17,6 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::{MeInfo, PeerAddress, RoleName, device, error, session, signed_in};
 use crate::error::ApiError;
-use crate::time::rfc3339;
 
 /// An age limit: a rating in a country's system, a plain age, or a
 /// birthday the limit grows with.
@@ -226,10 +226,7 @@ pub(crate) async fn make(
     headers: HeaderMap,
     Json(request): Json<InvitationRequest>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let new = NewInvitation {
         note: request.note,
         role: Role::from(request.role),
@@ -265,10 +262,7 @@ pub(crate) async fn make(
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     match state.accounts.invitations(&viewer).await {
         Ok(list) => Json(list.into_iter().map(InvitationView::from).collect::<Vec<_>>()).into_response(),
         Err(err) => error(err),
@@ -294,10 +288,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn withdraw(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<Uuid>) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     match state.accounts.withdraw_invitation(&viewer, id).await {
         Ok(invitation) => Json(InvitationView::from(invitation)).into_response(),
         // The words sign-in gives ("Ask for another") are the invitee's:

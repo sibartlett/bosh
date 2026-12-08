@@ -135,10 +135,7 @@ pub(crate) async fn search(
     if !(1..=RESULTS_AT_MOST).contains(&limit) || query.q.chars().count() > QUERY_AT_MOST {
         return bad();
     }
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let found = match state.search.works(&query.q, viewer.profile, &effective.access, limit).await {
         Ok(found) => found,
         Err(err) => return internal(&err),
@@ -207,6 +204,5 @@ pub(crate) async fn search(
 }
 
 fn internal(err: &catalog::CatalogError) -> Response {
-    tracing::error!("the catalog can't be searched: {err}");
-    ApiError::new(ErrorCode::Internal, "search.failed").into_response()
+    internal_error!("search.failed", "the catalog can't be searched: {err}")
 }

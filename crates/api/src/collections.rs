@@ -31,6 +31,7 @@ use crate::language::Lang;
 use crate::libraries::{WorkInfo, cards, manager};
 use crate::paging;
 use crate::pictures::cover_info;
+use crate::profile_limits::viewer_and_access;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -272,14 +273,6 @@ async fn visible(
     Ok(Some((collection, count)))
 }
 
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
-    let Some(viewer) = state.auth.viewer(headers).await else {
-        return Err(Box::new(ApiError::unauthorized().into_response()));
-    };
-    let effective = crate::profile_limits::effective(state, &viewer).await?;
-    Ok((viewer, effective.access))
-}
-
 /// A library's collections, as the signed-in profile sees them, in the
 /// order asked, a page at a time: one left with nothing for it isn't
 /// listed (one whose rule is about the person looking is). Administrators
@@ -307,10 +300,7 @@ pub(crate) async fn list(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<CollectionsQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badListQuery").into_response();
@@ -404,10 +394,7 @@ pub(crate) async fn get(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let found = match visible(&state, &viewer, &access, id).await {
         Ok(Some((collection, _))) => collection,
@@ -474,27 +461,18 @@ pub(crate) async fn works(
     id: Result<Path<Uuid>, PathRejection>,
     page: Result<Query<WorksPage>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Query(page)) = page else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badQuery").into_response();
     };
-    let limit = match paging::limit(page.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(page.limit));
     let sort = match page.sort.as_deref() {
         None | Some("custom") => None,
         Some(sort @ ("release" | "title" | "added")) => Some(sort),
         Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
     };
-    let after = match paging::after::<ListPlace>(page.after.as_deref()) {
-        Ok(after) => after,
-        Err(response) => return *response,
-    };
+    let after = take!(paging::after::<ListPlace>(page.after.as_deref()));
     let collection = match visible(&state, &viewer, &access, id).await {
         Ok(Some((collection, _))) => collection,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -617,10 +595,7 @@ pub(crate) async fn add(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<NewCollectionRequest>, JsonRejection>,
 ) -> Response {
-    let viewer = match manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(manager(&state, &headers).await);
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
@@ -821,10 +796,7 @@ pub(crate) async fn change(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<CollectionChangeRequest>, JsonRejection>,
 ) -> Response {
-    let viewer = match manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(manager(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
@@ -1088,10 +1060,7 @@ pub(crate) async fn of_work(
         return ApiError::unauthorized().into_response();
     };
     let Ok(Path(work)) = id else { return ApiError::not_found().into_response() };
-    let effective = match crate::profile_limits::seen(&state, &viewer, work).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::seen(&state, &viewer, work).await);
     let access = effective.access;
     let answer = async {
         let ids = state.catalog.collections_of_work(&access, work).await?;
@@ -1182,10 +1151,7 @@ pub(crate) async fn count(
         Ok(rule) => rule,
         Err(problem) => return rule_problem(&problem),
     };
-    let labels = match crate::profile_limits::sees_labels(&state, &viewer).await {
-        Ok(labels) => labels,
-        Err(response) => return *response,
-    };
+    let labels = take!(crate::profile_limits::sees_labels(&state, &viewer).await);
     // Whose count: the asker's, or the profile named.
     let (profile, access) = match request.profile.filter(|p| *p != viewer.profile) {
         Some(other) => match state.accounts.household_profile(other).await {
@@ -1360,10 +1326,7 @@ pub(crate) async fn library_rows(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let viewer = match manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(manager(&state, &headers).await);
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
     match state.catalog.library(library).await {
         Ok(Some(_)) => rows_of(&state, language, &viewer, RowPlace::Library(library)).await,
@@ -1398,10 +1361,7 @@ pub(crate) async fn set_library_rows(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<RowsRequest>, JsonRejection>,
 ) -> Response {
-    let viewer = match manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(manager(&state, &headers).await);
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
     match state.catalog.library(library).await {
         Ok(Some(_)) => set_rows_of(&state, language, &viewer, RowPlace::Library(library), request).await,
@@ -1452,10 +1412,7 @@ pub(crate) async fn artwork(
     path: Result<Path<(Uuid, String)>, PathRejection>,
     query: Result<Query<crate::artwork::PictureQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path((id, kind))) = path else { return ApiError::not_found().into_response() };
     if !matches!(kind.as_str(), "poster" | "backdrop") {
         return ApiError::not_found().into_response();
@@ -1540,10 +1497,7 @@ pub(crate) async fn artwork_choices(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let viewer = match manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(manager(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     match choices(&state, &viewer, id).await {
         Ok(Some(choices)) => Json(choices).into_response(),

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use context::Context;
 use db::Db;
@@ -185,11 +185,6 @@ fn failure(err: OpenFailed, reason: Reason) -> Failure {
     Box::new((err, reason))
 }
 
-fn now_ms(context: &Context) -> i64 {
-    let since = context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
-}
-
 impl Connections {
     pub fn new(context: Context, db: Db, registry: Registry, key: SecretKey, cache: PathBuf) -> Self {
         let store = Store::new(db, context.clone(), Arc::new(key));
@@ -221,10 +216,6 @@ impl Connections {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.inner.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn now_ms(&self) -> i64 {
-        now_ms(&self.inner.context)
     }
 
     /// Numbers an open that starts now.
@@ -285,7 +276,7 @@ impl Connections {
                     } else {
                         state.failed.remove(&id);
                         let previous = state.open.insert(id, live);
-                        self.inner.board.set(id, Health::Online, self.now_ms());
+                        self.inner.board.set(id, Health::Online, self.inner.context.now_ms());
                         Ok(previous)
                     }
                 };
@@ -326,7 +317,7 @@ impl Connections {
                     let state = self.state();
                     let latest = state.decided.get(&id).is_none_or(|decided| *decided <= turn);
                     if latest && !state.closing && !state.open.contains_key(&id) && state.failed.contains(&id) {
-                        self.inner.board.set(id, Health::offline(reason.clone()), self.now_ms());
+                        self.inner.board.set(id, Health::offline(reason.clone()), self.inner.context.now_ms());
                     }
                     return Err(failure(err, reason));
                 }
@@ -343,7 +334,7 @@ impl Connections {
                         self.inner.board.remove(id);
                     } else {
                         state.failed.insert(id);
-                        self.inner.board.set(id, Health::offline(reason.clone()), self.now_ms());
+                        self.inner.board.set(id, Health::offline(reason.clone()), self.inner.context.now_ms());
                     }
                     previous
                 };
@@ -488,7 +479,7 @@ impl Connections {
             state.decide(id, turn);
             state.forget();
             state.failed.insert(id);
-            self.inner.board.set(id, Health::offline(reason), self.now_ms());
+            self.inner.board.set(id, Health::offline(reason), self.inner.context.now_ms());
             state.open.remove(&id)
         };
         if let Some(previous) = previous {
@@ -527,7 +518,7 @@ impl Connections {
         let budget = Budget::new(context.clone(), integration.limits());
         // A "slow down" shows at once, not at the next check.
         let (board, clock) = (self.inner.board.clone(), context.clone());
-        budget.on_slow_down(Arc::new(move |reason| board.rate_limited(id, reason, now_ms(&clock))));
+        budget.on_slow_down(Arc::new(move |reason| board.rate_limited(id, reason, clock.now_ms())));
         let redactor = secrets.redactor();
         let http = OutsideClient::new(context, reach, budget.clone(), redactor.clone())
             .map_err(|err| failure(err.into(), Reason::new("cant_connect")))?;
@@ -715,7 +706,7 @@ impl Connections {
             // or opened again while it was checked.
             let state = self.state();
             if state.open.get(&id).is_some_and(|live| Arc::ptr_eq(&live.connection, &connection)) {
-                self.inner.board.set(id, health, self.now_ms());
+                self.inner.board.set(id, health, self.inner.context.now_ms());
             }
         }
     }

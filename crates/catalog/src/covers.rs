@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::artwork::{blob_of, hash_of};
-use crate::{Access, Catalog, CatalogError, Collection, Picture, invalid, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, Collection, Picture, invalid, next_seq};
 
 /// The composed cover's layout: a change to how covers are drawn bumps it,
 /// so every cover is made again.
@@ -338,7 +338,7 @@ impl Catalog {
             }
         }
         let seq = next_seq(&mut tx).await?;
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         sqlx::query!("UPDATE collections SET seq = ?2, updated = ?3 WHERE id = ?1", id, seq, now)
             .execute(&mut *tx)
             .await?;
@@ -416,7 +416,7 @@ impl Catalog {
         .fetch_one(self.db.read())
         .await?;
         let mark = (mark.n, mark.seq);
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         {
             let kept = self.cover_picks.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some(kept) = kept.get(&library)
@@ -556,7 +556,7 @@ impl Catalog {
         if covers.is_empty() {
             return Ok(());
         }
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let since = now - DAY_MS;
         let keys = Value::Array(covers.iter().map(|c| Value::String(c.key.clone())).collect()).to_string();
         // Read first, written only when one is new or its seen is a day
@@ -597,7 +597,7 @@ impl Catalog {
     pub async fn cover_made(&self, key: &str, posters: &[String], hash: Option<&str>) -> Result<(), CatalogError> {
         let posters = serde_json::to_string(posters).unwrap_or_else(|_| "[]".to_owned());
         let blob = hash.map(blob_of);
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "INSERT INTO composed_covers (key, posters, blob, seen) VALUES (?1, ?2, ?3, ?4)
@@ -617,7 +617,7 @@ impl Catalog {
     /// works or their posters changed since): the hashes of their pictures,
     /// for the blob store to drop, those nothing else keeps.
     pub async fn forget_unseen_covers(&self) -> Result<Vec<String>, CatalogError> {
-        let before = now_ms(&self.context) - FORGET_AFTER_MS;
+        let before = self.context.now_ms() - FORGET_AFTER_MS;
         let mut tx = self.db.write().await?;
         let blobs = sqlx::query_scalar!(
             r#"DELETE FROM composed_covers WHERE seen < ?1 RETURNING blob AS "blob?: String""#,

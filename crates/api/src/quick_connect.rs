@@ -11,6 +11,7 @@ use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -21,7 +22,6 @@ use crate::error::{ApiError, ErrorCode};
 use crate::household::on_home_network;
 use crate::libraries::admin;
 use crate::places::{PlaceView, place_of};
-use crate::time::rfc3339;
 
 /// The code a Jellyfin app shows.
 #[derive(Deserialize, ToSchema)]
@@ -84,10 +84,7 @@ pub(crate) async fn look_up(
     headers: HeaderMap,
     request: Result<Json<QuickConnectLookup>, JsonRejection>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notACode").into_response();
     };
@@ -162,10 +159,7 @@ pub(crate) async fn approve(
     headers: HeaderMap,
     request: Result<Json<QuickConnectApproval>, JsonRejection>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notAnApproval").into_response();
     };
@@ -210,10 +204,7 @@ pub(crate) async fn undo(
     headers: HeaderMap,
     request: Result<Json<QuickConnectUndo>, JsonRejection>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "quickConnect.notARequest").into_response();
     };

@@ -16,6 +16,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::CatalogError;
+use context::time::rfc3339;
 use jobs::{Class, Why};
 use playback::previews::PREVIEWS;
 use serde::{Deserialize, Serialize};
@@ -25,7 +26,6 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, publish};
-use crate::time::rfc3339;
 
 /// Failed files listed at most.
 const FAILED_AT_MOST: u32 = 200;
@@ -290,17 +290,7 @@ fn no_previews() -> Response {
 }
 
 fn internal(err: &dyn std::fmt::Display) -> Response {
-    tracing::error!("background work can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "libraries.unreadable").into_response()
-}
-
-fn now_ms(state: &AppState) -> i64 {
-    state
-        .context
-        .clock()
-        .now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+    internal_error!("libraries.unreadable", "background work can't be read or written: {err}")
 }
 
 /// Background work: quiet hours, and each kind's numbers and state.
@@ -322,7 +312,7 @@ pub(crate) async fn get(State(state): State<AppState>, headers: HeaderMap) -> Re
         return *response;
     }
     let Some(made) = state.previews.get() else { return no_previews() };
-    let now = now_ms(&state);
+    let now = state.context.now_ms();
     let zone = state.context.zone();
     let set = match made.quiet_hours().await {
         Ok(set) => set,
@@ -501,7 +491,7 @@ pub(crate) async fn set_hours(
         return internal(&err);
     }
     // Taken up at once rather than at the next minute's look.
-    let now = now_ms(&state);
+    let now = state.context.now_ms();
     if let Ok((quiet, _)) = made.in_quiet_hours(now, &state.context.zone()).await {
         state.jobs.quiet_hours(quiet);
     }
@@ -896,16 +886,10 @@ pub(crate) async fn work(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let viewer = match crate::libraries::manager(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(crate::libraries::manager(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Some(made) = state.previews.get() else { return no_previews() };
-    let effective = match crate::profile_limits::effective(&state, &viewer).await {
-        Ok(effective) => effective,
-        Err(response) => return *response,
-    };
+    let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let work = match state.catalog.work_to_play(&effective.access, id).await {
         Ok(Some(work)) => work,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -941,7 +925,7 @@ pub(crate) async fn opened(state: &AppState, work: Uuid) {
     if let Err(err) = playback::probe::opened(&state.jobs, &state.catalog, work).await {
         tracing::warn!(work = %work, "probes can't be queued for a work opened: {err}");
     }
-    let tried_before = now_ms(state).saturating_sub(i64::try_from(metadata::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+    let tried_before = state.context.now_ms().saturating_sub(context::ms(metadata::TRY_AGAIN_AFTER));
     match state.catalog.libraries_to_match(work, tried_before).await {
         Ok(libraries) if !libraries.is_empty() => {
             // One waiting out a failure (the provider down) keeps its wait:

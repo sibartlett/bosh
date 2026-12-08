@@ -23,7 +23,7 @@ use live_api::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::client::{Body, SdError, now_ms};
+use crate::client::{Body, SdError};
 use crate::lineups::{KEPT_AT_MOST, Lineups, is_station_id, read_json, write_json};
 use crate::wire;
 
@@ -126,7 +126,7 @@ impl Guide {
     /// Yesterday, in UTC: the service has nothing older, and what's kept
     /// from before goes.
     fn yesterday(&self) -> jiff::civil::Date {
-        let now = jiff::Timestamp::from_millisecond(now_ms(&self.lineups.client.context)).unwrap_or_default();
+        let now = jiff::Timestamp::from_millisecond(self.lineups.client.context.now_ms()).unwrap_or_default();
         let today = utc(now);
         today.yesterday().unwrap_or(today)
     }

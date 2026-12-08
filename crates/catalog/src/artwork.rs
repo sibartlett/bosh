@@ -14,7 +14,7 @@ use std::time::Duration;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::{Catalog, CatalogError, next_seq, now_ms};
+use crate::{Catalog, CatalogError, next_seq};
 
 /// How long a picture that couldn't be fetched waits before it's tried
 /// again; each time after, twice as long, up to [`FETCH_AGAIN_AT_MOST`].
@@ -115,8 +115,8 @@ impl Catalog {
         if hosts.is_empty() {
             return Ok(0);
         }
-        let now = now_ms(&self.context);
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let now = self.context.now_ms();
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let hosts = host_patterns(hosts);
         // Those due now, as `artwork_to_fetch_past` would read them.
         let n = sqlx::query_scalar!(
@@ -141,9 +141,9 @@ impl Catalog {
         hosts: &[String],
         limit: u32,
     ) -> Result<Vec<ToFetch>, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         // The longest wait, and a day for the clock's corrections.
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let limit = i64::from(limit);
         // The ids as a JSON array of hex, for one query for all of them.
         let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
@@ -216,8 +216,8 @@ impl Catalog {
         hosts: &[String],
         limit: u32,
     ) -> Result<Vec<ToFetch>, CatalogError> {
-        let now = now_ms(&self.context);
-        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let now = self.context.now_ms();
+        let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let limit = i64::from(limit);
         let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
         let hosts = host_patterns(hosts);
@@ -330,7 +330,7 @@ impl Catalog {
     /// many times in a row it couldn't be; 0, writing nothing, when the
     /// row changed or went since it was read.
     pub async fn fetch_later(&self, picture: &ToFetch, error: &str, for_good: bool) -> Result<u32, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let Some(tries) = sqlx::query_scalar!(
             r#"SELECT fetch_tries AS "tries!: i64" FROM artwork WHERE id = ?1 AND url = ?2 AND blob IS NULL"#,
@@ -344,7 +344,7 @@ impl Catalog {
         };
         let tries = u32::try_from(tries).unwrap_or(u32::MAX).saturating_add(1);
         let wait = if for_good { FETCH_AGAIN_FOR_GOOD } else { fetch_again_after(tries) };
-        let at = now.saturating_add(i64::try_from(wait.as_millis()).unwrap_or(i64::MAX));
+        let at = now.saturating_add(context::ms(wait));
         let error = cut(error, FETCH_ERROR_AT_MOST);
         let stored = i64::from(tries);
         sqlx::query!(

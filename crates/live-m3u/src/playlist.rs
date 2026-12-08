@@ -140,10 +140,9 @@ fn user_agent(text: &str) -> Option<String> {
     (!text.is_empty() && text.len() <= 200 && text.bytes().all(|b| (0x20..0x7f).contains(&b))).then(|| text.to_owned())
 }
 
-/// A web address: http or https, with a host. Never a file, nor a share.
+/// A web address ([`live_api::web_address`]) of at most 4096 bytes.
 fn web_address(text: &str) -> Option<Url> {
-    let url = Url::parse(text.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.as_str().len() <= 4096).then_some(url)
+    live_api::web_address(text).filter(|url| url.as_str().len() <= 4096)
 }
 
 /// A channel's stream: a web address, and not one of the films or series

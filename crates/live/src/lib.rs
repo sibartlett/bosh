@@ -172,8 +172,7 @@ impl Live {
     }
 
     fn now(&self) -> i64 {
-        let since = self.0.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        self.0.context.now_ms()
     }
 
     pub fn connections(&self) -> &Connections {

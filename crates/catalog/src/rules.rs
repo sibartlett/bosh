@@ -631,28 +631,7 @@ pub(crate) fn day_number(date: &str) -> Option<i64> {
     if !(1..=12).contains(&month) || day < 1 || day > *days_in.get(usize::try_from(month - 1).ok()?)? {
         return None;
     }
-    // Howard Hinnant's days from civil.
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
-}
-
-/// The `YYYY-MM-DD` date of a day number.
-fn date_of(days: i64) -> String {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    Some(context::time::days_from_civil(year, month, day))
 }
 
 const DAY_MS: i64 = 86_400_000;
@@ -922,7 +901,7 @@ impl Catalog {
             let mut page = self.query_works(access, &query).await?;
             // By the day in the server's time zone, so the order changes
             // at its midnight.
-            let day = self.context.zone().day_at(crate::now_ms(&self.context));
+            let day = self.context.zone().day_at(self.context.now_ms());
             shuffle(&mut page.items, seed(&rule.to_json().to_string(), profile, day));
             page.items.truncate(usize::try_from(cap).unwrap_or(usize::MAX));
             let total = i64::try_from(page.items.len()).unwrap_or(i64::MAX);
@@ -1334,7 +1313,7 @@ impl Evaluation<'_> {
                 numbers.into_iter().filter(|(_, v)| v.is_some_and(keep)).map(|(id, _)| id).collect()
             }
             Values::Date | Values::Moment => {
-                let today = crate::now_ms(&catalog.context).div_euclid(DAY_MS);
+                let today = catalog.context.now_ms().div_euclid(DAY_MS);
                 // As day numbers, inclusive.
                 let (from, to) = match condition.op.as_str() {
                     "before" => (None, strings.first().and_then(|d| day_number(d)).map(|d| d - 1)),
@@ -1349,7 +1328,7 @@ impl Evaluation<'_> {
                     }
                 };
                 if spec.values == Values::Date {
-                    let (from, to) = (from.map(date_of), to.map(date_of));
+                    let (from, to) = (from.map(context::time::date), to.map(context::time::date));
                     self.texts(spec.name)
                         .await?
                         .into_iter()
@@ -1384,7 +1363,7 @@ impl Evaluation<'_> {
         // A show's episodes count only where the rule looks.
         let scope = self.scope.libraries().map(|l| as_json(&l));
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
-        let today = crate::now_ms(&self.catalog.context) / 1000;
+        let today = self.catalog.context.now_ms() / 1000;
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
                  -- The shows in the rule's scope, when it reads their watch state.
@@ -1486,7 +1465,7 @@ watch AS MATERIALIZED (
     async fn numbers(&self, field: &str) -> Result<Vec<(Uuid, Option<f64>)>, CatalogError> {
         let db = self.catalog.db.read();
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
-        let today = crate::now_ms(&self.catalog.context) / 1000;
+        let today = self.catalog.context.now_ms() / 1000;
         let scope = self.scope.libraries().map(|l| as_json(&l));
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
@@ -1656,8 +1635,8 @@ mod tests {
         assert_eq!(day_number("1970-01-01"), Some(0));
         assert_eq!(day_number("2000-03-01"), Some(11_017));
         assert_eq!(day_number("2023-02-29"), None);
-        assert_eq!(day_number("2024-02-29").map(date_of).as_deref(), Some("2024-02-29"));
-        assert_eq!(date_of(-1), "1969-12-31");
+        assert_eq!(day_number("2024-02-29").map(context::time::date).as_deref(), Some("2024-02-29"));
+        assert_eq!(context::time::date(-1), "1969-12-31");
     }
 
     #[test]

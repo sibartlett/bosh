@@ -182,8 +182,7 @@ impl Month {
     /// This month, as limits read it: in the server's time zone, so a
     /// birthday's limit goes up as its month begins at home.
     pub fn now(context: &context::Context) -> Self {
-        let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let today = context.zone().date_at(i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+        let today = context.zone().date_at(context.now_ms());
         Self { year: i64::from(today.year()), month: u8::try_from(today.month()).unwrap_or(1) }
     }
 
@@ -191,28 +190,14 @@ impl Month {
     /// this month in the server's time zone: `ProfileLimits::now`).
     pub fn of_ms(ms: i64) -> Self {
         let days = ms.div_euclid(86_400_000);
-        let (year, month) = civil(days);
-        Self { year, month }
+        let (year, month, _) = context::time::civil_from_days(days);
+        Self { year, month: u8::try_from(month).unwrap_or(1) }
     }
 
     /// The month after this one.
     pub fn next(self) -> Self {
         if self.month >= 12 { Self { year: self.year + 1, month: 1 } } else { Self { month: self.month + 1, ..self } }
     }
-}
-
-/// The year and month `days` after 1970-01-01, by Howard Hinnant's
-/// `civil_from_days`.
-fn civil(days: i64) -> (i64, u8) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, u8::try_from(month).unwrap_or(1))
 }
 
 /// A field of [`Limits`] that can't be used, and the key of why.

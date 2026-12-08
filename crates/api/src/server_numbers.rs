@@ -11,6 +11,7 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
+use context::time::rfc3339;
 use playback::machine::{Bucket, Disk, Kept};
 use playback::{Machine, Range, Sample};
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,6 @@ use utoipa::{IntoParams, ToSchema};
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
-use crate::time::rfc3339;
 
 /// A disk is low below this much free, or 5 % of it where that's less
 /// (ops.md#disk-space).

@@ -20,6 +20,7 @@ use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
 use crate::paging;
+use crate::profile_limits::viewer_and_access;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -91,14 +92,6 @@ pub(crate) struct EntriesQuery {
     after: Option<String>,
 }
 
-async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
-    let Some(viewer) = state.auth.viewer(headers).await else {
-        return Err(Box::new(ApiError::unauthorized().into_response()));
-    };
-    let effective = crate::profile_limits::effective(state, &viewer).await?;
-    Ok((viewer, effective.access))
-}
-
 async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<PlaylistInfo, CatalogError> {
     let entries = state.catalog.playlist_entries(access, &playlist).await?;
     let mut firsts: Vec<Uuid> = Vec::with_capacity(COVERS);
@@ -137,10 +130,7 @@ async fn info(state: &AppState, access: &Access, playlist: Playlist) -> Result<P
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let answer = async {
         let mut items = Vec::new();
         for playlist in state.catalog.playlists(viewer.profile).await? {
@@ -208,10 +198,7 @@ pub(crate) async fn add(
     headers: HeaderMap,
     request: Result<Json<NewPlaylistRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
     };
@@ -263,15 +250,9 @@ pub(crate) async fn get(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let playlist = match own(&state, &viewer, id).await {
-        Ok(playlist) => playlist,
-        Err(response) => return *response,
-    };
+    let playlist = take!(own(&state, &viewer, id).await);
     match info(&state, &access, playlist).await {
         Ok(info) => Json(info).into_response(),
         Err(err) => internal(&err),
@@ -318,10 +299,7 @@ pub(crate) async fn change(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<PlaylistChangeRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
@@ -402,24 +380,12 @@ pub(crate) async fn entries(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EntriesQuery>, QueryRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Query(query)) = query else { return paging::bad_query() };
-    let limit = match paging::limit(query.limit) {
-        Ok(limit) => limit,
-        Err(response) => return *response,
-    };
-    let after = match paging::after::<ListPlace>(query.after.as_deref()) {
-        Ok(after) => after,
-        Err(response) => return *response,
-    };
-    let playlist = match own(&state, &viewer, id).await {
-        Ok(playlist) => playlist,
-        Err(response) => return *response,
-    };
+    let limit = take!(paging::limit(query.limit));
+    let after = take!(paging::after::<ListPlace>(query.after.as_deref()));
+    let playlist = take!(own(&state, &viewer, id).await);
     // A place in this kind of playlist: after an entry, or in its rule's order.
     let after = match after {
         None => None,
@@ -507,10 +473,7 @@ pub(crate) async fn add_entries(
     id: Result<Path<Uuid>, PathRejection>,
     request: Result<Json<AddEntriesRequest>, JsonRejection>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let Ok(Json(request)) = request else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notWorks").into_response();
@@ -665,10 +628,7 @@ pub(crate) async fn save_queue(
     session: Result<Path<Uuid>, PathRejection>,
     request: Option<Json<SaveQueueRequest>>,
 ) -> Response {
-    let (viewer, access) = match signed_in(&state, &headers).await {
-        Ok(found) => found,
-        Err(response) => return *response,
-    };
+    let (viewer, access) = take!(viewer_and_access(&state, &headers).await);
     let Ok(Path(session)) = session else { return ApiError::not_found().into_response() };
     let Some(playback) = state.playback.get() else {
         return ApiError::new(ErrorCode::NotFound, "queue.notFound").into_response();
@@ -689,7 +649,7 @@ pub(crate) async fn save_queue(
     let title = match asked {
         Some(title) => title,
         None => {
-            let day = state.context.zone().date_at(now_ms(&state)).weekday();
+            let day = state.context.zone().date_at(state.context.now_ms()).weekday();
             let day = WEEKDAYS[usize::try_from(day.to_monday_zero_offset()).unwrap_or(0) % 7];
             let day = language.t(day);
             language.t_with("builtIn.upNext", &[("date", &day)])
@@ -731,12 +691,3 @@ const WEEKDAYS: [&str; 7] = [
     "dates.weekdays.saturday",
     "dates.weekdays.sunday",
 ];
-
-fn now_ms(state: &AppState) -> i64 {
-    state
-        .context
-        .clock()
-        .now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-}

@@ -10,6 +10,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{ProblemPlace, RetryProbe};
+use context::time::rfc3339;
 use jobs::Class;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -20,7 +21,6 @@ use crate::error::{ApiError, ErrorCode};
 use crate::libraries::manager;
 use crate::needs_match::LibraryName;
 use crate::paging;
-use crate::time::rfc3339;
 
 /// A file the probe couldn't read.
 #[derive(Serialize, ToSchema)]
@@ -192,6 +192,5 @@ pub(crate) async fn retry(
 }
 
 fn internal(err: &catalog::CatalogError) -> Response {
-    tracing::error!("the files with problems can't be read or written: {err}");
-    ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
+    internal_error!("errors.internal", "the files with problems can't be read or written: {err}")
 }

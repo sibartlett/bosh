@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::artwork::{Picture, blob_of, hash_of};
-use crate::{Access, COVER_WORKS, Catalog, CatalogError, Cover, next_seq, now_ms};
+use crate::{Access, COVER_WORKS, Catalog, CatalogError, Cover, next_seq};
 
 type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 
@@ -246,7 +246,7 @@ impl Catalog {
     /// Writes what the provider says of box set `id`, read for its mark
     /// `stale`: its name, summary, parts and pictures. False when it's gone.
     pub async fn write_box_set_info(&self, id: Uuid, stale: i64, info: &BoxSetInfo) -> Result<bool, CatalogError> {
-        let now = now_ms(&self.context);
+        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let name: String = info.name.trim().chars().take(BOX_SET_NAME_AT_MOST).collect();
         let summary = info
@@ -1184,7 +1184,7 @@ pub(crate) async fn write_box_set(
                 None => {
                     let id = context.new_id();
                     let sort_name = crate::sort_title(&title);
-                    let now = now_ms(context);
+                    let now = context.now_ms();
                     sqlx::query!(
                         "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
                          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

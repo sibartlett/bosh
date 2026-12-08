@@ -184,7 +184,7 @@ impl Record {
         if state != PlayState::Playing {
             return self.played_ms;
         }
-        let gap = i64::try_from(since.min(GAP_COUNTED_AT_MOST).as_millis()).unwrap_or(0);
+        let gap = context::ms(since.min(GAP_COUNTED_AT_MOST));
         self.played_ms.saturating_add(gap)
     }
 
@@ -581,7 +581,7 @@ impl Playback {
     pub async fn prune_history(&self) -> Result<Pruned, db::DbError> {
         let keep = self.history_kept().await?;
         let cutoff = self.history_cutoff(keep);
-        let minutes_before = self.wall_ms() - i64::try_from(MINUTES_KEPT.as_millis()).unwrap_or(i64::MAX);
+        let minutes_before = self.wall_ms() - context::ms(MINUTES_KEPT);
         let mut tx = self.db().write().await?;
         let plays = match cutoff {
             Some(cutoff) => sqlx::query!("DELETE FROM history WHERE ended IS NOT NULL AND ended < ?1", cutoff)
@@ -635,8 +635,7 @@ pub async fn history_kept(db: &db::Db) -> Result<Keep, db::DbError> {
 pub fn history_cutoff(context: &context::Context, keep: Keep) -> Option<i64> {
     let months = keep.months()?;
     let zone = context.zone();
-    let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let now = i64::try_from(since.as_millis()).unwrap_or(i64::MAX);
+    let now = context.now_ms();
     let today = zone.date_at(now);
     let then = today.checked_sub(context::jiff::Span::new().months(months)).unwrap_or(today);
     // As late in that day as it is now in this one.

@@ -785,10 +785,7 @@ pub(crate) async fn confirm(
     headers: HeaderMap,
     Json(request): Json<ConfirmRequest>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     match state.accounts.confirm(&viewer, &request.password, &device(&headers, address)).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => error(err),
@@ -838,10 +835,7 @@ pub(crate) async fn switch(
     headers: HeaderMap,
     Json(request): Json<SwitchRequest>,
 ) -> Response {
-    let viewer = match session(&state, &headers).await {
-        Ok(viewer) => viewer,
-        Err(response) => return *response,
-    };
+    let viewer = take!(session(&state, &headers).await);
     match state.accounts.switch_profile(&viewer, request.profile, request.pin.as_deref()).await {
         Ok(me) => {
             crate::play::stop_at(&state, viewer.profile, request.playback).await;

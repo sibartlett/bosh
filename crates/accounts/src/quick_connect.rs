@@ -12,10 +12,11 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
+use context::ms;
 use uuid::Uuid;
 
 use crate::jellyfin::{JellyfinSignedIn, MadeBy, clean, clean_device_id};
-use crate::{Accounts, AccountsError, AppDevice, Clash, Forbid, Me, Refused, SessionViewer, TOKEN_LEN, hash_token, ms};
+use crate::{Accounts, AccountsError, AppDevice, Clash, Forbid, Me, Refused, SessionViewer, TOKEN_LEN, hash_token};
 
 /// How long a code lasts from when the app asked.
 pub const QUICK_CONNECT_LASTS: Duration = Duration::from_secs(10 * 60);

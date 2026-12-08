@@ -6,6 +6,8 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use context::ms;
+
 use crate::Class;
 
 /// After start, when a missed run goes.
@@ -31,10 +33,6 @@ pub struct Schedule {
 #[derive(Debug, Default)]
 pub(crate) struct Plan {
     next: HashMap<String, i64>,
-}
-
-pub(crate) fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
 }
 
 impl Plan {

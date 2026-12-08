@@ -93,7 +93,7 @@ impl Catalog {
     /// is, and may fall behind one past the candidates.
     pub async fn home_arrivals(&self, access: &Access, limit: u32) -> Result<Vec<HomeArrival>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let today = crate::now_ms(&self.context) / 1000;
+        let today = self.context.now_ms() / 1000;
         let rows = sqlx::query_as::<_, (Uuid, Uuid, Option<i64>)>(
             r#"WITH candidates AS (
                    -- The latest top-level rows, newest first, from

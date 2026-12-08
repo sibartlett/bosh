@@ -40,7 +40,7 @@ use uuid::Uuid;
 
 use crate::next_up::show_place;
 use crate::played::as_json;
-use crate::{Access, Catalog, CatalogError, now_ms};
+use crate::{Access, Catalog, CatalogError};
 
 /// The job that ranks files again: its subject is [`RANK_CHANGED`] or
 /// [`RANK_ALL`].
@@ -438,7 +438,7 @@ impl Catalog {
             done.titles += batch.len() as u64;
         }
         // Files in no copy: by their path, last unless they're new.
-        let since = now_ms(&self.context).saturating_sub(RECENT_MS);
+        let since = self.context.now_ms().saturating_sub(RECENT_MS);
         let loose: Vec<TitleFile> = sqlx::query!(
             r#"SELECT f.id AS "file!: Uuid", f.location_id AS "location!: Uuid", f.path,
                       MIN(COALESCE(f.modified, f.added), f.added) AS "appeared!: i64"
@@ -498,7 +498,7 @@ impl Catalog {
     /// The ranks of the files of the titles in `wanted` (their ids, as
     /// JSON).
     async fn title_ranks(&self, access: &dyn ProfileAccess, wanted: &str) -> Result<HashMap<Uuid, Rank>, CatalogError> {
-        let since = now_ms(&self.context).saturating_sub(RECENT_MS);
+        let since = self.context.now_ms().saturating_sub(RECENT_MS);
         // With the other titles their files are in (a file in copies of
         // two works), so each file gets the best of its titles' ranks.
         let titles = sqlx::query_scalar!(

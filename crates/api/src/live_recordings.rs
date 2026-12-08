@@ -39,15 +39,6 @@ async fn recording(
     Ok((recordings, Asker { profile: viewer.profile, admin: viewer.admin }, effective))
 }
 
-macro_rules! take {
-    ($e:expr) => {
-        match $e {
-            Ok(value) => value,
-            Err(response) => return *response,
-        }
-    };
-}
-
 fn not_a_body() -> Response {
     ApiError::new(ErrorCode::BadRequest, "liveTv.notABody").into_response()
 }
@@ -269,8 +260,7 @@ pub(crate) async fn schedule(
     let Ok(Query(window)) = window else {
         return ApiError::new(ErrorCode::BadRequest, "liveTv.notABody").into_response();
     };
-    let since = state.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let now = i64::try_from(since.as_millis()).unwrap_or(i64::MAX);
+    let now = state.context.now_ms();
     let from = window.from.unwrap_or(now);
     let to = window.to.unwrap_or(from.saturating_add(WINDOW_AT_MOST));
     if to.checked_sub(from).is_none_or(|long| long <= 0 || long > WINDOW_AT_MOST) {
