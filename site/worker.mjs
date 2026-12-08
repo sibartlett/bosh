@@ -25,7 +25,11 @@ async function route(request, env) {
     // Browsers' script requests carry Sec-Fetch-Dest; link-preview fetchers often send no HTML Accept.
     (request.headers.get("Accept")?.includes("text/html") || !request.headers.has("Sec-Fetch-Dest"))
   ) {
-    return env.ASSETS.fetch(new Request(new URL("/demo/", url), { method: request.method }));
+    // Keep conditional headers for 304s, but not a range of the deep link.
+    const shell = new Request(new URL("/demo/", url), request);
+    shell.headers.delete("Range");
+    shell.headers.delete("If-Range");
+    return env.ASSETS.fetch(shell);
   }
   return new Response(null, { status: 404 });
 }
