@@ -467,3 +467,28 @@ test("casting a channel puts it in Recently watched, and a step must say which w
   expect((await (await fetch(url("/live/channels?recent=true"))).json()).items[0].id).toBe("llama-land");
   expect((await post("/cast/channel/step", { device, direction: "up" })).status).toBe(400);
 });
+
+test("a profile changes its own look and autoplay, which show wherever its profile does", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const patch = (id: string, body: unknown) =>
+    fetch(url(`/profiles/${id}`), { method: "PATCH", body: JSON.stringify(body) });
+  const me = (await get("/me")).profile;
+
+  const changed = await patch(me.id, { appearance: { theme: "plum", order: { page: "p", n: 1 } } });
+  expect(changed.status).toBe(200);
+  expect((await changed.json()).appearance).toEqual({ theme: "plum", fonts: "bosh", size: "standard" });
+  await patch(me.id, { appearance: { size: "larger" }, playing: { autoplay: true } });
+  expect((await get("/me")).profile).toMatchObject({
+    appearance: { theme: "plum", fonts: "bosh", size: "larger" },
+    playing: { autoplay: true },
+  });
+  expect((await get(`/profiles/${me.id}`)).appearance.theme).toBe("plum");
+
+  const refused = await patch(me.id, { appearance: { theme: "neon" } });
+  expect(refused.status).toBe(422);
+  expect((await refused.json()).details.fields).toHaveProperty(["appearance.theme"]);
+  expect((await patch("demo-riley", { appearance: { theme: "tide" } })).status).toBe(403);
+  expect((await patch(me.id, { name: "Someone" })).status).toBe(403);
+  expect((await get("/me")).profile.name).toBe(me.name);
+});

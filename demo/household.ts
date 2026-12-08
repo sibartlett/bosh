@@ -33,7 +33,10 @@ export function ageAllowsLive(age: number | null) {
   return liveLineup.every((id) => withinAge(titleMetadata[id]?.contentRating, age));
 }
 
-export function createHousehold(clock: DemoClock) {
+/** What a profile chose for itself: its look, and whether it plays on. */
+type Chosen = { appearance?: Partial<Schema["AppearanceView"]>; autoplay?: boolean };
+
+export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen = () => ({})) {
   const timeFrom = relativeTime(clock.startedAt);
   const created = timeFrom(-48 * day);
 
@@ -62,6 +65,12 @@ export function createHousehold(clock: DemoClock) {
     profile(childId, "Maya", accountId, false, "member"),
   ];
   const guest = profile("demo-sam", "Sam", guestId, true, "member");
+  // Each view is shared by every answer that holds it, so a change shows everywhere at once.
+  const choose = (view: Schema["ProfileView"], change: Chosen) => {
+    view.appearance = { ...view.appearance, ...change.appearance };
+    if (change.autoplay !== undefined) view.playing = { autoplay: change.autoplay };
+  };
+  for (const view of [...household, guest]) choose(view, chosen(view.id));
   const account = (
     id: string,
     name: string,
@@ -268,5 +277,12 @@ export function createHousehold(clock: DemoClock) {
     }
   }
 
-  return { householdProfile, signedIn, householdRead };
+  /** A change of the profile's own look or autoplay: its view, changed. */
+  function changeProfile(id: string, change: Chosen) {
+    const view = householdProfile(id);
+    if (view) choose(view, change);
+    return view;
+  }
+
+  return { householdProfile, signedIn, householdRead, changeProfile };
 }

@@ -22,6 +22,9 @@ const unavailable = () =>
     },
     { status: 403 },
   );
+const themes: readonly string[] = ["bosh", "tide", "plum", "cocoa", "slate"] satisfies Schema["ThemeName"][];
+const fontSets: readonly string[] = ["bosh", "plain", "clear", "marquee"] satisfies Schema["FontSetName"][];
+const sizes: readonly string[] = ["standard", "larger"] satisfies Schema["TextSizeName"][];
 const badRequest = (message: string) => json({ code: "bad_request", message }, { status: 400 });
 const missing = () => json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
 
@@ -31,7 +34,7 @@ export function createTransport(
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
-  const { householdProfile, householdRead, signedIn } = createHousehold(clock);
+  const { householdProfile, householdRead, signedIn, changeProfile } = createHousehold(clock, load);
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   const state = load(profile);
   let age = profileAge(profile, clock.birthday);
@@ -134,6 +137,38 @@ export function createTransport(
       live.watched(started.channel.id);
       return json(started);
     }
+    const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);
+    if (method === "PATCH" && profilePath && householdProfile(profilePath[1]!)) {
+      const body = (await request.json()) as Schema["ProfileChangeRequest"];
+      // Its look and autoplay; the rest of a profile's details stay as the sample household has them.
+      if (Object.keys(body).some((key) => key !== "appearance" && key !== "playing")) return unavailable();
+      if (profilePath[1] !== profile) {
+        return json(
+          { code: "forbidden", message: "Only the profile itself chooses this.", details: { reason: "not_yours" } },
+          { status: 403 },
+        );
+      }
+      const fields: Record<string, string> = {};
+      const { theme, fonts, size } = body.appearance ?? {};
+      if (theme != null && !themes.includes(theme)) fields["appearance.theme"] = "Not a theme.";
+      if (fonts != null && !fontSets.includes(fonts)) fields["appearance.fonts"] = "Not a font set.";
+      if (size != null && !sizes.includes(size)) fields["appearance.size"] = "Not a text size.";
+      const autoplay = body.playing?.autoplay;
+      if (autoplay != null && typeof autoplay !== "boolean") fields["playing.autoplay"] = "Not on or off.";
+      if (Object.keys(fields).length) {
+        return json({ code: "invalid", message: "A field can't be used.", details: { fields } }, { status: 422 });
+      }
+      const appearance = {
+        ...state.appearance,
+        ...(theme ? { theme } : {}),
+        ...(fonts ? { fonts } : {}),
+        ...(size ? { size } : {}),
+      };
+      state.appearance = appearance;
+      if (autoplay != null) state.autoplay = autoplay;
+      save(state, profile);
+      return json(changeProfile(profile, { appearance, autoplay: state.autoplay }));
+    }
     if (method === "POST" && path === "/api/v1/auth/switch") {
       const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
       const next = householdProfile(body.profile);
@@ -149,7 +184,11 @@ export function createTransport(
       undo.clear();
       profile = next.id;
       // Every key, so nothing of the last profile's stays.
-      Object.assign(state, { ratings: {}, favorites: [], recentChannels: [] }, load(profile));
+      Object.assign(
+        state,
+        { ratings: {}, favorites: [], recentChannels: [], appearance: undefined, autoplay: undefined },
+        load(profile),
+      );
       selectProfile(profile);
       return json(signedIn(profile));
     }

@@ -1,3 +1,4 @@
+import type { components } from "../web/src/schema";
 import { ownerId } from "./household";
 import { clearDemoClock, demoStorageKey as key } from "./clock";
 
@@ -14,6 +15,9 @@ export interface State {
   list: string[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
+  /** Its look and whether it plays on, as Settings → Appearance and the queue set them. */
+  appearance?: Partial<components["schemas"]["AppearanceView"]>;
+  autoplay?: boolean;
   /** Live TV: its starred channels, and those it watched, most recent first. */
   favorites?: string[];
   recentChannels?: string[];
