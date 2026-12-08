@@ -16,7 +16,7 @@ export { matches, PHONE, prefersStill, useMediaQuery } from "./media";
 export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";
 export { BrandIcon, Logo } from "./Logo";
 export { Menu, MenuButton, menuItemClass } from "./Menu";
-export { Notice, Problem, Stale, type NoticeTone } from "./Notice";
+export { asError, Notice, Problem, Stale, type NoticeTone } from "./Notice";
 export { NumberStepper } from "./NumberStepper";
 export { ServerBar, type ServerState } from "./ServerBar";
 export { Skeleton } from "./Skeleton";

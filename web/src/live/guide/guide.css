@@ -3,7 +3,6 @@
    picker), a first look and a number typed, as mockups/web/live.css draws
    them. Plain CSS on the tokens, unlayered. Channel logos are parts.tsx's
    ChannelLogo, on its neutral plate. */
-/* `@apply sr-only` hides what screen readers still read, as Tailwind does. */
 @reference "tailwindcss";
 
 .lv-icon {

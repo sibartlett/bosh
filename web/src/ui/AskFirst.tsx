@@ -4,9 +4,9 @@
 // only then, and gives focus back to what opened it once it's gone.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "./Button";
+import { Button, type ButtonKind } from "./Button";
 import { Dialog } from "./Dialog";
-import { Problem } from "./Notice";
+import { asError, Problem } from "./Notice";
 
 export function AskFirst(props: {
   title: string;
@@ -19,7 +19,7 @@ export function AskFirst(props: {
    * administrator); filled for the last word on removing something for
    * good (Delete the collection).
    */
-  kind?: "danger" | "danger-fill" | "primary";
+  kind?: Extract<ButtonKind, "danger" | "danger-fill" | "primary">;
   /** Nothing's left to confirm (what it'd do can't be done now): only the way out. */
   over?: boolean;
   onConfirm: () => void;
@@ -47,7 +47,6 @@ export function AskFirst(props: {
       if (box.current?.querySelector("dialog")?.open === false) setShown((n) => n + 1);
     });
   };
-  const error = props.error;
   return (
     <div ref={box} className="contents">
       <Dialog
@@ -69,7 +68,7 @@ export function AskFirst(props: {
         }
       >
         <div className="flex flex-col gap-2 text-base text-ink-soft">{props.children}</div>
-        {error != null && <Problem error={error instanceof Error ? error : new Error(t("ask.wentWrong"))} />}
+        {props.error != null && <Problem error={asError(props.error)} />}
       </Dialog>
     </div>
   );

@@ -14,7 +14,7 @@ export interface Note {
 export function UndoNote(props: {
   /** The line's look, where it sits (`work-note`, `cl-note`…). */
   className: string;
-  note: { text: ReactNode; undo?: () => void } | null | undefined;
+  note: Note | null | undefined;
   /** Undo's look: a link's, unless given. */
   undoClassName?: string;
   /** After Undo: another way on (Arrange the rows). */

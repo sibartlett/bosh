@@ -3,7 +3,6 @@
    Color stays in the level column: errors and warnings are found by
    scanning down it, and the messages stay ink, so a bad hour doesn't turn
    the page red. */
-/* `@apply sr-only` hides what screen readers still read, as Tailwind does. */
 @reference "tailwindcss";
 
 .lg-tabs {

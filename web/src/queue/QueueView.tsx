@@ -326,7 +326,7 @@ export function QueueView(props: {
       {note && (
         <UndoNote
           className="q-note"
-          note={{ text: <span>{note.text}</span>, undo: note.undo && undo }}
+          note={{ text: note.text, undo: note.undo && undo }}
           undoClassName="q-link q-undo"
         />
       )}

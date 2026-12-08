@@ -63,7 +63,6 @@ import {
   fieldsOf,
   Icon,
   kindIcon,
-  Menu,
   MenuButton,
   Notice,
   Problem,
@@ -561,37 +560,33 @@ export function PlaybackLine(props: {
   };
   return (
     <div className="play-line">
-      <button
-        ref={trigger}
-        type="button"
-        className="play-settings"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name="sliders" />
-        <span>
-          {line.length > 0
-            ? line.map((part, i) => (
-                <Fragment key={i}>
-                  {i > 0 && " · "}
-                  {part}
-                </Fragment>
-              ))
-            : t("plays.title")}
-        </span>
-        <Icon name="down" />
-      </button>
       <p className="sr-only" role="status">
         {said}
       </p>
-      <Menu
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName="play-settings"
+        button={
+          <>
+            <Icon name="sliders" />
+            <span>
+              {line.length > 0
+                ? line.map((part, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && " · "}
+                      {part}
+                    </Fragment>
+                  ))
+                : t("plays.title")}
+            </span>
+            <Icon name="down" />
+          </>
+        }
         label={t("plays.title")}
         title={t("plays.title")}
-        open={open}
-        onClose={() => setOpen(false)}
-        trigger={trigger}
-        className="settings-menu"
+        menuClassName="settings-menu"
       >
         <div className="ps-groups">
           {work.copies.length > 1 && (
@@ -663,7 +658,7 @@ export function PlaybackLine(props: {
         {(copy.audio_tracks.length > 0 || copy.subtitle_tracks.length > 0) && (
           <p className="picker-note">{work.kind === "show" ? t("plays.remembersShow") : t("plays.remembersMovie")}</p>
         )}
-      </Menu>
+      </MenuButton>
     </div>
   );
 }

@@ -1,15 +1,17 @@
 // What Settings' areas share (DESIGN.md#saving-on-its-own,
 // #confirming-before-what-cant-be-undone): the one live region that says
 // what saved, the quiet "Saved" mark, an area's heading, a section and a
-// choice from a list; the question before what can't be undone is
-// `AskFirst`, in the shared components (web/src/ui), with the look.
+// choice from a list. The look comes from the shared components
+// (web/src/ui).
 import { useTranslation } from "react-i18next";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { cx, Field, Icon } from "../ui";
-import { t } from "../i18n";
 import { areaLine, areaName, type AreaId } from "./areas";
+
+/** The failure as an `Error`, for the shared `Problem` (the shared components' own). */
+export { asError } from "../ui";
 
 /** Says a quiet change in the page's one polite live region. */
 const SayContext = createContext<(words: string) => void>(() => {});
@@ -56,11 +58,6 @@ export function fieldError(error: unknown, field: string): string | undefined {
 /** Whether a failure is about fields, which say so beside themselves. */
 export function aboutFields(error: unknown): boolean {
   return error instanceof Failure && Object.keys(error.fields).length > 0;
-}
-
-/** The failure as an `Error`, for the shared `Problem`. */
-export function asError(error: unknown): Error {
-  return error instanceof Error ? error : new Error(t("settings:wentWrong"));
 }
 
 /** An area's heading and its line, with the way back on phones (or to a list). */

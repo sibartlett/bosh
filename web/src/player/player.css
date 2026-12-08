@@ -4,7 +4,6 @@
    spring and the night-* tokens, never light-dark() ones. The small player
    sits on the page, so it takes the page's tokens. Plain CSS on the tokens,
    unlayered, as browse.css is. */
-/* `@apply sr-only` hides what screen readers still read, as Tailwind does. */
 @reference "tailwindcss";
 
 .player {

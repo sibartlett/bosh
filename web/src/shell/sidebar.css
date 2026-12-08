@@ -5,7 +5,6 @@
    .shell[data-rail="collapsed"]; .shell[data-rail-moving] while it eases.
    Plain CSS, outside Tailwind's layers, so it wins over the utilities on
    the same elements. */
-/* `@apply sr-only` hides what screen readers still read, as Tailwind does. */
 @reference "tailwindcss";
 
 .rail-head {
