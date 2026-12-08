@@ -42,7 +42,7 @@ function savedStart(initial: number) {
   try {
     const stored = sessionStorage.getItem(startKey);
     const start = stored ? Number(stored) : NaN;
-    if (Number.isFinite(new Date(start).getTime())) return start;
+    if (Number.isFinite(start)) return start;
     sessionStorage.setItem(startKey, String(initial));
   } catch {
     // The sample timestamps stay stable for this page.
@@ -66,5 +66,9 @@ export function clearDemoClock() {
     // There is no saved start when the browser disallows storage.
   }
 }
+
+export const hour = 3_600_000;
+export const day = 24 * hour;
+export const noItems = { items: [] };
 
 export const relativeTime = (origin: number) => (offset: number) => new Date(origin + offset).toISOString();

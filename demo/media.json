@@ -11,10 +11,7 @@
     "download": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Coffee_Run_-_Blender_Open_Movie-full_movie.webm",
     "stillAt": 27,
     "episode": null,
-    "genres": [
-      "Animation",
-      "Drama"
-    ]
+    "genres": ["Animation", "Drama"]
   },
   {
     "id": "wing-it",
@@ -28,10 +25,7 @@
     "source": "https://commons.wikimedia.org/wiki/File:WING_IT%21_-_Blender_Open_Movie-full_movie.webm",
     "download": "https://upload.wikimedia.org/wikipedia/commons/3/38/WING_IT%21_-_Blender_Open_Movie-full_movie.webm",
     "stillAt": 62,
-    "genres": [
-      "Animation",
-      "Comedy"
-    ]
+    "genres": ["Animation", "Comedy"]
   },
   {
     "id": "charge",
@@ -45,10 +39,7 @@
     "source": "https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm",
     "download": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Charge_-_Blender_Open_Movie-full_movie.webm",
     "stillAt": 39,
-    "genres": [
-      "Animation",
-      "Science Fiction"
-    ]
+    "genres": ["Animation", "Science Fiction"]
   },
   {
     "id": "spring",
@@ -62,10 +53,7 @@
     "source": "https://commons.wikimedia.org/wiki/File:Spring_-_Blender_Open_Movie.webm",
     "download": "https://upload.wikimedia.org/wikipedia/commons/a/a5/Spring_-_Blender_Open_Movie.webm",
     "stillAt": 93,
-    "genres": [
-      "Animation",
-      "Fantasy"
-    ]
+    "genres": ["Animation", "Fantasy"]
   },
   {
     "id": "big-buck-bunny",
@@ -79,10 +67,7 @@
     "source": "https://commons.wikimedia.org/wiki/File:Big_Buck_Bunny_alt.webm",
     "download": "https://upload.wikimedia.org/wikipedia/commons/8/88/Big_Buck_Bunny_alt.webm",
     "stillAt": 64,
-    "genres": [
-      "Animation",
-      "Comedy"
-    ]
+    "genres": ["Animation", "Comedy"]
   },
   {
     "id": "sprite-fright",
@@ -90,10 +75,7 @@
     "year": 2021,
     "episode": null,
     "summary": "A group of teens heads into the woods and discovers that the local wildlife has its own rules.",
-    "genres": [
-      "Animation",
-      "Horror"
-    ],
+    "genres": ["Animation", "Horror"],
     "credit": "Blender Foundation | studio.blender.org",
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
@@ -107,9 +89,7 @@
     "year": 2012,
     "episode": null,
     "summary": "Scientists and soldiers in a future Amsterdam revisit a painful memory to stop an army of robots.",
-    "genres": [
-      "Science Fiction"
-    ],
+    "genres": ["Science Fiction"],
     "credit": "Blender Foundation | mango.blender.org",
     "license": "CC BY 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
@@ -123,10 +103,7 @@
     "year": 2015,
     "episode": null,
     "summary": "Two art critics touring a gallery agree on very little.",
-    "genres": [
-      "Animation",
-      "Comedy"
-    ],
+    "genres": ["Animation", "Comedy"],
     "credit": "Blender Foundation | studio.blender.org",
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
@@ -140,10 +117,7 @@
     "year": 2006,
     "episode": null,
     "summary": "An older guide leads a skeptical young companion through the workings of a seemingly endless machine.",
-    "genres": [
-      "Animation",
-      "Science Fiction"
-    ],
+    "genres": ["Animation", "Science Fiction"],
     "credit": "Blender Foundation / Netherlands Media Art Institute | www.elephantsdream.org",
     "license": "CC BY 2.5",
     "licenseUrl": "https://creativecommons.org/licenses/by/2.5/",
@@ -157,10 +131,7 @@
     "year": 2010,
     "episode": null,
     "summary": "A young traveler sets out to find the dragon she once rescued.",
-    "genres": [
-      "Animation",
-      "Fantasy"
-    ],
+    "genres": ["Animation", "Fantasy"],
     "credit": "Blender Foundation | durian.blender.org",
     "license": "CC BY 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
@@ -174,10 +145,7 @@
     "year": 2015,
     "episode": null,
     "summary": "A sheep on a remote island meets a mysterious stranger who offers him a way into another world.",
-    "genres": [
-      "Animation",
-      "Fantasy"
-    ],
+    "genres": ["Animation", "Fantasy"],
     "credit": "Blender Foundation | studio.blender.org",
     "license": "CC BY-SA 3.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
@@ -191,10 +159,7 @@
     "year": 2017,
     "episode": null,
     "summary": "A little dog’s quiet day takes a turn when a new distraction catches his eye.",
-    "genres": [
-      "Animation",
-      "Comedy"
-    ],
+    "genres": ["Animation", "Comedy"],
     "credit": "Blender Foundation | studio.blender.org",
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
@@ -208,10 +173,7 @@
     "year": 2018,
     "episode": null,
     "summary": "A young wanderer and an unlikely companion face a dangerous encounter in a hand-drawn fantasy world.",
-    "genres": [
-      "Animation",
-      "Fantasy"
-    ],
+    "genres": ["Animation", "Fantasy"],
     "credit": "Blender Foundation and Daniel Martínez Lara | studio.blender.org",
     "license": "CC BY 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
@@ -225,11 +187,7 @@
     "year": 2017,
     "episode": null,
     "summary": "A Dutch secret agent investigating a barbershop runs into a rival operative.",
-    "genres": [
-      "Animation",
-      "Action",
-      "Comedy"
-    ],
+    "genres": ["Animation", "Action", "Comedy"],
     "credit": "Blender Institute, based on characters by Martin Lodewijk",
     "license": "CC BY-ND 2.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-nd/2.0/",
@@ -243,10 +201,7 @@
     "year": 2026,
     "episode": null,
     "summary": "After a cosmic event swallows his icy home, a small creature takes shelter among luminous beings.",
-    "genres": [
-      "Animation",
-      "Science Fiction"
-    ],
+    "genres": ["Animation", "Science Fiction"],
     "credit": "Blender Foundation | studio.blender.org",
     "license": "CC BY-SA 4.0",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",

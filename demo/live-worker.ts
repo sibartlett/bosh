@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { channelId, schedule } from "./schedule";
 import films from "./media.json";
-import { mediaIndex } from "./media-format";
+import { mediaIndex, stillFile } from "./media-format";
 import type { Assets } from "./catalog";
 
 const worker = self as unknown as ServiceWorkerGlobalScope;
@@ -22,7 +22,7 @@ worker.addEventListener("fetch", (event) => {
   if (url.origin !== manifest.origin) return;
   const artwork = /^\/api\/v1\/works\/([^/]+)\/artwork\/(?:thumb|backdrop)$/.exec(url.pathname);
   const id = artwork?.[1] === "caminandes" ? "llama-drama" : artwork?.[1];
-  if (id && filmIds.has(id)) event.respondWith(fetch(new URL(`media/${id}.jpg`, worker.registration.scope)));
+  if (id && filmIds.has(id)) event.respondWith(fetch(new URL(`media/${stillFile(id)}`, worker.registration.scope)));
 });
 
 async function playlist() {
@@ -30,7 +30,7 @@ async function playlist() {
     if (!current) {
       const response = await fetch(index, { cache: "no-cache" });
       if (!response.ok) throw new Error("Media index unavailable");
-      current = schedule(await response.json() as Assets);
+      current = schedule((await response.json()) as Assets);
     }
     return new Response(current.playlist(Date.now()), {
       headers: { "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" },

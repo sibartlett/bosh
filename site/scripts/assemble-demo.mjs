@@ -6,7 +6,7 @@ await mkdir(destination, { recursive: true });
 
 for (const { name } of await readdir(source, { withFileTypes: true })) {
   // Media is uploaded independently to R2. Cloudflare serves compression.
-  if (name === "media" || /\.(br|gz)$/.test(name)) continue;
+  if (name === "media") continue;
   await cp(new URL(name, source), new URL(name, destination), {
     recursive: true,
     filter: (path) => !/\.(br|gz)$/.test(path),

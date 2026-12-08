@@ -53,7 +53,7 @@ cycles through 60-minute and 30-minute blocks that loop a reel of shorts.
 The next block starts on time, even when the previous reel is mid-clip. The
 worker serves a rolling HLS playlist and the host serves the video files.
 Browser Live TV playback needs HTTPS or localhost and an enabled service worker.
-Its playhead can differ from the programme clock by a few seconds due to HLS
+Its playhead can differ from the program clock by a few seconds due to HLS
 buffering.
 
 The demo opens as Alex, the server owner. The profile picker can switch to
@@ -70,7 +70,7 @@ progress and My List.
 
 Den TV (Google Cast) and Living Room Apple TV (AirPlay) simulate on-demand
 Play, Pause, Resume, and Stop for on-demand media. They also simulate tuning
-Live TV, following programme changes, moving playback between devices, and
+Live TV, following program changes, moving playback between devices, and
 stopping. Choose This browser or Watch here to play the actual media. Admin
 actions that would change a server, contact a service, manage accounts, or
 make recordings return a demo-only message.

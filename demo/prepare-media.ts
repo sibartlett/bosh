@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Assets } from "./catalog";
 import media from "./media.json";
 import artwork from "./artwork.json";
-import { artworkFile, liveFolder, mediaIndex, videoFile, videoHeight, videoWidth } from "./media-format";
+import { artworkFile, liveFolder, mediaIndex, stillFile, videoFile, videoHeight, videoWidth } from "./media-format";
 import { liveLineup } from "./schedule";
 
 const output = join(import.meta.dir, "public", "media");
@@ -17,38 +17,74 @@ async function run(command: string[]) {
   return result;
 }
 
+/** Runs `work` in a fresh staging folder under the output, removed afterwards. */
+async function withStaging<T>(prefix: string, work: (staging: string) => Promise<T>) {
+  const staging = await mkdtemp(join(output, prefix));
+  try {
+    return await work(staging);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+/** One frame of `source`, filling `size` (w:h), from `seek` seconds in. */
+function extractFrame(source: string, size: string, image: string, seek?: number) {
+  return run([
+    "ffmpeg",
+    "-v",
+    "error",
+    ...(seek === undefined ? [] : ["-ss", String(seek)]),
+    "-i",
+    source,
+    "-vf",
+    `scale=${size}:force_original_aspect_ratio=increase,crop=${size},setsar=1`,
+    "-frames:v",
+    "1",
+    "-q:v",
+    "3",
+    image,
+  ]);
+}
+
 function download(url: string, path: string) {
-  return run(["curl", "--fail", "--location", "--retry", "2", "--silent", "--show-error",
-    "--user-agent", "BoshDemo/1.0 (https://github.com/sibartlett/bosh)", "--output", path, url]);
+  return run([
+    "curl",
+    "--fail",
+    "--location",
+    "--retry",
+    "2",
+    "--silent",
+    "--show-error",
+    "--user-agent",
+    "BoshDemo/1.0 (https://github.com/sibartlett/bosh)",
+    "--output",
+    path,
+    url,
+  ]);
 }
 
 async function prepareArtwork(picture: (typeof artwork)[number]) {
   const size = picture.kind === "portrait" ? "320:320" : "600:900";
   const destination = join(output, artworkFile(picture));
   if (await Bun.file(destination).exists()) return;
-  const staging = await mkdtemp(join(output, ".artwork-"));
-  try {
+  await withStaging(".artwork-", async (staging) => {
     const image = join(staging, artworkFile(picture));
     if (picture.original) {
       if (!picture.download) throw new Error(`Missing original artwork source for ${picture.id}`);
       await download(picture.download, image);
     } else {
-      const source = picture.download ? join(staging, "source") : join(output, `${picture.id}.jpg`);
+      const source = picture.download ? join(staging, "source") : join(output, stillFile(picture.id));
       if (picture.download) await download(picture.download, source);
-      await run(["ffmpeg", "-v", "error", "-i", source,
-        "-vf", `scale=${size}:force_original_aspect_ratio=increase,crop=${size},setsar=1`, "-frames:v", "1", "-q:v", "3", image]);
+      await extractFrame(source, size, image);
     }
     await rename(image, destination);
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
+  });
 }
 
 async function prepareFilm(film: (typeof media)[number], video: string, still: string) {
-  if (await Bun.file(video).exists() && (film.original || await Bun.file(still).exists())) return;
+  if ((await Bun.file(video).exists()) && (film.original || (await Bun.file(still).exists()))) return;
   console.log(`Preparing ${film.title}`);
-  const staging = await mkdtemp(join(output, ".encode-"));
-  try {
+  await withStaging(".encode-", async (staging) => {
     const source = join(staging, "source");
     const encoded = join(staging, "video.mp4");
     const frame = join(staging, "still.jpg");
@@ -57,19 +93,42 @@ async function prepareFilm(film: (typeof media)[number], video: string, still: s
       await rename(source, video);
       return;
     }
-    await run(["ffmpeg", "-v", "error", "-i", source, "-map", "0:v:0", "-map", "0:a:0",
-      "-vf", `scale=${frameSize}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${frameSize}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
-      "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p", "-crf", "23",
-      "-maxrate", "2500k", "-bufsize", "5000k",
-      "-c:a", "aac", "-ac", "2", "-movflags", "+faststart", encoded]);
-    await run(["ffmpeg", "-v", "error", "-ss", String(film.stillAt), "-i", source,
-      "-vf", `scale=${frameSize}:force_original_aspect_ratio=increase,crop=${frameSize},setsar=1`,
-      "-frames:v", "1", "-q:v", "3", frame]);
+    await run([
+      "ffmpeg",
+      "-v",
+      "error",
+      "-i",
+      source,
+      "-map",
+      "0:v:0",
+      "-map",
+      "0:a:0",
+      "-vf",
+      `scale=${frameSize}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=${frameSize}:(ow-iw)/2:(oh-ih)/2,setsar=1`,
+      "-c:v",
+      "libx264",
+      "-preset",
+      "fast",
+      "-pix_fmt",
+      "yuv420p",
+      "-crf",
+      "23",
+      "-maxrate",
+      "2500k",
+      "-bufsize",
+      "5000k",
+      "-c:a",
+      "aac",
+      "-ac",
+      "2",
+      "-movflags",
+      "+faststart",
+      encoded,
+    ]);
+    await extractFrame(source, frameSize, frame, film.stillAt);
     await rename(encoded, video);
     await rename(frame, still);
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
+  });
 }
 
 async function prepareSegments(id: string, video: string, duration: number) {
@@ -77,22 +136,55 @@ async function prepareSegments(id: string, video: string, duration: number) {
   const manifest = join(folder, "segments.m3u8");
   if (!(await Bun.file(manifest).exists())) {
     await mkdir(join(output, liveFolder), { recursive: true });
-    const staging = await mkdtemp(join(output, ".segments-"));
-    try {
-      await run(["ffmpeg", "-v", "error", "-i", video,
-        "-vf", "tpad=stop_mode=clone:stop_duration=2",
-        "-af", "apad", "-t", String(2 * Math.ceil(duration / 2000)),
-        "-r", "30", "-c:v", "libx264", "-preset", "fast", "-g", "60", "-sc_threshold", "0",
-        "-maxrate", "2500k", "-bufsize", "5000k",
-        "-c:a", "aac", "-ac", "2", "-ar", "48000", "-f", "hls", "-hls_time", "2", "-hls_playlist_type", "vod",
-        "-hls_segment_filename", join(staging, "%d.ts"), join(staging, "segments.m3u8")]);
+    await withStaging(".segments-", async (staging) => {
+      await run([
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        video,
+        "-vf",
+        "tpad=stop_mode=clone:stop_duration=2",
+        "-af",
+        "apad",
+        "-t",
+        String(2 * Math.ceil(duration / 2000)),
+        "-r",
+        "30",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-g",
+        "60",
+        "-sc_threshold",
+        "0",
+        "-maxrate",
+        "2500k",
+        "-bufsize",
+        "5000k",
+        "-c:a",
+        "aac",
+        "-ac",
+        "2",
+        "-ar",
+        "48000",
+        "-f",
+        "hls",
+        "-hls_time",
+        "2",
+        "-hls_playlist_type",
+        "vod",
+        "-hls_segment_filename",
+        join(staging, "%d.ts"),
+        join(staging, "segments.m3u8"),
+      ]);
       await rename(staging, folder);
-    } finally {
-      await rm(staging, { recursive: true, force: true });
-    }
+    });
   }
-  const segments = Array.from((await Bun.file(manifest).text()).matchAll(/^#EXTINF:([\d.]+)/gm),
-    (match) => Math.round(Number(match[1]) * 1000));
+  const segments = Array.from((await Bun.file(manifest).text()).matchAll(/^#EXTINF:([\d.]+)/gm), (match) =>
+    Math.round(Number(match[1]) * 1000),
+  );
   if (segments.length === 0) throw new Error(`No segments created for ${id}`);
   return segments;
 }
@@ -100,10 +192,22 @@ async function prepareSegments(id: string, video: string, duration: number) {
 const assets: Assets = {};
 for (const film of media) {
   const video = join(output, videoFile(film.id));
-  const still = join(output, `${film.id}.jpg`);
+  const still = join(output, stillFile(film.id));
   await prepareFilm(film, video, still);
-  const probe = JSON.parse(await run(["ffprobe", "-v", "error", "-select_streams", "v:0",
-    "-show_entries", "stream=width,height:format=duration", "-of", "json", video]));
+  const probe = JSON.parse(
+    await run([
+      "ffprobe",
+      "-v",
+      "error",
+      "-select_streams",
+      "v:0",
+      "-show_entries",
+      "stream=width,height:format=duration",
+      "-of",
+      "json",
+      video,
+    ]),
+  );
   const duration = Math.round(Number(probe.format.duration) * 1000);
   assets[film.id] = {
     duration,

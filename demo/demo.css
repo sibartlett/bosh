@@ -59,6 +59,10 @@ header .demo-tools {
   aside .demo-tools-menu {
     inset-inline-start: 0;
   }
+
+  html.tv div:has(> #content > :is(.who, .pin-screen)) > aside .demo-tools-menu {
+    inset-inline: auto 0;
+  }
 }
 
 @media (max-width: 375px) {
@@ -83,53 +87,11 @@ html.tv div:has(> #content > :is(.who, .pin-screen)) > aside > .demo-tools {
   inset-inline-end: var(--space-gutter);
 }
 
-@media (min-width: 681px) {
-  html.tv div:has(> #content > :is(.who, .pin-screen)) > aside .demo-tools-menu {
-    inset-inline: auto 0;
-  }
-}
-
-#credits a {
+.demo-credits a {
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 
-#credits {
-  margin: auto;
-  padding: 1.5rem;
-  max-width: min(32rem, calc(100vw - 2rem));
-  max-height: calc(100% - 2rem);
-  border: 1px solid currentColor;
-  border-radius: 0.75rem;
-  background: var(--color-raised);
-  color: var(--color-ink);
-}
-
-#credits[open] {
-  display: flex;
-  flex-direction: column;
-}
-
-.credits-content {
-  min-block-size: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-#credits::backdrop {
-  background: rgb(0 0 0 / 0.6);
-}
-#credits h1 {
-  font-size: 1.4rem;
-  font-weight: 650;
-}
-#credits p,
-#credits li {
+.demo-credits :is(p, li) {
   margin-block: 0.75rem;
-}
-#credits form {
-  padding-block-start: 0.5rem;
-}
-#credits form button {
-  text-decoration: underline;
 }

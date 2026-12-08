@@ -1,24 +1,33 @@
 import type { components, paths } from "../web/src/schema";
-import { channelId } from "./schedule";
 import { casting, devices } from "./devices";
-import { libraries, libraryList, ownerId, zone } from "./household";
-import { episodeCount } from "./catalog";
-import { relativeTime } from "./clock";
+import { libraries, ownerId, serverName, zone } from "./household";
+import { episodeCount, movies, showTitle } from "./catalog";
+import { day, hour, noItems, relativeTime } from "./clock";
+import { channel, channelGroup } from "./live";
 
 type Schema = components["schemas"];
-type ReadBody<T> = T extends { get: { responses: { 200: { content: { "application/json": infer Body } } } } } ? Body : never;
+type ReadBody<T> = T extends { get: { responses: { 200: { content: { "application/json": infer Body } } } } }
+  ? Body
+  : never;
 type ReadFixtures = { [Path in keyof paths]?: ReadBody<paths[Path]> };
-const hour = 3_600_000;
-const day = 24 * hour;
-const noItems = { items: [] };
 const emptyPage = { items: [], total: 0 };
-export function serverRead(url: URL, startedAt: number): unknown {
+
+/** The server's administration pages' answers, for the libraries the profile sees. */
+export function serverRead(url: URL, startedAt: number, shown: typeof libraries): unknown {
   const path = url.pathname;
   const timeFrom = relativeTime(startedAt);
   const rule: Schema["Rule"] = {
-    id: "demo-recording-rule", profile: ownerId, profile_name: "Alex", library: "shows", kind: "series",
-    title: "Caminandes Marathon", padding_before: 0, padding_after: 0,
-    keep: "all", priority: "normal", created: startedAt - day,
+    id: "demo-recording-rule",
+    profile: ownerId,
+    profile_name: "Alex",
+    library: "shows",
+    kind: "series",
+    title: "Caminandes Marathon",
+    padding_before: 0,
+    padding_after: 0,
+    keep: "all",
+    priority: "normal",
+    created: startedAt - day,
   };
   const recordedStart = new Date(startedAt);
   recordedStart.setMinutes(0, 0, 0);
@@ -31,24 +40,54 @@ export function serverRead(url: URL, startedAt: number): unknown {
   nextBackup.setHours(3, 0, 0, 0);
   if (nextBackup <= now) nextBackup.setDate(nextBackup.getDate() + 1);
   const recorded: Schema["RecordingView"] = {
-    id: "demo-recording", profile: ownerId, profile_name: "Alex", library: "shows", channel: channelId,
-    channel_name: "Animation Shorts", title: rule.title, rule: rule.id,
-    program_start: recordedAt, program_stop: recordedAt + hour / 2,
-    start: recordedAt, stop: recordedAt + hour / 2,
-    state: "recorded", conflicts: [], incomplete: false,
+    id: "demo-recording",
+    profile: ownerId,
+    profile_name: "Alex",
+    library: "shows",
+    channel: channel.id,
+    channel_name: channel.name,
+    title: rule.title,
+    rule: rule.id,
+    program_start: recordedAt,
+    program_stop: recordedAt + hour / 2,
+    start: recordedAt,
+    stop: recordedAt + hour / 2,
+    state: "recorded",
+    conflicts: [],
+    incomplete: false,
   };
   const scheduled: Schema["RecordingView"] = {
-    ...recorded, id: "demo-next-recording", state: "scheduled",
-    program_start: upcomingAt, program_stop: upcomingAt + hour / 2,
-    start: upcomingAt, stop: upcomingAt + hour / 2,
+    ...recorded,
+    id: "demo-next-recording",
+    state: "scheduled",
+    program_start: upcomingAt,
+    program_stop: upcomingAt + hour / 2,
+    start: upcomingAt,
+    stop: upcomingAt + hour / 2,
   };
   const watching: Schema["ActivitySession"] = {
-    id: "demo-activity-session", profile: { id: "demo-riley", name: "Riley" },
+    id: "demo-activity-session",
+    profile: { id: "demo-riley", name: "Riley" },
     device: { kind: "jellyfin", name: "Kitchen iPad", app: "Swiftfin" },
-    work: { id: "llama-drama", kind: "episode", title: "Llama Drama", show: "Caminandes", season: 1, episode: 1, library: "TV Shows" },
-    position_ms: 34_000, duration_ms: 89_908, state: "paused", started: timeFrom(-5 * 60_000),
-    method: "direct", reasons: [], home: true, address: "192.0.2.22",
-    quality: { chosen: "original", playing: "original" }, copy: { id: "llama-drama-copy" },
+    work: {
+      id: "llama-drama",
+      kind: "episode",
+      title: "Llama Drama",
+      show: showTitle,
+      season: 1,
+      episode: 1,
+      library: "TV Shows",
+    },
+    position_ms: 34_000,
+    duration_ms: 89_908,
+    state: "paused",
+    started: timeFrom(-5 * 60_000),
+    method: "direct",
+    reasons: [],
+    home: true,
+    address: "192.0.2.22",
+    quality: { chosen: "original", playing: "original" },
+    copy: { id: "llama-drama-copy" },
   };
   const range = url.searchParams.get("range") ?? "24h";
   const buckets = range === "7d" ? 7 : range === "30d" ? 30 : 24;
@@ -58,62 +97,187 @@ export function serverRead(url: URL, startedAt: number): unknown {
     "/api/v1/auth/setup/keys": { needed: false },
     "/api/v1/metadata/candidates": noItems,
     "/api/v1/server/setup": { at: "done", docker: false, done: [], skipped: [], finished: true },
-    "/api/v1/server/settings": { name: "Bosh Demo", country: "CA", language: "en", time_zone: zone, host_time_zone: zone, time_zone_set: false },
+    "/api/v1/server/settings": {
+      name: serverName,
+      country: "CA",
+      language: "en",
+      time_zone: zone,
+      host_time_zone: zone,
+      time_zone_set: false,
+    },
     "/api/v1/server/history": { keep: "forever" },
     "/api/v1/server/history/kept-out": { any: false, plays: 0 },
-    "/api/v1/libraries/order": libraryList,
     "/api/v1/libraries/needs-match": emptyPage,
     "/api/v1/libraries/close-calls": emptyPage,
     "/api/v1/libraries/problems": emptyPage,
     "/api/v1/libraries/background": {
       quiet_hours: { learned: true, from: 2, to: 6, zone, now: false },
-      kinds: [{ kind: "previews", state: "done", files: 3, done: 3, to_go: 0, failed: 0, bytes: 1_200_000,
-        can_make_now: false, asked_now: false, making: [], off_for: [], done_last_week: 3, retrying: [] }],
+      kinds: [
+        {
+          kind: "previews",
+          state: "done",
+          files: 3,
+          done: 3,
+          to_go: 0,
+          failed: 0,
+          bytes: 1_200_000,
+          can_make_now: false,
+          asked_now: false,
+          making: [],
+          off_for: [],
+          done_last_week: 3,
+          retrying: [],
+        },
+      ],
     },
     "/api/v1/rows/home": noItems,
-    "/api/v1/connections": { items: [
-      { id: "demo-tmdb", integration: "tmdb", name: "TMDB", roles: ["metadata"], config: {},
-        secrets_set: ["api_key"], secret_endings: { api_key: "d3a0" }, health: { state: "online" } },
-      { id: "demo-guide", integration: "xmltv", name: "Animation Shorts Guide", roles: ["guide"], config: {}, secrets_set: [], secret_endings: {} },
-      { id: "demo-sd", integration: "schedulesdirect", name: "Schedules Direct", roles: ["guide"], config: {}, secrets_set: [], secret_endings: {} },
-    ] },
-    "/api/v1/integrations": { items: [
-      { id: "tmdb", roles: ["metadata"], built_in: [], settings_schema: {} },
-      { id: "xmltv", roles: ["guide"], built_in: [], settings_schema: {} },
-      { id: "schedulesdirect", roles: ["guide"], built_in: [], settings_schema: {} },
-    ] },
+    "/api/v1/connections": {
+      items: [
+        {
+          id: "demo-tmdb",
+          integration: "tmdb",
+          name: "TMDB",
+          roles: ["metadata"],
+          config: {},
+          secrets_set: ["api_key"],
+          secret_endings: { api_key: "d3a0" },
+          health: { state: "online" },
+        },
+        {
+          id: "demo-guide",
+          integration: "xmltv",
+          name: "Animation Shorts Guide",
+          roles: ["guide"],
+          config: {},
+          secrets_set: [],
+          secret_endings: {},
+        },
+        {
+          id: "demo-sd",
+          integration: "schedulesdirect",
+          name: "Schedules Direct",
+          roles: ["guide"],
+          config: {},
+          secrets_set: [],
+          secret_endings: {},
+        },
+      ],
+    },
+    "/api/v1/integrations": {
+      items: [
+        { id: "tmdb", roles: ["metadata"], built_in: [], settings_schema: {} },
+        { id: "xmltv", roles: ["guide"], built_in: [], settings_schema: {} },
+        { id: "schedulesdirect", roles: ["guide"], built_in: [], settings_schema: {} },
+      ],
+    },
     "/api/v1/network/settings": casting,
     "/api/v1/network/places": { on: false, source: "dbip", file_from_config: false, state: "off" },
     "/api/v1/network/devices": devices.map((device, index) => ({
-      id: `demo-device-${index}`, device: device.id, protocol: device.protocol, name: device.name, model: device.model,
+      id: `demo-device-${index}`,
+      device: device.id,
+      protocol: device.protocol,
+      name: device.name,
+      model: device.model,
       address: index === 0 ? "192.0.2.20:8009" : "192.0.2.21:7000",
     })),
-    "/api/v1/network/airplay-pairings": [{ device_id: "demo-living-room", name: "Living Room Apple TV", paired: startedAt - 2 * day }],
+    "/api/v1/network/airplay-pairings": [
+      { device_id: "demo-living-room", name: "Living Room Apple TV", paired: startedAt - 2 * day },
+    ],
     "/api/v1/other-apps/settings": { discovery: true, discovery_state: "listening", quick_connect: true },
     "/api/v1/playback/settings": {
-      convert_video: true, picture_subtitles: "burn", streams: { value: 8, default: 8, at_most: 64 }, video_conversions: { value: 4, default: 4, at_most: 32 },
+      convert_video: true,
+      picture_subtitles: "burn",
+      streams: { value: 8, default: 8, at_most: 64 },
+      video_conversions: { value: 4, default: 4, at_most: 32 },
       transcoder: {
-        version: "demo", ffmpeg: "7.1", hardware: ["h264_qsv", "hevc_qsv"],
-        cores: 8, burns_pictures: true, rockchip_chip_unknown: false,
+        version: "demo",
+        ffmpeg: "7.1",
+        hardware: ["h264_qsv", "hevc_qsv"],
+        cores: 8,
+        burns_pictures: true,
+        rockchip_chip_unknown: false,
       },
     },
     "/api/v1/moving-in/plex": { signed_in: false, state: "none", report: false },
     "/api/v1/moving-in/plex/sign-in": { signed_in: false },
     "/api/v1/moving-in/plex/servers": [],
-    "/api/v1/moving-in/plex/plan": { ready: false, checks: { libraries: false, folders: false, people: false, watched: false } },
-    "/api/v1/live/settings": { buffer_megabytes: 256, buffer_minutes: 30, days_ahead: 2, jellyfin_channels: "all", recordings_folder: "Live TV", recordings_folder_set: true },
-    "/api/v1/live/providers": { items: [{
-      id: "demo-provider", name: "Bosh Demo Channels", integration: "hdhomerun", channels: 1, choosing: false, groups: 1,
-      in_use: [], large: false, new_groups: 0, position: 0, refresh_hours: 24, refreshed: startedAt - hour, reserve: 0, sort_groups: false, tuner: true,
-    }] },
-    "/api/v1/live/guides": { items: [{ id: "demo-guide", integration: "xmltv", name: "Animation Shorts Guide", channels: 1, used_by: 1, position: 0, refreshed: startedAt - hour }] },
-    "/api/v1/live/admin/groups": { items: [{
-      id: "demo-channels", name: "Open Movies", renamed: false, hidden: false, is_new: false, start_here: true, channels: 1, providers: [],
-    }] },
+    "/api/v1/moving-in/plex/plan": {
+      ready: false,
+      checks: { libraries: false, folders: false, people: false, watched: false },
+    },
+    "/api/v1/live/settings": {
+      buffer_megabytes: 256,
+      buffer_minutes: 30,
+      days_ahead: 2,
+      jellyfin_channels: "all",
+      recordings_folder: "Live TV",
+      recordings_folder_set: true,
+    },
+    "/api/v1/live/providers": {
+      items: [
+        {
+          id: "demo-provider",
+          name: "Bosh Demo Channels",
+          integration: "hdhomerun",
+          channels: 1,
+          choosing: false,
+          groups: 1,
+          in_use: [],
+          large: false,
+          new_groups: 0,
+          position: 0,
+          refresh_hours: 24,
+          refreshed: startedAt - hour,
+          reserve: 0,
+          sort_groups: false,
+          tuner: true,
+        },
+      ],
+    },
+    "/api/v1/live/guides": {
+      items: [
+        {
+          id: "demo-guide",
+          integration: "xmltv",
+          name: "Animation Shorts Guide",
+          channels: 1,
+          used_by: 1,
+          position: 0,
+          refreshed: startedAt - hour,
+        },
+      ],
+    },
+    "/api/v1/live/admin/groups": {
+      items: [
+        {
+          ...channelGroup,
+          renamed: false,
+          hidden: false,
+          is_new: false,
+          start_here: true,
+          channels: 1,
+          providers: [],
+        },
+      ],
+    },
     "/api/v1/live/lineup": {
-      counts: { all: 1, shown: 1, hidden: 0, no_guide: 0, offline: 0 }, total: 1, items: [{
-        id: channelId, number: "101", name: "Animation Shorts", shown: true, hidden: false, offline: false, logo: false, twin: false, set: [], feeds: [], apart: [],
-      }],
+      counts: { all: 1, shown: 1, hidden: 0, no_guide: 0, offline: 0 },
+      total: 1,
+      items: [
+        {
+          id: channel.id,
+          number: channel.number,
+          name: channel.name,
+          shown: true,
+          hidden: false,
+          offline: false,
+          logo: false,
+          twin: false,
+          set: [],
+          feeds: [],
+          apart: [],
+        },
+      ],
     },
     "/api/v1/live/discover": noItems,
     "/api/v1/live/schedule": { items: [scheduled] },
@@ -125,77 +289,179 @@ export function serverRead(url: URL, startedAt: number): unknown {
     "/api/v1/jobs/runs": noItems,
     "/api/v1/jobs/stats": { time_zone: zone, days: 7, items: [] },
     "/api/v1/jobs": { coming: [], retrying: [], retrying_total: 0, running: [], waiting: [] },
-    "/api/v1/activity/sessions": { items: [watching], totals: { playing: 0, paused: 1, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 } },
+    "/api/v1/activity/sessions": {
+      items: [watching],
+      totals: { playing: 0, paused: 1, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 },
+    },
     "/api/v1/activity/sending": { items: [], clients: 0, kbps: 0 },
     "/api/v1/activity/server": {
-      hour: [], transcoder: { up: true, streams: 0, video: 0, hardware: 0, software: 0 },
+      hour: [],
+      transcoder: { up: true, streams: 0, video: 0, hardware: 0, software: 0 },
       disks: [{ free_bytes: 680e9, total_bytes: 1e12, low: false, holds: [{ what: "data", path: "/data/bosh" }] }],
     },
     "/api/v1/activity/dashboard": {
       buckets: Array.from({ length: buckets }, (_, index) => ({
         start: timeFrom((index - buckets + 1) * bucketSize),
         plays: { direct: index % 4 === 0 ? 2 : 0, streamed: 0, video: 0 },
-        video_conversions: 0, cpu_computer: 4 + index % 7, cpu_bosh: 1 + index % 4,
-        memory_used: 3.2e9, memory_total: 8e9, memory_bosh: 0.35e9,
+        video_conversions: 0,
+        cpu_computer: 4 + (index % 7),
+        cpu_bosh: 1 + (index % 4),
+        memory_used: 3.2e9,
+        memory_total: 8e9,
+        memory_bosh: 0.35e9,
       })),
-      minutes_at_limit: 0, range, time_zone: zone,
+      minutes_at_limit: 0,
+      range,
+      time_zone: zone,
     },
     "/api/v1/activity/history": {
       kept: "forever",
       choices: { profiles: [{ id: ownerId, name: "Alex" }], libraries, devices: ["Den TV"] },
-      items: url.searchParams.has("before") || url.searchParams.has("profile") && url.searchParams.get("profile") !== ownerId ? [] : [{
-        id: "demo-play", profile: { id: ownerId, name: "Alex" }, work: { id: "coffee-run", kind: "movie", title: "Coffee Run", year: 2020 },
-        library: libraries[0]!, device: { name: "Den TV", kind: "cast", app: "", version: "" }, method: "direct", started: timeFrom(-2 * hour),
-        ended: timeFrom(-2 * hour + 184_000), played_ms: 184_000, finished: true,
-      }],
+      items:
+        url.searchParams.has("before") ||
+        (url.searchParams.has("profile") && url.searchParams.get("profile") !== ownerId)
+          ? []
+          : [
+              {
+                id: "demo-play",
+                profile: { id: ownerId, name: "Alex" },
+                work: { id: "coffee-run", kind: "movie", title: "Coffee Run", year: 2020 },
+                library: libraries[0]!,
+                device: { name: "Den TV", kind: "cast", app: "", version: "" },
+                method: "direct",
+                started: timeFrom(-2 * hour),
+                ended: timeFrom(-2 * hour + 184_000),
+                played_ms: 184_000,
+                finished: true,
+              },
+            ],
     },
     "/api/v1/server/backups": {
-      folder: "/data/bosh/backups", folder_is_default: true, daily_at: "03:00", keep_daily: 7, keep_weekly: 4,
-      next: nextBackup.toISOString(), last_good: timeFrom(-day), time_zone: zone,
-      watching: 0, failures: [], backups: [{
-        id: "demo-previous.backup", made: timeFrom(-day), kept_as: "daily", kind: "daily", health: "checked",
-        keys: true, size: 24_800_000, uploads_left_out: 0, version: "demo",
-      }],
+      folder: "/data/bosh/backups",
+      folder_is_default: true,
+      daily_at: "03:00",
+      keep_daily: 7,
+      keep_weekly: 4,
+      next: nextBackup.toISOString(),
+      last_good: timeFrom(-day),
+      time_zone: zone,
+      watching: 0,
+      failures: [],
+      backups: [
+        {
+          id: "demo-previous.backup",
+          made: timeFrom(-day),
+          kept_as: "daily",
+          kind: "daily",
+          health: "checked",
+          keys: true,
+          size: 24_800_000,
+          uploads_left_out: 0,
+          version: "demo",
+        },
+      ],
     },
   };
-  if (path === `/api/v1/live/rules/${rule.id}`) return rule;
-  if (path === `/api/v1/live/recordings/${recorded.id}`) return recorded;
-  if (path === `/api/v1/live/recordings/${scheduled.id}`) return scheduled;
-  if (path === "/api/v1/live/providers/demo-provider/choice") return { regions: [] } satisfies Schema["Choice"];
+  if (Object.hasOwn(data, path)) return data[path as keyof ReadFixtures];
   switch (path) {
+    case `/api/v1/live/rules/${rule.id}`:
+      return rule;
+    case `/api/v1/live/recordings/${recorded.id}`:
+      return recorded;
+    case `/api/v1/live/recordings/${scheduled.id}`:
+      return scheduled;
+    case "/api/v1/live/providers/demo-provider/choice":
+      return { regions: [] } satisfies Schema["Choice"];
     case "/api/v1/connections/demo-sd/schedules-direct":
       return { lapsed: false, lineups: [lineup], max_lineups: 4 } satisfies Schema["SdAccount"];
     case "/api/v1/connections/demo-sd/schedules-direct/countries":
-      return { items: [{ code: "CAN", name: "Canada", region: "North America", one_postal_code: false, postal_code_example: "M5V 3L9" }] } satisfies Schema["SdCountryList"];
+      return {
+        items: [
+          {
+            code: "CAN",
+            name: "Canada",
+            region: "North America",
+            one_postal_code: false,
+            postal_code_example: "M5V 3L9",
+          },
+        ],
+      } satisfies Schema["SdCountryList"];
     case "/api/v1/connections/demo-sd/schedules-direct/headends":
       return { items: [{ ...lineup, lineups: [lineup] }] } satisfies Schema["SdHeadendList"];
     case "/api/v1/connections/demo-sd/schedules-direct/stations":
-      return { items: [{ id: "demo-station", name: "Animation Shorts", numbers: ["101"] }] } satisfies Schema["SdStationList"];
+      return {
+        items: [{ id: "demo-station", name: channel.name, numbers: [channel.number!] }],
+      } satisfies Schema["SdStationList"];
+    case "/api/v1/server/backups/demo-previous.backup/check":
+      return {
+        made: timeFrom(-day),
+        opens: "current",
+        keys: true,
+        accounts: 2,
+        libraries: 2,
+        uploads_left_out: 0,
+        server_name: serverName,
+      } satisfies Schema["BackupFacts"];
+    case "/api/v1/libraries/background/previews/failed":
+      return emptyPage;
   }
-  if (Object.hasOwn(data, path)) return data[path as keyof ReadFixtures];
-  if (path === "/api/v1/server/backups/demo-previous.backup/check") return {
-    made: timeFrom(-day), opens: "current", keys: true, accounts: 2, libraries: 2, uploads_left_out: 0, server_name: "Bosh Demo",
-  } satisfies Schema["BackupFacts"];
-  if (path === "/api/v1/libraries/background/previews/failed") return emptyPage;
   if (path === "/api/v1/folders") {
     const requested = url.searchParams.get("path");
-    const folders = requested === "/media" ? ["/media/Movies", "/media/TV Shows"] : requested === "/data" ? ["/data/bosh"] : requested ? [] : ["/media", "/data"];
-    return { path: requested, parent: requested?.slice(0, requested.lastIndexOf("/")) || null, more: false,
-      items: folders.map((path) => ({ path, name: path.split("/").at(-1)! })) } satisfies Schema["FolderList"];
+    const folders =
+      requested === "/media"
+        ? ["/media/Movies", "/media/TV Shows"]
+        : requested === "/data"
+          ? ["/data/bosh"]
+          : requested
+            ? []
+            : ["/media", "/data"];
+    return {
+      path: requested,
+      parent: requested?.slice(0, requested.lastIndexOf("/")) || null,
+      more: false,
+      items: folders.map((path) => ({ path, name: path.split("/").at(-1)! })),
+    } satisfies Schema["FolderList"];
   }
   const library = /^\/api\/v1\/libraries\/([^/]+)(?:\/(scan|rows))?$/.exec(path);
-  const info = libraries.find(({ id }) => id === library?.[1]);
+  const info = shown.find(({ id }) => id === library?.[1]);
   if (info) {
-    const files = info.id === "movies" ? info.works : episodeCount;
+    const files = info.id === movies.id ? info.works : episodeCount;
     if (library?.[2] === "rows") return noItems;
-    if (library?.[2] === "scan") return {
-      fetched: 0, files, first: false, found: 0, grouped: 0,
-      identified: 0, listed: true, queued: false, read: 0, scanning: false, to_read: 0,
-    } satisfies Schema["ScanStatus"];
+    if (library?.[2] === "scan")
+      return {
+        fetched: 0,
+        files,
+        first: false,
+        found: 0,
+        grouped: 0,
+        identified: 0,
+        listed: true,
+        queued: false,
+        read: 0,
+        scanning: false,
+        to_read: 0,
+      } satisfies Schema["ScanStatus"];
     return {
-      ...info, country: "CA", language: "en", country_follows: true, language_follows: true,
+      ...info,
+      country: "CA",
+      language: "en",
+      country_follows: true,
+      language_follows: true,
       background: { previews: true, subtitles: true, strm: false, previews_bytes: 600_000 },
-      locations: [{ id: `${info.id}-folder`, connection: "local", root: `/media/${info.name}`, reachable: true, files, scanning: false, scan_queued: false, walk_every_hours: 24, watched: false, last_scanned: timeFrom(-hour) }],
+      locations: [
+        {
+          id: `${info.id}-folder`,
+          connection: "local",
+          root: `/media/${info.name}`,
+          reachable: true,
+          files,
+          scanning: false,
+          scan_queued: false,
+          walk_every_hours: 24,
+          watched: false,
+          last_scanned: timeFrom(-hour),
+        },
+      ],
     } satisfies Schema["LibraryDetailInfo"];
   }
 }

@@ -47,10 +47,9 @@ async function serveBuiltDemo() {
       const path = new URL(request.url).pathname;
       if (!path.startsWith("/demo/")) return new Response("Not found", { status: 404 });
       const filePath = resolve(root, decodeURIComponent(path.slice("/demo/".length)));
-      if (filePath !== resolve(root) && !filePath.startsWith(root.endsWith(sep) ? root : root + sep)) {
-        return new Response("Not found", { status: 404 });
-      }
       if (filePath !== resolve(root)) {
+        if (!filePath.startsWith(root.endsWith(sep) ? root : root + sep))
+          return new Response("Not found", { status: 404 });
         const file = Bun.file(filePath);
         if (await file.exists()) return new Response(file);
       }

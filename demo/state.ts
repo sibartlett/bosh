@@ -9,7 +9,7 @@ export interface WatchState {
   hidden?: boolean;
 }
 
-interface State {
+export interface State {
   watch: Record<string, WatchState>;
   list: string[];
 }
@@ -24,7 +24,7 @@ const fresh = (): State => ({
   list: [],
 });
 
-const forProfile = (id: string) => id === ownerId ? key : `${key}:${id}`;
+const forProfile = (id: string) => (id === ownerId ? key : `${key}:${id}`);
 const profileKey = `${key}:profile`;
 
 export function selectedProfile() {

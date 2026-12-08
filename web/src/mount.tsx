@@ -3,7 +3,6 @@ import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
-import { usesServerTransport } from "./api";
 import { setLanguage } from "./i18n";
 import { newQueryClient } from "./queries";
 import { keepScreens } from "./screens";
@@ -20,10 +19,15 @@ startTv();
 // A game controller moves focus as a remote does, in any browser.
 startGamepad();
 
-export function mount(root: HTMLElement, basename?: string, headerActions?: ReactNode) {
+/** Draws the client in `root`: under `basename`, with a host's own controls in its headers, keeping screens unless told not to. */
+export function mount(
+  root: HTMLElement,
+  options: { basename?: string; headerActions?: ReactNode; keepScreens?: boolean } = {},
+) {
+  const { basename, headerActions, keepScreens: keeping = true } = options;
   const client = newQueryClient();
   // The last screens, kept for whoever saw them and shown again at once.
-  if (usesServerTransport()) keepScreens(client);
+  if (keeping) keepScreens(client);
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={client}>

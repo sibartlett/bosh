@@ -1,5 +1,6 @@
 // The Subtitles menu's words (specs/web.md#the-player): the server lists a
 // copy's tracks; these name them, and fetch those shown beside the stream.
+import { fetchApi } from "./api";
 import { t } from "./i18n";
 import type { components } from "./schema";
 import { languageName } from "./names";
@@ -45,7 +46,7 @@ export interface Fetched {
 
 /** Fetches subtitles beside the stream: all of them, or those the server has read so far. */
 export async function fetchSubtitles(url: string, signal: AbortSignal): Promise<Fetched> {
-  const response = await globalThis.fetch(new Request(new URL(url, globalThis.location.origin).href, { signal }));
+  const response = await fetchApi(new Request(new URL(url, globalThis.location.origin).href, { signal }));
   if (!response.ok) throw new Error(t("subtitles.answered", { status: response.status }));
   return {
     text: await response.text(),

@@ -17,7 +17,7 @@ import {
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
-import { Failure, usesServerTransport } from "../../api";
+import { Failure, streamsEvents } from "../../api";
 import { locale } from "../../i18n";
 import { isTv } from "../../shell/tv";
 import {
@@ -181,7 +181,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   // New lines, as they're written, from where the page ended.
   const end = page?.end;
   useEffect(() => {
-    if (!end || !live(filters) || !usesServerTransport() || typeof EventSource === "undefined") return;
+    if (!end || !live(filters) || !streamsEvents()) return;
     // The lines shown, by place: a stream opened again sends its last again.
     const seen = new Set(page?.lines.map((line) => line.at));
     let from = end;

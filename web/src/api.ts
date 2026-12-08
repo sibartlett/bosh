@@ -52,6 +52,11 @@ export function usesServerTransport() {
   return localTransport === undefined;
 }
 
+/** Whether the server's event streams can be opened: not without EventSource, nor without the server. */
+export function streamsEvents() {
+  return localTransport === undefined && typeof EventSource !== "undefined";
+}
+
 export const api = createClient<paths>({
   // The server that served the page.
   baseUrl: globalThis.location?.origin ?? "",

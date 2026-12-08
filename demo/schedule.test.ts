@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { liveLineup, schedule } from "./schedule";
 
-const clock = schedule(Object.fromEntries(liveLineup.map((id) => [
-  id, { duration: 100_000, width: 1280, height: 720, segments: Array(50).fill(2000) },
-])));
+const clock = schedule(
+  Object.fromEntries(
+    liveLineup.map((id) => [id, { duration: 100_000, width: 1280, height: 720, segments: Array(50).fill(2000) }]),
+  ),
+);
 const start = Date.UTC(2020, 0, 1) + 5_400_000 * 100;
 
 test("the guide uses clock-aligned 60- and 30-minute blocks", () => {
@@ -17,7 +19,10 @@ test("the guide uses clock-aligned 60- and 30-minute blocks", () => {
 test("the stream starts each programme on the same boundary as the guide", () => {
   const boundary = start + 3_600_000;
   const loop = start + 5_400_000;
-  for (const [time, clip] of [[boundary, "llama-drama"], [loop, "coffee-run"]] as const) {
+  for (const [time, clip] of [
+    [boundary, "llama-drama"],
+    [loop, "coffee-run"],
+  ] as const) {
     expect(clock.playlist(time)).toContain(
       `#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:${new Date(time).toISOString()}\n#EXTINF:2.000,\n../media/linear-720p/${clip}/0.ts`,
     );

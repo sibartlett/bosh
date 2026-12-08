@@ -24,14 +24,25 @@ const blocks = [
   },
 ];
 
+const built = new WeakMap<Assets, ReturnType<typeof build>>();
+
+/** The channel's timetable for `assets`, built once however many callers ask. */
 export function schedule(assets: Assets) {
-  const clips = new Map(liveLineup.map((id) => {
-    const durations = assets[id]?.segments;
-    if (!durations?.length || durations.some((duration) => duration !== segmentDuration)) {
-      throw new Error(`Missing 2-second live segments for ${id}`);
-    }
-    return [id, durations.map((duration, number) => ({ id, number, duration }))];
-  }));
+  let found = built.get(assets);
+  if (!found) built.set(assets, (found = build(assets)));
+  return found;
+}
+
+function build(assets: Assets) {
+  const clips = new Map(
+    liveLineup.map((id) => {
+      const durations = assets[id]?.segments;
+      if (!durations?.length || durations.some((duration) => duration !== segmentDuration)) {
+        throw new Error(`Missing 2-second live segments for ${id}`);
+      }
+      return [id, durations.map((duration, number) => ({ id, number, duration }))];
+    }),
+  );
   let cycleDuration = 0;
   let breaks = 0;
   const segments: { id: string; number: number; duration: number; start: number; discontinuities: number }[] = [];
@@ -77,15 +88,20 @@ export function schedule(assets: Assets) {
       for (let index = first; index < end; index++) {
         const segment = segments[index]!;
         entries.push({
-          ...segment, start: origin + segment.start, sequence: cycle * segments.length + index,
+          ...segment,
+          start: origin + segment.start,
+          sequence: cycle * segments.length + index,
           discontinuities: cycle * (breaks + 1) + segment.discontinuities,
         });
       }
     }
     const first = entries[0]!;
     const lines = [
-      "#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-INDEPENDENT-SEGMENTS",
-      `#EXT-X-TARGETDURATION:${target}`, `#EXT-X-MEDIA-SEQUENCE:${first.sequence}`,
+      "#EXTM3U",
+      "#EXT-X-VERSION:3",
+      "#EXT-X-INDEPENDENT-SEGMENTS",
+      `#EXT-X-TARGETDURATION:${target}`,
+      `#EXT-X-MEDIA-SEQUENCE:${first.sequence}`,
       `#EXT-X-DISCONTINUITY-SEQUENCE:${first.discontinuities}`,
     ];
     for (const [index, entry] of entries.entries()) {

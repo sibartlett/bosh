@@ -22,7 +22,12 @@ function showChapter(index) {
 
 if ("IntersectionObserver" in window) {
   let observer;
+  let laidOut;
   function updateLayout() {
+    // The observer's band and the scroll tour depend only on the height and the wide layout.
+    const layout = `${innerHeight} ${wide.matches}`;
+    if (layout === laidOut) return;
+    laidOut = layout;
     observer?.disconnect();
     tour.toggleAttribute("data-scroll-tour", wide.matches);
     const line = Math.round(innerHeight * 0.4);

@@ -29,18 +29,26 @@ const levels = ["error", "warn", "info", "debug", "trace"];
 
 export function demoLogs(started: number) {
   const lines = events.map(([minutes, log, level, area, message, route], index): Schema["LogLineView"] => ({
-    at: `0000000000000001-${index + 1}`, time: new Date(started - minutes * 60_000).toISOString(),
-    log, level, area, message, fields: {}, ...(route ? { route, request } : {}),
+    at: `0000000000000001-${index + 1}`,
+    time: new Date(started - minutes * 60_000).toISOString(),
+    log,
+    level,
+    area,
+    message,
+    fields: {},
+    ...(route ? { route, request } : {}),
   }));
-  const place = (at: string | null, fallback: number) => at ? lines.findIndex((line) => line.at === at) : fallback;
+  const place = (at: string | null, fallback: number) => (at ? lines.findIndex((line) => line.at === at) : fallback);
   const reaches = (log: Log) => lines.find((line) => line.log === log)?.time;
 
   return ({ pathname, searchParams: query }: URL): Response | undefined => {
     const requestPath = /^\/api\/v1\/server\/logs\/requests\/([^/]+)$/.exec(pathname);
-    if (requestPath) return Response.json({
-      lines: lines.filter((line) => line.request === requestPath[1]),
-      server_reaches: reaches("server"), transcoder_reaches: reaches("transcoder"),
-    } satisfies Schema["RequestLines"]);
+    if (requestPath)
+      return Response.json({
+        lines: lines.filter((line) => line.request === requestPath[1]),
+        server_reaches: reaches("server"),
+        transcoder_reaches: reaches("transcoder"),
+      } satisfies Schema["RequestLines"]);
     if (pathname !== "/api/v1/server/logs") return;
 
     const log = query.get("log") === "transcoder" ? "transcoder" : "server";
@@ -50,28 +58,45 @@ export function demoLogs(started: number) {
     const search = query.get("q")?.trim().toLowerCase();
     const maxLevel = levels.indexOf(query.get("level") ?? "");
     const before = place(query.get("before"), lines.length);
-    const window = lines.filter((line, index) => index < before && line.log === log &&
-      (!area || line.area === area) && (!since || line.time >= since) && (!until || line.time <= until) &&
-      (!search || `${line.message} ${line.route ?? ""} ${line.request ?? ""}`.toLowerCase().includes(search)));
+    const window = lines.filter(
+      (line, index) =>
+        index < before &&
+        line.log === log &&
+        (!area || line.area === area) &&
+        (!since || line.time >= since) &&
+        (!until || line.time <= until) &&
+        (!search || `${line.message} ${line.route ?? ""} ${line.request ?? ""}`.toLowerCase().includes(search)),
+    );
     const matching = window.filter((line) => maxLevel < 0 || levels.indexOf(line.level) <= maxLevel);
 
     if (query.get("as") === "support") {
       const from = place(query.get("from"), 0);
       const to = place(query.get("to"), lines.length - 1);
       const range = new Set(lines.slice(from, to + 1));
-      return new Response(matching.filter((line) => range.has(line))
-        .map(({ time, level, area, message }) => `${time} ${level} ${area} ${message.replaceAll("Coffee Run", "<title>").replaceAll("Llama Drama", "<title>").replaceAll("101 Animation Shorts", "<channel>")}`).join("\n"));
+      return new Response(
+        matching
+          .filter((line) => range.has(line))
+          .map(
+            ({ time, level, area, message }) =>
+              `${time} ${level} ${area} ${message.replaceAll("Coffee Run", "<title>").replaceAll("Llama Drama", "<title>").replaceAll("101 Animation Shorts", "<channel>")}`,
+          )
+          .join("\n"),
+      );
     }
 
     const limit = Math.max(1, Math.min(1000, Number(query.get("limit")) || 200));
     const page = matching.slice(-limit);
     return Response.json({
-      lines: page, earlier: page.length < matching.length ? page[0]?.at : null,
-      end: lines.at(-1)!.at, exists: true, reaches: reaches(log),
+      lines: page,
+      earlier: page.length < matching.length ? page[0]?.at : null,
+      end: lines.at(-1)!.at,
+      exists: true,
+      reaches: reaches(log),
       file: log === "server" ? "logs/bosh.log" : "logs/transcoder.log",
       ...(log === "transcoder" ? { transcoder_connected: true } : {}),
       counts: {
-        all: window.length, warnings: window.filter((line) => line.level === "warn").length,
+        all: window.length,
+        warnings: window.filter((line) => line.level === "warn").length,
         errors: window.filter((line) => line.level === "error").length,
       },
     } satisfies Schema["LogPage"]);

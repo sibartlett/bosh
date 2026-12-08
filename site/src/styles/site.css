@@ -84,8 +84,7 @@ p {
   gap: 18px;
   border-bottom: 1px solid #6e7c56;
 }
-.top img,
-.foot img {
+.top img {
   width: 101px;
   height: auto;
 }
@@ -136,7 +135,6 @@ p {
 }
 h1,
 h2 {
-  font-family: Figtree, sans-serif;
   font-weight: 800;
   line-height: 0.99;
   letter-spacing: -0.04em;
@@ -367,6 +365,7 @@ h1 span {
 }
 .foot-links img {
   width: 88px;
+  height: auto;
 }
 .github-link {
   display: grid;

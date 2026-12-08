@@ -5,9 +5,17 @@ import { liveLineup } from "./schedule";
 import { profileAge } from "./household";
 import { createDemoClock, type DemoClock } from "./clock";
 
-const assets = Object.fromEntries(media.map(({ id }) => [
-  id, { duration: 100_000, width: 1280, height: 720, segments: liveLineup.includes(id) ? Array(50).fill(2000) : undefined },
-]));
+const assets = Object.fromEntries(
+  media.map(({ id }) => [
+    id,
+    {
+      duration: 100_000,
+      width: 1280,
+      height: 720,
+      segments: liveLineup.includes(id) ? Array(50).fill(2000) : undefined,
+    },
+  ]),
+);
 const transport = (clock?: DemoClock) => createTransport(assets, Promise.resolve(true), undefined, clock);
 const url = (path: string) => `https://demo.example/api/v1${path}`;
 
@@ -20,7 +28,9 @@ test("the demo opens as the owner and exposes the household profiles", async () 
   expect(me.profile.role).toBe("owner");
   expect(picks.filter((pick) => pick.current).map((pick) => pick.id)).toEqual([me.profile.id]);
   expect(picks.map((pick) => pick.name)).toEqual(["Alex", "Riley", "Maya"]);
-  expect(picks.map((pick) => pick.picture)).toEqual(["alex", "riley", "maya"].map((name) => `/demo/avatars/${name}.webp`));
+  expect(picks.map((pick) => pick.picture)).toEqual(
+    ["alex", "riley", "maya"].map((name) => `/demo/avatars/${name}.webp`),
+  );
   expect(me.profile.picture).toBe(picks.find((pick) => pick.current).picture);
   const guest = await (await fetch(url("/accounts/demo-guest"))).json();
   expect(guest.profiles[0].picture).toBe("/demo/avatars/sam.webp");
@@ -29,8 +39,17 @@ test("the demo opens as the owner and exposes the household profiles", async () 
 test("admin, account and casting reads describe the same sample household", async () => {
   const fetch = transport();
   for (const path of [
-    "/account", "/account/apps", "/accounts/demo-account", "/profiles/demo-riley/limits", "/profiles/demo-riley/sees",
-    "/server/settings", "/server/backups", "/libraries/movies", "/live/lineup", "/live/rules", "/activity/history",
+    "/account",
+    "/account/apps",
+    "/accounts/demo-account",
+    "/profiles/demo-riley/limits",
+    "/profiles/demo-riley/sees",
+    "/server/settings",
+    "/server/backups",
+    "/libraries/movies",
+    "/live/lineup",
+    "/live/rules",
+    "/activity/history",
   ]) {
     const response = await fetch(url(path));
     expect(response.status, path).toBe(200);
@@ -60,15 +79,29 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
     expect(profileAge(maya, clock.birthday, { month: 11, year: 2027 })).toBe(8);
     expect(profileAge(maya, clock.birthday, { month: 12, year: 2027 })).toBe(9);
     expect(profileAge(maya, clock.birthday, { month: 12, year: 2039 })).toBeNull();
-    expect((await get(`/profiles/${maya}/sees`))).toMatchObject({ name: "Maya", works: 8, of: 16 });
-    expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0]).toMatchObject({ id: "sprite-fright", sees: false });
+    expect(await get(`/profiles/${maya}/sees`)).toMatchObject({ name: "Maya", works: 8, of: 16 });
+    expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0]).toMatchObject({
+      id: "sprite-fright",
+      sees: false,
+    });
     expect((await post("/auth/switch", { profile: maya })).status).toBe(200);
     expect((await fetch(url(`/profiles/${maya}/limits`))).status).toBe(404);
     expect((await get("/libraries/movies/works")).items.map(({ id }) => id)).toEqual([
-      "coffee-run", "wing-it", "spring", "big-buck-bunny", "glass-half", "the-daily-dweebs", "singularity",
+      "coffee-run",
+      "wing-it",
+      "spring",
+      "big-buck-bunny",
+      "glass-half",
+      "the-daily-dweebs",
+      "singularity",
     ]);
     expect((await get("/home")).featured.map(({ work }) => work.id)).toEqual([
-      "wing-it", "singularity", "spring", "big-buck-bunny", "coffee-run", "glass-half",
+      "wing-it",
+      "singularity",
+      "spring",
+      "big-buck-bunny",
+      "coffee-run",
+      "glass-half",
     ]);
     expect((await get("/search?q=sprite")).titles).toEqual([]);
     expect((await get("/collections/demo-open-movies")).count).toBe(7);
@@ -122,7 +155,12 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   const get = async (path: string) => (await fetch(url(path))).json();
   const { featured, rows } = await get("/home");
   expect(featured.map(({ work }) => work.id)).toEqual([
-    "wing-it", "singularity", "charge", "spring", "big-buck-bunny", "sprite-fright",
+    "wing-it",
+    "singularity",
+    "charge",
+    "spring",
+    "big-buck-bunny",
+    "sprite-fright",
   ]);
   const continuing = rows.find(({ kind }) => kind === "continue_watching").items;
   expect(continuing.map(({ id }) => id)).toEqual(["coffee-run", "sintel", "gran-dillama"]);
@@ -130,8 +168,21 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   expect(continuing[2].episode).toMatchObject({ show: "caminandes", season: 1, number: 2 });
   const { items, total } = await get("/libraries/movies/works");
   expect(items.map((work) => work.id)).toEqual([
-    "coffee-run", "wing-it", "charge", "spring", "big-buck-bunny", "sprite-fright", "tears-of-steel", "glass-half",
-    "elephants-dream", "sintel", "cosmos-laundromat", "the-daily-dweebs", "hero", "agent-327", "singularity",
+    "coffee-run",
+    "wing-it",
+    "charge",
+    "spring",
+    "big-buck-bunny",
+    "sprite-fright",
+    "tears-of-steel",
+    "glass-half",
+    "elephants-dream",
+    "sintel",
+    "cosmos-laundromat",
+    "the-daily-dweebs",
+    "hero",
+    "agent-327",
+    "singularity",
   ]);
   expect(items.every((work) => work.listable && work.poster.address.includes(`/${work.id}-poster.`))).toBe(true);
   const agent = await get("/works/agent-327");
@@ -141,11 +192,16 @@ test("the expanded catalog supports browsing, genres and 720p playback", async (
   expect((await get("/collections/demo-open-movies/works")).total).toBe(total);
   expect((await get("/libraries/movies/genres")).items).toContainEqual({ name: "Science Fiction", count: 4 });
   expect((await get("/libraries/movies/works?genre=Science+Fiction")).items.map((work) => work.id)).toEqual([
-    "charge", "tears-of-steel", "elephants-dream", "singularity",
+    "charge",
+    "tears-of-steel",
+    "elephants-dream",
+    "singularity",
   ]);
   const season = await get("/shows/caminandes/seasons/1");
   expect(season.episodes.map((episode) => [episode.number, episode.id])).toEqual([
-    [1, "llama-drama"], [2, "gran-dillama"], [3, "llamigos"],
+    [1, "llama-drama"],
+    [2, "gran-dillama"],
+    [3, "llamigos"],
   ]);
 
   const play = await fetch(url("/play"), { method: "POST", body: JSON.stringify({ work: "tears-of-steel" }) });
@@ -158,8 +214,8 @@ test("casting a channel takes over local playback and channel stepping wraps", a
   const channel = { id: "animation-shorts", name: "Animation Shorts", number: "101" };
   const started = { device, channel, session: "demo-cast" };
   const fetch = createTransport(assets, Promise.resolve(true), {
-    start: (id, channelId) => id === device && channelId === channel.id ? started : undefined,
-    step: (id) => id === device ? started : undefined,
+    start: (id, channelId) => (id === device && channelId === channel.id ? started : undefined),
+    step: (id) => (id === device ? started : undefined),
     clear: () => {},
   });
   const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
@@ -184,25 +240,36 @@ test("every title has an age rating and credits that link back to its work", asy
       const detail = await get(`/people/${person}`);
       expect(detail.name).toBe(name);
       expect(detail.works.find(({ work }) => work.id === id)?.roles).toContainEqual({
-        role, ...(character ? { character } : {}),
+        role,
+        ...(character ? { character } : {}),
       });
     }
   }
   const search = await get("/search?q=hjalti+hjal");
-  expect(search.people).toContainEqual({ id: "hjalti-hjalmarsson", name: "Hjalti Hjálmarsson", role: "director", works: 6 });
+  expect(search.people).toContainEqual({
+    id: "hjalti-hjalmarsson",
+    name: "Hjalti Hjálmarsson",
+    role: "director",
+    works: 6,
+  });
   const tears = await get("/works/tears-of-steel");
   expect(tears.credits[0]).toMatchObject({ name: "Derek de Lint", role: "cast", character: "Old Thom" });
   expect(tears.copies[0].audio_tracks[0].language).toBe("eng");
   expect((await get("/works/tears-of-steel/fields")).fields).toContainEqual({
-    field: "date", value: "2012-09-26", source: "local",
+    field: "date",
+    value: "2012-09-26",
+    source: "local",
   });
   expect((await get("/works/sprite-fright/fields")).fields).toContainEqual({
-    field: "content_rating", value: "16+", source: "generated",
+    field: "content_rating",
+    value: "16+",
+    source: "generated",
   });
   expect((await get("/shows/caminandes")).content_rating).toBe("7+");
   const artwork = await get("/works/tears-of-steel/artwork");
   expect(artwork.kinds.map(({ kind, options }) => [kind, options[0].address])).toEqual([
-    ["poster", tears.poster.address], ["backdrop", tears.backdrop.address],
+    ["poster", tears.poster.address],
+    ["backdrop", tears.backdrop.address],
   ]);
 });
 
@@ -220,5 +287,10 @@ test("admin logs show sample activity and TMDB exposes only a masked key", async
 
   const { items } = await (await fetch(url("/connections"))).json();
   const tmdb = items.find((item) => item.integration === "tmdb");
-  expect(tmdb).toMatchObject({ secrets_set: ["api_key"], secret_endings: { api_key: "d3a0" }, config: {}, health: { state: "online" } });
+  expect(tmdb).toMatchObject({
+    secrets_set: ["api_key"],
+    secret_endings: { api_key: "d3a0" },
+    config: {},
+    health: { state: "online" },
+  });
 });

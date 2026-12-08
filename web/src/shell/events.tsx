@@ -31,7 +31,7 @@
 // event seen, which brings what it missed; until then it counts as down.
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { usesServerTransport, type Me } from "../api";
+import { streamsEvents, type Me } from "../api";
 import type { components } from "../schema";
 import { meQuery } from "../signin/session";
 import { watchChanges } from "../watchState";
@@ -149,7 +149,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
   const [live, setLive] = useState<{ open: boolean; lostAt: number | null }>({ open: true, lostAt: null });
   const retry = useRef<() => void>(() => {});
   useEffect(() => {
-    if (typeof EventSource === "undefined" || !profile || !usesServerTransport()) return;
+    if (!profile || !streamsEvents()) return;
     let last: string | null = null;
     let source: EventSource | null = null;
     let reopen: ReturnType<typeof setTimeout> | undefined;

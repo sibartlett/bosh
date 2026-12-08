@@ -5,7 +5,7 @@
 // live player is its remote. Small and free of the player's code, so the
 // guide, the cast menu and the event stream can use it.
 import { useEffect, useSyncExternalStore } from "react";
-import { api, usesServerTransport } from "../api";
+import { api, streamsEvents } from "../api";
 import { i18n } from "../i18n";
 import { playsOn, sendCommand, useRemote, type Remote, type Target } from "../remote/socket";
 import { onTv } from "../shell/tv";
@@ -219,7 +219,7 @@ export function noteCastStopped(stopped: CastStopped) {
  */
 export function useCastStopsWhileAlone(listening: boolean) {
   useEffect(() => {
-    if (!listening || !usesServerTransport() || typeof EventSource === "undefined") return;
+    if (!listening || !streamsEvents()) return;
     const stream = new EventSource("/api/v1/events");
     stream.addEventListener("cast_stopped", (event) => {
       try {

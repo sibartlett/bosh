@@ -10,6 +10,10 @@ web/src/schema.d.ts
 crates/api/openapi.json
 .sqlx/
 web/dist/
+demo/dist/
+demo/public/media/
+demo/public/live-worker.js
+site/dist/
 target/
 bun.lock
 

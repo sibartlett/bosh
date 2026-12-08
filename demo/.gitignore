@@ -1,5 +1,3 @@
 /dist/
-/cloudflare/dist/
-/cloudflare/.wrangler/
 /public/media/
 /public/live-worker.js

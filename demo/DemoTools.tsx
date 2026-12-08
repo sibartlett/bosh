@@ -1,8 +1,13 @@
 import { useRef, useState } from "react";
-import { Icon, Menu, menuItemClass } from "../web/src/ui";
+import { Dialog, Icon, Menu, menuItemClass } from "../web/src/ui";
+import artwork from "./artwork.json";
+import films from "./media.json";
 
-export function DemoTools({ showCredits, restart }: { showCredits: () => void; restart: () => void }) {
+const credits = [...films, ...artwork];
+
+export function DemoTools({ restart }: { restart: () => void }) {
   const [open, setOpen] = useState(false);
+  const [showingCredits, setShowingCredits] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
     <div className="demo-tools">
@@ -36,23 +41,46 @@ export function DemoTools({ showCredits, restart }: { showCredits: () => void; r
           </a>
           <button
             type="button"
-            id="show-credits"
             className={menuItemClass}
             onClick={() => {
               setOpen(false);
-              trigger.current?.focus();
-              showCredits();
+              setShowingCredits(true);
             }}
           >
             <Icon name="info" className="size-5 shrink-0 text-muted" />
             Media credits
           </button>
-          <button type="button" id="reset-demo" className={menuItemClass} onClick={restart}>
+          <button type="button" className={menuItemClass} onClick={restart}>
             <Icon name="refresh" className="size-5 shrink-0 text-muted" />
             Reset demo
           </button>
         </div>
       </Menu>
+      <Dialog
+        open={showingCredits}
+        onClose={() => {
+          setShowingCredits(false);
+          trigger.current?.focus();
+        }}
+        title="Media credits"
+        closeButton
+      >
+        <div className="demo-credits">
+          <p>
+            Most videos are re-encoded, and most artwork is resized or cropped. Agent 327 uses Blender’s published video
+            and artwork files as supplied.
+          </p>
+          <p>Age ratings are illustrative demo metadata.</p>
+          <ul>
+            {credits.map((credit) => (
+              <li key={credit.source + credit.title}>
+                <a href={credit.source}>{credit.title}</a> by {credit.credit}.{" "}
+                <a href={credit.licenseUrl}>{credit.license}</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Dialog>
     </div>
   );
 }
