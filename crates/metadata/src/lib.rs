@@ -329,8 +329,7 @@ impl Matcher {
         }
         let language = provider_language(&detail.language, &detail.country);
         let country = detail.country.as_str();
-        let tried_before =
-            self.context.now_ms().saturating_sub(i64::try_from(TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+        let tried_before = self.context.now_ms().saturating_sub(context::ms(TRY_AGAIN_AFTER));
         let mut after = None;
         loop {
             if stop() {

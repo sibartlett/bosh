@@ -1,9 +1,9 @@
 //! Days since 1970 and calendar dates, and times written as text, in UTC.
 //!
 //! By Howard Hinnant's algorithms (proleptic Gregorian calendar), for any
-//! day of an `i64` of milliseconds: unlike `jiff`'s dates, which end at the year 9999,
-//! and which refuse a day past its month's end where these roll it over.
-//! Callers that care check the day themselves.
+//! day an `i64` of milliseconds since 1970 reaches: unlike `jiff`'s dates,
+//! which end at the year 9999, and which refuse a day past its month's end
+//! where these roll it over. Callers that care check the day themselves.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

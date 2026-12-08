@@ -49,3 +49,15 @@ pub fn origin(config: &Config, secrets: &Secrets) -> Result<Origin, &'static str
         _ => Err("live.address_or_file"),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_setting_is_read_by_its_name() {
+        let config = Config::new([(FILE.to_owned(), serde_json::json!(" /guides/tv.xml "))].into_iter().collect());
+        let settings: Settings = config.parse().expect("settings");
+        assert_eq!(settings.file.as_deref(), Some(" /guides/tv.xml "));
+    }
+}

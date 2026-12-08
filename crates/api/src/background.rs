@@ -925,8 +925,7 @@ pub(crate) async fn opened(state: &AppState, work: Uuid) {
     if let Err(err) = playback::probe::opened(&state.jobs, &state.catalog, work).await {
         tracing::warn!(work = %work, "probes can't be queued for a work opened: {err}");
     }
-    let tried_before =
-        state.context.now_ms().saturating_sub(i64::try_from(metadata::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+    let tried_before = state.context.now_ms().saturating_sub(context::ms(metadata::TRY_AGAIN_AFTER));
     match state.catalog.libraries_to_match(work, tried_before).await {
         Ok(libraries) if !libraries.is_empty() => {
             // One waiting out a failure (the provider down) keeps its wait:

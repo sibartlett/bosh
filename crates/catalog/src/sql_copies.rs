@@ -4,22 +4,26 @@
 
 use std::path::Path;
 
-/// Every source file in this crate's `src` (which has no subfolders), by
-/// file name: read from the folder rather than listed, so a new file's
-/// queries are checked too.
+/// Every source file in this crate's `src`, its folders' too, by file
+/// name: read from the folder rather than listed, so a new file's queries
+/// are checked too.
 pub(crate) fn sources() -> Vec<(String, String)> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut sources: Vec<(String, String)> = std::fs::read_dir(&folder)
-        .expect("the crate's sources")
-        .map(|entry| entry.expect("a source file").path())
-        .filter(|path| path.extension().is_some_and(|e| e == "rs"))
-        .map(|path| {
-            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            (name, std::fs::read_to_string(&path).expect("a source file's text"))
-        })
-        .collect();
+    let mut sources = Vec::new();
+    read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut sources);
     sources.sort();
     sources
+}
+
+fn read(folder: &Path, sources: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(folder).expect("the crate's sources") {
+        let path = entry.expect("a source file").path();
+        if path.is_dir() {
+            read(&path, sources);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            sources.push((name, std::fs::read_to_string(&path).expect("a source file's text")));
+        }
+    }
 }
 
 /// `sql` with each run of white space as one space.
