@@ -334,7 +334,7 @@ mod tests {
             let ask = Ask { max_width: width, ..Ask::default() };
             assert!(matches!(blobs.serve(&hash, &ask, []).await.unwrap(), Served::Missing));
         }
-        assert_eq!(*counted.0.lock().unwrap(), [hash.clone()], "once, at whatever size");
+        assert_eq!(*counted.0.lock().unwrap(), [hash], "once, at whatever size");
 
         let stored = blobs.put(b"abc".to_vec()).await.unwrap();
         std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
