@@ -20,7 +20,7 @@ export function codecName(codec: string): string {
 
 /** Kilobits a second as megabits, the number alone: "12", "11.8", "0.1" for a trickle, "0" for nothing. */
 export function mbpsOf(kbps: number): string {
-  if (kbps <= 0) return count(0);
+  if (!(kbps > 0)) return count(0);
   const tenths = Math.max(0.1, Math.round(kbps / 100) / 10);
   return Number.isInteger(tenths) ? count(tenths) : decimal(tenths, 1);
 }

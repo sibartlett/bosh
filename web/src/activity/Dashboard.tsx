@@ -398,7 +398,7 @@ function Charts({
 }
 
 /** Kilobits a second as the dashboard says them: "11.8 Mbps", or "12 kbps" under 1 Mbps. */
-function mbps(kbps: number): string {
+function sendRate(kbps: number): string {
   return kbps < 1000 ? word("common:size.kbps", { n: count(kbps) }) : word("common:size.mbps", { n: mbpsOf(kbps) });
 }
 
@@ -468,7 +468,7 @@ function SendingNow() {
               <Trans
                 t={t}
                 i18nKey="dashboard.sending.line"
-                values={{ count: clients, rate: mbps(all) }}
+                values={{ count: clients, rate: sendRate(all) }}
                 components={b}
               />
             )}
@@ -481,7 +481,7 @@ function SendingNow() {
                 <span className="m-name" title={sendingName(line)}>
                   {sendingName(line)}
                 </span>
-                <span className="m-fig">{mbps(line.kbps)}</span>
+                <span className="m-fig">{sendRate(line.kbps)}</span>
                 <span className="m-sub">
                   <SendingAbout line={line} />
                 </span>
