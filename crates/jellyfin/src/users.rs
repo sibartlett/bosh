@@ -324,9 +324,8 @@ fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bo
 /// A profile's name as Jellyfin's apps and tools take a user's: the name
 /// it signs in with, which Jellyfin's `UserDto.Name` is. Tools that import
 /// users (LatestArr) take it as the username. The main profile's is its
-/// account's sign-in name; another profile keeps its own, the name the
-/// sign-in screen lists it by ([Profiles on the sign-in
-/// screen](../../../specs/jellyfin.md#profiles-on-the-sign-in-screen)).
+/// account's sign-in name; another profile, which signs in by Quick Connect
+/// or an app password, keeps its own name.
 pub(crate) fn user_name(me: &Me) -> &str {
     if me.main { &me.account_name } else { &me.profile_name }
 }

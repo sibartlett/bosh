@@ -401,6 +401,9 @@ impl Catalog {
         else {
             return Ok(());
         };
+        // What the file's NFO gave before: one that gave no fields and no
+        // lock leaves nothing for its going to take back.
+        let gave = nfo_of(&row.sidecars).is_none_or(|had| had.said || had.locked);
         let nfo = nfo.map(|nfo| NfoSidecar {
             said: fields.is_some(),
             gives: fields.map(gives_of).unwrap_or_default(),
@@ -458,6 +461,7 @@ impl Catalog {
                 .await?;
                 write_local(&mut tx, work, fields, &country, &others, name_of, seq).await?;
             }
+            None if !gave => {}
             None => {
                 let keep = |field: &str| others.gives.iter().any(|f| f == field);
                 forget(&mut tx, work, &keep, !others.locked, name_of, seq).await?;

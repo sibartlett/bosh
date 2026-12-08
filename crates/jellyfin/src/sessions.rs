@@ -1471,7 +1471,9 @@ pub(crate) async fn session_list(
         if listing.device_id.is_some_and(|d| !d.eq_ignore_ascii_case(&session_device)) {
             continue;
         }
-        let user_name = match listed.description.profile {
+        // The user `session_info` gives: a reachable device no one holds
+        // is the reader's.
+        let user_name = match listed.description.profile.or(listed.reachable.then_some(who.profile)) {
             Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,
             None => None,
         };

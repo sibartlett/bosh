@@ -1314,21 +1314,24 @@ async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
     let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
     assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
 
-    // An older server read it as saying nothing, and kept that. The step
-    // that has such NFOs read again makes the next scan read it, and only
-    // it.
+    // An older server read it as saying nothing: the work had its file's
+    // name, and no lock. The step that has such NFOs read again makes the
+    // next scan read it, and only it.
+    let file = s.catalog.location_files(s.location).await.unwrap();
+    let file = file.into_iter().find(|f| f.path == "Videos/talk-0042.mkv").unwrap();
+    let said_nothing = catalog::NfoSidecar {
+        ids: Vec::new(),
+        title: None,
+        year: None,
+        edition: None,
+        locked: false,
+        ..file.nfo.clone().unwrap()
+    };
+    let name_of = |_: &str| catalog::Named { title: "talk-0042".into(), year: None };
+    s.catalog.set_nfo(file.id, Some(&said_nothing), None, &name_of).await.unwrap();
+    assert_eq!(s.works().await, ["Heat (1995): 1/1", "talk-0042: 1/1"]);
+    assert!(!s.work_fields("talk-0042").await.4, "no lock");
     let mut tx = s.db.write().await.unwrap();
-    sqlx::query(
-        "UPDATE files SET sidecars = (
-             SELECT json_group_array(json_set(value, '$.ids', json_array(), '$.title', NULL, '$.year', NULL,
-                                              '$.said', json('false'), '$.gives', json_array(),
-                                              '$.locked', json('false')))
-             FROM json_each(sidecars) WHERE json_extract(value, '$.kind') = 'nfo')
-         WHERE path = 'Videos/talk-0042.mkv'",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
     sqlx::raw_sql(include_str!("../../../db/migrations/20270162000000_catalog_movie_nfos_read_again.sql"))
         .execute(&mut *tx)
         .await
@@ -1337,7 +1340,21 @@ async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
     assert_eq!(s.scan().await.nfos, 1, "the episode's entry, read again; Heat's NFO isn't");
     let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
     assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
+    assert_eq!(s.works().await, ["Heat (1995): 1/1", "A Talk on Rivers (2024): 1/1"]);
     assert_eq!(s.scan().await, Scanned::default(), "read once");
+}
+
+/// Saved videos often share a title and year: an episode's entry names
+/// each, but they stay apart, grouped by their files' names.
+#[tokio::test]
+async fn saved_videos_of_one_title_stay_apart() {
+    let s = setup().await;
+    for name in ["upd-0101", "upd-0315"] {
+        s.file(&format!("Videos/{name}.mkv"), 300_000);
+        s.text(&format!("Videos/{name}.nfo"), SAVED_VIDEO_NFO, OLD);
+    }
+    assert_eq!(s.scan().await.added, 2);
+    assert_eq!(s.works().await, ["A Talk on Rivers (2024): 1/1", "A Talk on Rivers (2024): 1/1"]);
 }
 
 #[tokio::test]
