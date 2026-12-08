@@ -186,14 +186,12 @@ impl Live {
         // Written as they come, a batch at a time, each marked with this
         // refresh; those it didn't see go at the end.
         let mut stream = source.programs(&wanted, window);
-        while let Some(program) = stream.next().await {
-            // A read that fails part way (a guide cut off before its end)
-            // leaves the programs it had: those it didn't see go only after
-            // a whole read.
-            let program = program.map_err(|err| {
-                tracing::warn!(guide = %id, "a guide's programs can't be read: {err}");
-                LiveError::Provider(guide_reason(&err))
-            })?;
+        let failed = loop {
+            let program = match stream.next().await {
+                Some(Ok(program)) => program,
+                Some(Err(err)) => break Some(err),
+                None => break None,
+            };
             let count = counts.entry(program.channel.0.clone()).or_default();
             if *count < per_channel {
                 *count += 1;
@@ -202,8 +200,15 @@ impl Live {
             if batch.len() >= PROGRAMS_A_WRITE {
                 kept += self.write_programs(id, now, &mut batch).await?;
             }
-        }
+        };
         drop(stream);
+        // A read that fails part way (a guide cut off before its end) leaves
+        // the programs it had: those it didn't see go only after a whole read.
+        if let Some(err) = failed {
+            tracing::warn!(guide = %id, "a guide's programs can't be read: {err}");
+            self.after_part_read(id, now, now - KEPT_BEHIND).await?;
+            return Err(LiveError::Provider(guide_reason(&err)));
+        }
         kept += self.write_programs(id, now, &mut batch).await?;
 
         let mut tx = self.0.db.write().await?;
@@ -226,6 +231,32 @@ impl Live {
         }
         self.0.guides_read.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(kept)
+    }
+
+    /// After a read of a guide that failed part way, with the batches before
+    /// it written: the programs it had that those overlap go, as do those
+    /// over before `kept_from`, so a guide that's always cut off neither
+    /// shows two programs at once nor keeps its past for ever. The rest stay
+    /// until a whole read.
+    async fn after_part_read(&self, id: Uuid, seen: i64, kept_from: i64) -> Result<(), LiveError> {
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!(
+            "DELETE FROM live_programs AS o WHERE o.guide = ?1 AND o.seen != ?2
+               AND (o.stop <= ?3 OR EXISTS (SELECT 1 FROM live_programs n
+                      WHERE n.guide = ?1 AND n.channel = o.channel AND n.seen = ?2
+                        AND n.start < o.stop AND o.start < n.stop))",
+            id,
+            seen,
+            kept_from
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.0.on_air.forget();
+        if let Err(err) = self.match_programs(Some(id)).await {
+            tracing::warn!(guide = %id, "a guide's programs can't be matched to works: {err}");
+        }
+        Ok(())
     }
 
     /// Writes a batch of a guide's programs, marked as seen by the refresh

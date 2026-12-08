@@ -423,9 +423,13 @@ Wave 1 settled these:
   provider that stopped writing part way, a gzipped stream cut short or
   damaged) is refused, never read as the whole guide: the source keeps the
   programs it had, and its refresh error shows it couldn't be read until a
-  later refresh reads it whole. Its programs are read only after its
-  channels, which come first, so a guide cut among its channels is refused
-  as it opens. What follows its `</tv>` isn't read.
+  later refresh reads it whole. The programs written before the cut (a
+  batch at a time) stay; those it had that they overlap go, as do those
+  over before the window kept, so a guide that's always cut off neither
+  shows two programs at once nor keeps its past for ever. Its channels
+  come first, so a guide cut among them is refused as it's opened or its
+  channels read. Only the root's own `</tv>` ends it; what follows isn't
+  parsed, but a gzipped guide is read to its stream's end for its check.
 - Days kept ahead: 1 to 14, default 7.
 - **Programs are matched to works**: a program with a series and episode
   numbers, or a title and year, is matched to its show and episode or its

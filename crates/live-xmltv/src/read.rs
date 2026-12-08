@@ -129,6 +129,10 @@ pub enum ReadError {
     /// channel after the cut would go.
     #[error("the guide stops part way through, as a download that broke off does")]
     CutOff,
+    /// Its file can't be read whole: a gzipped guide whose data or check
+    /// is wrong, a disk's error.
+    #[error("the guide's file can't be read: {0}")]
+    Unreadable(String),
     /// The reader was told to stop.
     #[error("stopped")]
     Stopped,
@@ -159,20 +163,33 @@ pub fn read<R: BufRead>(
     let mut episode_system = String::new();
     let mut text = String::new();
     let mut bad_times = 0usize;
-    let fail = |err: quick_xml::Error| match err {
-        quick_xml::Error::Io(io) if io.kind() == std::io::ErrorKind::FileTooLarge => ReadError::TooLarge,
-        // Each says the guide ended within something it had begun: a
-        // gzipped stream, a tag, an element skipped to its end. (`<!` and
-        // something unknown may be anything.)
-        quick_xml::Error::Io(io) if io.kind() == std::io::ErrorKind::UnexpectedEof => ReadError::CutOff,
-        quick_xml::Error::Syntax(s) if !matches!(s, SyntaxError::InvalidBangMarkup) => ReadError::CutOff,
-        quick_xml::Error::IllFormed(IllFormedError::MissingEndTag(_)) => ReadError::CutOff,
-        err => ReadError::Xml(err.to_string()),
-    };
     // The first element is `<tv>`, or this isn't a guide (a web page, say).
     let mut rooted = false;
+    let fail = |rooted: bool| {
+        move |err: quick_xml::Error| match err {
+            quick_xml::Error::Io(io) => io_error(&io),
+            // Each says the guide ended within something it had begun: a
+            // tag, a reference, an element skipped to its end. (`<!` and
+            // something unknown may be anything.)
+            quick_xml::Error::Syntax(s) if rooted && !matches!(s, SyntaxError::InvalidBangMarkup) => ReadError::CutOff,
+            quick_xml::Error::IllFormed(IllFormedError::MissingEndTag(_) | IllFormedError::UnclosedReference)
+                if rooted =>
+            {
+                ReadError::CutOff
+            }
+            err => ReadError::Xml(err.to_string()),
+        }
+    };
+    // The elements open: the root's own end, not a `<tv>` within it, ends
+    // the guide.
+    let mut depth = 0usize;
     loop {
-        let event = reader.read_event_into(&mut buf).map_err(fail)?;
+        let event = reader.read_event_into(&mut buf).map_err(fail(rooted))?;
+        match &event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
         if !rooted {
             match &event {
                 Event::Start(e) | Event::Empty(e) if e.name().as_ref() == "tv" => rooted = true,
@@ -184,8 +201,8 @@ pub fn read<R: BufRead>(
             // Before its root closed: never read as a whole guide.
             Event::Eof => return Err(ReadError::CutOff),
             // Its end; what a provider writes after it isn't the guide.
-            Event::End(e) if e.name().as_ref() == "tv" => break,
-            Event::Empty(e) if e.name().as_ref() == "tv" => break,
+            Event::End(_) if depth == 0 => break,
+            Event::Empty(e) if depth == 0 && e.name().as_ref() == "tv" => break,
             Event::Start(e) if e.name().as_ref() == "channel" => {
                 let id = attribute(&e, "id").and_then(|id| bounded(&id, NAME_AT_MOST)).unwrap_or_default();
                 channel = Some(Channel { id: GuideChannelId(id), names: Vec::new(), number: None, logo: None });
@@ -219,7 +236,8 @@ pub fn read<R: BufRead>(
                         Some(Entry { channel: GuideChannelId(id), start, stop: start + HOUR, ..Entry::default() })
                     }
                     _ => {
-                        reader.read_to_end_into(e.name(), &mut Vec::new()).map_err(fail)?;
+                        reader.read_to_end_into(e.name(), &mut Vec::new()).map_err(fail(true))?;
+                        depth -= 1;
                         None
                     }
                 };
@@ -318,6 +336,9 @@ pub fn read<R: BufRead>(
         }
         buf.clear();
     }
+    // The rest read, unparsed, so a gzipped stream's check is made: data
+    // damaged on its way is refused.
+    std::io::copy(&mut reader.into_inner(), &mut std::io::sink()).map_err(|err| io_error(&err))?;
     if bad_times > 0 {
         tracing::warn!(programs = bad_times, "programs whose times aren't real times were left out of the guide");
     }
@@ -328,6 +349,15 @@ pub fn read<R: BufRead>(
 }
 
 const HOUR: Millis = 3_600_000;
+
+fn io_error(err: &std::io::Error) -> ReadError {
+    match err.kind() {
+        std::io::ErrorKind::FileTooLarge => ReadError::TooLarge,
+        // A gzipped stream that stops short.
+        std::io::ErrorKind::UnexpectedEof => ReadError::CutOff,
+        _ => ReadError::Unreadable(err.to_string()),
+    }
+}
 
 fn read_program_text(p: &mut Entry, name: &str, value: &str, episode_system: &str) {
     match name {
@@ -549,15 +579,26 @@ mod tests {
 
     #[test]
     fn a_guide_cut_anywhere_never_reads_as_whole() {
+        // What a provider writes after its end, cut too.
+        let trailed = format!("{GUIDE}\n<b>Warning</b>: a &amp; <unclosed");
+        // Its root's own tag, until whole, isn't yet a guide.
+        let tv = GUIDE.find("<tv ").unwrap();
+        let root = tv + GUIDE[tv..].find('>').unwrap();
         let end = GUIDE.rfind("</tv>").unwrap() + "</tv>".len();
         let (_, whole) = read_all(GUIDE.as_bytes(), window(), &["bbc1.uk"]).unwrap();
-        for at in 0..GUIDE.len() {
-            match read_all(&GUIDE.as_bytes()[..at], window(), &["bbc1.uk"]) {
+        for at in 0..=trailed.len() {
+            match read_all(&trailed.as_bytes()[..at], window(), &["bbc1.uk"]) {
                 Ok((_, programs)) => {
                     assert!(at >= end, "cut at {at} read as a whole guide");
-                    assert_eq!(programs, whole);
+                    assert_eq!(programs, whole, "cut at {at}");
                 }
-                Err(_) => assert!(at < end, "cut at {at}, after its end, refused"),
+                Err(err) => {
+                    assert!(at < end, "cut at {at}, after its end, refused");
+                    // Within its root, a cut says so; `<!` alone may be
+                    // anything.
+                    let bang = trailed[..at].ends_with("<!");
+                    assert!(at <= root || bang || matches!(err, ReadError::CutOff), "cut at {at}: {err}");
+                }
             }
         }
     }
@@ -578,6 +619,12 @@ mod tests {
         assert_eq!(programs.len(), 2);
         let (channels, _) = read_all(r#"<?xml version="1.0"?><tv/>"#.as_bytes(), window(), &[]).unwrap();
         assert!(channels.is_empty(), "a guide of nothing is whole");
+        // A `<tv>` within it isn't its end.
+        let nested = GUIDE.replace("<new />", "<tv/><tv></tv>");
+        let (_, programs) = read_all(nested.as_bytes(), window(), &["bbc1.uk"]).unwrap();
+        assert_eq!(programs.len(), 2);
+        let cut = &nested[..nested.rfind("</tv>").unwrap()];
+        assert!(matches!(read_all(cut.as_bytes(), window(), &["bbc1.uk"]), Err(ReadError::CutOff)));
     }
 
     #[test]
@@ -596,7 +643,16 @@ mod tests {
         for b in &mut damaged[20..60] {
             *b = !*b;
         }
-        assert!(read_gz(&damaged).is_err());
+        assert!(matches!(read_gz(&damaged), Err(ReadError::Unreadable(_))));
+        // Damaged where it still reads as XML: its check, after `</tv>`,
+        // finds it.
+        let mut stored = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::none());
+        stored.write_all(GUIDE.as_bytes()).unwrap();
+        let mut stored = stored.finish().unwrap();
+        assert_eq!(read_gz(&stored).unwrap().1.len(), 2);
+        let title = 15 + GUIDE.find("EastEnders").unwrap();
+        stored[title] = b'W';
+        assert!(matches!(read_gz(&stored), Err(ReadError::Unreadable(_))), "{:?}", read_gz(&stored));
     }
 
     #[test]

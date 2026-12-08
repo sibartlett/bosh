@@ -11,22 +11,29 @@ use axum::routing::get;
 use context::Context;
 use integrations::{Connections, Registry, Role, SecretKey};
 use live::Live;
+use uuid::Uuid;
 
-/// A programme on each of two channels, from an hour on.
-fn guide_text() -> String {
-    let at = |hours: i64| {
-        let now = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap();
-        let time = now + jiff::SignedDuration::from_hours(hours);
-        time.strftime("%Y%m%d%H%M%S +0000").to_string()
-    };
-    let (one, two) = (at(1), at(2));
+/// A guide time `minutes` from now.
+fn at(minutes: i64) -> String {
+    let now = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap();
+    (now + jiff::SignedDuration::from_mins(minutes)).strftime("%Y%m%d%H%M%S +0000").to_string()
+}
+
+fn programme(channel: &str, from: i64, to: i64, title: &str) -> String {
+    format!(
+        r#"<programme start="{}" stop="{}" channel="{channel}"><title>{title}</title></programme>"#,
+        at(from),
+        at(to)
+    )
+}
+
+fn guide_of(programmes: &str) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <tv>
 <channel id="first.uk"><display-name>First</display-name></channel>
 <channel id="second.uk"><display-name>Second</display-name></channel>
-<programme start="{one}" stop="{two}" channel="first.uk"><title>Morning</title></programme>
-<programme start="{one}" stop="{two}" channel="second.uk"><title>Evening</title></programme>
+{programmes}
 </tv>"#
     )
 }
@@ -50,62 +57,123 @@ async fn guide(State(served): State<Served>) -> ([(&'static str, &'static str); 
     ([("content-type", "application/xml")], served.guide.lock().unwrap().clone())
 }
 
-#[tokio::test]
-async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let whole = guide_text();
-    let served = Arc::new(Mutex::new(whole.clone()));
-    let app = Router::new()
-        .route("/list.m3u", get(playlist))
-        .route("/guide.xml", get(guide))
-        .with_state(Served { base: base.clone(), guide: served.clone() });
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
-    let connections = Connections::new(
-        Context::system(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[3; 32]),
-        dir.path().join("cache"),
-    );
-    let live = Live::new(Context::system(), db.clone(), connections.clone());
-    let m3u = connections.registry().get("m3u").unwrap().clone();
-    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
-    let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
-    connections.open(info.id).await.unwrap();
-    live.adopt().await.unwrap();
-    live.refresh(info.id).await.unwrap();
-    let guides = live.guides().await.unwrap();
-    assert_eq!(guides.len(), 1);
-    let id = guides[0].id;
-    let titles = || async {
+struct Setup {
+    live: Live,
+    db: db::Db,
+    served: Arc<Mutex<String>>,
+    guide: Uuid,
+    _dir: tempfile::TempDir,
+}
+
+impl Setup {
+    /// A playlist whose guide is `first`, read once.
+    async fn new(first: String) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let served = Arc::new(Mutex::new(first));
+        let app = Router::new()
+            .route("/list.m3u", get(playlist))
+            .route("/guide.xml", get(guide))
+            .with_state(Served { base: base.clone(), guide: served.clone() });
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = tempfile::tempdir().unwrap();
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut registry = Registry::new();
+        registry.register(Arc::new(live_m3u::M3u)).unwrap();
+        registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+        let connections = Connections::new(
+            Context::system(),
+            db.clone(),
+            registry,
+            SecretKey::derive(&[3; 32]),
+            dir.path().join("cache"),
+        );
+        let live = Live::new(Context::system(), db.clone(), connections.clone());
+        let m3u = connections.registry().get("m3u").unwrap().clone();
+        let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
+        let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
+        connections.open(info.id).await.unwrap();
+        live.adopt().await.unwrap();
+        live.refresh(info.id).await.unwrap();
+        let guides = live.guides().await.unwrap();
+        assert_eq!(guides.len(), 1);
+        let guide = guides[0].id;
+        live.refresh_guide(guide).await.unwrap();
+        Self { live, db, served, guide, _dir: dir }
+    }
+
+    fn serve(&self, guide: String) {
+        *self.served.lock().unwrap() = guide;
+    }
+
+    async fn titles(&self) -> Vec<String> {
         sqlx::query_scalar::<_, String>("SELECT title FROM live_programs ORDER BY title")
-            .fetch_all(db.read())
+            .fetch_all(self.db.read())
             .await
             .unwrap()
-    };
+    }
 
-    live.refresh_guide(id).await.unwrap();
-    assert_eq!(titles().await, ["Evening", "Morning"]);
+    async fn error(&self) -> Option<String> {
+        self.live.guides().await.unwrap()[0].refresh_error.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_guide_cut_off_before_its_end_keeps_the_programs_it_had() {
+    let whole =
+        guide_of(&[programme("first.uk", 60, 120, "Morning"), programme("second.uk", 60, 120, "Evening")].concat());
+    let setup = Setup::new(whole.clone()).await;
+    assert_eq!(setup.titles().await, ["Evening", "Morning"]);
 
     // Cut after the first channel's programme: read as whole, the second's
     // would go.
     let at = whole.find("</programme>").unwrap() + "</programme>".len();
-    *served.lock().unwrap() = whole[..at].to_owned();
-    assert!(live.refresh_guide(id).await.is_err(), "a guide cut off is refused");
-    assert_eq!(titles().await, ["Evening", "Morning"], "the programs it had stay");
-    let guides = live.guides().await.unwrap();
-    assert_eq!(guides[0].refresh_error.as_deref(), Some("live.malformed"), "the reason shows");
+    setup.serve(whole[..at].to_owned());
+    assert!(setup.live.refresh_guide(setup.guide).await.is_err(), "a guide cut off is refused");
+    assert_eq!(setup.titles().await, ["Evening", "Morning"], "the programs it had stay");
+    assert_eq!(setup.error().await.as_deref(), Some("live.malformed"), "the reason shows");
 
     // Whole again, it's read as before.
-    *served.lock().unwrap() = whole;
-    live.refresh_guide(id).await.unwrap();
-    assert_eq!(titles().await, ["Evening", "Morning"]);
-    assert_eq!(live.guides().await.unwrap()[0].refresh_error, None);
+    setup.serve(whole);
+    setup.live.refresh_guide(setup.guide).await.unwrap();
+    assert_eq!(setup.titles().await, ["Evening", "Morning"]);
+    assert_eq!(setup.error().await, None);
+}
+
+#[tokio::test]
+async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
+    let first =
+        guide_of(&[programme("first.uk", 60, 180, "Old"), programme("second.uk", 6000, 6060, "Later")].concat());
+    let setup = Setup::new(first).await;
+    // One long over, as a guide that's always cut off would leave.
+    let past = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap().as_millisecond() - 8 * 3_600_000;
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO live_programs (guide, channel, start, stop, title) VALUES (?1, 'first.uk', ?2, ?3, 'Past')",
+    )
+    .bind(setup.guide)
+    .bind(past)
+    .bind(past + 3_600_000)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(setup.titles().await, ["Later", "Old", "Past"]);
+
+    // More than a write's worth (2,000) before the cut: the first channel's
+    // five-minute programmes from an hour on, then the second's.
+    let programmes: String = ["first.uk", "second.uk"]
+        .iter()
+        .flat_map(|c| (0..1_100).map(move |i| programme(c, 60 + 5 * i, 65 + 5 * i, &format!("{c} {i}"))))
+        .collect();
+    let cut = guide_of(&programmes);
+    let at = cut.find("second.uk 1000").unwrap();
+    setup.serve(cut[..at].to_owned());
+    assert!(setup.live.refresh_guide(setup.guide).await.is_err());
+    let titles = setup.titles().await;
+    assert!(titles.contains(&"Later".to_owned()), "what nothing new overlaps stays");
+    assert!(!titles.contains(&"Old".to_owned()), "what the programs written overlap goes");
+    assert!(!titles.contains(&"Past".to_owned()), "what's long over goes");
+    assert!(titles.contains(&"first.uk 0".to_owned()), "a write's worth was kept");
 }
