@@ -1579,9 +1579,10 @@ confirmed web-client session:
   (or failed, or the slide has none), every other slide's is fetched
   quietly, one at a time from the shown one on, at the size the slide will
   ask for, and each new arrival's once, so moving doesn't wait for one.
-  Each waits for the one before for at most 10 seconds, and all wait while
-  a slide moved to brings its own. One whose slide leaves while it's coming
-  is let go, as is the one coming when Home is left.
+  All wait while a slide moved to brings its own; one that takes more than
+  10 seconds, shown or ahead, is waited for no longer, and one ahead is let
+  go, as is one whose slide leaves while it's coming, and the one coming
+  when Home is left.
 - The client's files come compressed (brotli or gzip) and are kept by the
   browser: the page is asked about each time, the rest kept a year
   ([ops.md](ops.md#the-web-client)).

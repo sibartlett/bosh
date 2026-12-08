@@ -314,6 +314,59 @@ test("Home's carousel moves on past a backdrop that fails, and lets go of one wh
   expect(fetched).toHaveLength(2);
 });
 
+test("Home's carousel lets go of a backdrop that's too slow, and waits while a slide moved to brings its own", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const fetched: HTMLImageElement[] = [];
+  vi.stubGlobal(
+    "Image",
+    class extends window.Image {
+      constructor() {
+        super();
+        fetched.push(this);
+      }
+    },
+  );
+  const backdrop = (id: string) => ({
+    address: `/api/v1/works/${id}/artwork/backdrop?v=cd`,
+    width: 1920,
+    height: 1080,
+    hash: "cd",
+  });
+  const featured = [
+    heat,
+    work("w2", "Ronin", 1998, { backdrop: backdrop("w2") }),
+    work("w3", "Tenet", 2020, { backdrop: backdrop("w3") }),
+    work("w4", "Sneakers", 1992, { backdrop: backdrop("w4") }),
+  ];
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [], featured: featured.map((w) => ({ work: w, library: "l1" })) },
+    }),
+  });
+  start("/");
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  fireEvent.load(hero.querySelector("img.backdrop")!);
+  await waitFor(() => expect(fetched).toHaveLength(1));
+
+  // Ronin's takes too long: it's let go, and Tenet's is next.
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(fetched[0]!.hasAttribute("src")).toBe(false);
+  await waitFor(() =>
+    expect(fetched.map((image) => image.getAttribute("src"))).toEqual([null, backdrop("w3").address]),
+  );
+
+  // Moved to Ronin, nothing more is fetched until its own has come.
+  fireEvent.click(within(hero).getByRole("button", { name: "Next title" }));
+  const shown = hero.querySelector<HTMLImageElement>("img.backdrop")!;
+  expect(shown.getAttribute("src")).toBe(backdrop("w2").address);
+  fireEvent.load(fetched[1]!);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(fetched).toHaveLength(2);
+  fireEvent.load(shown);
+  await waitFor(() => expect(fetched[2]?.getAttribute("src")).toBe(backdrop("w4").address));
+});
+
 test("Play's ▾ plays from the start, just this time", async () => {
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
