@@ -1,0 +1,12 @@
+{
+  "extends": "../web/tsconfig.json",
+  "compilerOptions": {
+    "typeRoots": ["../web/node_modules"],
+    "paths": {
+      "react": ["../web/node_modules/@types/react/index.d.ts"],
+      "react/*": ["../web/node_modules/@types/react/*"]
+    },
+    "incremental": false
+  },
+  "include": ["main.ts", "catalog.ts", "state.ts", "transport.ts", "live-worker.ts", "../web/src/i18next.d.ts"]
+}

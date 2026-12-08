@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Bosh Demo</title>
+    <link rel="icon" type="image/svg+xml" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <dialog id="credits" aria-labelledby="credits-title">
+      <h1 id="credits-title">Media credits</h1>
+      <div class="credits-content">
+        <p>
+          Most videos are re-encoded, and most artwork is resized or cropped. Agent 327 uses Blender’s published video
+          and artwork files as supplied.
+        </p>
+        <p>Age ratings are illustrative demo metadata.</p>
+        <ul id="credits-list"></ul>
+      </div>
+      <form method="dialog"><button autofocus>Close</button></form>
+    </dialog>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,135 @@
+.demo-tools {
+  position: relative;
+  flex: none;
+  align-self: center;
+}
+
+.demo-tools-trigger {
+  display: grid;
+  min-block-size: 44px;
+  place-items: center;
+  cursor: pointer;
+}
+
+.demo-tools-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid #799061;
+  border-radius: 4px;
+  background: #d8eea8;
+  color: #162219;
+  font-size: var(--text-sm);
+  font-weight: 730;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.demo-tools-trigger:is(:hover, [aria-expanded="true"]) .demo-tools-label {
+  background: #162219;
+  color: #d8eea8;
+}
+
+.demo-tools-icon,
+.demo-tools-chevron {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+
+header .demo-tools {
+  margin-inline-start: -0.5rem;
+}
+
+@media (min-width: 681px) {
+  .demo-tools-menu {
+    inset-block-start: calc(100% + 0.5rem);
+  }
+
+  header .demo-tools-menu {
+    inset-inline-end: 0;
+  }
+
+  aside .demo-tools {
+    align-self: flex-start;
+    margin-inline-start: 0.75rem;
+  }
+
+  aside .demo-tools-menu {
+    inset-inline-start: 0;
+  }
+}
+
+@media (max-width: 375px) {
+  .demo-tools-chevron {
+    display: none;
+  }
+}
+
+/* Keep the controls in the corner when the TV profile screen hides its logo rail. */
+html.tv div:has(> #content > :is(.who, .pin-screen)) > aside:has(> .demo-tools) {
+  display: contents;
+}
+
+html.tv div:has(> #content > :is(.who, .pin-screen)) > aside > :not(.demo-tools) {
+  display: none;
+}
+
+html.tv div:has(> #content > :is(.who, .pin-screen)) > aside > .demo-tools {
+  position: fixed;
+  z-index: 30;
+  inset-block-start: 0.5rem;
+  inset-inline-end: var(--space-gutter);
+}
+
+@media (min-width: 681px) {
+  html.tv div:has(> #content > :is(.who, .pin-screen)) > aside .demo-tools-menu {
+    inset-inline: auto 0;
+  }
+}
+
+#credits a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+#credits {
+  margin: auto;
+  padding: 1.5rem;
+  max-width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100% - 2rem);
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  background: var(--color-raised);
+  color: var(--color-ink);
+}
+
+#credits[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.credits-content {
+  min-block-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+#credits::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+#credits h1 {
+  font-size: 1.4rem;
+  font-weight: 650;
+}
+#credits p,
+#credits li {
+  margin-block: 0.75rem;
+}
+#credits form {
+  padding-block-start: 0.5rem;
+}
+#credits form button {
+  text-decoration: underline;
+}

@@ -1,0 +1,271 @@
+import type { components } from "../web/src/schema";
+import { catalog, mediaUrl, movies, showId, type Assets } from "./catalog";
+import type { LiveCasting } from "./cast-controls";
+import { serverRead } from "./admin";
+import { casting, devices } from "./devices";
+import { ageAllowsLive, createHousehold, ownerId, profileAge } from "./household";
+import { loadDemoClock, type DemoClock } from "./clock";
+import { mediaViews } from "./media-views";
+import { videoFile } from "./media-format";
+import { demoLogs } from "./logs";
+import { liveApi } from "./live";
+import { load, save, selectedProfile, selectProfile, type WatchState } from "./state";
+
+type Schema = components["schemas"];
+const unavailable = () => Response.json({
+  code: "forbidden",
+  message: "This action is unavailable in the demo.",
+}, { status: 403 });
+const missing = () => Response.json({ code: "not_found", message: "This feature is unavailable in the demo." }, { status: 404 });
+
+export function createTransport(
+  assets: Assets,
+  liveReady: Promise<boolean>,
+  channelCasting?: LiveCasting,
+  clock: DemoClock = loadDemoClock(),
+): typeof fetch {
+  const { householdProfile, householdRead, signedIn } = createHousehold(clock);
+  const selected = selectedProfile();
+  let profile = householdProfile(selected)?.id ?? ownerId;
+  const state = load(profile);
+  let age = profileAge(profile, clock.birthday);
+  let data = catalog(assets, state, age);
+  let views = mediaViews(data, clock.startedAt);
+  const live = liveApi(assets, liveReady);
+  const logs = demoLogs(clock.startedAt);
+  const sessions = new Map<string, string>();
+  const entry = (id: string): Schema["EntryAnswer"] => {
+    const film = data.filmById(id)!;
+    return {
+      id: film.id, work: film.id, kind: film.episode ? "episode" : "film", title: film.title,
+      show: film.episode?.title, season: film.episode?.season, episode: film.episode?.number,
+    };
+  };
+  const nextEpisode = (id: string) => {
+    const episode = data.filmById(id)?.episode;
+    return episode ? data.episodes.find((film) => film.episode?.number === episode.number + 1) : undefined;
+  };
+  const undo = new Map<string, WatchState | undefined>();
+
+  return async (input, init) => {
+    const request = input instanceof Request && !init ? input : new Request(input, init);
+    const url = new URL(request.url);
+    const { method } = request;
+    const path = url.pathname;
+    const json = Response.json;
+    const ageNow = profileAge(profile, clock.birthday);
+    if (age !== ageNow) {
+      age = ageNow;
+      data = catalog(assets, state, age);
+      views = mediaViews(data, clock.startedAt);
+    }
+    const { collection, playlist, entries } = views;
+    if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
+      return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
+    }
+    if (method === "GET") {
+      if (path === "/api/v1/libraries/order") return json({ items: data.libraries });
+      const log = logs(url);
+      if (log) return log;
+      const fixture = householdRead(path, profile, url.searchParams) ?? serverRead(url, clock.startedAt);
+      if (fixture !== undefined) {
+        const library = data.libraries.find(({ id }) => path === "/api/v1/libraries/" + id);
+        return json(library ? { ...(fixture as object), works: library.works } : fixture);
+      }
+    }
+    if (path.startsWith("/api/v1/live/")) return await live.request(request, url) ?? (method === "GET" ? missing() : unavailable());
+    if (method === "POST" && path === "/api/v1/cast/channel") {
+      const body = await request.json() as Schema["CastChannelBody"];
+      const started = channelCasting?.start(body.device, body.channel);
+      if (!started) return missing();
+      if (body.replaces) live.release(body.replaces);
+      return json(started);
+    }
+    if (method === "POST" && path === "/api/v1/cast/channel/step") {
+      const body = await request.json() as Schema["ChannelStepBody"];
+      const started = channelCasting?.step(body.device);
+      return started ? json(started) : missing();
+    }
+    if (method === "POST" && path === "/api/v1/auth/switch") {
+      const body = await request.json() as { profile: string; playback?: { id: string; position_ms: number } | null };
+      const next = householdProfile(body.profile);
+      if (!next) return missing();
+      const played = body.playback && sessions.get(body.playback.id);
+      if (played && body.playback) {
+        state.watch[played] = { watched: false, ...state.watch[played], position: body.playback.position_ms };
+        save(state, profile);
+      }
+      channelCasting?.clear();
+      sessions.clear();
+      live.clear();
+      undo.clear();
+      profile = next.id;
+      Object.assign(state, load(profile));
+      selectProfile(profile);
+      return json(signedIn(profile));
+    }
+    if (method === "GET") {
+      switch (path) {
+        case "/api/v1/auth/setup": return json({ needed: false });
+        case "/api/v1/me": return json(signedIn(profile));
+        case "/api/v1/server": return json({ name: "Bosh Demo", version: "demo", api_versions: ["v1"], language: "en" } satisfies Schema["ServerInfo"]);
+        case "/api/v1/home": return json(data.home());
+        case "/api/v1/libraries": return json({ items: data.libraries });
+        case "/api/v1/my-list": {
+          const items = data.myList();
+          return json({ items, total: items.length });
+        }
+        case "/api/v1/cast/devices": return json({ devices, status: casting } satisfies Schema["CastDevices"]);
+        case "/api/v1/playlists": return json({ items: [playlist] });
+        case `/api/v1/playlists/${playlist.id}`: return json(playlist);
+        case `/api/v1/playlists/${playlist.id}/entries`: return json({ items: entries() } satisfies Schema["EntryList"]);
+        case `/api/v1/collections/${collection.id}`: return json(collection);
+        case `/api/v1/collections/${collection.id}/artwork`: return json({ kinds: [] });
+        case `/api/v1/collections/${collection.id}/works`: return json({ items: data.movieIds.map(data.card), total: collection.count });
+        case "/api/v1/search": {
+          const query = url.searchParams.get("q")?.toLowerCase().trim() ?? "";
+          const titles = [...data.top, ...data.episodes.map((film) => film.id)].map((id) => data.detail(id)!);
+          return json({
+            titles: query ? titles.filter((work) => work.title.toLowerCase().includes(query)) : [],
+            people: data.findPeople(query), box_sets: [],
+          } satisfies Schema["SearchResults"]);
+        }
+        case `/api/v1/shows/${showId}`: return data.detail(showId) ? json(data.show()) : missing();
+        case `/api/v1/shows/${showId}/seasons/1`: return data.detail(showId) ? json(data.season()) : missing();
+      }
+      const personPath = /^\/api\/v1\/people\/([^/]+)$/.exec(path);
+      if (personPath) {
+        const person = data.person(personPath[1]!);
+        return person ? json(person) : missing();
+      }
+      const library = /^\/api\/v1\/libraries\/(movies|shows)\/(works|genres|collections|box-sets|home)$/.exec(path);
+      if (library) {
+        const id = library[1]!;
+        if (library[2] === "home") return json(data.home(id));
+        if (library[2] === "collections") return json({ items: id === movies.id ? [collection] : [] });
+        if (library[2] === "box-sets") return json({ items: [], total: 0 });
+        const ids = id === movies.id ? data.movieIds : data.top.filter((work) => work === showId);
+        if (library[2] === "genres") {
+          const counts = new Map<string, number>();
+          for (const id of ids) {
+            for (const genre of data.detail(id)!.genres) counts.set(genre, (counts.get(genre) ?? 0) + 1);
+          }
+          const items = [...counts].sort(([first], [second]) => first.localeCompare(second))
+            .map(([name, count]) => ({ name, count }));
+          return json({ items });
+        }
+        const genre = url.searchParams.get("genre");
+        const works = ids.filter((id) => !genre || data.detail(id)!.genres.includes(genre)).map(data.card);
+        const items = works.filter((work) => {
+          const started = !!(work.resume || work.watched_episodes);
+          switch (url.searchParams.get("watch")) {
+            case "watched": return work.watched;
+            case "started": return !work.watched && started;
+            case "not_started": return !work.watched && !started;
+            default: return true;
+          }
+        });
+        return json({ items, total: items.length });
+      }
+      const work = /^\/api\/v1\/works\/([^/]+)(?:\/(collections|playlists|fields|artwork|previews|box-set))?$/.exec(path);
+      if (work) {
+        const detail = data.detail(work[1]!);
+        if (!detail) return missing();
+        switch (work[2]) {
+          case "collections": return json(data.movieIds.includes(detail.id) ? [collection] : []);
+          case "playlists": return json({ playlists: data.filmById(detail.id) ? [playlist.id] : [] } satisfies Schema["WorkPlaylists"]);
+          case "box-set": return new Response(null, { status: 204 });
+          case "previews": return json({ items: [] });
+          case "artwork": {
+            const kinds = ([["poster", detail.poster], ["backdrop", detail.backdrop]] as const)
+              .flatMap(([kind, picture]) => picture ? [{
+                kind, by_owner: false,
+                options: [{ ...picture, id: picture.hash, chosen: true, source: kind === "poster" ? "local" : "generated" }],
+              }] : []);
+            return json({ kinds } satisfies Schema["ArtworkChoices"]);
+          }
+          case "fields": return json({ fields: [
+            { field: "title", value: detail.title, source: "local" },
+            { field: "date", value: detail.date ?? null, source: "local" },
+            { field: "content_rating", value: detail.content_rating, source: "generated" },
+            { field: "genres", value: detail.genres, source: "local" },
+            { field: "summary", value: detail.summary, source: "local" },
+          ] });
+          default: return json(detail);
+        }
+      }
+      const queue = /^\/api\/v1\/playback\/([^/]+)\/queue$/.exec(path);
+      const playing = queue?.[1] === "demo-activity-session" ? "llama-drama" : queue ? sessions.get(queue[1]!) : undefined;
+      if (queue && playing && data.filmById(playing)) {
+        const following = nextEpisode(playing);
+        const now = entry(playing);
+        return json({
+          session: queue[1]!, held_by: "server", kind: "video", autoplay: false, now, next: [], version: 0,
+          source: now.kind === "episode" ? {
+            id: showId, kind: "show", title: "Caminandes", next: following ? [entry(following.id)] : [],
+          } : null,
+        } satisfies Schema["QueueAnswer"]);
+      }
+    }
+    if (method === "POST" && path === "/api/v1/play") {
+      const body = await request.json() as Schema["PlayBody"];
+      const film = data.filmById(body.work);
+      if (!film) return missing();
+      const session = crypto.randomUUID();
+      sessions.set(session, film.id);
+      return json({
+        session, copy: film.copy.id, method: "direct", url: mediaUrl(videoFile(film.id)),
+        seekable: true, start_ms: Math.min(film.duration, Math.max(0, body.start_ms ?? data.resume(film.id)?.position_ms ?? 0)),
+        duration_ms: film.duration, audio: 1,
+        quality: { chosen: "original", playing: "original", offered: [], server_choice: "original" },
+        adaptive: false, original_only: true, reasons: [], subtitles: null, subtitle_tracks: [],
+        parts: [], chapters: [], markers: [],
+      } satisfies Schema["Decision"]);
+    }
+    // Strict Mode may send a stop while probing the same mounted player.
+    // Keep session IDs valid for further reports during this page visit.
+    const report = /^\/api\/v1\/playback\/([^/]+)\/report$/.exec(path);
+    if (method === "POST" && report) {
+      const body = await request.json() as Schema["ReportBody"];
+      const film = data.filmById(sessions.get(report[1]!) ?? "");
+      if (!film) return missing();
+      const watched = body.position_ms >= film.duration - 1000;
+      const previous = state.watch[film.id];
+      state.watch[film.id] = { ...previous, position: watched ? 0 : body.position_ms, watched: watched || !!previous?.watched };
+      save(state, profile);
+      const following = nextEpisode(film.id);
+      if (!following || body.position_ms < film.duration - 30_000) return json({} satisfies Schema["ReportAnswer"]);
+      return json({
+        next: {
+          autoplay: false, count_s: 10, from_source: true, still_watching: false,
+          entry: entry(following.id),
+        },
+      } satisfies Schema["ReportAnswer"]);
+    }
+    const change = /^\/api\/v1\/works\/([^/]+)\/(my-list|hidden|watched)$/.exec(path);
+    if (method === "PUT" && change && data.detail(change[1]!)) {
+      const id = change[1]!;
+      const previous = state.watch[id];
+      const body = await request.json();
+      if (change[2] === "my-list") {
+        const was_listed = state.list.includes(id);
+        state.list = body.listed ? [id, ...state.list.filter((work) => work !== id)] : state.list.filter((work) => work !== id);
+        save(state, profile);
+        return json({ listed: body.listed, was_listed });
+      }
+      if (change[2] === "hidden") {
+        state.watch[id] = { position: 0, watched: false, ...previous, hidden: body.hidden };
+        save(state, profile);
+        return json({ hidden: body.hidden, was_hidden: previous?.hidden ?? false });
+      }
+      const token = crypto.randomUUID();
+      undo.set(token, previous);
+      state.watch[id] = body.restore && undo.has(body.restore)
+        ? undo.get(body.restore) ?? { position: 0, watched: false }
+        : { position: 0, watched: body.watched, hidden: false };
+      save(state, profile);
+      return json({ watched: state.watch[id].watched, was_watched: previous?.watched ?? false, resume: data.resume(id), undo: token });
+    }
+    return method === "GET" ? missing() : unavailable();
+  };
+}

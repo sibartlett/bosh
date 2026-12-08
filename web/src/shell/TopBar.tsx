@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMatch, useNavigate, useSearchParams } from "react-router";
 import type { Me } from "../api";
 import { Icon } from "../ui";
 import { leaveThen } from "../collections/leaving";
 import { DeviceMenu } from "./DeviceMenu";
+import { HeaderActions } from "./headerActions";
 import { UserMenu } from "./UserMenu";
 
 /** The search field's id, which `/` focuses. */
@@ -16,6 +17,7 @@ export const searchFieldId = "catalog-search";
  * searches as it goes, on the search page.
  */
 export function TopBar({ me }: { me: Me }) {
+  const headerActions = useContext(HeaderActions);
   const navigate = useNavigate();
   const { t } = useTranslation("shell");
   const onSearch = useMatch("/search");
@@ -80,6 +82,7 @@ export function TopBar({ me }: { me: Me }) {
         </kbd>
       </form>
       <span className="flex-1" />
+      {headerActions}
       <DeviceMenu />
       <UserMenu me={me} />
     </header>

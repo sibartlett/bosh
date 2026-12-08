@@ -1,0 +1,148 @@
+import type { components } from "../web/src/schema";
+import { movies, seesShow, shows, visibleMovies } from "./catalog";
+import { relativeTime, type DemoClock } from "./clock";
+import films from "./media.json";
+import { showMetadata, titleMetadata, withinAge } from "./metadata";
+import { liveLineup } from "./schedule";
+
+type Schema = components["schemas"];
+export const libraries = [movies, shows];
+export const libraryList = { items: libraries };
+export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const hour = 3_600_000;
+const day = 24 * hour;
+
+export const ownerId = "demo-profile";
+const childId = "demo-jamie"; // Existing browser state is keyed by profile ID.
+const accountId = "demo-account";
+const guestId = "demo-guest";
+const profilePictures = `${import.meta.env.BASE_URL ?? "/demo/"}avatars/`;
+
+function currentMonth(): Schema["Month"] {
+  const now = new Date();
+  return { year: now.getFullYear(), month: now.getMonth() + 1 };
+}
+
+export function profileAge(id: string, birthday: DemoClock["birthday"], now = currentMonth()) {
+  if (id !== childId) return null;
+  const age = Math.max(0, now.year - birthday.year - Number(now.month < birthday.month));
+  return age < 21 ? age : null;
+}
+
+export function ageAllowsLive(age: number | null) {
+  return liveLineup.every((id) => withinAge(titleMetadata[id]?.contentRating, age));
+}
+
+export function createHousehold(clock: DemoClock) {
+  const timeFrom = relativeTime(clock.startedAt);
+  const created = timeFrom(-48 * day);
+
+  const profile = (id: string, name: string, account: string, main: boolean, role: Schema["RoleName"]): Schema["ProfileView"] => ({
+    id, name, account, main, role, created, has_pin: false, subtitles: "off",
+    picture: `${profilePictures}${name.toLowerCase()}.webp`,
+    appearance: { theme: "bosh", fonts: "bosh", size: "standard" }, playing: { autoplay: false },
+  });
+  const household = [
+    profile(ownerId, "Alex", accountId, true, "owner"),
+    profile("demo-riley", "Riley", accountId, false, "member"),
+    profile(childId, "Maya", accountId, false, "member"),
+  ];
+  const guest = profile("demo-sam", "Sam", guestId, true, "member");
+  const account = (id: string, name: string, profiles: Schema["ProfileView"][], home: boolean): Schema["AccountView"] => ({
+    id, name, profiles, home, created, last_seen: timeFrom(-hour), profiles_at_most: 5, password_change_needed: false, two_step: false,
+  });
+  const accounts = [account(accountId, "alex", household, true), account(guestId, "sam", [guest], false)];
+  const householdProfile = (id: string) => household.find((profile) => profile.id === id);
+
+  function signedIn(id: string): Schema["MeInfo"] {
+    return {
+      account: { id: accountId, name: "alex", password_change_needed: false },
+      profile: householdProfile(id) ?? household[0]!,
+      server: { owner: "Alex", country: "CA" },
+    };
+  }
+
+  const browserSession = (id: string): Schema["SessionView"] => ({
+    id: "demo-browser-session", current: true, profile: signedIn(id).profile, home_network: true,
+    address: "192.0.2.10", user_agent: navigator.userAgent, created: timeFrom(-hour), last_used: new Date().toISOString(),
+  });
+  const noItems = { items: [] };
+
+  function householdRead(path: string, current: string, query: URLSearchParams): unknown {
+    switch (path) {
+      case "/api/v1/account": return accounts[0];
+      case "/api/v1/account/profiles":
+        return household.map(({ id, main, name, role, picture }) => ({
+          id, main, name, role, picture, current: id === current, pin_needed: false,
+        } satisfies Schema["PickView"]));
+      case "/api/v1/account/sessions": return [browserSession(current)];
+      case "/api/v1/account/apps": return {
+        app_passwords: [{ id: "demo-app-password", name: "Living Room TV", profile: household[0]!, created, last_used: timeFrom(-day), apps: 1 }],
+        jellyfin: [{
+          id: "demo-jellyfin", app: "Swiftfin", device: "Kitchen iPad", version: "1.0", profile: household[0]!,
+          signed_in_by: { by: "quick_connect", approved_by: household[0]! }, address: "192.0.2.22", home_network: true, created, last_used: timeFrom(-2 * hour),
+        }],
+      } satisfies Schema["AppsView"];
+      case "/api/v1/accounts": return accounts;
+      case "/api/v1/invitations": return [{
+        id: "demo-invitation", created, expires: timeFrom(2 * day), home: false,
+        note: "Movie night", made_by: "Alex", role: "member", state: "waiting", limits: {}, limits_unreadable: false,
+      }] satisfies Schema["InvitationView"][];
+      case "/api/v1/auth/invitations/demo-invitation":
+        return { expires: timeFrom(2 * day), server: "Bosh Demo" } satisfies Schema["InvitationPreviewView"];
+      case "/api/v1/labels": return noItems;
+      case "/api/v1/limits/ratings": return { items: [{
+        country: "US", ratings: [{ rating: "G", age: 0 }, { rating: "PG", age: 8 }, { rating: "PG-13", age: 13 }, { rating: "R", age: 17 }],
+      }] } satisfies Schema["RatingSystems"];
+    }
+    const accountPath = /^\/api\/v1\/accounts\/([^/]+)(\/sessions)?$/.exec(path);
+    if (accountPath) {
+      const found = accounts.find(({ id }) => id === accountPath[1]);
+      if (found) return accountPath[2] ? (found.home ? [browserSession(current)] : []) : found;
+    }
+    const profilePath = /^\/api\/v1\/profiles\/([^/]+)(?:\/(libraries|limits|sees|sees\/check))?$/.exec(path);
+    if (profilePath) {
+      const found = [...household, guest].find(({ id }) => id === profilePath[1]);
+      if (!found) return;
+      const month = currentMonth();
+      const age = profileAge(found.id, clock.birthday, month);
+      if (current !== ownerId && ["limits", "sees", "sees/check"].includes(profilePath[2] ?? "")) return;
+      switch (profilePath[2]) {
+        case "libraries": return { ...libraryList, own_order: false } satisfies Schema["ProfileLibrariesView"];
+        case "limits": {
+          return {
+            profile: found.id, role: found.role, rating_unknown: false, limits: {
+              age: found.id === childId ? clock.birthday : null, away: true, away_quality: "original", conversion: true, downloads: false,
+              hidden: [], libraries: null, live_groups: null, live_tv: { watch: ageAllowsLive(age), record: found.role === "owner" },
+              show: "as_well", shown: [], streams: 3, subtitles: true, unrated: age === null,
+            },
+            month,
+          } satisfies Schema["ProfileLimitsInfo"];
+        }
+        case "sees": {
+          const works = visibleMovies(age).length + Number(seesShow(age));
+          const lines = age === null ? [] : [
+            { kind: "age", text: "Works rated for age " + age + " and under." },
+            { kind: "unrated", text: "Unrated works are hidden." },
+          ];
+          return { profile: found.id, name: found.name, works, of: movies.works + shows.works, lines } satisfies Schema["Sees"];
+        }
+        case "sees/check": {
+          const q = query.get("q")?.trim().toLowerCase();
+          if (!q) return noItems;
+          const titles = [...films.filter(({ episode }) => episode === null), { id: "caminandes", title: "Caminandes", year: 2013 }];
+          const items = titles.filter(({ title }) => title.toLowerCase().includes(q)).map(({ id, title, year }) => {
+            const rating = (id === "caminandes" ? showMetadata : titleMetadata[id])?.contentRating;
+            const sees = withinAge(rating, age);
+            const reasons = sees ? [] : [{ against: true, text: "Rated " + rating + ", above " + found.name + "’s age limit of " + age + "." }];
+            return { id, title, year, sees, reasons } satisfies Schema["CheckedWork"];
+          });
+          return { items };
+        }
+        default: return found;
+      }
+    }
+  }
+
+  return { householdProfile, signedIn, householdRead };
+}

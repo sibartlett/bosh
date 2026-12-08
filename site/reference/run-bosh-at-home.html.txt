@@ -1,0 +1,10 @@
+  <section class="setup" id="setup" aria-labelledby="setup-title">
+    <div class="shell">
+      <h2 id="setup-title">Run Bosh at home.</h2>
+      <div>
+        <p>Set up Bosh with Docker or the Synology package. Keep a backup of your server so you can restore it when you need to.</p>
+        <div class="links"><a class="button" href="../../deploy/docker/README.md">Docker setup</a><a href="../../deploy/synology/README.md">Synology setup</a></div>
+        <small>Open source under the AGPL. Currently in development.</small>
+      </div>
+    </div>
+  </section>

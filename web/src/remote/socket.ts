@@ -127,6 +127,15 @@ function relist(next: Target[]) {
   });
 }
 
+let localCommand: ((target: string, command: Command) => Promise<void>) | undefined;
+
+/** Supplies devices and a command handler for a client running without a remote socket. */
+export function setLocalTargets(targets: Target[], command: (target: string, command: Command) => Promise<void>) {
+  localCommand = command;
+  update({ online: true });
+  relist(targets);
+}
+
 /** The tab's socket, and what it's waiting on. */
 let socket: WebSocket | null = null;
 let wanted = false;
@@ -413,6 +422,7 @@ export function profileSwitched() {
 
 /** Sends `command` to `target`: settles once the server says it reached it, or why not. */
 export function sendCommand(target: string, command: Command): Promise<void> {
+  if (localCommand) return localCommand(target, command);
   const id = nextId++;
   return new Promise((resolve, reject) => {
     if (!send({ type: "command", id, target, command })) {

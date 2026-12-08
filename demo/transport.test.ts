@@ -1,0 +1,224 @@
+import { expect, setSystemTime, test } from "bun:test";
+import { createTransport } from "./transport";
+import media from "./media.json";
+import { liveLineup } from "./schedule";
+import { profileAge } from "./household";
+import { createDemoClock, type DemoClock } from "./clock";
+
+const assets = Object.fromEntries(media.map(({ id }) => [
+  id, { duration: 100_000, width: 1280, height: 720, segments: liveLineup.includes(id) ? Array(50).fill(2000) : undefined },
+]));
+const transport = (clock?: DemoClock) => createTransport(assets, Promise.resolve(true), undefined, clock);
+const url = (path: string) => `https://demo.example/api/v1${path}`;
+
+test("the demo opens as the owner and exposes the household profiles", async () => {
+  const fetch = transport();
+  const me = await (await fetch(url("/me"))).json();
+  const setup = await (await fetch(url("/server/setup"))).json();
+  const picks = await (await fetch(url("/account/profiles"))).json();
+  expect(setup.finished).toBe(true);
+  expect(me.profile.role).toBe("owner");
+  expect(picks.filter((pick) => pick.current).map((pick) => pick.id)).toEqual([me.profile.id]);
+  expect(picks.map((pick) => pick.name)).toEqual(["Alex", "Riley", "Maya"]);
+  expect(picks.map((pick) => pick.picture)).toEqual(["alex", "riley", "maya"].map((name) => `/demo/avatars/${name}.webp`));
+  expect(me.profile.picture).toBe(picks.find((pick) => pick.current).picture);
+  const guest = await (await fetch(url("/accounts/demo-guest"))).json();
+  expect(guest.profiles[0].picture).toBe("/demo/avatars/sam.webp");
+});
+
+test("admin, account and casting reads describe the same sample household", async () => {
+  const fetch = transport();
+  for (const path of [
+    "/account", "/account/apps", "/accounts/demo-account", "/profiles/demo-riley/limits", "/profiles/demo-riley/sees",
+    "/server/settings", "/server/backups", "/libraries/movies", "/live/lineup", "/live/rules", "/activity/history",
+  ]) {
+    const response = await fetch(url(path));
+    expect(response.status, path).toBe(200);
+    expect(await response.json()).toBeTruthy();
+  }
+  const { devices } = await (await fetch(url("/cast/devices"))).json();
+  const added = await (await fetch(url("/network/devices"))).json();
+  expect(devices.map((device) => device.protocol)).toEqual(["cast", "airplay"]);
+  expect(added.map((device) => device.device)).toEqual(devices.map((device) => device.id));
+});
+
+test("the demo refuses unimplemented server mutations", async () => {
+  const response = await transport()(url("/server/settings"), { method: "PUT", body: "{}" });
+  expect(response.status).toBe(403);
+});
+
+test("Maya's birthday limits browsing and playback without exposing the birthday to Maya", async () => {
+  setSystemTime(new Date(2026, 11, 7, 12));
+  try {
+    const clock = createDemoClock();
+    const fetch = transport(clock);
+    const get = async (path: string) => (await fetch(url(path))).json();
+    const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
+    const maya = "demo-jamie";
+    const limits = await get(`/profiles/${maya}/limits`);
+    expect(limits.limits.age).toEqual({ how: "birthday", month: 12, year: 2018 });
+    expect(profileAge(maya, clock.birthday, { month: 11, year: 2027 })).toBe(8);
+    expect(profileAge(maya, clock.birthday, { month: 12, year: 2027 })).toBe(9);
+    expect(profileAge(maya, clock.birthday, { month: 12, year: 2039 })).toBeNull();
+    expect((await get(`/profiles/${maya}/sees`))).toMatchObject({ name: "Maya", works: 8, of: 16 });
+    expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0]).toMatchObject({ id: "sprite-fright", sees: false });
+    expect((await post("/auth/switch", { profile: maya })).status).toBe(200);
+    expect((await fetch(url(`/profiles/${maya}/limits`))).status).toBe(404);
+    expect((await get("/libraries/movies/works")).items.map(({ id }) => id)).toEqual([
+      "coffee-run", "wing-it", "spring", "big-buck-bunny", "glass-half", "the-daily-dweebs", "singularity",
+    ]);
+    expect((await get("/home")).featured.map(({ work }) => work.id)).toEqual([
+      "wing-it", "singularity", "spring", "big-buck-bunny", "coffee-run", "glass-half",
+    ]);
+    expect((await get("/search?q=sprite")).titles).toEqual([]);
+    expect((await get("/collections/demo-open-movies")).count).toBe(7);
+    expect((await get("/playlists/demo-animation/entries")).items).toHaveLength(10);
+    expect((await fetch(url("/works/sprite-fright"))).status).toBe(404);
+    expect((await fetch(url("/people/ian-hubert"))).status).toBe(404);
+    expect((await post("/play", { work: "tears-of-steel" })).status).toBe(404);
+    expect((await post("/play", { work: "llamigos" })).status).toBe(200);
+    expect((await fetch(url("/live/groups"))).status).toBe(403);
+    expect((await post("/auth/switch", { profile: "demo-profile" })).status).toBe(200);
+    expect((await get("/libraries/movies/works")).total).toBe(15);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a saved demo clock keeps history fixed while birthday limits advance", async () => {
+  setSystemTime(new Date(2026, 11, 7, 12));
+  try {
+    const clock = createDemoClock();
+    const snapshot = async (fetch: typeof globalThis.fetch) => {
+      const get = async (path: string) => (await fetch(url(path))).json();
+      return {
+        log: (await get("/server/logs")).lines[0].time,
+        history: (await get("/activity/history")).items[0].started,
+        playlist: (await get("/playlists/demo-animation")).updated,
+        account: (await get("/account")).created,
+        birthday: (await get("/profiles/demo-jamie/limits")).limits.age,
+      };
+    };
+    const before = await snapshot(transport(clock));
+    expect(before.log).toBe(new Date(clock.startedAt - 42 * 60_000).toISOString());
+    expect(before.history).toBe(new Date(clock.startedAt - 2 * 3_600_000).toISOString());
+
+    setSystemTime(new Date(2027, 11, 1, 12));
+    const reopened = transport(clock);
+    expect(await snapshot(reopened)).toEqual(before);
+    const sees = await (await reopened(url("/profiles/demo-jamie/sees"))).json();
+    expect(sees.lines[0].text).toBe("Works rated for age 9 and under.");
+
+    const fresh = await snapshot(transport(createDemoClock()));
+    expect(fresh.birthday).toEqual({ how: "birthday", month: 12, year: 2019 });
+    expect(fresh.history).not.toBe(before.history);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("the expanded catalog supports browsing, genres and 720p playback", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const { featured, rows } = await get("/home");
+  expect(featured.map(({ work }) => work.id)).toEqual([
+    "wing-it", "singularity", "charge", "spring", "big-buck-bunny", "sprite-fright",
+  ]);
+  const continuing = rows.find(({ kind }) => kind === "continue_watching").items;
+  expect(continuing.map(({ id }) => id)).toEqual(["coffee-run", "sintel", "gran-dillama"]);
+  expect(continuing.every(({ resume }) => resume.position_ms > 0)).toBe(true);
+  expect(continuing[2].episode).toMatchObject({ show: "caminandes", season: 1, number: 2 });
+  const { items, total } = await get("/libraries/movies/works");
+  expect(items.map((work) => work.id)).toEqual([
+    "coffee-run", "wing-it", "charge", "spring", "big-buck-bunny", "sprite-fright", "tears-of-steel", "glass-half",
+    "elephants-dream", "sintel", "cosmos-laundromat", "the-daily-dweebs", "hero", "agent-327", "singularity",
+  ]);
+  expect(items.every((work) => work.listable && work.poster.address.includes(`/${work.id}-poster.`))).toBe(true);
+  const agent = await get("/works/agent-327");
+  expect(agent.poster.address).toEndWith("/media/agent-327-poster.webp");
+  expect(agent.backdrop.address).toEndWith("/media/agent-327.jpg");
+  expect(liveLineup).not.toContain("agent-327");
+  expect((await get("/collections/demo-open-movies/works")).total).toBe(total);
+  expect((await get("/libraries/movies/genres")).items).toContainEqual({ name: "Science Fiction", count: 4 });
+  expect((await get("/libraries/movies/works?genre=Science+Fiction")).items.map((work) => work.id)).toEqual([
+    "charge", "tears-of-steel", "elephants-dream", "singularity",
+  ]);
+  const season = await get("/shows/caminandes/seasons/1");
+  expect(season.episodes.map((episode) => [episode.number, episode.id])).toEqual([
+    [1, "llama-drama"], [2, "gran-dillama"], [3, "llamigos"],
+  ]);
+
+  const play = await fetch(url("/play"), { method: "POST", body: JSON.stringify({ work: "tears-of-steel" }) });
+  expect(play.status).toBe(200);
+  expect((await play.json()).url).toEndWith("/media/tears-of-steel-720p.mp4");
+});
+
+test("casting a channel takes over local playback and channel stepping wraps", async () => {
+  const device = "cast:demo-den";
+  const channel = { id: "animation-shorts", name: "Animation Shorts", number: "101" };
+  const started = { device, channel, session: "demo-cast" };
+  const fetch = createTransport(assets, Promise.resolve(true), {
+    start: (id, channelId) => id === device && channelId === channel.id ? started : undefined,
+    step: (id) => id === device ? started : undefined,
+    clear: () => {},
+  });
+  const post = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
+  const watching = await (await post(`/live/channels/${channel.id}/watch`, {})).json();
+  const invalid = await post("/cast/channel", { device: "missing", channel: channel.id, replaces: watching.session });
+  expect(invalid.status).toBe(404);
+  expect((await post(`/live/sessions/${watching.session}/report`, { state: "playing" })).status).toBe(200);
+  const cast = await post("/cast/channel", { device, channel: channel.id, replaces: watching.session });
+  expect(await cast.json()).toEqual(started);
+  expect((await post(`/live/sessions/${watching.session}/report`, { state: "playing" })).status).toBe(410);
+  expect(await (await post("/cast/channel/step", { device, direction: "next" })).json()).toEqual(started);
+});
+
+test("every title has an age rating and credits that link back to its work", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  for (const id of [...media.map(({ id }) => id), "caminandes"]) {
+    const work = await get(`/works/${id}`);
+    expect(work.content_rating).toMatch(/^(All ages|7\+|13\+|16\+)$/);
+    expect(work.credits.length).toBeGreaterThan(0);
+    for (const { person, name, role, character } of work.credits) {
+      const detail = await get(`/people/${person}`);
+      expect(detail.name).toBe(name);
+      expect(detail.works.find(({ work }) => work.id === id)?.roles).toContainEqual({
+        role, ...(character ? { character } : {}),
+      });
+    }
+  }
+  const search = await get("/search?q=hjalti+hjal");
+  expect(search.people).toContainEqual({ id: "hjalti-hjalmarsson", name: "Hjalti Hjálmarsson", role: "director", works: 6 });
+  const tears = await get("/works/tears-of-steel");
+  expect(tears.credits[0]).toMatchObject({ name: "Derek de Lint", role: "cast", character: "Old Thom" });
+  expect(tears.copies[0].audio_tracks[0].language).toBe("eng");
+  expect((await get("/works/tears-of-steel/fields")).fields).toContainEqual({
+    field: "date", value: "2012-09-26", source: "local",
+  });
+  expect((await get("/works/sprite-fright/fields")).fields).toContainEqual({
+    field: "content_rating", value: "16+", source: "generated",
+  });
+  expect((await get("/shows/caminandes")).content_rating).toBe("7+");
+  const artwork = await get("/works/tears-of-steel/artwork");
+  expect(artwork.kinds.map(({ kind, options }) => [kind, options[0].address])).toEqual([
+    ["poster", tears.poster.address], ["backdrop", tears.backdrop.address],
+  ]);
+});
+
+test("admin logs show sample activity and TMDB exposes only a masked key", async () => {
+  const fetch = transport();
+  const server = await (await fetch(url("/server/logs?area=live&level=warn"))).json();
+  expect(server.lines.map((line) => line.level)).toEqual(["warn"]);
+  expect(server.counts).toEqual({ all: 3, warnings: 1, errors: 0 });
+
+  const transcoder = await (await fetch(url("/server/logs?log=transcoder&q=Coffee+Run"))).json();
+  expect(transcoder.lines).toHaveLength(2);
+  const request = transcoder.lines.find((line) => line.request)?.request;
+  const requestLogs = await (await fetch(url(`/server/logs/requests/${request}`))).json();
+  expect(new Set(requestLogs.lines.map((line) => line.log))).toEqual(new Set(["server", "transcoder"]));
+
+  const { items } = await (await fetch(url("/connections"))).json();
+  const tmdb = items.find((item) => item.integration === "tmdb");
+  expect(tmdb).toMatchObject({ secrets_set: ["api_key"], secret_endings: { api_key: "d3a0" }, config: {}, health: { state: "online" } });
+});

@@ -4,7 +4,7 @@
 // uploading a backup file, waiting for the server to come back on the
 // restored backup, and the note the sign-in page reads to say it was
 // restored.
-import { api, call, confirming, Failure } from "../api";
+import { api, call, confirming, Failure, fetchApi } from "../api";
 import { date, daysFrom, timeOfDay } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -66,7 +66,7 @@ export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uplo
       "Content-Type": "application/octet-stream",
     });
     if (setupCode !== undefined) headers.set("X-Setup-Code", setupCode);
-    return globalThis.fetch(
+    return fetchApi(
       new Request(`${globalThis.location?.origin ?? ""}${path}`, {
         method: "POST",
         body: file,

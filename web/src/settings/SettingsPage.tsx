@@ -6,7 +6,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
-import { isAdmin, type Me } from "../api";
+import { isAdmin, fetchApi, type Me } from "../api";
 import { useTranslation } from "react-i18next";
 import { cx, EmptyState, Icon, PHONE, useMediaQuery } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
@@ -222,7 +222,7 @@ const playingQuery = {
       headers: { "X-Requested-With": "web" },
       credentials: "same-origin",
     });
-    const response = await globalThis.fetch(request);
+    const response = await fetchApi(request);
     if (!response.ok) return 0;
     const body = (await response.json()) as { items?: unknown[] };
     return Array.isArray(body.items) ? body.items.length : 0;
