@@ -332,6 +332,11 @@ transcoder and the web app it embeds:
   correctness and a security review (`/code-review` and `/security-review`
   in Claude Code, or a person), and what they find is fixed, or answered
   in the pull request, before it's opened.
+- **Simplified first**: a change that adds code has one pass for reuse
+  and simplicity (`/simplify`) before the first review: delegates write
+  helpers the code already has. It changes the code, so it comes before
+  the review that checks it. A change that mostly deletes or rewords
+  skips it.
 - **In rounds**: the first review is of the whole change (`/code-review
   xhigh`); its fixes are reviewed again on their own (`high`), and so on
   until a round finds nothing important, at most three rounds. Fixes are
