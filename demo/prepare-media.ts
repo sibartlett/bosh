@@ -7,11 +7,13 @@ import {
   artworkFile,
   liveFolder,
   mediaIndex,
+  pictureWidths,
   previewColumns,
   previewInterval,
   previewRows,
   previewSet,
   previewWidth,
+  sizedFile,
   stillFile,
   videoFile,
   videoHeight,
@@ -22,7 +24,7 @@ import { liveLineup } from "./schedule";
 const output = join(import.meta.dir, "public", "media");
 await mkdir(output, { recursive: true });
 // A run stopped part way leaves its staging folder; clear them so none is published.
-for (const left of new Bun.Glob(".{artwork,encode,segments,previews}-*").scanSync({
+for (const left of new Bun.Glob(".{artwork,encode,segments,previews,sizes}-*").scanSync({
   cwd: output,
   dot: true,
   onlyFiles: false,
@@ -265,6 +267,44 @@ async function preparePreviews(id: string, video: string, width: number, height:
   return (await Bun.file(made).json()) as { count: number; sheets: number };
 }
 
+/**
+ * WebP copies of a poster or backdrop at each of the client's widths
+ * narrower than it, never wider: what `?width=` gets in place of the whole
+ * picture. Made again when the picture is newer than its copies.
+ */
+async function prepareSizes(file: string) {
+  const source = join(output, file);
+  const [width] = (
+    await run(["ffprobe", "-v", "error", "-show_entries", "stream=width", "-of", "csv=p=0", source])
+  ).split(/\s/);
+  if (!(Number(width) > 0)) throw new Error(`No width found for ${file}`);
+  const changed = Bun.file(source).lastModified;
+  for (const size of pictureWidths.filter((size) => size < Number(width))) {
+    const destination = join(output, sizedFile(file, size));
+    const made = Bun.file(destination);
+    if ((await made.exists()) && made.lastModified >= changed) continue;
+    await withStaging(".sizes-", async (staging) => {
+      const image = join(staging, "sized.webp");
+      await run([
+        "cwebp",
+        "-quiet",
+        "-q",
+        "80",
+        "-m",
+        "6",
+        "-sharp_yuv",
+        "-resize",
+        String(size),
+        "0",
+        source,
+        "-o",
+        image,
+      ]);
+      await rename(image, destination);
+    });
+  }
+}
+
 const assets: Assets = {};
 for (const film of media) {
   const video = join(output, videoFile(film.id));
@@ -303,4 +343,9 @@ for (const film of media) {
   };
 }
 for (const picture of artwork) await prepareArtwork(picture);
+const pictures = new Set([
+  ...media.filter((film) => !film.original).map((film) => stillFile(film.id)),
+  ...artwork.filter(({ kind }) => kind !== "portrait").map((picture) => artworkFile(picture)),
+]);
+for (const file of pictures) await prepareSizes(file);
 await Bun.write(join(output, mediaIndex), JSON.stringify(assets));
