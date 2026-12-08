@@ -27,7 +27,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { count } from "../../format";
 import { useRemote } from "../../remote/socket";
-import { Icon } from "../../ui";
+import { Icon, matches } from "../../ui";
 import { onTv } from "../../shell/tv";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../parts";
@@ -51,7 +51,6 @@ import {
   type Section,
 } from "./views";
 
-const matches = (query: string) => typeof globalThis.matchMedia === "function" && globalThis.matchMedia(query).matches;
 /** A phone: up to 680px wide, not a TV. */
 const onPhone = () => !onTv() && matches("(max-width: 680px)");
 /** A phone, or a short window (a phone on its side): the guide fills the window. */

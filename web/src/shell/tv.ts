@@ -7,6 +7,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
+import { prefersStill } from "../ui/media";
 import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
@@ -151,7 +152,7 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
 function move(el: HTMLElement, key: string) {
   el.focus({ preventScroll: true });
   const vertical = key === "ArrowUp" || key === "ArrowDown";
-  const smooth = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const smooth = !prefersStill();
   el.scrollIntoView?.({
     block: vertical ? "center" : "nearest",
     inline: "nearest",

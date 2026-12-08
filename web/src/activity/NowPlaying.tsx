@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isAdmin, type Me } from "../api";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Problem, Skeleton, Notice, EmptyState } from "../ui";
+import { EmptyState, Notice, prefersStill, Problem, Skeleton } from "../ui";
 import { useSay } from "../settings/common";
 import { mbpsOf, sessionsQuery, type Session, type Sessions } from "./data";
 import { SessionCard } from "./SessionCard";
@@ -62,7 +62,7 @@ export function NowPlaying() {
     setStopping(null);
     setDone(result.words);
     say(result.words);
-    const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    const reduced = prefersStill();
     const drop = () => {
       setLeaving((was) => new Set(was).add(session.id));
       void sessions.refetch();

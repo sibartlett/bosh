@@ -22,7 +22,7 @@ import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import { locale } from "../i18n";
-import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
+import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, prefersStill, ServerBar } from "../ui";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
@@ -167,7 +167,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     // A short window keeps to the icons: nothing moves.
     if (shortWindow()) return;
     clearTimeout(movingEnds.current);
-    const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
+    const still = prefersStill();
     setMoving(!still);
     if (!still) movingEnds.current = setTimeout(settled, 400);
     toggleSidebar();

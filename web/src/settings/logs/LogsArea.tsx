@@ -12,7 +12,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -30,9 +29,11 @@ import {
   Field,
   Icon,
   Notice,
+  PHONE,
   Problem,
   Skeleton,
   Spinner,
+  useMediaQuery,
 } from "../../ui";
 import { AreaHead, asError, useSay } from "../common";
 import {
@@ -62,20 +63,6 @@ import {
 } from "./data";
 import "./logs.css";
 import { placeName, PlacesCredit } from "../../places";
-
-/** Phones scroll the page; wider screens, the lines' own area (DESIGN.md#breakpoints). */
-const PHONE = "(max-width: 680px)";
-
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = globalThis.matchMedia?.(PHONE);
-      query?.addEventListener("change", changed);
-      return () => query?.removeEventListener("change", changed);
-    },
-    () => globalThis.matchMedia?.(PHONE).matches ?? false,
-  );
-}
 
 /** Lines kept while following, at most: the oldest go, and load again when scrolled to. */
 const KEPT = 5000;
@@ -141,7 +128,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const setFilters = props.setFilters;
   const { t } = useTranslation("settings");
   const say = useSay();
-  const phone = usePhone();
+  // Phones scroll the page; wider screens, the lines' own area.
+  const phone = useMediaQuery(PHONE);
   const tv = useMemo(() => isTv(), []);
   const [page, setPage] = useState<Loaded | null>(null);
   const [error, setError] = useState<Error | null>(null);

@@ -9,7 +9,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { count, duration } from "../format";
 import { moveQuery } from "../movingIn/data";
-import { Problem, Skeleton, Stale } from "../ui";
+import { prefersStill, Problem, Skeleton, Stale } from "../ui";
 import { jobsQuery, timeOf } from "./data";
 import { cardModels, groupOf, GROUPS, TaskRow, useRetriesSaid } from "./TaskCards";
 import { TaskHistory } from "./TaskHistory";
@@ -50,7 +50,7 @@ export function Tasks() {
     if (!toHistory) return;
     const head = historyHead.current;
     if (!head) return;
-    const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const still = prefersStill();
     head.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
     head.focus({ preventScroll: true });
   }, [toHistory]);

@@ -6,12 +6,12 @@
 // beside the one open, or on phones the list as a page of its own, as
 // Settings has. Loaded on demand.
 import { useQuery } from "@tanstack/react-query";
-import { useSyncExternalStore, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
-import { buttonClass, cx, EmptyState, Icon } from "../ui";
+import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery } from "../ui";
 import { AppsArea } from "./AppsArea";
 import { areasOf, groups, opens, picksQuery, roleName, type AreaId } from "./data";
 import { ProfileArea } from "./ProfileArea";
@@ -19,20 +19,6 @@ import { ProfileEdit, ProfilesArea } from "./ProfilesArea";
 import { QuickConnectArea } from "./QuickConnectArea";
 import { SessionsArea } from "./SessionsArea";
 import { SignInArea } from "./SignInArea";
-
-/** Phones list the areas as a page of their own (DESIGN.md#breakpoints). */
-const phone = "(max-width: 680px)";
-
-function usePhone(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const query = globalThis.matchMedia?.(phone);
-      query?.addEventListener("change", changed);
-      return () => query?.removeEventListener("change", changed);
-    },
-    () => globalThis.matchMedia?.(phone).matches ?? false,
-  );
-}
 
 export default function AccountPage({ me }: { me: Me }) {
   return (
@@ -65,7 +51,8 @@ export default function AccountPage({ me }: { me: Me }) {
 
 /** The areas, as a page of their own on phones; else Profile. */
 function Index({ me }: { me: Me }) {
-  const onPhone = usePhone();
+  // Phones list the areas as a page of their own.
+  const onPhone = useMediaQuery(PHONE);
   const { t } = useTranslation("account");
   if (!onPhone) return <Navigate to="/account/profile" replace />;
   return (

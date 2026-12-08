@@ -10,6 +10,7 @@ export { controlClass, Field, fieldsOf, type ControlProps } from "./Field";
 export { FolderPicker } from "./FolderPicker";
 export { Icon, kindIcon, type IconName } from "./Icon";
 export { LoadBoundary } from "./LoadBoundary";
+export { matches, PHONE, prefersStill, useMediaQuery } from "./media";
 export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";
 export { BrandIcon, Logo } from "./Logo";
 export { Menu, menuItemClass, useDismiss } from "./Menu";

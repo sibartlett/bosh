@@ -20,12 +20,13 @@ import {
   EmptyState,
   Icon,
   LoadMore,
+  type Paged,
   pagesItems,
+  prefersStill,
   Problem,
   Skeleton,
   Spinner,
   VirtualList,
-  type Paged,
 } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { timeOfDay, timeSpan } from "../player/data";
@@ -241,7 +242,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
     const card = document.getElementById(`lv-clash-card-${shown.id}`);
     card?.scrollIntoView?.({
       block: "start",
-      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      behavior: prefersStill() ? "auto" : "smooth",
     });
     card?.focus({ preventScroll: true });
   }, [shown]);
