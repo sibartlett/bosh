@@ -3,7 +3,8 @@ import { casting, devices } from "./devices";
 import { libraries, ownerId, serverName, zone } from "./household";
 import { episodeCount, movies, showTitle } from "./catalog";
 import { day, hour, noItems, relativeTime } from "./clock";
-import { channel, channelGroup } from "./live";
+import { channel } from "./live";
+import { channelGroups, lineup as channels } from "./schedule";
 
 type Schema = components["schemas"];
 type ReadBody<T> = T extends { get: { responses: { 200: { content: { "application/json": infer Body } } } } }
@@ -219,9 +220,9 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
           id: "demo-provider",
           name: "Bosh Demo Channels",
           integration: "hdhomerun",
-          channels: 1,
+          channels: channels.length,
           choosing: false,
-          groups: 1,
+          groups: channelGroups.length,
           in_use: [],
           large: false,
           new_groups: 0,
@@ -240,44 +241,40 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
           id: "demo-guide",
           integration: "xmltv",
           name: "Animation Shorts Guide",
-          channels: 1,
-          used_by: 1,
+          channels: channels.length,
+          used_by: channels.length,
           position: 0,
           refreshed: startedAt - hour,
         },
       ],
     },
     "/api/v1/live/admin/groups": {
-      items: [
-        {
-          ...channelGroup,
-          renamed: false,
-          hidden: false,
-          is_new: false,
-          start_here: true,
-          channels: 1,
-          providers: [],
-        },
-      ],
+      items: channelGroups.map((group, index) => ({
+        ...group,
+        renamed: false,
+        hidden: false,
+        is_new: false,
+        start_here: index === 0,
+        channels: channels.filter((c) => c.group === group.id).length,
+        providers: [],
+      })),
     },
     "/api/v1/live/lineup": {
-      counts: { all: 1, shown: 1, hidden: 0, no_guide: 0, offline: 0 },
-      total: 1,
-      items: [
-        {
-          id: channel.id,
-          number: channel.number,
-          name: channel.name,
-          shown: true,
-          hidden: false,
-          offline: false,
-          logo: false,
-          twin: false,
-          set: [],
-          feeds: [],
-          apart: [],
-        },
-      ],
+      counts: { all: channels.length, shown: channels.length, hidden: 0, no_guide: 0, offline: 0 },
+      total: channels.length,
+      items: channels.map((channel) => ({
+        id: channel.id,
+        number: channel.number,
+        name: channel.name,
+        shown: true,
+        hidden: false,
+        offline: false,
+        logo: false,
+        twin: false,
+        set: [],
+        feeds: [],
+        apart: [],
+      })),
     },
     "/api/v1/live/discover": noItems,
     "/api/v1/live/schedule": { items: [scheduled] },

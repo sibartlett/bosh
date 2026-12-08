@@ -373,3 +373,53 @@ test("undo puts back only the mark, refuses what changed since, and leaves what 
     expect((await answer.json()).code).toBe("bad_request");
   }
 });
+
+test("the guide pages through every channel, by group, search, number and favorites", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (method: string, path: string, body?: unknown) =>
+    fetch(url(path), { method, body: body === undefined ? undefined : JSON.stringify(body) });
+  const window = `from=${Date.now()}&to=${Date.now() + 3 * 3_600_000}`;
+
+  const groups = await get("/live/groups");
+  const all = groups.items.reduce((sum: number, group: { channels: number }) => sum + group.channels, 0);
+  expect(groups.items.length).toBeGreaterThan(1);
+  expect(all).toBeGreaterThanOrEqual(24);
+
+  const first = await get(`/live/guide?${window}&limit=10`);
+  expect(first.total).toBe(all);
+  expect(first.rows.length).toBe(10);
+  expect(first.rows.every((row: { programs: unknown[] }) => row.programs.length > 0)).toBe(true);
+  const second = await get(`/live/guide?${window}&limit=10&cursor=${first.next}`);
+  expect(second.rows[0].channel.id).not.toBe(first.rows[0].channel.id);
+
+  const group = groups.items[1];
+  const grouped = await get(`/live/guide?${window}&group=${group.id}`);
+  expect(grouped.total).toBe(group.channels);
+  expect(grouped.next).toBeNull();
+
+  const found = await get(`/live/channels?q=night`);
+  expect(found.items.map((channel: { name: string }) => channel.name)).toContain("Night Owl");
+  const place = await get(`/live/channels/place?number=${second.rows[0].channel.number}`);
+  expect(place.place).toBe(10);
+
+  const starred = second.rows[0].channel.id;
+  await send("PUT", `/live/channels/${starred}/favorite`);
+  const favorites = await get(`/live/guide?${window}&favorites=true`);
+  expect(
+    favorites.rows.map((row: { channel: { id: string; favorite: boolean } }) => [row.channel.id, row.channel.favorite]),
+  ).toEqual([[starred, true]]);
+  expect((await get("/live/groups")).favorites).toBe(1);
+  await send("DELETE", `/live/channels/${starred}/favorite`);
+  expect((await get("/live/groups")).favorites).toBe(0);
+
+  const watching = await (await send("POST", `/live/channels/${starred}/watch`, {})).json();
+  expect(watching.stream).toEndWith(`/live/${starred}.m3u8`);
+  expect(watching.state.channel.id).toBe(starred);
+  expect((await get(`/live/channels?recent=true`)).items[0].id).toBe(starred);
+
+  expect(await (await send("PUT", "/live/pins", { groups: [group.id, "nope"] })).json()).toEqual({
+    groups: [group.id],
+  });
+  expect(await get("/live/start")).toMatchObject({ groups: [group.id], pinned: true, recent: true });
+});

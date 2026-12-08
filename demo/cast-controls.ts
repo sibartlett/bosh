@@ -4,8 +4,7 @@ import type { components } from "../web/src/schema";
 import { newUuid } from "../web/src/profile";
 import type { Assets } from "./catalog";
 import { devices } from "./devices";
-import { channel } from "./live";
-import { schedule } from "./schedule";
+import { lineup, schedule } from "./schedule";
 
 type Schema = components["schemas"];
 /** What a device can do while it plays a work rather than the channel. */
@@ -23,12 +22,12 @@ const targets = devices.map((device, index): Target => ({
 
 export interface LiveCasting {
   start(device: string, channelId: string): Schema["ChannelCastStarted"] | undefined;
-  step(device: string): Schema["ChannelCastStarted"] | undefined;
+  step(device: string, direction: Schema["StepDirection"]): Schema["ChannelCastStarted"] | undefined;
   clear(): void;
 }
 
 export function startDevices(assets: Assets): LiveCasting {
-  const clock = schedule(assets);
+  const clocks = schedule(assets);
   let listed = targets;
   const casting = new Map<string, Schema["ChannelCastStarted"]>();
   const findTarget = (device: string) => listed.find((target) => target.id === device || target.device === device);
@@ -37,12 +36,17 @@ export function startDevices(assets: Assets): LiveCasting {
   function publish() {
     clearTimeout(boundary);
     if (casting.size > 0) {
+      // Each device shows its channel's program, until the first of them ends.
       const now = Date.now();
-      const programme = clock.programmes(now, now + 1)[0]!;
-      listed = listed.map((target) =>
-        casting.has(target.id) ? { ...target, state: { ...target.state, title: programme.title } } : target,
-      );
-      boundary = setTimeout(publish, Math.max(1, programme.stop - now));
+      let next = Infinity;
+      listed = listed.map((target) => {
+        const cast = casting.get(target.id);
+        const programme = cast && clocks.channel(cast.channel.id)?.programmes(now, now + 1)[0];
+        if (!programme) return target;
+        next = Math.min(next, programme.stop);
+        return { ...target, state: { ...target.state, title: programme.title } };
+      });
+      if (next < Infinity) boundary = setTimeout(publish, Math.max(1, next - now));
     }
     setLocalTargets(listed, commandHandler);
   }
@@ -107,9 +111,10 @@ export function startDevices(assets: Assets): LiveCasting {
   return {
     start(device, channelId) {
       const target = findTarget(device);
-      if (!target || channelId !== channel.id) return;
+      const channel = lineup.find((c) => c.id === channelId);
+      if (!target || !channel) return;
       const already = casting.get(target.id);
-      if (already) return already;
+      if (already?.channel.id === channel.id) return already;
       const started = {
         device: target.id,
         channel: { id: channel.id, name: channel.name, number: channel.number },
@@ -128,10 +133,14 @@ export function startDevices(assets: Assets): LiveCasting {
       );
       return started;
     },
-    step(device) {
-      // There is one channel, so stepping wraps back to it.
+    step(device, direction) {
+      // The lineup's order, round at the ends.
       const target = findTarget(device);
-      return target && casting.get(target.id);
+      const cast = target && casting.get(target.id);
+      if (!cast) return;
+      const at = lineup.findIndex((c) => c.id === cast.channel.id);
+      const next = lineup[(at + (direction === "next" ? 1 : -1) + lineup.length) % lineup.length]!;
+      return this.start(target.id, next.id);
     },
     clear() {
       if (casting.size === 0) return;

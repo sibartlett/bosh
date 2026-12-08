@@ -40,7 +40,7 @@ export function createTransport(
     return { data, views: mediaViews(data, clock.startedAt) };
   };
   let { data, views } = rebuild();
-  const live = liveApi(assets, liveReady);
+  const live = liveApi(assets, liveReady, state, () => save(state, profile));
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, string>();
   const entry = (id: string): Schema["EntryAnswer"] => {
@@ -127,7 +127,7 @@ export function createTransport(
     }
     if (method === "POST" && path === "/api/v1/cast/channel/step") {
       const body = (await request.json()) as Schema["ChannelStepBody"];
-      const started = channelCasting?.step(body.device);
+      const started = channelCasting?.step(body.device, body.direction);
       return started ? json(started) : missing();
     }
     if (method === "POST" && path === "/api/v1/auth/switch") {
@@ -145,7 +145,7 @@ export function createTransport(
       undo.clear();
       profile = next.id;
       // Every key, so nothing of the last profile's stays.
-      Object.assign(state, { ratings: {} }, load(profile));
+      Object.assign(state, { ratings: {}, favorites: [], recentChannels: [], pins: undefined }, load(profile));
       selectProfile(profile);
       return json(signedIn(profile));
     }

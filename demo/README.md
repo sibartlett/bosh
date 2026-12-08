@@ -1,8 +1,8 @@
 # Bosh browser demo
 
 The demo mounts the production web client with a local implementation of the
-Bosh API. This sample household has 15 movies, a three-episode show and a Live TV
-channel. The library includes every released film in Blender Studio's Open
+Bosh API. This sample household has 15 movies, a three-episode show and 28 Live
+TV channels in four groups. The library includes every released film in Blender Studio's Open
 Movies catalog and the first Caminandes short. Playback progress and My List are
 stored in the browser, and Reset demo restores the sample household.
 
@@ -36,7 +36,7 @@ the demo at `/demo/`, and the R2 media bucket.
 
 [media.json](media.json) and [artwork.json](artwork.json) record source files,
 authors and licenses. The media script prepares portrait posters and widescreen
-stills, creates seekable 720p MP4s and packages the live channel lineup as 720p
+stills, creates seekable 720p MP4s and packages the shorts the live channels play as 720p
 HLS segments. Widescreen films keep their original framing in the 1280 × 720
 video. *Agent 327: Operation Barbershop* uses Blender's published 720p video and
 artwork as supplied, with on-demand playback only. These generated files stay
@@ -48,9 +48,13 @@ stream sourced from Blender's PeerTube channel.
 and illustrative demo age ratings. The demo uses those credits on title pages
 and for person search and filmographies.
 
-The guide and the service worker use the same UTC schedule. The channel
-cycles through 60-minute and 30-minute blocks that loop a reel of shorts.
-The next block starts on time, even when the previous reel is mid-clip. The
+The guide and the service worker use the same UTC schedule
+([schedule.ts](schedule.ts)). Every channel plays the same eight shorts, so
+adding channels adds no media: each cycles through its own 30- to 120-minute
+blocks, each looping a reel of some of those shorts, and most are shifted by
+15-minute steps so programs don't all start together. The next block starts on
+time, even when the previous reel is mid-clip. A channel's segment list is laid
+out the first time it's tuned. The
 worker serves a rolling HLS playlist and the host serves the video files.
 Browser Live TV playback needs HTTPS or localhost and an enabled service worker.
 Its playhead can differ from the program clock by a few seconds due to HLS
