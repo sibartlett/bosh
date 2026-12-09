@@ -109,8 +109,6 @@ describe("whether Bosh was had", () => {
     for (const status of [500, 502, 503, 504]) {
       expect(reached(html("<h1>Bad Gateway</h1>", { status })), `${status}`).toBe(false);
     }
-    // A proxy's own page for an address with nothing behind it.
-    expect(reached(html("<h1>Not Found</h1>", { status: 404 }))).toBe(false);
   });
 
   it("is with anything else at its address, passed on as it is", () => {
@@ -171,11 +169,17 @@ describe("opening a page", () => {
     }
   });
 
-  it("passes on a sign-in proxy's redirect", async () => {
+  it("passes on a sign-in proxy's redirect, and what else answers at its address", async () => {
     const { place } = placeWith(server);
     await kept(place);
     const answer = await answerPage(opening("/"), { ...place, fetch: async () => redirect() });
     expect(answer.type).toBe("opaqueredirect");
+    const missing = await answerPage(opening("/grafana/x"), {
+      ...place,
+      fetch: async () => html("nope", { status: 404 }),
+    });
+    expect(missing.status).toBe(404);
+    expect(place.offlineAt).toBeUndefined();
   });
 
   it("is the browser's own early request, where it made one", async () => {

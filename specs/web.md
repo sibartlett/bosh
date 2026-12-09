@@ -259,9 +259,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   navigation; it is the Downloads page, empty until downloads come
   ([considered/web-offline.md](considered/web-offline.md)). "Can't be had"
   is no answer at all, an answer not begun within 5 seconds (a weak
-  signal), a `5xx` (a reverse proxy's 502 with Bosh down), or a page
-  saying there's nothing there (a proxy's own 404: Bosh answers every
-  address of the client with its page). A captive
+  signal), or a `5xx` (a reverse proxy's 502 with Bosh down). A captive
   portal on a train's Wi-Fi shows as no answer: it can't answer for a
   secure address, the only kind the worker runs at, so the browser refuses
   its certificate. Anything else that answers at Bosh's address is passed

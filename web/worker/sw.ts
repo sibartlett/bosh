@@ -15,6 +15,7 @@ import {
   keepBuild,
   type Build,
   type Place,
+  within,
 } from "../src/offline/keep";
 
 declare const self: ServiceWorkerGlobalScope;
@@ -36,13 +37,8 @@ self.addEventListener("fetch", (event) => {
   const kind = handles(event.request, place);
   if (kind === "page") {
     const asked = ask(event.request, place, event.preloadResponse);
-    // Kept alive while it's asked, should the kept page answer first.
-    event.waitUntil(
-      asked.then(
-        () => undefined,
-        () => undefined,
-      ),
-    );
+    // Kept alive while it's asked, should the kept page answer first, for a while.
+    event.waitUntil(within(asked, 30_000));
     event.respondWith(answerPage(event.request, place, answerWithin, asked));
   } else if (kind === "server") event.respondWith(ask(event.request, place, event.preloadResponse));
   else if (kind === "file") event.respondWith(answerFile(event.request, place));

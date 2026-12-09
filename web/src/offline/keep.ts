@@ -90,8 +90,7 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
 
 /**
  * Whether an answer to opening a page came from something at Bosh's
- * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down) or
- * a page saying there's nothing there.
+ * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down).
  * No answer, or none in time, is out of reach before it gets here. A
  * captive portal can't answer for a secure address, the only kind the
  * worker runs at: it shows as no answer, the browser refusing its
@@ -100,11 +99,7 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
  * the API's or media's answers.
  */
 export function reached(answer: Response): boolean {
-  if (answer.type === "error" || answer.status >= 500) return false;
-  // Bosh answers every address of the client with its page, so a page
-  // saying there's nothing there is a proxy's with Bosh gone from behind it.
-  const page = (answer.headers.get("content-type") ?? "").toLowerCase().startsWith("text/html");
-  return !(answer.status === 404 && page);
+  return answer.type !== "error" && answer.status < 500;
 }
 
 /** What `answer` gives if it comes within `ms`, else null; one that fails is null too. */
