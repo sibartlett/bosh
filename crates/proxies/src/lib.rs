@@ -7,9 +7,10 @@
 //! Through a named proxy, the client is the first address from the right of
 //! its forwarded chain (`X-Forwarded-For`, else `Forwarded`'s `for=`) that
 //! isn't a named proxy's, so a client can't name itself by adding to the
-//! chain; and `X-Forwarded-Proto` and `X-Forwarded-Host` (else
-//! `Forwarded`'s `proto=` and `host=`) say what it asked for. From any
-//! other peer those headers are never read.
+//! chain. What it asked for comes from the same headers: with
+//! `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`; with
+//! `Forwarded` alone, its hop's `proto=` and `host=`. From any other peer
+//! those headers are never read.
 //!
 //! A named proxy that gives no address it can be told by (no header, or
 //! `unknown`, or an obfuscated name) gives [`UNKNOWN_CLIENT`]: an outside
@@ -221,20 +222,32 @@ pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, trusted: Arc<T
 async fn find_client(State(trusted): State<Arc<Trusted>>, mut request: Request, next: Next) -> Response {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let client = Client::of(peer, request.headers(), &trusted);
+    // Once a run: an owner who put a proxy on this computer or the home
+    // network in front and didn't name it learns why it's seen as one
+    // client. Only such a peer: anyone on the internet may send the
+    // headers, and the line mustn't be spent on them.
     if let Some(peer) = peer
         && !trusted.contains(peer)
+        && nearby(peer)
         && FORWARDED_HEADERS.iter().any(|name| request.headers().contains_key(name))
         && !TOLD_UNNAMED.swap(true, Ordering::Relaxed)
     {
-        // Once: an owner who put a proxy in front and didn't name it
-        // learns why it's seen as one client, without a line a request.
         tracing::info!(
             %peer,
-            "forwarded headers from a peer not in trusted_proxies are ignored; name a reverse proxy there to see its clients' own addresses"
+            "forwarded headers from a peer not in trusted_proxies are ignored; if this is your reverse proxy, name it there to see each client's own address"
         );
     }
     request.extensions_mut().insert(client);
     next.run(request).await
+}
+
+/// Whether `ip` is this computer's or a local network's: where a reverse
+/// proxy the owner runs would be.
+fn nearby(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+    }
 }
 
 /// One hop of a forwarded chain, as the proxy that added it saw it.
@@ -269,12 +282,14 @@ fn forwarded_hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
         .get_all(header::FORWARDED)
         .iter()
         .flat_map(|value| match std::str::from_utf8(value.as_bytes()) {
-            Ok(text) => unquoted_split(text, ','),
+            // A line that ends inside a quote could hide the proxy's own
+            // element in it: one unknown hop.
+            Ok(text) => unquoted_split(text, ',').unwrap_or_else(|| vec![""]),
             Err(_) => vec![""],
         })
         .map(|element| {
             let mut hop = Hop::default();
-            for pair in unquoted_split(element, ';') {
+            for pair in unquoted_split(element, ';').unwrap_or_default() {
                 let Some((name, value)) = pair.split_once('=') else { continue };
                 let value = unquote(value.trim());
                 let name = name.trim();
@@ -297,8 +312,9 @@ fn first<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
     std::str::from_utf8(value.split(|b| *b == b',').next()?).ok().map(str::trim)
 }
 
-/// `text` split at `separator`, but not inside a quoted string.
-fn unquoted_split(text: &str, separator: char) -> Vec<&str> {
+/// `text` split at `separator`, but not inside a quoted string; none when
+/// a quote isn't closed.
+fn unquoted_split(text: &str, separator: char) -> Option<Vec<&str>> {
     let (mut parts, mut start, mut quoted, mut escaped) = (Vec::new(), 0, false, false);
     for (at, c) in text.char_indices() {
         match c {
@@ -313,7 +329,7 @@ fn unquoted_split(text: &str, separator: char) -> Vec<&str> {
         }
     }
     parts.push(&text[start..]);
-    parts
+    (!quoted).then_some(parts)
 }
 
 fn unquote(text: &str) -> &str {
@@ -524,6 +540,9 @@ mod tests {
         // An odd node past the client is an unknown hop.
         odd.insert(X_FORWARDED_FOR, HeaderValue::from_bytes("203.0.113.9, \u{e9}".as_bytes()).unwrap());
         assert_eq!(Client::of(Some(ip("127.0.0.1")), &odd, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));
+        // nginx adds its element after a client's unclosed quote.
+        let quote = client("127.0.0.1", "127.0.0.1", &[("forwarded", "for=192.168.1.5;host=\", for=203.0.113.9")]);
+        assert_eq!(quote.address, Some(UNKNOWN_CLIENT));
         let mut forwarded = HeaderMap::new();
         forwarded.insert(header::FORWARDED, HeaderValue::from_bytes(b"for=\xff").unwrap());
         assert_eq!(Client::of(Some(ip("127.0.0.1")), &forwarded, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));

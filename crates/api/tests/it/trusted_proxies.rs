@@ -136,6 +136,7 @@ async fn behind_a_named_proxy_the_server_sees_each_clients_own_address() {
         [("100::", false), ("192.168.1.20", true), ("2001:db8::9", false), ("203.0.113.9", false)],
         "never the proxy's own, which would look at home"
     );
+    assert!(playback::network::shared(proxies::UNKNOWN_CLIENT), "Activity joins no one else's there");
 }
 
 #[tokio::test]

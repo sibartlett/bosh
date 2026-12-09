@@ -119,8 +119,11 @@ helper reads who each request is from, for every route of both APIs:
   must drop the client's `X-Forwarded-For`.
 - **What it asked for** comes from the same headers as the address:
   with `X-Forwarded-For`, the first values of `X-Forwarded-Proto` and
-  `X-Forwarded-Host` (which the proxy must set, not append to); with
-  `Forwarded`, the client's hop's `proto=` and `host=`. Believed from
+  `X-Forwarded-Host` (which the proxy must set, not append to; a proxy
+  that adds `X-Forwarded-For` and gives the scheme and host only in
+  `Forwarded` isn't read for them); with `Forwarded` alone, the client's
+  hop's `proto=` and `host=`. A `Forwarded` line that ends inside a quote
+  is one unknown hop. Believed from
   named proxies alone: the remote socket's
   same-origin check ([api.md](api.md#remote-control)) and the port the
   Jellyfin-compatible API reports.
@@ -130,11 +133,12 @@ helper reads who each request is from, for every route of both APIs:
   (playback's quality, Activity, sessions' `home_network`), sign-in and
   code limits ([accounts.md](accounts.md#security)), Quick Connect, places
   ([ops.md](ops.md#places-for-addresses)), the sessions list, Jellyfin
-  apps' tokens, and what each answer sends, counted (Activity joins no
-  one at `100::`, which stands for many). Jellyfin's public profile list
+  apps' tokens, and what each answer sends, counted (at `100::`, which
+  stands for many, Activity joins a profile's own requests alone). Jellyfin's public profile list
   lists no one yet, so it reads no address; it will read this one.
-- **Forwarded headers from a peer that isn't named** are ignored, and the
-  log says so once a run, naming `trusted_proxies`.
+- **Forwarded headers from a peer that isn't named** are ignored. When
+  that peer is on this computer or a local network, the log says so once
+  a run, naming `trusted_proxies`.
 - Not yet: PROXY protocol on a local port, for Tailscale; a Settings
   field and the guides; Jellyfin apps' plays carry no address
   ([jellyfin.md](jellyfin.md)), so their home or away isn't told yet.
