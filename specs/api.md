@@ -557,21 +557,22 @@ in its `push` event. Built for downloads' kinds alone:
   they all failed for one reason, else null) or `stalled`.
 - `title` and `body`: the words to show, in the profile's language,
   naming the device and never a title.
-- `link`: where tapping it opens the web client: Downloads.
+- `link`: where tapping it opens the web client: Downloads. The service
+  worker takes only a path of the client's (never another site, never
+  `/api/`); anything else opens Downloads.
 - `tag`: the same for each device and profile, so a newer notification
   replaces the one before it, never another profile's on the same
   browser.
 - `device`: the device it's for (the browser's own id); `profile`: the
-  profile whose downloads they are, to check in as
-  (`GET /devices/{id}/downloads`) before collecting. A service worker
-  holding another device's id, or signed in to no profile of the
-  account, shows it and does nothing more.
+  profile whose downloads they are. The service worker shows the
+  notification whatever they say, and does nothing more; the page a tap
+  opens checks in (`GET /devices/{id}/downloads`) as its own session.
 - `count` and `bytes`: the ready downloads for the device, and their
-  files' sizes together, for a Background Fetch's progress on Android
-  (`downloadTotal`) before its check-in says exactly what to fetch.
+  files' sizes together; not used by the web client yet, which starts
+  Background Fetch from its check-in, not from the push
+  ([notifications.md](notifications.md#downloads-by-web-push)).
 - **Never** a title, a key, a keyed address or anything else that opens
-  a file: the service worker checks in for those, with the browser's
-  session.
+  a file: the page checks in for those, with the browser's session.
 
 ## Remote control
 

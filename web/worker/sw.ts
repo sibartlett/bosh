@@ -1,7 +1,8 @@
 // The service worker (specs/web.md#the-installed-app), built by
 // vite.config.ts's `serviceWorker` into `sw.js` with its build's files
 // written in (`BUILD`). What it does is in src/offline/keep.ts; filing a
-// download the browser fetched in the background is src/downloads/background.ts.
+// download the browser fetched in the background is src/downloads/background.ts;
+// nudges by web push are src/downloads/nudges.ts.
 //
 // Never `skipWaiting` or `clients.claim`: a new build's worker waits until
 // no page of the old one is open, so a build is never swapped under a page
@@ -25,6 +26,7 @@ import {
   FILED,
   type BackgroundFetchRegistrationLike,
 } from "../src/downloads/background";
+import { linkOf, openAt, readNudge, renewSubscription, showNudge, DOWNLOADS } from "../src/downloads/nudges";
 
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD: Build;
@@ -84,5 +86,24 @@ self.addEventListener("message", (event) => {
 // Its notification, tapped: Bosh at Downloads.
 self.addEventListener("backgroundfetchclick", (event) => {
   const fetched = event as BackgroundFetched;
-  if (downloadOf(fetched.registration.id)) fetched.waitUntil(self.clients.openWindow("/downloads"));
+  if (downloadOf(fetched.registration.id)) fetched.waitUntil(openAt(self.clients, DOWNLOADS));
 });
+
+// A nudge (src/downloads/nudges.ts): the server's message shown, always,
+// as the browser requires for each push. A tap opens Bosh at Downloads,
+// which checks in and collects.
+self.addEventListener("push", (event) => event.waitUntil(showNudge(self.registration, readNudge(event.data))));
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(openAt(self.clients, linkOf(event.notification)));
+});
+// The browser's subscription lapsed or changed: made again and sent, where nudges are on.
+self.addEventListener("pushsubscriptionchange", (event) =>
+  (event as ExtendableEvent).waitUntil(
+    renewSubscription({
+      pushManager: self.registration.pushManager,
+      fetch: (request) => self.fetch(request),
+      origin: self.location.origin,
+    }),
+  ),
+);

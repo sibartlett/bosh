@@ -748,6 +748,23 @@ client's downloads are built)
   versions.
 - Covers: [web.md: offline downloads](web.md#offline-downloads).
 
+**CLI-24 · A download nudge on a phone**
+- Set up: Bosh at an HTTPS address, with web push on; an iPhone with Bosh
+  on its Home Screen, and an Android phone with it installed from
+  Chrome, each allowed to notify at its first download.
+- Do: on another device, download a film for each phone; close the app
+  on both and lock them. Once each is told, tap the notification; then,
+  for one phone, leave it locked 15 minutes past being told, without
+  opening Bosh.
+- Pass: each locked screen shows "1 download is ready for iPhone. Open
+  Bosh to download it." (its own device's name, never the film's); a tap
+  opens Bosh at Downloads, which collects (on Android, the browser's own
+  Background Fetch progress takes over, and the app can be closed). The
+  phone left alone is reminded once, replacing the first. Note the
+  phones, their systems and browsers.
+- Covers: [notifications.md: downloads by web push](notifications.md#downloads-by-web-push),
+  [web.md: offline downloads](web.md#offline-downloads).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -924,6 +941,7 @@ built:
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
 - **Before the web client's downloads are built** (under consideration):
   CLI-22 and CLI-23.
+- **Download nudges, once a release has them**: CLI-24.
 
 ## Results
 

@@ -6,13 +6,16 @@
 // offline goes back first. Chunks are fetched and checked as chunks.ts
 // says; Background Fetch carries a file on with the app closed where the
 // browser has it (background.ts).
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { deviceName, noteLastHere } from "./device";
+import { OPEN, pathOf } from "./nudges";
+import { keepSubscribed, leavePush } from "./push";
 import {
   ART,
   expired,
@@ -137,6 +140,7 @@ export function startCollecting(me: Me): () => void {
     .then(() => readHere());
   // Said once; asked again at the next wake should it not have been heard.
   let registered: Promise<boolean> | null = null;
+  let subscribed = false;
   const wake = () => {
     registered ??= call(
       api.PUT("/api/v1/devices/{id}", {
@@ -148,8 +152,16 @@ export function startCollecting(me: Me): () => void {
       () => false,
     );
     void registered.then((ok) => {
-      if (ok) return checkIn();
-      registered = null;
+      if (!ok) {
+        registered = null;
+        return;
+      }
+      // Nudges, subscribed again should they have lapsed: once a start, now the server knows the device.
+      if (!subscribed) {
+        subscribed = true;
+        void keepSubscribed();
+      }
+      return checkIn();
     });
   };
   wake();
@@ -172,6 +184,27 @@ export function startCollecting(me: Me): () => void {
     navigator.serviceWorker?.removeEventListener("message", filed);
     if (who === mine) who = null;
   };
+}
+
+/**
+ * A nudge tapped while Bosh is open (nudges.ts's `openAt`): the worker
+ * shows this window and asks it to go to the nudge's page, Downloads,
+ * where it checks in and collects.
+ */
+export function useOpenedFromNudges() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const worker = globalThis.navigator?.serviceWorker;
+    if (!worker) return;
+    const opened = (event: MessageEvent<unknown>) => {
+      const data = event.data as { type?: unknown; link?: unknown } | null;
+      if (data?.type !== OPEN) return;
+      void navigate(pathOf(data.link));
+      window.dispatchEvent(new Event(CHANGED));
+    };
+    worker.addEventListener("message", opened);
+    return () => worker.removeEventListener("message", opened);
+  }, [navigate]);
 }
 
 /** The event the shell's stream sends on `conversion_changed`: a check-in follows. */
@@ -300,10 +333,13 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   await Promise.race([late?.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, 3000)))]);
   clearTimeout(timer);
   if (mine) await sendPlayed(mine.profile).catch(() => undefined);
+  const pushBack = await leavePush().catch(() => null);
   let out: T;
   try {
     out = await signOut();
   } catch (error) {
+    // Put back without holding up the error: sent again in the background.
+    void pushBack?.().catch(() => undefined);
     if (mine && !who) {
       who = mine;
       void checkIn();

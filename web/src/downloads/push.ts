@@ -2,15 +2,14 @@
 // wait for this device, by web push. The ask comes once, at a person's
 // first download to this device, inside the Download menu; the browser's
 // own prompt follows Allow, from that tap. Turning it off is the switch on
-// the Downloads page.
-//
-// The server half is DL5's: until the server has its push routes
-// (`/api/v1/push/…`), the subscription is made nowhere, and the ask and the
-// switch only remember the answer. Once they exist, `subscribe` sends the
-// browser's subscription, and `unsubscribe` takes it back.
+// the Downloads page. The subscription goes to the server
+// (`/api/v1/notifications/push`) for the profile on this device, again
+// each time the app opens, and is dropped at signing out; the worker's
+// side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
 import { deviceId } from "../profile";
+import { notePushDevice, subscribeHere, unsubscribeHere, type Subscribing } from "./nudges";
 
 /** The person's answer, in this browser: unasked, on or off. */
 export type PushAnswer = "unasked" | "on" | "off";
@@ -63,7 +62,8 @@ export async function allowPush(): Promise<boolean> {
   }
   const on = permission === "granted";
   setAnswer(on ? "on" : "off");
-  if (on) await subscribe();
+  // Sent in the background: the answer is the person's at once, while a worker may still be installing.
+  if (on) void subscribe();
   return on;
 }
 
@@ -73,48 +73,74 @@ export async function refusePush(): Promise<void> {
   await unsubscribe();
 }
 
+/** How long Allow waits for a worker still installing: there may never be one (none registered, storage refused). */
+const WORKER_WITHIN = 10_000;
+
+/** The worker's push manager, once a worker is active, or null when none is within a while. */
+async function here(): Promise<Subscribing | null> {
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const registration = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<null>((resolve) => (late = setTimeout(() => resolve(null), WORKER_WITHIN))),
+  ]);
+  clearTimeout(late);
+  if (!registration) return null;
+  return { pushManager: registration.pushManager, fetch: fetchApi, origin: location.origin };
+}
+
 /**
- * The browser's subscription, sent to the server for this device, where
- * the server takes them (DL5). A server without the route answers 404,
- * and nothing more is done.
+ * The browser's subscription, sent to the server for the profile on this
+ * device. Where the server can't take it (no push yet, a device it
+ * doesn't know), or there's no worker yet, nothing more is done.
  */
-export async function subscribe(): Promise<void> {
+async function subscribe(): Promise<void> {
+  const device = deviceId();
   try {
-    const key = await fetchApi(new Request("/api/v1/push/key", { credentials: "same-origin" }));
-    if (!key.ok) return;
-    const { key: publicKey } = (await key.json()) as { key?: string };
-    if (!publicKey) return;
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64Url(publicKey),
-    });
-    await fetchApi(
-      new Request(`/api/v1/push/devices/${deviceId()}`, {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Requested-With": "web" },
-        body: JSON.stringify(subscription.toJSON()),
-      }),
-    );
+    const place = await here();
+    if (place && (await subscribeHere(place, device))) await notePushDevice(device);
   } catch {
-    // Nowhere to send it yet, or the browser refused: no nudges.
+    // The browser refused, or the server couldn't be reached: sent again at the next opening.
   }
 }
 
+/**
+ * As the app opens, once this device is known to the server, where nudges
+ * are on and allowed: sent again, as the server expects, so one that
+ * lapsed there (expired, the server's keys made anew, another profile of
+ * this browser's renewing the browser's) holds again; the same one sent
+ * again changes nothing there.
+ */
+export function keepSubscribed(): Promise<void> {
+  if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
+  return subscribe();
+}
+
+/**
+ * Signing out, while the session still lasts: the profile's subscription
+ * dropped, and the browser's, and the next person to sign in here asked
+ * afresh, so no one's nudges come to a browser they left. Dropped whatever
+ * the answer kept says, as storage may have refused to keep it. Returns
+ * the way back, should signing out fail.
+ */
+export async function leavePush(): Promise<() => Promise<void>> {
+  const was = pushAnswer();
+  if (!pushPossible()) return async () => undefined;
+  setAnswer("unasked");
+  await unsubscribe();
+  return async () => {
+    setAnswer(was);
+    await keepSubscribed();
+  };
+}
+
+/** The profile's subscription dropped on the server, and the browser's own. */
 async function unsubscribe(): Promise<void> {
+  await notePushDevice(null);
+  await unsubscribeHere({ fetch: fetchApi, origin: location.origin }, deviceId()).catch(() => undefined);
   try {
     const registration = await navigator.serviceWorker.getRegistration("/");
     await (await registration?.pushManager.getSubscription())?.unsubscribe();
   } catch {
     // None.
   }
-}
-
-function base64Url(text: string): Uint8Array<ArrayBuffer> {
-  const padded = text
-    .replace(/-/g, "+")
-    .replace(/_/g, "/")
-    .padEnd(Math.ceil(text.length / 4) * 4, "=");
-  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }

@@ -193,9 +193,9 @@ Brought forward from phase 1d for the download kinds alone (DL5): a
 browser can't download in the background everywhere (an iPhone never
 does), so the server tells the device its downloads wait for
 ([playback.md](playback.md#converted-downloads)), and a tap opens the web
-client at Downloads, which collects. On Android, the service worker can
-start a Background Fetch from the push instead. The message's shape is
-in [api.md](api.md#web-push-messages).
+client at Downloads, which collects; on Android, that check-in hands
+the files to Background Fetch, so the app can be closed again at once.
+The message's shape is in [api.md](api.md#web-push-messages).
 
 - **Ready** (`download_ready`): downloads became ready since the device
   last checked in, and it wasn't told of them. Told once its queue
@@ -236,10 +236,18 @@ in [api.md](api.md#web-push-messages).
   account's devices that keep downloads, for a profile whose limits
   allow converted downloads. The limits are read again before each
   notification: a profile that may no longer download isn't told.
-- **The web client's side** (asking, subscribing, the service worker
-  showing the notification, opening Downloads, and Background Fetch) is
-  [DESIGN.md](../DESIGN.md)'s Nudges, built with the web client's
-  downloads.
+- **The web client's side** (DL6) is [DESIGN.md](../DESIGN.md)'s Nudges
+  and [web.md](web.md#offline-downloads)'s: asking, subscribing (again
+  as the app opens should it have lapsed, and from the service worker
+  when the browser changes it), the service worker showing the
+  notification, and a tap opening Downloads.
+- **No Background Fetch from the push itself**: the message holds no
+  file's address (never a key), so the worker would have to check in on
+  its own, which stops the nudges and acts on the downloads (keeping,
+  removing, reporting) as the page's check-in does, racing a page open
+  meanwhile; and the browser requires a notification for each push
+  anyway, so its progress couldn't stand in for it. The tap's check-in
+  hands the files over instead.
 
 ## What a notification holds
 

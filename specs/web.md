@@ -396,10 +396,34 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the
   server keeps the newer of what it has and what's sent.
-- **Nudges** (web push): the ask after a first download to this device,
-  and the switch on the Downloads page, are drawn; the subscription is
-  registered once the server's push routes exist (phase 1f's last
-  batch).
+- **Nudges** (web push, [notifications.md](notifications.md#downloads-by-web-push)):
+  the ask after a first download to this device, and the switch on the
+  Downloads page. Allow subscribes the browser with the server's key
+  (`GET /api/v1/notifications/push?device=`) and sends it for the
+  profile on this device (`POST`); the switch turned off drops it there
+  (`DELETE`) and in the browser. Allow waits 10 seconds at most for a
+  worker still installing; with none, it's sent at the next opening. As
+  the app opens, with nudges on and allowed, it's sent again each time
+  (the server keeps the same one as it was), so one that lapsed there
+  holds again, and one made with another key (the server's made anew) is
+  made again. Signing out drops it, on the server while the session
+  lasts and in the browser, and the next person to sign in here is asked
+  afresh; a sign-out that fails puts it back. The answer is the
+  browser's, not a profile's: switching profile keeps it, and the
+  profile switched to is subscribed too at its opening (the server keeps
+  one for each); turning it off turns it off for the browser. The service worker, where the browser changes the
+  subscription (`pushsubscriptionchange`), makes it again and sends it
+  for the session's profile and the device it keeps for nudges (in
+  IndexedDB, while they're on). A push is always shown, with the
+  server's words and tag, so a newer one replaces the one before for its
+  device and profile and alerts again; one that can't be read still
+  shows "Bosh". A tap shows Bosh open already, the focused window first
+  (on any page, the player's too; never a tab of the API's or a file's),
+  and takes it to Downloads, which checks in and collects; with none
+  open, it opens Bosh there. A Background Fetch's own notification,
+  tapped, does the same. No Background Fetch starts from a push itself
+  ([notifications.md](notifications.md#downloads-by-web-push) says why);
+  on Android the tap's check-in hands the files over.
 - **One address, one store**: downloads made at the home address aren't
   there at a remote one, and the other way round; a household that uses
   both installs the app from the address it uses away.
