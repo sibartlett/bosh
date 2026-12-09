@@ -13,7 +13,7 @@ import { date } from "../format";
 import type { components } from "../schema";
 import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { PlacesSection } from "./PlacesSection";
-import { ProxiesSection } from "./ProxiesSection";
+import { ProxiesSection, retryNetwork } from "./ProxiesSection";
 import { AreaHead, asError, fieldError, Section, useSay } from "./common";
 
 /** Bosh's option to listen on the network, as it takes it: the same in every language. */
@@ -40,13 +40,14 @@ const pairingsQuery = {
 
 export function NetworkArea() {
   const { t } = useTranslation("settings");
+  const client = useQueryClient();
   const status = useQuery(networkQuery);
   return (
     <div className="flex flex-col gap-section" aria-busy={status.isPending || undefined}>
       <AreaHead area="network" line={t("network.line")} />
       {/* Its own: it doesn't wait on casting's status. */}
       <ProxiesSection />
-      {status.error && <Problem error={status.error} retry={() => void status.refetch()} />}
+      {status.error && <Problem error={status.error} retry={() => void retryNetwork(client)} />}
       {status.isPending && <Skeleton className="h-48 w-full max-w-[44rem]" />}
       {status.data && (
         <>

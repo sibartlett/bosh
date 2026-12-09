@@ -180,7 +180,7 @@ fn trusted_proxies(
     let set = match (given.filter(named), env.filter(named)) {
         (Some(given), env) if env != Some(given) => Some((given, proxies::SetBy::Flag)),
         (_, Some(env)) => Some((env, proxies::SetBy::Environment)),
-        (given, None) => given.map(|given| (given, proxies::SetBy::Flag)),
+        _ => None,
     };
     if let Some((list, set_by)) = set {
         return Ok(Some((proxies::Trusted::parse(list)?, set_by)));

@@ -202,9 +202,13 @@ fn place_of_network(network: &Network, home: &places::Home) -> ProxyPlace {
     if network.is_one() {
         return place_of_ip(network.address(), home);
     }
-    // Inside one of the home's networks (not a container's bridge), its
-    // global IPv6 prefix included.
-    let in_home = || network.is_link_local() || home_networks(home).iter().any(|h| h.holds(network));
+    // As `places` places one address: inside the server's own networks (its
+    // global IPv6 prefix included), or private where it runs bridged.
+    let in_home = || {
+        network.is_link_local()
+            || home.subnets.iter().filter_map(|s| Network::new(s.address, s.prefix)).any(|s| s.holds(network))
+            || (home.bridged && !network.is_public())
+    };
     if network.is_loopback() {
         ProxyPlace::ThisComputer
     } else if network.is_tailscale() {
@@ -340,7 +344,7 @@ pub(crate) async fn add_proxies(
         Ok(added) => {
             changed(&viewer, &client, "added", &added, &proxies);
             // Seen again as the list now names proxies.
-            let client = proxies.client(client.peer(), &headers);
+            let client = Client::of(client.peer(), &headers, &proxies.trusted());
             view(&state, &proxies, true, &client, &headers).await
         }
         Err(err) => proxies_error(err),
@@ -377,7 +381,7 @@ pub(crate) async fn remove_proxy(
     match proxies.remove(&query.network).await {
         Ok(removed) => {
             changed(&viewer, &client, "removed", &[removed], &proxies);
-            let client = proxies.client(client.peer(), &headers);
+            let client = Client::of(client.peer(), &headers, &proxies.trusted());
             view(&state, &proxies, true, &client, &headers).await
         }
         Err(err) => proxies_error(err),

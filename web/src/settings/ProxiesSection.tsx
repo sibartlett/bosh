@@ -5,7 +5,7 @@
 // owner, adding and removing. The server refuses what would trust too many
 // and asks again for an address on the internet. Read-only when the server's
 // configuration sets the list, and for other administrators.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
@@ -69,14 +69,21 @@ function onTheInternet(error: unknown): string[] | null {
   return Array.isArray(networks) ? networks.filter((n): n is string => typeof n === "string") : [];
 }
 
+/** Network's queries again: a confirmation either Try again asks for is
+ * what both were waiting on. */
+export function retryNetwork(client: QueryClient) {
+  return client.refetchQueries({ queryKey: ["settings", "network"], type: "active" });
+}
+
 export function ProxiesSection() {
   const { t } = useTranslation("settings");
+  const client = useQueryClient();
   const list = useQuery(proxiesQuery);
   const [saved, setSaved] = useState(false);
   return (
     <Section id="reverse-proxies" title={t("network.proxies.title")} saved={saved}>
       <p className="text-base text-ink-soft">{t("network.proxies.line")}</p>
-      {list.error && <Problem error={list.error} retry={() => void list.refetch()} />}
+      {list.error && <Problem error={list.error} retry={() => void retryNetwork(client)} />}
       {list.isPending && <Skeleton className="h-24 w-full" />}
       {list.data && <Body proxies={list.data} setSaved={setSaved} />}
     </Section>
@@ -138,7 +145,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
   const fieldSent = add.variables?.from === "field";
   const error = empty ? t("network.proxies.empty") : fieldSent && !asking ? fieldError(add.error, "add") : undefined;
   // A reason the suggestion's Trust was refused has no field to sit beside.
-  const suggestionRefused = fieldSent ? undefined : fieldError(add.error, "add");
+  const suggestionRefused = fieldSent || asking ? undefined : fieldError(add.error, "add");
   const otherFailure = suggestionRefused
     ? new Error(suggestionRefused)
     : add.error != null && !aboutFields(add.error) && !onTheInternet(add.error)
