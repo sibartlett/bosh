@@ -93,7 +93,8 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
   function signedIn(id: string): Schema["MeInfo"] {
     return {
       account: { id: accountId, name: "alex", password_change_needed: false },
-      profile: householdProfile(id) ?? household[0]!,
+      // The demo converts nothing, so Download and the Downloads page don't show.
+      profile: { ...(householdProfile(id) ?? household[0]!), downloads: false },
       server: { owner: "Alex", country: "CA" },
     };
   }
