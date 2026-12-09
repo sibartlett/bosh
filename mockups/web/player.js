@@ -379,7 +379,14 @@
   }
   function build() {
     const it = P.item;
-    const tracks = audioTracks(it);
+    // Played from a download, with no server (downloads.js): the stored file
+    // as it is. Quality, How it plays and the queue are the server's, so
+    // they're not here; audio and subtitles are those downloaded with it.
+    const off = /^offline/.test(it.sample);
+    const offQ = (off && window.boshDownloadQuality?.(it.key)) || "720p";
+    // A download's audio is always stereo AAC, in the language chosen.
+    const tracks = off ? [audioTracks(it)[0].split(" · ")[0] + " · Stereo"] : audioTracks(it);
+    const subTracks = off ? SUB_TRACKS.slice(0, 2) : SUB_TRACKS;
     const quality = offered(it.copy);
     const radios = (name, list, current, label = (x) => x, hint = () => "") =>
       list
@@ -452,10 +459,10 @@
         <p class="p-time-inline"><span class="p-elapsed">0:00</span> / <span>${fmt(it.duration)}</span></p>
       </div>
       <div class="p-group">
-        <button class="p-mode" data-p="mode" aria-label="How it plays" title="How it plays" aria-expanded="false" aria-controls="p-details"><span></span></button>
+        ${off ? `<p class="p-mode is-offline"><span>Downloaded · ${offQ}</span></p>` : '<button class="p-mode" data-p="mode" aria-label="How it plays" title="How it plays" aria-expanded="false" aria-controls="p-details"><span></span></button>'}
         <button class="p-button" data-p="panel-tracks" aria-label="Audio and subtitles" title="Audio and subtitles" aria-expanded="false" aria-controls="p-tracks">${pIcon("subtitles")}</button>
-        <button class="p-button" data-p="panel-settings" aria-label="Settings: quality, speed, chapters and details" title="Settings" aria-expanded="false" aria-controls="p-settings">${pIcon("gear")}</button>
-        <button class="p-button p-qbtn" data-p="queue" aria-label="Queue" title="Queue (Q)" aria-expanded="false" aria-controls="p-queue">${pIcon("queue")}<span class="p-qcount" aria-hidden="true" hidden></span></button>
+        <button class="p-button" data-p="panel-settings" aria-label="${off ? "Settings: speed and chapters" : "Settings: quality, speed, chapters and details"}" title="Settings" aria-expanded="false" aria-controls="p-settings">${pIcon("gear")}</button>
+        <button class="p-button p-qbtn" data-p="queue"${off ? " hidden" : ""} aria-label="Queue" title="Queue (Q)" aria-expanded="false" aria-controls="p-queue">${pIcon("queue")}<span class="p-qcount" aria-hidden="true" hidden></span></button>
         <button class="p-button p-pip" data-p="pip" aria-label="Picture in picture" aria-pressed="false" title="Picture in picture">${pIcon("pip")}</button>
         <button class="p-button" data-p="full" aria-label="Full screen" title="Full screen (F)">${pIcon("full")}</button>
       </div>
@@ -467,8 +474,8 @@
       <div class="p-view-head p-sheet-head"><h3>Audio and subtitles</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-columns">
         <fieldset class="p-list"><legend>Audio</legend>${radios("p-audio", tracks, P.audio)}</fieldset>
-        <fieldset class="p-list"><legend>Subtitles</legend>${radios("p-sub", SUB_TRACKS, P.sub)}</fieldset>
-      </div>
+        <fieldset class="p-list"><legend>Subtitles</legend>${radios("p-sub", subTracks, P.sub)}</fieldset>
+      </div>${off ? '<p class="p-hint">Only the audio and subtitles downloaded with it.</p>' : ""}
       <div class="p-rows">
         <button class="p-row" data-goto="style">Subtitle style<span class="p-value" data-value="style"></span>${pIcon("right")}</button>
         <button class="p-row" data-goto="timing">Subtitle timing<span class="p-value" data-value="timing"></span>${pIcon("right")}</button>
@@ -502,10 +509,10 @@
     <div class="p-view" data-view="main">
       <div class="p-view-head p-sheet-head"><h3>Settings</h3><button class="p-quiet p-done" data-p="panel-close">Done</button></div>
       <div class="p-rows">
-        <button class="p-row" data-goto="quality">Quality<span class="p-value" data-value="quality"></span>${pIcon("right")}</button>
+        ${off ? `<p class="p-row is-fixed">Quality<span class="p-value">${offQ}, as downloaded</span></p>` : `<button class="p-row" data-goto="quality">Quality<span class="p-value" data-value="quality"></span>${pIcon("right")}</button>`}
         <button class="p-row" data-goto="speed">Playback speed<span class="p-value" data-value="speed"></span>${pIcon("right")}</button>
         <button class="p-row" data-goto="chapters">Chapters<span class="p-value" data-value="chapter"></span>${pIcon("right")}</button>
-        <button class="p-row" data-p="details">${pIcon("info")}How it plays<span class="p-value">Details</span></button>
+        ${off ? "" : `<button class="p-row" data-p="details">${pIcon("info")}How it plays<span class="p-value">Details</span></button>`}
       </div>
     </div>
     <div class="p-view" data-view="quality" hidden>
@@ -1193,6 +1200,12 @@
       sync();
       focusPlayer();
     };
+    if (s.startsWith("offline")) {
+      play(at);
+      if (s === "offline-settings") openPanel("settings");
+      if (s === "offline-tracks") openPanel("tracks");
+      return;
+    }
     if (s === "starting" || s === "converting") {
       P.hold = true;
       start(at);
@@ -1476,7 +1489,7 @@
   // The play-mode badge: how it plays in a few words, opening How it plays.
   function modeBadge() {
     const b = $(".p-mode");
-    if (!b || !P.item) return;
+    if (!b || !P.item || b.classList.contains("is-offline")) return;
     const c = P.item.copy,
       video = c.convertsVideo || playingQuality() !== "original";
     const words = video
@@ -1969,8 +1982,9 @@
         if (r) r.checked = true;
       },
       n: () => goNext(),
-      q: () => ($(".p-queue").hidden ? openQueue() : closeQueue(true)),
-      Q: () => ($(".p-queue").hidden ? openQueue() : closeQueue(true)),
+      // Offline there's no queue: it's the server's.
+      q: () => !$(".p-mode.is-offline") && ($(".p-queue").hidden ? openQueue() : closeQueue(true)),
+      Q: () => !$(".p-mode.is-offline") && ($(".p-queue").hidden ? openQueue() : closeQueue(true)),
       N: () => (it.prev ? playNext(it.prev.route) : announce("Nothing comes before this")),
       "<": () => {
         const i = SPEEDS.indexOf(P.rate);

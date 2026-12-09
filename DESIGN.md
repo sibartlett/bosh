@@ -1441,7 +1441,8 @@ where it is and the target growing around it.
      with a lock where a PIN is needed. With more than four alternatives,
      **More** takes the fourth row and opens "Who's watching?"
      (`signin.html#profiles`).
-  2. **Account** and **Settings** (on phones). Account → Appearance
+  2. **Downloads** (where the address is secure), **Account** and
+     **Settings** (on phones). Account → Appearance
      brings together Light or dark and the profile's theme, fonts and text size.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
@@ -1668,6 +1669,162 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
   Move and Remove show only on the row holding focus, as Continue
   Watching's × does, the row tinted; the grip is gone, as nothing drags.
   Play next and Add to queue are in More, as elsewhere.
+
+### Downloads
+
+Offline downloads ([web-offline.md](specs/considered/web-offline.md)): a
+converted copy kept inside the app, in the browser's private storage, to
+play with no server. Never a file handed to the device. Asked for on any
+device for the one that keeps it; the queue is the server's, and the
+control draws its state (`downloads.js`, `downloads.css`; **Mockup states →
+Downloads**, its states by `?dl=…`).
+
+- **Where it shows**: a film's page, a season and an episode, where the
+  profile may download, the copy can be converted, and the address is
+  secure. At a plain `http://` address there's no Download and no
+  Downloads page at all, rather than one that explains why
+  (`?http=1#title/film-1538251548`).
+- **On a film's page** (`index.html#title/film-1538251548`): **Download**,
+  a quiet action between My List and Rate, with the download icon (an
+  arrow onto a line). A show's page has none of its own: its seasons and
+  episodes do.
+- **Its state, in place**, as the icon and a word or two, the same at
+  every width (on phones the percentage goes, the ring shows it):
+  | State | Icon | Words |
+  |---|---|---|
+  | Not downloaded | arrow onto a line | Download |
+  | Queued | clock | Queued (for iPad, when it's another's) |
+  | Converting | ring, filling in `primary` | Converting 42% |
+  | Waiting for a device | phone | Waiting for iPhone, or for a device |
+  | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
+  | Short of room | storage (two drives) | Needs room |
+  | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
+  | Expired | the again arrow | Expired |
+  | Failed | warning, `danger` | Download failed |
+
+  Never a plain check: that's Watched's. The control's name says it whole
+  ("Converting, 42%: Tenet").
+- **Choosing Download** opens its menu under the button (a sheet from the
+  bottom on phones, with Cancel), headed "Download Tenet"
+  (`?dl=menu#title/film-1538251548`):
+  - **Size**: the ladder's four (1080p, 720p, 540p, 360p; never bigger
+    than the copy) as radio rows, each with its size estimated from its
+    bitrate and the length, tabular, at the end. The one suggested for
+    this device is chosen, with a `tint` **Suggested** pill; the chosen
+    row is `tint-soft` with a check.
+  - **For**: a select, this device first ("This device (MacBook Pro ·
+    Chrome)"), then the profile's other devices that can keep downloads
+    by the names they're known by, then **Any of my devices**. A device
+    that can't keep downloads isn't offered.
+  - **Where this device can't**, the select starts on the first other
+    device, and one line under it says why: "To keep downloads on this
+    iPhone, add Bosh to your Home Screen." in Safari, "This TV's browser
+    can't keep downloads." on a TV (`?dl=safari`, at phone width).
+  - **Audio** and **Subtitles**, side by side, the profile's usual
+    choices chosen.
+  - One `muted` line on room: "41 GB free on this device.", "iPad last had
+    63 GB free.", or for any of them, "The first of your devices to open
+    Bosh takes it."
+  - **Download**, a full-width primary button. Done, the menu closes, the
+    control shows Queued or Converting, and a status says "Tenet queued
+    for this device."
+- **A download under way or done** opens the same menu with its state:
+  the state in a sentence ("Converting on the server · 42% · about 12
+  min", "Downloading · 1.2 of 3.4 GB", "Ready. It comes to iPhone · Bosh
+  app the next time Bosh opens there.", "Needs 3.4 GB, and this device
+  has 1.1 GB free. Remove a download to make room."), a thin bar where
+  it moves, who it's for when it isn't this device, then its actions as
+  menu rows: **Play** and **Remove from this device** once it's here;
+  **Download again** (expired) or **Try again** (failed) and **Remove**;
+  **Cancel the download** before then; and **All downloads** at the foot.
+- **A season** (`#show/show-slow-horses/season-5`): **Download season 5**
+  beside Mark season 5 as watched. With some of it here it says "3 of 6
+  downloaded" with a ring for the share, and "Season 5 downloaded" with
+  the phone and check once all are. Its menu says how many are here and
+  their size, with **Download the other 3** and **Remove season 5 from
+  this device**. Asked for at once, a season is one download per episode.
+- **An episode**: a 36px round icon button at its heading's end (44px to a
+  finger), beside the queue's ⋯ when there is one, drawing its state as
+  the icon; once it has one, the state in words joins the episode's line
+  ("Downloaded", "Downloading 35%", "Queued").
+- **On a TV**: the same control and menu; a TV keeps nothing, so For
+  starts on another device and the control says whose it is ("Queued
+  for iPhone").
+
+**The Downloads page** (`index.html#downloads`), in the user menu above
+Account, at the list's measure (52rem); no lede:
+
+- **Storage**: a `sunken` panel, "4.1 GB used by Bosh · 41 GB free" and an
+  8px meter of Bosh's part against what the browser says is free. Free
+  turns `caution` under 2 GB. Where the browser didn't promise to keep
+  the site's storage, one line under it: "This browser may remove
+  downloads when the device is short of space." (`?dl=unkept`).
+- **On this device**, with its count: films as rows; each show's season
+  under a head (a 36px poster, the show, "Season 5 · 3 episodes · 3.0 GB"
+  and **Remove season**). A row is a 96px still (a film's poster,
+  centered in the same room) and the title ("S5 E1 · Bad Dates"), its
+  size ("720p · 1.0 GB") and, once within 3 days, when it expires in
+  `caution` semibold; the row plays it, its still showing the play mark
+  on hover or focus, and × at its end removes it at once. Streaming
+  still plays it while Bosh answers; the download is for when it
+  doesn't.
+- **Coming to this device**: queued, converting and downloading, each
+  with its sentence and, where it moves, a thin bar under it (280px at
+  most); × cancels. Short of room, the row says so and the free figure in
+  the storage panel turns `caution` (`?dl=room`).
+- **For other devices**, asked from here: the device and the state ("iPad
+  · On iPad", "Any of your devices · Waiting for a device"); × removes or
+  cancels it, which the device carries out when it next checks in.
+- **Expired and failed**, kept 30 days: the still in gray, why in the row
+  ("Expired: this device hadn't reached Bosh for 30 days", a failure's
+  reason in `danger`), then **Download again** or **Try again**
+  (secondary, small) and ×. On phones the button goes and the row opens
+  its menu, which holds it.
+- **Remove all from this device**: a quiet `danger` text button at the
+  foot. It and Remove season ask first, in a dialog ("Remove all 3
+  downloads from this device?", what it frees, that they can be
+  downloaded again while Bosh is reachable; Cancel and a filled danger
+  **Remove 3 downloads**). One row's × doesn't ask while Bosh is
+  reachable; offline it does, since what's removed can't come back until
+  then.
+- **None yet** (`?dl=empty`): the empty pattern, "Nothing downloaded yet."
+  and "Choose Download on a film or an episode to watch it without Bosh."
+- **On a TV**, or in Safari on an iPhone: no storage and nothing on this
+  device; the line saying why, then For other devices.
+
+**Opened offline** (`?offline=1#downloads`): when the app opens with no
+server, Downloads is the whole app, for the profile last used in this
+browser.
+
+- Nothing else in the navigation: the sidebar holds the logo and
+  Downloads; there's no top bar (search, casting, the administrator's
+  indicator and the user menu all need the server) and no bottom bar on
+  phones. Any other address comes back to Downloads.
+- Under the title, one quiet line with the offline icon: "Simon's server
+  can't be reached." No notice box: it isn't anyone's mistake, and the
+  page below is what works.
+- On this device as online; near expiry adds "unless Bosh is reached".
+  Coming to this device stays, still, under one line, "These go on when
+  Bosh is reachable.", each row saying where it stopped ("Downloaded
+  35%", "Queued"). For other devices goes: it's the server's to say.
+  Expired rows can only be removed.
+- **Back online** (`?offline=back#downloads`) the page stays where it is
+  and the line says so instead, with the online icon: "Connected to
+  Simon's server again." and **Go to Home**.
+- **Playing offline** (`?offline=1#play/show-slow-horses/5/2/resume/state-offline`):
+  the same player, with the stored file. The play-mode badge reads
+  "Downloaded · 720p" and opens nothing; Settings keeps Playback speed
+  and Chapters, and shows Quality as a fact ("720p, as downloaded") with
+  no way in; How it plays and the queue's button aren't there, being the
+  server's. Audio and subtitles list only those downloaded with it, with
+  "Only the audio and subtitles downloaded with it." under them. Skip
+  intro and Next work, the next being the next download of the show on
+  the device. Casting, versions and watching together are already the
+  shell's, which offline hasn't.
+- **A PIN offline**: offline, downloads open with no PIN asked. Account →
+  Profile → PIN, for a profile with one, adds a `muted` line with the
+  download icon: "Your downloads play without the PIN when Bosh can't be
+  reached, so you may want them on a device of your own."
 
 ### Progress and status bars
 
@@ -3319,8 +3476,8 @@ there, following.
   writing debug lines until 11:13 AM, then goes back to info." with
   **Another hour** and **Back to info now**. It goes back on its own after
   the hour, or at a restart.
-- **Copying for a support request**: no download (the client has no
-  download buttons); **Copy N lines** copies what's shown as text, oldest
+- **Copying for a support request**: no file saved (the client has no
+  buttons that save files to the device); **Copy N lines** copies what's shown as text, oldest
   first as it reads, with
   titles, paths and names swapped for placeholders (`title-17`), as a
   support bundle has them, and says so in place of the button, so the
@@ -3430,7 +3587,8 @@ says what it does and that no address leaves the server.
   can help; for the player, a card over the picture
   (`index.html#play/film-1538251548/resume/state-not-playable`).
 - **Offline**: what's on screen stays; a bar says so and retries
-  (`?state=offline#home`).
+  (`?state=offline#home`). An app opened with no server at all opens on
+  its Downloads, and nothing else ([Opened offline](#downloads)).
 - **Out of date**: when asking again for what's shown fails while the
   server is in reach, what's on screen stays, under a `trouble` notice
   ("This page couldn't be brought up to date.", the server's message,
