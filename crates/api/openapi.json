@@ -34993,7 +34993,7 @@
           },
           "home_network": {
             "type": "boolean",
-            "description": "It asked from a local network's address. Until proxies can be named\n(phase 1d), a request through a proxy looks local too."
+            "description": "It asked from a local network's address. A request through a proxy\nthe owner hasn't named looks local too."
           },
           "id": {
             "type": "string",
@@ -37942,7 +37942,7 @@
           },
           "home_network": {
             "type": "boolean",
-            "description": "It signed in from a local network's address (private, link-local or\nthis computer's). Until proxies can be named (phase 1d), a session\nthrough a proxy, or through a container's address translation\n(Docker Desktop, a published port), looks local too."
+            "description": "It signed in from a local network's address (private, link-local or\nthis computer's). A session through a proxy the owner hasn't\nnamed, or through a container's address translation (Docker\nDesktop, a published port), looks local too."
           },
           "id": {
             "type": "string",
