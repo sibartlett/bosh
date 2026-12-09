@@ -2139,7 +2139,8 @@
   // download still on the server, oldest asked first, for the profiles
   // Activity shows the viewer. Each: when it was asked, what, who, which
   // device, and where it is. Watched, not changed: no actions.
-  // [asked, profile, title, line, still, device, its icon, state, how far, more]
+  // [asked, profile, title, line, still, device, its icon, state, how far,
+  // more, when the device last opened Bosh]
   const DLQ = [
     [
       "2026-11-17T19:40",
@@ -2164,6 +2165,7 @@
       "ready",
       null,
       "7:05 PM",
+      "2 hours ago",
     ],
     [
       "2026-11-24T18:12",
@@ -2175,6 +2177,8 @@
       "phone",
       "collecting",
       35,
+      null,
+      "2 hours ago",
     ],
     [
       "2026-11-24T19:20",
@@ -2219,6 +2223,26 @@
       "queued",
     ],
   ];
+  // ?twins=1: Alex's old iPhone, with the same name as the new one and not
+  // yet renamed, has a download waiting too.
+  if (new URLSearchParams(location.search).get("twins") === "1")
+    DLQ.splice(3, 0, [
+      "2026-11-24T18:30",
+      "alex",
+      "Toy Story 5",
+      "2026 · 720p · 2.4 GB",
+      "backdrops/6791110621.webp",
+      "iPhone · Bosh app",
+      "phone",
+      "ready",
+      null,
+      "6:40 PM",
+      "3 weeks ago",
+    ]);
+  // Two of a person's devices with one name are told apart by when each
+  // last opened Bosh, until one is renamed.
+  const devName = (d) =>
+    DLQ.some((o) => o[1] === d[1] && o[5] === d[5] && o[10] !== d[10]) ? `${d[5]} (opened ${d[10]})` : d[5];
   // The queue follows Tasks' scene: nothing converts when nothing runs (idle:
   // only what waits for devices is left), and the one at the head waits for
   // room, the transcoder, or playback to finish.
@@ -2229,12 +2253,13 @@
       : DLQ.filter((d) => sees(d[1]))
           .filter((d) => TK.scene !== "idle" || !["converting", "queued"].includes(d[7]))
           .map((d) =>
-            HELD[TK.scene] && d[7] === "converting" ? [...d.slice(0, 7), "queued", null, HELD[TK.scene]] : d,
+            HELD[TK.scene] && d[7] === "converting" ? [...d.slice(0, 7), "queued", null, HELD[TK.scene], d[10]] : d,
           );
   // Where it is, in a word or two, then the line under it when it adds something.
   function dlState(d) {
-    const [, , , , , device, , state, at, more] = d;
-    const short = device.split(" · ")[0];
+    const [, , , , , , , state, at, more] = d;
+    // The device's column beside it tells two of one name apart.
+    const short = d[5].split(" · ")[0];
     switch (state) {
       case "queued":
         return {
@@ -2290,7 +2315,7 @@
         <img class="hist-thumb" src="${d[4]}" alt="" loading="lazy" onerror="this.removeAttribute('src')">
         <span class="hist-what"><strong>${esc(d[2])}</strong><small>${esc(d[3])}</small></span>
         <span class="hist-who">${avatar(d[1])}<span>${esc(nameOf(d[1]))}</span></span>
-        <span class="hist-dev dq-dev">${svg(d[6])}<span>${esc(d[5])}</span></span>
+        <span class="hist-dev dq-dev">${svg(d[6])}<span>${esc(devName(d))}</span></span>
         <span class="dq-state ${st.tone || ""}"><b>${esc(st.word)}</b>${st.bar != null ? `<progress class="dl-bar" max="100" value="${st.bar}" aria-label="${esc(st.word)}"></progress>` : ""}${st.line ? `<small>${esc(st.line)}</small>` : ""}</span></li>`;
             })
             .join("")}</ul></section>`,

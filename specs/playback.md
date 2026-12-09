@@ -1272,6 +1272,15 @@ the native apps. Jellyfin's apps only download files as they are
   days with nothing asked for it forgotten. Only those that can are
   targets, and only they take a download for any device. Each check-in
   records when it was last seen.
+  - **A name the person chose** (planned, DL4b): the person can rename
+    any of their devices (`PATCH /api/v1/devices/{id}` with `{ "name" }`,
+    1 to 40 characters, spaces run together; `null` goes back to the
+    device's own). The server keeps it apart from the name the device
+    sends (`PUT /api/v1/devices/{id}`), which goes on updating the
+    device's own but never replaces the chosen one. Lists of devices
+    give both and when each was last seen, so two with the same name are
+    told apart by when each last opened Bosh until one is renamed
+    ([DESIGN.md](../DESIGN.md#downloads)).
 - **One file per kind**: a file is known by the copy, the size, the
   audio track and any subtitle burned in. A second download of the same,
   for any profile or device, takes the existing file, or waits on the
@@ -1378,8 +1387,9 @@ the native apps. Jellyfin's apps only download files as they are
   (`GET /api/v1/activity/downloads`, [web.md](web.md#activity)): every
   download still on the server (`queued`, `converting`, `ready`,
   `collecting`, `waiting`), the oldest asked first, with who asked, what,
-  which device, its state and how far it got, for the profiles Activity
-  shows the viewer. The web client shows it as Activity → Downloads
+  which device (its name, chosen or its own, and when it was last seen,
+  to tell two of one name apart), its state and how far it got, for the
+  profiles Activity shows the viewer. The web client shows it as Activity → Downloads
   ([web.md](web.md#activity)), and the budget's field in Settings →
   Playback ([web.md](web.md#administration)).
 

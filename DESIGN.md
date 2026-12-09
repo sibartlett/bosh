@@ -1720,7 +1720,9 @@ Downloads**, its states by `?dl=…`).
   - **For**: a select, this device first ("This device (MacBook Pro ·
     Chrome)"), then the profile's other devices that can keep downloads
     by the names they're known by, then **Any of my devices**. A device
-    that can't keep downloads isn't offered.
+    that can't keep downloads isn't offered. Two with the same name
+    (`?twins=1`) each add when they last opened Bosh: "iPhone · Bosh app
+    (opened 2 hours ago)", "iPhone · Bosh app (opened 3 weeks ago)".
   - **Where this device can't**, the select starts on the first other
     device, and one line under it says why: "To keep downloads on this
     iPhone, add Bosh to your Home Screen." and **How** (to the Downloads
@@ -1770,7 +1772,17 @@ That includes a device that can't keep downloads (a TV's browser, Safari
 on an iPhone or iPad outside the Home Screen app, a browser without the
 storage), where the page follows the other devices' downloads instead
 (below). At a plain `http://` address there's no entry and no page. At
-the list's measure (52rem); no lede:
+the list's measure (52rem); no lede.
+
+**Two tabs** under the title, the section links Activity's use: **This
+device** (`#downloads`, where the page opens) and **Other devices**
+(`#downloads/other`). Offline there's only This device, and where this
+device can't keep downloads only Other devices; neither has the tabs.
+
+**This device**:
+
+- **Its name**, at the head of the storage panel, semibold, with
+  **Rename** (quiet, small) at the end (Renaming a device, below). Offline, the name alone.
 
 - **Storage**: a `sunken` panel, "4.1 GB used by Bosh · 41 GB free" and an
   8px meter of Bosh's part against what the browser says is free. Free
@@ -1818,11 +1830,6 @@ the list's measure (52rem); no lede:
   ("Slow Horses · S5 E4"), its name first in the line under it ("Missiles
   · Downloading…"). Short of room, the row says so and the free figure in
   the storage panel turns `caution` (`?dl=room`).
-- **For other devices**, asked from here: the device and the state ("On
-  iPad", "Any of your devices · Waiting for one to open Bosh", "Waiting
-  for iPad" when its file was cleared before the iPad came for it and is
-  made again when it opens Bosh, `?dl=cleared`); × removes or cancels it,
-  which the device carries out when it next checks in.
 - **Expired and failed**, kept 30 days: the still in gray, why in the row
   ("Expired: this device hadn't reached Bosh for 30 days", a failure's
   reason in `danger`), then **Download again** or **Try again**
@@ -1844,9 +1851,10 @@ the list's measure (52rem); no lede:
 
 **Where this device can't keep downloads** (`?dl=safari` at phone width,
 `?tv`, `?dl=nokeep`): the same page, its entry in the same places, for
-following and removing what's on its way to the account's other devices.
-Nothing here is this device's, so there's no storage panel, no On this
-device, Coming or Remove all, and rows don't open a menu or play.
+following and removing what's on the account's other devices: Other
+devices alone, with no tabs, under a panel on this device. Nothing here
+is this device's, so there's no storage panel, no On this device, Coming
+or Remove all, and rows don't open a menu or play.
 
 - **This device's panel**, in the storage panel's place (`sunken`,
   `radius-lg`), saying what this browser can do about it:
@@ -1867,13 +1875,21 @@ device, Coming or Remove all, and rows don't open a menu or play.
     worker**: a browser icon, "This browser can't keep downloads", "Open
     Bosh in a current Chrome, Edge, Firefox or Safari to keep them here.
     Download on a title still sends one to your other devices."
-- **Each device**, a section of its own: the device's name as Downloads
-  names it ("iPhone · Bosh app") at `subheading` with its count, a
-  `muted` line on when it last checked in ("Last opened Bosh 2 hours
-  ago."), then its rows, what's moving first (queued, converting,
-  cleared, ready, downloading, short of room), then what's on it, then
-  expired and failed. **Any of your devices** comes last, its line "The
-  first of your devices to open Bosh takes these."
+**Other devices** (`#downloads/other`, `?twins=1` for two of one
+name): every one of the profile's other devices that keeps downloads,
+with all it holds, as it was at its last check-in. A device checks in
+only when Bosh opens there (nothing does in the background on an iPhone
+or iPad), so each device's line says so.
+
+- **Each device**, a section of its own: its name ("iPhone · Bosh app",
+  or the one it was given) at `subheading` with its count and **Rename**
+  (quiet, small) at the end, a `muted` line on when it last checked in
+  ("As it was when Bosh last opened there, 2 hours ago.", "…, 3 weeks
+  ago."), which also tells two of one name apart, then its rows in every state: what's moving first (coming
+  in, short of room, ready, converting, queued, cleared), then what's on
+  it, then expired and failed. A device with none says "No downloads."
+  **Any of your devices** comes last, its line "The first of your
+  devices to open Bosh takes these."
 - **A row** is the page's row, with the device left out of its words, as
   the heading says it: "Queued on the server", "Converting 42% · about
   12 min" and "Downloading 35%" with the thin bar,
@@ -1893,14 +1909,34 @@ device, Coming or Remove all, and rows don't open a menu or play.
   canceled can only be asked for again. Elsewhere (a title's Download
   menu) Cancel and Remove act at once, as on any device. Nothing else:
   asking again is Download on the title.
-- **Offline**, the other devices' downloads are the server's to say: the
-  panel stays and one `muted` line replaces the list, "Simon's server
+- **Offline**, the other devices' downloads are the server's to say:
+  where this device can't keep any, the panel stays and one `muted` line
+  replaces the list, "Simon's server
   can't be reached, so your devices' downloads can't be shown."
 - **None yet** (`?tv&dl=empty`): under the panel, one `muted` line, "None
   of your devices has downloads yet." The panel already says how to send
   one.
 - **TV**: the same, at the TV's sizes, the × holding focus ringed. A TV
   icon (a screen on two feet) in the panel.
+
+**Renaming a device**: **Rename**, on This device's name or a device's
+heading, opens a small dialog, "Rename this device" (or "Rename iPad ·
+Bosh app"), with one field, **Name**, holding the current name, its
+own as the placeholder; 40 characters at most, spaces run together.
+Save keeps it; empty, or the device's own name, goes back to the
+device's own. Renamed, the dialog adds **Use its own name, iPhone · Bosh
+app** (quiet). The status says "iPhone · Bosh app (opened 3 weeks ago) is
+now Old iPhone." The name is the person's: the server keeps it, and the
+device's own name, sent at each check-in, doesn't replace it. It shows
+wherever the device is named: the Download menu, these headings,
+Activity's queue.
+
+**Two devices with one name**, until one is renamed: each adds when it
+last opened Bosh, "(opened 3 weeks ago)", in the Download menu's For,
+Activity's queue's device column and sentences on Downloads that name
+it ("Ready. It comes to iPhone · Bosh app (opened 3 weeks ago) the next
+time Bosh opens there."); on Other devices the line under each heading
+already says it, and in Activity the column beside each state.
 
 **The space for downloads** (`index.html#settings/playback`): a
 **Downloads** section in Settings → Playback, after Video conversion,
@@ -2419,7 +2455,9 @@ fails, and someone starting to play.
   History's columns: when it was asked, the 52px still, the title in
   semibold with its year or episode, size and file size under it, the
   person's picture and name, the device with its icon ("iPhone · Bosh
-  app", "Any of Jordan's devices"), and where it is, the widest column:
+  app", "Any of Jordan's devices"; two of one person's with one name add
+  when each last opened Bosh, "iPhone · Bosh app (opened 3 weeks ago)",
+  `?twins=1`), and where it is, the widest column:
   a word or two at weight 500 ("Queued", "Converting · 42 %",
   "Downloading · 35 %", "Ready", "Waiting for iPad") with a 4px bar
   where it moves (10rem at most) and a `muted` line where it adds

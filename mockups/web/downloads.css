@@ -426,6 +426,35 @@
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
+/* This device and Other devices, under the title. */
+.dl-tabs {
+  margin-bottom: 20px;
+}
+/* This device's name, at the head of its storage panel. */
+.dl-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 8px;
+}
+.dl-device p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A device's heading on Other devices: its name, then Rename. */
+.dl-dev-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dl-dev-head h2 {
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .dl-count {
   font-size: var(--text-sm);
   font-weight: 400;
@@ -947,6 +976,13 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 .dl-none {
   margin: var(--space-section) 0 0;
   color: var(--color-muted);
+}
+.dl-none.is-small {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.dl-rename .field input {
+  width: 100%;
 }
 .tv .dl-steps li,
 .tv .dl-here p {

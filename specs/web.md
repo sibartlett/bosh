@@ -313,20 +313,37 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   address there's no Download and no Downloads page. The Downloads page
   and its entry in the sidebar and the phones' bottom bar (after My
   List) show wherever Download does.
+- **Two tabs**: This device (`#downloads`, the default) and Other
+  devices (`#downloads/other`). Offline there's only This device, and
+  where this device can't keep downloads only Other devices; neither has
+  the tabs.
+- **Other devices**: each of the account's other devices that keep
+  downloads, with all it holds, as at its last check-in
+  (`GET /api/v1/conversions`, the devices' names and when each last
+  checked in from `GET /api/v1/devices`; a device checks in only when
+  Bosh opens there, so each says the view is as of then): a section per
+  device with its name, when it last checked in and Rename, then each download's state and progress
+  (queued, converting, ready, downloading, waiting after its file was
+  cleared, on the device, expired, failed), and × to cancel or remove
+  one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
+  left; one on the device goes at its next check-in, and the row says
+  so); offline, none of it, as it's the server's.
+- **Renaming a device** (planned, DL4b): Rename on This device's name and
+  on each of Other devices' headings sends the name chosen
+  (`PATCH /api/v1/devices/{id}`; the field left empty, or the device's
+  own name typed, sends `null`, which goes back to the device's own),
+  which the device's own `PUT` doesn't replace. Two devices with one
+  name, until one is renamed, each add when they last opened Bosh
+  ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: the
+  Download menu's devices, Activity's queue, sentences that name them;
+  Other devices' line under each heading says it already.
 - **Where this device can't keep downloads**: a TV's browser, which
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
   file writing, hashes and a service worker. Download sends one to
-  another device, and the Downloads page follows the account's other
-  devices' downloads, nothing of its own (`GET /api/v1/conversions`, the
-  devices' names and when each last checked in from
-  `GET /api/v1/devices`): a section per device with when it last checked
-  in, each download's state and
-  progress (queued, converting, ready, downloading, waiting after its
-  file was cleared, on the device, expired, failed), and × to cancel or
-  remove one (`DELETE /api/v1/conversions/{id}`, with Undo until the page
-  is left); offline, none of it, as it's the server's; no storage, no This
-  device, nothing played. In this device's place, what it can do: in
+  another device, and the Downloads page is Other devices alone, nothing
+  of its own: no storage, no This device, nothing played. In this
+  device's place, what it can do: in
   Safari on an iPhone or iPad, the steps to add Bosh to the Home Screen
   (Share, then Add to Home Screen, then open it there); on a TV, that it
   can't, and to send downloads to a phone, tablet or computer; in a
