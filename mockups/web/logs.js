@@ -27,6 +27,7 @@
       ["backups", "Backups"],
       ["connections", "Connections"],
       ["database", "Database"],
+      ["settings", "Settings"],
     ],
     transcoder: [
       ["streams", "Streams"],
@@ -124,6 +125,13 @@
       "live",
       "Guide refreshed",
       { guide: "Schedules Direct", channels: "412", took: "38 s" },
+    ],
+    [
+      "2026-11-24T10:09:52.018",
+      "info",
+      "settings",
+      "Trusted proxies changed",
+      { account: "a1", address: "192.168.1.20", added: "172.18.0.0/16", now: "127.0.0.1, ::1, 172.18.0.0/16" },
     ],
     [
       "2026-11-24T10:09:14.260",
