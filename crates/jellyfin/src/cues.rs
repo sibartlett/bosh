@@ -255,13 +255,12 @@ fn ass_text(line: &str) -> String {
 /// `line` with each tag `<name …>` or `</name>` written as `tag` says (none
 /// for left out), and the text between them by `text`.
 fn tags_with(line: &str, text: impl Fn(&str) -> String, tag: impl Fn(&str, bool) -> Option<String>) -> String {
-    let unescape = text;
     let mut out = String::new();
     let mut rest = line;
     while let Some(open) = rest.find('<') {
-        out.push_str(&unescape(&rest[..open]));
+        out.push_str(&text(&rest[..open]));
         let Some(close) = rest[open..].find('>') else {
-            out.push_str(&unescape(&rest[open..]));
+            out.push_str(&text(&rest[open..]));
             return out;
         };
         let inner = &rest[open + 1..open + close];
@@ -276,7 +275,7 @@ fn tags_with(line: &str, text: impl Fn(&str) -> String, tag: impl Fn(&str, bool)
         }
         rest = &rest[open + close + 1..];
     }
-    out.push_str(&unescape(rest));
+    out.push_str(&text(rest));
     out
 }
 

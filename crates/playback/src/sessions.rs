@@ -3073,7 +3073,7 @@ impl Playback {
     /// read, has none. The transcoder sends only what's past the bytes
     /// already read, so reading a long track on costs what's new alone.
     pub async fn subtitles_on(&self, key: &str, from: SubtitlesAt) -> Result<SubtitlesRead, StreamError> {
-        let parts = {
+        let (parts, position) = {
             let state = self.state();
             let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
@@ -3087,7 +3087,6 @@ impl Playback {
             });
             (session.parts.clone(), session.position)
         };
-        let (parts, position) = parts;
         let one = parts.len() == 1;
         // Whether the play is past the part at `part`: in a later one.
         let passed = |part: usize| parts.get(part + 1).is_some_and(|next| position >= next.start);

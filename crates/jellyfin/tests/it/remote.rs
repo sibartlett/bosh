@@ -158,6 +158,7 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
         None => api,
     };
     let kept_catalog = catalog.clone();
+    let targets = api.targets().clone();
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -168,9 +169,8 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
         &[5; 32],
         api.server_language(),
     )
-    .with_targets(api.targets().clone())
+    .with_targets(targets.clone())
     .with_session_check(check);
-    let targets = api.targets().clone();
     // Stops from Activity reach the apps playing (web.md#activity).
     tokio::spawn(jellyfin.clone().tell_stops(playback_changes));
     let api = api.with_front(Arc::new({

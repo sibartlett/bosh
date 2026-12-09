@@ -3,6 +3,7 @@
 -- change number is told apart from what was updated by the same counter
 -- that finds them (catalog.md#changes), not by the clock: a scan that
 -- began before a Jellyfin app's mark but was written after it adds what
--- it found. Rows from before have none, as they were made before any
--- mark taken now.
+-- it found. A row is made without one and numbered before its write ends;
+-- rows from before are numbered 0, made before any mark taken now.
 ALTER TABLE library_works ADD COLUMN added_seq INTEGER;
+UPDATE library_works SET added_seq = 0;

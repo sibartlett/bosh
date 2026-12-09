@@ -150,22 +150,28 @@ pub(crate) fn shuffle<T>(works: &mut [T], seed: u64, id: impl Fn(&T) -> Uuid) {
     });
 }
 
-/// A page of a shuffled listing from `start`, and the total: what `except`
-/// names is taken out after the start alone, so the places before it stay
-/// as the pages before had them. An app that pages by `StartIndex` and
-/// leaves out what it has shown (`ExcludeItemIds`) neither repeats nor
-/// skips a title.
-pub(crate) fn shuffled_page<T>(
+/// A page of `works` from `start`, the total and the start as given back:
+/// what `except` names is taken out after the start alone, so the places
+/// before it stay as the pages before had them. An app that pages a shuffle
+/// by `StartIndex` and leaves out what it has shown (`ExcludeItemIds`)
+/// neither repeats nor skips a title.
+pub(crate) fn page_of<T>(
     works: Vec<T>,
     except: &HashSet<Uuid>,
     start: usize,
     limit: usize,
     id: impl Fn(&T) -> Uuid,
-) -> (Vec<T>, usize) {
+) -> (Vec<T>, usize, usize) {
     let start = start.min(works.len());
-    let rest: Vec<T> = works.into_iter().skip(start).filter(|w| !except.contains(&id(w))).collect();
-    let total = start + rest.len();
-    (rest.into_iter().take(limit).collect(), total)
+    let mut page = Vec::with_capacity(limit.min(works.len() - start));
+    let mut total = start;
+    for work in works.into_iter().skip(start).filter(|w| !except.contains(&id(w))) {
+        total += 1;
+        if page.len() < limit {
+            page.push(work);
+        }
+    }
+    (page, total, start)
 }
 
 /// The token's shuffle seed for a request: a new shuffle on a first page.
@@ -414,14 +420,10 @@ pub(crate) async fn query(
     }
     let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
     traits.keep(jellyfin, caller, &mut works).await?;
-    let (page, total) = if random {
+    if random {
         shuffle(&mut works, seed_for(jellyfin, caller, q), |w| w.id);
-        shuffled_page(works, &except, start, page_limit(q), |w| w.id)
-    } else {
-        let total = works.len();
-        (works.into_iter().skip(start).take(page_limit(q)).collect(), total)
-    };
-    let start = start.min(total);
+    }
+    let (page, total, start) = page_of(works, &except, start, page_limit(q), |w| w.id);
     let items = items::build(jellyfin, caller, page, fields).await?;
     Ok(Json(QueryResult::new(items, total, start)))
 }
@@ -656,7 +658,8 @@ mod tests {
         let mut works = ids.clone();
         shuffle(&mut works, 3, |w| *w);
         let page = |start: usize, except: &[Uuid]| {
-            shuffled_page(works.clone(), &except.iter().copied().collect(), start, 10, |w| *w)
+            let (page, total, _) = page_of(works.clone(), &except.iter().copied().collect(), start, 10, |w| *w);
+            (page, total)
         };
         // Paged by `StartIndex`, with what's shown excluded too.
         let (first, total) = page(0, &[]);

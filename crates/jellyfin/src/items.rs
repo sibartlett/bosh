@@ -1158,11 +1158,7 @@ async fn gathered(
             // too. The rest by their own rows, which the profile's data
             // already holds: the catalog is asked for the shows alone.
             let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
-            let keys = if shows.is_empty() {
-                HashMap::new()
-            } else {
-                catalog.sort_keys(access, caller.token.profile, &shows, (sort, false), None).await?
-            };
+            let keys = catalog.sort_keys(access, caller.token.profile, &shows, (sort, false), None).await?;
             let own = |w: &Listed| {
                 let d = data.get(&w.id);
                 if sort == WorksSort::LastPlayed {
@@ -1229,13 +1225,8 @@ async fn gathered(
         return Ok(QueryResult::new(page, total, start));
     }
     let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
-    let (page, total) = if shuffled {
-        browse::shuffled_page(works, &except, start, page_limit(q), |w| w.id)
-    } else {
-        let total = works.len();
-        (works.into_iter().skip(start).take(page_limit(q)).collect(), total)
-    };
-    let start = start.min(total);
+    // What's excluded is out already, but for a shuffle.
+    let (page, total, start) = browse::page_of(works, &except, start, page_limit(q), |w| w.id);
     let items =
         build(jellyfin, caller, page, Fields::of(q)).await?.into_iter().map(|i| Listing::Work(Box::new(i))).collect();
     Ok(QueryResult::new(items, total, start))

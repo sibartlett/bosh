@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM library_works WHERE work_id = ?1 AND added_seq IS NULL) AS \"made!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "made!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f249c4e54908b2b399a907d746217ae783935b80bd35c308c074732ba19de4f8"
+}

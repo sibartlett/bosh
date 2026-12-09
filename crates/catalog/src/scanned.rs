@@ -1096,6 +1096,26 @@ pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, w
 /// whole); and when it first had one. A work with
 /// no copies left is marked so, for removing it later
 /// (catalog.md#when-works-go).
+/// Numbers the rows of `work` in libraries made by this write
+/// (`added_seq` still NULL) with a change number of the write's own: past
+/// any read before it's written, and within those read after
+/// (catalog.md#changes). Nothing is taken when none was made.
+pub(crate) async fn stamp_added(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+    let made = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM library_works WHERE work_id = ?1 AND added_seq IS NULL) AS "made!: bool""#,
+        work
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if made {
+        let seq = next_seq(tx).await?;
+        sqlx::query!("UPDATE library_works SET added_seq = ?2 WHERE work_id = ?1 AND added_seq IS NULL", work, seq)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn availability(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
@@ -1149,13 +1169,10 @@ async fn availability_of(
     )
     .fetch_all(&mut **tx)
     .await?;
-    // A row made now is added at a change number of this write's own: past
-    // any taken before it's written, and within those taken after.
-    let seq = if rows.is_empty() { 0 } else { next_seq(tx).await? };
     for row in &rows {
         sqlx::query!(
-            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added, added_seq)
-             SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5, ?6 FROM works WHERE id = ?2
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5 FROM works WHERE id = ?2
              ON CONFLICT (library_id, work_id) DO UPDATE SET
                  parent_id = excluded.parent_id, root_id = excluded.root_id, copies = excluded.copies,
                  reachable = excluded.reachable, added = min(coalesce(added, excluded.added), excluded.added)",
@@ -1163,12 +1180,12 @@ async fn availability_of(
             work,
             row.copies,
             row.reachable,
-            row.added,
-            seq
+            row.added
         )
         .execute(&mut **tx)
         .await?;
     }
+    stamp_added(tx, work).await?;
     // A copy arrived: every want of the work for its library still
     // waiting is met (automation.md#wants).
     for row in &rows {
