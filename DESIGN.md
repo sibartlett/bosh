@@ -3642,7 +3642,8 @@ cloudflared or your NAS's own, and through no others."
   facts' rules, 44rem at most). The address in mono, then a `text-sm`
   `muted` line: what it is in [Places](#places-for-addresses)' words,
   with **This computer** for a loopback address and the count for a
-  network ("Private network, 65,536 addresses"), and its last request
+  network ("Private network, 65,536 addresses"; an IPv6 one by its
+  size, "Private network, a /48"), and its last request
   ("Last request just now", "No requests through it yet"). A quiet
   **Remove** ends the row (named "Remove 127.0.0.1" for screen readers).
   Empty: "None. Each request's address is the one it arrives from.", in
@@ -3672,8 +3673,11 @@ cloudflared or your NAS's own, and through no others."
     addresses on the internet, too many to all be your proxies.";
   - the whole home network, or a network holding it: "everyone at home
     would count as a proxy and seem to be away.";
-  - one already listed. With several typed, the first refused one is
-    named and nothing is added.
+  - one already listed, however it's written (`127.0.0.1/32` is
+    `127.0.0.1`), or typed twice. With several typed, the first refused
+    one is named and nothing is added.
+  - A network counts as private only when all of it lies in one private
+    block: `10.0.0.0/1` is mostly the internet, and is refused as such.
 - **An address on the internet** asks again, in a small dialog (not
   `danger`, Cancel focused): "Trust 203.0.113.80, an address on the
   internet?", that proxies are almost always on this computer or the home

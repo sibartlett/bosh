@@ -58,8 +58,9 @@
     saved: false,
     // Forwarded requests seen from an address not on the list (once a run, from nearby peers only).
     seen: scene === "suggest" ? "127.0.0.1" : ["filesuggest", "admin"].includes(scene) ? "192.168.1.2" : "",
-    // How the server sees this browser's own request: [client, the named proxy it came through or ""].
-    you: scene === "suggest" || scene === "empty" ? ["127.0.0.1", ""] : ["192.168.1.20", "127.0.0.1"],
+    // This browser's own request: it reaches Bosh through the proxy at 127.0.0.1, which
+    // forwards 192.168.1.20; the server believes that only while 127.0.0.1 is on the list.
+    you: { peer: "127.0.0.1", forwarded: "192.168.1.20" },
   };
   // The source that sets the list, when the server's configuration does.
   const SOURCES = {
@@ -81,58 +82,89 @@
 
   /* ---------- Reading what's typed ---------- */
 
+  // An address or network as a number and a prefix: { v: 4 | 6, n: BigInt, prefix, bits }.
   const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+  function addr4(text) {
+    const m = text.match(v4);
+    if (!m || m.slice(1).some((o) => +o > 255)) return null;
+    return m.slice(1).reduce((n, o) => (n << 8n) | BigInt(o), 0n);
+  }
+  function addr6(text) {
+    if (!/^[0-9a-f:.]+$/i.test(text) || text.includes(":::")) return null;
+    const halves = text.split("::");
+    if (halves.length > 2) return null;
+    const groups = (h) => (h === "" ? [] : h.split(":"));
+    const [head, tail = null] = halves.map(groups);
+    const all = [...head, ...(tail || [])];
+    // An IPv4 tail (::ffff:192.0.2.1) counts as two groups.
+    const last = all.at(-1);
+    let four = null;
+    if (last?.includes(".")) {
+      four = addr4(last);
+      if (four === null) return null;
+      all.pop();
+      (tail || head).pop();
+    }
+    if (all.some((g) => !/^[0-9a-f]{1,4}$/i.test(g))) return null;
+    const count = all.length + (four === null ? 0 : 2);
+    if (tail === null ? count !== 8 : count > 7) return null;
+    const fill = Array(8 - count).fill("0");
+    const parts = [...head, ...(tail === null ? [] : fill), ...(tail || [])];
+    let n = parts.reduce((n, g) => (n << 16n) | BigInt(parseInt(g, 16)), 0n);
+    if (four !== null) n = (n << 32n) | four;
+    return n;
+  }
   function parse(text) {
     const [addr, bits, extra] = text.split("/");
-    if (extra !== undefined) return null;
-    const m = addr.match(v4);
-    if (m) {
-      if (m.slice(1).some((o) => +o > 255)) return null;
-      const prefix = bits === undefined ? 32 : +bits;
-      if (!/^\d+$/.test(bits ?? "32") || prefix > 32) return null;
-      return { v: 4, octets: m.slice(1).map(Number), prefix };
-    }
-    if (/^[0-9a-f:]+$/i.test(addr) && addr.includes(":") && (addr.match(/::/g) || []).length <= 1) {
-      const prefix = bits === undefined ? 128 : +bits;
-      if (!/^\d+$/.test(bits ?? "128") || prefix > 128) return null;
-      return { v: 6, addr: addr.toLowerCase(), prefix };
-    }
-    return null;
+    if (extra !== undefined || (bits !== undefined && !/^\d{1,3}$/.test(bits))) return null;
+    const n4 = addr4(addr);
+    const v = n4 !== null ? 4 : addr.includes(":") ? 6 : 0;
+    const n = v === 4 ? n4 : v === 6 ? addr6(addr) : null;
+    if (n === null) return null;
+    const width = v === 4 ? 32 : 128;
+    const prefix = bits === undefined ? width : +bits;
+    if (prefix > width) return null;
+    return { v, n, prefix, width };
   }
-  const isPrivate4 = ([a, b]) =>
-    a === 10 ||
-    a === 127 ||
-    (a === 192 && b === 168) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254);
-  const isPrivate6 = (s) => s === "::1" || /^f[cd]|^fe[89ab]/.test(s);
-  const isPublic = (p) => (p.v === 4 ? !isPrivate4(p.octets) : !isPrivate6(p.addr));
-  // The server's own network, as places.js has it: 192.168.1.0/24.
-  const toInt = (o) => ((o[0] << 24) | (o[1] << 16) | (o[2] << 8) | o[3]) >>> 0;
-  const HOME = toInt([192, 168, 1, 0]);
-  const holdsHome = (p) =>
-    p.v === 4 && p.prefix > 0 && p.prefix <= 24 && toInt(p.octets) >>> (32 - p.prefix) === HOME >>> (32 - p.prefix);
-  const size = (p) => 2 ** ((p.v === 4 ? 32 : 128) - p.prefix);
-  const count = (n) =>
-    n >= 1e6 ? `about ${Math.round(n / 1e6).toLocaleString("en-US")} million` : n.toLocaleString("en-US");
+  const net = (text) => {
+    const [a, len] = text.split("/");
+    return { ...parse(a), prefix: +len };
+  };
+  // Whether all of p lies inside block.
+  const inside = (p, block) =>
+    p.v === block.v &&
+    p.prefix >= block.prefix &&
+    p.n >> BigInt(p.width - block.prefix) === block.n >> BigInt(p.width - block.prefix);
+  // The same address or network, however it was written.
+  const key = (p) => `${p.v}:${p.n >> BigInt(p.width - p.prefix)}/${p.prefix}`;
+  const LOOPBACK = ["127.0.0.0/8", "::1/128"].map(net);
+  const HOME = net("192.168.1.0/24");
+  const TAILSCALE = net("100.64.0.0/10");
+  const PRIVATE = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"].map(net);
+  // Public unless the whole range sits inside one private block.
+  const isPublic = (p) => ![...LOOPBACK, HOME, TAILSCALE, ...PRIVATE].some((b) => inside(p, b));
+  // The server's own network, as places.js has it, inside what was typed.
+  const holdsHome = (p) => p.prefix > 0 && inside(HOME, p);
+  const size = (p) => {
+    const n = 2 ** (p.width - p.prefix);
+    if (p.v === 6) return `a /${p.prefix}`;
+    return `${n >= 1e6 ? `about ${Math.round(n / 1e6).toLocaleString("en-US")} million` : n.toLocaleString("en-US")} addresses`;
+  };
 
   // What an entry is, said beside it.
   function kind(text) {
     const p = parse(text);
     if (!p) return "";
-    const where =
-      (p.v === 4 && p.octets[0] === 127) || text === "::1"
-        ? "This computer"
-        : p.v === 4 && p.octets[0] === 192 && p.octets[1] === 168 && p.octets[2] === 1
-          ? "Home network"
-          : p.v === 4 && p.octets[0] === 100 && p.octets[1] >= 64 && p.octets[1] <= 127
-            ? "Tailscale"
-            : isPublic(p)
-              ? "On the internet"
-              : "Private network";
-    const net = p.prefix < (p.v === 4 ? 32 : 128);
-    return net ? `${where}, ${count(size(p))} addresses` : where;
+    const where = LOOPBACK.some((b) => inside(p, b))
+      ? "This computer"
+      : inside(p, HOME)
+        ? "Home network"
+        : inside(p, TAILSCALE)
+          ? "Tailscale"
+          : isPublic(p)
+            ? "On the internet"
+            : "Private network";
+    return p.prefix < p.width ? `${where}, ${size(p)}` : where;
   }
 
   // Refused outright, with the reason; null when it can go on the list.
@@ -141,10 +173,10 @@
     if (p.prefix === 0)
       return `Bosh can’t trust every address: anyone could then say who they are. Add the proxy’s own address.`;
     if (isPublic(p) && p.prefix < (p.v === 4 ? 12 : 28))
-      return `${esc(text)} covers ${count(size(p))} addresses on the internet, too many to all be your proxies. Add the proxy’s own address.`;
+      return `${esc(text)} covers ${p.v === 4 ? size(p) : "a vast share of the addresses"} on the internet, too many to all be your proxies. Add the proxy’s own address.`;
     if (holdsHome(p))
       return `${esc(text)} is your whole home network: everyone at home would count as a proxy and seem to be away. Add the proxy’s own address.`;
-    if (RP.list.some((e) => e[0] === text)) return `${esc(text)} is already on the list.`;
+    if (RP.list.some((e) => key(parse(e[0])) === key(p))) return `${esc(text)} is already on the list.`;
     return null;
   }
 
@@ -163,7 +195,9 @@
 
   // How the server sees this browser's own request: proof the list works.
   function you() {
-    const [client, via] = RP.you;
+    const { peer, forwarded } = RP.you;
+    const trusted = RP.list.some((e) => inside(parse(peer), parse(e[0])));
+    const [client, via] = trusted ? [forwarded, peer] : [peer, ""];
     const where = (a) => `<span class="mono">${esc(a)}</span> (${kind(a).toLowerCase()})`;
     return `<p class="rp-you">You reach Bosh from ${where(client)}${via ? `, through ${where(via)}` : ""}.</p>`;
   }
@@ -199,7 +233,7 @@
         ? `<p class="rp-locked">${svg("lock")}<span>Only Simon, the owner, changes these.</span></p>`
         : "";
     return `<section class="pb-section rp" aria-labelledby="rp-h">
-      <div class="pb-head"><h2 id="rp-h">Reverse proxies</h2><span class="saved-note" id="saved-rp"${RP.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
+      <div class="pb-head"><h2 id="rp-h" tabindex="-1">Reverse proxies</h2><span class="saved-note" id="saved-rp"${RP.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
       <p class="area-sub">Bosh sees each person’s own address through the proxies listed here, like Caddy, nginx, cloudflared or your NAS’s own, and through no others.</p>
       ${list}
       ${you()}
@@ -210,6 +244,7 @@
   }
 
   function redraw(focus) {
+    A.paintIndicator();
     const sec = document.querySelector("section.rp");
     if (!sec) return;
     sec.outerHTML = section();
@@ -253,16 +288,26 @@
       RP.error = "Type an address or a network.";
       return redraw("#rp-new");
     }
+    const keys = new Set();
     for (const e of entries) {
-      const why = refusal(e, parse(e));
+      const p = parse(e);
+      const twice = p && keys.has(key(p));
+      if (p) keys.add(key(p));
+      const why = twice ? `${esc(e)} is in what you typed twice.` : refusal(e, p);
       if (why) {
         RP.error = entries.length > 1 && !why.includes(esc(e)) ? `${esc(e)}: ${why}` : why;
         return redraw("#rp-new");
       }
     }
-    RP.error = "";
     const publics = entries.filter((e) => isPublic(parse(e)));
-    if (publics.length) return confirmPublic(entries, publics);
+    if (publics.length) {
+      // An error from an earlier try goes before the question.
+      if (RP.error) {
+        RP.error = "";
+        redraw();
+      }
+      return confirmPublic(entries, publics);
+    }
     add(entries);
   }
 

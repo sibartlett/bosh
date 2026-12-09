@@ -357,6 +357,8 @@
     historyKept: () => S.server.history,
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
+    // Draws the administrator's indicator again, after another file changes what needs doing.
+    paintIndicator: () => paintIndicator(),
     // Draws a dialog's contents anew while it stays open, keeping where focus goes back to.
     redrawDialog: (html) => {
       dialog.innerHTML = html;
