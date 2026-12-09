@@ -23,13 +23,12 @@ export interface Place {
   fetch: (request: Request) => Promise<Response>;
   /** The worker's own origin. */
   origin: string;
+  /** When a page last opened offline, while it's the latest word on Bosh: the worker's own to set. */
+  offlineAt?: number;
 }
 
 /** How long Bosh has to start answering before it counts as out of reach, in ms. */
 export const answerWithin = 5_000;
-
-/** What marks Bosh's own page (web/index.html): a portal's or a proxy's page lacks it. */
-export const pageMark = /<meta name="application-name" content="Bosh"\s*\/?>/;
 
 /** What the page served when Bosh can't be had carries, for the client to open offline. */
 export const offlineMark = "data-offline";
@@ -73,42 +72,33 @@ export async function dropOthers(place: Place) {
 
 /**
  * What the worker answers for: an opening of one of the client's own
- * addresses (`page`), or one of the build's files (`file`). Nothing else,
- * so the browser fetches it as if there were no worker.
+ * addresses (`page`), or one of the build's files (`file`). An opening of
+ * the server's own addresses (`server`) is passed on as the network
+ * answers it: the browser asked for it already (navigation preload), and
+ * would ask twice if left alone. Nothing else, so the browser fetches it
+ * as if there were no worker.
  */
-export function handles(request: Request, place: Place): "page" | "file" | null {
+export function handles(request: Request, place: Place): "page" | "server" | "file" | null {
   if (request.method !== "GET") return null;
   const url = new URL(request.url);
   if (url.origin !== place.origin) return null;
-  if (request.mode === "navigate") {
-    // The server's own addresses, never the client's.
-    return /^\/(api|health)(\/|$)/.test(url.pathname) ? null : "page";
-  }
+  if (request.mode === "navigate") return /^\/(api|health)(\/|$)/.test(url.pathname) ? "server" : "page";
   if (url.pathname !== page && !url.search && place.build.files.includes(url.pathname)) return "file";
   return null;
 }
 
 /**
- * What an answer to opening a page says of Bosh:
- * - `bosh`: Bosh's own page;
- * - `other`: something that isn't a page, or asks to sign in (a proxy's
- *   password): the browser's to show, passed on as it is;
- * - `unreached`: Bosh can't be had. No answer, or none in time; a `5xx`
- *   (a reverse proxy's 502 with Bosh down); a redirect (a captive portal
- *   sending the browser elsewhere); a page that isn't Bosh's (a portal's,
- *   a proxy's error page).
+ * Whether an answer to opening a page came from something at Bosh's
+ * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down).
+ * No answer, or none in time, is out of reach before it gets here. A
+ * captive portal can't answer for a secure address, the only kind the
+ * worker runs at: it shows as no answer, the browser refusing its
+ * certificate. So what does answer is passed on as it is: a sign-in
+ * proxy's redirect or password, another app the proxy serves beside Bosh,
+ * the API's or media's answers.
  */
-export async function judge(answer: Response): Promise<"bosh" | "other" | "unreached"> {
-  // A navigation's redirect comes back unfollowed, and says nothing of where.
-  if (answer.type === "error" || answer.type === "opaqueredirect" || answer.status >= 500) return "unreached";
-  if (answer.status === 401 || answer.status === 407) return "other";
-  const type = answer.headers.get("content-type") ?? "";
-  if (!type.toLowerCase().startsWith("text/html")) return "other";
-  try {
-    return pageMark.test(await answer.clone().text()) ? "bosh" : "unreached";
-  } catch {
-    return "unreached";
-  }
+export function reached(answer: Response): boolean {
+  return answer.type !== "error" && answer.status < 500;
 }
 
 /** What `answer` gives if it comes within `ms`, else null; one that fails is null too. */
@@ -128,12 +118,15 @@ export function within<T>(answer: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
+/** The network's answer to an opening: the browser's own, asked while the worker woke (navigation preload), if it made one. */
+export function ask(request: Request, place: Place, preload?: Promise<Response | undefined>): Promise<Response> {
+  return preload ? preload.then((early) => early ?? place.fetch(request)) : place.fetch(request);
+}
+
 /**
- * Opening a page: the server's answer when it's Bosh's, or not a page at
- * all; when Bosh can't be had, the kept page, marked so the client opens
- * offline. With no page kept yet, whatever the network said. `preload` is
- * the browser's own request for the page, made while the worker woke
- * (navigation preload), where it made one.
+ * Opening a page: the server's answer while it answers; when Bosh can't be
+ * had, the kept page, marked so the client opens offline. With no page
+ * kept yet, whatever the network says, however long it takes.
  */
 export async function answerPage(
   request: Request,
@@ -141,11 +134,16 @@ export async function answerPage(
   wait = answerWithin,
   preload?: Promise<Response | undefined>,
 ): Promise<Response> {
-  const asked = preload ? preload.then((early) => early ?? place.fetch(request)) : place.fetch(request);
+  const asked = ask(request, place, preload);
   const answer = await within(asked, wait);
-  if (answer && (await judge(answer)) !== "unreached") return answer;
+  if (answer && reached(answer)) {
+    place.offlineAt = undefined;
+    return answer;
+  }
   const kept = await keptPage(place);
-  return kept ?? answer ?? Response.error();
+  if (!kept) return answer ?? asked.catch(() => Response.error());
+  place.offlineAt = Date.now();
+  return kept;
 }
 
 /** The kept page, marked as opened offline. */
@@ -161,14 +159,19 @@ async function keptPage(place: Place): Promise<Response | null> {
   return new Response(html, { status: 200, headers });
 }
 
+/** How long after a page opened offline the build's other files come from what's kept first, in ms. */
+const offlineFor = 60_000;
+
 /**
  * One of the build's files: those named by their contents from the kept
  * build first, as they never change; the rest from the server while it
- * answers, else as kept.
+ * answers, else as kept. Just after a page opened offline, from what's
+ * kept first too, so the page isn't held up waiting on the server again.
  */
 export async function answerFile(request: Request, place: Place, wait = answerWithin): Promise<Response> {
   const kept = async () => (await place.caches.open(cacheFor(place.build))).match(request.url, { ignoreVary: true });
-  if (named(new URL(request.url).pathname)) return (await kept()) ?? place.fetch(request);
+  const offline = place.offlineAt !== undefined && Date.now() - place.offlineAt < offlineFor;
+  if (offline || named(new URL(request.url).pathname)) return (await kept()) ?? place.fetch(request);
   const answer = await within(place.fetch(request), wait);
   if (answer?.ok) return answer;
   return (await kept()) ?? answer ?? Response.error();

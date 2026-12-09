@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
   answerFile,
@@ -6,16 +5,17 @@ import {
   cacheFor,
   dropOthers,
   handles,
-  judge,
   keepBuild,
   offlineMark,
-  pageMark,
+  reached,
   type Build,
   type Place,
 } from "./keep";
 
 const origin = "https://bosh.example";
-const boshPage = `<!doctype html><html lang="en"><head><meta name="application-name" content="Bosh" /></head><body></body></html>`;
+const boshPage = `<!doctype html><html lang="en"><head><title>Bosh</title></head><body></body></html>`;
+/** A redirect, as a worker sees one: unfollowed, and saying nothing of where. */
+const redirect = () => ({ type: "opaqueredirect", status: 0, headers: new Headers() }) as Response;
 const build: Build = { version: "b2", files: ["/index.html", "/theme.js", "/assets/index-abc.js"] };
 
 /** The Cache API, in memory: by address. */
@@ -78,9 +78,9 @@ describe("what the worker answers for", () => {
     }
   });
 
-  it("never the API, its streams or the health checks", () => {
+  it("never the API, its streams or the health checks, which go as the network answers", () => {
     for (const path of ["/api", "/api/v1/me", "/api/v1/play/abc/stream.m3u8", "/health/ready"]) {
-      expect(handles(opening(path), place), path).toBeNull();
+      expect(handles(opening(path), place), path).toBe("server");
       expect(handles(new Request(`${origin}${path}`), place), path).toBeNull();
     }
   });
@@ -103,30 +103,22 @@ describe("what the worker answers for", () => {
 });
 
 describe("whether Bosh was had", () => {
-  it("is its own page", async () => {
-    expect(await judge(html(boshPage))).toBe("bosh");
-    expect(boshPage).toMatch(pageMark);
-    // The page as built carries what marks it.
-    expect(readFileSync("index.html", "utf8")).toMatch(pageMark);
-  });
-
-  it("isn't with no answer, a proxy's error, a redirect or someone else's page", async () => {
-    expect(await judge(Response.error())).toBe("unreached");
+  it("isn't with a proxy's error", () => {
+    expect(reached(Response.error())).toBe(false);
     for (const status of [500, 502, 503, 504]) {
-      expect(await judge(html("<h1>Bad Gateway</h1>", { status })), `${status}`).toBe("unreached");
+      expect(reached(html("<h1>Bad Gateway</h1>", { status })), `${status}`).toBe(false);
     }
-    const redirect = { type: "opaqueredirect", status: 0, headers: new Headers() } as Response;
-    expect(await judge(redirect)).toBe("unreached");
-    // A train's Wi-Fi sign-in, at Bosh's address.
-    expect(await judge(html("<title>Welcome aboard</title>"))).toBe("unreached");
-    expect(await judge(html("<h1>Not Found</h1>", { status: 404 }))).toBe("unreached");
   });
 
-  it("passes on what isn't a page, and a proxy asking for its password", async () => {
-    const json = new Response("{}", { headers: { "content-type": "application/json" } });
-    expect(await judge(json)).toBe("other");
-    expect(await judge(new Response("video", { headers: { "content-type": "video/mp4" } }))).toBe("other");
-    expect(await judge(html("Sign in", { status: 401, headers: { "www-authenticate": "Basic" } }))).toBe("other");
+  it("is with anything else at its address, passed on as it is", () => {
+    expect(reached(html(boshPage))).toBe(true);
+    // A sign-in proxy's redirect (as a worker sees one: unfollowed) and password.
+    expect(reached(redirect())).toBe(true);
+    expect(reached(html("Sign in", { status: 401, headers: { "www-authenticate": "Basic" } }))).toBe(true);
+    // Another app the proxy serves beside Bosh, the API's answers, media.
+    expect(reached(html("<title>Grafana</title>"))).toBe(true);
+    expect(reached(new Response("{}", { headers: { "content-type": "application/json" } }))).toBe(true);
+    expect(reached(new Response("video", { headers: { "content-type": "video/mp4" } }))).toBe(true);
   });
 });
 
@@ -149,9 +141,6 @@ describe("opening a page", () => {
     const answers: Array<() => Promise<Response>> = [
       down,
       async () => html("<h1>502 Bad Gateway</h1>", { status: 502 }),
-      async () => html("<title>Captive portal</title>"),
-      // A redirect, as a worker sees one: unfollowed, and saying nothing of where.
-      async () => ({ type: "opaqueredirect", status: 0, headers: new Headers() }) as Response,
     ];
     for (const answer of answers) {
       const page = await answerPage(opening("/works/abc"), { ...place, fetch: answer });
@@ -178,11 +167,28 @@ describe("opening a page", () => {
     }
   });
 
-  it("is what the network said when nothing is kept yet", async () => {
+  it("passes on a sign-in proxy's redirect", async () => {
+    const { place } = placeWith(server);
+    await kept(place);
+    const answer = await answerPage(opening("/"), { ...place, fetch: async () => redirect() });
+    expect(answer.type).toBe("opaqueredirect");
+  });
+
+  it("is the browser's own early request, where it made one", async () => {
+    const { place } = placeWith(server);
+    const fetch = vi.fn(server);
+    const answer = await answerPage(opening("/"), { ...place, fetch }, 5_000, Promise.resolve(html("early")));
+    expect(await answer.text()).toBe("early");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is what the network says when nothing is kept yet, however long it takes", async () => {
     const { place } = placeWith(server);
     const answer = await answerPage(opening("/"), { ...place, fetch: async () => html("bad", { status: 502 }) });
     expect(answer.status).toBe(502);
     expect((await answerPage(opening("/"), { ...place, fetch: down })).type).toBe("error");
+    const slow = () => new Promise<Response>((resolve) => setTimeout(() => resolve(html("slow")), 30));
+    expect(await (await answerPage(opening("/"), { ...place, fetch: slow }, 10)).text()).toBe("slow");
   });
 });
 
@@ -218,6 +224,16 @@ describe("the build's files", () => {
     expect(await (await answerFile(theme, { ...place, fetch: down })).text()).toBe("file /theme.js");
     const proxy = async () => new Response("bad gateway", { status: 502 });
     expect(await (await answerFile(theme, { ...place, fetch: proxy })).text()).toBe("file /theme.js");
+  });
+
+  it("come from what's kept first just after a page opened offline", async () => {
+    const { place } = placeWith(server);
+    await kept(place);
+    const never = vi.fn(() => new Promise<Response>(() => {}));
+    const offline = { ...place, fetch: never };
+    await answerPage(opening("/"), offline, 10);
+    expect(offline.offlineAt).toBeDefined();
+    expect(await (await answerFile(new Request(`${origin}/theme.js`), offline)).text()).toBe("file /theme.js");
   });
 });
 

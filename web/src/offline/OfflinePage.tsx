@@ -28,7 +28,8 @@ export function OfflinePage(props: { ask?: () => Promise<boolean>; onGoOn?: () =
   const server = useQuery({
     queryKey: ["offline", "reachable"],
     queryFn: props.ask ?? reachable,
-    refetchInterval: (query) => (query.state.data ? false : retryEvery),
+    // On after it answers too, so a link that drops again says so.
+    refetchInterval: retryEvery,
     retry: false,
     // The browser may say it's offline: this is what finds out it isn't.
     networkMode: "always",

@@ -259,13 +259,20 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   navigation; it is the Downloads page, empty until downloads come
   ([considered/web-offline.md](considered/web-offline.md)). "Can't be had"
   is no answer at all, an answer not begun within 5 seconds (a weak
-  signal), a `5xx` (a reverse proxy's 502 with Bosh down), a redirect (a
-  captive portal on a train's Wi-Fi), or a page that isn't Bosh's own. An
-  answer that isn't a page (the API's, media), or a proxy asking for its
-  password, is passed on as it is. The page asks the server again every
-  10 seconds, and Try now asks at once; once Bosh answers (its own
-  `/api/v1/server`, not a proxy's or a portal's), it says "Connected
-  again." with Continue, rather than moving the person off it.
+  signal), or a `5xx` (a reverse proxy's 502 with Bosh down). A captive
+  portal on a train's Wi-Fi shows as no answer: it can't answer for a
+  secure address, the only kind the worker runs at, so the browser refuses
+  its certificate. Anything else that answers at Bosh's address is passed
+  on as it is: a sign-in proxy's redirect or password prompt, another app
+  the proxy serves beside Bosh, the API's or media's answers. With no page
+  kept yet, the network's answer is waited for, however long. For a minute
+  after opening offline, the build's other files come from what's kept
+  first, so the page isn't held up asking the server again. The page asks
+  the server again every 10 seconds, when the browser says it's online,
+  and at Try now; once Bosh answers (its own `/api/v1/server`, not a
+  proxy's error or a portal's page), it says "Connected again." with
+  Continue, rather than moving the person off it, and goes on asking, so
+  a link that drops again says so.
 - **Updates**: the browser asks for the worker's script on each opening,
   never from its cache, and a new build's worker fetches its build in the
   background. It takes over at the next opening, once no page of the old
@@ -273,7 +280,8 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   before it. Until a new build is wholly kept, the old one stays, so the
   app opens offline whatever version the server moved to meanwhile.
 - **Where it's registered**: only in a secure context (HTTPS, or
-  `localhost`), and only by the built client. Over plain HTTP the web
+  `localhost`), and only by the built client, once the page has loaded,
+  so keeping the build doesn't slow the first opening. Over plain HTTP the web
   client registers nothing and works as it always has.
 - **Its scope** is the client's own (`/`), and the server sends its script
   (`/sw.js`) asked about each time (`no-cache`) under the page's Content

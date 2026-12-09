@@ -9,6 +9,7 @@ import {
   answerFile,
   answerPage,
   answerWithin,
+  ask,
   dropOthers,
   handles,
   keepBuild,
@@ -34,5 +35,6 @@ self.addEventListener("activate", (event) =>
 self.addEventListener("fetch", (event) => {
   const kind = handles(event.request, place);
   if (kind === "page") event.respondWith(answerPage(event.request, place, answerWithin, event.preloadResponse));
+  else if (kind === "server") event.respondWith(ask(event.request, place, event.preloadResponse));
   else if (kind === "file") event.respondWith(answerFile(event.request, place));
 });

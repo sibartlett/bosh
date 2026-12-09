@@ -7,5 +7,6 @@ if (root) {
   if (openedOffline()) mountOffline(root);
   else mount(root);
 }
-// The built client only: the development server has no worker to give.
-if (import.meta.env.PROD) registerWorker();
+// The built client only: the development server has no worker to give. Once
+// the page has loaded, so keeping the build doesn't slow the first opening.
+if (import.meta.env.PROD) window.addEventListener("load", () => registerWorker(), { once: true });
