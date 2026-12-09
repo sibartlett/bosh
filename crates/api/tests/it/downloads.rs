@@ -673,13 +673,13 @@ async fn a_file_a_new_download_joined_has_its_own_grace_period() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn downloads_on_a_device_that_went_quiet_expire_and_a_cancelled_one_goes() {
+async fn downloads_on_a_device_that_went_quiet_expire_and_a_canceled_one_goes() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     let kept = s.ask_size("720p").await;
-    let cancelled = s.ask_size("360p").await;
+    let canceled = s.ask_size("360p").await;
     s.until(&kept, "ready").await;
-    s.until(&cancelled, "ready").await;
+    s.until(&canceled, "ready").await;
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     for entry in check_in["downloads"].as_array().unwrap() {
         s.collect(&entry["file"]).await;
@@ -687,7 +687,7 @@ async fn downloads_on_a_device_that_went_quiet_expire_and_a_cancelled_one_goes()
         assert_eq!(s.report("sam", SAMS_PHONE, id, "on_device").await, StatusCode::NO_CONTENT);
     }
     // Cancelled on the phone, which is to be told at its next check-in.
-    let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{cancelled}"), None, None).await;
+    let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{canceled}"), None, None).await;
     assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
 
     // The phone never checks in again.
@@ -697,5 +697,5 @@ async fn downloads_on_a_device_that_went_quiet_expire_and_a_cancelled_one_goes()
     assert_eq!(s.downloads.clear_up().await.unwrap().expired, 1);
     let list = s.list("sam").await;
     assert_eq!(s.state_of(&list, &kept), "expired", "the phone let it go");
-    assert_eq!(s.state_of(&list, &cancelled), "", "the cancelled one goes");
+    assert_eq!(s.state_of(&list, &canceled), "", "the canceled one goes");
 }

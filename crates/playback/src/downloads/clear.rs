@@ -88,10 +88,10 @@ impl Downloads {
         let mut tx = self.db().write().await?;
         // A device unseen past what it keeps let its downloads go
         // (KEPT_ON_DEVICE_MS from its last check-in); one the person
-        // cancelled, waiting to tell a device that's been quiet as long (or
+        // canceled, waiting to tell a device that's been quiet as long (or
         // forgotten), simply goes.
         let quiet = now.saturating_sub(KEPT_ON_DEVICE_MS);
-        let cancelled = sqlx::query!(
+        let canceled = sqlx::query!(
             r#"DELETE FROM downloads WHERE remove = 1 AND NOT EXISTS (
                    SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id
                        AND v.id = IFNULL(downloads.device_id, downloads.collector) AND v.seen >= ?1)
@@ -118,7 +118,7 @@ impl Downloads {
         tx.commit().await?;
         let quietened = expired.len();
         self.tell(
-            expired.into_iter().map(|r| (r.profile, r.id)).chain(cancelled.into_iter().map(|r| (r.profile, r.id))),
+            expired.into_iter().map(|r| (r.profile, r.id)).chain(canceled.into_iter().map(|r| (r.profile, r.id))),
         );
         // Rows no download needs any more: those pruned, and any a failure
         // left.

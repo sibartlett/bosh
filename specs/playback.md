@@ -1366,7 +1366,7 @@ the native apps. Jellyfin's apps only download files as they are
   - **Ended records**: a download `expired` or `failed` is listed for 30
     days after it ended, then removed. One `on_device` whose device hasn't
     checked in for 30 days is `expired`, as the device let it go; one the
-    person cancelled, still to be removed from a device quiet as long (or
+    person canceled, still to be removed from a device quiet as long (or
     forgotten), goes. Its profile is told by `conversion_changed`.
   - Files in `conversions/` that no file row names (a crash's) are
     removed too.
