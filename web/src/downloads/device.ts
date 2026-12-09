@@ -69,10 +69,17 @@ async function workerRuns(): Promise<boolean> {
   }
 }
 
-/** Stands a fake in for whether the worker runs: for tests. */
-let workerCheck = workerRuns;
-export function setWorkerCheck(check: () => Promise<boolean>) {
-  workerCheck = check;
+/** Found once, the worker stays: every control on a page shares one look meanwhile. */
+let workerFound = false;
+let asking: Promise<boolean> | null = null;
+function workerCheck(): Promise<boolean> {
+  if (workerFound) return Promise.resolve(true);
+  asking ??= workerRuns().then((found) => {
+    workerFound = found;
+    asking = null;
+    return found;
+  });
+  return asking;
 }
 
 /**
@@ -82,9 +89,9 @@ export function setWorkerCheck(check: () => Promise<boolean>) {
  */
 export function useKeeps(): { keeps: boolean | null; why: CantKeep | null } {
   const why = cantKeep();
-  const [runs, setRuns] = useState<boolean | null>(why ? false : null);
+  const [runs, setRuns] = useState<boolean | null>(why ? false : workerFound || null);
   useEffect(() => {
-    if (why) return;
+    if (why || workerFound) return;
     let gone = false;
     const look = () =>
       void workerCheck().then((found) => {
@@ -128,9 +135,9 @@ export function deviceName(): string {
       : /SamsungBrowser/.test(ua)
         ? // eslint-disable-next-line bosh/no-literal-words -- a browser's own name
           "Samsung Internet"
-        : /Firefox\//.test(ua)
+        : /(Firefox|FxiOS)\//.test(ua)
           ? "Firefox"
-          : /Chrome\//.test(ua)
+          : /(Chrome|CriOS)\//.test(ua)
             ? "Chrome"
             : /Safari\//.test(ua)
               ? "Safari"

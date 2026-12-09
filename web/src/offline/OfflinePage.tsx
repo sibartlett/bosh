@@ -15,6 +15,7 @@ import { Downloads } from "../downloads/DownloadsPage";
 import { lastHere } from "../downloads/device";
 import { withWords } from "../i18n";
 import { retryEvery } from "../shell/serverReach";
+import { navItem } from "../shell/Shell";
 import { Icon, Logo } from "../ui";
 import { answerWithin, within } from "./keep";
 
@@ -85,10 +86,7 @@ export function OfflinePage(props: { ask?: () => Promise<boolean> }) {
           </span>
         </div>
         <nav aria-label={t("shell:mainNavigation")} className="rail-nav flex flex-col gap-1">
-          <NavLink
-            to="/downloads"
-            className="flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong"
-          >
+          <NavLink to="/downloads" className={navItem}>
             <Icon name="download" className="size-5" />
             <span className="rail-name">{t("downloads:title")}</span>
           </NavLink>

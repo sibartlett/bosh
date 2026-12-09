@@ -162,8 +162,7 @@
     "stoppedAt": "Downloaded {{pct, number}}%",
     "anyWaiting": "Any of your devices · Waiting for one to open Bosh",
     "anyState": "Any of your devices · {{state}}",
-    "otherState": "{{device}} · {{state}}",
-    "forWord": "for"
+    "otherState": "{{device}} · {{state}}"
   },
   "remove": {
     "title": "Remove {{what}} from this device?",

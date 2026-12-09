@@ -6,7 +6,7 @@
 // browser holds what it fetched in the site's storage until then, so it's
 // used only when there's room for the file twice; elsewhere, and on
 // iPhone and iPad, files come only while the app is open.
-import { fileChunk } from "./chunks";
+import { fileChunk, span } from "./chunks";
 import { keptById, type Kept } from "./kept";
 
 /** What the worker tells the pages open once it filed what the browser fetched: they check in. */
@@ -17,8 +17,8 @@ const tag = (id: string) => `bosh-download:${id}`;
 export const downloadOf = (fetchId: string) =>
   fetchId.startsWith("bosh-download:") ? fetchId.slice("bosh-download:".length) : null;
 
-interface BackgroundFetchRegistrationLike {
-  result: "" | "success" | "failure";
+export interface BackgroundFetchRegistrationLike {
+  id: string;
   matchAll(): Promise<{ responseReady: Promise<Response> }[]>;
 }
 interface BackgroundFetchManagerLike {
@@ -80,34 +80,39 @@ export async function fileBackground(fetchId: string, registration: BackgroundFe
   if (!response?.ok || !response.body) return false;
   const reader = response.body.getReader();
   let n = kept.have;
+  // What's here already (a page that went on meanwhile) is passed over.
   let skip = n * kept.chunkBytes;
-  let buffer = new Uint8Array(0);
+  // One chunk's room, filled as the stream comes, handed over whole.
+  let chunk = new Uint8Array(chunkLength(kept, n));
+  let filled = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (value) {
-      let part = value;
-      // What's here already (a page that went on meanwhile) is passed over.
-      if (skip > 0) {
-        const passed = Math.min(skip, part.byteLength);
-        skip -= passed;
-        part = part.subarray(passed);
-      }
-      const joined = new Uint8Array(buffer.byteLength + part.byteLength);
-      joined.set(buffer);
-      joined.set(part, buffer.byteLength);
-      buffer = joined;
+    let part = value ?? new Uint8Array(0);
+    if (skip > 0) {
+      const passed = Math.min(skip, part.byteLength);
+      skip -= passed;
+      part = part.subarray(passed);
     }
-    while (n < kept.chunks.length) {
-      const length = Math.min(kept.chunkBytes, kept.bytes - n * kept.chunkBytes);
-      if (buffer.byteLength < length) break;
-      const chunk = buffer.slice(0, length);
-      buffer = buffer.slice(length);
+    while (part.byteLength > 0 && n < kept.chunks.length) {
+      const take = Math.min(chunk.byteLength - filled, part.byteLength);
+      chunk.set(part.subarray(0, take), filled);
+      filled += take;
+      part = part.subarray(take);
+      if (filled < chunk.byteLength) break;
       if (!(await fileChunk(kept, n, chunk.buffer))) {
         await reader.cancel().catch(() => undefined);
         return false;
       }
       n += 1;
+      if (n < kept.chunks.length) chunk = new Uint8Array(chunkLength(kept, n));
+      filled = 0;
     }
     if (done) return n === kept.chunks.length;
   }
+}
+
+/** Chunk `n`'s length, in bytes. */
+function chunkLength(kept: Kept, n: number): number {
+  const [start, end] = span(kept, n);
+  return end - start + 1;
 }

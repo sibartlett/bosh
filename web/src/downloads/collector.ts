@@ -11,13 +11,14 @@ import { api, call, type Me } from "../api";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { FILED, handOver, inBackground } from "./background";
-import { collectChunks, Gone, Mismatch } from "./chunks";
+import { collectChunks, Mismatch } from "./chunks";
 import { deviceName, noteLastHere } from "./device";
 import {
   ART,
   expired,
   forget,
   keep,
+  keptBytes,
   keptOf,
   keptOfAccount,
   playedOf,
@@ -107,7 +108,7 @@ export async function readHere(profile = who?.profile): Promise<void> {
   } catch {
     // Not said.
   }
-  const used = kept.reduce((sum, k) => sum + Math.min(k.bytes, k.have * k.chunkBytes), 0);
+  const used = kept.reduce((sum, k) => sum + keptBytes(k), 0);
   show({ kept, free, used, persisted, read: true });
 }
 
@@ -121,12 +122,10 @@ export function startCollecting(me: Me): () => void {
   // Opened offline later, these are the downloads to show, and whose server it is.
   noteLastHere({ account: me.account.id, profile: me.profile.id, owner: me.server.owner ?? null });
   here = empty;
-  void readHere();
-  // Kept by the browser when it's short of room, where it agrees.
-  void navigator.storage
-    ?.persist?.()
-    .then(() => readHere())
-    .catch(() => undefined);
+  // Kept by the browser when it's short of room, where it agrees; then read, saying whether it did.
+  void Promise.resolve(navigator.storage?.persist?.())
+    .catch(() => undefined)
+    .then(() => readHere());
   const registered = call(
     api.PUT("/api/v1/devices/{id}", {
       params: { path: { id: deviceId() } },
@@ -234,7 +233,7 @@ async function checkInOnce() {
   await readHere(mine.profile);
   for (const entry of toCollect) {
     if (who !== mine) return;
-    await collect(mine, entry, answer.keep_until);
+    await collect(mine, entry, answer.keep_until, kept.get(entry.download.id));
   }
   show({ collecting: null });
   await readHere(mine.profile);
@@ -298,11 +297,11 @@ async function roomFor(bytes: number): Promise<boolean> {
 }
 
 /** One download's file, subtitles and pictures, collected; reported once it's whole. */
-async function collect(mine: Who, entry: CheckedIn, keepUntil: number) {
+async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Kept | undefined) {
   const file = entry.file;
   const d = entry.download;
   if (!file) return;
-  let k = (await keptOf(mine.profile)).find((x) => x.id === d.id);
+  let k = known;
   if (k?.state === "on_device") return report(d.id, "on_device");
   const total = file.bytes;
   const need = total - (k ? Math.min(total, k.have * k.chunkBytes) : 0);
@@ -335,7 +334,8 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number) {
   if (await inBackground(k.id)) return;
   try {
     const result = await collectChunks(k, file.url, {
-      progress: () => void readHere(mine.profile),
+      // Drawn from what's in hand, not read again: a chunk at a time.
+      progress: (now) => drawCollecting(now),
       stopped: () => who !== mine,
     });
     if (result === "stopped") return;
@@ -346,8 +346,14 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number) {
       await forget(d.id);
     }
     // Gone (the key ran out) or the network: what came stays, and the next check-in goes on.
-    if (error instanceof Gone) return;
   }
+}
+
+/** A download coming in, drawn on the page as each chunk is kept. */
+function drawCollecting(now: Kept) {
+  const kept = here.kept.map((k) => (k.id === now.id ? { ...now } : k));
+  if (!kept.some((k) => k.id === now.id)) kept.unshift({ ...now });
+  show({ kept, used: kept.reduce((sum, k) => sum + keptBytes(k), 0) });
 }
 
 /** Its subtitles, then the server told it's whole. */
@@ -397,15 +403,18 @@ async function describe(
   };
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
   let still = show ? null : (work.poster?.address ?? null);
+  let showPoster: string | null = null;
   if (show && show.season != null) {
-    const season = await call(
-      api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number: show.season } } }),
-    ).catch(() => null);
+    const [season, showWork] = await Promise.all([
+      call(
+        api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number: show.season } } }),
+      ).catch(() => null),
+      call(api.GET("/api/v1/works/{id}", { params: { path: { id: show.id } } })).catch(() => null),
+    ]);
     still = season?.episodes.find((e) => e.id === d.work)?.still?.address ?? work.backdrop?.address ?? null;
-    const showWork = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: show.id } } })).catch(() => null);
-    k.showArt = await keepPicture(k.id, SHOW_ART, showWork?.poster?.address ?? null);
+    showPoster = showWork?.poster?.address ?? null;
   }
-  k.art = await keepPicture(k.id, ART, still);
+  [k.art, k.showArt] = await Promise.all([keepPicture(k.id, ART, still), keepPicture(k.id, SHOW_ART, showPoster)]);
   await keep(k);
   return k;
 }

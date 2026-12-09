@@ -245,7 +245,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   );
 }
 
-const navItem =
+/** A sidebar entry's look: the offline app's sidebar draws its one entry the same. */
+export const navItem =
   "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
 /**

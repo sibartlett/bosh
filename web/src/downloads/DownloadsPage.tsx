@@ -11,7 +11,7 @@ import { api, call, workQuery } from "../api";
 import { size as bytesWords } from "../format";
 import { announce, EmptyState, Icon, Switch } from "../ui";
 import { useAccess } from "./access";
-import { DownloadIcon, RemoveAsk, useDownloads } from "./Control";
+import { RemoveAsk, useDownloads } from "./Control";
 import { checkIn, readHere, removeHere, useHere, type Here } from "./collector";
 import { forHere, nameOf, seen, whyFailed, type Download, type DownloadDevice, type Seen } from "./data";
 import { lastHere, shortName } from "./device";
@@ -204,16 +204,14 @@ function ServerRow(props: {
   if (props.kind === "ended") state = s.shown === "expired" ? t("row.expired") : whyFailed(d.error);
   else if (props.kind === "coming") state = w.line;
   else {
-    // A state that names its device says it alone ("On iPad"); the rest lead with whose it is.
+    // A state that names its device says it alone ("On iPad"); the rest lead with whose it is,
+    // their words as they'd be for this device's ("Converting 42%").
     const device = shortName(nameOf(d.device ?? d.collector ?? null, props.devices));
+    const plain = `${wordsOf({ ...s, mine: true }, props.devices, null).label}${w.pct !== null ? ` ${w.pct}%` : ""}`;
     if (d.device === null && !d.collector)
-      state = s.shown === "waiting" ? t("row.anyWaiting") : t("row.anyState", { state: w.label });
+      state = s.shown === "waiting" ? t("row.anyWaiting") : t("row.anyState", { state: plain });
     else if (s.shown === "on_device" || s.shown === "waiting") state = w.label;
-    else
-      state = t("row.otherState", {
-        device,
-        state: `${w.label.replace(` ${t("row.forWord")} ${device}`, "")}${w.pct !== null ? ` ${w.pct}%` : ""}`,
-      });
+    else state = t("row.otherState", { device, state: plain });
   }
   return (
     <li className={`dl-row is-${s.shown}`}>
@@ -612,10 +610,3 @@ function Storage({ here, online }: { here: Here; online: boolean }) {
     </section>
   );
 }
-
-/** The navigation's entry, and the phones' bar's: only where the page is. */
-export function useDownloadsEntry(): boolean {
-  return useAccess().page;
-}
-
-export { DownloadIcon };

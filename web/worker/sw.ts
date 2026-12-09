@@ -18,7 +18,7 @@ import {
   type Place,
   within,
 } from "../src/offline/keep";
-import { downloadOf, fileBackground, FILED } from "../src/downloads/background";
+import { downloadOf, fileBackground, FILED, type BackgroundFetchRegistrationLike } from "../src/downloads/background";
 
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD: Build;
@@ -51,11 +51,7 @@ self.addEventListener("fetch", (event) => {
 // open told, so one checks in and finishes it. One that failed or was
 // refused is the pages' to fetch, at their next check-in.
 interface BackgroundFetched extends ExtendableEvent {
-  registration: {
-    id: string;
-    result: "" | "success" | "failure";
-    matchAll(): Promise<{ responseReady: Promise<Response> }[]>;
-  };
+  registration: BackgroundFetchRegistrationLike;
 }
 const tellPages = async () => {
   for (const page of await self.clients.matchAll({ type: "window" })) page.postMessage({ type: FILED });
@@ -69,14 +65,12 @@ self.addEventListener("backgroundfetchsuccess", (event) => {
       .then(tellPages),
   );
 });
-self.addEventListener("backgroundfetchfail", (event) => {
-  const fetched = event as BackgroundFetched;
-  if (downloadOf(fetched.registration.id)) fetched.waitUntil(tellPages());
-});
-self.addEventListener("backgroundfetchabort", (event) => {
-  const fetched = event as BackgroundFetched;
-  if (downloadOf(fetched.registration.id)) fetched.waitUntil(tellPages());
-});
+for (const type of ["backgroundfetchfail", "backgroundfetchabort"]) {
+  self.addEventListener(type, (event) => {
+    const fetched = event as BackgroundFetched;
+    if (downloadOf(fetched.registration.id)) fetched.waitUntil(tellPages());
+  });
+}
 // Its notification, tapped: Bosh at Downloads.
 self.addEventListener("backgroundfetchclick", (event) => {
   const fetched = event as BackgroundFetched;

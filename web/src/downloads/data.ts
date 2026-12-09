@@ -16,7 +16,8 @@ export const downloadsQuery = {
   queryKey: ["downloads", "list"],
   queryFn: () => call(api.GET("/api/v1/conversions")),
   // Converting moves on its own: the stream says when, and this keeps the bar going meanwhile.
-  refetchInterval: 15_000,
+  refetchInterval: (query: { state: { data?: { downloads: { state: string }[] } } }) =>
+    query.state.data?.downloads.some((d) => d.state === "converting") ? 15_000 : false,
 } as const;
 
 export const devicesQuery = {

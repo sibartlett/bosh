@@ -113,11 +113,6 @@ function db(): Promise<IDBDatabase> {
   return opening;
 }
 
-/** Forgets the open database, as a new page would: for tests. */
-export function forgetDb() {
-  opening = null;
-}
-
 function done<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -159,21 +154,19 @@ export async function playedOf(profile: string): Promise<Played[]> {
   return (await done((await store(PLAYED)).index("profile").getAll(profile))) as Played[];
 }
 
-/** Keeps where a play got to, adding to how long it played. */
+/** Keeps where a play got to, adding to how long it played: one transaction. */
 export async function notePlayed(played: Played): Promise<void> {
   const plays = await store(PLAYED, "readwrite");
   const was = (await done(plays.get([played.profile, played.work]))) as Played | undefined;
-  const playedMs = (was?.playedMs ?? 0) + played.playedMs;
-  // A new transaction: the first ended while it was read.
-  await done((await store(PLAYED, "readwrite")).put({ ...played, playedMs }));
+  await done(plays.put({ ...played, playedMs: (was?.playedMs ?? 0) + played.playedMs }));
 }
 
-/** Sent: those plays are gone, unless played again since (a later `at`). */
+/** Sent: those plays are gone, unless played again since (a later `at`); one transaction. */
 export async function sentPlayed(sent: Played[]): Promise<void> {
+  const plays = await store(PLAYED, "readwrite");
   for (const play of sent) {
-    const plays = await store(PLAYED, "readwrite");
     const now = (await done(plays.get([play.profile, play.work]))) as Played | undefined;
-    if (now && now.at <= play.at) await done((await store(PLAYED, "readwrite")).delete([play.profile, play.work]));
+    if (now && now.at <= play.at) await done(plays.delete([play.profile, play.work]));
   }
 }
 
@@ -247,13 +240,9 @@ export const SHOW_ART = "show-art";
  * browser cleared the storage).
  */
 export async function wholeFile(kept: Kept): Promise<Blob | null> {
-  const parts: File[] = [];
-  for (let n = 0; n < kept.chunks.length; n++) {
-    const part = await readFile(kept.id, chunkName(n));
-    if (!part) return null;
-    parts.push(part);
-  }
-  const blob = new Blob(parts, { type: "video/mp4" });
+  const parts = await Promise.all(kept.chunks.map((_, n) => readFile(kept.id, chunkName(n))));
+  if (parts.some((part) => !part)) return null;
+  const blob = new Blob(parts as File[], { type: "video/mp4" });
   return blob.size === kept.bytes ? blob : null;
 }
 

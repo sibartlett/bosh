@@ -284,6 +284,34 @@ export function TracksPanel(props: {
   );
 }
 
+/** Settings' Playback speed: the speeds as radio rows. */
+function SpeedView(props: {
+  onView: (view: string) => void;
+  onClose: () => void;
+  rate: number;
+  onRate: (rate: number) => void;
+}) {
+  const { t } = useTranslation("player");
+  return (
+    <>
+      <Head
+        title={t("panels.speed")}
+        back={t("panels.backToSettings")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
+      <fieldset className="p-list">
+        <legend className="sr-only">{t("panels.speed")}</legend>
+        {SPEEDS.map((rate) => (
+          <Option key={rate} name="p-speed" checked={props.rate === rate} onChoose={() => props.onRate(rate)}>
+            {speedLabel(rate)}
+          </Option>
+        ))}
+      </fieldset>
+    </>
+  );
+}
+
 export function SettingsPanel(props: {
   view: string;
   onView: (view: string) => void;
@@ -379,24 +407,7 @@ export function SettingsPanel(props: {
       <p className="p-hint">{original_only ? t("panels.originalOnly") : t("panels.smallerOnly")}</p>
     </>
   );
-  const speedView = (
-    <>
-      <Head
-        title={t("panels.speed")}
-        back={t("panels.backToSettings")}
-        onBack={() => props.onView("main")}
-        onDone={props.onClose}
-      />
-      <fieldset className="p-list">
-        <legend className="sr-only">{t("panels.speed")}</legend>
-        {SPEEDS.map((rate) => (
-          <Option key={rate} name="p-speed" checked={props.rate === rate} onChoose={() => props.onRate(rate)}>
-            {speedLabel(rate)}
-          </Option>
-        ))}
-      </fieldset>
-    </>
-  );
+  const speedView = <SpeedView {...props} />;
   const chaptersView = (
     <>
       <Head
@@ -433,8 +444,8 @@ export function SettingsPanel(props: {
 }
 
 /**
- * Settings for a download played offline (DESIGN.md#downloads): speed and
- * chapters as online; Quality a fact, as downloaded, with no way in; no
+ * Settings for a download played offline (DESIGN.md#downloads): speed as
+ * online; Quality a fact, as downloaded, with no way in; no
  * How it plays, which is the server's to say.
  */
 export function OfflineSettingsPanel(props: {
@@ -461,24 +472,7 @@ export function OfflineSettingsPanel(props: {
       </div>
     </>
   );
-  const speedView = (
-    <>
-      <Head
-        title={t("panels.speed")}
-        back={t("panels.backToSettings")}
-        onBack={() => props.onView("main")}
-        onDone={props.onClose}
-      />
-      <fieldset className="p-list">
-        <legend className="sr-only">{t("panels.speed")}</legend>
-        {SPEEDS.map((rate) => (
-          <Option key={rate} name="p-speed" checked={props.rate === rate} onChoose={() => props.onRate(rate)}>
-            {speedLabel(rate)}
-          </Option>
-        ))}
-      </fieldset>
-    </>
-  );
+  const speedView = <SpeedView {...props} />;
   return (
     <Panel id="p-settings" label={t("panels.settings")} view={props.view}>
       {props.view === "speed" ? speedView : main}
