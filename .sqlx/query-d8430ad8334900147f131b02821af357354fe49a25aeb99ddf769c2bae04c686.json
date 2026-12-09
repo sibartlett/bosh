@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_keys WHERE download_id = ?1 AND (expires <= ?2 OR hash NOT IN (\n                 SELECT hash FROM download_keys WHERE download_id = ?1 ORDER BY expires DESC LIMIT ?3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d8430ad8334900147f131b02821af357354fe49a25aeb99ddf769c2bae04c686"
+}

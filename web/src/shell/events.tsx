@@ -69,6 +69,7 @@ const names: Record<EventName, true> = {
   recording_changed: true,
   schedule_changed: true,
   previews_ready: true,
+  conversion_changed: true,
 };
 
 /** What a `playback_stopped` event says: the session an administrator stopped, who, and their message. */

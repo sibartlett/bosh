@@ -43,6 +43,7 @@ sources-api.workspace = true
 sources-local.workspace = true
 targets.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "rt", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["io"] }
 tracing.workspace = true
 # The transcoder's capabilities, as the settings show them.
 transcoder-api.workspace = true

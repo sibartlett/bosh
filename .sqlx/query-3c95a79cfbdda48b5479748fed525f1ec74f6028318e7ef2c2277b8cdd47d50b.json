@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT keeps AS \"keeps!: bool\" FROM download_devices WHERE account_id = ?1 AND id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "keeps!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "keeps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3c95a79cfbdda48b5479748fed525f1ec74f6028318e7ef2c2277b8cdd47d50b"
+}

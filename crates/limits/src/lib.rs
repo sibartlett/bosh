@@ -80,8 +80,9 @@ pub struct Limits {
     /// Whether it may add subtitles to copies: stored until subtitles can
     /// be added (playback.md#subtitles).
     pub subtitles: bool,
-    /// Whether it may download copies' files: stored until downloads come
-    /// with the apps (phase 6).
+    /// Whether it may download copies' files: as they are, in the
+    /// Jellyfin-compatible API, or converted, with conversion allowed too
+    /// (playback.md#converted-downloads).
     pub downloads: bool,
 }
 

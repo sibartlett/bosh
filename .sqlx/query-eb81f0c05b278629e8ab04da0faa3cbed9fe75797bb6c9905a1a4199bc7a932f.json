@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET state = 'collecting', fetched = ?2, fetched_to = MAX(fetched_to, ?3)\n             WHERE id = ?1 AND state IN ('ready', 'collecting')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "eb81f0c05b278629e8ab04da0faa3cbed9fe75797bb6c9905a1a4199bc7a932f"
+}

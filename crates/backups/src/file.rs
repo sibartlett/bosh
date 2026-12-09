@@ -49,8 +49,16 @@ const SIGNED_IN: [(&str, &str); 4] = [
 ];
 /// What's derived from what the server has, made again when next asked
 /// for: never in a backup (catalog.md#a-collections-cover). Its pictures
-/// aren't uploads, so they're never added.
-const DERIVED: [(&str, &str); 1] = [("composed_covers", "DELETE FROM composed_covers")];
+/// aren't uploads, so they're never added. Converted downloads, their files
+/// and the devices that collect them are made again on request
+/// (playback.md#converted-downloads), their files in `conversions/` never
+/// backed up.
+const DERIVED: [(&str, &str); 4] = [
+    ("composed_covers", "DELETE FROM composed_covers"),
+    ("downloads", "DELETE FROM downloads"),
+    ("download_files", "DELETE FROM download_files"),
+    ("download_devices", "DELETE FROM download_devices"),
+];
 /// The ended sessions' table, as its migration makes it: a backup from an
 /// older version may not have it yet when they're carried in.
 const ENDED_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS ended_sessions (

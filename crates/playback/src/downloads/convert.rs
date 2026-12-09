@@ -1,0 +1,584 @@
+//! A converted download's file made (playback.md#converted-downloads): a
+//! [`DOWNLOADS`](super::DOWNLOADS) job per file asks the transcoder for a
+//! whole-file conversion to an MP4 of H.264 and stereo AAC at the file's
+//! size, HDR tone mapped to SDR and a picture subtitle burned in, follows
+//! it, then takes the file, over HTTP whether the transcoder is beside the
+//! server or on another computer, into `conversions/`, with a SHA-256 of
+//! each 8 MiB chunk for devices to check what they fetch. The copy's text
+//! subtitles are read out beside it as WebVTT.
+//!
+//! Playback comes first: a conversion doesn't start while streams use every
+//! video conversion the server allows, and gives way when one needs its
+//! place, or when a better download conversion waits for the slot. The
+//! transcoder can't go on with a file from partway, so one that gave way
+//! starts again from the start when its turn comes back.
+
+use std::time::Duration;
+
+use catalog::Access;
+use jobs::{BoxFuture, Claim, Done, Handler, JobCx, JobError};
+use sha2::{Digest, Sha256};
+use sources_api::{Reader, SourceError, SourcePath};
+use tokio::io::AsyncWriteExt;
+use transcoder_api::{
+    AudioCodec, AudioMode, AudioRequest, ConversionState, FileContainer, JobRequest, MediaInfo, OutputRange,
+    StreamKind, SubtitleBurnRequest, SubtitleRequest, TranscodeOptions, VideoCodec, VideoMode, VideoRequest,
+};
+use uuid::Uuid;
+
+use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, TRANSCODER_SLOT, why};
+use crate::sidecars;
+use crate::transcoder::{Transcoder, TranscoderError};
+
+/// How often a conversion is asked how far it has come.
+const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// How long a conversion that gave way waits before it's tried again.
+const GIVE_WAY: Duration = Duration::from_secs(60);
+/// A share of progress worth telling.
+const PROGRESS_STEP: f64 = 0.01;
+/// How long taking a file waits for its next bytes before trying again.
+const QUIET_AT_MOST: Duration = Duration::from_secs(120);
+/// Looks at the transcoder that may fail in a row before the job does.
+const UNREACHABLE_AT_MOST: u32 = 5;
+
+/// The [`DOWNLOADS`] jobs' handler.
+pub(super) struct Converter(pub(super) Downloads);
+
+impl Handler for Converter {
+    fn kind(&self) -> &'static str {
+        DOWNLOADS
+    }
+
+    fn claims(&self, _: &str) -> Vec<Claim> {
+        vec![Claim::new(TRANSCODER_SLOT, 1)]
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let Ok(file) = Uuid::parse_str(&job.subject) else {
+                return Err(JobError::give_up("the subject isn't a file's id"));
+            };
+            let done = self.0.convert(&job, file).await;
+            // The next of each person's turn, whatever came of this one.
+            if let Err(err) = self.0.after(file).await {
+                tracing::warn!(%file, "the next converted downloads can't be queued: {err}");
+            }
+            done
+        })
+    }
+
+    /// Retried as long as it may be: its file fails, and the person's
+    /// turn goes to their next.
+    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let Ok(file) = Uuid::parse_str(subject) else { return };
+            if let Err(err) = self.0.failed(file, why::CONVERSION, Some(error)).await {
+                tracing::warn!(%file, "a converted download that can't be made can't be marked so: {err}");
+            }
+            if let Err(err) = self.0.after(file).await {
+                tracing::warn!(%file, "the next converted downloads can't be queued: {err}");
+            }
+        })
+    }
+}
+
+/// What a file is made of, as its row says.
+struct FileRow {
+    copy: Uuid,
+    work: Uuid,
+    size: Size,
+    audio: i64,
+    burned: i64,
+}
+
+impl Downloads {
+    async fn convert(&self, job: &JobCx, file: Uuid) -> Result<Done, JobError> {
+        let row = match self.file_to_make(file).await {
+            Ok(Some(row)) => row,
+            Ok(None) => {
+                job.nothing_to_do();
+                return Ok(Done::Finished);
+            }
+            Err(err) => return Err(JobError::retry(err.to_string())),
+        };
+        if !self.needed(file).await.map_err(retry)? {
+            self.release(file).await.map_err(retry)?;
+            job.nothing_to_do();
+            return Ok(Done::Finished);
+        }
+        let Some(transcoder) = self.inner.playback.transcoders().current() else {
+            return Err(JobError::retry("the transcoder isn't running"));
+        };
+        if self.streams_need_it() {
+            return Ok(Done::GaveWay(GIVE_WAY));
+        }
+        let (input, media) = match self.input(&row).await {
+            Ok(found) => found,
+            Err(Unmade::Gone(why)) => {
+                self.failed(file, why, None).await.map_err(retry)?;
+                return Ok(Done::Finished);
+            }
+            Err(Unmade::Later(why)) => return Err(JobError::retry(why)),
+        };
+        let request = request(&row, &input, &media);
+        let status = match transcoder.create_conversion(&request).await {
+            Ok(status) => status,
+            Err(err @ TranscoderError::Refused { status: 400 | 404 | 422, .. }) => {
+                self.failed(file, why::CONVERSION, Some(&err.to_string())).await.map_err(retry)?;
+                return Ok(Done::Finished);
+            }
+            Err(err) => return Err(JobError::retry(err.to_string())),
+        };
+        let id = status.id;
+        self.converting(file, 0.0).await.map_err(retry)?;
+        let mut told = 0.0;
+        let mut unreachable = 0;
+        loop {
+            tokio::time::sleep(LOOK_EVERY).await;
+            if !self.needed(file).await.map_err(retry)? {
+                let _ = transcoder.delete_conversion(&id).await;
+                self.release(file).await.map_err(retry)?;
+                return Ok(Done::Finished);
+            }
+            if job.should_stop() || self.streams_need_it() {
+                let _ = transcoder.delete_conversion(&id).await;
+                self.queued_again(file).await.map_err(retry)?;
+                return Ok(Done::GaveWay(GIVE_WAY));
+            }
+            let status = match transcoder.conversion(&id).await {
+                Ok(status) => {
+                    unreachable = 0;
+                    status
+                }
+                // The transcoder restarted, and forgot it: asked again.
+                Err(TranscoderError::Refused { status: 404, .. }) => {
+                    self.queued_again(file).await.map_err(retry)?;
+                    return Ok(Done::GaveWay(Duration::ZERO));
+                }
+                Err(err) => {
+                    unreachable += 1;
+                    if unreachable >= UNREACHABLE_AT_MOST {
+                        self.queued_again(file).await.map_err(retry)?;
+                        return Err(JobError::retry(err.to_string()));
+                    }
+                    continue;
+                }
+            };
+            match status.state {
+                ConversionState::Queued | ConversionState::Running => {
+                    if status.progress - told >= PROGRESS_STEP {
+                        told = status.progress;
+                        self.converting(file, status.progress.clamp(0.0, 1.0)).await.map_err(retry)?;
+                    }
+                }
+                ConversionState::Done => break,
+                ConversionState::Failed => {
+                    let message = status.error.unwrap_or_default();
+                    self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
+                    return Ok(Done::Finished);
+                }
+            }
+        }
+        let taken = self.take(&transcoder, &id, file).await;
+        let _ = transcoder.delete_conversion(&id).await;
+        let (bytes, chunks) = match taken {
+            Ok(taken) => taken,
+            Err(err) => {
+                self.queued_again(file).await.map_err(retry)?;
+                return Err(JobError::retry(format!("the converted file can't be taken: {err}")));
+            }
+        };
+        let subtitles = self.read_out_subtitles(&transcoder, file, &input, &media).await;
+        self.ready(file, bytes, &chunks, &subtitles).await.map_err(retry)?;
+        job.item_done(file);
+        tracing::info!(%file, bytes, "a converted download was made");
+        Ok(Done::Finished)
+    }
+
+    /// A file to make: one queued or converting.
+    async fn file_to_make(&self, file: Uuid) -> Result<Option<FileRow>, db::DbError> {
+        let row = sqlx::query!(
+            r#"SELECT f.copy_id AS "copy!: Uuid", f.size, f.audio, f.burned,
+                      (SELECT d.work_id FROM downloads d WHERE d.file_id = f.id LIMIT 1) AS "work?: Uuid"
+               FROM download_files f WHERE f.id = ?1 AND f.state IN ('queued', 'converting')"#,
+            file
+        )
+        .fetch_optional(self.db().read())
+        .await?;
+        Ok(row.and_then(|r| {
+            Some(FileRow { copy: r.copy, work: r.work?, size: Size::of(&r.size)?, audio: r.audio, burned: r.burned })
+        }))
+    }
+
+    /// Whether streams use every video conversion the server allows now,
+    /// so a download's would take one from a player.
+    fn streams_need_it(&self) -> bool {
+        let playback = &self.inner.playback;
+        let Some((streams, video)) = playback.conversion_limits() else { return false };
+        let (streaming, converting) = playback.conversions_now();
+        streaming >= streams || converting >= video
+    }
+
+    /// Where the transcoder reads the copy, and its probe.
+    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo), Unmade> {
+        let catalog = self.inner.playback.catalog();
+        let work = catalog
+            .work_to_play(&Access::everything(), row.work)
+            .await
+            .map_err(|err| Unmade::Later(err.to_string()))?
+            .ok_or(Unmade::Gone(why::COPY_GONE))?;
+        let copy = work.copies.into_iter().find(|c| c.id == row.copy).ok_or(Unmade::Gone(why::COPY_GONE))?;
+        let media = super::offered(&copy).map_err(|_| Unmade::Gone(why::CONVERSION))?;
+        let [part] = copy.parts.as_slice() else { return Err(Unmade::Gone(why::CONVERSION)) };
+        let open = self
+            .inner
+            .playback
+            .connections()
+            .get(part.connection)
+            .ok_or_else(|| Unmade::Later("the copy's connection isn't open".into()))?;
+        let backend = sources_api::source_of(open.as_ref()).ok_or(Unmade::Gone(why::CONVERSION))?;
+        let (Ok(source), Ok(path)) = (backend.at(&part.root), SourcePath::new(&part.path)) else {
+            return Err(Unmade::Gone(why::CONVERSION));
+        };
+        match source.locate(&path, Reader::Transcoder).await {
+            Ok(locator) => {
+                let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
+                Ok((input, media))
+            }
+            Err(SourceError::NotFound) => Err(Unmade::Gone(why::COPY_GONE)),
+            Err(err) => Err(Unmade::Later(err.to_string())),
+        }
+    }
+
+    /// Takes a done conversion's file into `conversions/`, hashing each
+    /// chunk as it comes: its size and the chunks' hashes.
+    /// Not stopped when asked: the conversion is done, and only its copy
+    /// is left, which a stop would throw away.
+    async fn take(&self, transcoder: &Transcoder, id: &str, file: Uuid) -> std::io::Result<(u64, Vec<String>)> {
+        tokio::fs::create_dir_all(&self.inner.folder).await?;
+        let path = self.file_path(file);
+        let part = path.with_extension("mp4.part");
+        let result = async {
+            let mut response = transcoder.conversion_file(id).await.map_err(std::io::Error::other)?;
+            let mut out = tokio::fs::File::create(&part).await?;
+            let mut chunks = Chunks::default();
+            loop {
+                // A connection gone quiet doesn't hold the slot for ever.
+                let piece = tokio::time::timeout(QUIET_AT_MOST, response.chunk())
+                    .await
+                    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "the transcoder went quiet"))?
+                    .map_err(|err| std::io::Error::other(err.without_url()))?;
+                let Some(bytes) = piece else { break };
+                chunks.add(&bytes);
+                out.write_all(&bytes).await?;
+            }
+            out.flush().await?;
+            out.sync_all().await?;
+            drop(out);
+            tokio::fs::rename(&part, &path).await?;
+            Ok(chunks.finish())
+        }
+        .await;
+        if result.is_err() {
+            let _ = tokio::fs::remove_file(&part).await;
+        }
+        result
+    }
+
+    /// Reads the copy's text subtitles out beside the file as WebVTT, each
+    /// as streaming makes them: the tracks made. One that can't be is left
+    /// out.
+    async fn read_out_subtitles(
+        &self,
+        transcoder: &Transcoder,
+        file: Uuid,
+        input: &str,
+        media: &MediaInfo,
+    ) -> Vec<i64> {
+        let tracks = media.streams.iter().filter(|s| s.kind == StreamKind::Subtitle && crate::subtitles::is_text(s));
+        let mut made = Vec::new();
+        for track in tracks.take(SUBTITLES_AT_MOST) {
+            let request = SubtitleRequest {
+                path: input.to_owned(),
+                stream_index: Some(track.index),
+                ..SubtitleRequest::default()
+            };
+            let text = match transcoder.whole_subtitles(&request).await {
+                Ok(text) => text,
+                Err(err) => {
+                    tracing::warn!(%file, track = track.index, "a converted download's subtitles can't be read out: {err}");
+                    continue;
+                }
+            };
+            match tokio::fs::write(self.subtitle_path(file, track.index), &text).await {
+                Ok(()) => made.push(track.index),
+                Err(err) => tracing::warn!(%file, "a converted download's subtitles can't be written: {err}"),
+            }
+        }
+        made
+    }
+
+    /// The file is converting, this far: so are its downloads waiting on it.
+    async fn converting(&self, file: Uuid, progress: f64) -> Result<(), db::DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE download_files SET state = 'converting', progress = ?2 WHERE id = ?1 AND state IN ('queued', 'converting')",
+            file,
+            progress
+        )
+        .execute(&mut *tx)
+        .await?;
+        let moved = sqlx::query!(
+            r#"UPDATE downloads SET state = 'converting' WHERE file_id = ?1 AND state IN ('queued', 'converting')
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            file
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        Ok(())
+    }
+
+    /// The conversion gave way, or must start again: it's queued.
+    async fn queued_again(&self, file: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE download_files SET state = 'queued', progress = 0 WHERE id = ?1 AND state = 'converting'",
+            file
+        )
+        .execute(&mut *tx)
+        .await?;
+        let moved = sqlx::query!(
+            r#"UPDATE downloads SET state = 'queued' WHERE file_id = ?1 AND state = 'converting'
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            file
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        Ok(())
+    }
+
+    /// The file is made: its downloads are ready for their devices.
+    async fn ready(&self, file: Uuid, bytes: u64, chunks: &[String], subtitles: &[i64]) -> Result<(), db::DbError> {
+        let now = self.now();
+        let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
+        let made = super::json(subtitles);
+        let chunks = serde_json::to_string(chunks).unwrap_or_else(|_| "[]".into());
+        let mut tx = self.db().write().await?;
+        let kept = sqlx::query!(
+            "UPDATE download_files SET state = 'ready', progress = 1, bytes = ?2, chunks = ?3, subtitles = ?4,
+                 ready = ?5, error = NULL
+             WHERE id = ?1",
+            file,
+            bytes,
+            chunks,
+            made,
+            now
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let moved = sqlx::query!(
+            r#"UPDATE downloads SET state = 'ready', ready = ?2
+               WHERE file_id = ?1 AND state IN ('queued', 'converting')
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            file,
+            now
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        // Every download let it go meanwhile: it isn't kept.
+        if kept == 0 {
+            self.remove_files(file, subtitles).await;
+        }
+        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        Ok(())
+    }
+
+    /// The file can't be made: it and the downloads waiting on it fail,
+    /// with why.
+    async fn failed(&self, file: Uuid, why: &str, message: Option<&str>) -> Result<(), db::DbError> {
+        if let Some(message) = message {
+            tracing::warn!(%file, "a converted download can't be made: {message}");
+        }
+        let now = self.now();
+        let mut tx = self.db().write().await?;
+        sqlx::query!("UPDATE download_files SET state = 'failed', error = ?2, progress = 0 WHERE id = ?1", file, why)
+            .execute(&mut *tx)
+            .await?;
+        let moved = sqlx::query!(
+            r#"UPDATE downloads SET state = 'failed', error = ?2, ended = ?3
+               WHERE file_id = ?1 AND state IN ('queued', 'converting')
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            file,
+            why,
+            now
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        Ok(())
+    }
+
+    /// Queues the next turn of each person with a download of `file`, and
+    /// of the one whose turn it was.
+    async fn after(&self, file: Uuid) -> Result<(), db::DbError> {
+        let mut profiles: Vec<Uuid> =
+            sqlx::query_scalar!(r#"SELECT DISTINCT profile_id AS "id!: Uuid" FROM downloads WHERE file_id = ?1"#, file)
+                .fetch_all(self.db().read())
+                .await?;
+        let turn: Option<Uuid> = sqlx::query_scalar!(
+            r#"SELECT turn_of AS "turn?: Uuid" FROM download_files WHERE id = ?1 AND state IN ('ready', 'failed')"#,
+            file
+        )
+        .fetch_optional(self.db().read())
+        .await?
+        .flatten();
+        profiles.extend(turn);
+        profiles.sort();
+        profiles.dedup();
+        for profile in profiles {
+            self.queue_next(profile).await?;
+        }
+        Ok(())
+    }
+
+    /// Tells each profile of its downloads that changed.
+    fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
+        let mut by_profile: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
+        for (profile, download) in moved {
+            by_profile.entry(profile).or_default().push(download);
+        }
+        for (profile, downloads) in by_profile {
+            self.changed(profile, downloads);
+        }
+    }
+}
+
+/// Why a file can't be made now.
+enum Unmade {
+    /// For good: its downloads fail, with why.
+    Gone(&'static str),
+    /// For now: tried again later.
+    Later(String),
+}
+
+fn retry(err: impl std::fmt::Display) -> JobError {
+    JobError::retry(err.to_string())
+}
+
+/// The transcoder's request for a file: H.264 at its size and the ladder's
+/// bitrate, SDR, stereo AAC, a picture subtitle burned in, in an MP4, made
+/// at full speed.
+fn request(row: &FileRow, input: &str, media: &MediaInfo) -> JobRequest {
+    JobRequest {
+        input: input.to_owned(),
+        media: Some(sidecars::without(media)),
+        video: Some(VideoRequest {
+            mode: VideoMode::Transcode,
+            codec: VideoCodec::H264,
+            max_width: Some(row.size.width()),
+            max_height: Some(row.size.lines()),
+            max_bitrate_kbps: Some(row.size.kbps()),
+            dynamic_range: OutputRange::Sdr,
+            ..VideoRequest::default()
+        }),
+        audio: (row.audio >= 0).then(|| AudioRequest {
+            stream_index: Some(row.audio),
+            mode: AudioMode::Transcode,
+            codec: AudioCodec::Aac,
+            channels: Some(2),
+            ..AudioRequest::default()
+        }),
+        subtitle: (row.burned >= 0)
+            .then_some(SubtitleBurnRequest { stream_index: Some(row.burned), external_path: None }),
+        container: Some(FileContainer::Mp4),
+        options: TranscodeOptions { throttle: false, in_memory: false, ..TranscodeOptions::default() },
+        ..JobRequest::default()
+    }
+}
+
+/// Each [`CHUNK_BYTES`](super::CHUNK_BYTES) of a file's SHA-256, as it
+/// comes in pieces of any size.
+#[derive(Default)]
+pub(crate) struct Chunks {
+    hash: Sha256,
+    filled: u64,
+    bytes: u64,
+    done: Vec<String>,
+}
+
+impl Chunks {
+    pub(crate) fn add(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            let room = usize::try_from(super::CHUNK_BYTES - self.filled).unwrap_or(usize::MAX);
+            let (now, rest) = bytes.split_at(room.min(bytes.len()));
+            self.hash.update(now);
+            self.filled += now.len() as u64;
+            self.bytes += now.len() as u64;
+            if self.filled == super::CHUNK_BYTES {
+                self.close();
+            }
+            bytes = rest;
+        }
+    }
+
+    fn close(&mut self) {
+        let hash = std::mem::take(&mut self.hash).finalize();
+        self.done.push(hash.iter().map(|b| format!("{b:02x}")).collect());
+        self.filled = 0;
+    }
+
+    /// The file's size and its chunks' hashes, the last one short.
+    pub(crate) fn finish(mut self) -> (u64, Vec<String>) {
+        if self.filled > 0 {
+            self.close();
+        }
+        (self.bytes, self.done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::downloads::CHUNK_BYTES;
+
+    #[test]
+    fn each_chunk_is_hashed_however_the_file_comes() {
+        let size = usize::try_from(CHUNK_BYTES).unwrap() * 2 + 5;
+        let file: Vec<u8> = (0..size).map(|n| (n % 251) as u8).collect();
+        let mut whole = Chunks::default();
+        whole.add(&file);
+        let mut pieces = Chunks::default();
+        for piece in file.chunks(1_000_003) {
+            pieces.add(piece);
+        }
+        let (bytes, hashes) = whole.finish();
+        assert_eq!(bytes, size as u64);
+        assert_eq!(hashes.len(), 3, "two whole chunks and a short one");
+        assert_eq!(pieces.finish().1, hashes);
+        let first: String =
+            Sha256::digest(&file[..usize::try_from(CHUNK_BYTES).unwrap()]).iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hashes[0], first);
+    }
+
+    #[test]
+    fn a_download_is_an_sdr_h264_mp4_with_stereo_aac() {
+        let row = FileRow { copy: Uuid::nil(), work: Uuid::nil(), size: Size::P720, audio: 2, burned: -1 };
+        let made = request(&row, "/m/a.mkv", &MediaInfo::default());
+        let video = made.video.unwrap();
+        assert_eq!((video.codec, video.dynamic_range), (VideoCodec::H264, OutputRange::Sdr));
+        assert_eq!((video.max_width, video.max_height, video.max_bitrate_kbps), (Some(1280), Some(720), Some(4000)));
+        let audio = made.audio.unwrap();
+        assert_eq!((audio.stream_index, audio.codec, audio.channels), (Some(2), AudioCodec::Aac, Some(2)));
+        assert_eq!(made.container, Some(FileContainer::Mp4));
+        assert!(made.subtitle.is_none() && !made.options.throttle);
+        let burned = request(&FileRow { burned: 4, ..row }, "/m/a.mkv", &MediaInfo::default());
+        assert_eq!(burned.subtitle.and_then(|s| s.stream_index), Some(4));
+    }
+}

@@ -50,6 +50,7 @@ mod casting;
 mod collections;
 mod compress;
 mod connections;
+mod downloads;
 mod error;
 pub mod events;
 pub mod gate;
@@ -323,6 +324,8 @@ pub(crate) struct Inner {
     pub(crate) machine: OnceLock<playback::Machine>,
     /// Seek previews, made in the background ([`Api::with_previews`]).
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
+    /// Converted downloads and their queue ([`Api::with_downloads`]).
+    pub(crate) downloads: OnceLock<playback::Downloads>,
     /// The logs and their levels, for Settings → Logs ([`Api::with_logs`]).
     pub(crate) logs: OnceLock<server_logs::LogsState>,
     /// Set once the server casts ([`Api::with_casting`]).
@@ -443,6 +446,7 @@ impl Api {
             playback: OnceLock::new(),
             machine: OnceLock::new(),
             previews: OnceLock::new(),
+            downloads: OnceLock::new(),
             logs: OnceLock::new(),
             casting: OnceLock::new(),
             places: OnceLock::new(),
@@ -507,6 +511,30 @@ impl Api {
         // Set once, as the API is made.
         let _ = self.state.previews.set(previews);
         self
+    }
+
+    /// Converted downloads and their queue (playback.md#converted-downloads):
+    /// without them, their routes answer `unavailable`.
+    pub fn with_downloads(self, downloads: playback::Downloads) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.downloads.set(downloads);
+        self
+    }
+
+    /// Tells each profile of its downloads that changed
+    /// (`conversion_changed`), until the server stops.
+    pub async fn send_download_changes(self) {
+        let Some(downloads) = self.state.downloads.get().cloned() else { return };
+        let mut changes = downloads.changes();
+        loop {
+            match changes.recv().await {
+                Ok(changed) => {
+                    self.state.hub.publish(events::Event::conversion_changed(&changed));
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            }
+        }
     }
 
     /// Tells sessions playing a file of its previews made a moment ago
@@ -900,6 +928,13 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(apps::end_jellyfin_app))
         .routes(routes!(apps::make))
         .routes(routes!(apps::end))
+        .routes(routes!(downloads::ask, downloads::list))
+        .routes(routes!(downloads::cancel))
+        .routes(routes!(downloads::devices))
+        .routes(routes!(downloads::set_device))
+        .routes(routes!(downloads::check_in))
+        .routes(routes!(downloads::report))
+        .routes(routes!(downloads::played))
 }
 
 /// Libraries, their works, matching and search.
@@ -1212,6 +1247,8 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(server_logs::follow))
         .routes(routes!(remote::socket))
         .routes(routes!(play::stream))
+        .routes(routes!(downloads::file))
+        .routes(routes!(downloads::subtitles))
         .routes(routes!(live_watch::stream))
         .routes(routes!(casting::stream));
     OpenApiRouter::with_openapi(Document::openapi())

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)\n                 VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "e76f73078325096d6ba6588a771fb5cf7120e14b2b4c859c588fc6a5b756f0b9"
+}

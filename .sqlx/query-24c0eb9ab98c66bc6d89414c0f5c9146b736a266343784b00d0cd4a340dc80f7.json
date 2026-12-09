@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"x!: i64\" FROM downloads\n               WHERE file_id = ?1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting') LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "24c0eb9ab98c66bc6d89414c0f5c9146b736a266343784b00d0cd4a340dc80f7"
+}

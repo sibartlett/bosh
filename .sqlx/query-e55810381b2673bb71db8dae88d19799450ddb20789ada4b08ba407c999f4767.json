@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET state = 'failed', error = ?2, ended = ?3, remove = MAX(remove, ?4) WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e55810381b2673bb71db8dae88d19799450ddb20789ada4b08ba407c999f4767"
+}

@@ -252,6 +252,21 @@ impl Catalog {
     /// hidden from Continue Watching.
     pub async fn played_to(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
         let now = self.context.now_ms();
+        Ok(self.keep_played(played, now, false).await?.unwrap_or(Kept::Gone))
+    }
+
+    /// Keeps where a profile got to while it played offline, at `at`
+    /// (a downloaded copy, playback.md#converted-downloads), as
+    /// [`Catalog::played_to`] does, when it's newer than what the profile
+    /// has for the work: its resume point in the edition and when it was
+    /// last watched. A time ahead of the clock is taken as now. `None`
+    /// when what's kept is newer, and nothing changed.
+    pub async fn played_offline(&self, played: &PlayedTo, at: i64) -> Result<Option<Kept>, CatalogError> {
+        let at = at.min(self.context.now_ms());
+        self.keep_played(played, at, true).await
+    }
+
+    async fn keep_played(&self, played: &PlayedTo, now: i64, only_newer: bool) -> Result<Option<Kept>, CatalogError> {
         let watched = past_watched(played.position, played.duration, played.credits);
         let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, played.work)
@@ -259,7 +274,7 @@ impl Catalog {
             .await?
             .is_some();
         if !exists {
-            return Ok(Kept::Gone);
+            return Ok(Some(Kept::Gone));
         }
         let seq = crate::watched::next_seq(&mut tx, played.profile).await?;
         let (rewatch, was_hidden, last_watched) = sqlx::query!(
@@ -282,6 +297,13 @@ impl Catalog {
         )
         .fetch_optional(&mut *tx)
         .await?;
+        // Offline: what was kept since wins (the rest of the write is
+        // dropped with the transaction).
+        if only_newer
+            && (before.as_ref().is_some_and(|row| row.updated >= now) || last_watched.is_some_and(|at| at >= now))
+        {
+            return Ok(None);
+        }
         let offered_before = before.as_ref().is_some_and(|row| !held(row.updated));
         let moved = before.as_ref().is_none_or(|row| row.position != played.position);
         let kept = if watched {
@@ -339,6 +361,28 @@ impl Catalog {
             )
             .fetch_all(&mut *tx)
             .await?;
+            if only_newer {
+                // Offline: an episode with something kept since is left as it is.
+                let mut older = Vec::with_capacity(with.len());
+                for other in with {
+                    let newer = sqlx::query_scalar!(
+                        r#"SELECT 1 AS "x!: i64" FROM work_states
+                             WHERE profile_id = ?1 AND work_id = ?2 AND last_watched >= ?3
+                           UNION ALL
+                           SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND updated >= ?3
+                           LIMIT 1"#,
+                        played.profile,
+                        other,
+                        now
+                    )
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    if newer.is_none() {
+                        older.push(other);
+                    }
+                }
+                with = older;
+            }
             for other in &with {
                 sqlx::query!(
                     "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
@@ -414,7 +458,7 @@ impl Catalog {
             let fields = vec![DataField::Watched, DataField::Progress];
             self.changed(PeopleChange::one(played.profile, other, seq, fields));
         }
-        Ok(kept)
+        Ok(Some(kept))
     }
 }
 

@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT copy_id AS \"copy!: Uuid\", size, audio, burned, subtitles FROM downloads\n               WHERE id = ?1 AND state = 'waiting'",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "audio",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "audio"
+          }
+        }
+      },
+      {
+        "name": "burned",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "burned"
+          }
+        }
+      },
+      {
+        "name": "subtitles",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "subtitles"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a0093cfb8c570752493788a20442362c94ccc3cdd4761bf960a0fecc65bf84ff"
+}

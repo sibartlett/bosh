@@ -5389,6 +5389,727 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/conversions": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "The profile's converted downloads, with their states and progress: for\nevery device, the latest asked first.",
+        "operationId": "list_downloads",
+        "responses": {
+          "200": {
+            "description": "The downloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Asks for converted downloads for a device: one per work, all or none.\nEach is an MP4 of H.264 and stereo AAC at the size asked for, HDR\nmapped to SDR. Downloads of the same copy at the same size, with the\nsame audio and picture subtitle, share one file, converted once.",
+        "operationId": "ask_downloads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadAskBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Asked for: the downloads made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such work or device, or the profile may not download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid`: too many works, or a copy named for several; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`limit_reached`: the profile has 20 downloads waiting or kept on the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/conversions/{id}": {
+      "delete": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Cancels one of the profile's converted downloads; one on a device, or\nbeing collected, is removed from it at its next check-in.",
+        "operationId": "cancel_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The download's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Cancelled"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such download of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/devices": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "The account's devices that keep downloads: the targets a download can\nbe asked for.",
+        "operationId": "list_download_devices",
+        "responses": {
+          "200": {
+            "description": "The devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadDevicesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/devices/{id}": {
+      "put": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Says what this device is called and whether it keeps downloads: it's a\ntarget for downloads while it does. The id is the device's own, the one\nit plays with.",
+        "operationId": "set_download_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadDeviceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "400": {
+            "description": "The body isn't a device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account has as many devices as it may (64)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name isn't 1 to 80 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/devices/{id}/downloads": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A device's check-in, as it opens, comes back online or is shown: its\ndownloads for the signed-in profile, each with what to do. Those the\nprofile may no longer reach fail, and any on the device are to be\nremoved. A download for any of the account's devices is taken by the\nfirst to check in.",
+        "operationId": "check_in_downloads",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What to do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckInView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The device isn't one of the account's (`PUT /devices/{id}` first)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/devices/{id}/downloads/{download}": {
+      "put": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Reports a download collected, removed, expired or failed on this\ndevice.",
+        "operationId": "report_download",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "download",
+            "in": "path",
+            "description": "The download's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadReportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "400": {
+            "description": "The body isn't a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such download of the profile's for this device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "It can't be on the device: it isn't ready, or is being removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/devices/{id}/played": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Sends what this device played offline, once the server answers again:\neach kept as a progress report at its time where it's newer than what\nthe profile has (by when it was watched, not when it arrived), and each\nthat passed watched as a play in History, on this device. One for a\nwork the profile no longer sees is dropped.",
+        "operationId": "played_offline",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflinePlaysBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflinePlaysView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Over 500 plays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/downloads/{key}/file": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A download's file, with ranges, at its keyed address: fetched in chunks\na device checks against the check-in's hashes. Opens only that file,\nwhile the key lasts and the profile may still download it.",
+        "operationId": "get_download_file",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The key the check-in gave",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "description": "One range of bytes",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "The range asked for",
+            "content": {
+              "video/mp4": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such key, it ended, or the profile may no longer download this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "The range is past the end",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "key"
+      }
+    },
+    "/api/v1/downloads/{key}/subtitles/{track}": {
+      "get": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "A text subtitle track the download asked for, as WebVTT, at the\ndownload's keyed address.",
+        "operationId": "get_download_subtitles",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "description": "The key the check-in gave",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "track",
+            "in": "path",
+            "description": "The copy's track, as the check-in names it",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subtitles",
+            "content": {
+              "text/vtt": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such key or track, it ended, or the profile may no longer download this",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "key"
+      }
+    },
     "/api/v1/events": {
       "get": {
         "tags": [
@@ -25408,6 +26129,28 @@
           }
         }
       },
+      "CheckInView": {
+        "type": "object",
+        "description": "A device's check-in.",
+        "required": [
+          "downloads",
+          "keep_until"
+        ],
+        "properties": {
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckedInDownloadView"
+            },
+            "description": "Its downloads for the profile, the oldest asked first: collect them\nin that order, one at a time."
+          },
+          "keep_until": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What's on the device stays playable until this (milliseconds since\n1970), unless a later check-in renews it."
+          }
+        }
+      },
       "CheckReason": {
         "type": "object",
         "description": "A reason a work is shown to a profile or not.",
@@ -25437,6 +26180,33 @@
             "items": {
               "$ref": "#/components/schemas/CheckedWork"
             }
+          }
+        }
+      },
+      "CheckedInDownloadView": {
+        "type": "object",
+        "description": "A download at a check-in.",
+        "required": [
+          "download",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DownloadAction"
+          },
+          "download": {
+            "$ref": "#/components/schemas/DownloadView"
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadFileView",
+                "description": "For `collect`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -27164,6 +27934,348 @@
           }
         }
       },
+      "DownloadAction": {
+        "type": "string",
+        "description": "What a device does with a download.",
+        "enum": [
+          "collect",
+          "wait",
+          "keep",
+          "remove",
+          "none"
+        ]
+      },
+      "DownloadAskBody": {
+        "type": "object",
+        "description": "A request for converted downloads, one per work.",
+        "required": [
+          "works",
+          "size",
+          "device"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The audio track's language; left out, the copy's default."
+          },
+          "copy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The copy, for one work; left out, the newest offered."
+          },
+          "device": {
+            "type": "string",
+            "description": "The device it's for, one of the account's that keeps downloads, or\n`any`: the first of them to check in collects it."
+          },
+          "size": {
+            "$ref": "#/components/schemas/DownloadSize",
+            "description": "The size, from the ladder; never bigger than the copy."
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Subtitles' languages: a text track comes beside the file as WebVTT,\na picture one is burned in (the first asked for)."
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "A work, or a season's or a playlist's episodes: 1 to 100."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DownloadDeviceBody": {
+        "type": "object",
+        "description": "What a device says it is.",
+        "required": [
+          "name",
+          "keeps_downloads"
+        ],
+        "properties": {
+          "keeps_downloads": {
+            "type": "boolean",
+            "description": "Whether it keeps downloads: the web client on a secure address with\nits service worker running (on iPhone and iPad, opened from the Home\nScreen)."
+          },
+          "name": {
+            "type": "string",
+            "description": "As the person sees it: \"iPhone, Safari\". 1 to 80 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DownloadDeviceView": {
+        "type": "object",
+        "description": "A device of the account's.",
+        "required": [
+          "id",
+          "name",
+          "seen"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the person sees it: \"iPhone, Safari\"."
+          },
+          "seen": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since 1970."
+          }
+        }
+      },
+      "DownloadDevicesView": {
+        "type": "object",
+        "description": "The account's devices that keep downloads.",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadDeviceView"
+            },
+            "description": "The last seen first."
+          }
+        }
+      },
+      "DownloadFileView": {
+        "type": "object",
+        "description": "A download's file, to collect.",
+        "required": [
+          "url",
+          "expires",
+          "bytes",
+          "chunk_bytes",
+          "chunks",
+          "subtitles"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its size, checked once it's all there.",
+            "minimum": 0
+          },
+          "chunk_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The chunks it's fetched and checked in.",
+            "minimum": 0
+          },
+          "chunks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Each chunk's SHA-256, in lowercase hex, in order: a chunk that\ndoesn't match is fetched again."
+          },
+          "expires": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the address ends, in milliseconds since 1970; the next\ncheck-in gives a new one."
+          },
+          "subtitles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadSubtitleView"
+            },
+            "description": "The text subtitles asked for, as WebVTT beside it."
+          },
+          "url": {
+            "type": "string",
+            "description": "The file, at a keyed address that takes `Range`: no cookie needed."
+          }
+        }
+      },
+      "DownloadReportBody": {
+        "type": "object",
+        "description": "What a device says of a download.",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/DownloadReported"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DownloadReported": {
+        "type": "string",
+        "enum": [
+          "on_device",
+          "removed",
+          "expired",
+          "failed"
+        ]
+      },
+      "DownloadSize": {
+        "type": "string",
+        "description": "A size from the ladder.",
+        "enum": [
+          "1080p",
+          "720p",
+          "540p",
+          "360p"
+        ]
+      },
+      "DownloadState": {
+        "type": "string",
+        "description": "Where a download is.",
+        "enum": [
+          "queued",
+          "converting",
+          "ready",
+          "collecting",
+          "on_device",
+          "expired",
+          "waiting",
+          "failed"
+        ]
+      },
+      "DownloadSubtitleView": {
+        "type": "object",
+        "description": "A text subtitle track beside a download.",
+        "required": [
+          "track",
+          "url"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its language, as an ISO 639 code, when it says."
+          },
+          "track": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The copy's track."
+          },
+          "url": {
+            "type": "string",
+            "description": "Its WebVTT, keyed as the file is."
+          }
+        }
+      },
+      "DownloadView": {
+        "type": "object",
+        "description": "A converted download.",
+        "required": [
+          "id",
+          "work",
+          "title",
+          "copy",
+          "size",
+          "state",
+          "removing",
+          "asked"
+        ],
+        "properties": {
+          "asked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since 1970."
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The file's size in bytes, once made.",
+            "minimum": 0
+          },
+          "collected": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "collector": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For any: the device that took it."
+          },
+          "copy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The device it's for; null for any of the account's."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed: `conversion`, `copy_gone`, `not_allowed` (the profile\nmay no longer see the work, or download) or `device`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Of its conversion, 0 to 1, while converting."
+          },
+          "ready": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "removing": {
+            "type": "boolean",
+            "description": "Its device removes it at its next check-in."
+          },
+          "size": {
+            "$ref": "#/components/schemas/DownloadSize"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DownloadState"
+          },
+          "title": {
+            "type": "string",
+            "description": "The work's title."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "DownloadedBody": {
         "type": "object",
         "description": "Bytes downloaded, the milliseconds they took from each answer's first\nbyte, and how many answers.",
@@ -27187,6 +28299,22 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "DownloadsView": {
+        "type": "object",
+        "description": "The profile's converted downloads.",
+        "required": [
+          "downloads"
+        ],
+        "properties": {
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadView"
+            },
+            "description": "The latest asked first."
           }
         }
       },
@@ -27936,7 +29064,8 @@
           "cast_stopped",
           "recording_changed",
           "schedule_changed",
-          "previews_ready"
+          "previews_ready",
+          "conversion_changed"
         ]
       },
       "FieldInfo": {
@@ -30230,7 +31359,7 @@
           },
           "downloads": {
             "type": "boolean",
-            "description": "Whether it may download copies' files: stored until downloads come\nwith the apps (phase 6).",
+            "description": "Whether it may download copies' files: as they are, in the\nJellyfin-compatible API, or converted, with conversion allowed too\n(playback.md#converted-downloads).",
             "default": false
           },
           "hidden": {
@@ -31713,6 +32842,74 @@
             ],
             "format": "int32",
             "description": "Its height in lines: 2160, 1080, 720 or 480, or the copy's own\nwhen shorter. Null when the copy's size isn't known: the quality is\nnamed by its bitrate alone.",
+            "minimum": 0
+          }
+        }
+      },
+      "OfflinePlayBody": {
+        "type": "object",
+        "description": "One work played offline.",
+        "required": [
+          "work",
+          "copy",
+          "position_ms",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was watched, in milliseconds since 1970: a time ahead of\nthe server's clock is taken as now."
+          },
+          "copy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The download's copy."
+          },
+          "played_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long it played, in milliseconds."
+          },
+          "position_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Where it got to, in milliseconds."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflinePlaysBody": {
+        "type": "object",
+        "description": "What was played offline.",
+        "required": [
+          "plays"
+        ],
+        "properties": {
+          "plays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfflinePlayBody"
+            },
+            "description": "At most 500."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfflinePlaysView": {
+        "type": "object",
+        "description": "What was kept of what was played offline.",
+        "required": [
+          "kept"
+        ],
+        "properties": {
+          "kept": {
+            "type": "integer",
+            "description": "How many were newer than what the profile had, and kept.",
             "minimum": 0
           }
         }

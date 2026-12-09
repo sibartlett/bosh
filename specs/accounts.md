@@ -120,7 +120,7 @@ there:
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
-| Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)) |
+| Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.
@@ -198,8 +198,10 @@ there:
   `limit_reached`, `no_conversion`). Away from home and its quality are
   kept until remote access tells home from away (phase 1d); Live TV's
   limits (watching, channel groups, recording) are kept and applied, as
-  Live TV was built ahead of phase 3 ([Live TV](#live-tv)); subtitles and downloads are kept until those
-  features come.
+  Live TV was built ahead of phase 3 ([Live TV](#live-tv)); downloads
+  apply to converted downloads and the Jellyfin-compatible API's
+  ([playback.md](playback.md#downloads)), and subtitles are kept until
+  that feature comes.
 - **What … sees**: for an administrator or the main profile, how many works
   the profile sees of all, its limits (and its main profile's that come
   first) in words, and Check a title: a search among the works the one

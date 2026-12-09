@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"x!: i64\" FROM copy_parts p JOIN files f ON f.id = p.file_id\n                   WHERE p.copy_id = ?1 AND f.strm_address IS NOT NULL LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ee9fdc3ce2ae84c4e75c6ea82b39a7f7a933fe7984df10d102c24fa4d74eb47c"
+}

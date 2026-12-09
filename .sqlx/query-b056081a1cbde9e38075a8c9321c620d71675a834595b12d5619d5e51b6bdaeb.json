@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO download_keys (hash, download_id, expires) VALUES (?1, ?2, ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b056081a1cbde9e38075a8c9321c620d71675a834595b12d5619d5e51b6bdaeb"
+}

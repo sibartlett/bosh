@@ -779,7 +779,7 @@ them read before the play is asked for.
 - **Added to Pley's**, each a new request in `transcoder-api`:
   - reading by `Locator`, through the read proxy (above), from phase 1a;
   - whole-file conversions written to a folder, with progress, for
-    [converted downloads](#converted-downloads), from phase 6;
+    [converted downloads](#converted-downloads);
   - if DLNA is taken on, one continuous MPEG-TS stream that starts at a
     position, for TVs that play no HLS
     ([casting.md](casting.md#dlna-tvs));
@@ -1206,8 +1206,11 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
 ## Downloads
 
 Downloads are for apps that keep files offline: Jellyfin's apps from
-version 1, and the server's native apps from phase 6. The web client has
-no downloads; it streams ([web.md](web.md#shape)).
+version 1, as files as they are; the web client, as converted downloads
+([Converted downloads](#converted-downloads)), whose server half is
+built and whose web half is planned
+([considered/web-offline.md](considered/web-offline.md)); and the
+server's native apps from phase 6.
 
 - **Version 1**: a profile whose limits allow downloads
   ([accounts.md](accounts.md#limits); off by default for members) can
@@ -1228,59 +1231,113 @@ no downloads; it streams ([web.md](web.md#shape)).
 
 ### Converted downloads
 
-From phase 6, in the native apps: downloading smaller makes a copy small
-enough to keep on a phone or tablet, for a flight or a weak connection,
-where the profile's limits allow both downloads and conversion
-([accounts.md](accounts.md#limits)). The app keeps and manages what it
-downloads, with expiry on the device and progress made offline sent back.
-Jellyfin's apps only download files as they are
+Downloading smaller makes a copy small enough to keep on a phone or
+tablet, for a flight or a weak connection, where the profile's limits
+allow both downloads and conversion ([accounts.md](accounts.md#limits)).
+A download is asked for on any device and collected by the one it's for,
+which keeps and manages it, with expiry on the device and progress made
+offline sent back. The server half is built, for the web client first
+(its half: [considered/web-offline.md](considered/web-offline.md)), then
+the native apps. Jellyfin's apps only download files as they are
 ([jellyfin.md](jellyfin.md#not-offered)).
 
 - **What it makes**: an MP4 of H.264 and stereo AAC, which every device
   plays, at a size from the ladder in [Several sizes](#several-sizes)
   (1080p, 720p, 540p, 360p; never bigger than the copy), with HDR tone
-  mapped. The audio track and subtitles are the person's choice in the
-  app: a text subtitle goes in as a track (`mov_text`), a picture
-  subtitle is burned in. A show's season or a playlist can be asked for
-  at once, as one conversion per episode.
-- **How**: each is a job that holds a video conversion slot. Only the
-  first a person asks for, of what they asked for at once, is in the
-  Waiting class ([overview.md](overview.md#work-and-the-scheduler)); the
-  rest of a season or playlist are Upkeep, so a season doesn't crowd out
-  what people sit waiting for (a title's previews, someone else's first
-  download). Conversions take turns across people, one each in turn,
-  oldest asked first. One download conversion runs at a time by default
-  (Settings → Playback). Each stops at a checkpoint when a stream needs
-  its slot, so playback always comes first, and goes on from there. The transcoder
-  makes the file in its work folder; the server takes it, over HTTP when
-  the transcoder is on another computer, into `conversions/` in the data
-  folder ([ops.md](ops.md#the-data-folder)).
-- **Ready**: the person is told (`download_ready`,
-  [notifications.md](notifications.md#for-everyone)) and the app fetches
-  the file, at a keyed address like any download's: 24 hours, renewed by
-  the app, with ranges, named for the work and its size
-  ("Heat (1995) - 720p.mp4").
-- **Kept** on the server 7 days from when it's ready, for the app to
-  fetch, then removed; the person can remove it sooner. These aren't
-  versions of the library (the non-goal in
-  [overview.md](overview.md#non-goals)): they're made only when someone
-  asks, for that person, and they go.
-- **Limits**: each profile up to 20 waiting or kept at once, and all of
-  them together up to 50 GB; past either, a new one answers
-  `limit_reached`. Both are settings (Settings → Playback). Below the data
-  folder's disk-space warning, new ones wait
-  ([ops.md](ops.md#disk-space)).
-- **Access** is checked when it's asked for and again when the file is
-  fetched: a profile that can no longer see the work, or whose limits no
-  longer allow downloads, gets `not_found`.
-- **Copies on other servers** are converted by the source's transcoder
-  where the pairing has `transcode`, and the file comes over the pairing
-  once; without it, a copy elsewhere isn't offered. Copies at an address
-  aren't either.
-- **API**: `POST /api/v1/conversions` (a copy or a work, its size,
-  tracks), `GET` the profile's own with their progress, `DELETE` one;
+  mapped to SDR. The audio track and subtitles are the person's choice,
+  by language (else the copy's default audio): a text subtitle comes
+  as WebVTT beside the file, made from the copy's embedded track as
+  streaming makes it; a picture subtitle is burned in, one at most. A
+  show's season or a playlist can be asked for at once, as one download
+  per episode. Offered are copies of one part, probed, with video, on
+  this server; a copy at an address, of several parts or on another
+  server isn't (yet), and a work takes its newest copy that is.
+- **A download** is a record per profile: the device it's for (one of
+  the account's that keeps downloads, or any of them: the first to check
+  in takes it), what it is (copy, size, audio, subtitles), the file it
+  shares, and its state: `queued` until its conversion starts,
+  `converting` (with progress), `ready` once the file is in
+  `conversions/`, `collecting` from the device's first chunk,
+  `on_device` once the device says it has the whole file and checked it,
+  `expired` when the device let it go, `waiting` for its device after
+  its file went before it was collected (made again when the device
+  next checks in), or `failed` with why (`conversion`, `copy_gone`,
+  `not_allowed`, `device`). It records when it was asked, ready,
+  collected, last seen on the device, and when its device last asked
+  for a chunk and how far it has got, which tell a collection that
+  stalled.
+- **Devices** are the browsers (later, native apps) an account uses,
+  each with a name the person sees ("iPhone, Safari") and whether it
+  can keep downloads, as it says; up to 64 an account, one unseen for 30
+  days with nothing asked for it forgotten. Only those that can are
+  targets, and only they take a download for any device. Each check-in
+  records when it was last seen.
+- **One file per kind**: a file is known by the copy, the size, the
+  audio track and any subtitle burned in. A second download of the same,
+  for any profile or device, takes the existing file, or waits on the
+  conversion already queued for it, raised to the higher class of the
+  two. A file is kept while some download that uses it isn't yet
+  `on_device` or ended; then it goes. Access isn't shared: a file is
+  only ever reached through a download the asker's profile may see.
+- **How it's converted**: each file is a job holding the transcoder's
+  download slot. The first a person asks for, of what they asked for at
+  once, is in the Waiting class
+  ([overview.md](overview.md#work-and-the-scheduler)); the rest are
+  Upkeep, so a season doesn't crowd out what people sit waiting for.
+  Conversions take turns across people, one each in turn, oldest asked
+  first. One download conversion runs at a time, as the transcoder
+  converts one file at a time. Playback comes first: while sessions are
+  at the stream or conversion limit, a conversion gives way and starts
+  again after them (the transcoder can't yet go on from a checkpoint).
+  The transcoder makes the file in its work folder; the server takes it,
+  over HTTP when the transcoder is on another computer, into
+  `conversions/` in the data folder ([ops.md](ops.md#the-data-folder)),
+  hashing each 8 MiB chunk as it comes. Taking it doesn't give way, as
+  the conversion is done; one the server's stop cuts short is made again
+  after it.
+- **Collecting**: a device checks in
+  (`GET /api/v1/devices/{id}/downloads`) and is told, for each of its
+  downloads, to collect it, wait, keep it (until when), remove it, or
+  nothing. To collect, it gets the file's size, its chunk size, each
+  chunk's SHA-256, and its subtitles, at keyed addresses
+  ([api.md](api.md#media-addresses)): a random key, stored only as its
+  hash, a new one at each check-in, each lasting 24 hours, the last four
+  good at once (so a fetch under way goes on), taking `Range`, and named for the work and
+  its size ("Heat (1995) - 720p.mp4"). It fetches in ranges, checks each
+  chunk against its hash, and reports the download `on_device`; then the
+  key opens nothing. A download on a device is kept there 30 days from
+  its last check-in.
+- **Played offline**: the device sends what was played
+  (`POST /api/v1/devices/{id}/played`, up to 500 at once), each with
+  when; it's kept where it's newer than what the server has (the newer
+  by watch time wins), and past the end it's watched, with a play in
+  History.
+- **Ready and stalled downloads** will nudge their device by web push
+  (DL5: notifications.md's web push brought forward for these kinds
+  only), from the times recorded above.
+- **Limits**: each profile up to 20 not yet on a device or ended at
+  once; past it, a new one answers `limit_reached`. `on_device` ones
+  don't count, so a season can live on a phone.
+- **Access** is checked when it's asked for, at each check-in and when
+  each chunk or subtitle is fetched: a profile that can no longer see
+  the work or the copy's library, or whose limits no longer allow
+  downloads and conversion,
+  gets `not_found`, the download fails with `not_allowed`, and its
+  device is told to remove it.
+- **API**: `POST /api/v1/conversions` (works or a copy, its size,
+  audio, subtitles, `device`), `GET` the profile's own with their state
+  and progress, `DELETE` one (or, once on a device, ask the device to
+  remove it); `/devices/…` for devices, check-ins, reports and what was
+  played offline; `/downloads/{key}/…` for the keyed files;
   `conversion_changed` on the event stream.
 - **Not in backups**, being made again on request.
+- **Still to build**, in the second half of this work: the grace period
+  (an uncollected file goes 7 days after it's ready, its downloads
+  `waiting`), a disk budget for `conversions/` (Settings → Playback, in
+  place of the 50 GB for everyone) that evicts the oldest file nobody is
+  collecting, waiting below the data folder's disk-space warning
+  ([ops.md](ops.md#disk-space)), ended records removed after 30 days,
+  and the queue in Activity.
 
 ## Music
 
