@@ -1299,6 +1299,35 @@ impl AudioCodec {
             AudioCodec::Eac3 => "eac3",
         }
     }
+
+    /// The codec as people know it.
+    pub fn display_name(self) -> &'static str {
+        codec_display_name(self.as_str())
+    }
+}
+
+/// A codec as people know it, from FFmpeg's name; another as FFmpeg names
+/// it. The one table the server's messages and the transcoder's warnings
+/// name codecs from (the web client's, translated, is its own).
+pub fn codec_display_name(codec: &str) -> &str {
+    match codec {
+        "h264" => "H.264",
+        "hevc" => "HEVC",
+        "av1" => "AV1",
+        "vp9" => "VP9",
+        "mpeg2video" => "MPEG-2",
+        "aac" => "AAC",
+        "aac_latm" => "AAC-LATM",
+        "mp2" => "MP2",
+        "mp3" => "MP3",
+        "ac3" => "AC-3",
+        "eac3" => "E-AC-3",
+        "truehd" => "TrueHD",
+        "dts" => "DTS",
+        "flac" => "FLAC",
+        "opus" => "Opus",
+        other => other,
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -2220,6 +2249,13 @@ mod tests {
             ..Default::default()
         };
         assert!(!p81.is_dolby_vision_only());
+    }
+
+    #[test]
+    fn codecs_are_named_as_people_know_them_else_as_ffmpeg_does() {
+        assert_eq!(AudioCodec::Eac3.display_name(), "E-AC-3");
+        assert_eq!(codec_display_name("mpeg2video"), "MPEG-2");
+        assert_eq!(codec_display_name("prores"), "prores");
     }
 
     #[test]

@@ -805,10 +805,12 @@ reports what it sees and does what the server answers.
   browser can't play) is reported, and the player asks again; the server
   avoids it from then on ([playback.md](playback.md#device-profiles)).
   Safari says a codec it won't play the same way as a source that didn't
-  load; for a file played as it is, the file, asked for again with a
-  `HEAD` request (5 s at most), tells them apart: one that answers counts
-  against the codec. A stream's playlist answering says nothing of the
-  segment that failed, so there it doesn't count.
+  load; what failed, asked for again with `HEAD` requests (5 s at most,
+  and given up when the player closes), tells them apart: one that
+  answers counts against the codec. For a file played as it is, that's
+  the file; for a stream, the segment where it failed and its init
+  section, in the first rendition, which Safari starts with and which
+  carries what's copied.
 - **A copy that can't play here**, with nothing to convert it (the server
   converts no video, or the profile isn't converted): the player says
   what the copy is and why, offers another copy that plays here as it

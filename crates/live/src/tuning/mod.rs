@@ -349,6 +349,10 @@ pub enum TuneError {
     /// the channel's codecs it doesn't play, where they're known.
     #[error("there's no transcoder to send the channel")]
     NoTranscoder(Unplayed),
+    /// The device plays the channel as HLS, which the transcoder couldn't
+    /// make: why.
+    #[error("the transcoder can't make the channel's HLS: {0}")]
+    NotConverted(String),
     /// A later change of channel on the device played first: it stays.
     #[error("a later channel took the device")]
     Replaced,
@@ -356,6 +360,17 @@ pub enum TuneError {
     Live(#[from] crate::LiveError),
     #[error("the pause buffer: {0}")]
     Io(#[from] std::io::Error),
+}
+
+/// Why a tuner's HLS wasn't made.
+#[derive(Debug, thiserror::Error)]
+enum HlsError {
+    /// The tuner stopped: the channel went off air, or no one watches.
+    #[error("the channel's tuner stopped")]
+    Stopped,
+    /// The transcoder refused it.
+    #[error("{0}")]
+    Transcoder(String),
 }
 
 /// A session's end, as a request for it answers.
@@ -675,7 +690,10 @@ impl Tuning {
         {
             tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
             inner.linger_if_unwatched(&tuner);
-            return Err(TuneError::NoTranscoder(Unplayed::default()));
+            return Err(match err {
+                HlsError::Stopped => TuneError::Offline,
+                HlsError::Transcoder(why) => TuneError::NotConverted(why),
+            });
         }
         let id = inner.context.new_id();
         let key = stream_key(&inner.context);
@@ -2267,7 +2285,7 @@ impl Inner {
         transcoder: &Transcoder,
         max_height: Option<u32>,
         smaller: Option<u32>,
-    ) -> Result<(), String> {
+    ) -> Result<(), HlsError> {
         // Made one at a time for each key; the map isn't held meanwhile,
         // so every other viewer's reads go on.
         let making = tuner.making(smaller);
@@ -2277,7 +2295,7 @@ impl Inner {
         }
         // Never over a buffer no longer written: nothing would end it.
         if !tuner.is_live() {
-            return Err("the channel's tuner stopped".to_owned());
+            return Err(HlsError::Stopped);
         }
         let minutes = self.live.settings().await.map_or(5, |s| s.buffer_minutes);
         let request = transcoder_api::LiveRequest {
@@ -2286,7 +2304,7 @@ impl Inner {
             window_seconds: Some(minutes.max(1) * 60),
             ..transcoder_api::LiveRequest::default()
         };
-        let created = transcoder.create_live(&request).await.map_err(|err| err.to_string())?;
+        let created = transcoder.create_live(&request).await.map_err(|err| HlsError::Transcoder(err.to_string()))?;
         let mut hls = tuner.hls.lock().await;
         // The tuner stopped meanwhile, or the sessions that asked for a
         // smaller one ended: it goes.
@@ -2297,7 +2315,7 @@ impl Inner {
                 tracing::warn!("the transcoder's live channel can't be ended: {err}");
             }
             // No one asking isn't a failure: the read finds none, as its session ended.
-            return if unread { Ok(()) } else { Err("the channel's tuner stopped".to_owned()) };
+            return if unread { Ok(()) } else { Err(HlsError::Stopped) };
         }
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });

@@ -1236,7 +1236,7 @@ impl Plan {
                 let copy = areq.mode == AudioMode::Copy && copy_ok;
                 let codec = areq.codec;
                 if areq.mode == AudioMode::Copy && !copy_ok {
-                    warnings.push(format!("{} audio transcoded to {}", src.codec, codec_name(codec)));
+                    warnings.push(format!("{} audio transcoded to {}", src.codec, codec.display_name()));
                 }
                 let src_channels = src.channels.unwrap_or(2).max(1) as u32;
                 // AC-3 and E-AC-3 (as Dolby makes it, and FFmpeg's encoders)
@@ -2864,15 +2864,6 @@ fn media_video<'a>(media: &'a MediaInfo, req: &JobRequest) -> Option<&'a MediaSt
     match wanted {
         Some(i) => media.stream(i).filter(|s| s.kind == StreamKind::Video),
         None => media.video(),
-    }
-}
-
-/// A codec as the transcoder's warnings name it.
-fn codec_name(codec: AudioCodec) -> &'static str {
-    match codec {
-        AudioCodec::Aac => "AAC",
-        AudioCodec::Ac3 => "AC-3",
-        AudioCodec::Eac3 => "E-AC-3",
     }
 }
 
