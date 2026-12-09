@@ -1478,7 +1478,12 @@ async fn the_limits_an_administrator_sets_hold_over_the_hardwares() {
     let s = setup(Some(Fake::new(TOKEN))).await;
     let defaults = s.playback.default_limits().unwrap();
     assert_eq!(s.playback.conversion_limits(), Some(defaults), "the defaults until one is set");
-    let set = playback::Settings { video_conversions: Some(1), streams: Some(5), ..playback::Settings::default() };
+    let set = playback::Settings {
+        video_conversions: Some(1),
+        streams: Some(5),
+        conversions_budget_gb: 200,
+        ..playback::Settings::default()
+    };
     s.playback.set_settings(set).await.unwrap();
     assert_eq!(s.playback.conversion_limits(), Some((5, 1)));
     let other = playback::Settings { streams: Some(2), ..set };
@@ -1511,6 +1516,13 @@ async fn the_limits_an_administrator_sets_hold_over_the_hardwares() {
     assert!(matches!(s.playback.set_settings(wrong).await, Err(playback::SettingsError::Invalid { .. })));
     let wrong = playback::Settings { streams: Some(65), ..set };
     assert!(matches!(s.playback.set_settings(wrong).await, Err(playback::SettingsError::Invalid { .. })));
+    // The space for converted downloads: 1 GB to 100 TB.
+    for gb in [0, 100_001] {
+        let wrong = playback::Settings { conversions_budget_gb: gb, ..set };
+        let refused = s.playback.set_settings(wrong).await;
+        assert!(matches!(refused, Err(playback::SettingsError::Invalid { field: "conversions_budget_gb", .. })));
+    }
+    assert_eq!(playback::Settings::default().conversions_budget(), 50_000_000_000, "50 GB unless set");
     assert_eq!(s.playback.settings(), set, "nothing wrong is kept");
 
     // Two changes close together: each changes what the other saved.

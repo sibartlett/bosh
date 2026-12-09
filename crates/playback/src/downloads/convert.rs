@@ -26,6 +26,7 @@ use transcoder_api::{
 };
 use uuid::Uuid;
 
+use super::clear::{Room, estimate};
 use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, TRANSCODER_SLOT, why};
 use crate::sidecars;
 use crate::transcoder::{Transcoder, TranscoderError};
@@ -40,6 +41,9 @@ const PROGRESS_STEP: f64 = 0.01;
 const QUIET_AT_MOST: Duration = Duration::from_secs(120);
 /// Looks at the transcoder that may fail in a row before the job does.
 const UNREACHABLE_AT_MOST: u32 = 5;
+/// How long a conversion waits for room (the budget, or the disk) before
+/// it looks again.
+const WAIT_FOR_ROOM: Duration = Duration::from_secs(10 * 60);
 
 /// The [`DOWNLOADS`] jobs' handler.
 pub(super) struct Converter(pub(super) Downloads);
@@ -120,6 +124,17 @@ impl Downloads {
             }
             Err(Unmade::Later(why)) => return Err(JobError::retry(why)),
         };
+        // Below the data folder's disk-space warning, new conversions wait
+        // (ops.md#disk-space); past the budget, the oldest file no device
+        // is collecting goes first, else this waits.
+        if self.room().await != Room::Enough {
+            tracing::info!(%file, "a converted download waits for space on the data folder's disk");
+            return Ok(Done::Held(WAIT_FOR_ROOM));
+        }
+        if !self.make_room(estimate(row.size.kbps(), media.duration_ms)).await.map_err(retry)? {
+            tracing::info!(%file, "a converted download waits for room in the space for downloads");
+            return Ok(Done::Held(WAIT_FOR_ROOM));
+        }
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,
@@ -144,6 +159,13 @@ impl Downloads {
                 let _ = transcoder.delete_conversion(&id).await;
                 self.queued_again(file).await.map_err(retry)?;
                 return Ok(Done::GaveWay(GIVE_WAY));
+            }
+            // The data folder's disk is nearly full: it stops.
+            if self.room().await == Room::NearlyFull {
+                let _ = transcoder.delete_conversion(&id).await;
+                self.queued_again(file).await.map_err(retry)?;
+                tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
+                return Ok(Done::Held(WAIT_FOR_ROOM));
             }
             let status = match transcoder.conversion(&id).await {
                 Ok(status) => {
@@ -449,7 +471,7 @@ impl Downloads {
     }
 
     /// Tells each profile of its downloads that changed.
-    fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
+    pub(super) fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
         let mut by_profile: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
         for (profile, download) in moved {
             by_profile.entry(profile).or_default().push(download);

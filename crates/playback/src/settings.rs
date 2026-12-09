@@ -1,9 +1,10 @@
 //! The server's playback settings (web.md#administration, Settings →
 //! Playback): the conversion limits an administrator set over the
 //! hardware's defaults ([playback.md](../../../specs/playback.md#the-transcoder)),
-//! whether video is converted at all, and what's done with picture
-//! subtitles a player can't draw. Read at start, kept in memory, and
-//! written as they change.
+//! whether video is converted at all, what's done with picture subtitles a
+//! player can't draw, and the disk budget for converted downloads
+//! ([playback.md](../../../specs/playback.md#converted-downloads)). Read at
+//! start, kept in memory, and written as they change.
 
 use db::{Db, DbError};
 
@@ -11,6 +12,12 @@ use db::{Db, DbError};
 pub const VIDEO_CONVERSIONS_AT_MOST: u32 = 32;
 /// The most streams through the transcoder that can be set.
 pub const STREAMS_AT_MOST: u32 = 64;
+/// The budget for converted downloads' `conversions/`, in GB, unless set.
+pub const CONVERSIONS_BUDGET_GB: u32 = 50;
+/// The most it can be set to, in GB: 100 TB.
+pub const CONVERSIONS_BUDGET_AT_MOST_GB: u32 = 100_000;
+/// A GB, in bytes, as disk sizes are told.
+pub const GB: u64 = 1_000_000_000;
 
 /// Picture subtitles (PGS, VobSub, DVB) for a player that can't draw them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -49,11 +56,20 @@ pub struct Settings {
     /// Whether video is converted for a device that can't play it.
     pub convert_video: bool,
     pub picture_subtitles: PictureSubtitles,
+    /// What converted downloads' files may take in `conversions/`, in GB:
+    /// past it, the oldest no device is collecting goes first.
+    pub conversions_budget_gb: u32,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { video_conversions: None, streams: None, convert_video: true, picture_subtitles: PictureSubtitles::Burn }
+        Self {
+            video_conversions: None,
+            streams: None,
+            convert_video: true,
+            picture_subtitles: PictureSubtitles::Burn,
+            conversions_budget_gb: CONVERSIONS_BUDGET_GB,
+        }
     }
 }
 
@@ -86,13 +102,26 @@ impl Settings {
         if self.streams.is_some_and(|n| n == 0 || n > STREAMS_AT_MOST) {
             return Err(SettingsError::Invalid { field: "streams", why: "settings.streams", most: STREAMS_AT_MOST });
         }
+        if self.conversions_budget_gb == 0 || self.conversions_budget_gb > CONVERSIONS_BUDGET_AT_MOST_GB {
+            return Err(SettingsError::Invalid {
+                field: "conversions_budget_gb",
+                why: "settings.conversionsBudget",
+                most: CONVERSIONS_BUDGET_AT_MOST_GB,
+            });
+        }
         Ok(())
+    }
+
+    /// The budget for `conversions/`, in bytes.
+    pub fn conversions_budget(&self) -> u64 {
+        u64::from(self.conversions_budget_gb).saturating_mul(GB)
     }
 
     /// The settings as saved.
     pub async fn read(db: &Db) -> Result<Self, SettingsError> {
         let row = sqlx::query!(
-            r#"SELECT video_conversions, streams, convert_video AS "convert_video: bool", picture_subtitles
+            r#"SELECT video_conversions, streams, convert_video AS "convert_video: bool", picture_subtitles,
+                      conversions_budget_gb
                FROM playback_settings WHERE id = 1"#
         )
         .fetch_one(db.read())
@@ -102,6 +131,10 @@ impl Settings {
             streams: row.streams.and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0),
             convert_video: row.convert_video,
             picture_subtitles: PictureSubtitles::parse(&row.picture_subtitles).unwrap_or_default(),
+            conversions_budget_gb: u32::try_from(row.conversions_budget_gb)
+                .ok()
+                .filter(|n| (1..=CONVERSIONS_BUDGET_AT_MOST_GB).contains(n))
+                .unwrap_or(CONVERSIONS_BUDGET_GB),
         })
     }
 
@@ -110,15 +143,17 @@ impl Settings {
         self.check()?;
         let (videos, streams) = (self.video_conversions.map(i64::from), self.streams.map(i64::from));
         let pictures = self.picture_subtitles.as_str();
+        let budget = i64::from(self.conversions_budget_gb);
         let mut tx = db.write().await?;
         sqlx::query!(
             "UPDATE playback_settings SET video_conversions = ?1, streams = ?2, convert_video = ?3,
-                    picture_subtitles = ?4
+                    picture_subtitles = ?4, conversions_budget_gb = ?5
              WHERE id = 1",
             videos,
             streams,
             self.convert_video,
-            pictures
+            pictures,
+            budget
         )
         .execute(&mut *tx)
         .await?;

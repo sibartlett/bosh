@@ -21,10 +21,6 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
 
-/// A disk is low below this much free, or 5 % of it where that's less
-/// (ops.md#disk-space).
-const LOW_BYTES: u64 = 5 * 1000 * 1000 * 1000;
-
 /// The numbers at one moment.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SampleView {
@@ -193,11 +189,10 @@ async fn folders(state: &AppState, machine: &Machine) -> Vec<(Kept, Option<Strin
 }
 
 fn disk_view(disk: &Disk) -> DiskView {
-    let threshold = LOW_BYTES.min(disk.total / 20);
     DiskView {
         free_bytes: disk.free,
         total_bytes: disk.total,
-        low: disk.total > 0 && disk.free < threshold,
+        low: playback::machine::low(disk.free, disk.total),
         holds: disk
             .holds
             .iter()

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_files WHERE id = ?1 AND state = 'ready' RETURNING subtitles",
+  "describe": {
+    "columns": [
+      {
+        "name": "subtitles",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "subtitles"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "53235663e1ea5fe46ae9351028b5138b83750f56b537d1257ec42d8cb5083fa0"
+}

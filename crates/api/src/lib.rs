@@ -1088,11 +1088,13 @@ fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
         .routes(routes!(history::kept_out))
 }
 
-/// Administrators' Activity: its sessions, and the job queue.
+/// Administrators' Activity: its sessions, the queue of converted
+/// downloads, and the job queue.
 fn activity() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(activity::sessions))
         .routes(routes!(activity::sending))
+        .routes(routes!(activity::downloads))
         .routes(routes!(activity::stop))
         .routes(routes!(tasks::list))
         .routes(routes!(tasks::pause))

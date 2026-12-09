@@ -865,6 +865,26 @@ pub fn free_space(path: &Path) -> Option<u64> {
     space(path).map(|(_, free, _)| free)
 }
 
+/// A disk is low below this much free, or 5 % of it where that's less
+/// (ops.md#disk-space): administrators are warned, and new converted
+/// downloads wait.
+pub const LOW_BYTES: u64 = 5 * 1000 * 1000 * 1000;
+/// Below this much free, converted downloads under way stop
+/// (ops.md#disk-space).
+pub const NEARLY_FULL_BYTES: u64 = 1000 * 1000 * 1000;
+
+/// Whether a disk of `total` bytes with `free` left is below its first
+/// threshold ([`LOW_BYTES`], or 5 % of it where that's less).
+pub fn low(free: u64, total: u64) -> bool {
+    total > 0 && free < LOW_BYTES.min(total / 20)
+}
+
+/// The space free on the disk `path` is on, and its size, in bytes;
+/// `None` where it can't be read. It looks at the disk, so it blocks.
+pub fn free_and_total(path: &Path) -> Option<(u64, u64)> {
+    space(path).map(|(_, free, total)| (free, total))
+}
+
 /// Free space, a row per disk, for `folders`: each what Bosh keeps there,
 /// a library's with its name. A folder that can't be read is left out.
 pub fn disks(folders: &[(Kept, Option<String>, PathBuf)]) -> Vec<Disk> {

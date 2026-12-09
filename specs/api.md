@@ -68,8 +68,8 @@ client with its `Content-Security-Policy`. Since phase 1b, also: marking
 a show or a season watched (`/api/v1/shows/{id}/watched`,
 `/seasons/{number}/watched`); the playback queue
 (`/api/v1/playback/{session}/queue`, with shuffle and moves); Activity's
-sessions, stopping one, the server's numbers, the dashboard and history
-(`/api/v1/activity/…`), the job queue's routes (`/api/v1/jobs`, pausing
+sessions, stopping one, the queue of converted downloads, the server's
+numbers, the dashboard and history (`/api/v1/activity/…`), the job queue's routes (`/api/v1/jobs`, pausing
 and resuming a kind, run now, cancel; what background work did:
 `/api/v1/jobs/kinds`, `/runs`, `/stats` and `/busy`) and how long plays are kept
 (`/api/v1/server/history`); app passwords and the apps signed in
@@ -856,7 +856,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
-| Converted downloads | `/conversions/…`, `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…` | [playback.md](playback.md#converted-downloads) |
+| Converted downloads | `/conversions/…`, `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; the queue in Activity, `/activity/downloads`; the space for them, `conversions_budget_gb` in `/playback/settings` | [playback.md](playback.md#converted-downloads) |
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |

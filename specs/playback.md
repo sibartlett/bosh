@@ -40,7 +40,8 @@ Subtitles menu. The administrator's settings (Settings → Playback): the
 two conversion limits over the hardware's defaults, video conversion off
 (a play that would convert video answers `limit_reached` with
 `no_video_conversion` and nothing to stop, and no lower quality is
-offered), and picture subtitles left out rather than drawn in. Copies
+offered), picture subtitles left out rather than drawn in, and the
+space for converted downloads ([Converted downloads](#converted-downloads)). Copies
 of several parts: one timeline, each part decided alike and the copy played by the most any part converts; streamed as one
 playlist joining a transcoder job per part (the later ones made deferred),
 or played as it is, file after file, by players that play a list (the web
@@ -1276,7 +1277,8 @@ the native apps. Jellyfin's apps only download files as they are
   for any profile or device, takes the existing file, or waits on the
   conversion already queued for it, raised to the higher class of the
   two. A file is kept while some download that uses it isn't yet
-  `on_device` or ended; then it goes. Access isn't shared: a file is
+  `on_device` or ended; then it goes, unless the grace period or the
+  budget lets it go sooner (Clearing up, below). Access isn't shared: a file is
   only ever reached through a download the asker's profile may see.
 - **How it's converted**: each file is a job holding the transcoder's
   download slot. The first a person asks for, of what they asked for at
@@ -1300,7 +1302,7 @@ the native apps. Jellyfin's apps only download files as they are
   nothing. To collect, it gets the file's size, its chunk size, each
   chunk's SHA-256, and its subtitles, at keyed addresses
   ([api.md](api.md#media-addresses)): a random key, stored only as its
-  hash, a new one at each check-in, each lasting 24 hours, the last four
+  hash, a new one at each check-in, each lasting 24 hours, the last 32
   good at once (so a fetch under way goes on), taking `Range`, and named for the work and
   its size ("Heat (1995) - 720p.mp4"). It fetches in ranges, checks each
   chunk against its hash, and reports the download `on_device`; then the
@@ -1330,13 +1332,38 @@ the native apps. Jellyfin's apps only download files as they are
   played offline; `/downloads/{key}/…` for the keyed files;
   `conversion_changed` on the event stream.
 - **Not in backups**, being made again on request.
-- **Still to build**, in the second half of this work: the grace period
-  (an uncollected file goes 7 days after it's ready, its downloads
-  `waiting`), a disk budget for `conversions/` (Settings → Playback, in
-  place of the 50 GB for everyone) that evicts the oldest file nobody is
-  collecting, waiting below the data folder's disk-space warning
-  ([ops.md](ops.md#disk-space)), ended records removed after 30 days,
-  and the queue in Activity.
+- **Clearing up**, by a `playback.downloads_clear_up` job every hour
+  (ops.md#clean-up). A file is being fetched while its device asked for
+  a chunk in the last 24 hours (as long as a key lasts); neither of the
+  first two lets such a file go.
+  - **The grace period**: a `ready` file nobody has collected goes 7 days
+    after it's ready, and its downloads become `waiting`, made again only
+    when their device next checks in. So a phone left in a drawer doesn't
+    hold a file for ever, and still gets it once it's back.
+  - **The budget** for `conversions/` (Settings → Playback: 1 GB to
+    100 TB, 50 GB unless set). Before a conversion starts, it's measured
+    at its size's bitrate and stereo AAC's 192 kbit/s for the copy's
+    length; past the budget, the oldest `ready` file no device is
+    fetching is evicted first, its downloads `waiting` as above, until it
+    fits. One that can't fit even then waits, and looks again every 10
+    minutes; one bigger than the whole budget goes once nothing else is
+    kept. A `waiting` download is made again only when its device checks
+    in, so two devices don't evict each other's files in turn.
+  - **Disk space**: below the data folder's first disk-space threshold, new
+    conversions wait; below 1 GB, one under way stops, back to `queued`,
+    and its people are told by `conversion_changed`
+    ([ops.md](ops.md#disk-space)).
+  - **Ended records**: a download `expired` or `failed` is listed for 30
+    days after it ended, then removed.
+  - Files in `conversions/` that no file row names (a crash's) are
+    removed too.
+- **Activity** lists the queue for administrators
+  (`GET /api/v1/activity/downloads`, [web.md](web.md#activity)): every
+  download still on the server (`queued`, `converting`, `ready`,
+  `collecting`, `waiting`), the oldest asked first, with who asked, what,
+  which device, its state and how far it got, for the profiles Activity
+  shows the viewer. The web client's view of it is planned with the
+  Downloads page ([considered/web-offline.md](considered/web-offline.md)).
 
 ## Music
 

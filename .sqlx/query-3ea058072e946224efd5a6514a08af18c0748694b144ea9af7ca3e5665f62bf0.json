@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT IFNULL(SUM(bytes), 0) AS \"n!: i64\" FROM download_files WHERE state = 'ready'",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3ea058072e946224efd5a6514a08af18c0748694b144ea9af7ca3e5665f62bf0"
+}

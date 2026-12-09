@@ -279,6 +279,7 @@
   "settings": {
     "videoConversions": "Video conversions at once are 1 to {{most}}.",
     "streams": "Streams at once are 1 to {{most}}.",
+    "conversionsBudget": "Space for downloads is 1 to {{most}} GB.",
     "notSettings": "The body isn't the server's settings.",
     "noPlayback": "This server doesn't play anything yet.",
     "notPlaybackSettings": "The body isn't playback settings.",

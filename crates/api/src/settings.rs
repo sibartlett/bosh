@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use catalog::{Catalog, CatalogError};
 use context::Zone;
 use i18n::Text;
-use playback::settings::{STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
+use playback::settings::{CONVERSIONS_BUDGET_AT_MOST_GB, STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
 use playback::{PictureSubtitles, SettingsError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -351,6 +351,12 @@ pub(crate) struct PlaybackSettingsView {
     /// Picture subtitles a player can't draw: `burn` into the picture, or
     /// leave them `off` on that player.
     picture_subtitles: &'static str,
+    /// What converted downloads' files may take on the server, in GB
+    /// (1,000,000,000 bytes): past it, the oldest no device is collecting
+    /// goes first. 50 unless set.
+    conversions_budget_gb: u32,
+    /// The most it can be set to, in GB.
+    conversions_budget_at_most_gb: u32,
 }
 
 /// What changes; a field not sent stays. A limit sent as null follows its
@@ -369,6 +375,8 @@ pub(crate) struct PlaybackSettingsChange {
     convert_video: Option<bool>,
     /// `burn` or `off`.
     picture_subtitles: Option<String>,
+    /// 1 to 100000.
+    conversions_budget_gb: Option<u32>,
 }
 
 /// A field that may be sent as null: `Some(None)` then, and `None` when
@@ -410,6 +418,8 @@ fn playback_view(playback: &playback::Playback, settings: playback::Settings) ->
         },
         convert_video: settings.convert_video,
         picture_subtitles: settings.picture_subtitles.as_str(),
+        conversions_budget_gb: settings.conversions_budget_gb,
+        conversions_budget_at_most_gb: CONVERSIONS_BUDGET_AT_MOST_GB,
     }
 }
 
@@ -417,8 +427,8 @@ fn no_playback() -> Response {
     ApiError::new(ErrorCode::Unavailable, "settings.noPlayback").into_response()
 }
 
-/// How the server plays: its transcoder, limits, video conversion and
-/// picture subtitles.
+/// How the server plays: its transcoder, limits, video conversion,
+/// picture subtitles and the space for converted downloads.
 #[utoipa::path(
     get,
     path = "/playback/settings",
@@ -492,6 +502,9 @@ pub(crate) async fn change_playback(
             }
             if let Some(pictures) = pictures {
                 settings.picture_subtitles = pictures;
+            }
+            if let Some(gb) = change.conversions_budget_gb {
+                settings.conversions_budget_gb = gb;
             }
         })
         .await;
