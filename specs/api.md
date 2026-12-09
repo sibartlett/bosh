@@ -540,7 +540,7 @@ in its `push` event. Built for downloads' kinds alone:
   "title": "Bosh",
   "body": "3 downloads are ready for iPhone. Open Bosh to download them.",
   "link": "/downloads",
-  "tag": "downloads-0193…",
+  "tag": "downloads-0193…-0193…",
   "device": "0193…",
   "profile": "0193…",
   "count": 3,
@@ -556,8 +556,9 @@ in its `push` event. Built for downloads' kinds alone:
 - `title` and `body`: the words to show, in the profile's language,
   naming the device and never a title.
 - `link`: where tapping it opens the web client: Downloads.
-- `tag`: the same for each device, so a newer notification replaces the
-  one before it.
+- `tag`: the same for each device and profile, so a newer notification
+  replaces the one before it, never another profile's on the same
+  browser.
 - `device`: the device it's for (the browser's own id); `profile`: the
   profile whose downloads they are, to check in as
   (`GET /devices/{id}/downloads`) before collecting. A service worker

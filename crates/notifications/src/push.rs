@@ -258,6 +258,8 @@ struct Inner {
     context: Context,
     db: Db,
     seal: SealKey,
+    /// `secret.key`, for the profiles' push topics.
+    topics: Zeroizing<[u8; 32]>,
     transport: Arc<dyn Transport>,
     hosts: Hosts,
     vapid: OnceCell<Vapid>,
@@ -285,6 +287,7 @@ impl Push {
                 context,
                 db,
                 seal: SealKey::derive(secret_key),
+                topics: Zeroizing::new(*secret_key),
                 transport,
                 hosts,
                 vapid: OnceCell::new(),
@@ -399,8 +402,7 @@ impl Push {
         sqlx::query!(
             "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
-                 seen = excluded.seen",
+             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
             profile,
             device,
             sealed.nonce,
@@ -410,6 +412,8 @@ impl Push {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        // A new endpoint starts its tries afresh.
+        self.settled(profile, device);
         Ok(())
     }
 
@@ -445,6 +449,11 @@ impl Push {
 
     /// `profile` checked in on `device`: what came before isn't told.
     pub async fn checked_in(&self, profile: Uuid, device: Uuid) -> Result<(), PushError> {
+        // Most check-ins are of profiles with no subscription there: read
+        // first, so they take no write.
+        if !self.subscribed(profile, device).await? {
+            return Ok(());
+        }
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
@@ -532,7 +541,12 @@ impl Push {
             Err(err @ (PushError::NotFound | PushError::Endpoint | PushError::Keys | PushError::LimitReached)) => {
                 return Err(err);
             }
-            Err(err) => Ok(Sent::Failed { why: err.to_string(), gave_up: false }),
+            // The server's own fault (its database, its key): backed off as
+            // a refusal is, but never given up, as it isn't the device's.
+            Err(err) => {
+                retries.entry(key).or_insert((0, 0)).1 = now.saturating_add(RETRY_AFTER);
+                return Err(err);
+            }
             sent => sent,
         };
         match sent {
@@ -602,8 +616,8 @@ impl Push {
             ("urgency", "normal".to_owned()),
             // One topic a profile: its newer message replaces one still
             // waiting at the push service, never another profile's on the
-            // same browser.
-            ("topic", profile.simple().to_string()),
+            // same browser. Hashed: push services aren't told the id.
+            ("topic", SealKey::topic(&self.inner.topics, profile.as_bytes())),
             ("content-encoding", "aes128gcm".to_owned()),
             ("content-type", "application/octet-stream".to_owned()),
         ];

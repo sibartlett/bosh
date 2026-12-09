@@ -184,6 +184,8 @@ async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_b
     assert!(!text.contains("/api/v1/downloads/"), "no keyed address in it");
     let public_key = subscribed(&s, "sam", SAMS_PHONE).await["public_key"].as_str().unwrap().to_owned();
     check_vapid(told, &public_key);
+    let topic = &told.headers["topic"];
+    assert!(topic.len() <= 32 && !topic.contains(&crate::downloads::SAM.profile.simple().to_string()), "{topic}");
 
     assert_eq!(s.api.nudge().await, 0, "told once");
     // Still not collected a quarter of an hour later: one nudge.
@@ -350,4 +352,45 @@ async fn a_profile_that_may_no_longer_download_is_not_told() {
     s.clock.advance(2 * MINUTE);
     assert_eq!(s.api.nudge().await, 0);
     assert!(fake.take().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_profiles_check_in_on_the_same_browser_doesnt_stop_this_ones() {
+    let (s, fake) = pushing().await;
+    // Robin, another profile of Sam's account, on the same phone.
+    let robin = Uuid::from_u128(0x5);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'robin', 3, 0, 0)")
+        .bind(robin)
+        .bind(crate::downloads::SAM.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let push = notifications::Push::new(
+        s.context.clone(),
+        s.db.clone(),
+        &[9; 32],
+        Arc::new(fake.clone()),
+        notifications::Hosts::only(["push.test"]),
+    );
+    let subscription: notifications::Subscription = {
+        let json = fake.subscription(PHONE, 1);
+        notifications::Subscription {
+            endpoint: PHONE.to_owned(),
+            p256dh: json["keys"]["p256dh"].as_str().unwrap().to_owned(),
+            auth: json["keys"]["auth"].as_str().unwrap().to_owned(),
+        }
+    };
+    push.subscribe(robin, SAMS_PHONE, &[SAMS_PHONE], &subscription).await.unwrap();
+    ask(&s, "720p", json!(SAMS_PHONE)).await;
+    s.ready("sam").await;
+    s.clock.advance(MINUTE / 2);
+    push.checked_in(robin, SAMS_PHONE).await.unwrap();
+    s.clock.advance(2 * MINUTE);
+    assert_eq!(s.api.nudge().await, 1, "Robin's check-in leaves Sam's to tell");
+    let pushed = fake.take();
+    assert_eq!(pushed[0].message["profile"], crate::downloads::SAM.profile.to_string());
+    let tag = pushed[0].message["tag"].as_str().unwrap();
+    assert!(tag.ends_with(&crate::downloads::SAM.profile.simple().to_string()), "a tag of Sam's own: {tag}");
 }

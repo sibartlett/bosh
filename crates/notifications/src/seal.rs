@@ -15,6 +15,8 @@ use zeroize::Zeroizing;
 /// What the key is derived for: a new purpose, or a new way of sealing,
 /// gets a new name, so no key is used for two.
 const PURPOSE: &[u8] = b"bosh notifications: web push, XChaCha20-Poly1305, v1";
+/// What the key that names a profile's push topic is derived for.
+const TOPIC_PURPOSE: &[u8] = b"bosh notifications: web push topics, SHA-256, v1";
 const NONCE_LEN: usize = 24;
 
 /// The key web push's secrets are sealed with. Never printed, and wiped
@@ -27,6 +29,18 @@ impl SealKey {
         // HKDF's expand fails only for an output longer than 255 hashes.
         let _ = Hkdf::<Sha256>::new(None, secret_key).expand(PURPOSE, key.as_mut());
         Self(key)
+    }
+
+    /// A push topic for `id` (RFC 8030's `Topic`, 32 base64url characters
+    /// at most): the same for the same id, telling push services nothing
+    /// of it, as it's hashed with a key from `secret.key`.
+    pub(crate) fn topic(secret_key: &[u8; 32], id: &[u8]) -> String {
+        use base64::Engine as _;
+        use sha2::Digest as _;
+        let mut key = Zeroizing::new([0; 32]);
+        let _ = Hkdf::<Sha256>::new(None, secret_key).expand(TOPIC_PURPOSE, key.as_mut());
+        let hash = Sha256::new().chain_update(key.as_ref()).chain_update(id).finalize();
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&hash[..24])
     }
 
     fn cipher(&self) -> XChaCha20Poly1305 {

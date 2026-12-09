@@ -240,7 +240,8 @@ struct Message {
     body: String,
     /// Where tapping it opens the web client.
     link: &'static str,
-    /// The same for each device, so a newer one replaces the one before.
+    /// The same for each device and profile, so a newer one replaces the
+    /// one before, never another profile's.
     tag: String,
     /// The device it's for, and the profile to check in as.
     device: Uuid,
@@ -283,7 +284,7 @@ fn message(due: &Due, waiting: &playback::downloads::Waiting, language: &str) ->
         title: i18n::Text::new("notifications.pushTitle").render(language),
         body: body.render(language),
         link: LINK,
-        tag: format!("downloads-{}", waiting.device.simple()),
+        tag: format!("downloads-{}-{}", waiting.device.simple(), waiting.profile.simple()),
         device: waiting.device,
         profile: waiting.profile,
         count: waiting.ready.len(),
@@ -343,7 +344,10 @@ impl crate::Api {
             waiting.iter().map(|w| ((w.profile, w.device), w)).collect();
         let mut sent = 0;
         for sub in subscribed {
-            let Some(w) = by_pair.get(&(sub.profile, sub.device)) else { continue };
+            let Some(w) = by_pair.get(&(sub.profile, sub.device)) else {
+                push.settled(sub.profile, sub.device);
+                continue;
+            };
             let facts = Facts {
                 seen: sub.seen,
                 ready: w.ready.clone(),
@@ -359,7 +363,10 @@ impl crate::Api {
             // download isn't told of what it can't collect.
             match state.seer.effective(sub.profile, false).await {
                 Ok(effective) if crate::downloads::allowed(&effective) => {}
-                Ok(_) => continue,
+                Ok(_) => {
+                    push.settled(sub.profile, sub.device);
+                    continue;
+                }
                 Err(err) => {
                     tracing::warn!("a profile's limits can't be read, so it isn't told of its downloads: {err}");
                     continue;
