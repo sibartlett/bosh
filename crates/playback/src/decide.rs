@@ -91,6 +91,8 @@ pub enum Asked {
 pub struct NoCopy {
     /// The video is converted, never copied, and made H.264 where the
     /// device plays it: the player may have failed on HEVC, copied or made.
+    /// HDR the device shows is kept, as HEVC Main 10, rather than tone
+    /// mapped.
     pub video: bool,
     /// The audio is converted, never copied, nor made again in its own
     /// codec: E-AC-3 becomes AC-3 or AAC.
@@ -415,11 +417,12 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             if as_it_is {
                 reasons.push(Reason::VideoCodec);
             }
-            // Converted after a failure, as H.264 where the device plays it:
-            // the player may have failed on HEVC, copied or made.
-            let not_hevc = recode_video && profile.video.iter().any(|d| d.codec == "h264");
+            // Converted after a failure, as H.264 where the device plays it,
+            // as the player may have failed on HEVC, copied or made; but HDR
+            // the device shows is kept, as HEVC, rather than tone mapped.
+            let hdr_only = recode_video && profile.video.iter().any(|d| d.codec == "h264");
             let (request, segments, at) =
-                transcode_video(v, copy, profile, input.converter, input.quality, burn.is_some(), not_hevc, ts, fmp4);
+                transcode_video(v, copy, profile, input.converter, input.quality, burn.is_some(), hdr_only, ts, fmp4);
             converted_at = Some(at);
             if hls.variants {
                 let (width, height) = shown_size(v);
@@ -695,12 +698,11 @@ fn transcode_video(
     converter: Converter,
     asked: Option<QualityId>,
     burn: bool,
-    not_hevc: bool,
+    hevc_for_hdr_only: bool,
     ts: bool,
     fmp4: bool,
 ) -> (VideoRequest, SegmentFormat, QualityId) {
-    let hevc = converter.hevc_hardware && !not_hevc && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
-    let (codec, name) = if hevc { (VideoCodec::Hevc, "hevc") } else { (VideoCodec::H264, "h264") };
+    let hevc = converter.hevc_hardware && (fmp4 || ts) && profile.video.iter().any(|d| d.codec == "hevc");
     // HDR is kept only as HEVC Main 10, which the transcoder must make and
     // one of the device's HEVC decoders take: that decoder's limits then.
     let main10 = profile.video.iter().find(|d| {
@@ -716,6 +718,9 @@ fn transcode_video(
         range if range.is_hdr() && profile.shows(Hdr::Hdr10) => OutputRange::Hdr10,
         _ => OutputRange::Sdr,
     };
+    // Made again after a failure: HEVC only where it keeps HDR.
+    let hevc = hevc && !(hevc_for_hdr_only && dynamic_range == OutputRange::Sdr);
+    let (codec, name) = if hevc { (VideoCodec::Hevc, "hevc") } else { (VideoCodec::H264, "h264") };
     let decoder = match dynamic_range {
         // For 8-bit HEVC, a decoder that takes Main.
         OutputRange::Sdr => profile
@@ -1070,6 +1075,33 @@ mod tests {
             .unwrap();
             assert_eq!(d.stream.unwrap().video.unwrap().codec, codec);
         }
+        // HDR the device shows stays HDR, as HEVC Main 10, rather than tone
+        // mapped into H.264.
+        let mut hdr = video("hevc", 3840, 2160);
+        hdr.dynamic_range = Some(DynamicRange::Hdr10);
+        hdr.profile = Some("Main 10".into());
+        let m = media(vec![hdr, audio(1, "aac", 2, "eng")]);
+        let mut hdr_tv = hevc_tv.clone();
+        hdr_tv.hdr = vec![Hdr::Hdr10];
+        let retried = |profile: &DeviceProfile, hdr_hevc| {
+            let d = decide(&Input {
+                media: Some(&m),
+                container: Some("mkv"),
+                profile,
+                audio: None,
+                asked: Some(Asked::Stream),
+                no_copy: NoCopy { video: true, audio: false },
+                converter: Converter { fmp4_segments: true, hevc_hardware: true, hdr_hevc, ..Converter::default() },
+                quality: None,
+                subtitles: &Wanted::Unchosen,
+            })
+            .unwrap();
+            let video = d.stream.unwrap().video.unwrap();
+            (video.codec, video.dynamic_range)
+        };
+        assert_eq!(retried(&hdr_tv, true), (VideoCodec::Hevc, OutputRange::Hdr10));
+        assert_eq!(retried(&hdr_tv, false), (VideoCodec::H264, OutputRange::Sdr), "Main 10 isn't made");
+        assert_eq!(retried(&hevc_tv, true), (VideoCodec::H264, OutputRange::Sdr), "the device shows no HDR");
     }
 
     #[test]
