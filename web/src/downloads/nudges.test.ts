@@ -68,6 +68,8 @@ describe("a nudge pushed", () => {
       "downloads",
       "/api/v1/me",
       "/api",
+      "/health",
+      "/Items/1",
       "//[",
       "/\\[",
       "/../api/v1/me",

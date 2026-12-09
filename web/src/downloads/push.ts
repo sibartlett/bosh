@@ -62,7 +62,8 @@ export async function allowPush(): Promise<boolean> {
   }
   const on = permission === "granted";
   setAnswer(on ? "on" : "off");
-  if (on) await subscribe();
+  // Sent in the background: the answer is the person's at once, while a worker may still be installing.
+  if (on) void subscribe();
   return on;
 }
 

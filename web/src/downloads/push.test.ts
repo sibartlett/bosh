@@ -62,9 +62,9 @@ describe("nudges, from the page", () => {
     const sent = server();
     expect(await allowPush()).toBe(true);
     expect(pushAnswer()).toBe("on");
+    await vi.waitFor(() => expect(noted.device).toBe(deviceId()));
     expect(pushManager.subscribe).toHaveBeenCalled();
     expect(sent.find((s) => s.route === `POST ${route}`)?.body).toMatchObject({ device: deviceId() });
-    expect(noted.device).toBe(deviceId());
   });
 
   it("sends it again as the app opens, only where nudges are on", async () => {
@@ -81,6 +81,7 @@ describe("nudges, from the page", () => {
     const { subscription } = browser();
     const sent = server();
     await allowPush();
+    await vi.waitFor(() => expect(noted.device).toBe(deviceId()));
     const back = await leavePush();
     expect(pushAnswer()).toBe("unasked");
     expect(sent.some((s) => s.route === `DELETE ${route}` && s.url.searchParams.get("device") === deviceId())).toBe(

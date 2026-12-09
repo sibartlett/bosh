@@ -48,7 +48,7 @@ export function readNudge(data: { json(): unknown } | null): Nudge {
   };
 }
 
-/** A path of the client's, never another site's or the API's: else Downloads. */
+/** A path of the client's, never another site's or the server's (the API, Jellyfin's): else Downloads. */
 export function pathOf(link: unknown): string {
   if (typeof link !== "string" || !link.startsWith("/")) return DOWNLOADS;
   const base = "https://bosh.invalid";
@@ -58,7 +58,7 @@ export function pathOf(link: unknown): string {
   } catch {
     return DOWNLOADS;
   }
-  if (url.origin !== base || url.pathname === "/api" || url.pathname.startsWith("/api/")) return DOWNLOADS;
+  if (url.origin !== base || servers(url)) return DOWNLOADS;
   return url.pathname + url.search + url.hash;
 }
 

@@ -139,6 +139,11 @@ export function jellyfins(url: URL): boolean {
   return SHARED.has(first) && (url.searchParams.has("api_key") || url.searchParams.has("apikey"));
 }
 
+/** Whether a tab at `url` is the server's (the API, health, Jellyfin's API) rather than a page of the client's. */
+export function servers(url: URL): boolean {
+  return /^\/(api|health)(\/|$)/.test(url.pathname) || jellyfins(url);
+}
+
 /**
  * What the worker answers for: an opening of one of the client's own
  * addresses (`page`), or one of the build's files (`file`). An opening of
@@ -147,11 +152,6 @@ export function jellyfins(url: URL): boolean {
  * would ask twice if left alone. Nothing else, so the browser fetches it
  * as if there were no worker.
  */
-/** Whether a tab at `url` is the server's (the API, health, Jellyfin's API) rather than a page of the client's. */
-export function servers(url: URL): boolean {
-  return /^\/(api|health)(\/|$)/.test(url.pathname) || jellyfins(url);
-}
-
 export function handles(request: Request, place: Place): "page" | "server" | "file" | null {
   if (request.method !== "GET") return null;
   const url = new URL(request.url);

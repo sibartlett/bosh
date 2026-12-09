@@ -408,8 +408,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   holds again, and one made with another key (the server's made anew) is
   made again. Signing out drops it, on the server while the session
   lasts and in the browser, and the next person to sign in here is asked
-  afresh; a sign-out that fails puts it back. Switching profile keeps
-  it: each profile of this browser has its own. The service worker, where the browser changes the
+  afresh; a sign-out that fails puts it back. The answer is the
+  browser's, not a profile's: switching profile keeps it, and the
+  profile switched to is subscribed too at its opening (the server keeps
+  one for each); turning it off turns it off for the browser. The service worker, where the browser changes the
   subscription (`pushsubscriptionchange`), makes it again and sends it
   for the session's profile and the device it keeps for nudges (in
   IndexedDB, while they're on). A push is always shown, with the

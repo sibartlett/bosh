@@ -338,7 +338,8 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   try {
     out = await signOut();
   } catch (error) {
-    await pushBack?.().catch(() => undefined);
+    // Put back without holding up the error: sent again in the background.
+    void pushBack?.().catch(() => undefined);
     if (mine && !who) {
       who = mine;
       void checkIn();
