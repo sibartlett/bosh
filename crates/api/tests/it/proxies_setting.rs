@@ -139,9 +139,30 @@ fn networks(list: &Value) -> Vec<&str> {
     list["proxies"].as_array().unwrap().iter().map(|p| p["network"].as_str().unwrap()).collect()
 }
 
+/// A private /16 that holds none of this computer's networks, so trusting
+/// it whole isn't refused as the home's: CI's Windows runners are on one
+/// in 172.16.0.0/12 of their own.
+fn private_network_not_here() -> String {
+    let home = places::Home::of_this_computer();
+    let held = |second: u8| {
+        home.subnets.iter().any(|subnet| match subnet.address {
+            std::net::IpAddr::V4(v4) => {
+                let [a, b, ..] = v4.octets();
+                a == 172 && (b == second || subnet.prefix <= 12)
+            }
+            std::net::IpAddr::V6(_) => false,
+        })
+    };
+    let Some(second) = (16..32).rev().find(|&second| !held(second)) else {
+        panic!("this computer is on every network in 172.16.0.0/12");
+    };
+    format!("172.{second}.0.0/16")
+}
+
 #[tokio::test]
 async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
     let server = server(None).await;
+    let wide = private_network_not_here();
     let empty = server.list("owner").await;
     assert_eq!(networks(&empty), Vec::<&str>::new(), "none by default");
     assert_eq!(empty["changes"], true);
@@ -155,9 +176,9 @@ async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
     );
     assert_eq!(empty["suggested"], json!({ "address": "127.0.0.1", "place": "this_computer" }));
 
-    let (status, added) = server.add("owner", "127.0.0.1/32, 172.18.0.0/16", false).await;
+    let (status, added) = server.add("owner", &format!("127.0.0.1/32, {wide}"), false).await;
     assert_eq!(status, StatusCode::OK, "{added}");
-    assert_eq!(networks(&added), ["127.0.0.1", "172.18.0.0/16"]);
+    assert_eq!(networks(&added), ["127.0.0.1", wide.as_str()]);
     assert_eq!(added["proxies"][1]["prefix"], 16);
     assert_eq!(added["proxies"][1]["place"], "private");
     assert_eq!(added["suggested"], Value::Null, "trusted now");
@@ -175,7 +196,7 @@ async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
     let uri = "/api/v1/network/proxies?network=127.0.0.1";
     let (status, removed) = server.send("owner", "10.9.9.9", Method::DELETE, uri, None).await;
     assert_eq!(status, StatusCode::OK, "{removed}");
-    assert_eq!(networks(&removed), ["172.18.0.0/16"]);
+    assert_eq!(networks(&removed), [wide.as_str()]);
     let (status, _) = server.send("owner", "10.9.9.9", Method::DELETE, uri, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
