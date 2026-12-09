@@ -377,7 +377,7 @@ function Suggestion(props: {
       }
       action={action}
     >
-      {more}
+      <p>{more}</p>
     </Notice>
   );
 }
