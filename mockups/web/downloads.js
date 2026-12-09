@@ -55,6 +55,8 @@
     // On a device: the phone with a check, never the plain check Watched uses.
     kept: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9.5 11l2 2 3.5-4 M11 18h2",
     close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+    // Collections' trash can: removing what's on a device deletes its file.
+    trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
     play: "M8 5.5v13l10-6.5z",
     offline:
       "M2 8.5a15 15 0 0 1 4.2-2.6 M10 5.1A15 15 0 0 1 22 8.5 M5 12a10 10 0 0 1 3.2-2 M15.6 10.3A10 10 0 0 1 19 12 M8.5 15.5a5 5 0 0 1 6.2-.7 M12 19h.01 M3 3l18 18",
@@ -798,8 +800,11 @@
     const end = opts.end ?? "";
     return `<li class="dl-row is-${d.state}${d.gone ? " is-gone" : ""}${locked() && d.state === "on_device" ? " is-locked" : ""}">${lead}${end}</li>`;
   };
+  // A trash can where it deletes a download that's on a device; × where it
+  // cancels one not there yet, or clears a failed one. Named in full:
+  // "Remove Heat from this device", "Cancel Heat for iPad".
   const removeButton = (d, label, where = "") =>
-    `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label}: ${esc(fullName(d))}${esc(where)}" title="${label}">${ic("close")}</button>`;
+    `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label} ${esc(fullName(d))}${esc(where)}" title="${label}">${ic(d.state === "on_device" ? "trash" : "close")}</button>`;
 
   /* ---------- Installing, and where this device can't keep downloads ---------- */
   // The app icon, as it will sit on the Home Screen or in the Dock.
@@ -923,7 +928,7 @@
         const line = any
           ? "The first of your devices to open Bosh takes these."
           : `As it was when Bosh last opened there, ${devices[g.id].seen}.`;
-        const where = any ? "" : ` from ${shortName(g.id)}`;
+        const where = (d) => (any ? "" : ` ${PENDING.includes(d.state) ? "for" : "from"} ${shortName(g.id)}`);
         const rows = g.list
           .map((d) => {
             const under = PENDING.includes(d.state);
@@ -940,7 +945,7 @@
               : row(d, {
                   withShow: true,
                   state: esc(elsewhereWords(d)),
-                  end: removeButton(d, under ? "Cancel" : "Remove", where),
+                  end: removeButton(d, under ? "Cancel" : "Remove", where(d)),
                 });
           })
           .join("");
@@ -1034,7 +1039,7 @@
     const groupHtml = groups
       .map((g) => {
         const size = g.items.reduce((n, d) => n + sizeOf(d), 0);
-        const items = `<ul class="dl-list">${g.items.map((d) => row(d, { end: removeButton(d, "Remove") })).join("")}</ul>`;
+        const items = `<ul class="dl-list">${g.items.map((d) => row(d, { end: removeButton(d, "Remove", " from this device") })).join("")}</ul>`;
         if (!g.season) return items;
         return `<div class="dl-show"><div class="dl-show-head"><img class="dl-show-poster" src="${showOf(g.key.split("/")[0]).poster}" alt="" onerror="this.remove()"><div><h3>${esc(showOf(g.key.split("/")[0]).title)}</h3><p>Season ${g.season} · ${plural(g.items.length, "episode")} · ${gb(size)}</p></div><button type="button" class="btn quiet small" data-dl-remove-season="${g.key}">Remove season</button></div>${items}</div>`;
       })

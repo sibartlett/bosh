@@ -1795,7 +1795,8 @@ device can't keep downloads only Other devices; neither has the tabs.
   size ("720p · 1.0 GB"). Downloads don't expire: one stays until it's
   removed, here, from another device, or by a change in what the
   profile may see, carried out at the next check-in. The row plays it, its still showing the play mark
-  on hover or focus, and × at its end removes it at once. Streaming
+  on hover or focus, and the trash can at its end removes it at once
+  ("Remove S5 E1 · Bad Dates from this device"). Streaming
   still plays it while Bosh answers; the download is for when it
   doesn't.
 - **Installing, as a tip** (`?install=prompt`, `android`, `mac-safari`):
@@ -1838,12 +1839,20 @@ device can't keep downloads only Other devices; neither has the tabs.
   device's, kept by the server with the device: a download watched to
   the end (into the end credits) here is removed from it, the next
   episode's left alone. Not shown offline.
+- **Trash can or ×** (the owner's call): a row's end button is a trash
+  can (collections' `trash`, 20px in the same 44px target) where it
+  deletes a download that's on a device, This device's rows and those on
+  another device in Other devices; × where it cancels one not there yet
+  (queued, converting, ready, coming in, cleared) or clears a failed
+  row. Its name says which, in full: "Remove Heat from this device",
+  "Cancel Heat for iPad". Remove season and Remove all stay words.
+  Everywhere else in the app × stays.
 - **Remove all from this device**: a quiet `danger` text button at the
   foot. It and Remove season ask first, in a dialog ("Remove all 3
   downloads from this device?", what it frees, that they can be
   downloaded again while Bosh is reachable; Cancel and a filled danger
   **Remove 3 downloads**). One episode's dialog names its show: "Remove
-  Slow Horses S5 E1 from this device?". One row's × doesn't ask while Bosh is
+  Slow Horses S5 E1 from this device?". One row's trash can doesn't ask while Bosh is
   reachable; offline it does, since what's removed can't come back until
   then.
 - **None yet** (`?dl=empty`): the empty pattern, "Nothing downloaded yet."
@@ -1901,12 +1910,12 @@ or iPad), so each device's line says so.
   your devices, whose line says the rest), "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
   a failure's reason in `danger`. Episodes name their show. × at the end cancels one under
-  way, or removes one that's there or ended (the device does it when it
-  next checks in), named with the device ("Cancel: Slow Horses S5 E6 for
-  iPhone"). It doesn't ask, but the row stays until the page is left:
+  way or clears one ended; the trash can removes one that's there (the
+  device does it when it next checks in); each named with the device
+  ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
   goes when Bosh opens there" for one on its device, "Removed" for one
-  ended), and **Undo** (quiet, small) where × was,
+  ended), and **Undo** (quiet, small) where the button was,
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download
   canceled can only be asked for again. Elsewhere (a title's Download
@@ -2031,7 +2040,7 @@ browser.
   comes back to Downloads, and the line reads "These play again once
   Bosh is reached. Without it, they play for 7 days at a time.", in
   `ink-soft`; the rows' stills go gray and they don't play, but stay,
-  and × still removes one. Online nothing is said: the limit is for
+  and the trash can still removes one. Online nothing is said: the limit is for
   time away, and reaching Bosh starts it again.
 - **Back online** (`?offline=back#downloads`) the page stays where it is
   and the line says so instead, with the online icon: "Connected to
