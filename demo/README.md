@@ -64,6 +64,7 @@ buffering.
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,
 look (theme, text size and fonts) and autoplay.
+The demo starts dark, as the homepage's screenshots show it, once per browser: Light, Dark or System chosen in Appearance holds, through Reset demo too.
 On the first visit, the demo saves a birthday that makes Maya eight in the
 browser's local calendar. The birthday advances the age limit on
 the first of that month each year. Maya's library and playback follow the age

@@ -625,6 +625,15 @@ test("the theme script draws the last profile's look before the page does, but n
   history.replaceState(null, "", "/");
 });
 
+test("with no light or dark kept, the client a server sends follows the system (the demo starts dark: demo/theme.test.ts)", () => {
+  localStorage.removeItem("bosh-theme");
+  runScript("/");
+  expect(root.dataset.theme).toBeUndefined();
+  const page = readFileSync(fileURLToPath(import.meta.url).replace(/src\/account\/[^/]*$/, "index.html"), "utf8");
+  // The demo's start in dark is an inline script of its own index.html; none runs here.
+  expect(page).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
+});
+
 test("each change says its place among the page's choices, later for a later choice (#346)", async () => {
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
