@@ -488,7 +488,10 @@ impl Socket {
     /// for a socket that missed some changes as they came.
     async fn data_missed(&mut self) -> Next {
         let Some(since) = self.data_since else {
+            // Counted from now, for the next time.
             tracing::warn!("changes to watch state were missed by a Jellyfin app and can't be read again");
+            self.data_since = self.data_mark().await;
+            self.caught_up = self.data_since;
             return Next::Carry;
         };
         // Read before what changed, so a change meanwhile is told again

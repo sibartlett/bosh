@@ -1022,19 +1022,21 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     for _ in 0..200 {
         s.jellyfin.library_changed(other);
     }
+    // Read until the answer to a keep-alive: what waited is let go, so
+    // each library comes once, not once a change.
+    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
     let mut told = std::collections::HashMap::new();
-    for _ in 0..2 {
-        let changed = next_of(&mut moonfin, "LibraryChanged").await;
-        told.insert(
-            changed["Data"]["CollectionFolders"][0].as_str().unwrap().to_owned(),
-            changed["Data"]["ItemsUpdated"].clone(),
-        );
+    loop {
+        let message = next(&mut moonfin).await;
+        if message["MessageType"] == "KeepAlive" {
+            break;
+        }
+        assert_eq!(message["MessageType"], "LibraryChanged", "{message}");
+        let library = message["Data"]["CollectionFolders"][0].as_str().unwrap().to_owned();
+        assert!(told.insert(library, message["Data"]["ItemsUpdated"].clone()).is_none(), "once: {message}");
     }
     assert_eq!(told[&s.library.simple().to_string()], json!([s.id()]), "{told:?}");
     assert_eq!(told[&other.simple().to_string()], json!([other.simple().to_string()]));
-    // What waited is let go: nothing more of it.
-    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
-    assert_eq!(next(&mut moonfin).await["MessageType"], "KeepAlive", "nothing came before");
 }
 
 #[tokio::test]

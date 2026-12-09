@@ -557,7 +557,8 @@ slow on an Apple TV.
   the other, each moved to where it starts, so a part's cues follow once
   the part before has all been read; a part whose subtitles can't be read
   for now is read again until the play has passed it, then passed over so
-  the next parts' come (within the hour an answer reads for at most); SubRip has no escapes, so every `<` and `{` of
+  the next parts' come (waiting up to four hours, apart from the hour an
+  answer otherwise reads for at most); SubRip has no escapes, so every `<` and `{` of
   the cues' text (an escaped `&lt;`, or a brace) is written with a word
   joiner after it and shows as text, not a tag) or
   `Encode` (drawn in); the others `Embed` where the player shows them from

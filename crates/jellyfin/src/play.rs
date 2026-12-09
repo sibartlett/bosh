@@ -75,6 +75,10 @@ const BITRATE_CHUNK: usize = 64 * 1024;
 const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 const SUBTITLES_WAITED: u32 = 600;
 const SUBTITLES_READS: u32 = 3600;
+/// Reads that waited on a part the play is still in, apart from those in
+/// all: four hours, longer than a disc of a film plays, so a part waited
+/// for doesn't run out the next parts' reads, and the wait still ends.
+const SUBTITLES_PART_WAITED: u32 = 4 * 3600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
 
 pub(crate) fn routes() -> Router<Jellyfin> {
@@ -1292,9 +1296,11 @@ struct SubtitlesAsk<'a> {
 /// the media source's id stands for the token it was given to, as it does
 /// for the stream. While the transcoder reads a track out, the cues read so
 /// far are sent and the rest follow as they're read (until
-/// [`SUBTITLES_WAITED`] reads bring none): apps load the file once. A copy
-/// of several parts has its parts' read one after the other, so each part's
-/// follow the one before's.
+/// [`SUBTITLES_WAITED`] reads bring none, or [`SUBTITLES_READS`] are made):
+/// apps load the file once. A copy of several parts has its parts' read one
+/// after the other, so each part's follow the one before's; a part that
+/// can't be read is waited for while the play is in it (up to
+/// [`SUBTITLES_PART_WAITED`] reads, not counted in the others).
 async fn subtitle_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
@@ -1336,7 +1342,7 @@ async fn subtitle_file(
         return Ok(response);
     }
     let sent = text.len();
-    let rest = Reading { playback, key: play.key, at: passed_over(&first), writer, sent, idle: 0, reads: 0 };
+    let rest = Reading { playback, key: play.key, at: passed_over(&first), writer, sent, idle: 0, reads: 0, waited: 0 };
     let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(text))))
         .chain(futures_util::stream::unfold(Some(rest), read_on));
     *response.body_mut() = HttpBody::from_stream(body);
@@ -1363,14 +1369,17 @@ struct Reading {
     writer: cues::Writer,
     /// The bytes sent.
     sent: usize,
-    /// Reads in a row that brought nothing new, and reads in all.
+    /// Reads in a row that brought nothing new, reads in all, and reads
+    /// that waited on a part the play is still in.
     idle: u32,
     reads: u32,
+    waited: u32,
 }
 
 /// Where reading goes on from: past a part of several whose subtitles
 /// can't be read now once the play has passed it, so the next parts' show;
-/// until then, the same part again, so none is lost while it's wanted.
+/// until then, the same part again, so none is lost while it's wanted (as
+/// long as [`read_on`] waits).
 fn passed_over(read: &playback::SubtitlesRead) -> SubtitlesAt {
     if read.failed && read.passed {
         tracing::warn!(part = read.next.part + 1, "a part's subtitles couldn't be read before the play passed it");
@@ -1388,11 +1397,13 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
         if reading.sent >= SUBTITLES_AT_MOST {
             return None;
         }
-        if reading.idle >= SUBTITLES_WAITED || reading.reads >= SUBTITLES_READS {
+        if reading.idle >= SUBTITLES_WAITED
+            || reading.reads >= SUBTITLES_READS
+            || reading.waited >= SUBTITLES_PART_WAITED
+        {
             tracing::warn!("a play's subtitles weren't all read in time: those read were sent");
             return None;
         }
-        reading.reads += 1;
         tokio::time::sleep(SUBTITLES_EVERY).await;
         let read = match reading.playback.subtitles_on(&reading.key, reading.at).await {
             Ok(read) => read,
@@ -1401,6 +1412,7 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
             Err(StreamError::Unavailable(why)) => {
                 tracing::debug!("a play's subtitles can't be read on now: {why}");
                 reading.idle += 1;
+                reading.reads += 1;
                 continue;
             }
             // The session ended: what was sent stays.
@@ -1409,6 +1421,12 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
         // Reading moved on, though nothing may be sent of it yet (cues
         // before the place asked for).
         let moved = read.next != reading.at || !read.text.is_empty();
+        // Waiting on a part the play is in is counted apart.
+        if read.failed && !read.passed {
+            reading.waited += 1;
+        } else {
+            reading.reads += 1;
+        }
         reading.at = passed_over(&read);
         let mut new = reading.writer.write(&read.text);
         cut_to(&mut new, SUBTITLES_AT_MOST - reading.sent);
