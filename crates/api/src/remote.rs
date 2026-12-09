@@ -97,6 +97,15 @@ const ANSWER_ON_ITS_WAY_PART: u32 = 5;
 /// of the same tab takes its place: one that answers is a live tab's, and
 /// the newcomer is its copy.
 const STILL_THERE_WITHIN: Duration = Duration::from_secs(2);
+/// How long a socket the server closes may take to send its close to a
+/// client that doesn't read, before it's let go without.
+const CLOSE_SENT_WITHIN: Duration = Duration::from_secs(10);
+/// How long a socket the server closes then waits for the client's close in
+/// answer, reading (and dropping) what it sent meanwhile. Let go with the
+/// client's messages unread, the connection is reset, not closed, and the
+/// client can lose what it hadn't read yet: the last messages, and the
+/// close's code.
+const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
 /// The longest code a client may give for its browser or system, or a
 /// reason: longer ones aren't read.
 const CODE_AT_MOST: usize = 32;
@@ -945,9 +954,17 @@ impl Remote {
                     }
                 }
                 Next::Close(code, reason) => {
+                    // Dropping the registration takes the player off the
+                    // list, whatever the client does now; answers still
+                    // being waited for are of no use.
+                    drop(self);
+                    drop(answers);
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
-                    let _ = socket.send(Message::Close(Some(frame))).await;
-                    // Dropping the registration takes the player off the list.
+                    let sent = tokio::time::timeout(CLOSE_SENT_WITHIN, socket.send(Message::Close(Some(frame)))).await;
+                    if matches!(sent, Ok(Ok(()))) {
+                        let answered = async { while let Some(Ok(_)) = socket.recv().await {} };
+                        let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, answered).await;
+                    }
                     return;
                 }
                 Next::Ask(pending) => {

@@ -944,7 +944,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   be checked for 5 minutes, as the server's own sockets do; an app whose
   sign-in ended is no target from then on, as signing out in the app
   (`/Sessions/Logout`) takes it off the targets at once. An app may send 5 messages a
-  second (bursts of 20), and is closed (1008) past 100 refused.
+  second (bursts of 20), and is closed (1008) past 100 refused. A socket
+  the server closes waits for the app's close in answer, a second at
+  most, as the server's own do ([api.md](api.md#remote-control)).
 - **What an app can do** is what it last said in `/Sessions/Capabilities`
   (query, lists repeated or joined; Swiftfin) or
   `/Sessions/Capabilities/Full` (body; Moonfin): `SupportsMediaControl`,

@@ -179,6 +179,17 @@ impl Setup {
         checkpoint.is_some_and(|c| !c.is_empty())
     }
 
+    /// Waits until `file`'s own job has left the queue: till then, one that
+    /// failed is still ending, its file still being made, and a try asked
+    /// meanwhile is in line for the hourly look.
+    async fn job_ended(&self, file: Uuid) {
+        let subject = playback::previews::file_subject(self.location, file);
+        self.until(|| async {
+            self.jobs.queued(playback::previews::PREVIEWS, std::slice::from_ref(&subject)).await.unwrap().is_empty()
+        })
+        .await;
+    }
+
     async fn failed(&self) -> u64 {
         self.catalog.failed_previews(10).await.unwrap().1
     }
@@ -302,6 +313,7 @@ async fn a_file_that_fails_says_why_until_tried_again() {
     // ...until it fails again, the same way, which its row then says.
     s.until(|| async { row(s.catalog.failed_previews(10).await.unwrap().0).retry.is_some_and(|r| r.ended.is_some()) })
         .await;
+    s.job_ended(s.file("damaged")).await;
     let again = row(s.catalog.failed_previews(10).await.unwrap().0);
     assert_eq!((again.failed, again.code.as_str()), (first, "unreadable"));
     let retry = again.retry.unwrap();
@@ -366,6 +378,7 @@ async fn a_try_again_that_comes_to_nothing_puts_the_failure_back() {
     s.previews.opened(s.work_of(file).await).await.unwrap();
     s.until(|| async { s.failed().await == 1 }).await;
     let first = s.catalog.failed_previews(10).await.unwrap().0[0].clone();
+    s.job_ended(file).await;
     // Tried again, it's still a failure, not the backlog's.
     assert!(s.catalog.forget_preview_failure(file).await.unwrap());
     let version = s.previews.version().unwrap();
@@ -419,6 +432,7 @@ async fn the_hourly_look_puts_back_a_try_whose_job_is_gone() {
     let file = s.file("flaky");
     s.previews.opened(s.work_of(file).await).await.unwrap();
     s.until(|| async { s.failed().await == 1 }).await;
+    s.job_ended(file).await;
     // Asked, but no job of its own: the queue gave up on it.
     assert!(s.catalog.forget_preview_failure(file).await.unwrap());
     s.previews.tidy().await.unwrap();
