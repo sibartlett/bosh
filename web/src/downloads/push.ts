@@ -3,8 +3,9 @@
 // first download to this device, inside the Download menu; the browser's
 // own prompt follows Allow, from that tap. Turning it off is the switch on
 // the Downloads page. The subscription goes to the server
-// (`/api/v1/notifications/push`) for the profile on this device, and again
-// as the app opens should it have lapsed; the worker's side is nudges.ts.
+// (`/api/v1/notifications/push`) for the profile on this device, again
+// each time the app opens, and is dropped at signing out; the worker's
+// side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
 import { deviceId } from "../profile";
@@ -71,10 +72,18 @@ export async function refusePush(): Promise<void> {
   await unsubscribe();
 }
 
-/** The worker's push manager, where a worker is active (never waiting for one that may not come). */
+/** How long Allow waits for a worker still installing: there may never be one (none registered, storage refused). */
+const WORKER_WITHIN = 10_000;
+
+/** The worker's push manager, once a worker is active, or null when none is within a while. */
 async function here(): Promise<Subscribing | null> {
-  const registration = await navigator.serviceWorker.getRegistration("/");
-  if (!registration?.active) return null;
+  let late: ReturnType<typeof setTimeout> | undefined;
+  const registration = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<null>((resolve) => (late = setTimeout(() => resolve(null), WORKER_WITHIN))),
+  ]);
+  clearTimeout(late);
+  if (!registration) return null;
   return { pushManager: registration.pushManager, fetch: fetchApi, origin: location.origin };
 }
 
@@ -108,12 +117,19 @@ export function keepSubscribed(): Promise<void> {
 /**
  * Signing out, while the session still lasts: the profile's subscription
  * dropped, and the browser's, and the next person to sign in here asked
- * afresh, so no one's nudges come to a browser they left.
+ * afresh, so no one's nudges come to a browser they left. Dropped whatever
+ * the answer kept says, as storage may have refused to keep it. Returns
+ * the way back, should signing out fail.
  */
-export async function leavePush(): Promise<void> {
-  if (!pushPossible() || pushAnswer() === "unasked") return;
+export async function leavePush(): Promise<() => Promise<void>> {
+  const was = pushAnswer();
+  if (!pushPossible()) return async () => undefined;
   setAnswer("unasked");
   await unsubscribe();
+  return async () => {
+    setAnswer(was);
+    await keepSubscribed();
+  };
 }
 
 /** The profile's subscription dropped on the server, and the browser's own. */

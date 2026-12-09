@@ -401,17 +401,22 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   Downloads page. Allow subscribes the browser with the server's key
   (`GET /api/v1/notifications/push?device=`) and sends it for the
   profile on this device (`POST`); the switch turned off drops it there
-  (`DELETE`) and in the browser. As the app opens, with nudges on and
-  allowed, it's sent again where the server has none for the profile
-  here (it lapsed, or another profile of this browser turned them on) or
-  the browser lost its own; one made with another key (the server's made
-  anew) is made again. The service worker, where the browser changes the
+  (`DELETE`) and in the browser. Allow waits 10 seconds at most for a
+  worker still installing; with none, it's sent at the next opening. As
+  the app opens, with nudges on and allowed, it's sent again each time
+  (the server keeps the same one as it was), so one that lapsed there
+  holds again, and one made with another key (the server's made anew) is
+  made again. Signing out drops it, on the server while the session
+  lasts and in the browser, and the next person to sign in here is asked
+  afresh; a sign-out that fails puts it back. Switching profile keeps
+  it: each profile of this browser has its own. The service worker, where the browser changes the
   subscription (`pushsubscriptionchange`), makes it again and sends it
   for the session's profile and the device it keeps for nudges (in
   IndexedDB, while they're on). A push is always shown, with the
   server's words and tag, so a newer one replaces the one before for its
   device and profile and alerts again; one that can't be read still
-  shows "Bosh". A tap shows Bosh open already, the focused window first,
+  shows "Bosh". A tap shows Bosh open already, the focused window first
+  (on any page, the player's too; never a tab of the API's or a file's),
   and takes it to Downloads, which checks in and collects; with none
   open, it opens Bosh there. A Background Fetch's own notification,
   tapped, does the same. No Background Fetch starts from a push itself

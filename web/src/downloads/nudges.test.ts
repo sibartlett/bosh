@@ -105,12 +105,17 @@ describe("a nudge tapped", () => {
     expect(open.postMessage).toHaveBeenCalledWith({ type: OPEN, link: "/downloads" });
   });
 
-  it("passes over the demo's windows", async () => {
-    const demo = window(true, `${origin}/demo/`);
+  it("passes over the demo's windows, the server's and files opened in a tab", async () => {
+    const others = ["/demo/", "/api/v1/me", "/Items/1", "/assets/index-abc.js", "/brand/icon.svg", "/poster.jpg"].map(
+      (path) => window(true, `${origin}${path}`),
+    );
+    const bosh = window(false, `${origin}/works/1`);
     const openWindow = vi.fn(async () => null);
-    await openAt({ matchAll: async () => [demo], openWindow }, "/downloads");
-    expect(demo.postMessage).not.toHaveBeenCalled();
+    await openAt({ matchAll: async () => others, openWindow }, "/downloads");
+    for (const other of others) expect(other.postMessage).not.toHaveBeenCalled();
     expect(openWindow).toHaveBeenCalledWith("/downloads");
+    await openAt({ matchAll: async () => [...others, bosh], openWindow }, "/downloads");
+    expect(bosh.postMessage).toHaveBeenCalledWith({ type: OPEN, link: "/downloads" });
   });
 
   it("opens Bosh at Downloads when it isn't open", async () => {
@@ -206,6 +211,15 @@ describe("subscribing", () => {
     expect(await subscribeHere(here, device)).toBe(true);
     expect(pushManager.subscribe).not.toHaveBeenCalled();
     expect(sent.map((s) => s.method)).toEqual(["GET", "POST"]);
+  });
+
+  it("subscribes the browser again where it lost its own, though the server has one", async () => {
+    const { here, sent, pushManager } = place({ had: null, subscribed: true });
+    expect(await subscribeHere(here, device)).toBe(true);
+    expect(pushManager.subscribe).toHaveBeenCalled();
+    expect((sent[1]?.body as { subscription: { endpoint: string } }).subscription.endpoint).toBe(
+      "https://fcm.googleapis.com/fcm/send/new",
+    );
   });
 });
 

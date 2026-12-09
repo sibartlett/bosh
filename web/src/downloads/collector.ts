@@ -333,11 +333,12 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   await Promise.race([late?.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, 3000)))]);
   clearTimeout(timer);
   if (mine) await sendPlayed(mine.profile).catch(() => undefined);
-  await leavePush().catch(() => undefined);
+  const pushBack = await leavePush().catch(() => null);
   let out: T;
   try {
     out = await signOut();
   } catch (error) {
+    await pushBack?.().catch(() => undefined);
     if (mine && !who) {
       who = mine;
       void checkIn();

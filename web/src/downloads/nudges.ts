@@ -6,6 +6,7 @@
 // Written against what pages and workers share (fetch, IndexedDB, the push
 // manager), with nothing of the page's (React, the typed API client,
 // localStorage), so the worker can run it and the tests can stand fakes in.
+import { servers } from "../offline/keep";
 import { done } from "./kept";
 
 /** What the worker tells a page open on a tap: go to `link`, and check in. */
@@ -61,6 +62,12 @@ export function pathOf(link: unknown): string {
   return url.pathname + url.search + url.hash;
 }
 
+/** A page of the client's: not the demo's, the server's, or a file opened in a tab (`/assets/…`, a picture). */
+function isPage(url: URL): boolean {
+  if (servers(url) || /^\/(demo|assets|brand)(\/|$)/.test(url.pathname)) return false;
+  return !/\.[a-z0-9]+$/i.test(url.pathname.slice(url.pathname.lastIndexOf("/")));
+}
+
 /** Shows the nudge: the server's words, the app's icon, replacing the one before for this device and profile. */
 export function showNudge(registration: Pick<ServiceWorkerRegistration, "showNotification">, nudge: Nudge) {
   return registration.showNotification(nudge.title, {
@@ -93,11 +100,12 @@ interface ClientsLike {
  * A tap: Bosh open already is shown, the focused window first, and told to
  * go to `link`, where it checks in and collects; else it's opened there,
  * and checks in as it opens. A page not yet the worker's (the first a
- * browser loaded) counts too; the demo's, under `/demo/`, doesn't.
+ * browser loaded) counts too; the demo's, the API's and a file's opened in
+ * a tab of their own don't.
  */
 export async function openAt(clients: ClientsLike, link: string): Promise<void> {
-  const windows = (await clients.matchAll({ type: "window", includeUncontrolled: true })).filter(
-    (w) => !new URL(w.url).pathname.startsWith("/demo/"),
+  const windows = (await clients.matchAll({ type: "window", includeUncontrolled: true })).filter((w) =>
+    isPage(new URL(w.url)),
   );
   const open = windows.find((w) => w.focused) ?? windows[0];
   if (!open) {

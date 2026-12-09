@@ -147,12 +147,16 @@ export function jellyfins(url: URL): boolean {
  * would ask twice if left alone. Nothing else, so the browser fetches it
  * as if there were no worker.
  */
+/** Whether a tab at `url` is the server's (the API, health, Jellyfin's API) rather than a page of the client's. */
+export function servers(url: URL): boolean {
+  return /^\/(api|health)(\/|$)/.test(url.pathname) || jellyfins(url);
+}
+
 export function handles(request: Request, place: Place): "page" | "server" | "file" | null {
   if (request.method !== "GET") return null;
   const url = new URL(request.url);
   if (url.origin !== place.origin) return null;
-  if (request.mode === "navigate")
-    return /^\/(api|health)(\/|$)/.test(url.pathname) || jellyfins(url) ? "server" : "page";
+  if (request.mode === "navigate") return servers(url) ? "server" : "page";
   if (url.pathname !== page && !url.search && place.build.files.includes(url.pathname)) return "file";
   return null;
 }
