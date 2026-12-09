@@ -185,7 +185,8 @@ fn init_logging(log: &str, format: LogFormat) {
     use tracing_subscriber::prelude::*;
     use tracing_subscriber::{EnvFilter, Layer, fmt, reload};
     let filter = if log.contains('=') { log.to_owned() } else { format!("{log},hyper=warn") };
-    let (filter, handle) = reload::Layer::new(EnvFilter::try_new(filter).unwrap_or_else(|_| EnvFilter::new("info")));
+    let filter = EnvFilter::try_new(http::with_request_span(&filter)).unwrap_or_else(|_| EnvFilter::new("info"));
+    let (filter, handle) = reload::Layer::new(filter);
     let output = match format {
         LogFormat::Text => fmt::layer()
             .with_target(false)
@@ -199,7 +200,8 @@ fn init_logging(log: &str, format: LogFormat) {
     };
     tracing_subscriber::registry().with(filter).with(output).init();
     let _ = http::LOG_FILTER.set(Box::new(move |levels: &str| {
-        let filter = EnvFilter::try_new(levels).map_err(|err| format!("`{levels}` isn't a log filter: {err}"))?;
+        let filter = EnvFilter::try_new(http::with_request_span(levels))
+            .map_err(|err| format!("`{levels}` isn't a log filter: {err}"))?;
         handle.reload(filter).map_err(|err| err.to_string())
     }));
 }

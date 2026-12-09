@@ -51,6 +51,7 @@ bosh-transcoder [OPTIONS]
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
 | `--redetect` | – | off | Ignore the cached capability detection. |
 | `--log <FILTER>` | `BOSH_LOG` | `info` | Log filter, e.g. `info` or `debug`. |
+| `--log-format <text\|json>` | – | `text` | How log lines are written: for people, or one JSON object each, as the server keeps them. |
 | `--license` | – | – | Print the license notice and exit. |
 
 Other environment variables:
@@ -70,7 +71,12 @@ Other environment variables:
   reads the announced address, speaks to it only if it's a loopback one,
   and restarts the transcoder with backoff (1 s, doubling to a minute) if it
   dies. The transcoder exits with the server; its log is the data folder's
-  `logs/transcoder.log`.
+  `logs/transcoder.log`, written as JSON (`--log-format json`).
+- **Upgrading a transcoder given by hand.** The server starts the one it's
+  given with the flags of its own release: a build from before Settings →
+  Logs refuses `--log-format` and doesn't start, so Playback shows the
+  transcoder down. Upgrade it with the server; the bundled one always
+  matches.
 - **External.** Start the transcoder yourself (on a computer with a GPU, say)
   with its token in `BOSH_TRANSCODER_TOKEN`. The server's setting for its
   address and token comes with Settings → Playback
