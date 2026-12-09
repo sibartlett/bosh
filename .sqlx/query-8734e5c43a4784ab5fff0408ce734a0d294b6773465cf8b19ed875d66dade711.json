@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", r.title AS \"show?: String\",\n                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS \"device?: Uuid\", v.name AS \"device_name?: String\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.root_id <> w.id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", r.title AS \"show?: String\",\n                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS \"device?: Uuid\", v.name AS \"device_name?: String\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -173,5 +173,5 @@
       true
     ]
   },
-  "hash": "963800d47bdec79f1ab17b766714f70b602df9fe6071fc0a4cbd60e853fb4e72"
+  "hash": "8734e5c43a4784ab5fff0408ce734a0d294b6773465cf8b19ed875d66dade711"
 }

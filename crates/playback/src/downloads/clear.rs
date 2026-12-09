@@ -49,6 +49,8 @@ pub struct Cleared {
     pub files: usize,
     /// Ended downloads removed.
     pub ended: usize,
+    /// Downloads on a device that went quiet, expired.
+    pub expired: usize,
 }
 
 /// Room on the data folder's disk for converted downloads.
@@ -85,13 +87,19 @@ impl Downloads {
         files += self.make_room(0).await?.1;
         let mut tx = self.db().write().await?;
         // A device unseen past what it keeps let its downloads go
-        // (KEPT_ON_DEVICE_MS from its last check-in).
-        sqlx::query!(
-            "UPDATE downloads SET state = 'expired', ended = ?2 WHERE state = 'on_device' AND seen < ?1",
-            now.saturating_sub(KEPT_ON_DEVICE_MS),
+        // (KEPT_ON_DEVICE_MS from its last check-in); one the person
+        // cancelled, waiting to tell it, simply goes.
+        let quiet = now.saturating_sub(KEPT_ON_DEVICE_MS);
+        sqlx::query!("DELETE FROM downloads WHERE state = 'on_device' AND remove = 1 AND seen < ?1", quiet)
+            .execute(&mut *tx)
+            .await?;
+        let expired = sqlx::query!(
+            r#"UPDATE downloads SET state = 'expired', ended = ?2 WHERE state = 'on_device' AND seen < ?1
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            quiet,
             now
         )
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
         let pruned = sqlx::query!(
             r#"DELETE FROM downloads WHERE state IN ('expired', 'failed') AND ended < ?1
@@ -101,6 +109,8 @@ impl Downloads {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
+        let quietened = expired.len();
+        self.tell(expired.into_iter().map(|r| (r.profile, r.id)));
         // Rows no download needs any more: those pruned, and any a failure
         // left.
         let unneeded: Vec<Uuid> = sqlx::query_scalar!(
@@ -115,10 +125,10 @@ impl Downloads {
         }
         self.remove_strays().await?;
         let ended = pruned.len();
-        if files > 0 || ended > 0 {
-            tracing::info!(files, ended, "converted downloads were cleared up");
+        if files > 0 || ended > 0 || quietened > 0 {
+            tracing::info!(files, ended, expired = quietened, "converted downloads were cleared up");
         }
-        Ok(Cleared { files, ended })
+        Ok(Cleared { files, ended, expired: quietened })
     }
 
     /// Lets a `ready` file go before its devices collected it, unless one
@@ -279,7 +289,7 @@ impl Handler for ClearUp {
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let cleared = self.0.clear_up().await.map_err(|err| JobError::retry(err.to_string()))?;
-            let done = cleared.files + cleared.ended;
+            let done = cleared.files + cleared.ended + cleared.expired;
             if done == 0 {
                 job.nothing_to_do();
             } else {
@@ -292,7 +302,11 @@ impl Handler for ClearUp {
                     1 => "1 ended download".to_owned(),
                     n => format!("{n} ended downloads"),
                 };
-                job.summary(format!("Removed {files} and {ended}"));
+                let expired = match cleared.expired {
+                    1 => "1 download on a device that went quiet expired".to_owned(),
+                    n => format!("{n} downloads on devices that went quiet expired"),
+                };
+                job.summary(format!("Removed {files} and {ended}; {expired}"));
             }
             Ok(Done::Finished)
         })

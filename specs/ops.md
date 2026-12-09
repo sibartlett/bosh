@@ -677,7 +677,7 @@ out:
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
-| `conversions/` (on the data folder's disk) | New converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told (built) |
+| `conversions/` (on the data folder's disk) | New converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or the first threshold where that's less (built) |
 
 - The thresholds are settings.
 - Activity shows each disk's free space, and a folder below its first
@@ -696,8 +696,9 @@ As Pley's: after scans that removed something, once a day, and on demand
   on its device or ended, and a file nobody has collected goes 7 days
   after it's ready, its downloads waiting for their device. `conversions/`
   keeps to its budget (Settings → Playback, 50 GB unless set), the oldest
-  file no device is fetching going first; a download that ended is
-  removed 30 days after. This runs every hour, apart from the rest
+  file no device is fetching going first; a download on a device that
+  hasn't checked in for 30 days expires, and one that ended is removed 30
+  days after. This runs every hour, apart from the rest
   ([playback.md](playback.md#converted-downloads)).
 - Uploaded subtitles go when their file's copy goes (a day after the
   file goes missing; [scanning.md](scanning.md#finding-changes)).

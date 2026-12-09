@@ -822,7 +822,7 @@ impl Downloads {
                       f.progress AS "progress?: f64", f.bytes AS "bytes?: i64"
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
-               LEFT JOIN works r ON r.id = w.root_id AND w.root_id <> w.id
+               LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
                LEFT JOIN download_files f ON f.id = d.file_id
                LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)
                WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')

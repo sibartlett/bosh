@@ -132,12 +132,16 @@ impl Downloads {
         // is collecting goes first, else this waits.
         // Waiting keeps its class: a person's first is still Waiting once
         // there's room.
-        if self.room(0).await != Room::Enough {
+        // A run that only waits isn't kept as one.
+        let estimated = estimate(row.size.kbps(), media.duration_ms);
+        if self.room(0).await != Room::Enough || self.room(estimated).await == Room::NearlyFull {
             tracing::info!(%file, "a converted download waits for space on the data folder's disk");
+            job.nothing_to_do();
             return Ok(Done::GaveWay(WAIT_FOR_ROOM));
         }
-        if !self.make_room(estimate(row.size.kbps(), media.duration_ms)).await.map_err(retry)?.0 {
+        if !self.make_room(estimated).await.map_err(retry)?.0 {
             tracing::info!(%file, "a converted download waits for room in the space for downloads");
+            job.nothing_to_do();
             return Ok(Done::GaveWay(WAIT_FOR_ROOM));
         }
         let request = request(&row, &input, &media);
@@ -169,7 +173,7 @@ impl Downloads {
             // The data folder's disk is nearly full: it stops.
             looks = looks.wrapping_add(1);
             if looks.is_multiple_of(ROOM_EVERY) && self.room(0).await == Room::NearlyFull {
-                return self.stopped_for_room(&transcoder, &id, file).await;
+                return self.stopped_for_room(job, &transcoder, &id, file).await;
             }
             let status = match transcoder.conversion(&id).await {
                 Ok(status) => {
@@ -201,7 +205,7 @@ impl Downloads {
                     // Taking it mustn't fill the disk: the transcoder's
                     // copy is often on the same one.
                     if self.room(status.size.unwrap_or(0)).await == Room::NearlyFull {
-                        return self.stopped_for_room(&transcoder, &id, file).await;
+                        return self.stopped_for_room(job, &transcoder, &id, file).await;
                     }
                     break;
                 }
@@ -230,10 +234,17 @@ impl Downloads {
 
     /// The data folder's disk is nearly full: the conversion stops, its
     /// file queued again, and waits for room.
-    async fn stopped_for_room(&self, transcoder: &Transcoder, id: &str, file: Uuid) -> Result<Done, JobError> {
+    async fn stopped_for_room(
+        &self,
+        job: &JobCx,
+        transcoder: &Transcoder,
+        id: &str,
+        file: Uuid,
+    ) -> Result<Done, JobError> {
         let _ = transcoder.delete_conversion(id).await;
         self.queued_again(file).await.map_err(retry)?;
         tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
+        job.nothing_to_do();
         Ok(Done::GaveWay(WAIT_FOR_ROOM))
     }
 
