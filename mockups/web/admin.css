@@ -1911,3 +1911,50 @@ dialog.ask-discard {
 .adm .adm-muted {
   color: var(--color-muted);
 }
+
+/* Settings → Playback → Downloads: the space for converted downloads, a
+   number and its unit side by side, and what's in use under the hint. */
+.adm .unit-field {
+  display: flex;
+  gap: 8px;
+  max-width: 16rem;
+}
+.adm .unit-field input {
+  flex: 1;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.adm .unit-field .control {
+  flex: none;
+  width: 6rem;
+}
+.pb-budget-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 8px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.pb-budget-use b {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.pb-budget-use.is-under {
+  color: var(--color-caution);
+}
+.pb-budget-use.is-under svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.pb-budget-use a {
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pb-budget .hint {
+  max-width: 60ch;
+}

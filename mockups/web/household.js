@@ -164,6 +164,9 @@
     awayQuality: "Original",
     subtitles: true,
     downloads: false,
+    // Days a download plays with no check-in; 0, as long as it's kept. Only
+    // for a profile with an age limit or a PIN.
+    offlineDays: 0,
   });
   // Record is on by default for an account's main profile and off for its
   // others (accounts.md → Live TV): pass main for a main profile.
@@ -220,7 +223,7 @@
   ];
   const profiles = {
     simon: { name: "Simon", role: "owner", tone: 1, main: true, account: "simon" },
-    alex: { name: "Alex", role: "member", tone: 2, pin: true, account: "simon", limits: limits({}) },
+    alex: { name: "Alex", role: "member", tone: 2, pin: true, account: "simon", limits: limits({ downloads: true }) },
     // Robin records: Simon turned it on, so Live TV shows a member's recordings.
     robin: {
       name: "Robin",
@@ -231,6 +234,8 @@
         age: { how: "rating", country: "United Kingdom", rating: "15" },
         hide: ["Too sad"],
         record: true,
+        downloads: true,
+        offlineDays: 7,
       }),
     },
     kids: {
@@ -267,6 +272,7 @@
           hide: ["Not for kids"],
           streams: 2,
           record: false,
+          downloads: true,
         },
         true,
       ),
@@ -426,7 +432,9 @@
     if (!p?.limits || ["owner", "admin"].includes(p.role)) return limits({}, true); // administrators have no limits
     const l = p.limits,
       T = ceilingOf(id);
-    if (!T) return l;
+    // The offline limit is only for a profile with an age limit or a PIN.
+    const held = (x) => (ageOf(x) !== null || p.pin ? x.offlineDays || 0 : 0);
+    if (!T) return { ...l, offlineDays: held(l) };
     const own = ageOf(l),
       top = ageOf(T);
     const age = top === null ? l.age : own === null || top < own ? { how: "age", age: top } : l.age;
@@ -445,6 +453,10 @@
       away: l.away && T.away,
       conversion: l.conversion && T.conversion,
       subtitles: l.subtitles && T.subtitles,
+      // Downloads off for the main profile are off here; the shorter offline
+      // limit of the two holds (0 is none).
+      downloads: l.downloads && T.downloads,
+      offlineDays: Math.min(...[held({ ...l, age }), T.offlineDays].filter(Boolean)) || 0,
       // Live TV narrows the same way: off for the main profile is off here, and only groups both allow.
       ...(() => {
         const groups =
@@ -805,6 +817,27 @@
       ${lsw("lim-conversion", "Convert video when a device needs it", l.conversion, T && !T.conversion, "Off: only copies the device can play as they are.")}
       ${l.away && l.conversion ? `<div class="field lim-quality"><label for="lim-quality">Best quality away from home</label><div class="control"><select id="lim-quality">${["Original", "1080p, 8 Mbps", "720p, 4 Mbps", "480p, 2 Mbps"].map((q) => `<option${q.startsWith(l.awayQuality) ? " selected" : ""}>${q}</option>`).join("")}</select>${svg("down", "chev")}</div></div>` : ""}
       ${lsw("lim-subtitles", "Add subtitles to copies", l.subtitles, T && !T.subtitles, "Uploading them, or fetching them from a subtitle service.")}
+      ${lsw("lim-downloads", "Download films and episodes", l.downloads, T && !T.downloads, "Smaller copies, kept on a phone, tablet or computer to watch without Bosh.")}
+      ${
+        l.downloads && !(T && !T.downloads) && (age !== null || topAge !== null || p.pin)
+          ? `<div class="field lim-offline"><label for="lim-offline">Downloads play without Bosh for</label><div class="control"><select id="lim-offline" aria-describedby="lim-offline-hint">${[
+              [0, "As long as they’re kept"],
+              [1, "1 day"],
+              [3, "3 days"],
+              [7, "7 days"],
+              [14, "14 days"],
+              [30, "30 days"],
+            ]
+              .map(([v, t]) => {
+                // Never longer than the main profile's own limit.
+                const past = T && T.offlineDays && (v === 0 || v > T.offlineDays);
+                return `<option value="${v}"${l.offlineDays === v ? " selected" : ""}${past ? " disabled" : ""}>${t}${past ? ` (above ${esc(owner.name)})` : ""}</option>`;
+              })
+              .join(
+                "",
+              )}</select>${svg("down", "chev")}</div><p class="hint" id="lim-offline-hint">From the device’s last time with Bosh; then they wait until it reaches Bosh again.</p></div>`
+          : ""
+      }
     </section>
     <section class="pb-section lim" aria-labelledby="lim-live-h">
       <div class="pb-head"><h2 id="lim-live-h">Live TV</h2>${savedNote("live")}</div>
@@ -1003,6 +1036,8 @@
     "lim-conversion": "play",
     "lim-quality": "play",
     "lim-subtitles": "play",
+    "lim-downloads": "play",
+    "lim-offline": "play",
   };
   // A redraw that saves nothing: the group picker opening a region, or finding.
   function refreshLive(focusSel) {
@@ -1149,6 +1184,14 @@
     if (t.id === "lim-subtitles") {
       l.subtitles = t.checked;
       return redraw("play", "#lim-subtitles");
+    }
+    if (t.id === "lim-downloads") {
+      l.downloads = t.checked;
+      return redraw("play", "#lim-downloads");
+    }
+    if (t.id === "lim-offline") {
+      l.offlineDays = Number(t.value);
+      return redraw("play", "#lim-offline");
     }
     if (t.id === "lim-live") {
       l.live = t.checked;

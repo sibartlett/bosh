@@ -123,7 +123,7 @@ there:
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
-| Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too |
+| Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too. For a profile with an age limit or a PIN, an offline limit: how many days (1 to 30) its downloads play without the device checking in; none unless set (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.

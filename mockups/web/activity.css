@@ -1525,6 +1525,49 @@ span.live.is-stale:before {
 .hist-more {
   margin-top: 8px;
 }
+/* Activity → Downloads: the queue, as History's rows, oldest asked first;
+   where each is takes History's length column, wider. */
+.act .dq-strip {
+  margin-bottom: var(--space-section);
+}
+.hist.dq {
+  grid-template-columns: 64px 52px minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 1fr) minmax(11rem, 1fr);
+}
+.dq-dev {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dq-dev svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--color-muted);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dq-state {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dq-state b {
+  font-weight: 500;
+}
+.dq-state small {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+}
+.dq-state.is-caution small {
+  color: var(--color-caution);
+}
+.dq-state .dl-bar {
+  max-width: 10rem;
+  margin: 0;
+}
 
 /* ---------- States ---------- */
 .act .empty-state {
@@ -1669,6 +1712,17 @@ span.live.is-stale:before {
     grid-column: 3;
     grid-row: 2/4;
     align-self: end;
+  }
+  .hist.dq {
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+  }
+  .dq-dev {
+    display: flex;
+  }
+  .dq-state {
+    grid-column: 2 / 4;
+    grid-row: 4;
+    margin-top: 4px;
   }
   .hist-filters .field {
     flex: 1 1 140px;

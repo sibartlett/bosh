@@ -26,6 +26,7 @@
     resume: "M8 5.5v13l10-6.5z",
     activity: "M3 12h4l3-8 4 16 3-8h4",
     history: "M4.5 12a7.5 7.5 0 1 0 2.2-5.3 M4.5 4.5v4.6h4.6 M12 8v4l3 2",
+    download: "M12 4v11 M7 10.5l5 5 5-5 M5 20h14",
   });
 
   /* ---------- Sample data ---------- */
@@ -337,6 +338,7 @@
   const tabs = [
     ["", "Now playing"],
     ["tasks", "Tasks"],
+    ["downloads", "Downloads"],
     ["dashboard", "Dashboard"],
     ["history", "History"],
   ];
@@ -349,7 +351,7 @@
     return `<div class="act">
       <a class="area-back" href="#settings">‹ Settings</a>
       <div class="act-head"><div><h1 tabindex="-1">Activity</h1><p class="area-line">What’s playing, what the server is doing, and what was watched.</p></div>${live}</div>
-      <nav class="section-links act-tabs" aria-label="Activity">${tabs.map(([id, label]) => `<a href="#activity${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${id === "" ? ` <span class="count">${playing}</span>` : ""}</a>`).join("")}</nav>
+      <nav class="section-links act-tabs" aria-label="Activity">${tabs.map(([id, label]) => `<a href="#activity${id ? "/" + id : ""}"${id === current ? ' aria-current="page"' : ""}>${label}${id === "" ? ` <span class="count">${playing}</span>` : id === "downloads" ? ` <span class="count">${dlQueue().length}</span>` : ""}</a>`).join("")}</nav>
       ${ACT.state === "stale" ? `<div class="notice trouble" role="status">${svg("offline")}<div><p><strong>Live updates stopped.</strong> What’s here was up to date at ${nowPlus(-60)}. Bosh is trying again.</p><button type="button" class="btn secondary small" data-act-retry>Try now</button></div></div>` : ""}
       ${ACT.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${ACT.flash}</span></p>` : ""}
       ${body}
@@ -754,6 +756,11 @@
     { id: "artwork", name: "Artwork" },
     { id: "guide", name: "Live TV guide" },
     { id: "backup", name: "Backups" },
+    // Converted downloads (playback.downloads), and clearing up what
+    // they leave (playback.downloads_clear_up): the queue itself is
+    // Activity → Downloads.
+    { id: "dlconvert", name: "Converting downloads" },
+    { id: "dlclear", name: "Clearing up downloads" },
     // Ordering has no card (its runs show in Past runs): it decides nothing the owner does.
     { id: "order", name: "Ordering background work", noCard: true },
     // Nor has counting what's been watched, nor a place in Past runs' choice: it keeps browsing
@@ -919,6 +926,50 @@
               ),
               actions: backupBtn(),
             };
+      // One download conversion at a time, giving way to playback; what
+      // waits for it, and for whom, is the queue's (Activity → Downloads).
+      case "dlconvert": {
+        const lastTenet = "Last ran 7:05 PM: Tenet at 720p, for Alex";
+        const queue = `<a class="btn quiet small" href="#activity/downloads" aria-label="Converting downloads: see the queue">See the queue</a>`;
+        if (TK.scene === "idle") return { ...done("7:05 PM: Tenet at 720p, for Alex") };
+        if (TK.scene === "notranscoder")
+          return {
+            icon: "alert",
+            tone: "problem",
+            state: "Can’t run without the transcoder",
+            line: "Bosh can’t find FFmpeg on this server.",
+            last: lastTenet,
+            actions: `<a class="btn quiet small" href="#settings/playback" aria-label="Converting downloads: transcoder settings">Transcoder settings</a>${queue}`,
+          };
+        if (TK.scene === "dlroom")
+          return {
+            icon: "wait",
+            tone: "waiting",
+            state: "Waiting for room",
+            line: "Sense and Sensibility needs 5.2 GB, and the space for downloads has 1.2 GB left. Bosh looks again every 10 minutes.",
+            last: lastTenet,
+            actions: `<a class="btn quiet small" href="#settings/playback" aria-label="Converting downloads: change the space for downloads">Change the space</a>${queue}`,
+          };
+        if (TK.scene === "yield")
+          return {
+            icon: "wait",
+            tone: "waiting",
+            state: "Giving way: something’s playing",
+            line: "Sense and Sensibility starts again once playback leaves room.",
+            last: lastTenet,
+            actions: queue,
+          };
+        return {
+          icon: "busy",
+          tone: "busy",
+          state: "Working on Sense and Sensibility, for Alex",
+          pct: 42,
+          last: lastTenet,
+          actions: queue,
+        };
+      }
+      case "dlclear":
+        return { ...done("8:00 PM: cleared Heart of the Beast after 7 days, 4.7 GB") };
       case "guide":
         return {
           ...next(night ? "6:00\u00a0AM" : "tomorrow, 6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
@@ -1232,6 +1283,21 @@
     { id: "h4", kind: "scan", at: "2026-11-24T20:30", subject: "TV Shows", sum: "Found 2 new files" },
     { id: "h4b", kind: "watch", at: "2026-11-24T20:35", subject: "", sum: "Counted 3 shows for 2 profiles" },
     { id: "h5", kind: "order", at: "2026-11-24T20:00", subject: "Seek previews", sum: "Put 6,221 videos in order" },
+    {
+      id: "h5b",
+      kind: "dlclear",
+      at: "2026-11-24T20:00",
+      subject: "Heart of the Beast, for Priya",
+      sum: "Cleared after 7 days, 4.7 GB",
+    },
+    {
+      id: "h5c",
+      kind: "dlconvert",
+      at: "2026-11-24T18:52",
+      end: "2026-11-24T19:05",
+      subject: "Tenet at 720p, for Alex",
+      sum: "3.1 GB, made",
+    },
     { id: "h6", kind: "guide", at: "2026-11-24T18:00", subject: "412 channels", sum: "Guide to Dec 1" },
     { id: "h7", kind: "guide", at: "2026-11-24T06:00", subject: "412 channels", sum: "Guide to Nov 30" },
     {
@@ -1304,6 +1370,16 @@
     artwork: () => [
       ["A day", "about 30 pictures"],
       ["Each", "about 1 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    dlconvert: () => [
+      ["A day", "about 4 downloads"],
+      ["Each", "about 14 min"],
+      ["Failed, 7 days", "None"],
+    ],
+    dlclear: () => [
+      ["Runs a day", "24"],
+      ["Freed, 7 days", "11.3 GB"],
       ["Failed, 7 days", "None"],
     ],
     order: () => [
@@ -1436,6 +1512,8 @@
 
   // For Settings → Libraries' line: how seek previews are going.
   window.boshTasks = {
+    // Settings → Playback's space in use follows the scene: nearly full while a download waits for room.
+    scene: () => TK.scene,
     summary: () => {
       if (TK.scene === "idle") return { done: true, text: `Seek previews: all ${num(PREV.total)} made.` };
       if (isPaused("previews"))
@@ -2056,6 +2134,200 @@
     );
   }
 
+  /* ---------- Downloads: the queue ---------- */
+  // GET /api/v1/activity/downloads (playback.md → Converted downloads): every
+  // download still on the server, oldest asked first, for the profiles
+  // Activity shows the viewer. Each: when it was asked, what, who, which
+  // device, and where it is. Watched, not changed: no actions.
+  // [asked, profile, title, line, still, device, its icon, state, how far,
+  // more, when the device last opened Bosh]
+  const DLQ = [
+    [
+      "2026-11-17T19:40",
+      "priya",
+      "Heart of the Beast",
+      "2026 · 1080p · 4.7 GB",
+      "backdrops/6808370288.webp",
+      "iPad · Bosh app",
+      "tablet",
+      "waiting",
+      null,
+      "cleared",
+    ],
+    [
+      "2026-11-24T18:12",
+      "alex",
+      "Tenet",
+      "2020 · 720p · 3.1 GB",
+      "backdrops/1538251548.webp",
+      "iPhone · Bosh app",
+      "phone",
+      "ready",
+      null,
+      "7:05 PM",
+      "2 hours ago",
+    ],
+    [
+      "2026-11-24T18:12",
+      "alex",
+      "Slow Horses",
+      "S5 E1 · Bad Dates · 720p · 1.0 GB",
+      "shows/slow-horses/s5e1.jpg",
+      "iPhone · Bosh app",
+      "phone",
+      "collecting",
+      35,
+      null,
+      "2 hours ago",
+    ],
+    [
+      "2026-11-24T19:20",
+      "alex",
+      "Sense and Sensibility",
+      "2026 · 1080p · 5.2 GB",
+      "backdrops/6825120884.webp",
+      "iPad · Bosh app",
+      "tablet",
+      "converting",
+      42,
+      "about 12 min",
+    ],
+    [
+      "2026-11-24T19:20",
+      "alex",
+      "Slow Horses",
+      "S5 E2 · Incommunicado · 1080p · 2.2 GB",
+      "shows/slow-horses/s5e2.jpg",
+      "iPad · Bosh app",
+      "tablet",
+      "queued",
+    ],
+    [
+      "2026-11-24T19:55",
+      "simon",
+      "The Odyssey",
+      "2026 · 1080p · 6.9 GB",
+      "backdrops/6821732138.webp",
+      "MacBook Pro · Chrome",
+      "laptop",
+      "queued",
+    ],
+    [
+      "2026-11-24T20:30",
+      "jordan",
+      "Verity",
+      "2026 · 720p · 2.4 GB",
+      "backdrops/6808034868.webp",
+      "Any of Jordan’s devices",
+      "phone",
+      "queued",
+    ],
+  ];
+  // ?twins=1: Alex's old iPhone, with the same name as the new one and not
+  // yet renamed, has a download waiting too.
+  if (new URLSearchParams(location.search).get("twins") === "1")
+    DLQ.splice(3, 0, [
+      "2026-11-24T18:30",
+      "alex",
+      "Toy Story 5",
+      "2026 · 720p · 2.4 GB",
+      "backdrops/6791110621.webp",
+      "iPhone · Bosh app",
+      "phone",
+      "ready",
+      null,
+      "6:40 PM",
+      "3 weeks ago",
+    ]);
+  // Two of a person's devices with one name are told apart by when each
+  // last opened Bosh, until one is renamed.
+  const devName = (d) =>
+    DLQ.some((o) => o[1] === d[1] && o[5] === d[5] && o[10] !== d[10]) ? `${d[5]} (opened ${d[10]})` : d[5];
+  // The queue follows Tasks' scene: nothing converts when nothing runs (idle:
+  // only what waits for devices is left), and the one at the head waits for
+  // room, the transcoder, or playback to finish.
+  const HELD = { dlroom: "room", notranscoder: "transcoder", yield: "playback" };
+  const dlQueue = () =>
+    ACT.state === "empty"
+      ? []
+      : DLQ.filter((d) => sees(d[1]))
+          .filter((d) => TK.scene !== "idle" || !["converting", "queued"].includes(d[7]))
+          .map((d) =>
+            HELD[TK.scene] && d[7] === "converting" ? [...d.slice(0, 7), "queued", null, HELD[TK.scene], d[10]] : d,
+          );
+  // Where it is, in a word or two, then the line under it when it adds something.
+  function dlState(d) {
+    const [, , , , , , , state, at, more] = d;
+    // The device's column beside it tells two of one name apart.
+    const short = d[5].split(" · ")[0];
+    switch (state) {
+      case "queued":
+        return {
+          word: "Queued",
+          line: {
+            room: "Waiting for room",
+            transcoder: "Waiting for the transcoder",
+            playback: "Giving way to playback; starts again after it",
+          }[more],
+          tone: more === "room" || more === "transcoder" ? "is-caution" : "",
+        };
+      case "converting":
+        return { word: `Converting · ${at} %`, bar: at, line: more };
+      case "ready":
+        return { word: "Ready", line: `Since ${more}, for ${short} to collect` };
+      case "collecting":
+        return { word: `Downloading · ${at} %`, bar: at, line: `To ${short}` };
+      case "waiting":
+        return {
+          word: `Waiting for ${short}`,
+          line: `Its file was cleared after 7 days. Made again when ${short} opens Bosh.`,
+        };
+    }
+  }
+  function downloadsPage() {
+    const list = dlQueue();
+    if (!list.length)
+      return frame(
+        "downloads",
+        empty(
+          "download",
+          "No downloads waiting",
+          "Downloads people ask for show here while the server converts them and until their devices collect them.",
+        ),
+      );
+    const days = [...new Set(list.map((d) => d[0].slice(0, 10)))];
+    const { used, budget } = A.downloadsSpace();
+    const converting = list.find((d) => d[7] === "converting");
+    const strip = `<dl class="stat-strip dq-strip" aria-label="Downloads now">
+      <div><dt>In the queue</dt><dd><span class="num">${list.length}</span> ${list.length === 1 ? "download" : "downloads"}<small>${plural(new Set(list.map((d) => d[1])).size, "person", "people")}</small></dd></div>
+      <div><dt>Converting</dt><dd>${converting ? `<span class="num">${converting[8]}</span> %<small>${esc(converting[2])}, for ${esc(nameOf(converting[1]))}</small>` : "None"}</dd></div>
+      <div><dt>Space for downloads</dt><dd><span class="num">${used}</span> GB<small>of ${budget}</small></dd></div>
+    </dl>`;
+    const body = days
+      .map(
+        (day) =>
+          `<section class="hist-day" aria-labelledby="dq-${day}"><h2 id="dq-${day}">${dayName(day)}</h2><ul class="hist-list">${list
+            .filter((d) => d[0].startsWith(day))
+            .map((d) => {
+              const st = dlState(d);
+              return `<li class="hist dq">
+        <time datetime="${d[0]}">${clock.format(new Date(d[0]))}</time>
+        <img class="hist-thumb" src="${d[4]}" alt="" loading="lazy" onerror="this.removeAttribute('src')">
+        <span class="hist-what"><strong>${esc(d[2])}</strong><small>${esc(d[3])}</small></span>
+        <span class="hist-who">${avatar(d[1])}<span>${esc(nameOf(d[1]))}</span></span>
+        <span class="hist-dev dq-dev">${svg(d[6])}<span>${esc(devName(d))}</span></span>
+        <span class="dq-state ${st.tone || ""}"><b>${esc(st.word)}</b>${st.bar != null ? `<progress class="dl-bar" max="100" value="${st.bar}" aria-label="${esc(st.word)}"></progress>` : ""}${st.line ? `<small>${esc(st.line)}</small>` : ""}</span></li>`;
+            })
+            .join("")}</ul></section>`,
+      )
+      .join("");
+    const foot = `<p class="hist-kept">Ready downloads no device collects are cleared after 7 days, or sooner when the space for downloads is full. <a href="#settings/playback">Change the space in Settings → Playback</a></p>`;
+    return frame(
+      "downloads",
+      strip + `<p class="adm-sr" role="status">${plural(list.length, "download")}</p>` + body + foot,
+    );
+  }
+
   // Redraws Tasks in place, keeping the scroll, and puts focus back.
   function redrawTasks(focus) {
     if (!location.hash.startsWith("#activity/tasks")) return;
@@ -2207,7 +2479,9 @@
           ? dashboardPage()
           : sub === "history"
             ? historyPage()
-            : nowPage();
+            : sub === "downloads"
+              ? downloadsPage()
+              : nowPage();
     if (sub === "dashboard") drawPlots();
     sessions.forEach((s) => {
       delete s.fresh;
@@ -2360,10 +2634,13 @@
     `
     <a href="#activity">Now playing</a>
     <a href="#activity/tasks">Tasks</a>
+    <a href="#activity/downloads">Downloads: the queue</a>
+    <a href="?tasks=dlroom#activity/tasks">Tasks: a download waits for room</a>
+    <a href="?activity=empty#activity/downloads">Downloads: none waiting</a>
     <a href="#activity/dashboard">Dashboard</a>
     <a href="#activity/history">History</a>
     <label>State <select id="mock-act-state"><option value="live">Live</option><option value="empty">A new server: nothing playing, nothing waiting</option><option value="stale">Live updates lost</option></select></label>
-    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="idle">Nothing running or waiting</option><option value="notranscoder">No transcoder</option></select></label>
+    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="idle">Nothing running or waiting</option><option value="notranscoder">No transcoder</option><option value="dlroom">A download waits for room</option></select></label>
     <label><input type="checkbox" id="mock-act-jordan"> Signed in as Jordan, an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-act-stopfail"> Stopping a session fails</label>
     <button type="button" id="mock-act-new">Someone starts playing</button>`,
@@ -2408,6 +2685,9 @@
   group.querySelector("#mock-tk-scene").onchange = (e) => {
     setScene(e.target.value);
     rerender();
+    // Settings → Playback's space in use follows the scene too.
+    // Drawn again in place, as a save draws it (the shell's route()).
+    if (location.hash.startsWith("#settings/playback")) route();
   };
   group.querySelector("#mock-act-jordan").onchange = (e) => {
     if (window.boshUsers) window.boshUsers.U.owner = !e.target.checked;

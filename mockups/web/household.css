@@ -731,6 +731,13 @@ a.prof-row:hover .nav-go {
   max-width: 300px;
   margin-top: 12px;
 }
+/* The offline limit, under the Downloads switch it belongs to. */
+.lim-offline {
+  margin: 16px 0 0 56px;
+}
+.lim-offline .control {
+  max-width: 300px;
+}
 
 /* What a profile sees: the lens beside the editor */
 .seen-panel {

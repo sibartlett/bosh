@@ -1700,10 +1700,10 @@ Downloads**, its states by `?dl=…`).
   | Queued | clock | Queued (for iPad, when it's another's) |
   | Converting | ring, filling in `primary` | Converting 42% |
   | Waiting for a device | phone | Waiting for iPhone, or for a device |
+  | Cleared before it came | clock | Waiting for iPad |
   | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
-  | Expired | the again arrow | Expired |
   | Failed | warning, `danger` | Download failed |
 
   Never a plain check: that's Watched's. The control's name says it whole
@@ -1719,11 +1719,15 @@ Downloads**, its states by `?dl=…`).
   - **For**: a select, this device first ("This device (MacBook Pro ·
     Chrome)"), then the profile's other devices that can keep downloads
     by the names they're known by, then **Any of my devices**. A device
-    that can't keep downloads isn't offered.
+    that can't keep downloads isn't offered. Two with the same name
+    (`?twins=1`) each add when they last opened Bosh: "iPhone · Bosh app
+    (opened 2 hours ago)", "iPhone · Bosh app (opened 3 weeks ago)".
   - **Where this device can't**, the select starts on the first other
     device, and one line under it says why: "To keep downloads on this
-    iPhone, add Bosh to your Home Screen." in Safari, "This TV's browser
-    can't keep downloads." on a TV (`?dl=safari`, at phone width).
+    iPhone, add Bosh to your Home Screen." and **How** (to the Downloads
+    page and its steps) in Safari, "This TV's browser can't keep
+    downloads." on a TV, "This browser can't keep downloads." in one
+    without the storage (`?dl=safari`, at phone width).
   - **Audio** and **Subtitles**, side by side, the profile's usual
     choices chosen.
   - One `muted` line on room: "41 GB free on this device.", "iPad last had
@@ -1739,12 +1743,12 @@ Downloads**, its states by `?dl=…`).
   has 1.1 GB free. Remove a download to make room."), a thin bar where
   it moves, who it's for when it isn't this device, then its actions as
   menu rows: **Play** and **Remove from this device** once it's here;
-  **Download again** (expired) or **Try again** (failed) and **Remove**;
+  **Try again** (failed) and **Remove**;
   **Cancel the download** before then.
 - **See all downloads**, a `primary-strong` link under a rule at the foot
   of every Download menu (a film's, a season's, an episode's, choosing or
-  under way), opens the Downloads page. Where this device has no Downloads
-  page (a TV, Safari on an iPhone), it isn't there.
+  under way), opens the Downloads page, wherever there is one (a TV and
+  Safari on an iPhone included).
 - **A season** (`#show/show-slow-horses/season-5`): **Download season 5**
   beside Mark season 5 as watched. With some of it here it says "3 of 6
   downloaded" with a ring for the share, and "Season 5 downloaded" with
@@ -1762,11 +1766,22 @@ Downloads**, its states by `?dl=…`).
 **The Downloads page** (`index.html#downloads`), a destination of its own:
 in the sidebar under My List and in the bottom bar after it, before Live
 TV. Like Live TV's, the entry is there only where it can be used: at a
-secure (`https://`) address, for a profile whose limits allow downloads,
-on a device that can keep them. So never on a TV's browser, which keeps
-nothing, and not in Safari on an iPhone or iPad until Bosh is added to
-the Home Screen; there, Download on a title still sends one to another
-device. At the list's measure (52rem); no lede:
+secure (`https://`) address, for a profile whose limits allow downloads.
+That includes a device that can't keep downloads (a TV's browser, Safari
+on an iPhone or iPad outside the Home Screen app, a browser without the
+storage), where the page follows the other devices' downloads instead
+(below). At a plain `http://` address there's no entry and no page. At
+the list's measure (52rem); no lede.
+
+**Two tabs** under the title, the section links Activity's use: **This
+device** (`#downloads`, where the page opens) and **Other devices**
+(`#downloads/other`). Offline there's only This device, and where this
+device can't keep downloads only Other devices; neither has the tabs.
+
+**This device**:
+
+- **Its name**, at the head of the storage panel, semibold, with
+  **Rename** (quiet, small) at the end (Renaming a device, below). Offline, the name alone.
 
 - **Storage**: a `sunken` panel, "4.1 GB used by Bosh · 41 GB free" and an
   8px meter of Bosh's part against what the browser says is free. Free
@@ -1777,37 +1792,188 @@ device. At the list's measure (52rem); no lede:
   under a head (a 36px poster, the show, "Season 5 · 3 episodes · 3.0 GB"
   and **Remove season**). A row is a 96px still (a film's poster,
   centered in the same room) and the title ("S5 E1 · Bad Dates"), its
-  size ("720p · 1.0 GB") and, once within 3 days, when it expires in
-  `caution` semibold; the row plays it, its still showing the play mark
-  on hover or focus, and × at its end removes it at once. Streaming
+  size ("720p · 1.0 GB"). Downloads don't expire: one stays until it's
+  removed, here, from another device, or by a change in what the
+  profile may see, carried out at the next check-in. The row plays it, its still showing the play mark
+  on hover or focus, and the trash can at its end removes it at once
+  ("Remove S5 E1 · Bad Dates from this device"). Streaming
   still plays it while Bosh answers; the download is for when it
   doesn't.
+- **Installing, as a tip** (`?install=prompt`, `android`, `mac-safari`):
+  where downloads already work without installing (Chrome and Edge on a
+  computer, Chrome on Android, Safari on a Mac) and the app isn't
+  installed in this browser, a quiet box under the storage panel (a
+  `line` edge, `radius-lg`, no fill): the app icon at 48px, as it will
+  sit in the Dock or on the Home screen, "Install Bosh as an app" ("Add
+  Bosh to your Home screen" on Android, "Add Bosh to your Dock" in
+  Safari), one line on why, "Once it's installed, this browser is less
+  likely to clear your downloads." (in Safari, whose Dock app keeps its
+  own storage: "Safari clears what a site keeps after a week away; the
+  Dock app keeps its own downloads, made again there."), then
+  **Install** (secondary, small), which opens the browser's own prompt
+  (`beforeinstallprompt`), or in Safari on a Mac the step itself: "In
+  Safari's menu bar, choose **File** › **Add to Dock**." × at its end puts
+  it away for this browser, named "Not now". Where the browser offers no
+  prompt and has no steps to give (Firefox), there's no tip. Installed, or
+  put away, it's gone.
 - **Coming to this device**: queued, converting and downloading, each
   with its sentence and, where it moves, a thin bar under it (280px at
-  most); × cancels. Short of room, the row says so and the free figure in
+  most); × cancels. Files come one at a time: the one coming in says
+  "Downloading · 0.3 GB of 0.9 GB" with its bar, and those ready behind it
+  say "Waiting · it downloads once the one before it is done", never a
+  bar at 0; those still on the server say "Queued to be converted on the
+  server." or how far converting has got. The section runs by stage: the
+  one coming in, those waiting behind it, converting, queued. One whose
+  file was cleared before it came is queued again as this device opens
+  Bosh: "Queued", "Its file was cleared, so it's being made again."
+  Offline it says "Cleared", "Made again when Bosh is reached." An
+  episode here, outside its show's group, is named by its show and code
+  ("Slow Horses · S5 E4"), its name first in the line under it ("Missiles
+  · Downloading…"). Short of room, the row says so and the free figure in
   the storage panel turns `caution` (`?dl=room`).
-- **For other devices**, asked from here: the device and the state ("On
-  iPad", "Any of your devices · Waiting for one to open Bosh"); × removes or
-  cancels it, which the device carries out when it next checks in.
-- **Expired and failed**, kept 30 days: the still in gray, why in the row
-  ("Expired: this device hadn't reached Bosh for 30 days", a failure's
-  reason in `danger`), then **Download again** or **Try again**
-  (secondary, small) and ×. On phones the button goes and the row opens
+- **Failed**, kept 30 days: the still in gray, the reason in the row in
+  `danger`, then **Try again** (secondary, small) and ×. On phones the button goes and the row opens
   its menu, which holds it.
+- **Remove downloads once watched**: a switch in the storage panel,
+  under Notify me, off unless turned on (`?watched=remove`). It's this
+  device's, kept by the server with the device: a download watched to
+  the end (into the end credits) here is removed from it, the next
+  episode's left alone. Not shown offline.
+- **Trash can or ×** (the owner's call): a row's end button is a trash
+  can (collections' `trash`, 20px in the same 44px target) where it
+  deletes a download that's on a device, This device's rows and those on
+  another device in Other devices; × where it cancels one not there yet
+  (queued, converting, ready, coming in, cleared) or clears a failed
+  row. Its name says which, in full: "Remove Heat from this device",
+  "Cancel Heat for iPad". Remove season and Remove all stay words.
+  Everywhere else in the app × stays.
 - **Remove all from this device**: a quiet `danger` text button at the
   foot. It and Remove season ask first, in a dialog ("Remove all 3
   downloads from this device?", what it frees, that they can be
   downloaded again while Bosh is reachable; Cancel and a filled danger
-  **Remove 3 downloads**). One row's × doesn't ask while Bosh is
+  **Remove 3 downloads**). One episode's dialog names its show: "Remove
+  Slow Horses S5 E1 from this device?". One row's trash can doesn't ask while Bosh is
   reachable; offline it does, since what's removed can't come back until
   then.
 - **None yet** (`?dl=empty`): the empty pattern, "Nothing downloaded yet."
   and "Choose Download on a film or an episode to watch it without Bosh."
-- **Where there's no Downloads** (a TV, Safari on an iPhone, a profile
-  whose limits have downloads off), its address answers with the empty
-  pattern saying why ("This TV's browser can't keep downloads. To send one
-  to a phone or a computer, choose Download on a film or an episode.",
-  "Downloads are off for Kids.") and **Go to Home**.
+- **Where there's no Downloads** (a profile whose limits have downloads
+  off), its address answers with the empty pattern saying why
+  ("Downloads are off for Kids.") and **Go to Home**.
+
+**Where this device can't keep downloads** (`?dl=safari` at phone width,
+`?tv`, `?dl=nokeep`): the same page, its entry in the same places, for
+following and removing what's on the account's other devices: Other
+devices alone, with no tabs, under a panel on this device. Nothing here
+is this device's, so there's no storage panel, no On this device, Coming
+or Remove all, and rows don't open a menu or play.
+
+- **This device's panel**, in the storage panel's place (`sunken`,
+  `radius-lg`), saying what this browser can do about it:
+  - **Safari on an iPhone or iPad**, where installing is the only way:
+    the app icon at 48px, "Keep downloads on this iPhone" (semibold
+    `text-md`), "Safari keeps them only in Bosh's Home Screen app.", then
+    three numbered steps, each number in a 24px `tint-soft` circle, with
+    Safari's own glyphs inline in `primary-strong`: "Tap **Share** [the
+    box with the arrow] in Safari's toolbar.", "Choose **Add to Home
+    Screen** [the square with a plus].", "Open Bosh from your Home
+    Screen." The browser offers no prompt there, so the steps are the
+    whole of it.
+  - **A TV's browser**: the TV icon in the empty pattern's circle, "This
+    TV's browser can't keep downloads" and "Choose Download on a film or
+    an episode to send it to your phone, tablet or computer." No steps:
+    nothing it could install keeps files.
+  - **A browser without the storage, file writing, hashes or a service
+    worker**: a browser icon, "This browser can't keep downloads", "Open
+    Bosh in a current Chrome, Edge, Firefox or Safari to keep them here.
+    Download on a title still sends one to your other devices."
+**Other devices** (`#downloads/other`, `?twins=1` for two of one
+name): every one of the profile's other devices that keeps downloads,
+with all it holds, as it was at its last check-in. A device checks in
+only when Bosh opens there (nothing does in the background on an iPhone
+or iPad), so each device's line says so.
+
+- **Each device**, a section of its own: its name ("iPhone · Bosh app",
+  or the one it was given) at `subheading` with its count, and at the
+  end **Rename** and **Remove** (quiet, small; Remove in `danger`; on
+  phones, under the name), a `muted` line on when it last checked in
+  ("As it was when Bosh last opened there, 2 hours ago.", "…, 3 weeks
+  ago."), which also tells two of one name apart, then its rows in every state: what's moving first (coming
+  in, short of room, ready, converting, queued, cleared), then what's on
+  it, then failed. A device with none says "No downloads."
+  **Any of your devices** comes last, its line "The first of your
+  devices to open Bosh takes these."
+- **A row** is the page's row, with the device left out of its words, as
+  the heading says it: "Queued on the server", "Converting 42% · about
+  12 min" and "Downloading 35%" with the thin bar,
+  "Ready · it comes when Bosh opens there" ("Ready" alone under Any of
+  your devices, whose line says the rest), "Cleared before it came ·
+  made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
+  a failure's reason in `danger`. Episodes name their show. × at the end cancels one under
+  way or clears one ended; the trash can removes one that's there (the
+  device does it when it next checks in); each named with the device
+  ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"). It doesn't ask, but the row stays until the page is left:
+  its still gray, its title struck through, "Canceled" (or "Removed · it
+  goes when Bosh opens there" for one on its device, "Removed" for one
+  ended), and **Undo** (quiet, small) where the button was,
+  which takes focus. The heading's count leaves it out (and goes, at
+  none). A TV's remote presses OK easily, and a download
+  canceled can only be asked for again. Elsewhere (a title's Download
+  menu) Cancel and Remove act at once, as on any device. Nothing else:
+  asking again is Download on the title.
+- **Offline**, the other devices' downloads are the server's to say:
+  where this device can't keep any, the panel stays and one `muted` line
+  replaces the list, "Simon's server
+  can't be reached, so your devices' downloads can't be shown."
+- **None yet** (`?tv&dl=empty`): under the panel, one `muted` line, "None
+  of your devices has downloads yet." The panel already says how to send
+  one.
+- **TV**: the same, at the TV's sizes, the × holding focus ringed. A TV
+  icon (a screen on two feet) in the panel.
+
+**Renaming a device**: **Rename**, on This device's name or a device's
+heading, opens a small dialog, "Rename this device" (or "Rename iPad ·
+Bosh app"), with one field, **Name**, holding the current name, its
+own as the placeholder; 40 characters at most, spaces run together.
+Save keeps it; empty, or the device's own name, goes back to the
+device's own. Renamed, the dialog adds **Use its own name, iPhone · Bosh
+app** (quiet). The status says "iPhone · Bosh app (opened 3 weeks ago) is
+now Old iPhone." The name is the person's: the server keeps it, and the
+device's own name, sent at each check-in, doesn't replace it. It shows
+wherever the device is named: the Download menu, these headings,
+Activity's queue.
+
+**Removing a device**: **Remove** on a device's heading asks first, in
+a dialog: "Remove iPad · Bosh app?", "Its 4 downloads end, and go from
+it the next time Bosh opens there. If Bosh opens there again, it's
+added as a new device.", Cancel and a filled danger **Remove device**.
+Its section goes, and the status says "Removed iPad · Bosh app." A
+device unseen for a year with nothing waiting for it is forgotten by
+itself.
+
+**Two devices with one name**, until one is renamed: each adds when it
+last opened Bosh, "(opened 3 weeks ago)", in the Download menu's For,
+Activity's queue's device column and sentences on Downloads that name
+it ("Ready. It comes to iPhone · Bosh app (opened 3 weeks ago) the next
+time Bosh opens there."); on Other devices the line under each heading
+already says it, and in Activity the column beside each state.
+
+**The space for downloads** (`index.html#settings/playback`): a
+**Downloads** section in Settings → Playback, after Video conversion,
+saving on its own. **Space for converted downloads**, a number and its
+unit side by side (a select, GB or TB; decimal, so 1 TB is 1,000 GB),
+16rem together, 50 GB until changed; the hint: "Converted downloads wait
+in the data folder until their devices collect them. When it's full, the
+oldest are cleared and made again when asked." Under it, what's in use,
+tabular ("**12.4 GB** in use now."), and **See the queue in Activity**.
+Set below what's in use, that line turns `caution` with the alert icon:
+"12.4 GB is in use now, so the oldest ready downloads are cleared within
+the hour." It's kept in whole gigabytes, as the server keeps it (a TB
+figure takes three decimals, rounded to the GB). Changing the unit shows
+the same space in it and saves nothing. Out of range, the field's error:
+"Enter from 1 GB to 100 TB." Changed, **Use the default, 50 GB**
+(quiet) follows. The area's line becomes "How media plays on each
+device, and what's converted for it."
 
 **Nudges** (web push): a browser can't download in the background
 everywhere (an iPhone never does), so the server nudges the device that
@@ -1830,14 +1996,23 @@ which collects.
   `?nudge=stalled`): "3 downloads are ready for iPhone. Open Bosh to
   download them." and "Downloads paused on iPhone. Open Bosh to finish."
   The device's name, as Downloads names it; no titles, which a locked
-  screen would show. On Android (`?nudge=android`) the push starts a
-  Background Fetch instead, and the browser's own progress notification
-  stands in: "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
+  screen would show. The push only shows the notification, on Android
+  too (`?nudge=android`): tapped, it opens Downloads, whose check-in
+  hands the files to Background Fetch, so Bosh can be closed straight
+  away and the browser's own progress notification takes over:
+  "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
 - **Turning it off**: one switch in the storage panel, "Notify me when
   downloads are ready", where the downloads it's about are, rather than
   in Account's Notifications, which isn't there yet. Where the
   browser's settings block it (`?push=blocked`), the switch can't be
   turned on and says "Blocked in this browser’s settings."
+- **Refused by the server** (`?push=refused&refuse=full`,
+  `?push=off&refuse=unknown`): turned on, from the switch or the ask's
+  Allow, and the server says no, the switch turns back off and says why
+  under it, in the caution color, until it's touched again: "Turned off:
+  10 of your devices already get notifications." or "Turned off: Bosh
+  didn’t recognize this device. Try again." The ask's menu closes on
+  "Notifications couldn’t be turned on. Downloads says why."
 
 **Opened offline** (`?offline=1#downloads`): when the app opens with no
 server, Downloads is the whole app, for the profile last used in this
@@ -1852,11 +2027,21 @@ browser.
 - Under the title, one quiet line with the offline icon: "Simon's server
   can't be reached." No notice box: it isn't anyone's mistake, and the
   page below is what works.
-- On this device as online; near expiry adds "unless Bosh is reached".
-  Coming to this device stays, still, under one line, "These go on when
+- On this device as online. Coming to this device stays, still, under one line, "These go on when
   Bosh is reachable.", each row saying where it stopped ("Downloaded
-  35%", "Queued"). For other devices goes: it's the server's to say.
-  Expired rows can only be removed.
+  35%", "Queued"). Other devices goes, and with it the tabs: it's the
+  server's to say. Failed rows can only be removed.
+- **An offline limit**, for a profile with an age limit or a PIN whose
+  limits set one (Settings → Users, the profile's Playing: "Downloads
+  play without Bosh for" 1, 3, 7, 14 or 30 days; "As long as they're
+  kept" unless set). Offline, On this device's line says until when:
+  "These play without Bosh until Friday, 6:40 PM." (`?offline=1&dl=limit`,
+  as Robin). Past it (`?offline=1&dl=locked`), the player's address
+  comes back to Downloads, and the line reads "These play again once
+  Bosh is reached. Without it, they play for 7 days at a time.", in
+  `ink-soft`; the rows' stills go gray and they don't play, but stay,
+  and the trash can still removes one. Online nothing is said: the limit is for
+  time away, and reaching Bosh starts it again.
 - **Back online** (`?offline=back#downloads`) the page stays where it is
   and the line says so instead, with the online icon: "Connected to
   Simon's server again." and **Go to Home**.
@@ -1997,8 +2182,16 @@ and Add a profile dialogs each say the other exists.
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
 for an account's main profile (`#account/profiles/kids`): the same editor
 in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
-away from home, conversion, subtitles); Live TV. Every change saves on
-its own and says "Saved".
+away from home, conversion, subtitles, downloads); Live TV. Every change
+saves on its own and says "Saved".
+
+- **Downloads**, in Playing: a switch, "Download films and episodes"
+  ("Smaller copies, kept on a phone, tablet or computer to watch without
+  Bosh."). On, for a profile with an age limit or a PIN, a select under
+  it, **Downloads play without Bosh for**: "As long as they're kept"
+  (unless set), 1, 3, 7, 14 or 30 days, with the hint "From the device's
+  last time with Bosh; then they wait until it reaches Bosh again."
+  (`#settings/users/a/simon/robin`, set to 7 days).
 
 - **Age limit**: a segmented choice (No limit, A rating, An age, A
   birthday). All three come down to an age, and a readout under it says so
@@ -2200,21 +2393,21 @@ Portugal), `/590317/check` (a private network that isn't the home's),
 ### Activity
 
 `index.html#activity` (Now playing), `#activity/tasks`,
-`#activity/dashboard`, `#activity/history`; for administrators, after
-Confirm it's you, as Settings. It's reached from Settings → Upkeep but isn't
-a Settings area: it's watched rather than changed, it moves on its own,
-and its cards and charts want the width Settings' side list takes. The
-mock's **Activity** group switches a new server (nothing playing or
-waiting), lost live updates, Jordan (an administrator who isn't the
-owner, who sees fewer sessions), a stop that fails, and someone starting
-to play.
+`#activity/downloads`, `#activity/dashboard`, `#activity/history`; for
+administrators, after Confirm it's you, as Settings. It's reached from
+Settings → Upkeep but isn't a Settings area: it's watched rather than
+changed, it moves on its own, and its cards and charts want the width
+Settings' side list takes. The mock's **Activity** group switches a new
+server (nothing playing or waiting), lost live updates, Jordan (an
+administrator who isn't the owner, who sees fewer sessions), a stop that
+fails, and someone starting to play.
 
 - **The head**: "Activity" at `heading` size (it's a tool, like
   Settings' areas), a line on what it holds, and **Live** at the right, a
   small `accent` dot breathing slowly (still with reduced motion; gray and
   "Updated at 10:41 PM" once updates stop). Under it the tabs, as a
-  library's sections: Now playing with its count, Tasks, Dashboard,
-  History.
+  library's sections: Now playing with its count, Tasks, Downloads with
+  its count, Dashboard, History.
 - **Now playing**: the [stat strip](#the-stat-strip) (Playing, Sending,
   Transcoder), a caution notice for a disk under its threshold (with
   Storage), then the [session cards](#the-session-card) in a grid
@@ -2288,6 +2481,39 @@ to play.
   ends, so the row never just says "Tried again". Show
   earlier at the foot. On phones a row stacks the time, the kind and
   subject, and the outcome, its action at the right.
+- **Downloads** (`#activity/downloads`): the converted downloads' queue,
+  every download still on the server (queued, converting, ready,
+  downloading to its device, waiting for its device), the oldest asked
+  first. Watched, not changed: no actions, as the person who asked
+  cancels from their Downloads page. [The stat strip](#the-stat-strip)
+  first: **In the queue** (the count, how many people under it),
+  **Converting** (its percentage, what and for whom under it, or None)
+  and **Space for downloads** ("12.4 GB of 50 GB"). Then days, as
+  History's (Yesterday, Today: oldest first here), each hairline rows in
+  History's columns: when it was asked, the 52px still, the title in
+  semibold with its year or episode, size and file size under it, the
+  person's picture and name, the device with its icon ("iPhone · Bosh
+  app", "Any of Jordan's devices"; two of one person's with one name add
+  when each last opened Bosh, "iPhone · Bosh app (opened 3 weeks ago)",
+  `?twins=1`), and where it is, the widest column:
+  a word or two at weight 500 ("Queued", "Converting · 42 %",
+  "Downloading · 35 %", "Ready", "Waiting for iPad") with a 4px bar
+  where it moves (10rem at most) and a `muted` line where it adds
+  something ("about 12 min", "Since 7:05 PM, for iPhone to collect",
+  "Its file was cleared after 7 days. Made again when iPad opens
+  Bosh."). The one at the head held back says why under Queued: "Waiting
+  for room" or "Waiting for the transcoder" in `caution`, "Giving way to
+  playback; starts again after it" in `muted`, as Tasks says it.
+  Percentages are Activity's ("42 %"), as Tasks writes them. A `muted`
+  line at the foot, as History's:
+  "Ready downloads no device collects are cleared after 7 days, or sooner
+  when the space for downloads is full." with **Change the space in
+  Settings → Playback**. None: the empty state, the download icon, "No
+  downloads waiting" and what shows here (`?activity=empty`). Jordan
+  sees fewer rows, as elsewhere. It's kept current by asking again every
+  few seconds while open (the queue has no event of its own), under the
+  same Live dot. On phones a row is History's three lines beside the
+  still, where it is under them across the row; on a TV, History's.
 - **Dashboard**: a segmented choice (24 hours, 7 days, 30 days, named in
   full for screen readers), then [chart cards](#sparklines-and-charts):
   streams by how they play across the width, then two to a row from
@@ -2480,7 +2706,19 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
 
 - **The kinds**, each a row: **Seek previews**, **Scans**, **Reading
   files**, **Identifying**, **Artwork**, **Backups**, **Live TV guide**,
-  and **Moving in from Plex** while a move runs. Kinds built later (intro
+  **Converting downloads** (`playback.downloads`), **Clearing up
+  downloads** (`playback.downloads_clear_up`), and **Moving in from
+  Plex** while a move runs. Converting downloads says what it's on and
+  for whom ("Working on Sense and Sensibility, for Alex · 42 %"),
+  "Giving way: something's playing" with "Sense and Sensibility starts
+  again once playback leaves room.", or "Waiting for room" with what it
+  needs ("Sense and Sensibility needs 5.2 GB, and the space for downloads
+  has 1.2 GB left. Bosh looks again every 10 minutes.") and **Change the space**
+  (`?tasks=dlroom`); its actions end with **See the queue** (Activity →
+  Downloads) before Past runs. Clearing up says what it last freed ("Last
+  ran 8:00 PM: cleared Heart of the Beast after 7 days, 4.7 GB"). Neither
+  has Pause. Without the transcoder, Converting downloads says it can't
+  run, as Seek previews does. Kinds built later (intro
   and credits markers, chapter pictures, subtitles) join as rows.
   Ordering background work and Counting what's been watched have no row:
   they decide nothing the owner does, so their runs show only in Past
