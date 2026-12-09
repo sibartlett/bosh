@@ -144,7 +144,8 @@ decides as much as it can (rows, filters, how a copy plays, what Automatic
 does), so the web client mostly draws what it is told, and a feature the
 server adds often needs no change here.
 
-Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
+Contents: [Stack](#stack) · [Shape](#shape) ·
+[The installed app](#the-installed-app) · [Signing in](#signing-in) ·
 [First-run setup](#first-run-setup) · [Home](#home) ·
 [Libraries](#libraries) · [A work's page](#a-works-page) ·
 [A person's page](#a-persons-page) · [Search](#search) · [The player](#the-player) · [Music](#music) ·
@@ -213,7 +214,9 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **Phone widths**: every screen works at 360 pixels wide; navigation
   becomes a bottom bar; the player goes full screen.
 - **Installable**: a web app manifest and icons, so it can be added to a
-  phone's home screen or a computer's dock; no offline use.
+  phone's home screen or a computer's dock. It opens with no server, on a
+  page that says so ([The installed app](#the-installed-app)); browsing,
+  search and streaming still need the server.
 - **No downloads**: the web client streams and never offers a file to
   keep. Downloads are for Jellyfin's apps and the native apps
   ([playback.md](playback.md#downloads)).
@@ -235,6 +238,44 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   Bosh's green. A change on
   another device arrives on the event stream and redraws the page, and a
   picture changed there shows in the user menu at once.
+
+## The installed app
+
+- **A service worker** keeps the client's built files (the page, its
+  scripts and styles, fonts, icons: every file of the build, the pages
+  loaded on demand among them) for the build it came with, and answers
+  for them when the server doesn't (`web/worker/sw.ts`,
+  `web/src/offline/keep.ts`). Files named by their contents come from what
+  it kept; the page and the others from the server while it answers. API
+  requests, streams, pictures and the Jellyfin-compatible API go to the
+  network as if it weren't there, and it keeps none of their answers. The
+  kept screens ([Kept screens](#kept-screens)) stay as they are, in local
+  storage.
+- **Opening offline**: when the page can't be had from Bosh itself, the
+  worker gives the kept page, marked as opened offline, and the app is a
+  page that says the server can't be reached, with nothing else of the
+  navigation; it is the Downloads page, empty until downloads come
+  ([considered/web-offline.md](considered/web-offline.md)). "Can't be had"
+  is no answer at all, an answer not begun within 5 seconds (a weak
+  signal), a `5xx` (a reverse proxy's 502 with Bosh down), a redirect (a
+  captive portal on a train's Wi-Fi), or a page that isn't Bosh's own. An
+  answer that isn't a page (the API's, media), or a proxy asking for its
+  password, is passed on as it is. The page asks the server again every
+  10 seconds, and Try now asks at once; once Bosh answers (its own
+  `/api/v1/server`, not a proxy's or a portal's), it says "Connected
+  again." with Continue, rather than moving the person off it.
+- **Updates**: the browser asks for the worker's script on each opening,
+  never from its cache, and a new build's worker fetches its build in the
+  background. It takes over at the next opening, once no page of the old
+  build is open, never under a page in use, and only then drops the build
+  before it. Until a new build is wholly kept, the old one stays, so the
+  app opens offline whatever version the server moved to meanwhile.
+- **Where it's registered**: only in a secure context (HTTPS, or
+  `localhost`), and only by the built client. Over plain HTTP the web
+  client registers nothing and works as it always has.
+- **Its scope** is the client's own (`/`), and the server sends its script
+  (`/sw.js`) asked about each time (`no-cache`) under the page's Content
+  Security Policy, so what it fetches is held to the server too.
 
 ## Signing in
 
@@ -1659,9 +1700,9 @@ confirmed web-client session:
 - Signed in by an HTTP-only, `SameSite` cookie; no token in local storage
   or the page; changes carry `X-Requested-With`
   ([api.md](api.md#signing-in)).
-- A strict Content Security Policy: no inline scripts, scripts and styles
-  only from the server, media and pictures from the server and keyed
-  addresses.
+- A strict Content Security Policy: no inline scripts, scripts, styles
+  and workers only from the server, media and pictures from the server and
+  keyed addresses.
 - Text from outside (titles, summaries, owners' metadata, subtitles) is
   shown as text, never as HTML.
 - Secrets are never shown: a connection's settings say a secret is set and

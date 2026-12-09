@@ -42,9 +42,11 @@
   },
   "serverBar": {
     "offline": "<strong>Can't reach the server.</strong> What's on screen stays; trying again…",
+    "unreached": "<strong>Can't reach the server.</strong> Trying again…",
     "trying": "Trying…",
     "tryNow": "Try now",
     "back": "Connected again.",
+    "goOn": "Continue",
     "newer": "<strong>The server has a newer Bosh.</strong> Reload to use it.",
     "reload": "Reload",
     "later": "Later"

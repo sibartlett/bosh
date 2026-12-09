@@ -1,0 +1,26 @@
+// The service worker (specs/web.md#the-installed-app), built by
+// vite.config.ts's `serviceWorker` into `sw.js` with its build's files
+// written in (`BUILD`). What it does is in src/offline/keep.ts.
+//
+// Never `skipWaiting` or `clients.claim`: a new build's worker waits until
+// no page of the old one is open, so a build is never swapped under a page
+// in use; it's used from the next opening.
+import { answerFile, answerPage, dropOthers, handles, keepBuild, type Build, type Place } from "../src/offline/keep";
+
+declare const self: ServiceWorkerGlobalScope;
+declare const BUILD: Build;
+
+const place: Place = {
+  build: BUILD,
+  caches: self.caches,
+  fetch: (request) => self.fetch(request),
+  origin: self.location.origin,
+};
+
+self.addEventListener("install", (event) => event.waitUntil(keepBuild(place)));
+self.addEventListener("activate", (event) => event.waitUntil(dropOthers(place)));
+self.addEventListener("fetch", (event) => {
+  const kind = handles(event.request, place);
+  if (kind === "page") event.respondWith(answerPage(event.request, place));
+  else if (kind === "file") event.respondWith(answerFile(event.request, place));
+});
