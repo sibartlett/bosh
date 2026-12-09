@@ -434,6 +434,68 @@ test("only a decoder's refusal counts against a codec, not a file that failed to
   expect(decodeFailure(null)).toEqual({ decode: false, track: null });
 });
 
+test("Safari's silent refusal counts against the codec when the source answers, and not when it doesn't", async () => {
+  claims(['video/mp4; codecs="avc1', 'audio/mp4; codecs="mp4a', 'audio/mp4; codecs="ac-3"']);
+  let n = 0;
+  let answers = true;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...direct, session: `s${++n}` } }),
+    "HEAD /api/v1/streams/k3y/file.mp4": () => ({ status: answers ? 200 : 404 }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
+  const safari = async (count: number) => {
+    const now = await vi.waitFor(() => {
+      const v = video();
+      expect(plays(sent)).toHaveLength(count);
+      expect(v.src).not.toBe("");
+      return v;
+    });
+    await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/works/w1")).toBe(true));
+    await act(async () => {});
+    Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
+    now.dispatchEvent(new Event("error"));
+  };
+  // The file that didn't load: nothing is left out.
+  answers = false;
+  await safari(1);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(profile(plays(sent)[1]).audio_decode).toContain("ac3");
+  // The file loads, so its decoder refused it: the copy's AC-3 goes.
+  answers = true;
+  await safari(2);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
+  expect(profile(plays(sent)[2]).audio_decode).not.toContain("ac3");
+  expect(sent.filter((s) => s.route === "HEAD /api/v1/streams/k3y/file.mp4")).toHaveLength(2);
+});
+
+test("Safari's silent refusal of a stream doesn't count: its playlist answering says nothing of the segment", async () => {
+  claims([
+    "application/vnd.apple.mpegurl",
+    'video/mp4; codecs="avc1',
+    'audio/mp4; codecs="mp4a',
+    'audio/mp4; codecs="ac-3"',
+  ]);
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, session: `s${++n}` } }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const now = await vi.waitFor(() => {
+    const v = video();
+    expect(v.src).not.toBe("");
+    return v;
+  });
+  await act(async () => {});
+  Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
+  now.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect((plays(sent)[1] as { profile: { audio_decode: string[] } }).profile.audio_decode).toContain("ac3");
+  expect(sent.some((s) => s.route.startsWith("HEAD "))).toBe(false);
+});
+
 test("video a decoder refused, copied into a stream, is left out of the profile; AAC and H.264 never are", async () => {
   claims([
     "application/vnd.apple.mpegurl",

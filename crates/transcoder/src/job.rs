@@ -500,10 +500,12 @@ impl EncoderChoice {
 }
 
 /// Whether FFmpeg's last lines say decoding the video failed, the video
-/// being input stream `video` (`#0:video`): its decoder's own messages
-/// (`[dec:hevc_rkmpp @ …]`, FFmpeg 7.0 and later), its input stream's
-/// saying decoding failed or the decoder wouldn't open (`[vist#0:0/hevc @
-/// …] Decoding error`), FFmpeg 6's `Error while decoding stream #0:0`,
+/// being input stream `video` (`#0:video`): by who said it, not how, where
+/// FFmpeg names it (7.0 and later): any error from the video's decoder
+/// (`[vist#0:0/hevc @ …] [dec:hevc @ …]`, or `[dec:hevc_rkmpp @ …]`).
+/// Otherwise by its words: its input stream's saying decoding failed or
+/// the decoder wouldn't open (`[vist#0:0/hevc @ …] Decoding error`),
+/// FFmpeg 6's `Error while decoding stream #0:0`,
 /// `-hwaccel rkmpp` not setting up (its frames, `drm_prime`, are what the
 /// filters take), or MPP's frame saying it couldn't decode one
 /// (`errinfo`). Not what follows another's failure (`Error while
@@ -523,7 +525,15 @@ fn decoder_failed(lines: &[String], video: Option<i64>) -> bool {
         // As the job says the GPU's decoder gave up ([`crate::ffmpeg::hardware_decoder_failed`]).
         let setup = crate::ffmpeg::hardware_decoder_failed(said);
         let line = said.to_ascii_lowercase();
-        let own = line.contains("[dec:") && line.contains("_rkmpp @");
+        // The video's input stream, where FFmpeg names it; not what it
+        // says after another's failure, under the decoder's name too.
+        let video_stream = match video {
+            Some(i) => line.contains(&format!("[vist#0:{i}/")),
+            None => line.contains("[vist#"),
+        };
+        let own = line.contains("[dec:")
+            && (line.contains("_rkmpp @") || video_stream)
+            && !line.contains("processing the decoded data");
         let stream = line.contains("[vist#") && STREAM_SAYS.iter().any(|said| line.contains(said));
         let mpp = line.contains("_rkmpp @") && line.contains("errinfo");
         own || stream || setup || mpp || older.as_ref().is_some_and(|older| line.contains(older))
@@ -537,12 +547,7 @@ fn crashed(status: &std::io::Result<ExitStatus>) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
-        #[cfg(target_os = "linux")]
         let crashes = [libc::SIGILL, libc::SIGABRT, libc::SIGFPE, libc::SIGSEGV, libc::SIGBUS];
-        // macOS and the BSDs, where the transcoder doesn't link libc: the
-        // same signals, numbered as there.
-        #[cfg(not(target_os = "linux"))]
-        let crashes = [4, 6, 8, 11, 10];
         status.as_ref().ok().and_then(|s| s.signal()).is_some_and(|sig| crashes.contains(&sig))
     }
     #[cfg(not(unix))]
@@ -758,8 +763,9 @@ struct Runtime {
     /// before its first segment: the CPU decodes the video from then on.
     rkmpp_decode_failed: bool,
     /// [`Runtime::rkmpp_decode_failed`] was a guess, FFmpeg having crashed
-    /// saying nothing: undone when the hardware encoder fails next, back
-    /// to whether the job said it decoded in software before.
+    /// saying nothing: undone when the hardware encoder fails in the next
+    /// process to end by itself, back to whether the job said it decoded
+    /// in software before.
     rkmpp_decode_guessed: Option<bool>,
     failures: HashMap<u32, u32>,
     /// The automatic preset of the running process (index in
@@ -3377,6 +3383,10 @@ impl Job {
             return false;
         }
         let process = rt.process.take();
+        // A crash taken for Rockchip's decoder's is told to be the
+        // encoder's only by the next process to end by itself: one stopped,
+        // or made ahead, says nothing either way.
+        let guessed = if killed || self.making_ahead() { None } else { rt.rkmpp_decode_guessed.take() };
         if killed {
             rt.state = JobState::Idle;
         } else if success {
@@ -3457,9 +3467,10 @@ impl Job {
                     // after a crash that said nothing was taken for the
                     // decoder's: that was the encoder's as well, and the
                     // decoder brings the software encoder its frames again.
-                    // Not when FFmpeg said it was the decoder.
+                    // Not when FFmpeg said it was the decoder, nor once a
+                    // process since has ended by itself.
                     if rt.rkmpp_decode_failed
-                        && let Some(before) = rt.rkmpp_decode_guessed.take()
+                        && let Some(before) = guessed
                     {
                         rt.rkmpp_decode_failed = false;
                         rt.decoded_in_software = before;
@@ -6632,6 +6643,22 @@ mod tests {
                 assert_eq!(rt.failures.get(&1), Some(&1));
             }
             assert!(job.status().warnings.is_empty());
+
+            // Only the next process to end by itself tells: one that made
+            // segments since leaves the decoder blamed, though the encoder
+            // fails later; one stopped (a seek) says nothing.
+            *job.runtime.lock() = Runtime::default();
+            started(&job);
+            job.on_exit(0, 2, 1, Ok(ExitStatus::from_raw(11)), false, None, &tail, &metrics);
+            started(&job);
+            job.on_exit(0, 2, 1, Ok(exit(1)), true, None, &tail, &metrics);
+            assert!(job.runtime.lock().rkmpp_decode_guessed.is_some(), "a stop says nothing");
+            started(&job);
+            job.on_exit(0, 2, 2, Ok(exit(0)), false, None, &tail, &metrics);
+            started(&job);
+            job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
+            let rt = job.runtime.lock();
+            assert!(rt.hardware_failed && rt.rkmpp_decode_failed && rt.decoded_in_software);
         }
     }
 
@@ -6745,6 +6772,40 @@ mod tests {
         assert!(said("[vist#0:0/hevc @ 0x1] Decode error rate 0.8 exceeds maximum 0.667"));
         assert!(!said("[vist#0:0/hevc @ 0x1] Error while processing the decoded data for stream #0:0"));
         assert!(!decoder_failed(&[], Some(0)));
+        // The decoder's whatever it says, and only the video's.
+        assert!(said("[vist#0:0/h264 @ 0x1] [dec:h264 @ 0x2] Task finished with error code: -1094995529"));
+        assert!(!said("[aist#0:1/ac3 @ 0x1] [dec:ac3 @ 0x2] Task finished with error code: -1094995529"));
+        assert!(!said("[vist#0:2/mjpeg @ 0x1] [dec:mjpeg @ 0x2] Task finished with error code: -1094995529"));
+        assert!(!said("[vist#0:0/hevc @ 0x1] [dec:hevc @ 0x2] Error while processing the decoded data for stream"));
+    }
+
+    /// The real FFmpeg's lines, as a job keeps them, tell its decoder
+    /// failing from its encoder failing: kept true as FFmpeg changes.
+    #[test]
+    fn ffmpegs_own_decoder_failures_are_told_from_its_encoders() {
+        if !crate::testing::has_ffmpeg() {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        let source = dir.path().join("source.mkv");
+        let ffmpeg = |args: &[&str]| {
+            let out = std::process::Command::new("ffmpeg")
+                .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-y"])
+                .args(args)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&out.stderr).into_owned();
+            let lines: Vec<String> = said.lines().map(str::to_owned).collect();
+            (out.status.success(), lines[lines.len().saturating_sub(20)..].to_vec())
+        };
+        let made = ffmpeg(&["-f", "lavfi", "-i", "testsrc=s=160x120:d=0.5", "-c:v", "mpeg4", source.to_str().unwrap()]);
+        assert!(made.0, "{:?}", made.1);
+        // MPEG-4 Part 2 read as H.264: its decoder fails.
+        let (ok, lines) = ffmpeg(&["-c:v", "h264", "-i", source.to_str().unwrap(), "-f", "null", "-"]);
+        assert!(!ok && decoder_failed(&lines, Some(0)), "{lines:?}");
+        // An encoder that won't open (H.263 takes only its own sizes).
+        let (ok, lines) = ffmpeg(&["-i", source.to_str().unwrap(), "-c:v", "h263", "-s", "100x100", "-f", "null", "-"]);
+        assert!(!ok && !decoder_failed(&lines, Some(0)), "{lines:?}");
     }
 
     /// Quick Sync's own decoder has no software fallback: a process whose

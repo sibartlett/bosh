@@ -15,6 +15,7 @@ import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./c
 import { LimitStepper as Stepper } from "./limits";
 
 type View = components["schemas"]["PlaybackSettingsView"];
+type ChipHidden = components["schemas"]["ChipHiddenView"];
 
 /** The security options that show Rockchip's MPP the device tree (deploy/docker). */
 const SYSTEMPATHS = "systempaths=unconfined";
@@ -22,6 +23,8 @@ const SYSTEMPATHS = "systempaths=unconfined";
 const COMPOSE_OPTION = "security_opt";
 const RUN_OPTION = "--security-opt";
 const APPARMOR = "apparmor=unconfined";
+/** SELinux's, where its label refuses the device tree. */
+const SELINUX = "label=disable";
 type Change = components["schemas"]["PlaybackSettingsChange"];
 
 export const playbackQuery = {
@@ -121,7 +124,7 @@ function PlaybackForm({ view }: { view: View }) {
             {t("playback.downMore")}
           </Notice>
         )}
-        {transcoder?.rockchip_chip_unknown && <ChipUnknown />}
+        {transcoder?.rockchip_chip_unknown && <ChipUnknown hidden={transcoder.rockchip_chip_hidden} />}
       </Section>
 
       <Section id="limits" title={t("playback.limits")} saved={limits.saved}>
@@ -203,23 +206,36 @@ function PlaybackForm({ view }: { view: View }) {
   );
 }
 
+/** The fix for each cause the transcoder names; Docker's mask (or none said) names both of Docker's options. */
+const CHIP_FIX: Record<
+  ChipHidden,
+  "playback.chipUnknownMore" | "playback.chipUnknownApparmor" | "playback.chipUnknownSelinux"
+> = {
+  masked: "playback.chipUnknownMore",
+  apparmor: "playback.chipUnknownApparmor",
+  selinux: "playback.chipUnknownSelinux",
+};
+
 /**
  * Rockchip's video engines can't read the device tree they tell their chip
- * by (a container that hides it), so they convert H.264 alone, and the fix:
- * here and in setup's Playback step.
+ * by (a container that hides it), so they convert H.264 alone, and the fix
+ * for what hides it (`hidden`): here and in setup's Playback step.
  */
-export function ChipUnknown({ className }: { className?: string }) {
+export function ChipUnknown({ hidden, className }: { hidden?: ChipHidden | null; className?: string }) {
   const { t } = useTranslation("settings");
+  const fix = CHIP_FIX[hidden ?? "masked"];
   return (
     <Notice tone="trouble" icon="alert" title={t("playback.chipUnknown")} className={className}>
       {/* One paragraph: the notice lays its children out one under another. */}
       <p>
+        {t("playback.chipUnknownLead")}{" "}
         <Trans
           t={t}
-          i18nKey="playback.chipUnknownMore"
+          i18nKey={fix}
           components={{
             systempaths: <code className="font-mono">{SYSTEMPATHS}</code>,
             apparmor: <code className="font-mono">{APPARMOR}</code>,
+            selinux: <code className="font-mono">{SELINUX}</code>,
             compose: <code className="font-mono">{COMPOSE_OPTION}</code>,
             run: <code className="font-mono">{RUN_OPTION}</code>,
           }}

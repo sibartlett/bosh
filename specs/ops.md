@@ -445,7 +445,11 @@ Then:
   connect. A managed transcoder is always the same release. A separate one
   from another release works if its protocol version is one the server
   takes; otherwise the server shows Playback as unhealthy with the version
-  each side has, and plays only what needs no transcoder.
+  each side has, and plays only what needs no transcoder. One the server
+  starts itself but is given by hand (`transcoder` in `bosh.toml`) is
+  started with the flags of the server's release: an older build may
+  refuse one (`--log-format`, from Settings → Logs on) and not start, which
+  the release notes say; the bundled one always matches.
 - **No updating itself.** The server doesn't download or install new
   versions: Docker's tags, the Windows installer, Synology's Package
   Center and package managers do. Settings → Server checks for a new
@@ -493,7 +497,8 @@ Then:
   causes carries its request id, in the server's log, the transcoder's
   and a paired server's ([practices.md](practices.md#rust)), so one
   failure is one search; Settings → Logs filters by it. The server sends
-  it to the transcoder as `X-Request-Id`; the transcoder writes JSON
+  it to the transcoder as `X-Request-Id`, whose span for it is kept
+  whatever its levels; the transcoder writes JSON
   lines (`--log-format json`) on its standard error, which the server
   keeps as `logs/transcoder.log` in the same shape. A line that isn't
   JSON (a panic) is kept as a message.

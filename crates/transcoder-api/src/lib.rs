@@ -802,6 +802,11 @@ pub struct Capabilities {
     /// several times slower (Windows).
     #[serde(default)]
     pub amf_upload: bool,
+    /// FFmpeg has RGA's scaler (`scale_rkrga`), which Rockchip's decoder
+    /// sends every frame through: without it, MPP decodes nothing. Older
+    /// transcoders lack it (false).
+    #[serde(default)]
+    pub scale_rkrga: bool,
     /// FFmpeg has the `h264_metadata` bitstream filter, which writes the
     /// color primaries `h264_amf` leaves unsaid, and the sample aspect ratio
     /// `h264_rkmpp` does (where that encoder works, only if the filter
@@ -822,6 +827,11 @@ pub struct Capabilities {
     /// it (false).
     #[serde(default)]
     pub rockchip_chip_unknown: bool,
+    /// Where [`Capabilities::rockchip_chip_unknown`], what hides the device
+    /// tree from MPP, as found at the transcoder's start: each has its own
+    /// fix. Older transcoders lack it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rockchip_chip_hidden: Option<ChipHidden>,
     /// Live channels: an MPEG-TS stream sent in as it comes made into a
     /// live HLS stream (`/v1/live`). Older transcoders lack it.
     #[serde(default)]
@@ -1190,6 +1200,27 @@ pub fn default_video_kbps(width: i64, height: i64) -> u32 {
         h if h >= 400 => 1_200,
         _ => 700,
     }
+}
+
+/// Why Rockchip's MPP can't read the device tree it tells the chip by
+/// ([`Capabilities::rockchip_chip_hidden`]).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChipHidden {
+    /// The file is missing or empty, as where Docker hides `/sys/firmware`
+    /// (without `systempaths=unconfined`). That also hides whether a
+    /// security module would refuse it.
+    Masked,
+    /// The file is there and AppArmor refuses reading it, as its profile
+    /// for Docker does (`deny /sys/firmware/** rwklx`).
+    Apparmor,
+    /// The file is there and SELinux refuses reading it: the container's
+    /// label doesn't reach it.
+    Selinux,
+    /// A cause from a later transcoder, which this side doesn't know:
+    /// never sent.
+    #[serde(other)]
+    Unknown,
 }
 
 /// The dynamic range of a transcode of HDR video.
@@ -1989,6 +2020,14 @@ pub struct ErrorBody {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cause a later transcoder sends is read rather than refused, so its
+    /// server still shows the chip (#306).
+    #[test]
+    fn a_chip_cause_from_a_later_transcoder_is_read_as_unknown() {
+        assert_eq!(serde_json::from_str::<ChipHidden>("\"seccomp\"").unwrap(), ChipHidden::Unknown);
+        assert_eq!(serde_json::from_str::<ChipHidden>("\"selinux\"").unwrap(), ChipHidden::Selinux);
+    }
 
     /// An acceleration added after this side was built is read, not
     /// refused: a transcoder newer than its server still says what it has

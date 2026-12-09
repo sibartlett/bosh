@@ -243,6 +243,36 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
 }
 
 #[tokio::test]
+async fn a_channel_a_device_cant_play_with_no_transcoder_says_what_it_cant_play() {
+    let s = server().await;
+    let news = s.channel("News 24").await;
+    let (status, watching) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{watching}");
+    // Once the channel's tables have come, a device that plays its picture
+    // but not its AAC is told so.
+    let body = json!({
+        "device": Uuid::from_u128(2),
+        "profile": { "containers": ["ts"], "video": [{ "codec": "h264" }], "audio_decode": ["ac3"] },
+    });
+    let uri = format!("/api/v1/live/channels/{news}/watch");
+    let mut answer = Value::Null;
+    for _ in 0..200 {
+        let (status, said) = s.json("sam", Method::POST, &uri, Some(body.clone())).await;
+        answer = said;
+        if status == StatusCode::UNPROCESSABLE_ENTITY && answer["details"]["audio"] == "aac" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(answer["code"], "not_playable", "{answer}");
+    assert_eq!(answer["details"], json!({ "video": null, "audio": "aac" }));
+    assert_eq!(
+        answer["message"],
+        "This device can't play the channel's AAC sound, and there's no transcoder to convert it."
+    );
+}
+
+#[tokio::test]
 async fn a_channel_with_no_feed_playing_is_said_to_be_offline() {
     let s = server().await;
     let news = s.channel("News 24").await;

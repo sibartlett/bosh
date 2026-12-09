@@ -711,6 +711,10 @@ Wave 2 settled these:
   (`…/index.m3u8`), one live channel per tuner, shared, fed from the
   buffer, keeping as much as the buffer does. Where there's a
   transcoder, the HLS address comes too, as the raw stream's fallback.
+  With no transcoder, a device that can't play the raw stream is refused
+  `not_playable`; where one of the PMT's codecs is what it lacks, the
+  message names it ("the channel's E-AC-3 sound"), and `details` gives
+  `video` and `audio`, by FFmpeg's names, null for what it plays.
 - **A smaller picture.** A player that can't decode the channel's picture
   as the transcoder makes it (a browser and 4K H.264) asks
   `POST /live/sessions/{id}/smaller`: where the channel's HLS is taller

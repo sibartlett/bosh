@@ -25500,6 +25500,15 @@
           }
         }
       },
+      "ChipHiddenView": {
+        "type": "string",
+        "description": "What hides the device tree from Rockchip's video engines.",
+        "enum": [
+          "masked",
+          "apparmor",
+          "selinux"
+        ]
+      },
       "Choice": {
         "type": "object",
         "required": [
@@ -39679,6 +39688,17 @@
               "type": "string"
             },
             "description": "The hardware video encoders that passed its test, best first:\nFFmpeg's names (`h264_qsv`, `hevc_nvenc`)."
+          },
+          "rockchip_chip_hidden": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChipHiddenView",
+                "description": "Where `rockchip_chip_unknown`, what hides the device tree, each with\nits own fix: `masked` (Docker hides it), `apparmor` or `selinux`\n(that security module refuses reading it). None where the\ntranscoder doesn't say."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rockchip_chip_unknown": {
             "type": "boolean",

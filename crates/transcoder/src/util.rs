@@ -236,6 +236,116 @@ pub fn background_priority(cmd: &mut tokio::process::Command) {
     let _ = cmd;
 }
 
+/// A program and whatever it starts, stopped together.
+///
+/// FFmpeg itself starts nothing on the paths that use this, but the FFmpeg
+/// the transcoder is given may be a script around it (a `.cmd` on Windows,
+/// a wrapper in some images), and killing the script alone leaves the real
+/// FFmpeg running, holding the script's output open. On Unix the program
+/// leads a process group of its own; on Windows it's put in a job object of
+/// its own, which kills its members when closed (jobs nest, so the
+/// transcoder's own job still holds them too).
+///
+/// Dropping it stops them all, unless the program was seen to end on Unix
+/// ([`ended`](Self::ended)), where the group's number may then be reused.
+pub struct ProcessTree {
+    #[cfg(unix)]
+    group: Option<i32>,
+    /// The job's handle (a pointer, kept as a number so that this is `Send`).
+    #[cfg(windows)]
+    job: Option<usize>,
+}
+
+impl ProcessTree {
+    /// Sets `cmd` up to start a tree of its own: a [`command`]'s, before it
+    /// is spawned.
+    pub fn prepare(cmd: &mut tokio::process::Command) {
+        #[cfg(unix)]
+        cmd.process_group(0);
+        #[cfg(not(unix))]
+        let _ = cmd;
+    }
+
+    /// The tree of `child`, spawned from a [`prepare`](Self::prepare)d
+    /// command. On Windows, what it starts before it joins the job (at
+    /// once) is left out, and nothing is when no job can be made.
+    pub fn of(child: &tokio::process::Child) -> Self {
+        #[cfg(unix)]
+        {
+            // Never 0 or below, which would signal the transcoder's own group.
+            Self { group: child.id().and_then(|id| i32::try_from(id).ok()).filter(|&id| id > 0) }
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Foundation::CloseHandle;
+            use windows_sys::Win32::System::JobObjects::{
+                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+            };
+            let Some(process) = child.raw_handle() else { return Self { job: None } };
+            // SAFETY: plain Win32 calls on a job handle owned here (closed
+            // on failure, else by `drop`) and the child's handle, which
+            // `child` keeps open.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return Self { job: None };
+                }
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let configured = SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const info).cast(),
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) != 0;
+                if !configured || AssignProcessToJobObject(job, process.cast()) == 0 {
+                    CloseHandle(job);
+                    return Self { job: None };
+                }
+                Self { job: Some(job as usize) }
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = child;
+            Self {}
+        }
+    }
+
+    /// The program has ended and been waited for: on Unix its process
+    /// group's number is no longer its own to signal, and what it left
+    /// running is left to end. On Windows the job still stops it.
+    pub fn ended(&mut self) {
+        #[cfg(unix)]
+        {
+            self.group = None;
+        }
+    }
+
+    /// Kills the program and everything in its tree, without waiting.
+    pub fn kill(&mut self) {
+        #[cfg(unix)]
+        if let Some(group) = self.group.take() {
+            // SAFETY: a plain signal to the group the program leads, which
+            // it can't have left: it hasn't been waited for yet.
+            unsafe { libc::kill(-group, libc::SIGKILL) };
+        }
+        #[cfg(windows)]
+        if let Some(job) = self.job.take() {
+            // SAFETY: closing the job handle owned here kills its members
+            // (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(job as windows_sys::Win32::Foundation::HANDLE) };
+        }
+    }
+}
+
+impl Drop for ProcessTree {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
 /// Make every child process die with the transcoder, whatever ends it.
 ///
 /// Windows: the transcoder joins a job object that kills all of its members

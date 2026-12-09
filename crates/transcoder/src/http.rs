@@ -221,6 +221,16 @@ async fn set_log(Json(body): Json<LogFilterRequest>) -> Response {
     }
 }
 
+/// The target of a request's span ([`of_request`]), which every filter
+/// keeps at info ([`with_request_span`]).
+const REQUEST_SPAN: &str = "bosh_transcoder::request";
+
+/// `levels` with the request's span kept, whatever they say: lines carry
+/// the request's id at any level (`warn`, `bosh_transcoder=error`).
+pub fn with_request_span(levels: &str) -> String {
+    format!("{levels},{REQUEST_SPAN}=info")
+}
+
 /// The server's request a request is part of (`X-Request-Id`), on every
 /// line it causes, so one request's lines are found in both logs.
 async fn of_request(request: Request, next: Next) -> Response {
@@ -232,7 +242,7 @@ async fn of_request(request: Request, next: Next) -> Response {
         .filter(|id| id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
         .map(str::to_owned);
     match id {
-        Some(id) => next.run(request).instrument(tracing::info_span!("request", id = %id)).await,
+        Some(id) => next.run(request).instrument(tracing::info_span!(target: REQUEST_SPAN, "request", id = %id)).await,
         None => next.run(request).await,
     }
 }
@@ -674,6 +684,22 @@ async fn live_file(State(state): Shared, Path((id, file)): Path<(String, String)
 
 #[cfg(test)]
 mod tests {
+    /// A request's span is kept below info, so its lines still carry its
+    /// id; what else the levels say stands.
+    #[test]
+    fn a_requests_span_is_kept_whatever_the_levels() {
+        use tracing_subscriber::prelude::*;
+        for levels in ["warn", "info,bosh_transcoder=error", "error,hyper=warn"] {
+            let filter = tracing_subscriber::EnvFilter::try_new(super::with_request_span(levels)).unwrap();
+            let subscriber = tracing_subscriber::registry().with(filter);
+            tracing::subscriber::with_default(subscriber, || {
+                let span = tracing::info_span!(target: super::REQUEST_SPAN, "request", id = "r-1");
+                assert!(!span.is_disabled(), "{levels}");
+                assert!(!tracing::enabled!(target: "bosh_transcoder::job", tracing::Level::INFO), "{levels}");
+            });
+        }
+    }
+
     use std::net::SocketAddr;
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

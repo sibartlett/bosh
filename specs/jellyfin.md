@@ -516,7 +516,8 @@ slow on an Apple TV.
   which apps send when they retry after an error, are honored and written
   into the `TranscodingUrl`, where jellyfin-web looks for them: the video
   is converted, to H.264 where the app plays it (it may have failed on
-  HEVC), and the sound is converted, never to its own codec (E-AC-3 becomes
+  HEVC) unless that would lose HDR the app shows, which stays HEVC Main 10,
+  and the sound is converted, never to its own codec (E-AC-3 becomes
   AC-3 or AAC). As in Jellyfin, whether the file plays as it is stays up to
   `EnableDirectPlay`, though `AllowVideoStreamCopy=false` rules it out too.
 - What plays as it is gets `SupportsDirectPlay`; the rest gets a

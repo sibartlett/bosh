@@ -60,13 +60,26 @@ kernel_settings_open() {
     esac
 }
 
-# Said when the server starts: `bosh`, `bosh run`, or flags and then either
-# (not with those that only answer, wherever they are: the version, the
-# help).
-case "${1:-run}" in run | -*) starting=true ;; *) starting=false ;; esac
+# Said when the server starts: `bosh` or `bosh run`, with Bosh's options
+# before or after the command (each takes a value, `--log info` or
+# `--log=info`), but not another command (`bosh --data-dir /x health`), nor
+# with those that only answer, wherever they are: the version, the help.
+starting=true command='' value=false
 for arg in "$@"; do
-    case $arg in -V | --version | -h | --help) starting=false ;; esac
+    if [ "$value" = true ]; then
+        value=false
+        continue
+    fi
+    case $arg in
+        -V | --version | -h | --help) starting=false ;;
+        # The options of Bosh's Flags (crates/bosh/src/config.rs), all taking a value.
+        --data-dir | --listen | --discovery-port | --log | --log-format | --transcoder | --ffmpeg | --ffprobe)
+            value=true ;;
+        -*) ;;
+        *) [ -n "$command" ] || command=$arg ;;
+    esac
 done
+[ "${command:-run}" = run ] || starting=false
 
 [ "$(id -u)" = 0 ] || exec "$bosh" "$@"
 uid=${PUID:-1000} gid=${PGID:-1000}

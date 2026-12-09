@@ -71,18 +71,8 @@ fn pick_intel_node(nodes: &[(String, Option<String>)]) -> Option<String> {
 /// has. In a container it points into `/sys/firmware`, which Docker hides.
 pub const DEVICE_TREE_CHIP: &str = "/proc/device-tree/compatible";
 
-/// Why Rockchip's MPP can't read [`DEVICE_TREE_CHIP`]: each cause has its
-/// own Docker option, which the log names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChipHidden {
-    /// The file is missing or empty, as where Docker hides `/sys/firmware`
-    /// (without `systempaths=unconfined`). That also hides whether AppArmor
-    /// would refuse it.
-    Masked,
-    /// The file is there and reading it is refused, as AppArmor's profile
-    /// for Docker does (`deny /sys/firmware/** rwklx`).
-    Denied,
-}
+/// Why Rockchip's MPP can't read [`DEVICE_TREE_CHIP`].
+pub use transcoder_api::ChipHidden;
 
 /// Rockchip's video engines are here, but MPP can't read which chip they
 /// are on ([`DEVICE_TREE_CHIP`]), and why: it then takes the chip for one
@@ -103,18 +93,33 @@ fn chip_hidden(mpp: &Path, tree: &Path) -> Option<ChipHidden> {
     match std::fs::read(tree) {
         Ok(name) if !name.is_empty() => None,
         Ok(_) => Some(ChipHidden::Masked),
-        Err(e) => Some(hidden_by(e.kind())),
+        Err(e) => Some(hidden_by(e.kind(), &std::fs::read_to_string(SECURITY_LABEL).unwrap_or_default())),
     }
 }
 
-/// What kept the chip's name from being read, by the error: a refusal is
-/// AppArmor's, and anything else is taken for Docker's mask, whose fix
-/// names both options.
-fn hidden_by(error: ErrorKind) -> ChipHidden {
+/// The security module's word on this process: AppArmor's profile
+/// (`docker-default (enforce)`), or SELinux's label
+/// (`system_u:system_r:container_t:s0:c1,c2`).
+const SECURITY_LABEL: &str = "/proc/self/attr/current";
+
+/// What kept the chip's name from being read, by the error and the
+/// process's [`SECURITY_LABEL`]: a refusal is SELinux's where the process
+/// has an SELinux label, else AppArmor's; anything else is taken for
+/// Docker's mask, whose fix names both of Docker's options.
+fn hidden_by(error: ErrorKind, label: &str) -> ChipHidden {
     match error {
-        ErrorKind::PermissionDenied => ChipHidden::Denied,
+        ErrorKind::PermissionDenied if is_selinux_label(label) => ChipHidden::Selinux,
+        ErrorKind::PermissionDenied => ChipHidden::Apparmor,
         _ => ChipHidden::Masked,
     }
+}
+
+/// An SELinux label: user, role, type and level, split by colons
+/// (`system_u:system_r:container_t:s0`). AppArmor's says its mode in
+/// brackets, or is `unconfined`.
+fn is_selinux_label(label: &str) -> bool {
+    let label = label.trim_end_matches(['\0', '\n']);
+    label.split(':').count() >= 4 && !label.contains(' ')
 }
 
 /// What detection's results depend on besides FFmpeg: the render nodes and
@@ -133,7 +138,7 @@ pub fn stamp() -> String {
     let present = |path: &str| if Path::new(path).exists() { "1" } else { "0" };
     // The DMA heaps: the best of them, as MPP takes any it may open.
     let best = |a: &'static str, b: &'static str| {
-        let rank = |s: &str| ["0", "e", "1", "2"].iter().position(|r| *r == s);
+        let rank = |s: &str| ["0", "e", "p", "1", "2"].iter().position(|r| *r == s);
         if rank(b) > rank(a) { b } else { a }
     };
     let heaps = match std::fs::read_dir("/dev/dma_heap") {
@@ -153,28 +158,62 @@ pub fn stamp() -> String {
     )
 }
 
+/// Linux's `EPERM`: what opening a device the container wasn't given
+/// says (its device rules leave it out), where a file's permissions say
+/// `EACCES`. Both are [`ErrorKind::PermissionDenied`].
+const EPERM: i32 = 1;
+
 /// Whether a device opens: 2 where it does, 1 where this user may not open
-/// it (its group not joined), e where it fails otherwise (its driver not
-/// loaded), 0 where it isn't there. Opened and closed at once, as FFmpeg
-/// opens them, with no buffers asked for.
+/// it (its group not joined), p where the container wasn't given it (a
+/// `/dev` shared without `--device`), e where it fails otherwise (its
+/// driver not loaded), 0 where it isn't there. Opened and closed at once,
+/// as FFmpeg opens them, with no buffers asked for.
 fn opens(path: &Path) -> &'static str {
     match std::fs::OpenOptions::new().read(true).write(true).open(path) {
         Ok(_) => "2",
         Err(e) if e.kind() == ErrorKind::NotFound => "0",
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => "1",
-        Err(_) => "e",
+        Err(e) => match closed_by(&e) {
+            Some(Closed::Group) => "1",
+            Some(Closed::NotPassed) => "p",
+            None => "e",
+        },
     }
 }
 
-/// Rockchip's devices that are here but that Bosh may not open: MPP's,
-/// without which nothing is decoded or encoded on the chip, and RGA's,
-/// without which nothing is decoded on it (jobs send every frame from its
-/// decoder through RGA) while MPP still encodes.
-pub fn rockchip_devices_closed() -> Vec<&'static str> {
+/// Why a device that is there didn't open, where Bosh may not open it.
+fn closed_by(e: &std::io::Error) -> Option<Closed> {
+    match e.raw_os_error() {
+        Some(EPERM) => Some(Closed::NotPassed),
+        _ if e.kind() == ErrorKind::PermissionDenied => Some(Closed::Group),
+        _ => None,
+    }
+}
+
+/// Why Bosh may not open one of Rockchip's devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closed {
+    /// The user Bosh runs as isn't in the group that may open it.
+    Group,
+    /// The container wasn't given it: it's in `/dev`, but the container's
+    /// device rules leave it out.
+    NotPassed,
+}
+
+/// Rockchip's devices that are here but that Bosh may not open, and why:
+/// MPP's, without which nothing is decoded or encoded on the chip, and
+/// RGA's, without which nothing is decoded on it (jobs send every frame
+/// from its decoder through RGA) while MPP still encodes.
+pub fn rockchip_devices_closed() -> Vec<(&'static str, Closed)> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
-    ["/dev/mpp_service", "/dev/rga"].into_iter().filter(|device| opens(Path::new(device)) == "1").collect()
+    ["/dev/mpp_service", "/dev/rga"]
+        .into_iter()
+        .filter_map(|device| {
+            let refused = std::fs::OpenOptions::new().read(true).write(true).open(device).err()?;
+            Some((device, closed_by(&refused)?))
+        })
+        .collect()
 }
 
 fn pick_render_node(nodes: &[(String, Option<String>)]) -> String {
@@ -258,13 +297,28 @@ mod tests {
         assert_eq!(chip_hidden(&mpp, &tree), Some(ChipHidden::Masked));
     }
 
+    /// Linux's numbers: Windows' 13 is another error.
+    #[cfg(unix)]
+    #[test]
+    fn a_device_not_passed_is_told_from_one_whose_group_isnt_joined() {
+        assert_eq!(closed_by(&std::io::Error::from_raw_os_error(EPERM)), Some(Closed::NotPassed));
+        // EACCES, 13 on Linux and macOS.
+        assert_eq!(closed_by(&std::io::Error::from_raw_os_error(13)), Some(Closed::Group));
+        assert_eq!(closed_by(&std::io::Error::other("no driver")), None);
+    }
+
     #[test]
     fn a_refused_read_is_told_from_a_masked_file() {
-        // AppArmor refuses the read of a file that is there.
-        assert_eq!(hidden_by(ErrorKind::PermissionDenied), ChipHidden::Denied);
+        // AppArmor refuses the read of a file that is there…
+        for label in ["docker-default (enforce)\n", "", "unconfined\n"] {
+            assert_eq!(hidden_by(ErrorKind::PermissionDenied, label), ChipHidden::Apparmor, "{label:?}");
+        }
+        // …or SELinux, where the process has its label.
+        let selinux = "system_u:system_r:container_t:s0:c123,c456\0";
+        assert_eq!(hidden_by(ErrorKind::PermissionDenied, selinux), ChipHidden::Selinux);
         // Anything else is taken for the mask.
         for other in [ErrorKind::NotFound, ErrorKind::InvalidInput, ErrorKind::Other] {
-            assert_eq!(hidden_by(other), ChipHidden::Masked, "{other:?}");
+            assert_eq!(hidden_by(other, selinux), ChipHidden::Masked, "{other:?}");
         }
     }
 
@@ -283,7 +337,7 @@ mod tests {
         if std::fs::read(&tree).is_ok() {
             return;
         }
-        assert_eq!(chip_hidden(&mpp, &tree), Some(ChipHidden::Denied));
+        assert!(matches!(chip_hidden(&mpp, &tree), Some(ChipHidden::Apparmor | ChipHidden::Selinux)));
     }
 
     #[test]

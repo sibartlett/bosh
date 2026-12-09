@@ -371,6 +371,7 @@ test("playback's limits stay within what they can be, and video conversion turns
 });
 
 test("playback says when Rockchip's engines can't tell their chip, and how to show it to them", async () => {
+  let hidden: string | undefined;
   const view = (unknown: boolean) => ({
     transcoder: {
       version: "1.0",
@@ -379,6 +380,7 @@ test("playback says when Rockchip's engines can't tell their chip, and how to sh
       cores: 8,
       burns_pictures: true,
       rockchip_chip_unknown: unknown,
+      ...(hidden ? { rockchip_chip_hidden: hidden } : {}),
     },
     video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
     streams: { value: 8, set: null, default: 8, at_most: 64 },
@@ -395,6 +397,28 @@ test("playback says when Rockchip's engines can't tell their chip, and how to sh
   expect(within(notice).getByText("systempaths=unconfined").tagName).toBe("CODE");
   expect(within(notice).getByText("apparmor=unconfined").tagName).toBe("CODE");
   expect(within(notice).getByText(/compose\.rockchip\.apparmor\.yaml/)).toBeTruthy();
+
+  // Refused by AppArmor, the file shown already: its option alone.
+  const shown = async () =>
+    (await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).closest(
+      "[role=status]",
+    ) as HTMLElement;
+  cleanup();
+  hidden = "apparmor";
+  start("/settings/playback");
+  const apparmor = await shown();
+  expect(within(apparmor).getByText(/which AppArmor keeps from them/)).toBeTruthy();
+  expect(within(apparmor).getByText("apparmor=unconfined").tagName).toBe("CODE");
+  expect(within(apparmor).queryByText("systempaths=unconfined")).toBeNull();
+
+  // Refused by SELinux: its option, not AppArmor's.
+  cleanup();
+  hidden = "selinux";
+  start("/settings/playback");
+  const selinux = await shown();
+  expect(within(selinux).getByText(/which SELinux keeps from them/)).toBeTruthy();
+  expect(within(selinux).getByText("label=disable").tagName).toBe("CODE");
+  expect(within(selinux).queryByText("apparmor=unconfined")).toBeNull();
 
   // Shown the device tree: no notice.
   cleanup();

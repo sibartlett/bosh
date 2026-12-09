@@ -51,6 +51,7 @@ bosh-transcoder [OPTIONS]
 | `--exit-with-parent` | – | off | Exit when stdin closes (managed mode). |
 | `--redetect` | – | off | Ignore the cached capability detection. |
 | `--log <FILTER>` | `BOSH_LOG` | `info` | Log filter, e.g. `info` or `debug`. |
+| `--log-format <text\|json>` | – | `text` | How log lines are written: for people, or one JSON object each, as the server keeps them. |
 | `--license` | – | – | Print the license notice and exit. |
 
 Other environment variables:
@@ -70,7 +71,12 @@ Other environment variables:
   reads the announced address, speaks to it only if it's a loopback one,
   and restarts the transcoder with backoff (1 s, doubling to a minute) if it
   dies. The transcoder exits with the server; its log is the data folder's
-  `logs/transcoder.log`.
+  `logs/transcoder.log`, written as JSON (`--log-format json`).
+- **Upgrading a transcoder given by hand.** The server starts the one it's
+  given with the flags of its own release: a build from before Settings →
+  Logs refuses `--log-format` and doesn't start, so Playback shows the
+  transcoder down. Upgrade it with the server; the bundled one always
+  matches.
 - **External.** Start the transcoder yourself (on a computer with a GPU, say)
   with its token in `BOSH_TRANSCODER_TOKEN`. The server's setting for its
   address and token comes with Settings → Playback
@@ -941,6 +947,13 @@ N of them use the slowest that makes 2 N times real time alone.
   those of transcoders that are gone (a crash).
 - FFmpeg never outlives the transcoder: on Windows it runs in a kill-on-close
   job object; on Linux every child gets a parent-death signal.
+- An FFmpeg run for its output (a cover, a subtitle track) is stopped when
+  its time runs out or its output grows too large, with whatever it started
+  (the real FFmpeg behind a wrapper script): it leads a process group of its
+  own on Unix and has a kill-on-close job object of its own on Windows. Once
+  it ends by itself, the rest of its output and log is waited for 2 s at
+  most; once stopped, its end is, so that on Windows the files it wrote can
+  be removed.
 - On shutdown (a signal, or stdin closed with `--exit-with-parent`) all jobs
   are stopped, then open requests get 5 s to finish.
 
@@ -1120,10 +1133,12 @@ the start-up test.
   x265), with `-flags:v +low_delay` so forced keyframes land on segment
   boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160;
   where that fails, at 1920×1080 and 1080×1920, each tried again before
-  it's given up (4K too, where 1080p passed). Those that pass are the
-  encoder's `max_sizes` (RK3568's stop at 1080p). One that passes 4K is
-  taken to encode portrait 4K too, untested. Larger output, a job's
-  or a live channel's, goes to the software encoder.
+  it's given up (4K too, where 1080p passed). One that passes 4K is tried
+  at 2160×3840 too; where that fails, its sizes are 3840×2160 and, where it
+  passes, 1080×1920 (a box each, so portrait output within 3840×2160's
+  box, up to 2160 lines, still fits).
+  Those that pass are the encoder's `max_sizes` (RK3568's stop at 1080p).
+  Larger output, a job's or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
   -hwaccel_output_format drm_prime`, then
@@ -1150,13 +1165,18 @@ the start-up test.
   for and those RGA brings to memory in 10 bits
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
   [h264, hevc, hevc10], in 10 bits for tone mapping [hevc10]`), or that it
-  decodes nothing. A Rockchip test that fails is tried again with no other
+  decodes nothing, and why: FFmpeg lacks its decoder (`-hwaccel rkmpp`)
+  or RGA's scaler (`scale_rkrga`, `Capabilities::scale_rkrga`), so no
+  test ran, or no test passed. A Rockchip test that fails is tried again with no other
   test running, and where it fails again the log quotes what FFmpeg said
   (its first line and its last two, without the test folder's path); one
   that didn't finish isn't tried again, which would hold up the start. A
   test clip that can't be made is logged too. Where MPP's or RGA's device
   is there and Bosh may not open it, the log warns at every start, naming
-  the device: a test by hand as root opens it. A job that MPP encodes and
+  the device and the fix: a group to join where opening it is refused
+  (`EACCES`; a test by hand as root opens it), or the device to pass to
+  the container where the container's device rules refuse it (`EPERM`: a
+  `/dev` shared without `--device`). A job that MPP encodes and
   the CPU decodes says why among its warnings (`decoding on the CPU: the
   video is interlaced`, or that MPP can't read the device tree); the log's
   line for a new job names the source's HDR, its decoder and the warnings.
@@ -1168,12 +1188,15 @@ the start-up test.
   start-up test (not one copied or encoded in software); `probe_version` stays 1, so the server's stored
   probes aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
-  saying it was decoding the video that failed (its decoder's or input
-  stream's errors, `-hwaccel rkmpp` not setting up, MPP's `errinfo` frame)
+  saying it was decoding the video that failed (any error from the video's
+  decoder, told by FFmpeg's log context, `[vist#0:0/…] [dec:…]`, from 7.0
+  on, whatever it says; else its input stream's errors, `-hwaccel rkmpp`
+  not setting up, MPP's `errinfo` frame)
   or crashing (`SIGSEGV`, `SIGBUS`, `SIGABRT`, `SIGILL`, `SIGFPE`, not `SIGKILL`), hands
   decoding to the CPU, not counted against the segment. Another failure (a read
   error, a share slow to answer) leaves MPP decoding, counted as on other
-  GPUs. The hardware encoder failing next undoes it only after a crash. A conversion failing before
+  GPUs. The hardware encoder failing in the next process to end by itself
+  (not one stopped for a seek) undoes it, only after a crash. A conversion failing before
   its first frame retries once on the CPU.
 - **The chip's name.** MPP tells which chip it runs on, and so which
   codecs it has, only from `/proc/device-tree/compatible`, which points
@@ -1191,7 +1214,11 @@ the start-up test.
   is `systempaths=unconfined`, and `apparmor=unconfined` with it for a
   host with AppArmor, whose refusal Docker's mask hides. Where the file is
   there and reading it is refused, as AppArmor's profile for Docker does,
-  it is `apparmor=unconfined` alone. Whether the file can be read is part
+  it is `apparmor=unconfined` alone; where the transcoder runs with an
+  SELinux label (`/proc/self/attr/current`, `system_u:system_r:container_t:…`),
+  SELinux refused it, and it is `label=disable`. The cause, found at every
+  start, is `rockchip_chip_hidden` (`masked`, `apparmor`, `selinux`), so
+  the notice names the same option as the log. Whether the file can be read is part
   of the cached capabilities' key, so they are tested again once it can.
 - A transcoder with Rockchip MPP needs a server that knows it: update the
   server first. Servers from this one on read an `accel` they don't know

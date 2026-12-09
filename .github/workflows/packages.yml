@@ -299,6 +299,9 @@ jobs:
           logged root-unmasked "$warning" ||
             { docker logs root-unmasked; fail "no warning as root with systempaths=unconfined"; }
           docker rm -f root-unmasked
+          # Another command after Bosh's options doesn't start the server: no warning.
+          said=$(docker run --rm -e PUID=0 --security-opt systempaths=unconfined bosh:local --data-dir /config health 2>&1 || :)
+          ! grep "$warning" <<<"$said" >/dev/null || fail "the warning for a command that isn't the server: $said"
           # Docker's defaults: by Bosh's own lines, the warning would be there.
           docker run -d --name root-masked -e PUID=0 bosh:local
           for _ in $(seq 30); do

@@ -123,6 +123,25 @@ pub struct Plays {
     pub max_height: Option<u32>,
 }
 
+/// What of a channel the device doesn't play as it comes, by FFmpeg's
+/// names (`eac3`): nothing known where the device takes no raw stream or
+/// the channel's codecs haven't come yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unplayed {
+    pub video: Option<&'static str>,
+    pub audio: Option<&'static str>,
+}
+
+impl Unplayed {
+    fn of(plays: &Plays, codecs: Option<live_api::ts::Codecs>) -> Self {
+        let Some(codecs) = codecs.filter(|_| plays.ts) else {
+            return Self::default();
+        };
+        let unplayed = |codec: Option<&'static str>, plays: &[String]| codec.filter(|c| !plays.iter().any(|p| p == c));
+        Self { video: unplayed(codecs.video, &plays.video), audio: unplayed(codecs.audio, &plays.audio) }
+    }
+}
+
 /// Asking to watch a channel.
 #[derive(Debug, Clone)]
 pub struct Watch {
@@ -300,9 +319,10 @@ pub enum TuneError {
     /// The connection asked for can't be taken over by them.
     #[error("that connection can't be taken over")]
     NotYours,
-    /// The device plays no raw stream, and there's no transcoder for HLS.
+    /// The device plays no raw stream, and there's no transcoder for HLS:
+    /// the channel's codecs it doesn't play, where they're known.
     #[error("there's no transcoder to send the channel")]
-    NoTranscoder,
+    NoTranscoder(Unplayed),
     /// A later change of channel on the device played first: it stays.
     #[error("a later channel took the device")]
     Replaced,
@@ -543,12 +563,11 @@ impl Tuning {
         let transcoder = inner.transcoder();
         // What the channel carries is known from its PMT; not known yet,
         // HLS where there's a transcoder, which plays anything.
+        let codecs = tuner.buffer.codecs();
+        let unplayed = Unplayed::of(&watch.plays, codecs.clone());
         let plays_raw = watch.plays.ts
-            && match tuner.buffer.codecs() {
-                Some(c) => {
-                    c.video.is_none_or(|v| watch.plays.video.iter().any(|w| w == v))
-                        && c.audio.is_none_or(|a| watch.plays.audio.iter().any(|w| w == a))
-                }
+            && match codecs {
+                Some(_) => unplayed == Unplayed::default(),
                 None => transcoder.is_none(),
             };
         let delivery = if plays_raw {
@@ -557,7 +576,7 @@ impl Tuning {
             Delivery::Hls
         } else {
             inner.linger_if_unwatched(&tuner);
-            return Err(TuneError::NoTranscoder);
+            return Err(TuneError::NoTranscoder(unplayed));
         };
         // The channel plays: a film on the device ends now, before the
         // channel's HLS needs the transcoder its conversion holds (a box
@@ -591,7 +610,7 @@ impl Tuning {
         {
             tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
             inner.linger_if_unwatched(&tuner);
-            return Err(TuneError::NoTranscoder);
+            return Err(TuneError::NoTranscoder(Unplayed::default()));
         }
         let id = inner.context.new_id();
         let key = stream_key(&inner.context);
