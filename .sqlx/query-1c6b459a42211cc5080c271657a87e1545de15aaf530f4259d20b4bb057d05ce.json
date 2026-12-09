@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.probe AS \"probe!: String\" FROM copy_parts p JOIN files f ON f.id = p.file_id\n               WHERE p.copy_id = ?1 AND f.probe IS NOT NULL ORDER BY p.position LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "probe!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "probe"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1c6b459a42211cc5080c271657a87e1545de15aaf530f4259d20b4bb057d05ce"
+}

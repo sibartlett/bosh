@@ -1154,12 +1154,50 @@ pub(crate) async fn stream(
         Ok(Path((key, file))) => serve(&state, &method, &headers, &key, &file).await,
         Err(_) => ApiError::not_found().into_response(),
     };
-    let headers = response.headers_mut();
+    keyed_cors(response.headers_mut());
+    response
+}
+
+/// A keyed address answers any origin: the key is what opens it.
+pub(crate) fn keyed_cors(headers: &mut HeaderMap) {
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
         HeaderValue::from_static("content-length, content-range, accept-ranges, x-bosh-complete"),
     );
+}
+
+/// The bytes a request's `Range` asks of a file `size` bytes long: `None`
+/// for the whole file, or the 416 answer for a range past its end.
+pub(crate) fn wanted(headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, Box<Response>> {
+    match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
+        None | Some(Ranged::Whole) => Ok(None),
+        Some(Ranged::Part(part)) => Ok(Some(part)),
+        Some(Ranged::Past) => {
+            let mut response = ApiError::new(ErrorCode::BadRequest, "play.rangePastTheEnd").into_response();
+            *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
+            if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
+                response.headers_mut().insert(header::CONTENT_RANGE, value);
+            }
+            Err(Box::new(response))
+        }
+    }
+}
+
+/// A file's answer: the whole of it (200) or the range asked for (206),
+/// with its type, length and range.
+pub(crate) fn file_answer(body: Body, size: u64, part: Option<&Range<u64>>, content_type: &'static str) -> Response {
+    let mut response = Response::new(body);
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(part.map_or(size, |p| p.end - p.start)));
+    if let Some(part) = part {
+        if let Ok(value) = HeaderValue::from_str(&format!("bytes {}-{}/{size}", part.start, part.end - 1)) {
+            headers.insert(header::CONTENT_RANGE, value);
+        }
+        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+    }
     response
 }
 
@@ -1216,26 +1254,14 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
             response
         }
         StreamAnswer::File { source, path, size, content_type, cut } => {
-            let range = match headers.get(header::RANGE).map(|v| range(v.as_bytes(), size)) {
-                None | Some(Ranged::Whole) => None,
-                Some(Ranged::Part(part)) => Some(part),
-                Some(Ranged::Past) => {
-                    let mut response = ApiError::new(ErrorCode::BadRequest, "play.rangePastTheEnd").into_response();
-                    *response.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
-                    if let Ok(value) = HeaderValue::from_str(&format!("bytes */{size}")) {
-                        response.headers_mut().insert(header::CONTENT_RANGE, value);
-                    }
-                    return response;
-                }
-            };
-            let (status, read, length) = match &range {
-                Some(part) => (StatusCode::PARTIAL_CONTENT, Some(part.clone()), part.end - part.start),
-                None => (StatusCode::OK, None, size),
+            let range = match wanted(headers, size) {
+                Ok(range) => range,
+                Err(response) => return *response,
             };
             let body = if method == Method::HEAD {
                 Body::empty()
             } else {
-                match source.read(&path, read).await {
+                match source.read(&path, range.clone()).await {
                     // Stopped short once the profile's limits end the session.
                     Ok(bytes) => Body::from_stream(cut.guard(bytes.map_err(io::Error::other))),
                     Err(SourceError::NotFound) => return ApiError::not_found().into_response(),
@@ -1245,18 +1271,7 @@ async fn serve(state: &AppState, method: &Method, headers: &HeaderMap, key: &str
                     }
                 }
             };
-            let mut response = Response::new(body);
-            *response.status_mut() = status;
-            let headers = response.headers_mut();
-            headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
-            headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-            headers.insert(header::CONTENT_LENGTH, HeaderValue::from(length));
-            if let Some(part) = range
-                && let Ok(value) = HeaderValue::from_str(&format!("bytes {}-{}/{size}", part.start, part.end - 1))
-            {
-                headers.insert(header::CONTENT_RANGE, value);
-            }
-            response
+            file_answer(body, size, range.as_ref(), content_type)
         }
     }
 }

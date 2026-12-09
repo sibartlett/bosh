@@ -183,6 +183,11 @@ pub enum EventType {
     /// as the play answer gives them. The seek bar's preview has a picture
     /// from then on (playback.md#progress-and-markers).
     PreviewsReady,
+    /// Some of the profile's converted downloads changed (sent to that
+    /// profile alone): their ids, `downloads`. Asked for, converting, made,
+    /// collected, removed or failed; the list is asked for again
+    /// (playback.md#converted-downloads).
+    ConversionChanged,
 }
 
 impl EventType {
@@ -208,6 +213,7 @@ impl EventType {
             Self::RecordingChanged => "recording_changed",
             Self::ScheduleChanged => "schedule_changed",
             Self::PreviewsReady => "previews_ready",
+            Self::ConversionChanged => "conversion_changed",
         }
     }
 }
@@ -370,6 +376,15 @@ impl Event {
         data.insert("session".to_owned(), Value::from(session.to_string()));
         data.insert("previews".to_owned(), serde_json::to_value(previews).unwrap_or_default());
         Self::new(EventType::PreviewsReady, Audience::Profile(profile), data)
+    }
+
+    /// Some of a profile's converted downloads changed: `conversion_changed`,
+    /// to that profile alone.
+    pub(crate) fn conversion_changed(changed: &playback::downloads::Changed) -> Self {
+        let mut data = Map::new();
+        let ids: Vec<Value> = changed.downloads.iter().map(|id| Value::from(id.to_string())).collect();
+        data.insert("downloads".to_owned(), Value::from(ids));
+        Self::new(EventType::ConversionChanged, Audience::Profile(changed.profile), data)
     }
 
     /// A profile's appearance or picture changed: `profile_changed`, to

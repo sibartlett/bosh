@@ -2461,7 +2461,8 @@ impl Playback {
         })
     }
 
-    fn new_key(&self) -> String {
+    /// A new key for a keyed address: random, in hex.
+    pub(crate) fn new_key(&self) -> String {
         let mut bytes = [0u8; KEY_BYTES];
         self.inner.context.random().fill(&mut bytes);
         bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -3894,6 +3895,18 @@ impl Playback {
         &self.inner.context
     }
 
+    pub(crate) fn catalog(&self) -> &Catalog {
+        &self.inner.catalog
+    }
+
+    pub(crate) fn connections(&self) -> &Connections {
+        &self.inner.connections
+    }
+
+    pub(crate) fn transcoders(&self) -> &Transcoders {
+        &self.inner.transcoders
+    }
+
     /// The time of day, in ms since 1970.
     pub(crate) fn wall_ms(&self) -> i64 {
         self.inner.context.now_ms()
@@ -4623,7 +4636,7 @@ fn body_of(response: reqwest::Response) -> BoxStream<'static, Result<Bytes, io::
 /// Where the transcoder reads a file it's been located at: a path, or an
 /// address of plain HTTP; `None` for the read proxy, which isn't built, as
 /// no backend needs it yet.
-fn for_transcoder(locator: Locator) -> Option<String> {
+pub(crate) fn for_transcoder(locator: Locator) -> Option<String> {
     match locator {
         Locator::Path(path) => path.into_os_string().into_string().ok(),
         Locator::Url { url, .. } if url.scheme() == "http" => Some(url.to_string()),

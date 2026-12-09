@@ -36,6 +36,21 @@
     "pinLocked": "This profile's PIN stopped working after too many wrong tries. Its account's main profile can set it again.",
     "pinDigits": "A PIN is 4 to 6 digits."
   },
+  "downloads": {
+    "notARequest": "The body isn't a download request.",
+    "notADevice": "The body isn't a device.",
+    "notAReport": "The body isn't a report.",
+    "works": "Ask for 1 to 100 titles at once.",
+    "copyOfOne": "A copy can be chosen for one title only.",
+    "deviceName": "A device's name is 1 to 80 characters.",
+    "notOffered": "No copy of this can be downloaded.",
+    "limit": "You have as many downloads waiting as you may. Remove one, or wait for one to reach its device.",
+    "tooManyDevices": "This account has as many devices as it may.",
+    "notNow": "That can't change now.",
+    "tooManyPlays": "Send 500 plays at most at once.",
+    "notYet": "Downloads aren't available yet. Try again.",
+    "unreadable": "Downloads can't be read now. Try again."
+  },
   "play": {
     "notARequest": "The body isn't a play request.",
     "notAReport": "The body isn't a report.",

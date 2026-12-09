@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET state = 'failed', error = ?2, progress = 0 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "58633b2e229384f292e0f0bb2b0fffadd288e6602c4706f647138c4a4d334434"
+}

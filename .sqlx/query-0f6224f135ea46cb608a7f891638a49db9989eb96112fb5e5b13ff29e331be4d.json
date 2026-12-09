@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_keys WHERE download_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0f6224f135ea46cb608a7f891638a49db9989eb96112fb5e5b13ff29e331be4d"
+}

@@ -1,8 +1,7 @@
 # Offline downloads in the web client
 
-Status: **under consideration** ([PLAN.md](../../PLAN.md#under-consideration)).
-Not committed; kept as a design so the decision to take it on starts from
-something. Builds on converted downloads
+Status: **taken on** 2026-12-09, as phase 1f ([PLAN.md](../../PLAN.md#phases)); the server half now lives in [playback.md](../playback.md#converted-downloads).
+Builds on converted downloads
 ([playback.md](../playback.md#converted-downloads)), designed for the
 native apps of phase 6, and brings them forward to the server so the web
 client can use them first.

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT turn_of AS \"turn?: Uuid\" FROM download_files WHERE id = ?1 AND state IN ('ready', 'failed')",
+  "describe": {
+    "columns": [
+      {
+        "name": "turn?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "turn_of"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "812968312630772991d71d444e515275a99594e56eadf289e3d11d08d0ada6ef"
+}

@@ -166,7 +166,7 @@ Two places, each for its own kind of setting:
   generated/ab/<fingerprint>-<size>/
                         seek previews, chapter pictures, frame grabs, markers' audio prints
   subtitles/<file id>/  subtitles people uploaded
-  conversions/          converted downloads, kept a week (playback.md)
+  conversions/          converted downloads, until their devices collect them (playback.md)
   recordings/           where Live TV records, unless a library's folder is chosen
   backups/              backups, unless another folder is chosen
   places/               the downloaded country list, while places are on
@@ -692,8 +692,11 @@ As Pley's: after scans that removed something, once a day, and on demand
 
 - Pictures and generated files nothing uses any more are removed, never
   younger than an hour, nor any handed out in the last hour.
-- Converted downloads go 7 days after they're ready
-  ([playback.md](playback.md#converted-downloads)).
+- A converted download's file goes once every download that uses it is
+  on its device or ended, and a file nobody has collected goes 7 days
+  after it's ready, its downloads waiting for their device (the grace
+  period is still to build;
+  [playback.md](playback.md#converted-downloads)).
 - Uploaded subtitles go when their file's copy goes (a day after the
   file goes missing; [scanning.md](scanning.md#finding-changes)).
 - `cache/` by age, each kind with its own (resized pictures 30 days,

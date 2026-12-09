@@ -352,6 +352,12 @@ playlists) fetch media without setting headers, so media is reached by
   them).
 - A keyed address gives only what it names, to anyone holding it, while
   its sign-in works. It never opens anything else.
+- A converted download's file and subtitles are at
+  `/downloads/{key}/…`, with a random key stored only as its SHA-256,
+  a new one given at each check-in of the device's, each lasting 24
+  hours. Each fetch checks again that the profile
+  may see the work and the copy's library, and download; one that may not gets `not_found`
+  ([playback.md](playback.md#converted-downloads)).
 - Pictures by hash are cached for a long time
   (`Cache-Control: public, max-age=31536000, immutable` under the key);
   a changed picture has a new hash and so a new address.
@@ -410,6 +416,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - A file's seek previews made while a session plays it give that
   session's client `previews_ready` with its `session` and `previews`
   ([playback.md](playback.md#progress-and-markers)).
+- When a profile's converted downloads change (asked for, converted,
+  ready, collected, ended), that profile's clients get
+  `conversion_changed` with the `downloads` that changed
+  ([playback.md](playback.md#converted-downloads)).
 - When a library is added, changed or removed, those who see it get
   `library_changed` with its `library`. When works change after their
   scan, as matching finds them, they're refreshed in their library's
@@ -843,7 +853,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
-| Converted downloads | `/conversions/…` | [playback.md](playback.md#converted-downloads) |
+| Converted downloads | `/conversions/…`, `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…` | [playback.md](playback.md#converted-downloads) |
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |

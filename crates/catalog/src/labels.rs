@@ -195,6 +195,40 @@ impl Catalog {
         Ok(seen.into_iter().collect())
     }
 
+    /// Which of `copies` `access` doesn't reach: each with a part in a
+    /// library it doesn't see, so [`Catalog::work_to_play`] doesn't offer
+    /// it; and with `gone_too`, each gone, whose library can't be told.
+    /// An access that sees every library reaches them all. Their works
+    /// are checked apart ([`Catalog::sees_all`]).
+    pub async fn copies_out_of_reach(
+        &self,
+        access: &Access,
+        copies: &[Uuid],
+        gone_too: bool,
+    ) -> Result<HashSet<Uuid>, CatalogError> {
+        if copies.is_empty() || access.libraries_json().is_none() {
+            return Ok(HashSet::new());
+        }
+        let ids = serde_json::to_string(&copies.iter().map(|c| c.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".into());
+        let libraries = access.libraries_json();
+        let out_of_reach = sqlx::query_scalar!(
+            r#"SELECT a.id AS "id!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?1)) a
+               LEFT JOIN copies c ON c.id = a.id
+               WHERE (c.id IS NULL AND ?3)
+                  OR EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id
+                             JOIN locations m ON m.id = g.location_id
+                             WHERE q.copy_id = c.id
+                               AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2)))"#,
+            ids,
+            libraries,
+            gone_too
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(out_of_reach.into_iter().collect())
+    }
+
     /// How many top-level works (movies, shows…) `access` sees, and how
     /// many there are in every library.
     pub async fn seen_count(&self, access: &Access) -> Result<(i64, i64), CatalogError> {

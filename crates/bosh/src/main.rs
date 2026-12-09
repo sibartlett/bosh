@@ -375,6 +375,9 @@ fn run_once(
             folder.path().join("generated"),
         );
         playback.set_previews(previews.clone());
+        // Converted downloads (playback.md#converted-downloads), made by the
+        // transcoder and kept in `conversions/` (ops.md#the-data-folder).
+        let downloads = playback::Downloads::new(playback.clone(), folder.path().join("conversions"));
         // Scans and probes of a location hold its storage as its seek
         // previews do: a hard disk is read for one of them at once.
         let storage: jobs::StorageClaims = {
@@ -519,8 +522,14 @@ fn run_once(
             .handler(previews.clone())
             .schedule(playback::Previews::schedule())
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
+            .handler(downloads.handler())
+            .capacity(playback::downloads::TRANSCODER_SLOT, playback::downloads::AT_ONCE)
             .build();
         previews.set_jobs(jobs.clone());
+        downloads.set_jobs(jobs.clone());
+        if let Err(err) = downloads.resume().await {
+            tracing::error!("converted downloads waiting their turn can't be queued: {err}");
+        }
         // A picture found gone from `blobs/` as it's served, by the API or
         // the Jellyfin-compatible API, is fetched again.
         blobs.on_missing(scan::artwork::BlobRepair::new(catalog.clone(), jobs.clone()));
@@ -608,7 +617,8 @@ fn run_once(
         .with_tuning(tuning.clone())
         .with_recordings(recordings.clone())
         .with_previews(previews.clone())
-        .with_trusted_proxies(config.trusted_proxies.clone());
+        .with_trusted_proxies(config.trusted_proxies.clone())
+        .with_downloads(downloads);
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when
@@ -691,6 +701,7 @@ fn run_once(
         tokio::spawn(api.send_live_endings(tuning.endings()));
         tokio::spawn(api.send_cast_stops());
         tokio::spawn(api.clone().send_previews_ready());
+        tokio::spawn(api.clone().send_download_changes());
         tokio::spawn(api.send_recording_changes(recordings.changes()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));

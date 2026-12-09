@@ -12,6 +12,7 @@ mod bench;
 mod cast;
 mod collections;
 mod connections;
+mod downloads;
 mod household;
 mod libraries;
 mod limits;

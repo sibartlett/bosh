@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (\n                   SELECT 1 FROM downloads WHERE file_id = ?1\n                       AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))\n               RETURNING subtitles, turn_of AS \"turn_of?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "subtitles",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "subtitles"
+          }
+        }
+      },
+      {
+        "name": "turn_of?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "turn_of"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "c82d66d7ed8a39eb177b83abb9ef2fb1a05ddfb0d6902ea66d7ed4d77cf23719"
+}

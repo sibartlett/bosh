@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT 1 AS \"x!: i64\" FROM work_states\n                             WHERE profile_id = ?1 AND work_id = ?2 AND last_watched >= ?3\n                           UNION ALL\n                           SELECT 1 FROM progress WHERE profile_id = ?1 AND work_id = ?2 AND updated >= ?3\n                           LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "x!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "14f69cae4be2363b314c5b841382b808180afd666ad14e7538f6c8dd7360e44e"
+}

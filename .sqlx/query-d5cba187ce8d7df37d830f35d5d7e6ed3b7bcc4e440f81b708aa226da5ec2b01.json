@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT a.id AS \"id!: Uuid\" FROM (SELECT unhex(value) AS id FROM json_each(?1)) a\n               LEFT JOIN copies c ON c.id = a.id\n               WHERE (c.id IS NULL AND ?3)\n                  OR EXISTS (SELECT 1 FROM copy_parts q JOIN files g ON g.id = q.file_id\n                             JOIN locations m ON m.id = g.location_id\n                             WHERE q.copy_id = c.id\n                               AND m.library_id NOT IN (SELECT unhex(value) FROM json_each(?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d5cba187ce8d7df37d830f35d5d7e6ed3b7bcc4e440f81b708aa226da5ec2b01"
+}
