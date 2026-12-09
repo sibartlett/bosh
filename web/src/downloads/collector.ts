@@ -15,7 +15,7 @@ import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { deviceName, noteLastHere } from "./device";
 import { OPEN, pathOf } from "./nudges";
-import { keepSubscribed } from "./push";
+import { keepSubscribed, leavePush } from "./push";
 import {
   ART,
   expired,
@@ -333,6 +333,7 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   await Promise.race([late?.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, 3000)))]);
   clearTimeout(timer);
   if (mine) await sendPlayed(mine.profile).catch(() => undefined);
+  await leavePush().catch(() => undefined);
   let out: T;
   try {
     out = await signOut();

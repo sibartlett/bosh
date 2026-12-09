@@ -67,6 +67,9 @@ describe("a nudge pushed", () => {
       "javascript:alert(1)",
       "downloads",
       "/api/v1/me",
+      "/api",
+      "//[",
+      "/\\[",
       "/../api/v1/me",
       null,
       undefined,
@@ -79,8 +82,9 @@ describe("a nudge pushed", () => {
 });
 
 describe("a nudge tapped", () => {
-  const window = (focused: boolean) => ({
+  const window = (focused: boolean, url = `${origin}/`) => ({
     focused,
+    url,
     focus: vi.fn(async () => undefined),
     postMessage: vi.fn(),
   });
@@ -99,6 +103,14 @@ describe("a nudge tapped", () => {
     const open = { ...window(false), focus: vi.fn(() => Promise.reject(new Error("no"))) };
     await openAt({ matchAll: async () => [open], openWindow: vi.fn() }, "/downloads");
     expect(open.postMessage).toHaveBeenCalledWith({ type: OPEN, link: "/downloads" });
+  });
+
+  it("passes over the demo's windows", async () => {
+    const demo = window(true, `${origin}/demo/`);
+    const openWindow = vi.fn(async () => null);
+    await openAt({ matchAll: async () => [demo], openWindow }, "/downloads");
+    expect(demo.postMessage).not.toHaveBeenCalled();
+    expect(openWindow).toHaveBeenCalledWith("/downloads");
   });
 
   it("opens Bosh at Downloads when it isn't open", async () => {
@@ -189,25 +201,11 @@ describe("subscribing", () => {
     expect(sent).toHaveLength(1);
   });
 
-  describe("as the app opens", () => {
-    it("leaves a subscription both the server and the browser still have", async () => {
-      const { here, sent } = place({ had: subscription(), subscribed: true });
-      expect(await subscribeHere(here, device, true)).toBe(true);
-      expect(sent.map((s) => s.method)).toEqual(["GET"]);
-    });
-
-    it("subscribes again where the server's lapsed", async () => {
-      const { here, sent } = place({ had: subscription(), subscribed: false });
-      await subscribeHere(here, device, true);
-      expect(sent.map((s) => s.method)).toEqual(["GET", "POST"]);
-    });
-
-    it("subscribes again where the browser's lapsed", async () => {
-      const { here, sent, pushManager } = place({ had: null, subscribed: true });
-      await subscribeHere(here, device, true);
-      expect(pushManager.subscribe).toHaveBeenCalled();
-      expect(sent.map((s) => s.method)).toEqual(["GET", "POST"]);
-    });
+  it("sends it again where the server has one already, as it can't say which", async () => {
+    const { here, sent, pushManager } = place({ had: subscription(), subscribed: true });
+    expect(await subscribeHere(here, device)).toBe(true);
+    expect(pushManager.subscribe).not.toHaveBeenCalled();
+    expect(sent.map((s) => s.method)).toEqual(["GET", "POST"]);
   });
 });
 

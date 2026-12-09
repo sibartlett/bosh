@@ -226,8 +226,8 @@ pub(crate) async fn unsubscribe(
     }
 }
 
-/// The message pushed: what the web client's service worker shows, opens
-/// and, on Android, starts a Background Fetch from. Never a title, a key
+/// The message pushed: what the web client's service worker shows and
+/// opens at a tap. Never a title, a key
 /// or an address with a key in it (api.md#web-push-messages).
 #[derive(Serialize)]
 struct Message {
@@ -246,8 +246,8 @@ struct Message {
     /// The device it's for, and the profile to check in as.
     device: Uuid,
     profile: Uuid,
-    /// Ready downloads, and their files' sizes together, for a Background
-    /// Fetch's progress.
+    /// Ready downloads, and their files' sizes together (not used by the
+    /// web client yet: its check-in starts any Background Fetch).
     count: usize,
     bytes: u64,
     /// For `failed`, when they all failed for one reason: `conversion`

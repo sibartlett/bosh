@@ -33,6 +33,7 @@ import { ChoosePasswordPage } from "./signin/ChoosePassword";
 import { SignInPage } from "./signin/SignInPage";
 import { ProfilePinPage, WhoIsWatchingPage } from "./signin/WhoIsWatching";
 import { WorkPage } from "./work";
+import { useOpenedFromNudges } from "./downloads/collector";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings, Activity, Account and Live TV load on demand
@@ -54,6 +55,8 @@ export function App() {
   useTvFocus();
   // Drawn again when a controller turns TV mode on: pages read it as they draw.
   useTvMode();
+  // A nudge tapped while Bosh is open, on any page: to Downloads.
+  useOpenedFromNudges();
   return (
     <SharedEvents>
       <Pages />

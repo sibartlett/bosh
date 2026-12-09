@@ -51,8 +51,13 @@ export function readNudge(data: { json(): unknown } | null): Nudge {
 export function pathOf(link: unknown): string {
   if (typeof link !== "string" || !link.startsWith("/")) return DOWNLOADS;
   const base = "https://bosh.invalid";
-  const url = new URL(link, base);
-  if (url.origin !== base || url.pathname.startsWith("/api/")) return DOWNLOADS;
+  let url: URL;
+  try {
+    url = new URL(link, base);
+  } catch {
+    return DOWNLOADS;
+  }
+  if (url.origin !== base || url.pathname === "/api" || url.pathname.startsWith("/api/")) return DOWNLOADS;
   return url.pathname + url.search + url.hash;
 }
 
@@ -80,18 +85,20 @@ interface WindowLike {
   postMessage(message: unknown): void;
 }
 interface ClientsLike {
-  matchAll(options: { type: "window" }): Promise<readonly WindowLike[]>;
+  matchAll(options: { type: "window"; includeUncontrolled: true }): Promise<readonly (WindowLike & { url: string })[]>;
   openWindow(url: string): Promise<unknown>;
 }
 
 /**
  * A tap: Bosh open already is shown, the focused window first, and told to
  * go to `link`, where it checks in and collects; else it's opened there,
- * and checks in as it opens. Only the worker's own pages are open windows
- * of its, so a page told is one of this build's.
+ * and checks in as it opens. A page not yet the worker's (the first a
+ * browser loaded) counts too; the demo's, under `/demo/`, doesn't.
  */
 export async function openAt(clients: ClientsLike, link: string): Promise<void> {
-  const windows = await clients.matchAll({ type: "window" });
+  const windows = (await clients.matchAll({ type: "window", includeUncontrolled: true })).filter(
+    (w) => !new URL(w.url).pathname.startsWith("/demo/"),
+  );
   const open = windows.find((w) => w.focused) ?? windows[0];
   if (!open) {
     await clients.openWindow(link);
@@ -113,11 +120,11 @@ export interface Subscribing {
  * This browser subscribed for the signed-in profile on `device`, where
  * the server takes subscriptions: with the server's key, the browser's
  * subscription made again where it was made with another (the server's
- * keys made anew); then sent. With `lapsed`, only where the server has
- * none for the profile here, or the browser has none: what opening the
- * app does. True when the server has it.
+ * keys made anew); then sent, each time, as the server's `subscribed`
+ * says only that it has one for the profile here, not which. True when
+ * the server has it.
  */
-export async function subscribeHere(place: Subscribing, device: string, lapsed = false): Promise<boolean> {
+export async function subscribeHere(place: Subscribing, device: string): Promise<boolean> {
   const [asked, had] = await Promise.all([
     place.fetch(
       new Request(`${place.origin}${ROUTE}?device=${encodeURIComponent(device)}`, { credentials: "same-origin" }),
@@ -125,7 +132,7 @@ export async function subscribeHere(place: Subscribing, device: string, lapsed =
     place.pushManager.getSubscription(),
   ]);
   if (!asked.ok) return false;
-  const { public_key: publicKey, subscribed } = (await asked.json()) as { public_key?: string; subscribed?: boolean };
+  const { public_key: publicKey } = (await asked.json()) as { public_key?: string };
   if (!publicKey) return false;
   const key = base64Url(publicKey);
   let subscription = had;
@@ -134,7 +141,6 @@ export async function subscribeHere(place: Subscribing, device: string, lapsed =
     await subscription.unsubscribe().catch(() => false);
     subscription = null;
   }
-  if (lapsed && subscribed && subscription) return true;
   subscription ??= await place.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   const sent = await place.fetch(
     new Request(`${place.origin}${ROUTE}`, {

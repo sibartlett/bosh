@@ -71,35 +71,49 @@ export async function refusePush(): Promise<void> {
   await unsubscribe();
 }
 
-async function here(): Promise<Subscribing> {
-  const registration = await navigator.serviceWorker.ready;
+/** The worker's push manager, where a worker is active (never waiting for one that may not come). */
+async function here(): Promise<Subscribing | null> {
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  if (!registration?.active) return null;
   return { pushManager: registration.pushManager, fetch: fetchApi, origin: location.origin };
 }
 
 /**
  * The browser's subscription, sent to the server for the profile on this
- * device; with `lapsed`, only where the server or the browser no longer
- * has it. Where the server can't take it (no push yet, a device it
- * doesn't know), nothing more is done.
+ * device. Where the server can't take it (no push yet, a device it
+ * doesn't know), or there's no worker yet, nothing more is done.
  */
-export async function subscribe(lapsed = false): Promise<void> {
+async function subscribe(): Promise<void> {
   const device = deviceId();
   try {
-    if (await subscribeHere(await here(), device, lapsed)) await notePushDevice(device);
+    const place = await here();
+    if (place && (await subscribeHere(place, device))) await notePushDevice(device);
   } catch {
-    // The browser refused, or the server couldn't be reached: asked again at the next opening.
+    // The browser refused, or the server couldn't be reached: sent again at the next opening.
   }
 }
 
 /**
- * As the app opens, once this device is known to the server: subscribed
- * again where nudges are on and allowed, but the server or the browser
- * lost the subscription (expired, the server's keys made anew, the
- * browser's site data cleared), or another profile has it here.
+ * As the app opens, once this device is known to the server, where nudges
+ * are on and allowed: sent again, as the server expects, so one that
+ * lapsed there (expired, the server's keys made anew, another profile of
+ * this browser's renewing the browser's) holds again; the same one sent
+ * again changes nothing there.
  */
 export function keepSubscribed(): Promise<void> {
   if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
-  return subscribe(true);
+  return subscribe();
+}
+
+/**
+ * Signing out, while the session still lasts: the profile's subscription
+ * dropped, and the browser's, and the next person to sign in here asked
+ * afresh, so no one's nudges come to a browser they left.
+ */
+export async function leavePush(): Promise<void> {
+  if (!pushPossible() || pushAnswer() === "unasked") return;
+  setAnswer("unasked");
+  await unsubscribe();
 }
 
 /** The profile's subscription dropped on the server, and the browser's own. */
