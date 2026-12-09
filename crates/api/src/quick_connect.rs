@@ -45,8 +45,8 @@ pub(crate) struct QuickConnectRequestView {
     device: String,
     /// The address it asked from; empty when unknown.
     address: String,
-    /// It asked from a local network's address. Until proxies can be named
-    /// (phase 1d), a request through a proxy looks local too.
+    /// It asked from a local network's address. A request through a proxy
+    /// the owner hasn't named looks local too.
     home_network: bool,
     /// Where its address is (ops.md#places-for-addresses); none when the
     /// address is unknown.

@@ -4,10 +4,9 @@
 //! signed-in user, who is the token's profile (jellyfin.md#profiles-and-users).
 
 use std::convert::Infallible;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
 use accounts::{AccountsError, AppDevice, Device, Forbid, JellyfinSignedIn, Me, TokenViewer};
-use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -111,14 +110,19 @@ struct SystemInfo {
 }
 
 /// `/System/Info`, for a signed-in app.
-async fn info(State(jellyfin): State<Jellyfin>, _caller: Caller, headers: HeaderMap) -> Json<SystemInfo> {
+async fn info(
+    State(jellyfin): State<Jellyfin>,
+    _caller: Caller,
+    asked: proxies::Client,
+    headers: HeaderMap,
+) -> Json<SystemInfo> {
     Json(SystemInfo {
         public: public(&jellyfin).await,
         operating_system_display_name: "",
         has_pending_restart: false,
         is_shutting_down: false,
         supports_library_monitor: true,
-        web_socket_port_number: request_port(&headers),
+        web_socket_port_number: request_port(&headers, &asked),
         can_self_restart: false,
         can_launch_web_browser: false,
         has_update_available: false,
@@ -127,16 +131,19 @@ async fn info(State(jellyfin): State<Jellyfin>, _caller: Caller, headers: Header
     })
 }
 
-/// The port the app reached the server on: the `Host` header's, else
-/// HTTPS's or HTTP's default.
-fn request_port(headers: &HeaderMap) -> u16 {
-    let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
-    let port = host.rsplit_once(':').filter(|(name, _)| !name.ends_with(']') || host.starts_with('['));
+/// The port the app reached the server on: the host's it asked for (a
+/// named proxy's forwarded one, else the `Host` header's), else HTTPS's
+/// or HTTP's default, as a named proxy says which it used.
+fn request_port(headers: &HeaderMap, asked: &proxies::Client) -> u16 {
+    let host = match &asked.host {
+        Some(host) => host.as_str(),
+        None => headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or_default(),
+    };
+    let port = host.rsplit_once(':').filter(|(name, _)| !name.contains(':') || name.ends_with(']'));
     if let Some(port) = port.and_then(|(_, p)| p.parse().ok()) {
         return port;
     }
-    let https = headers.get("x-forwarded-proto").and_then(|v| v.to_str().ok()) == Some("https");
-    if https { 443 } else { 80 }
+    if asked.https { 443 } else { 80 }
 }
 
 async fn ping() -> &'static str {
@@ -370,14 +377,16 @@ pub(crate) struct AuthenticationResult {
     server_id: String,
 }
 
-/// The address a request came from, when the server knows it.
+/// The address a request came from, when the server knows it: behind a
+/// proxy the owner named, the client's own it forwarded
+/// ([`proxies::Client`]).
 pub(crate) struct Peer(pub(crate) Option<IpAddr>);
 
 impl<S: Send + Sync> FromRequestParts<S> for Peer {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self(parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())))
+        Ok(Self(proxies::Client::of_request(&parts.extensions).address))
     }
 }
 
@@ -739,10 +748,21 @@ mod tests {
 
     #[test]
     fn the_port_comes_from_the_host() {
+        let direct = proxies::Client::default();
         let mut headers = HeaderMap::new();
         headers.insert(header::HOST, "nas.local:2674".parse().unwrap());
-        assert_eq!(request_port(&headers), 2674);
+        assert_eq!(request_port(&headers, &direct), 2674);
         headers.insert(header::HOST, "[::1]".parse().unwrap());
-        assert_eq!(request_port(&headers), 80);
+        assert_eq!(request_port(&headers, &direct), 80);
+        headers.insert(header::HOST, "[::1]:2674".parse().unwrap());
+        assert_eq!(request_port(&headers, &direct), 2674);
+        // Only a named proxy says HTTPS, or the host asked for.
+        headers.insert(header::HOST, "localhost".parse().unwrap());
+        headers.insert("x-forwarded-proto", "https".parse().unwrap());
+        assert_eq!(request_port(&headers, &direct), 80);
+        let proxied = proxies::Client { https: true, ..proxies::Client::default() };
+        assert_eq!(request_port(&headers, &proxied), 443);
+        let host = proxies::Client { host: Some("media.example.org:8443".into()), ..proxied };
+        assert_eq!(request_port(&headers, &host), 8443);
     }
 }

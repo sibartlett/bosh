@@ -342,6 +342,10 @@ pub(crate) struct Inner {
     pictures: OnceLock<Option<integrations::OutsideClient>>,
     /// What answers in front of the API: set by [`Api::with_front`].
     front: OnceLock<Front>,
+    /// The proxies the owner named, whose forwarded headers say who each
+    /// request is from: set by [`Api::with_trusted_proxies`], none
+    /// otherwise.
+    trusted_proxies: OnceLock<Arc<proxies::Trusted>>,
     /// Whether discovery answers Jellyfin apps: set by
     /// [`Api::with_discovery`].
     pub(crate) discovery: OnceLock<DiscoveryStateOf>,
@@ -448,6 +452,7 @@ impl Api {
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
+            trusted_proxies: OnceLock::new(),
             discovery: OnceLock::new(),
             backups: OnceLock::new(),
             moving_in: OnceLock::new(),
@@ -626,6 +631,14 @@ impl Api {
         self
     }
 
+    /// Believes the forwarded headers of the proxies in `trusted`, and of
+    /// no one else, for who each request is from
+    /// ([remote.md](../../../specs/remote.md#setting-it-up)).
+    pub fn with_trusted_proxies(self, trusted: proxies::Trusted) -> Self {
+        let _ = self.state.trusted_proxies.set(Arc::new(trusted));
+        self
+    }
+
     /// Shows in Settings → Other apps whether the server answers Jellyfin
     /// apps looking for servers, as `of` says (jellyfin.md#discovery).
     pub fn with_discovery(self, of: DiscoveryStateOf) -> Self {
@@ -743,7 +756,10 @@ impl Api {
         };
         // Around everything, the Jellyfin-compatible API's too: what each
         // answer sends, and to whom, for Activity.
-        layers::counted(router, self.state.clone())
+        let router = layers::counted(router, self.state.clone());
+        // Outside that: who each request is from, as every route reads it.
+        let trusted = self.state.trusted_proxies.get().cloned().unwrap_or_default();
+        proxies::layer(router, trusted)
     }
 
     /// Serves the API on `listener` until [`Api::stop`]; requests already
@@ -755,7 +771,7 @@ impl Api {
         // words are found as typed.
         tokio::spawn(keep_search(self.state.search.clone(), self.state.stopping.subscribe()));
         // Each request knows the address it came from, for the sign-in
-        // limits.
+        // limits (behind a named proxy, the client's: `proxies`).
         let app = self.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
         let serve = axum::serve(listener, app).with_graceful_shutdown(async move {
             // Ends on the stop, or if the API is gone.

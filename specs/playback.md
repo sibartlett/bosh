@@ -509,8 +509,9 @@ every client steps alike and a new client gets Automatic by reporting.
   network is the one the household's sessions are marked by
   (`home_network`, [accounts.md](accounts.md)): a
   player at a private, link-local, unique-local or this computer's
-  address; one through a proxy, or a container's address translation,
-  looks at home too until proxies can be named (phase 1d). Away from
+  address; one through a proxy the owner hasn't named, or a container's
+  address translation, looks at home too
+  ([remote.md](remote.md#named-proxies)). Away from
   home, at the network's memory (below) where it knows this network and
   it's slower than the copy, saying so (`started_network` among the
   reasons, in place of `lowered_network`, until Automatic steps); on a

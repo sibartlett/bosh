@@ -21,8 +21,9 @@ const NETWORKS_AT_MOST: usize = 4096;
 /// Whether a player at `address` is on the home network: a local
 /// network's address (private, link-local or unique-local) or this
 /// computer's, as the household's sessions say (`home_network`). A player
-/// through a proxy, or a container's address translation, looks at home
-/// too, until proxies can be named (phase 1d).
+/// through a proxy the owner hasn't named, or a container's address
+/// translation, looks at home too; through a named one, its own address
+/// counts (remote.md#named-proxies).
 pub fn home(address: IpAddr) -> bool {
     match address.to_canonical() {
         IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
@@ -31,6 +32,13 @@ pub fn home(address: IpAddr) -> bool {
             (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
         }
     }
+}
+
+/// Whether `address` stands for many clients rather than one: RFC 6666's
+/// discard-only prefix (`100::/64`), which a named proxy's clients it gave
+/// no address for are given (remote.md#named-proxies).
+pub fn shared(address: IpAddr) -> bool {
+    matches!(address, IpAddr::V6(v6) if v6.segments()[..4] == [0x100, 0, 0, 0])
 }
 
 /// One profile's device on one network.
@@ -95,6 +103,13 @@ impl NetworkMemory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_proxys_unknown_clients_share_an_address_that_is_away() {
+        let unknown: IpAddr = "100::".parse().unwrap();
+        assert!(shared(unknown) && !home(unknown));
+        assert!(!shared("2001:db8::1".parse().unwrap()) && !shared("192.0.2.1".parse().unwrap()));
+    }
 
     #[test]
     fn a_network_is_its_address_or_its_64_for_each_profile_and_device() {

@@ -266,7 +266,10 @@ pub struct Sending {
 /// app's on its requests and the one it gave its playback, or by none, a
 /// player fetching a stream itself. A request whose sign-in nobody read
 /// (the web client's files) counts for the busiest signed-in client at its
-/// address, if there is one.
+/// address, if there is one. At an address many clients share
+/// ([`network::shared`](crate::network::shared)), only a profile's own
+/// requests from one device (or naming none) join, and no request without
+/// a sign-in joins anyone.
 pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds: f64) -> Vec<Sending> {
     // A client missing from the totals before was first sent to since,
     // and one whose total went down was forgotten and counted again from 0.
@@ -283,9 +286,20 @@ pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds:
     let mut listed: Vec<(Client, u64)> = Vec::new();
     for signed_in in [true, false] {
         for &(client, bytes) in sent.iter().filter(|(c, _)| c.profile.is_some() == signed_in) {
+            // At an address that stands for many clients, only a profile's
+            // own requests from one device join: no one else's are known
+            // to be its, and its devices may be on different networks.
             let joins = client.address.and_then(|address| {
+                let shared = crate::network::shared(address);
                 listed.iter().position(|(c, _)| {
-                    c.profile.is_some() && c.address == Some(address) && (!signed_in || c.profile == client.profile)
+                    let one_device = c.device.is_none() || client.device.is_none() || c.device == client.device;
+                    c.profile.is_some()
+                        && c.address == Some(address)
+                        && if shared {
+                            signed_in && c.profile == client.profile && one_device
+                        } else {
+                            !signed_in || c.profile == client.profile
+                        }
                 })
             });
             match joins {
@@ -451,5 +465,33 @@ mod tests {
         let again =
             rates(&HashMap::from([(stranger.clone(), 9_000_000)]), &HashMap::from([(stranger.clone(), 40_000)]), 10.0);
         assert_eq!(again, [Sending { client: stranger, rate: 4_000, clients: 1 }]);
+    }
+
+    #[test]
+    fn at_an_address_many_share_only_a_profiles_own_requests_join() {
+        let client = |profile: Option<u128>, device: Option<Device>| Client {
+            profile: profile.map(Uuid::from_u128),
+            device,
+            address: at("100::"),
+        };
+        let ana_app = client(Some(1), Some(jellyfin("Living Room")));
+        let ana_player = client(Some(1), None);
+        let ana_phone = client(Some(1), Some(jellyfin("Pixel")));
+        let someone = client(None, None);
+        let now = HashMap::from([
+            (ana_app.clone(), 3_000),
+            (ana_player, 7_000),
+            (ana_phone.clone(), 1_500),
+            (someone.clone(), 2_000),
+        ]);
+        assert_eq!(
+            rates(&HashMap::new(), &now, 10.0),
+            [
+                Sending { client: ana_app, rate: 1_000, clients: 1 },
+                Sending { client: someone, rate: 200, clients: 1 },
+                Sending { client: ana_phone, rate: 150, clients: 1 },
+            ],
+            "another device of hers may be elsewhere, and a request with no sign-in there may be anyone's",
+        );
     }
 }

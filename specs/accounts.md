@@ -506,8 +506,9 @@ The web client's sign-ins:
 - A session lasts 30 days from its last use, and a year at most.
 - Each session is one device: its browser and system, its address,
   whether that address is a local network's (`home_network`; behind a
-  proxy, or a container's address translation such as Docker Desktop's,
-  every session looks local until proxies can be named, phase 1d),
+  proxy the owner hasn't named, or a container's address translation
+  such as Docker Desktop's, every session looks local;
+  [remote.md](remote.md#named-proxies)),
   where it was first and last used. The person sees and ends their
   sessions in the web client (from the account's main profile);
   administrators see and end members' accounts' sessions. The owner's and
@@ -827,13 +828,13 @@ in from Pley: the two servers stay separate.
 ## Security
 
 - Everything above that limits attempts counts behind a proxy by each
-  client's address, from proxies the administrator named (by their
-  forwarded header, or PROXY protocol on the local PROXY port,
-  [remote.md](remote.md#setting-it-up)), never by a forwarded header from
-  anywhere else.
-  Until proxies can be named (with remote access, phase 1d), limits count
-  by the connection's own address. Behind a proxy every request shares
-  that address, so the limits per address act as limits for everyone.
+  client's address, from proxies the owner named (by their forwarded
+  header, [remote.md](remote.md#named-proxies); or, later, PROXY protocol
+  on the local PROXY port), never by a forwarded header from anywhere
+  else. Built (RP1). Behind a proxy that isn't named, every request
+  shares its address, so the limits per address act as limits for
+  everyone; a named proxy's clients it gives no address for share one
+  outside address.
 - Sign-in names, passwords, PINs, codes, tokens and keys never appear in
   logs, errors or answers, but for the main profile's sign-in name as the
   Jellyfin-compatible API's `UserDto.Name`, to that account's own tokens.

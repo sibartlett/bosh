@@ -1,0 +1,20 @@
+[package]
+name = "proxies"
+description = "Named proxies: a request's own client address, and the scheme and host it asked for, believed from forwarded headers only through proxies the owner named"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+
+[lints]
+workspace = true

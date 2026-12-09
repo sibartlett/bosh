@@ -39,8 +39,8 @@ const WAITING_FROM_A_NETWORK: i64 = 100;
 /// a flood from many networks can't fill the database or crowd the codes.
 /// Codes asked from a local network don't count toward it, so the
 /// household's own apps get theirs whatever comes from outside; behind a
-/// proxy everything looks local (one network, bounded by
-/// [`WAITING_FROM_A_NETWORK`] alone) until proxies can be named (phase 1d).
+/// proxy the owner hasn't named, everything looks local (one network,
+/// bounded by [`WAITING_FROM_A_NETWORK`] alone).
 const WAITING_AWAY_AT_MOST: i64 = 10_000;
 /// How long after its app signs in an approval can still be undone; past
 /// it, the app is ended in Apps and devices, by its rules.
@@ -152,8 +152,9 @@ fn network_of(address: Option<IpAddr>) -> String {
 
 /// Whether `address` is on a local network (private, link-local,
 /// unique-local) or this computer, as `playback::network::home` tells the
-/// home network. Through a proxy, everything looks local, until proxies
-/// can be named (phase 1d).
+/// home network. Through a proxy the owner hasn't named, everything looks
+/// local; through a named one, the client's own address counts
+/// (remote.md#named-proxies).
 fn local(address: IpAddr) -> bool {
     match address.to_canonical() {
         IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),

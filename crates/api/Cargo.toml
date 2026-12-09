@@ -31,6 +31,7 @@ limits.workspace = true
 metadata.workspace = true
 moving-in.workspace = true
 places.workspace = true
+proxies.workspace = true
 playback.workspace = true
 rust-embed.workspace = true
 scan.workspace = true

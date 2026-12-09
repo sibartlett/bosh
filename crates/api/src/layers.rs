@@ -3,14 +3,12 @@
 //! stops, the time limit, browsing's answers compressed, and what its body
 //! sends, counted ([api.md](../../../specs/api.md#headers)).
 
-use std::net::SocketAddr;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use accounts::{AccountsError, Ended, Forbid};
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
@@ -48,7 +46,7 @@ pub(crate) fn counted(router: Router, state: AppState) -> Router {
 
 async fn count_what_is_sent(State(state): State<AppState>, request: Request, next: Next) -> Response {
     let Some(machine) = state.machine.get() else { return next.run(request).await };
-    let address = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    let address = proxies::Client::of_request(request.extensions()).address;
     let (response, counter) = machine.traffic().open(address, next.run(request)).await;
     response.map(|body| Body::new(Counted { inner: body, counter }))
 }

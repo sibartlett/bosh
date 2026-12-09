@@ -39,6 +39,7 @@ moving-in.workspace = true
 places.workspace = true
 rpassword = "7.4.0"
 playback.workspace = true
+proxies.workspace = true
 scan.workspace = true
 schedulesdirect = { workspace = true, optional = true }
 serde.workspace = true

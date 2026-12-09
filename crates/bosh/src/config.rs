@@ -54,6 +54,10 @@ pub struct Flags {
     /// FFprobe, which the transcoder runs [default: ffprobe from PATH]
     #[arg(long, env = "BOSH_FFPROBE", value_name = "PROGRAM", global = true)]
     pub ffprobe: Option<PathBuf>,
+
+    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`) [default: none]
+    #[arg(long, env = "BOSH_TRUSTED_PROXIES", value_name = "ADDRESSES", global = true)]
+    pub trusted_proxies: Option<String>,
 }
 
 /// How log lines are written.
@@ -79,6 +83,7 @@ struct File {
     ffmpeg: Option<PathBuf>,
     ffprobe: Option<PathBuf>,
     places_file: Option<PathBuf>,
+    trusted_proxies: Option<Vec<String>>,
 }
 
 /// The configuration the server runs with.
@@ -99,6 +104,10 @@ pub struct Config {
     /// A country list for places beside addresses (ops.md#places-for-addresses),
     /// in place of DB-IP's downloaded one; from the data folder when relative.
     pub places_file: Option<PathBuf>,
+    /// The reverse proxies whose forwarded headers are believed
+    /// ([remote.md](../../../specs/remote.md#setting-it-up)): none unless
+    /// named.
+    pub trusted_proxies: proxies::Trusted,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -115,6 +124,8 @@ pub enum ConfigError {
         "`{0}` isn't an address to listen on: give an address and port (`192.168.1.10:2674`, `[::]:2674`) or a port (`2674`)"
     )]
     Listen(String),
+    #[error("trusted proxies: {0}")]
+    TrustedProxies(#[from] proxies::BadNetwork),
 }
 
 impl Config {
@@ -130,8 +141,14 @@ impl Config {
             Some(value) => parse_listen(value)?,
             None => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEFAULT_PORT),
         };
+        let trusted_proxies = match (&flags.trusted_proxies, &file.trusted_proxies) {
+            (Some(list), _) => proxies::Trusted::parse(list)?,
+            (None, Some(list)) => list.iter().map(|one| one.parse::<proxies::Network>()).collect::<Result<_, _>>()?,
+            (None, None) => proxies::Trusted::default(),
+        };
         Ok(Self {
             listen,
+            trusted_proxies,
             discovery_port: flags.discovery_port.or(file.discovery_port).unwrap_or(DEFAULT_DISCOVERY_PORT),
             log: flags.log.clone().or(file.log).unwrap_or_else(|| "info".to_owned()),
             log_format: flags.log_format.or(file.log_format).unwrap_or_default(),
@@ -289,6 +306,22 @@ mod tests {
         assert_eq!(all.log_format, Some(LogFormat::Text));
         assert!(all.transcoder.is_some() && all.ffmpeg.is_some() && all.ffprobe.is_some());
         assert!(all.places_file.is_some());
+        assert!(all.trusted_proxies.is_some_and(|list| !list.is_empty()));
+    }
+
+    #[test]
+    fn trusted_proxies_from_the_file_or_a_flag() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Config::resolve(&flags(dir.path())).unwrap().trusted_proxies.is_empty(), "none by default");
+        std::fs::write(dir.path().join(FILE_NAME), "trusted_proxies = [\"127.0.0.1\", \"fd00::/8\"]\n").unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.trusted_proxies, proxies::Trusted::parse("127.0.0.1, fd00::/8").unwrap());
+        let flag = Flags { trusted_proxies: Some("10.0.0.0/8,::1".into()), ..flags(dir.path()) };
+        assert_eq!(Config::resolve(&flag).unwrap().trusted_proxies, proxies::Trusted::parse("10.0.0.0/8 ::1").unwrap());
+        let bad = Flags { trusted_proxies: Some("10.0.0.0/8, proxy.example.org".into()), ..flags(dir.path()) };
+        let err = Config::resolve(&bad).unwrap_err();
+        assert!(matches!(err, ConfigError::TrustedProxies(_)), "{err}");
+        assert!(err.to_string().contains("proxy.example.org"), "{err}");
     }
 
     #[test]

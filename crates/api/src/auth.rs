@@ -2,7 +2,7 @@
 //! account, with the setup code; the web client's sign-in with a name and
 //! password, its session cookie and signing out; and who is signed in.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::time::Duration;
 
 use accounts::{
@@ -11,7 +11,6 @@ use accounts::{
 };
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::connect_info::ConnectInfo;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -213,16 +212,16 @@ impl Unchecked {
     }
 }
 
-/// The address a request came from, when it's known: the peer's. Proxies
-/// named by the administrator come with remote access
-/// ([remote.md](../../../specs/remote.md)).
+/// The address a request came from, when it's known: the peer's, or
+/// behind a proxy the owner named, the client's own it forwarded
+/// ([`proxies::Client`], [remote.md](../../../specs/remote.md#setting-it-up)).
 pub(crate) struct PeerAddress(pub(crate) Option<IpAddr>);
 
 impl<S: Send + Sync> FromRequestParts<S> for PeerAddress {
     type Rejection = std::convert::Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        Ok(Self(parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())))
+        Ok(Self(proxies::Client::of_request(&parts.extensions).address))
     }
 }
 
