@@ -106,7 +106,7 @@ impl Home {
 /// Whether an interface named `name` is a bridge for containers or virtual
 /// machines, as Docker, Podman, libvirt and LXD name theirs.
 fn is_bridge(name: &str) -> bool {
-    ["docker", "br-", "veth", "virbr", "podman", "cni", "lxdbr", "lxcbr"].iter().any(|start| name.starts_with(start))
+    ["docker", "br-", "virbr", "podman", "cni", "lxdbr", "lxcbr"].iter().any(|start| name.starts_with(start))
 }
 
 /// Whether `own` (not loopback) are all a bridge network's, as a

@@ -27,7 +27,8 @@ use std::convert::Infallible;
 use std::fmt;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use axum::Router;
 use axum::extract::connect_info::ConnectInfo;
@@ -74,7 +75,19 @@ impl Network {
 
     /// `address`'s network of `prefix` bits; none for a prefix too long.
     pub fn new(address: IpAddr, prefix: u8) -> Option<Self> {
-        Self::from_str(&format!("{address}/{prefix}")).ok()
+        let address = address.to_canonical();
+        let address = match address {
+            IpAddr::V4(v4) if prefix <= 32 => IpAddr::V4(mask_v4(u32::from(v4), prefix).into()),
+            IpAddr::V6(v6) if prefix <= 128 => IpAddr::V6(mask_v6(u128::from(v6), prefix).into()),
+            _ => return None,
+        };
+        Some(Self { address, prefix })
+    }
+
+    /// One address alone.
+    pub fn one(address: IpAddr) -> Self {
+        let address = address.to_canonical();
+        Self { address, prefix: if address.is_ipv4() { 32 } else { 128 } }
     }
 
     /// Its first address.
@@ -176,9 +189,9 @@ impl Trusted {
         self.0.is_empty()
     }
 
-    /// The first named network `ip` is in.
-    fn holding(&self, ip: IpAddr) -> Option<Network> {
-        self.0.iter().find(|network| network.contains(ip)).copied()
+    /// Where in the list the first named network `ip` is in is.
+    fn holding(&self, ip: IpAddr) -> Option<usize> {
+        self.0.iter().position(|network| network.contains(ip))
     }
 }
 
@@ -258,9 +271,7 @@ struct Inner {
     /// Where the list is kept, when the configuration doesn't set it.
     db: Option<Db>,
     set_by: Option<SetBy>,
-    listed: RwLock<Listed>,
-    /// When a request last came through each, this run.
-    used: Mutex<HashMap<Network, i64>>,
+    listed: RwLock<Arc<Listed>>,
     /// The first nearby peer this run that sent forwarded headers and
     /// wasn't named then.
     noticed: OnceLock<IpAddr>,
@@ -272,17 +283,26 @@ struct Inner {
 struct Listed {
     trusted: Arc<Trusted>,
     confirmed: HashMap<Network, Confirmed>,
+    /// When a request last came through each this run, beside it in
+    /// `trusted`, milliseconds since 1970; 0 for none yet. Kept without a
+    /// lock: every proxied request writes it.
+    used: Vec<AtomicI64>,
 }
 
 impl Listed {
+    fn new(trusted: Trusted, confirmed: HashMap<Network, Confirmed>) -> Self {
+        let used = trusted.0.iter().map(|_| AtomicI64::new(0)).collect();
+        Self { trusted: Arc::new(trusted), confirmed, used }
+    }
+
     fn of(kept: Vec<store::Kept>) -> Self {
         let confirmed = kept.iter().filter_map(|k| k.confirmed.map(|c| (k.network, c))).collect();
-        Self { trusted: Arc::new(kept.into_iter().map(|k| k.network).collect()), confirmed }
+        Self::new(kept.into_iter().map(|k| k.network).collect(), confirmed)
     }
-}
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    fn last_request(&self, at: usize) -> Option<i64> {
+        Some(self.used.get(at)?.load(Ordering::Relaxed)).filter(|ms| *ms > 0)
+    }
 }
 
 impl Default for Inner {
@@ -292,7 +312,6 @@ impl Default for Inner {
             db: None,
             set_by: None,
             listed: RwLock::default(),
-            used: Mutex::default(),
             noticed: OnceLock::new(),
             changing: tokio::sync::Mutex::default(),
         }
@@ -303,19 +322,23 @@ impl Proxies {
     /// The list the server's configuration sets, by `set_by`: never
     /// changed while it runs.
     pub fn configured(context: Context, trusted: Trusted, set_by: SetBy) -> Self {
-        let listed = Listed { trusted: Arc::new(trusted), confirmed: HashMap::new() };
+        let listed = Arc::new(Listed::new(trusted, HashMap::new()));
         Self(Arc::new(Inner { context, set_by: Some(set_by), listed: RwLock::new(listed), ..Inner::default() }))
     }
 
     /// The list kept in `db`, which Settings changes.
     pub async fn kept(context: Context, db: Db) -> Result<Self, StoreError> {
-        let listed = Listed::of(store::list(&db).await?);
+        let listed = Arc::new(Listed::of(store::list(&db).await?));
         Ok(Self(Arc::new(Inner { context, db: Some(db), listed: RwLock::new(listed), ..Inner::default() })))
+    }
+
+    fn listed(&self) -> Arc<Listed> {
+        self.0.listed.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The proxies named now.
     pub fn trusted(&self) -> Arc<Trusted> {
-        self.0.listed.read().unwrap_or_else(PoisonError::into_inner).trusted.clone()
+        self.listed().trusted.clone()
     }
 
     /// What sets the list, when the configuration does.
@@ -325,16 +348,16 @@ impl Proxies {
 
     /// The list, in its order, with when each was last used.
     pub fn entries(&self) -> Vec<Entry> {
-        let listed = self.0.listed.read().unwrap_or_else(PoisonError::into_inner);
-        let used = lock(&self.0.used);
+        let listed = self.listed();
         listed
             .trusted
             .0
             .iter()
-            .map(|network| Entry {
+            .enumerate()
+            .map(|(at, network)| Entry {
                 network: *network,
                 confirmed: listed.confirmed.get(network).copied(),
-                last_request: used.get(network).copied(),
+                last_request: listed.last_request(at),
             })
             .collect()
     }
@@ -385,7 +408,6 @@ impl Proxies {
             return Err(ProxiesError::NotListed);
         }
         store::remove(db, &network).await?;
-        lock(&self.0.used).remove(&network);
         self.reload(db).await?;
         Ok(network)
     }
@@ -397,9 +419,18 @@ impl Proxies {
         self.0.db.as_ref().ok_or(ProxiesError::NotKept)
     }
 
+    /// Reads the list again, keeping each entry's last request.
     async fn reload(&self, db: &Db) -> Result<(), StoreError> {
         let listed = Listed::of(store::list(db).await?);
-        *self.0.listed.write().unwrap_or_else(PoisonError::into_inner) = listed;
+        let before = self.listed();
+        for (at, network) in listed.trusted.0.iter().enumerate() {
+            if let Some(was) = before.trusted.0.iter().position(|n| n == network)
+                && let Some(ms) = before.last_request(was)
+            {
+                listed.used[at].store(ms, Ordering::Relaxed);
+            }
+        }
+        *self.0.listed.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(listed);
         Ok(())
     }
 }
@@ -480,13 +511,11 @@ pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, proxies: Proxi
 
 async fn find_client(State(proxies): State<Proxies>, mut request: Request, next: Next) -> Response {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
-    let trusted = proxies.trusted();
-    let client = Client::of(peer, request.headers(), &trusted);
+    let listed = proxies.listed();
+    let client = Client::of(peer, request.headers(), &listed.trusted);
     if let Some(peer) = peer {
-        match trusted.holding(peer) {
-            Some(network) => {
-                lock(&proxies.0.used).insert(network, proxies.0.context.now_ms());
-            }
+        match listed.trusted.holding(peer) {
+            Some(at) => listed.used[at].store(proxies.0.context.now_ms(), Ordering::Relaxed),
             // Once a run: an owner who put a proxy on this computer or the
             // home network in front and didn't name it learns why it's
             // seen as one client, and Settings suggests it. Only such a
@@ -496,17 +525,14 @@ async fn find_client(State(proxies): State<Proxies>, mut request: Request, next:
                 && FORWARDED_HEADERS.iter().any(|name| request.headers().contains_key(name))
                 && proxies.0.noticed.set(peer).is_ok() =>
             {
-                if proxies.set_by().is_some() {
-                    tracing::info!(
-                        %peer,
-                        "forwarded headers from a peer not in trusted_proxies are ignored; if this is your reverse proxy, name it there to see each client's own address"
-                    );
-                } else {
-                    tracing::info!(
-                        %peer,
-                        "forwarded headers from a peer not among the trusted proxies are ignored; if this is your reverse proxy, trust it in Settings → Network to see each client's own address"
-                    );
-                }
+                let hint = match proxies.set_by() {
+                    Some(_) => "name it in trusted_proxies",
+                    None => "trust it in Settings → Network",
+                };
+                tracing::info!(
+                    %peer,
+                    "forwarded headers from a peer that isn't a trusted proxy are ignored; if this is your reverse proxy, {hint} to see each client's own address"
+                );
             }
             None => {}
         }
@@ -519,13 +545,7 @@ async fn find_client(State(proxies): State<Proxies>, mut request: Request, next:
 /// (Tailscale's and carrier NAT's 100.64.0.0/10): where a reverse proxy
 /// the owner runs would be.
 fn nearby(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
-        }
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
-    }
+    !Network::one(ip).is_public()
 }
 
 /// One hop of a forwarded chain, as the proxy that added it saw it.

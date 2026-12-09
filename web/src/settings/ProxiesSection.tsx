@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
-import { count, date } from "../format";
+import { andList, count, date } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { AskFirst, Button, Field, Icon, Notice, Problem, Skeleton } from "../ui";
@@ -32,6 +32,13 @@ const VARIABLE = "BOSH_TRUSTED_PROXIES";
 const FLAG = "--trusted-proxies";
 
 const mono = (text: string) => <code className="font-mono">{text}</code>;
+
+/** What names each place the list can be set, for the lines that point there. */
+const SOURCE = {
+  file: { file: mono(FILE), key: mono(KEY) },
+  environment: { key: mono(VARIABLE) },
+  flag: { key: mono(FLAG) },
+};
 
 /** How long ago a time was, in a few words: "just now", "3 minutes ago", "on Dec 9". */
 function ago(at: number, now = Date.now()): string {
@@ -99,7 +106,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
       if (sent.from === "field") setTyped("");
       say(
         t(added.length > 1 ? "network.proxies.trustedSeveral" : "network.proxies.trusted", {
-          networks: added.join(", "),
+          networks: andList(added),
         }),
       );
       // The Trust button goes with the suggestion: focus stays in the section.
@@ -181,8 +188,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
       {otherFailure && <Problem error={otherFailure} />}
       {asking && (
         <AskFirst
-          title={internetTitle(asking.networks)}
-          confirm={internetConfirm(asking.networks)}
+          {...internetAsk(asking.networks)}
           kind="primary"
           busy={add.isPending && t("network.proxies.adding")}
           error={add.variables?.internet ? add.error : undefined}
@@ -210,7 +216,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
         >
           <p>
             {t("network.proxies.stop.more", {
-              when: ago(stopping.last_request ?? Date.now()),
+              when: ago(stopping.last_request!),
               network: stopping.network,
               place: placeIn(stopping.place),
             })}
@@ -221,32 +227,29 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
   );
 }
 
-function internetTitle(networks: string[]): string {
+/** The second confirmation's title and button, for one or several public networks. */
+function internetAsk(networks: string[]): { title: string; confirm: string } {
   const first = networks[0] ?? "";
   if (networks.length === 1)
-    return translate(
-      first.includes("/")
-        ? "settings:network.proxies.internet.titleNetwork"
-        : "settings:network.proxies.internet.titleAddress",
-      { network: first },
-    );
-  return translate(
-    networks.some((n) => n.includes("/"))
-      ? "settings:network.proxies.internet.titleNetworks"
-      : "settings:network.proxies.internet.titleAddresses",
-    { count: networks.length },
-  );
-}
-
-function internetConfirm(networks: string[]): string {
-  if (networks.length === 1)
-    return translate("settings:network.proxies.internet.confirm", { network: networks[0] ?? "" });
-  return translate(
-    networks.some((n) => n.includes("/"))
-      ? "settings:network.proxies.internet.confirmNetworks"
-      : "settings:network.proxies.internet.confirmAddresses",
-    { count: networks.length },
-  );
+    return {
+      title: translate(
+        first.includes("/")
+          ? "settings:network.proxies.internet.titleNetwork"
+          : "settings:network.proxies.internet.titleAddress",
+        { network: first },
+      ),
+      confirm: translate("settings:network.proxies.internet.confirm", { network: first }),
+    };
+  const count = networks.length;
+  return networks.some((n) => n.includes("/"))
+    ? {
+        title: translate("settings:network.proxies.internet.titleNetworks", { count }),
+        confirm: translate("settings:network.proxies.internet.confirmNetworks", { count }),
+      }
+    : {
+        title: translate("settings:network.proxies.internet.titleAddresses", { count }),
+        confirm: translate("settings:network.proxies.internet.confirmAddresses", { count }),
+      };
 }
 
 function Row({ proxy, removable, onRemove }: { proxy: Proxy; removable: boolean; onRemove: () => void }) {
@@ -326,9 +329,9 @@ function Suggestion(props: {
   let action: ReactNode = null;
   if (proxies.set_by) {
     const where = {
-      file: <Trans t={t} i18nKey="network.proxies.addToFile" components={{ key: mono(KEY), file: mono(FILE) }} />,
-      environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={{ key: mono(VARIABLE) }} />,
-      flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={{ key: mono(FLAG) }} />,
+      file: <Trans t={t} i18nKey="network.proxies.addToFile" components={SOURCE.file} />,
+      environment: <Trans t={t} i18nKey="network.proxies.addToEnvironment" components={SOURCE.environment} />,
+      flag: <Trans t={t} i18nKey="network.proxies.addToFlag" components={SOURCE.flag} />,
     };
     more = where[proxies.set_by];
   } else if (!proxies.changes) {
@@ -370,12 +373,11 @@ function Suggestion(props: {
 function Locked({ proxies }: { proxies: Proxies }) {
   const { t } = useTranslation("settings");
   let line: ReactNode = null;
-  if (proxies.set_by === "file")
-    line = <Trans t={t} i18nKey="network.proxies.setByFile" components={{ file: mono(FILE), key: mono(KEY) }} />;
+  if (proxies.set_by === "file") line = <Trans t={t} i18nKey="network.proxies.setByFile" components={SOURCE.file} />;
   else if (proxies.set_by === "environment")
-    line = <Trans t={t} i18nKey="network.proxies.setByEnvironment" components={{ key: mono(VARIABLE) }} />;
+    line = <Trans t={t} i18nKey="network.proxies.setByEnvironment" components={SOURCE.environment} />;
   else if (proxies.set_by === "flag")
-    line = <Trans t={t} i18nKey="network.proxies.setByFlag" components={{ key: mono(FLAG) }} />;
+    line = <Trans t={t} i18nKey="network.proxies.setByFlag" components={SOURCE.flag} />;
   else if (!proxies.changes)
     line = proxies.owner
       ? t("network.proxies.ownerOnly", { owner: proxies.owner })

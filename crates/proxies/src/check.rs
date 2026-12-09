@@ -24,9 +24,10 @@ pub enum Refusal {
     /// A public network wider than [`WIDEST_PUBLIC_V4`] or
     /// [`WIDEST_PUBLIC_V6`].
     TooWide,
-    /// The home network, or one holding it: everyone at home would count as
-    /// a proxy.
+    /// The home network: everyone at home would count as a proxy.
     Home,
+    /// A network holding the home network.
+    HoldsHome,
     /// It's on the list already, however it was written.
     Listed,
     /// It was typed twice.
@@ -41,29 +42,42 @@ pub enum Refusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused {
     pub entry: String,
+    /// What it was read as, when it's an address or network.
+    pub network: Option<Network>,
     pub why: Refusal,
     /// It's one of several typed: the reason names it.
     pub among_several: bool,
 }
 
+const fn v4(a: u8, b: u8, prefix: u8) -> Network {
+    Network { address: IpAddr::V4(Ipv4Addr::new(a, b, 0, 0)), prefix }
+}
+
+const fn v6(first: u16, second: u16, third: u16, prefix: u8) -> Network {
+    Network { address: IpAddr::V6(Ipv6Addr::new(first, second, third, 0, 0, 0, 0, 0)), prefix }
+}
+
+/// Shared space: Tailscale's and carrier NAT's.
+const SHARED_V4: Network = v4(100, 64, 10);
+/// Tailscale's IPv6 range.
+const TAILNET_V6: Network = v6(0xfd7a, 0x115c, 0xa1e0, 48);
+
 /// The blocks a network counts as private in, when all of it lies in one:
 /// this computer, the local networks, link-local addresses, and shared
-/// space (Tailscale's and carrier NAT's).
-fn private_blocks() -> [Network; 9] {
-    let v4 = |a, b, prefix| Network { address: IpAddr::V4(Ipv4Addr::new(a, b, 0, 0)), prefix };
-    let v6 = |first, prefix| Network { address: IpAddr::V6(Ipv6Addr::new(first, 0, 0, 0, 0, 0, 0, 0)), prefix };
-    [
-        v4(127, 0, 8),
-        v4(10, 0, 8),
-        v4(172, 16, 12),
-        v4(192, 168, 16),
-        v4(169, 254, 16),
-        v4(100, 64, 10),
-        Network { address: IpAddr::V6(Ipv6Addr::LOCALHOST), prefix: 128 },
-        v6(0xfc00, 7),
-        v6(0xfe80, 10),
-    ]
-}
+/// space.
+const PRIVATE_BLOCKS: [Network; 9] = [
+    v4(127, 0, 8),
+    v4(10, 0, 8),
+    v4(172, 16, 12),
+    v4(192, 168, 16),
+    LINK_LOCAL[0],
+    SHARED_V4,
+    Network { address: IpAddr::V6(Ipv6Addr::LOCALHOST), prefix: 128 },
+    v6(0xfc00, 0, 0, 7),
+    LINK_LOCAL[1],
+];
+/// Link-local addresses.
+const LINK_LOCAL: [Network; 2] = [v4(169, 254, 16), v6(0xfe80, 0, 0, 10)];
 
 impl Network {
     /// Whether all of `other` lies in it.
@@ -74,7 +88,7 @@ impl Network {
     /// Whether any of it is on the internet: it isn't wholly inside one
     /// private block (`10.0.0.0/1` is mostly the internet).
     pub fn is_public(&self) -> bool {
-        !private_blocks().iter().any(|block| block.holds(self))
+        !PRIVATE_BLOCKS.iter().any(|block| block.holds(self))
     }
 
     /// Whether it's this computer's own: in `127.0.0.0/8`, or `::1`.
@@ -85,10 +99,14 @@ impl Network {
         }
     }
 
+    /// Whether all of it is link-local.
+    pub fn is_link_local(&self) -> bool {
+        LINK_LOCAL.iter().any(|block| block.holds(self))
+    }
+
     /// Whether it's in Tailscale's range (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`).
     pub fn is_tailscale(&self) -> bool {
-        let tailnet = Network { address: IpAddr::V6(Ipv6Addr::new(0xfd7a, 0x115c, 0xa1e0, 0, 0, 0, 0, 0)), prefix: 48 };
-        private_blocks()[5].holds(self) || tailnet.holds(self)
+        SHARED_V4.holds(self) || TAILNET_V6.holds(self)
     }
 }
 
@@ -98,25 +116,25 @@ impl Network {
 pub fn read_new(typed: &str, listed: &Trusted, home: &[Network]) -> Result<Vec<Network>, Refused> {
     let entries: Vec<&str> = typed.split([',', ' ', '\t', '\n', '\r']).filter(|s| !s.is_empty()).collect();
     let several = entries.len() > 1;
-    let refused = |entry: &str, why| Refused { entry: entry.to_owned(), why, among_several: several };
+    let refused = |entry: &str, network, why| Refused { entry: entry.to_owned(), network, why, among_several: several };
     if entries.is_empty() {
-        return Err(refused("", Refusal::Nothing));
+        return Err(refused("", None, Refusal::Nothing));
     }
     let mut new: Vec<Network> = Vec::new();
     for entry in &entries {
         let Ok(network) = entry.parse::<Network>() else {
-            return Err(refused(entry, Refusal::NotAnAddress));
+            return Err(refused(entry, None, Refusal::NotAnAddress));
         };
         if new.contains(&network) {
-            return Err(refused(entry, Refusal::Twice));
+            return Err(refused(entry, Some(network), Refusal::Twice));
         }
         if let Some(why) = refusal(&network, listed, home) {
-            return Err(refused(entry, why));
+            return Err(refused(entry, Some(network), why));
         }
         new.push(network);
     }
     if listed.0.len() + new.len() > LISTED_AT_MOST {
-        return Err(refused(entries[0], Refusal::TooMany));
+        return Err(refused(entries[0], None, Refusal::TooMany));
     }
     Ok(new)
 }
@@ -128,8 +146,10 @@ fn refusal(network: &Network, listed: &Trusted, home: &[Network]) -> Option<Refu
         Some(Refusal::Everyone)
     } else if network.is_public() && network.prefix < widest {
         Some(Refusal::TooWide)
-    } else if home.iter().any(|home| network.holds(home)) {
+    } else if home.contains(network) {
         Some(Refusal::Home)
+    } else if home.iter().any(|home| network.holds(home)) {
+        Some(Refusal::HoldsHome)
     } else if listed.0.contains(network) {
         Some(Refusal::Listed)
     } else {
@@ -183,7 +203,7 @@ mod tests {
         assert_eq!(why("2a06::/16", ""), Some(Refusal::TooWide));
         assert_eq!(why("10.0.0.0/8", ""), None, "private, however wide");
         assert_eq!(why("192.168.1.0/24", ""), Some(Refusal::Home));
-        assert_eq!(why("192.168.0.0/16", ""), Some(Refusal::Home), "holding the home network");
+        assert_eq!(why("192.168.0.0/16", ""), Some(Refusal::HoldsHome), "holding the home network");
         assert_eq!(why("192.168.1.0/25", ""), None, "part of it");
         assert_eq!(why("127.0.0.1/32", "127.0.0.1"), Some(Refusal::Listed), "however it's written");
         assert_eq!(why("::ffff:127.0.0.1", "127.0.0.1"), Some(Refusal::Listed));
@@ -194,7 +214,10 @@ mod tests {
     #[test]
     fn the_first_refused_is_named_among_several() {
         let refused = read_new("127.0.0.1, nope, 0.0.0.0/0", &Trusted::default(), &[]).unwrap_err();
-        assert_eq!(refused, Refused { entry: "nope".into(), why: Refusal::NotAnAddress, among_several: true });
+        assert_eq!(
+            refused,
+            Refused { entry: "nope".into(), network: None, why: Refusal::NotAnAddress, among_several: true }
+        );
         let one = read_new("nope", &Trusted::default(), &[]).unwrap_err();
         assert!(!one.among_several);
     }

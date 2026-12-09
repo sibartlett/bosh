@@ -5,6 +5,8 @@
 //! alone changes it, unless the server's configuration sets it. Each
 //! change is a line in the log's Settings area.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::net::IpAddr;
 
 use axum::Json;
@@ -16,6 +18,7 @@ use i18n::Text;
 use proxies::{Client, Network, Proxies, ProxiesError, Refusal, Refused, SetBy};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{admin, invalid};
@@ -82,6 +85,16 @@ pub(crate) enum ProxiesSetBy {
     Environment,
     /// `--trusted-proxies` where the server is started.
     Flag,
+}
+
+impl From<SetBy> for ProxiesSetBy {
+    fn from(set_by: SetBy) -> Self {
+        match set_by {
+            SetBy::File => Self::File,
+            SetBy::Environment => Self::Environment,
+            SetBy::Flag => Self::Flag,
+        }
+    }
 }
 
 /// How this request reached the server.
@@ -185,12 +198,10 @@ fn place_of_network(network: &Network, home: &places::Home) -> ProxyPlace {
     if network.is_one() {
         return place_of_ip(network.address(), home);
     }
-    let (address, prefix) = (network.address(), network.prefix());
-    let link_local = match address {
-        IpAddr::V4(v4) => v4.is_link_local() && prefix >= 16,
-        IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80 && prefix >= 10,
+    let in_home = || {
+        network.is_link_local()
+            || home.subnets.iter().filter_map(|s| Network::new(s.address, s.prefix)).any(|s| s.holds(network))
     };
-    let in_home = || link_local || home.subnets.iter().any(|s| s.prefix <= prefix && s.contains(address));
     if network.is_loopback() {
         ProxyPlace::ThisComputer
     } else if network.is_tailscale() {
@@ -208,20 +219,27 @@ fn address(ip: IpAddr, home: &places::Home) -> ProxyAddress {
     ProxyAddress { address: ip.to_string(), place: place_of_ip(ip, home) }
 }
 
-async fn view(state: &AppState, proxies: &Proxies, viewer: &Viewer, client: &Client) -> Response {
-    let owner = take!(owners(state, viewer).await);
+/// The list as `owner` (whether the one asking is the owner) sees it.
+async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client) -> Response {
     let home = crate::places::home(state);
     let owner_name = state.accounts.owner_name().await.unwrap_or_else(|err| {
         tracing::warn!("the owner's name couldn't be read: {err}");
         None
     });
     let mut listed = Vec::new();
+    // Each confirmer's name, read once: usually the owner confirmed them all.
+    let mut names: HashMap<Uuid, Option<String>> = HashMap::new();
     for entry in proxies.entries() {
         let confirmed = match entry.confirmed {
-            Some(confirmed) => Some(ProxyConfirmed {
-                by: state.accounts.profile_name(confirmed.by).await.ok().flatten(),
-                at: confirmed.at,
-            }),
+            Some(confirmed) => {
+                let by = match names.entry(confirmed.by) {
+                    Entry::Occupied(known) => known.get().clone(),
+                    Entry::Vacant(new) => {
+                        new.insert(state.accounts.profile_name(confirmed.by).await.ok().flatten()).clone()
+                    }
+                };
+                Some(ProxyConfirmed { by, at: confirmed.at })
+            }
             None => None,
         };
         listed.push(TrustedProxy {
@@ -233,11 +251,7 @@ async fn view(state: &AppState, proxies: &Proxies, viewer: &Viewer, client: &Cli
             confirmed,
         });
     }
-    let set_by = proxies.set_by().map(|set_by| match set_by {
-        SetBy::File => ProxiesSetBy::File,
-        SetBy::Environment => ProxiesSetBy::Environment,
-        SetBy::Flag => ProxiesSetBy::Flag,
-    });
+    let set_by = proxies.set_by().map(ProxiesSetBy::from);
     let you = client
         .address
         .map(|ip| ProxiedRequest { client: address(ip, &home), through: client.via.map(|via| address(via, &home)) });
@@ -269,7 +283,8 @@ async fn view(state: &AppState, proxies: &Proxies, viewer: &Viewer, client: &Cli
 pub(crate) async fn get_proxies(State(state): State<AppState>, headers: HeaderMap, client: Client) -> Response {
     let viewer = take!(admin(&state, &headers).await);
     let proxies = take!(proxies_of(&state));
-    view(&state, &proxies, &viewer, &client).await
+    let owner = take!(owners(&state, &viewer).await);
+    view(&state, &proxies, owner, &client).await
 }
 
 /// Trusts more reverse proxies, for the owner alone. Refused, with the
@@ -309,9 +324,8 @@ pub(crate) async fn add_proxies(
     match proxies.add(&body.add, &home, internet, state.context.now_ms()).await {
         Ok(added) => {
             changed(&viewer, &client, "added", &added, &proxies);
-            view(&state, &proxies, &viewer, &client).await
+            view(&state, &proxies, true, &client).await
         }
-        Err(ProxiesError::Refused(refused)) => invalid("add", refusal_text(&refused, &home)),
         Err(err) => proxies_error(err),
     }
 }
@@ -346,7 +360,7 @@ pub(crate) async fn remove_proxy(
     match proxies.remove(&query.network).await {
         Ok(removed) => {
             changed(&viewer, &client, "removed", &[removed], &proxies);
-            view(&state, &proxies, &viewer, &client).await
+            view(&state, &proxies, true, &client).await
         }
         Err(err) => proxies_error(err),
     }
@@ -372,7 +386,7 @@ fn changed(viewer: &Viewer, client: &Client, how: &str, networks: &[Network], pr
         account = %viewer.account,
         from = %from,
         "trusted proxies changed: {how} {what}; the list is now: {}",
-        Some(proxies.trusted().to_string()).filter(|list| !list.is_empty()).as_deref().unwrap_or("none")
+        if proxies.trusted().is_empty() { "none".to_owned() } else { proxies.trusted().to_string() }
     );
 }
 
@@ -386,7 +400,7 @@ fn proxies_error(err: ProxiesError) -> Response {
                 "networks": networks.iter().map(ToString::to_string).collect::<Vec<_>>(),
             }))
             .into_response(),
-        ProxiesError::Refused(refused) => invalid("add", refusal_text(&refused, &[])),
+        ProxiesError::Refused(refused) => invalid("add", refusal_text(&refused)),
         ProxiesError::Store(err) => {
             tracing::error!("the trusted proxies can't be read or written: {err}");
             ApiError::new(ErrorCode::Internal, "proxies.unreadable").into_response()
@@ -395,7 +409,7 @@ fn proxies_error(err: ProxiesError) -> Response {
 }
 
 /// Why `refused` can't be trusted, in the owner's terms.
-fn refusal_text(refused: &Refused, home: &[Network]) -> Text {
+fn refusal_text(refused: &Refused) -> Text {
     let entry = refused.entry.as_str();
     let why = match refused.why {
         Refusal::Nothing => return Text::new("proxies.refused.nothing"),
@@ -404,21 +418,15 @@ fn refusal_text(refused: &Refused, home: &[Network]) -> Text {
         }
         Refusal::NotAnAddress => Text::new("proxies.refused.notAnAddress"),
         Refusal::Everyone => Text::new("proxies.refused.everyone"),
-        Refusal::TooWide => match entry.parse::<Network>() {
-            Ok(network) if network.address().is_ipv4() => {
+        Refusal::TooWide => match refused.network {
+            Some(network) if network.address().is_ipv4() => {
                 let millions = ((1u64 << (32 - u32::from(network.prefix()))) + 500_000) / 1_000_000;
                 return Text::new("proxies.refused.tooWide").with("entry", entry).with("millions", millions);
             }
             _ => return Text::new("proxies.refused.tooWideV6").with("entry", entry),
         },
-        Refusal::Home => {
-            let is_home = entry.parse::<Network>().is_ok_and(|network| home.contains(&network));
-            return if is_home {
-                Text::new("proxies.refused.home").with("entry", entry)
-            } else {
-                Text::new("proxies.refused.holdsHome").with("entry", entry)
-            };
-        }
+        Refusal::Home => return Text::new("proxies.refused.home").with("entry", entry),
+        Refusal::HoldsHome => return Text::new("proxies.refused.holdsHome").with("entry", entry),
         Refusal::Listed => return Text::new("proxies.refused.listed").with("entry", entry),
         Refusal::Twice => return Text::new("proxies.refused.twice").with("entry", entry),
     };
