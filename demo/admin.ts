@@ -190,6 +190,8 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       picture_subtitles: "burn",
       streams: { value: 8, default: 8, at_most: 64 },
       video_conversions: { value: 4, default: 4, at_most: 32 },
+      conversions_budget_gb: 50,
+      conversions_budget_at_most_gb: 100000,
       transcoder: {
         version: "demo",
         ffmpeg: "7.1",
@@ -274,6 +276,7 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       totals: { playing: 0, paused: 1, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 },
     },
     "/api/v1/activity/sending": { items: [], clients: 0, kbps: 0 },
+    "/api/v1/activity/downloads": { items: [] },
     "/api/v1/activity/server": {
       hour: [],
       transcoder: { up: true, streams: 0, video: 0, hardware: 0, software: 0 },
