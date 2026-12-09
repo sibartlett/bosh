@@ -28,7 +28,7 @@ use crate::devices::{self, ChipHidden};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 35;
+const DETECTION_REVISION: u32 = 36;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -446,15 +446,20 @@ async fn test_encoder(ffmpeg: &Path, name: &str, accel: HwAccel, main10: bool, l
 /// passed ([`rkmpp_max_sizes`]).
 const UHD: (u32, u32) = (3840, 2160);
 
+/// 4K on its side, tried where 4K passed: a phone's portrait video.
+const UHD_PORTRAIT: (u32, u32) = (2160, 3840);
+
 /// 1080p, which those that don't encode 4K are tried at, in landscape and
 /// portrait.
 const FULL_HD: [(u32, u32); 2] = [(1920, 1080), (1080, 1920)];
 
 /// The sizes Rockchip's encoder `name` encodes frames within, which its
 /// SoC sets (RK3568's stop at 1080p, RK3588's go past 4K), when it doesn't
-/// encode 4K: 1080p in landscape and in portrait where each passes, else
-/// the small test's (#306). A job's output that fits none is encoded in
-/// software, rather than fail on the GPU twice first.
+/// encode 4K each way round: 4K in landscape with portrait up to 1080p
+/// where 4K on its side fails, else 1080p in landscape and in portrait
+/// where each passes, else the small test's (#306). A job's output that
+/// fits none is encoded in software, rather than fail on the GPU twice
+/// first.
 ///
 /// A size failing is tried again before it's given up (4K only where
 /// 1080p passed, as a chip that stops at 1080p fails it every time): the
@@ -463,17 +468,27 @@ const FULL_HD: [(u32, u32); 2] = [(1920, 1080), (1080, 1920)];
 /// alongside) would leave large output to the CPU until then.
 async fn rkmpp_max_sizes(ffmpeg: &Path, name: &str) -> Vec<(u32, u32)> {
     let test = |size| test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size);
-    if test(UHD).await {
-        return Vec::new();
-    }
     let mut sizes = Vec::new();
-    for size in FULL_HD {
-        if test(size).await || test(size).await {
-            sizes.push(size);
+    let mut uhd = test(UHD).await;
+    if !uhd {
+        for size in FULL_HD {
+            if test(size).await || test(size).await {
+                sizes.push(size);
+            }
         }
+        uhd = sizes.first() == Some(&FULL_HD[0]) && test(UHD).await;
     }
-    if sizes.first() == Some(&FULL_HD[0]) && test(UHD).await {
-        return Vec::new();
+    if uhd {
+        if test(UHD_PORTRAIT).await || test(UHD_PORTRAIT).await {
+            return Vec::new();
+        }
+        // 1080p on its side, unless it was tried already.
+        let portrait = if sizes.is_empty() {
+            test(FULL_HD[1]).await || test(FULL_HD[1]).await
+        } else {
+            sizes.contains(&FULL_HD[1])
+        };
+        return [UHD].into_iter().chain(portrait.then_some(FULL_HD[1])).collect();
     }
     if sizes.is_empty() {
         sizes.push((320, 240));
@@ -1853,8 +1868,9 @@ mod tests {
         path
     }
 
-    /// Rockchip's encoders are tried at 4K, then 1080p each way round:
-    /// none where 4K passes, else the 1080p sizes that pass (#306).
+    /// Rockchip's encoders are tried at 4K each way round, then 1080p each
+    /// way round: none where 4K passes both ways, else the sizes that pass
+    /// (#306).
     #[cfg(unix)]
     #[tokio::test]
     async fn rockchip_encoders_say_the_sizes_they_encode() {
@@ -1867,6 +1883,9 @@ mod tests {
         assert_eq!(sizes("*s=3840x2160*").await, [(1920, 1080), (1080, 1920)]);
         assert_eq!(sizes("*s=3840x2160*|*s=1080x1920*").await, [(1920, 1080)]);
         assert_eq!(sizes("*s=3840x2160*|*s=1920x1080*|*s=1080x1920*").await, [(320, 240)]);
+        // 4K, but not on its side: portrait up to 1080p.
+        assert_eq!(sizes("*s=2160x3840*").await, [(3840, 2160), (1080, 1920)]);
+        assert_eq!(sizes("*s=2160x3840*|*s=1080x1920*").await, [(3840, 2160)]);
     }
 
     /// A Rockchip test failing once is tried again alone, but not one that

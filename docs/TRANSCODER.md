@@ -1120,10 +1120,10 @@ the start-up test.
   x265), with `-flags:v +low_delay` so forced keyframes land on segment
   boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160;
   where that fails, at 1920×1080 and 1080×1920, each tried again before
-  it's given up (4K too, where 1080p passed). Those that pass are the
-  encoder's `max_sizes` (RK3568's stop at 1080p). One that passes 4K is
-  taken to encode portrait 4K too, untested. Larger output, a job's
-  or a live channel's, goes to the software encoder.
+  it's given up (4K too, where 1080p passed). One that passes 4K is tried
+  at 2160×3840 too, and where that fails, portrait is held to 1080×1920.
+  Those that pass are the encoder's `max_sizes` (RK3568's stop at 1080p).
+  Larger output, a job's or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
   `-init_hw_device rkmpp=rk -hwaccel rkmpp -hwaccel_device rk
   -hwaccel_output_format drm_prime`, then
@@ -1168,12 +1168,15 @@ the start-up test.
   start-up test (not one copied or encoded in software); `probe_version` stays 1, so the server's stored
   probes aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
-  saying it was decoding the video that failed (its decoder's or input
-  stream's errors, `-hwaccel rkmpp` not setting up, MPP's `errinfo` frame)
+  saying it was decoding the video that failed (any error from the video's
+  decoder, told by FFmpeg's log context, `[vist#0:0/…] [dec:…]`, from 7.0
+  on, whatever it says; else its input stream's errors, `-hwaccel rkmpp`
+  not setting up, MPP's `errinfo` frame)
   or crashing (`SIGSEGV`, `SIGBUS`, `SIGABRT`, `SIGILL`, `SIGFPE`, not `SIGKILL`), hands
   decoding to the CPU, not counted against the segment. Another failure (a read
   error, a share slow to answer) leaves MPP decoding, counted as on other
-  GPUs. The hardware encoder failing next undoes it only after a crash. A conversion failing before
+  GPUs. The hardware encoder failing in the next process to end by itself
+  (not one stopped for a seek) undoes it, only after a crash. A conversion failing before
   its first frame retries once on the CPU.
 - **The chip's name.** MPP tells which chip it runs on, and so which
   codecs it has, only from `/proc/device-tree/compatible`, which points
