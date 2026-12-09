@@ -225,9 +225,11 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
     // Recently watched has it (#276).
     let (_, recent) = s.json("sam", Method::GET, "/api/v1/live/channels?recent=true", None).await;
     assert_eq!(recent["items"][0]["name"], "News 24", "{recent}");
-    // And the home's Watched most, to anyone in it.
+    // The home's Watched most counts it only once it has lasted a minute
+    // (live's own tests move a clock on for that).
+    s.tuning.count_plays().await;
     let (_, most) = s.json("owner", Method::GET, "/api/v1/live/channels?watched_most=true", None).await;
-    assert_eq!((most["total"].as_i64(), most["items"][0]["name"].as_str()), (Some(1), Some("News 24")), "{most}");
+    assert_eq!(most["total"].as_i64(), Some(0), "{most}");
 
     // Stopped on purpose: its connection is let go at once; its player's
     // next report learns it ended.

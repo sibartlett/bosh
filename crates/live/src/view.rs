@@ -551,15 +551,11 @@ impl Live {
         Ok(pins)
     }
 
-    /// Remembers that `profile` watched `channel`, for Recently watched,
-    /// and counts it for the home's Watched most; those past a week are
-    /// forgotten.
-    pub async fn watched(&self, profile: Uuid, channel: Uuid) -> Result<(), LiveError> {
+    /// Counts a watch of `channel` over a minute for the home's Watched
+    /// most: a day at a time, a week kept, not whose.
+    pub async fn played(&self, channel: Uuid) -> Result<(), LiveError> {
         let now = self.now();
-        let gone = now - RECENT_FOR;
-        // The home's count, for Watched most: a day at a time, a week kept.
-        // Apart from the profile's own, which it doesn't need.
-        let (day, old_day) = (now.div_euclid(DAY_MS), gone.div_euclid(DAY_MS));
+        let (day, old_day) = (now.div_euclid(DAY_MS), (now - RECENT_FOR).div_euclid(DAY_MS));
         let mut tx = self.0.db.write().await?;
         sqlx::query!(
             "INSERT INTO live_plays (channel_id, day, plays) VALUES (?1, ?2, 1)
@@ -571,6 +567,14 @@ impl Live {
         .await?;
         sqlx::query!("DELETE FROM live_plays WHERE day < ?1", old_day).execute(&mut *tx).await?;
         tx.commit().await?;
+        Ok(())
+    }
+
+    /// Remembers that `profile` watched `channel`, for Recently watched;
+    /// those past a week are forgotten.
+    pub async fn watched(&self, profile: Uuid, channel: Uuid) -> Result<(), LiveError> {
+        let now = self.now();
+        let gone = now - RECENT_FOR;
         let mut tx = self.0.db.write().await?;
         sqlx::query!(
             "INSERT INTO live_recent (profile_id, channel_id, watched) VALUES (?1, ?2, ?3)

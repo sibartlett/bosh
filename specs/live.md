@@ -307,8 +307,9 @@ is paged.
 - **Watched most in the home.** A profile with nothing of its own yet is
   shown the channels watched most in the home this week, of those it
   sees: the channel list and the guide take `watched_most=true`, most
-  watched first. The server counts each watch of a channel, a day at a
-  time, for the whole home and never by whom.
+  watched first. The server counts each watch of a channel that lasts a
+  minute (a quick flick past doesn't count), a day at a time, for the
+  whole home and never by whom.
 - **Paged everywhere.** Clients never get a whole lineup:
   - The guide is asked for a window of rows (at most 100 channels) and a
     window of time.
@@ -649,9 +650,13 @@ Wave 2 settled these:
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the
-  device's screen (then larger ones; a feed that doesn't say comes between),
-  the providers' order, the provider's own order. The network's fit isn't
-  weighed yet.
+  device's screen and what its network carries (then larger ones; a feed
+  that doesn't say comes between), the providers' order, the provider's
+  own order. What the network carries is the network's memory away from
+  home ([playback.md](playback.md#automatic); at home, none), or what a
+  Jellyfin app says it streams at most (`MaxStreamingBitrate`): a feed's
+  lines are those of the fixed qualities whose bitrate it carries (2 Mbps
+  480p, 4 Mbps 720p, 8 Mbps 1080p, 15 Mbps 2160p), 480 below all of them.
 - **Failing over.** A feed the provider refuses (no connection free, a
   refused account, not there) gives way at once. One that breaks, ends or
   sends nothing for 15 s is connected again, 5 times at most with a wait
@@ -697,14 +702,16 @@ Wave 2 settled these:
   it playing; meanwhile its connection counts as free where only it
   holds it, and where that connection has to be let go for the new
   channel, it ends then. Of two changes at once on a device, the one
-  asked later stays, whichever plays first: the earlier is answered
+  asked later stays, whichever plays first, and even once it was stopped
+  (kept 5 minutes a device): the earlier is answered
   `410` with `reason: replaced`. A film on the device ends the same way,
   once the channel plays, so a channel that fails to start leaves the film
   playing; through the transcoder, as soon as the channel's tuner sends,
   before its HLS needs the slot the film's conversion holds (so a channel
-  whose HLS then can't be made has ended it). Watching records the channel for Recently watched, and counts
-  it for the home's Watched most (`live_plays`: a count a channel a day,
-  not whose, kept a week).
+  whose HLS then can't be made has ended it). Watching records the
+  channel for Recently watched, and, once it has lasted a minute (counted
+  with each sweep, or as it ends), for the home's Watched most
+  (`live_plays`: a count a channel a day, not whose, kept a week).
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS
@@ -747,7 +754,11 @@ Wave 2 settled these:
   4,096), the oldest going first. A tuner's size is also held to a quarter
   of the space free where the cache is when it starts, less what the
   buffers running may still take (64 MB at least), so a small disk isn't
-  filled; where that can't be read, the setting alone. `stream.ts?behind_ms=` starts at the
+  filled; where that can't be read, the setting alone. What a running
+  buffer may still take is up to its size, or, once it has held 30 s, up
+  to what its time lets it reach at half again the rate its feed came at,
+  where that's less. Tuners start one at a time, so two asked at once
+  count each other's. `stream.ts?behind_ms=` starts at the
   keyframe at or before that far back, tables first: pausing a raw stream
   is closing it and opening it again from where it was. A reader whose
   place went starts again from the oldest keyframe held.
@@ -765,7 +776,8 @@ Wave 2 settled these:
   doesn't count: the channel or film on its device, and the session it
   replaces. Playback and tuning count and start in one shared count, so
   a film and a channel started at the same moment can't both get past
-  the limit (a cast still counts its own apart).
+  the limit; a cast's channel is counted again there as it starts, but
+  what it ends ([casting.md](casting.md#live-tv)).
 - **Access taken away.** Every 10 s each session is checked against its
   profile's Live TV access and groups as they are now: one it may no
   longer watch ends (`not_allowed`), whether or not its player reports.
@@ -888,14 +900,17 @@ the routes in `crates/api/src/live_recordings.rs`.
   that writes the recording `recorded`, and only while it's still
   `recording`: one deleted meanwhile stays canceled, and its file and
   copy go, unless another recording shares it: then that one is recorded
-  with them. It is then probed and the
+  with them. A work the import made for it (its own having gone) goes
+  too, with its want, where nothing else keeps it. It is then probed and the
   library's metadata matched, as a scan's new files are. A file that
   can't be imported stays in `.partial`, the recording `failed` with
   `reason: import`, until it's deleted.
 - **Keep** runs after each import and every 5 minutes: `latest` deletes
   the rule's oldest recordings past *n*; `watched` deletes those the rule's
   profile has watched. Deleting a recording (`DELETE /live/recordings/{id}`)
-  removes its copy and its file in the recordings folder; one scheduled
+  removes its copy and its file in the recordings folder, with the last
+  recording sharing them (counted in the same write as the delete, so two
+  deleted at once leave neither); one scheduled
   comes off the schedule and isn't scheduled again. One stopped while it
   records is `canceled` at once, but is still stopping until its task
   lets go: meanwhile it holds its connection in the schedule (nothing

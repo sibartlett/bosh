@@ -61,14 +61,14 @@ pub struct Finished {
 
 impl Recordings {
     /// The schedule `asker` sees for an app, from `from` to `to` (ms since
-    /// 1970), only rule `rule`'s when given: as [`Recordings::schedule_of`],
-    /// [`SCHEDULE_AT_MOST`] at most.
+    /// 1970), only rule `rule`'s and channel `channel`'s when given: as
+    /// [`Recordings::schedule_of`], [`SCHEDULE_AT_MOST`] at most of those.
     pub async fn app_schedule(
         &self,
         asker: &Asker,
-        from: i64,
-        to: i64,
+        (from, to): (i64, i64),
         rule: Option<Uuid>,
+        channel: Option<Uuid>,
     ) -> Result<Vec<RecordingView>, LiveError> {
         if to <= from {
             return Err(crate::invalid("to", "liveTv.invalid.window"));
@@ -76,13 +76,14 @@ impl Recordings {
         let ids = sqlx::query_scalar!(
             r#"SELECT id AS "id: Uuid" FROM live_recordings
                WHERE state IN ('scheduled', 'conflict', 'recording') AND stop > ?1 AND start < ?2
-                 AND (?3 OR profile_id = ?4) AND (?5 IS NULL OR rule_id = ?5)
-               ORDER BY start, id LIMIT ?6"#,
+                 AND (?3 OR profile_id = ?4) AND (?5 IS NULL OR rule_id = ?5) AND (?6 IS NULL OR channel_id = ?6)
+               ORDER BY start, id LIMIT ?7"#,
             from,
             to,
             asker.admin,
             asker.profile,
             rule,
+            channel,
             SCHEDULE_AT_MOST
         )
         .fetch_all(self.0.live.0.db.read())

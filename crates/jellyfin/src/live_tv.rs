@@ -1492,6 +1492,7 @@ fn plays_of(asked: &Asked<'_>) -> Plays {
         max_height: asked.number("MaxHeight").filter(|n| *n > 0),
     };
     let max_height = max.max_height.and_then(|h| u32::try_from(h).ok());
+    let max_kbps = max.max_bitrate.and_then(|b| u32::try_from(b / 1000).ok());
     let converted = asked.flag("EnableDirectStream") == Some(false)
         || asked.flag("EnableDirectPlay") == Some(false) && asked.flag("EnableDirectStream") != Some(true)
         || asked.flag("AllowVideoStreamCopy") == Some(false)
@@ -1502,12 +1503,14 @@ fn plays_of(asked: &Asked<'_>) -> Plays {
             video: VIDEO_CODECS.iter().map(|c| (*c).to_owned()).collect(),
             audio: AUDIO_CODECS.iter().map(|c| (*c).to_owned()).collect(),
             max_height,
+            max_kbps,
         },
         Some(profile) => Plays {
             ts: profile.containers.iter().any(|c| c == "ts"),
             video: profile.video.iter().map(|v| v.codec.clone()).collect(),
             audio: profile.audio_decode.iter().chain(&profile.audio_passthrough).cloned().collect(),
             max_height: profile.screen.as_ref().and_then(|s| u32::try_from(s.height).ok()).or(max_height),
+            max_kbps,
         },
     };
     if converted {
@@ -1564,6 +1567,7 @@ async fn open(
         take_over: None,
         replaces: None,
         streams: Some(streams),
+        uncounted: Vec::new(),
     };
     let watching = match tuning.watch(watch).await {
         Ok(watching) => watching,

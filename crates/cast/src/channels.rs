@@ -417,11 +417,19 @@ impl Casting {
             address: Some(device.address.ip()),
             small: false,
             // Every device plays H.264 and AAC, as HLS.
-            plays: Plays { ts: false, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
+            plays: Plays {
+                ts: false,
+                video: vec!["h264".into()],
+                audio: vec!["aac".into()],
+                max_height: None,
+                max_kbps: None,
+            },
             take_over: cast.take_over,
             replaces,
-            // Counted above, with what moves here.
-            streams: None,
+            // Counted again as it starts, in one look with films starting
+            // (which counted above couldn't be), but what this ends.
+            streams: Some(limit.streams),
+            uncounted: on_device.iter().chain(&moved_from).copied().collect(),
         };
         // The device's own channel cast changing channel waits, should its
         // media or viewer end meanwhile, to see whether this one plays.

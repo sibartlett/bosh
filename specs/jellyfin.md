@@ -818,7 +818,8 @@ an administrator everyone's.
   15 days ahead, by start (at most 5,000, well past the 500 the server's
   own schedule answers), filtered by `ChannelId`, `SeriesTimerId`,
   `IsActive` (recording now) and `IsScheduled` (still to record, conflicts
-  too). `/LiveTv/Timers/{id}` answers whatever its recording became,
+  too); a channel's or a series timer's are read on their own, so the
+  most counts only theirs. `/LiveTv/Timers/{id}` answers whatever its recording became,
   so an app sees a timer moved or missed rather than an error.
 - **Status** is the recording's state: `New` (scheduled), `ConflictedOk`
   (moved to another airing by a conflict, still recording),
@@ -888,8 +889,10 @@ an administrator everyone's.
   minute, or until a recording the token sees is recorded or deleted (a
   member's own profile's; an administrator's, anyone's), until anyone
   records or deletes one of the works it could list (which changes the
-  libraries that hold it), or until what its profile may see of the
-  libraries changes.
+  libraries that hold it), a rule is removed, what its profile may see of
+  the libraries changes, or sign-ins may have ended (a profile deleted
+  takes its recordings with it); and a page whose works aren't all there
+  (the catalog merged one) is listed again.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.

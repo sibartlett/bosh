@@ -455,8 +455,8 @@ impl Recordings {
                     by: Some(r.profile),
                     until: None,
                 };
-                let (work, want) = inner.catalog.want(&new).await?;
-                (work, Some(want))
+                let made = inner.catalog.want(&new).await?;
+                (made.work, Some(made))
             }
         };
         let folder = inner.folder().await?;
@@ -569,8 +569,11 @@ impl Recordings {
                 }
                 remove_empty(&root_dir, &target).await;
                 drop(naming);
-                if let Some(want) = made_want {
-                    let _ = inner.catalog.drop_want(want).await;
+                // Its want goes, and its work where the want made it.
+                if let Some(made) = made_want
+                    && let Err(err) = inner.catalog.undo_want(made.want, &made.made).await
+                {
+                    tracing::warn!("a recording deleted as it was imported leaves its want: {err}");
                 }
                 return Ok(Imported::Gone);
             }
@@ -684,39 +687,6 @@ impl Inner {
         else {
             return Ok(());
         };
-        if let Some(copy) = r.copy {
-            let others = sqlx::query_scalar!(
-                r#"SELECT COUNT(*) AS "n!: i64" FROM live_recordings WHERE copy_id = ?1 AND id != ?2 AND state = 'recorded'"#,
-                copy,
-                id
-            )
-            .fetch_one(self.live.0.db.read())
-            .await?;
-            if others == 0 {
-                self.catalog.remove_recorded_copy(copy).await?;
-                if let Some(path) = &r.path {
-                    // Only the file the import wrote, wherever the folder
-                    // was then.
-                    let path = PathBuf::from(path);
-                    if path.is_absolute() && path.extension().is_some_and(|e| e == "ts") {
-                        match tokio::fs::remove_file(&path).await {
-                            Ok(()) => {}
-                            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                            Err(err) => tracing::warn!("a deleted recording's file can't be removed: {err}"),
-                        }
-                    }
-                }
-            }
-        }
-        // A failed import's file, kept for this.
-        if r.copy.is_none()
-            && r.state == "failed"
-            && let Some(path) = r.path.as_deref().map(PathBuf::from)
-            && path.is_absolute()
-            && path.extension().is_some_and(|e| e == "ts")
-        {
-            let _ = tokio::fs::remove_file(&path).await;
-        }
         if r.state != "recorded"
             && let Some(want) = r.want
         {
@@ -732,9 +702,39 @@ impl Inner {
         .fetch_optional(&mut *tx)
         .await?
         .flatten();
+        // Its copy goes with the last recording sharing it: counted in the
+        // same write as this one's delete, so of two deleted at once, the
+        // later sees the earlier's.
+        let mut file_goes = false;
+        if let Some(copy) = r.copy {
+            let others = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!: i64" FROM live_recordings WHERE copy_id = ?1 AND state = 'recorded'"#,
+                copy
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            if others == 0 {
+                self.catalog.remove_recorded_copy(&mut tx, copy).await?;
+                file_goes = true;
+            }
+        }
         tx.commit().await?;
         // Told at once: nothing waited on between the write and this.
         self.changed_of(id, r.profile, RecordingState::Deleted, r.copy.map(|_| work));
+        // Only the file the import wrote, wherever the folder was then; or
+        // a failed import's, kept for this.
+        let written = file_goes || (r.copy.is_none() && r.state == "failed");
+        if written
+            && let Some(path) = r.path.as_deref().map(PathBuf::from)
+            && path.is_absolute()
+            && path.extension().is_some_and(|e| e == "ts")
+        {
+            match tokio::fs::remove_file(&path).await {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => tracing::warn!("a deleted recording's file can't be removed: {err}"),
+            }
+        }
         Ok(())
     }
 }

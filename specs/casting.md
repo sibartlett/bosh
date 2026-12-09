@@ -287,7 +287,9 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   it chooses: to the device Play goes to, or one that plays the channel
   already, else here.
 - The streams limit doesn't count what the cast takes the place of: the
-  session it replaces and a film cast to the same device. At the limit,
+  session it replaces and a film cast to the same device. It's counted
+  again as the channel starts, in the count playback shares, so a film
+  started meanwhile is counted too. At the limit,
   the same channel cast to another device moves: it stops once this plays,
   and `cast_stopped` tells its caster as `taken_over` by them (`by_you`),
   `taken_on` the device it moved to. A film cast at the limit takes the

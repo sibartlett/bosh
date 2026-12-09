@@ -135,7 +135,7 @@ pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Se
 pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_title};
 pub use tracks::{SubtitleChoice, TrackLike};
-pub use wants::{NewWant, WANT_STATES};
+pub use wants::{NewWant, WANT_STATES, WantMade};
 pub use watch_state::{
     ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,
     WatchPass, WatchStates,

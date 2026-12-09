@@ -774,10 +774,17 @@ async fn a_connection_taken_over_stops_the_app_and_says_who() {
         client: playback::Client::default(),
         address: None,
         small: false,
-        plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
+        plays: Plays {
+            ts: true,
+            video: vec!["h264".into()],
+            audio: vec!["aac".into()],
+            max_height: None,
+            max_kbps: None,
+        },
         take_over,
         replaces: None,
         streams: None,
+        uncounted: Vec::new(),
     };
     let Err(live::tuning::TuneError::NoConnectionFree(busy)) = s.tuning.watch(watch(None)).await else {
         panic!("one connection, in use")

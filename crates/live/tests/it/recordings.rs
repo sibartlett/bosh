@@ -784,12 +784,38 @@ fn exists<T: std::fmt::Debug>(result: Result<T, live::LiveError>) -> bool {
 
 #[tokio::test]
 async fn a_recording_deleted_while_it_is_imported_stays_deleted() {
+    deleted_while_imported(false).await;
+}
+
+#[tokio::test]
+async fn a_recording_deleted_while_it_is_imported_leaves_no_work_the_import_made() {
+    deleted_while_imported(true).await;
+}
+
+/// A recording deleted as the import writes it recorded; its work gone
+/// before then where `work_gone`, so the import makes it again.
+async fn deleted_while_imported(work_gone: bool) {
     let s = setup().await;
     s.provider("a", &[("News", "news.uk")], 1).await;
     s.guide(&[P("news.uk", 10, 30, "Evening News", "<category>News</category>")]).await;
     let news = s.channel("News").await;
     let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
     let id = s.schedule(&sam()).await[0].id;
+    let works = || async { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM works").fetch_one(s.db.read()).await };
+    if work_gone {
+        // Each work without children, as a show's refresh might prune them.
+        while works().await.unwrap() > 0 {
+            let mut tx = s.db.write().await.unwrap();
+            sqlx::query(
+                "DELETE FROM works WHERE NOT EXISTS (SELECT 1 FROM works c WHERE c.parent_id = works.id)
+                   AND NOT EXISTS (SELECT 1 FROM works c WHERE c.root_id = works.id AND c.id != works.id)",
+            )
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+    }
     s.at(10).await;
     s.until_state(id, RecordingState::Recording).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -828,6 +854,9 @@ async fn a_recording_deleted_while_it_is_imported_stays_deleted() {
         .await
         .unwrap();
     assert_eq!(wants, 0, "its want dropped");
+    if work_gone {
+        assert_eq!(works().await.unwrap(), 0, "nor the work the import made for it");
+    }
     // And its rule doesn't record it again.
     s.recordings.schedule().await.unwrap();
     assert!(s.schedule(&sam()).await.is_empty());
@@ -1042,6 +1071,30 @@ async fn a_shared_recording_deleted_while_it_is_imported_is_kept_for_those_shari
     let kept = s.recordings.recording(&kim(), kims).await.unwrap();
     assert!(kept.copy.is_some(), "Kim's has the copy");
     assert_eq!(walk(&library).len(), 1, "and the file");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn recordings_sharing_a_copy_deleted_at_once_take_the_copy_and_its_file() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 10, 30, "Doctor Who", &format!("{EPISODE}<new/>"))]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::New, one, 10, s.shows)).await.unwrap();
+    let sams = s.schedule(&sam()).await[0].id;
+    let kims = s.schedule(&kim()).await[0].id;
+    s.record_through(sams).await;
+    s.until_state(kims, RecordingState::Recorded).await;
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    assert_eq!(walk(&library).len(), 1, "one file for both");
+
+    let (sam, kim) = (sam(), kim());
+    let (a, b) = tokio::join!(s.recordings.remove_recording(&sam, sams), s.recordings.remove_recording(&kim, kims));
+    a.unwrap();
+    b.unwrap();
+    let copies: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM copies").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(copies, 0, "the copy went with the last of them");
+    assert!(walk(&library).is_empty(), "and its file");
 }
 
 #[tokio::test]

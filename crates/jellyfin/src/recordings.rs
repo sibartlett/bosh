@@ -471,15 +471,15 @@ async fn timers(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
     let now = jellyfin.inner.context.now_ms();
     let channel = q.get("ChannelId").and_then(parse);
     let series = q.get("SeriesTimerId").and_then(parse);
-    // A series timer's are read on their own, so none are past the most.
-    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, series).await.map_err(failed)?;
+    // A series timer's, and a channel's, are read on their own, so none
+    // are past the most.
+    let views =
+        recorder.recordings.app_schedule(&recorder.asker, (now, now + AHEAD), series, channel).await.map_err(failed)?;
     let rules = rules_of(&recorder).await?;
     let movies = movie_libraries(&jellyfin, views.iter().map(|v| v.library).collect()).await?;
     let (active, scheduled) = (q.flag("IsActive"), q.flag("IsScheduled"));
     let items: Vec<TimerDto> = views
         .iter()
-        .filter(|v| channel.is_none_or(|c| v.channel == c))
-        .filter(|v| series.is_none_or(|s| v.rule == Some(s)))
         .filter(|v| active.is_none_or(|a| (v.state == RecordingState::Recording) == a))
         .filter(|v| {
             scheduled.is_none_or(|s| matches!(v.state, RecordingState::Scheduled | RecordingState::Conflict) == s)
@@ -771,8 +771,11 @@ pub(crate) async fn programs_of_rule(
         Err(err) => return Err(failed(err)),
     };
     let now = jellyfin.inner.context.now_ms();
-    let views =
-        recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, Some(rule)).await.map_err(failed)?;
+    let views = recorder
+        .recordings
+        .app_schedule(&recorder.asker, (now, now + AHEAD), Some(rule), None)
+        .await
+        .map_err(failed)?;
     let views: Vec<&RecordingView> = views.iter().collect();
     let movies = movie_libraries(jellyfin, views.iter().map(|v| v.library).collect()).await?;
     let total = views.len();
@@ -804,13 +807,18 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
 /// the works listed, in order, so its next pages build only their own
 /// items. A first page is always listed again, and a list is out of date
 /// once one of the recordings its token sees has been recorded or deleted
-/// since ([`Recordings::generation`]), once another profile's recording
-/// of one of its works was (which can change the libraries that hold it),
-/// or once what its profile may see has changed.
+/// since ([`Recordings::generation`]), or a rule removed; once another
+/// profile's recording of one of its works was (which can change the
+/// libraries that hold it); once what its profile may see has changed;
+/// and once a work on the page asked for is gone (the catalog merged it).
+/// Every list goes when sign-ins may have ended: a profile deleted takes
+/// its recordings with it.
 #[derive(Default)]
 pub(crate) struct Lists {
     /// By token and what was asked.
     lists: HashMap<(Uuid, String), Kept>,
+    /// Told when sign-ins may have ended, once anything was kept.
+    ended: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 /// A list kept.
@@ -836,6 +844,20 @@ struct ListedFor {
 }
 
 impl Lists {
+    /// Forgets every list when sign-ins may have ended since the last
+    /// look: a profile may have been deleted, and its recordings with it.
+    fn forget_if_ended(&mut self, accounts: &accounts::Accounts) {
+        match &mut self.ended {
+            None => self.ended = Some(accounts.sign_ins_ended()),
+            Some(ended) => {
+                if ended.has_changed().unwrap_or(true) {
+                    ended.mark_unchanged();
+                    self.lists.clear();
+                }
+            }
+        }
+    }
+
     /// The list kept for `token` and `asked`, unless it's out of date:
     /// `changed` tells the works recorded or deleted after a generation
     /// ([`Recordings::works_changed_after`]).
@@ -892,7 +914,9 @@ impl Lists {
 
 impl Jellyfin {
     fn lists(&self) -> std::sync::MutexGuard<'_, Lists> {
-        self.inner.recorded_lists.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        let mut lists = self.inner.recorded_lists.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lists.forget_if_ended(&self.inner.accounts);
+        lists
     }
 }
 
@@ -990,11 +1014,17 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     };
     let changed = |all| recorder.recordings.works_changed_after(all);
     let kept = if start == 0 { None } else { jellyfin.lists().get((token, &asked), now, &listed_for, changed) };
-    let (total, listed) = match kept {
+    let kept = match kept {
         Some(works) => {
             let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
-            (works.len(), crate::items::named(&jellyfin, &caller, &page).await?)
+            let named = crate::items::named(&jellyfin, &caller, &page).await?;
+            // A work gone (merged into another) puts it out of date.
+            (named.len() == page.len()).then_some((works.len(), named))
         }
+        None => None,
+    };
+    let (total, listed) = match kept {
+        Some(kept) => kept,
         None => {
             let (listed, candidates) = finished_works(&jellyfin, &caller, &recorder, &q).await?;
             let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());

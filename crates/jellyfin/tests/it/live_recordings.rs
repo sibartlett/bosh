@@ -106,6 +106,7 @@ struct Server {
     catalog: catalog::Catalog,
     recordings: Recordings,
     limits: limits::ProfileLimits,
+    accounts: accounts::Accounts,
     shows: Uuid,
 }
 
@@ -191,7 +192,7 @@ async fn server() -> Server {
     );
     let jellyfin = jellyfin::Jellyfin::new(
         context,
-        accounts,
+        accounts.clone(),
         catalog.clone(),
         playback,
         Some(blobs),
@@ -202,7 +203,7 @@ async fn server() -> Server {
     .with_live(tuning)
     .with_recordings(recordings.clone());
     let router = jellyfin.router();
-    Server { _dir: dir, router, clock, db, live, catalog, recordings, limits: profile_limits, shows }
+    Server { _dir: dir, router, clock, db, live, catalog, recordings, limits: profile_limits, accounts, shows }
 }
 
 async fn json_of(response: Response) -> Value {
@@ -879,7 +880,7 @@ async fn a_series_timer_shows_its_next_recording_however_much_is_scheduled_befor
     let s = server().await;
     let (token, user) = s.sign_in(WEB).await;
     let profile = Uuid::parse_str(&user).unwrap();
-    let bbc = s.channel("BBC One").await;
+    let (bbc, sky) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
     // A series timer made from the third episode, at 09:10: its next
     // recording is the second's, at 08:10.
     let third = s.program(&token, &user, bbc, "EastEnders", 70).await;
@@ -916,6 +917,28 @@ async fn a_series_timer_shows_its_next_recording_however_much_is_scheduled_befor
     let timers = s.timers(WEB, &token, &format!("?SeriesTimerId={}", id(&listed[0]))).await;
     assert_eq!(timers.len(), 2, "{timers:?}");
     assert_eq!(timers[0]["StartDate"], "2027-01-15T08:10:00.0000000Z");
+
+    // A channel's timers are listed past them too.
+    let start = T0 + 600 * MINUTE;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO live_recordings (id, profile_id, library_id, program_key, channel_id, channel_name,
+             program_start, program_stop, start, stop, title, state, created)
+         VALUES (?1, ?2, ?3, 'a:late', ?4, 'Sky Sports', ?5, ?6, ?5, ?6, 'Late Match', 'scheduled', 0)",
+    )
+    .bind(Uuid::from_u128(999))
+    .bind(profile)
+    .bind(s.shows)
+    .bind(sky)
+    .bind(start)
+    .bind(start + MINUTE)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let timers = s.timers(WEB, &token, &format!("?ChannelId={}", sky.simple())).await;
+    assert_eq!(timers.len(), 1, "{timers:?}");
+    assert_eq!(timers[0]["Name"], "Late Match");
 }
 
 #[tokio::test]
@@ -970,4 +993,75 @@ async fn a_list_kept_for_next_pages_outlives_another_profiles_changes_but_not_it
     s.limits.set(profile, only_movies).await.unwrap();
     let next = s.get(SWIFTFIN, &token, &page(1)).await;
     assert_eq!(next["TotalRecordCount"], 0, "listed again for what Sam sees now");
+}
+
+#[tokio::test]
+async fn a_list_kept_goes_with_a_rule_removed_a_sign_in_ended_or_a_work_merged() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let bbc = s.channel("BBC One").await;
+    // EastEnders' second episode at 08:10 and its third at 09:10.
+    let second = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    let third = s.program(&token, &user, bbc, "EastEnders", 70).await;
+    assert_eq!(s.record(&token, &id(&second), false, json!({})).await, StatusCode::NO_CONTENT);
+    assert_eq!(s.record(&token, &id(&third), false, json!({})).await, StatusCode::NO_CONTENT);
+    let timers = s.timers(SWIFTFIN, &token, "").await;
+    for (timer, start) in timers.iter().zip([10, 70]) {
+        s.at(start).await;
+        s.until_state(&id(timer), "recording").await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        s.at(start + 30).await;
+        s.until_state(&id(timer), "recorded").await;
+    }
+    let total = |query: String| {
+        let (s, token) = (&s, &token);
+        async move {
+            s.get(SWIFTFIN, token, &format!("/LiveTv/Recordings?Limit=1&{query}")).await["TotalRecordCount"].clone()
+        }
+    };
+    let rule: Uuid =
+        sqlx::query_scalar("SELECT rule_id FROM live_recordings WHERE title = 'EastEnders' ORDER BY start")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+
+    // Its rule removed, a list of its recordings goes.
+    let of_rule = |start: usize| format!("SeriesTimerId={}&StartIndex={start}", rule.simple());
+    assert_eq!(total(of_rule(0)).await, 1);
+    s.recordings.remove_rule(&Asker { profile, admin: true }, rule).await.unwrap();
+    assert_eq!(total(of_rule(1)).await, 0, "no longer the rule's");
+
+    // A sign-in ended (a profile deleted, say): every list goes.
+    let not_news = |start: usize| format!("IsNews=false&StartIndex={start}");
+    assert_eq!(total(not_news(0)).await, 2);
+    s.categories(r#"["News"]"#).await;
+    assert_eq!(total(not_news(1)).await, 2, "kept");
+    let (other, _) = s.sign_in(WEB).await;
+    s.accounts.sign_out_jellyfin_token(&other).await.unwrap();
+    assert_eq!(total(not_news(1)).await, 0, "listed again");
+    s.categories("[]").await;
+
+    // The work on the page asked for merged into the other: listed again.
+    let first = s.get(SWIFTFIN, &token, "/LiveTv/Recordings?Limit=1&StartIndex=0").await;
+    assert_eq!(first["TotalRecordCount"], 2);
+    let kept = Uuid::parse_str(first["Items"][0]["Id"].as_str().unwrap()).unwrap();
+    let gone: Uuid =
+        sqlx::query_scalar("SELECT work_id FROM live_recordings WHERE work_id != ?1 AND state = 'recorded'")
+            .bind(kept)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "UPDATE copies SET work_id = ?2 WHERE work_id = ?1",
+        "UPDATE live_recordings SET work_id = ?2 WHERE work_id = ?1",
+        "DELETE FROM wants WHERE work_id = ?1",
+        "DELETE FROM library_works WHERE work_id = ?1",
+        "DELETE FROM works WHERE id = ?1",
+    ] {
+        sqlx::query(sql).bind(gone).bind(kept).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(total("StartIndex=1".into()).await, 1, "one work now");
 }
