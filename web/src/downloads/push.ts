@@ -2,15 +2,13 @@
 // wait for this device, by web push. The ask comes once, at a person's
 // first download to this device, inside the Download menu; the browser's
 // own prompt follows Allow, from that tap. Turning it off is the switch on
-// the Downloads page.
-//
-// The server half is DL5's: until the server has its push routes
-// (`/api/v1/push/…`), the subscription is made nowhere, and the ask and the
-// switch only remember the answer. Once they exist, `subscribe` sends the
-// browser's subscription, and `unsubscribe` takes it back.
+// the Downloads page. The subscription goes to the server
+// (`/api/v1/notifications/push`) for the profile on this device, and again
+// as the app opens should it have lapsed; the worker's side is nudges.ts.
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
 import { deviceId } from "../profile";
+import { notePushDevice, subscribeHere, unsubscribeHere, type Subscribing } from "./nudges";
 
 /** The person's answer, in this browser: unasked, on or off. */
 export type PushAnswer = "unasked" | "on" | "off";
@@ -73,48 +71,45 @@ export async function refusePush(): Promise<void> {
   await unsubscribe();
 }
 
+async function here(): Promise<Subscribing> {
+  const registration = await navigator.serviceWorker.ready;
+  return { pushManager: registration.pushManager, fetch: fetchApi, origin: location.origin };
+}
+
 /**
- * The browser's subscription, sent to the server for this device, where
- * the server takes them (DL5). A server without the route answers 404,
- * and nothing more is done.
+ * The browser's subscription, sent to the server for the profile on this
+ * device; with `lapsed`, only where the server or the browser no longer
+ * has it. Where the server can't take it (no push yet, a device it
+ * doesn't know), nothing more is done.
  */
-export async function subscribe(): Promise<void> {
+export async function subscribe(lapsed = false): Promise<void> {
+  const device = deviceId();
   try {
-    const key = await fetchApi(new Request("/api/v1/push/key", { credentials: "same-origin" }));
-    if (!key.ok) return;
-    const { key: publicKey } = (await key.json()) as { key?: string };
-    if (!publicKey) return;
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: base64Url(publicKey),
-    });
-    await fetchApi(
-      new Request(`/api/v1/push/devices/${deviceId()}`, {
-        method: "PUT",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Requested-With": "web" },
-        body: JSON.stringify(subscription.toJSON()),
-      }),
-    );
+    if (await subscribeHere(await here(), device, lapsed)) await notePushDevice(device);
   } catch {
-    // Nowhere to send it yet, or the browser refused: no nudges.
+    // The browser refused, or the server couldn't be reached: asked again at the next opening.
   }
 }
 
+/**
+ * As the app opens, once this device is known to the server: subscribed
+ * again where nudges are on and allowed, but the server or the browser
+ * lost the subscription (expired, the server's keys made anew, the
+ * browser's site data cleared), or another profile has it here.
+ */
+export function keepSubscribed(): Promise<void> {
+  if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
+  return subscribe(true);
+}
+
+/** The profile's subscription dropped on the server, and the browser's own. */
 async function unsubscribe(): Promise<void> {
+  await notePushDevice(null);
+  await unsubscribeHere({ fetch: fetchApi, origin: location.origin }, deviceId()).catch(() => undefined);
   try {
     const registration = await navigator.serviceWorker.getRegistration("/");
     await (await registration?.pushManager.getSubscription())?.unsubscribe();
   } catch {
     // None.
   }
-}
-
-function base64Url(text: string): Uint8Array<ArrayBuffer> {
-  const padded = text
-    .replace(/-/g, "+")
-    .replace(/_/g, "/")
-    .padEnd(Math.ceil(text.length / 4) * 4, "=");
-  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
 }

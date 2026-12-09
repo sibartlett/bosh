@@ -30,7 +30,7 @@ import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from ".
 import { onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
-import { startCollecting } from "../downloads/collector";
+import { startCollecting, useOpenedFromNudges } from "../downloads/collector";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -103,6 +103,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const downloads = access.page;
   const collects = useCollects(access);
   useEffect(() => (collects ? startCollecting(me) : undefined), [collects, me.account.id, me.profile.id]);
+  useOpenedFromNudges();
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to
   // the sign-in page.
