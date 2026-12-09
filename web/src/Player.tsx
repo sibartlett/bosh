@@ -216,29 +216,88 @@ export function decodeFailure(error: MediaError | null): Failed {
 
 /**
  * Safari's "can't play this source" (code 4) says nothing, the same for a
- * codec it won't decode as for a source that didn't load. The source asked
- * for again tells them apart: one that answers loaded, so its decoder is
- * what refused it.
+ * codec it won't decode as for a source that didn't load. What failed,
+ * asked for again, tells them apart: what answers loaded, so its decoder
+ * is what refused it.
  */
 export function saysNothing(error: MediaError | null): boolean {
   return error?.code === 4 && !error.message;
 }
 
-/** How long the source is waited for, asked again: the player says nothing meanwhile. */
+/** How long what failed is waited for, asked again: the player says nothing meanwhile. */
 const ANSWERS_WITHIN_MS = 5_000;
 
-/** Whether `src` answers, soon: a HEAD request, which neither plays nor starts anything. */
-export async function answers(src: string): Promise<boolean> {
+/**
+ * Whether what failed at `atMs` answers, within 5 s, unless `closed` is
+ * aborted first (the player letting it go). A file played as it is is
+ * asked with a HEAD request, which neither plays nor starts anything; a
+ * stream that hasn't played, by what Safari loads of its first rendition,
+ * which carries what's copied: its init section, its first segment (read
+ * for the stream's length) and the segment where it starts. Asked the way
+ * the player loaded it, over the network.
+ */
+export async function answers(src: string, stream: boolean, atMs: number, closed: AbortSignal): Promise<boolean> {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), ANSWERS_WITHIN_MS);
+  const giveUp = () => stop.abort();
+  const timer = setTimeout(giveUp, ANSWERS_WITHIN_MS);
+  closed.addEventListener("abort", giveUp);
   try {
-    const request = new Request(src, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
-    return (await fetch(request)).ok;
+    if (closed.aborted) return false;
+    const files = stream ? await segmentsAt(src, [0, atMs / 1000], stop.signal) : [src];
+    if (!files.length) return false;
+    for (const file of files) {
+      const request = new Request(file, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
+      if (!(await fetch(request)).ok) return false;
+    }
+    return true;
   } catch {
     return false;
   } finally {
     clearTimeout(timer);
+    closed.removeEventListener("abort", giveUp);
   }
+}
+
+/** A playlist's lines. */
+async function playlistLines(url: string, signal: AbortSignal): Promise<string[]> {
+  const response = await fetch(new Request(url, { credentials: "same-origin", signal }));
+  if (!response.ok) throw new Error(`the playlist answered ${response.status}`);
+  return (await response.text()).split(/\r?\n/).map((line) => line.trim());
+}
+
+/**
+ * What playing from each of `seconds` into the HLS stream at `master`
+ * loads: its first rendition's init section (fMP4) and the segments
+ * there, each once. None where one is past its end.
+ */
+export async function segmentsAt(master: string, seconds: number[], signal: AbortSignal): Promise<string[]> {
+  let url = master;
+  let lines = await playlistLines(url, signal);
+  const variant = lines.findIndex((line) => line.startsWith("#EXT-X-STREAM-INF:"));
+  if (variant >= 0) {
+    const uri = lines.slice(variant + 1).find((line) => line && !line.startsWith("#"));
+    if (!uri) return [];
+    url = new URL(uri, url).href;
+    lines = await playlistLines(url, signal);
+  }
+  let init: string | null = null;
+  const segments = new Set<string>();
+  let from = 0;
+  let duration = 0;
+  for (const line of lines) {
+    if (line.startsWith("#EXT-X-MAP:")) {
+      const uri = /URI="([^"]+)"/.exec(line)?.[1];
+      init = uri ? new URL(uri, url).href : null;
+    } else if (line.startsWith("#EXTINF:")) {
+      duration = Number.parseFloat(line.slice("#EXTINF:".length)) || 0;
+    } else if (line && !line.startsWith("#")) {
+      const to = from + duration;
+      if (seconds.some((at) => from <= at && at < to)) segments.add(new URL(line, url).href);
+      from = to;
+    }
+  }
+  if (seconds.some((at) => at >= from)) return [];
+  return [...(init ? [init] : []), ...segments];
 }
 
 /** How playing ended: played to the end, ended by the server, or failing too often. */
@@ -2127,6 +2186,8 @@ function Playing(props: {
     let destroy = () => {};
     // This stream let go: a failure found out since is no one's to report.
     let closed = false;
+    // Asking whether what failed answers, stopped once this is let go.
+    const asking = new AbortController();
     const native = decision.method === "direct" || video.canPlayType("application/vnd.apple.mpegurl") !== "";
     if (parts) {
       const at = partAt(parts, decision.start_ms);
@@ -2241,15 +2302,20 @@ function Playing(props: {
       gone = true;
       const why = decodeFailure(video.error);
       const src = video.currentSrc || video.src;
-      // The file played as it is: a playlist answering says nothing of the
-      // segment that failed.
-      if (why.decode || !saysNothing(video.error) || !src || decision.method !== "direct") {
+      // A stream is asked about only before it played or was sought (since,
+      // the segment that failed may be one read ahead, or another
+      // rendition's), and only where something in it is copied, which
+      // alone it can count against.
+      const stream = decision.method !== "direct";
+      const copied = !!(decision.output?.audio?.copied || decision.output?.video?.copied);
+      const moved = started || early !== null;
+      if (why.decode || !saysNothing(video.error) || !src || (stream && (moved || !copied))) {
         on.current.onFailed(position(), why);
         return;
       }
-      // Safari's silent refusal: a decoder's if the source answers.
+      // Safari's silent refusal: a decoder's if what failed answers.
       const at = position();
-      void answers(src).then((loaded) => {
+      void answers(src, stream, at, asking.signal).then((loaded) => {
         if (!closed) on.current.onFailed(at, { decode: loaded, track: null });
       });
     };
@@ -2345,6 +2411,7 @@ function Playing(props: {
       leaving();
       gone = true;
       closed = true;
+      asking.abort();
       destroy();
       video.removeAttribute("src");
       video.load();

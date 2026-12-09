@@ -3427,7 +3427,7 @@
             }
           },
           "503": {
-            "description": "`cast_unreachable`, `cast_failed`, or the channel is offline (`details.reason`: `offline`)",
+            "description": "`cast_unreachable`, `cast_failed`, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS",
             "content": {
               "application/json": {
                 "schema": {
@@ -10670,7 +10670,7 @@
             }
           },
           "503": {
-            "description": "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)",
+            "description": "The server has no Live TV, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS",
             "content": {
               "application/json": {
                 "schema": {

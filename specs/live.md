@@ -726,7 +726,9 @@ Wave 2 settled these:
   With no transcoder, a device that can't play the raw stream is refused
   `not_playable`; where one of the PMT's codecs is what it lacks, the
   message names it ("the channel's E-AC-3 sound"), and `details` gives
-  `video` and `audio`, by FFmpeg's names, null for what it plays.
+  `video` and `audio`, by FFmpeg's names, null for what it plays. HLS the
+  transcoder can't make is refused `unavailable`, as a play's stream it
+  can't make is; `offline` where the tuner stopped meanwhile.
 - **A smaller picture.** A player that can't decode the channel's picture
   as the transcoder makes it (a browser and 4K H.264) asks
   `POST /live/sessions/{id}/smaller`: where the channel's HLS is taller

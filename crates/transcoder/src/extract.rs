@@ -2259,23 +2259,29 @@ mod tests {
 
     /// A stopped capture has let go of what it wrote by the time it returns,
     /// so its caller can remove it: on Windows a file a program still holds
-    /// can't be.
+    /// can't be. The stand-in opens its file before it writes, and is
+    /// stopped by writing too much, so it holds the file when it's stopped
+    /// however long it takes to start (PowerShell has taken over 5 s).
     #[tokio::test]
     async fn a_stopped_capture_has_let_go_of_its_files() {
         let dir = crate::testing::tempdir();
         let held = dir.path().join("held.part");
         let cmd = if cfg!(windows) {
             let mut cmd = crate::util::command("powershell");
-            let open = format!("$f = [IO.File]::Open('{}', 'Create'); Start-Sleep 30", held.display());
+            let open = format!(
+                "$f = [IO.File]::Open('{}', 'Create'); $out = [Console]::OpenStandardOutput(); \
+                 $chunk = New-Object byte[] 1MB; while ($true) {{ $out.Write($chunk, 0, $chunk.Length) }}",
+                held.display()
+            );
             cmd.args(["-NoProfile", "-NonInteractive", "-Command", &open]);
             cmd
         } else {
             let mut cmd = crate::util::command("sh");
-            cmd.args(["-c", &format!("exec sleep 30 > '{}'", held.display())]);
+            cmd.args(["-c", &format!("exec 3> '{}'; exec cat /dev/zero", held.display())]);
             cmd
         };
-        let result = run_capture(cmd, Duration::from_secs(5)).await;
-        assert!(matches!(result, Err(ApiError::Timeout(_))), "{result:?}");
+        let result = run_capture(cmd, Duration::from_secs(120)).await;
+        assert!(matches!(&result, Err(ApiError::Failed(message)) if message.contains("more than")), "{result:?}");
         assert!(held.exists(), "the program never opened the file");
         std::fs::remove_file(&held).unwrap();
     }

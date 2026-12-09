@@ -514,7 +514,7 @@ fn channel_started(started: cast::ChannelStarted) -> Response {
         (status = 409, description = "`no_connection_free`: `details.connections` says what holds each, and `details.channel` what was asked for; or `pairing_needed`", body = ApiError),
         (status = 422, description = "There's no transcoder to send the channel", body = ApiError),
         (status = 429, description = "Too many casts to the device", body = ApiError),
-        (status = 503, description = "`cast_unreachable`, `cast_failed`, or the channel is offline (`details.reason`: `offline`)", body = ApiError),
+        (status = 503, description = "`cast_unreachable`, `cast_failed`, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

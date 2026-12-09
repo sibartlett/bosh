@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -1358,6 +1358,8 @@ struct LiveMaker {
     made: Arc<Mutex<Vec<Option<u32>>>>,
     /// The live channels ended.
     ended: Arc<Mutex<Vec<String>>>,
+    /// Whether it refuses to make one.
+    refuses: Arc<AtomicBool>,
 }
 
 async fn live_maker() -> (playback::Transcoders, LiveMaker) {
@@ -1374,9 +1376,12 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
         })
     };
     let create = |State(maker): State<LiveMaker>, axum::Json(asked): axum::Json<LiveRequest>| async move {
+        if maker.refuses.load(Ordering::Relaxed) {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
         let mut made = maker.made.lock().unwrap();
         made.push(asked.max_height);
-        axum::Json(LiveCreated { id: format!("live{}", made.len()) })
+        Ok(axum::Json(LiveCreated { id: format!("live{}", made.len()) }))
     };
     let feed = |body: Body| async move {
         use futures_util::StreamExt;
@@ -1424,6 +1429,18 @@ fn watch_hls(who: &Viewer, channel: Uuid, device: u128, max_height: Option<u32>)
         plays: Plays { ts: false, video: vec![], audio: vec![], max_height, max_kbps: None },
         ..watch(who, channel, device)
     }
+}
+
+/// HLS the transcoder can't make says so, not that there's no transcoder.
+#[tokio::test]
+async fn hls_the_transcoder_cant_make_is_its_failure() {
+    let (transcoders, maker) = live_maker().await;
+    maker.refuses.store(true, Ordering::Relaxed);
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let result = s.tuning.watch(watch_hls(&viewer(1, false, "Sam"), channel, 1, None)).await;
+    assert!(matches!(result, Err(TuneError::NotConverted(_))), "{result:?}");
 }
 
 #[tokio::test]

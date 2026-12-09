@@ -22,6 +22,7 @@ use live::tuning::{
 };
 use playback::PlayState;
 use serde::{Deserialize, Serialize};
+use transcoder_api::codec_display_name;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -220,8 +221,8 @@ fn tuning(state: &AppState) -> Result<Tuning, Box<Response>> {
 /// and in `details` by FFmpeg's names.
 fn no_transcoder(unplayed: Unplayed) -> ApiError {
     let message = match (unplayed.video, unplayed.audio) {
-        (None, Some(audio)) => Text::new("liveTv.noTranscoderSound").with("codec", codec_name(audio)),
-        (Some(video), None) => Text::new("liveTv.noTranscoderPicture").with("codec", codec_name(video)),
+        (None, Some(audio)) => Text::new("liveTv.noTranscoderSound").with("codec", codec_display_name(audio)),
+        (Some(video), None) => Text::new("liveTv.noTranscoderPicture").with("codec", codec_display_name(video)),
         _ => Text::new("liveTv.noTranscoder"),
     };
     let error = ApiError::new(ErrorCode::NotPlayable, message);
@@ -229,21 +230,6 @@ fn no_transcoder(unplayed: Unplayed) -> ApiError {
         return error;
     }
     error.with_details(serde_json::json!({ "video": unplayed.video, "audio": unplayed.audio }))
-}
-
-/// A codec as people know it, from FFmpeg's name.
-fn codec_name(codec: &str) -> &str {
-    match codec {
-        "h264" => "H.264",
-        "hevc" => "HEVC",
-        "mpeg2video" => "MPEG-2",
-        "aac" => "AAC",
-        "aac_latm" => "AAC-LATM",
-        "mp2" => "MP2",
-        "ac3" => "AC-3",
-        "eac3" => "E-AC-3",
-        other => other,
-    }
 }
 
 pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
@@ -265,6 +251,8 @@ pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
             .into_response(),
         TuneError::NotYours => ApiError::new(ErrorCode::Forbidden, "liveTv.notYours").into_response(),
         TuneError::NoTranscoder(unplayed) => no_transcoder(unplayed).into_response(),
+        // As a play's stream the transcoder can't make says it.
+        TuneError::NotConverted(_) => ApiError::new(ErrorCode::Unavailable, "play.streamNotMade").into_response(),
         // A later change of channel on the device took its place: as its
         // session would have ended.
         TuneError::Replaced => ApiError::new(ErrorCode::Gone, "liveTv.sessionEnded")
@@ -334,7 +322,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 410, description = "A later change of channel on the device played first (`details.reason`: `replaced`)", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
         (status = 429, description = "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)", body = ApiError),
-        (status = 503, description = "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)", body = ApiError),
+        (status = 503, description = "The server has no Live TV, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

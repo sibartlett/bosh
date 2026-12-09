@@ -1580,7 +1580,13 @@ async fn open(
             tell(jellyfin, token.id, "jellyfin.tooManyStreams", headers).await;
             return Err(NotOpened::Playback);
         }
-        Err(TuneError::Offline | TuneError::NoTranscoder(_) | TuneError::NotYours | TuneError::Replaced) => {
+        Err(
+            TuneError::Offline
+            | TuneError::NoTranscoder(_)
+            | TuneError::NotConverted(_)
+            | TuneError::NotYours
+            | TuneError::Replaced,
+        ) => {
             return Err(NotOpened::Playback);
         }
         Err(TuneError::Live(err)) => return Err(NotOpened::Err(failed(err))),
