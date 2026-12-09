@@ -78,7 +78,7 @@ impl DownloadSize {
         }
     }
 
-    fn of(size: Size) -> Self {
+    pub(crate) fn of(size: Size) -> Self {
         match size {
             Size::P1080 => Self::P1080,
             Size::P720 => Self::P720,
@@ -111,7 +111,7 @@ pub(crate) enum DownloadState {
 }
 
 impl DownloadState {
-    fn of(state: Kept) -> Self {
+    pub(crate) fn of(state: Kept) -> Self {
         match state {
             Kept::Queued => Self::Queued,
             Kept::Converting => Self::Converting,
@@ -220,7 +220,7 @@ fn failed(err: &DownloadError) -> Response {
     }
 }
 
-fn unreadable(err: impl std::fmt::Display) -> Response {
+pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
     internal_error!("downloads.unreadable", "converted downloads can't be read or written: {err}")
 }
 

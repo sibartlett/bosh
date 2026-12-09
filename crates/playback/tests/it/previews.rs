@@ -353,7 +353,8 @@ async fn made_when_tried_again_its_failure_says_so_in_place() {
     let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
     assert_eq!((counts.made, counts.failed, counts.to_go), (1, 0, 0));
     assert!(s.previews.retrying().await.unwrap().is_empty());
-    // Its copy says they were made when tried again.
+    // Its copy says they were made when tried again, once the making has let go of it.
+    s.until(|| async { !matches!(s.previews.copies(&[file]).await.unwrap()[&file], CopyPreviews::Making(..)) }).await;
     let copies = s.previews.copies(&[file]).await.unwrap();
     assert!(matches!(copies[&file], CopyPreviews::Made { sheets: 4, tried_again: Some(_), .. }), "{copies:?}");
 

@@ -1,6 +1,7 @@
 //! Administrators' Activity (web.md#activity): the play sessions now, each
 //! with who, the device, what, where it is and how it plays; stopping one
-//! with a message; and the events that keep the page live.
+//! with a message; the queue of converted downloads; and the events that
+//! keep the page live.
 //!
 //! **Whose activity**: the owner sees everyone's sessions; another
 //! administrator, members' accounts' and their own account's, never the
@@ -27,6 +28,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::{error, session};
+use crate::downloads::{DownloadSize, DownloadState, unreadable};
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
 use crate::household::{on_home_network, picture_address};
@@ -355,6 +357,104 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
     let kbps = all.iter().map(|s| s.kbps).sum();
     let items = all.into_iter().take(SENDING_AT_MOST).collect();
     Json(ActivitySending { items, clients, kbps }).into_response()
+}
+
+/// The queue of converted downloads the caller may see, the oldest asked
+/// first.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityDownloads {
+    items: Vec<ActivityDownload>,
+}
+
+/// A converted download in the queue (playback.md#converted-downloads).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityDownload {
+    id: Uuid,
+    profile: ActivityProfile,
+    work: Uuid,
+    /// The work's title.
+    title: String,
+    /// For an episode, its show's title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<String>,
+    /// The device it's for, or that took it; null for any of the account's
+    /// devices, not yet taken.
+    device: Option<ActivityDownloadDevice>,
+    size: DownloadSize,
+    /// One that holds something on the server: `queued`, `converting`,
+    /// `ready`, `collecting` or `waiting`.
+    state: DownloadState,
+    /// Of its conversion, 0 to 1, while converting.
+    progress: Option<f64>,
+    /// The file's size in bytes, once made.
+    bytes: Option<u64>,
+    /// How far its device has fetched, in bytes, while collecting.
+    fetched_bytes: Option<u64>,
+    /// When it was asked for (RFC 3339).
+    asked: String,
+    /// When its file was ready for it (RFC 3339); null until then.
+    ready: Option<String>,
+}
+
+/// A device that keeps downloads.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityDownloadDevice {
+    id: Uuid,
+    /// As the person sees it: "iPhone, Safari".
+    name: String,
+}
+
+/// The queue of converted downloads (playback.md#converted-downloads):
+/// every one that holds something on the server, the oldest asked first,
+/// with who asked, what, for which device, its state and how far it got.
+/// The caller sees the profiles Activity shows them.
+#[utoipa::path(
+    get,
+    path = "/activity/downloads",
+    operation_id = "list_activity_downloads",
+    tag = "activity",
+    responses(
+        (status = 200, description = "The queue", body = ActivityDownloads),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let profiles = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => by_id(profiles),
+        Err(err) => return error(err),
+    };
+    let Some(downloads) = state.downloads.get() else {
+        return Json(ActivityDownloads { items: Vec::new() }).into_response();
+    };
+    let seen: Vec<Uuid> = profiles.keys().copied().collect();
+    let queue = match downloads.queue(&seen).await {
+        Ok(queue) => queue,
+        Err(err) => return unreadable(err),
+    };
+    let items = queue
+        .into_iter()
+        .filter_map(|d| {
+            Some(ActivityDownload {
+                id: d.id,
+                profile: profile_view(profiles.get(&d.profile)?),
+                work: d.work,
+                title: d.title,
+                show: d.show,
+                device: d.device.map(|(id, name)| ActivityDownloadDevice { id, name }),
+                size: DownloadSize::of(d.size),
+                state: DownloadState::of(d.state),
+                progress: d.progress,
+                bytes: d.bytes,
+                fetched_bytes: d.fetched,
+                asked: rfc3339(d.asked),
+                ready: d.ready.map(rfc3339),
+            })
+        })
+        .collect();
+    Json(ActivityDownloads { items }).into_response()
 }
 
 fn device_kind(kind: ClientKind) -> DeviceKind {

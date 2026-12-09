@@ -26,6 +26,7 @@ use transcoder_api::{
 };
 use uuid::Uuid;
 
+use super::clear::{Room, estimate};
 use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, TRANSCODER_SLOT, why};
 use crate::sidecars;
 use crate::transcoder::{Transcoder, TranscoderError};
@@ -40,6 +41,12 @@ const PROGRESS_STEP: f64 = 0.01;
 const QUIET_AT_MOST: Duration = Duration::from_secs(120);
 /// Looks at the transcoder that may fail in a row before the job does.
 const UNREACHABLE_AT_MOST: u32 = 5;
+/// Looks between two checks of the disk's room while converting: about
+/// every 30 seconds.
+const ROOM_EVERY: u32 = 15;
+/// How long a conversion waits for room (the budget, or the disk) before
+/// it looks again.
+const WAIT_FOR_ROOM: Duration = Duration::from_secs(10 * 60);
 
 /// The [`DOWNLOADS`] jobs' handler.
 pub(super) struct Converter(pub(super) Downloads);
@@ -112,7 +119,7 @@ impl Downloads {
         if self.streams_need_it() {
             return Ok(Done::GaveWay(GIVE_WAY));
         }
-        let (input, media) = match self.input(&row).await {
+        let (input, media, source_bytes) = match self.input(&row).await {
             Ok(found) => found,
             Err(Unmade::Gone(why)) => {
                 self.failed(file, why, None).await.map_err(retry)?;
@@ -120,6 +127,24 @@ impl Downloads {
             }
             Err(Unmade::Later(why)) => return Err(JobError::retry(why)),
         };
+        // Below the data folder's disk-space warning, new conversions wait
+        // (ops.md#disk-space); past the budget, the oldest file no device
+        // is collecting goes first, else this waits. The file's size is
+        // guessed from its bitrates, never more than the copy's own.
+        let mut estimated = estimate(row.size.kbps(), media.duration_ms);
+        if source_bytes > 0 {
+            estimated = estimated.min(source_bytes);
+        }
+        if self.room(0).await != Room::Enough {
+            return Ok(self.waits(job, file, "disk_space"));
+        }
+        if !self.make_room(estimated).await.map_err(retry)?.0 {
+            return Ok(self.waits(job, file, "space_for_downloads"));
+        }
+        // Taking it mustn't leave the disk nearly full either.
+        if self.room(estimated).await == Room::NearlyFull {
+            return Ok(self.waits(job, file, "disk_space"));
+        }
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,
@@ -133,6 +158,7 @@ impl Downloads {
         self.converting(file, 0.0).await.map_err(retry)?;
         let mut told = 0.0;
         let mut unreachable = 0;
+        let mut looks = 0u32;
         loop {
             tokio::time::sleep(LOOK_EVERY).await;
             if !self.needed(file).await.map_err(retry)? {
@@ -144,6 +170,11 @@ impl Downloads {
                 let _ = transcoder.delete_conversion(&id).await;
                 self.queued_again(file).await.map_err(retry)?;
                 return Ok(Done::GaveWay(GIVE_WAY));
+            }
+            // The data folder's disk is nearly full: it stops.
+            looks = looks.wrapping_add(1);
+            if looks.is_multiple_of(ROOM_EVERY) && self.room(0).await == Room::NearlyFull {
+                return self.stopped_for_room(job, &transcoder, &id, file).await;
             }
             let status = match transcoder.conversion(&id).await {
                 Ok(status) => {
@@ -171,7 +202,14 @@ impl Downloads {
                         self.converting(file, status.progress.clamp(0.0, 1.0)).await.map_err(retry)?;
                     }
                 }
-                ConversionState::Done => break,
+                ConversionState::Done => {
+                    // Taking it mustn't fill the disk: the transcoder's
+                    // copy is often on the same one.
+                    if self.room(status.size.unwrap_or(0)).await == Room::NearlyFull {
+                        return self.stopped_for_room(job, &transcoder, &id, file).await;
+                    }
+                    break;
+                }
                 ConversionState::Failed => {
                     let message = status.error.unwrap_or_default();
                     self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
@@ -193,6 +231,31 @@ impl Downloads {
         job.item_done(file);
         tracing::info!(%file, bytes, "a converted download was made");
         Ok(Done::Finished)
+    }
+
+    /// The data folder's disk is nearly full: the conversion stops, its
+    /// file queued again, and waits for room.
+    async fn stopped_for_room(
+        &self,
+        job: &JobCx,
+        transcoder: &Transcoder,
+        id: &str,
+        file: Uuid,
+    ) -> Result<Done, JobError> {
+        let _ = transcoder.delete_conversion(id).await;
+        self.queued_again(file).await.map_err(retry)?;
+        tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
+        job.summary("Stopped: the data folder's disk is nearly full");
+        Ok(self.waits(job, file, "disk_space"))
+    }
+
+    /// The conversion waits for room, `why` (`disk_space`, or
+    /// `space_for_downloads` for the budget), and looks again later: History
+    /// says what it waits for.
+    fn waits(&self, job: &JobCx, file: Uuid, why: &str) -> Done {
+        tracing::info!(%file, why, "a converted download waits for room");
+        job.waiting_for(why);
+        Done::Held(WAIT_FOR_ROOM)
     }
 
     /// A file to make: one queued or converting.
@@ -219,8 +282,9 @@ impl Downloads {
         streaming >= streams || converting >= video
     }
 
-    /// Where the transcoder reads the copy, and its probe.
-    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo), Unmade> {
+    /// Where the transcoder reads the copy, its probe, and its size in
+    /// bytes (0 where it isn't known).
+    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo, u64), Unmade> {
         let catalog = self.inner.playback.catalog();
         let work = catalog
             .work_to_play(&Access::everything(), row.work)
@@ -243,7 +307,7 @@ impl Downloads {
         match source.locate(&path, Reader::Transcoder).await {
             Ok(locator) => {
                 let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
-                Ok((input, media))
+                Ok((input, media, u64::try_from(part.size).unwrap_or(0)))
             }
             Err(SourceError::NotFound) => Err(Unmade::Gone(why::COPY_GONE)),
             Err(err) => Err(Unmade::Later(err.to_string())),
@@ -449,7 +513,7 @@ impl Downloads {
     }
 
     /// Tells each profile of its downloads that changed.
-    fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
+    pub(super) fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
         let mut by_profile: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
         for (profile, download) in moved {
             by_profile.entry(profile).or_default().push(download);

@@ -1318,6 +1318,48 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/activity/downloads": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The queue of converted downloads (playback.md#converted-downloads):\nevery one that holds something on the server, the oldest asked first,\nwith who asked, what, for which device, its state and how far it got.\nThe caller sees the profiles Activity shows them.",
+        "operationId": "list_activity_downloads",
+        "responses": {
+          "200": {
+            "description": "The queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDownloads"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/activity/history": {
       "get": {
         "tags": [
@@ -15912,7 +15954,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "How the server plays: its transcoder, limits, video conversion and\npicture subtitles.",
+        "summary": "How the server plays: its transcoder, limits, video conversion,\npicture subtitles and the space for converted downloads.",
         "operationId": "get_playback_settings",
         "responses": {
           "200": {
@@ -22799,6 +22841,131 @@
               "null"
             ],
             "description": "A browser's user agent."
+          }
+        }
+      },
+      "ActivityDownload": {
+        "type": "object",
+        "description": "A converted download in the queue (playback.md#converted-downloads).",
+        "required": [
+          "id",
+          "profile",
+          "work",
+          "title",
+          "size",
+          "state",
+          "asked"
+        ],
+        "properties": {
+          "asked": {
+            "type": "string",
+            "description": "When it was asked for (RFC 3339)."
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The file's size in bytes, once made.",
+            "minimum": 0
+          },
+          "device": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActivityDownloadDevice",
+                "description": "The device it's for, or that took it; null for any of the account's\ndevices, not yet taken."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fetched_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How far its device has fetched, in bytes, while collecting.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ActivityProfile"
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Of its conversion, 0 to 1, while converting."
+          },
+          "ready": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When its file was ready for it (RFC 3339); null until then."
+          },
+          "show": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an episode, its show's title."
+          },
+          "size": {
+            "$ref": "#/components/schemas/DownloadSize"
+          },
+          "state": {
+            "$ref": "#/components/schemas/DownloadState",
+            "description": "One that holds something on the server: `queued`, `converting`,\n`ready`, `collecting` or `waiting`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The work's title."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ActivityDownloadDevice": {
+        "type": "object",
+        "description": "A device that keeps downloads.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the person sees it: \"iPhone, Safari\"."
+          }
+        }
+      },
+      "ActivityDownloads": {
+        "type": "object",
+        "description": "The queue of converted downloads the caller may see, the oldest asked\nfirst.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityDownload"
+            }
           }
         }
       },
@@ -34501,6 +34668,15 @@
         "type": "object",
         "description": "What changes; a field not sent stays. A limit sent as null follows its\ndefault again.",
         "properties": {
+          "conversions_budget_gb": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 100000, or null for the default (50).",
+            "minimum": 0
+          },
           "convert_video": {
             "type": [
               "boolean",
@@ -34542,9 +34718,23 @@
           "video_conversions",
           "streams",
           "convert_video",
-          "picture_subtitles"
+          "picture_subtitles",
+          "conversions_budget_gb",
+          "conversions_budget_at_most_gb"
         ],
         "properties": {
+          "conversions_budget_at_most_gb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The most it can be set to, in GB.",
+            "minimum": 0
+          },
+          "conversions_budget_gb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What converted downloads' files may take on the server, in GB\n(1,000,000,000 bytes): past it, the oldest no device is collecting\ngoes first. 50 unless set.",
+            "minimum": 0
+          },
           "convert_video": {
             "type": "boolean",
             "description": "Whether video is converted for devices that can't play it. Off,\nthey play only copies whose video they play as it is; audio is\nstill converted."

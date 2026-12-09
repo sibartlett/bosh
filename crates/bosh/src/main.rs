@@ -524,6 +524,10 @@ fn run_once(
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
             .handler(downloads.handler())
             .capacity(playback::downloads::TRANSCODER_SLOT, playback::downloads::AT_ONCE)
+            // Clearing up converted downloads: files nobody collected,
+            // ended downloads (ops.md#clean-up).
+            .handler(downloads.clear_up_handler())
+            .schedule(playback::Downloads::clear_up_schedule())
             .build();
         previews.set_jobs(jobs.clone());
         downloads.set_jobs(jobs.clone());

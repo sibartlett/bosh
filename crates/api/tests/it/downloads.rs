@@ -4,8 +4,11 @@
 //! and one conversion, each device collects it in checked chunks at a
 //! keyed address, and the file goes once both have it; a profile that
 //! loses the work or its Downloads limit is refused the next chunk and
-//! told to remove the copy at its check-in; and what was played offline
-//! is kept only where it's newer.
+//! told to remove the copy at its check-in; what was played offline is
+//! kept only where it's newer; and clearing up: a file nobody collects
+//! goes after the grace period, its download waiting for its device, the
+//! budget evicts the oldest file no device is collecting, and ended
+//! downloads go after 30 days.
 
 #![allow(clippy::unwrap_used)]
 
@@ -133,6 +136,9 @@ struct Server {
     fake: Fake,
     conversions: std::path::PathBuf,
     clock: Arc<ManualClock>,
+    db: db::Db,
+    playback: playback::Playback,
+    downloads: playback::Downloads,
 }
 
 /// A server with one film, an MKV of H.264 at 1080p with English and
@@ -239,14 +245,14 @@ async fn server() -> Server {
         async move { jobs.run().await.unwrap() }
     });
     let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(ByHeader))
-        .with_playback(playback)
-        .with_downloads(downloads);
+        .with_playback(playback.clone())
+        .with_downloads(downloads.clone());
     // Downloads are off until allowed.
     for viewer in [SAM, ALEX] {
         let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
         api.seer().limits().set(viewer.profile, limits).await.unwrap();
     }
-    Server { _dir: dir, _media: media, api, work, copy, fake, conversions, clock }
+    Server { _dir: dir, _media: media, api, work, copy, fake, conversions, clock, db, playback, downloads }
 }
 
 impl Server {
@@ -276,6 +282,31 @@ impl Server {
         let body =
             json!({ "works": [self.work], "size": "1080p", "audio": "fr", "subtitles": ["en"], "device": device });
         self.send(who, Method::POST, "/api/v1/conversions", Some(body), None).await
+    }
+
+    /// Asks for the film at `size` for Sam's phone: the download's id.
+    async fn ask_size(&self, size: &str) -> String {
+        let body = json!({ "works": [self.work], "size": size, "device": SAMS_PHONE });
+        let answer = self.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
+        assert_eq!(answer.status(), StatusCode::CREATED);
+        json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Waits for one of Sam's downloads to be in `state`: the list.
+    async fn until(&self, download: &str, state: &str) -> Value {
+        for _ in 0..200 {
+            let list = self.list("sam").await;
+            if self.state_of(&list, download) == state {
+                return list;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never {state}: {}", self.list("sam").await);
+    }
+
+    fn state_of(&self, list: &Value, download: &str) -> String {
+        let found = list["downloads"].as_array().unwrap().iter().find(|d| d["id"] == download);
+        found.map_or_else(String::new, |d| d["state"].as_str().unwrap().to_owned())
     }
 
     async fn list(&self, who: &str) -> Value {
@@ -518,4 +549,153 @@ async fn what_was_played_offline_is_kept_only_where_its_newer() {
         (0..501).map(|_| json!({ "work": s.work, "copy": s.copy, "position_ms": 1, "at": now })).collect();
     let refused = s.send("sam", Method::POST, &uri, Some(json!({ "plays": many })), None).await;
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_waits_for_its_device() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let download = s.ask_size("720p").await;
+    s.ready("sam").await;
+    assert!(files_in(&s.conversions).iter().any(|f| f.ends_with(".mp4")));
+
+    // Six days on, it's kept.
+    s.clock.advance(6 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 0);
+    assert_eq!(s.list("sam").await["downloads"][0]["state"], "ready");
+
+    // Past seven days, it goes, and its download waits for its device.
+    s.clock.advance(DAY + Duration::from_secs(60));
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
+    let list = s.list("sam").await;
+    assert_eq!(list["downloads"][0]["state"], "waiting");
+    assert!(list["downloads"][0]["bytes"].is_null(), "no file to tell the size of");
+    assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "the file and its subtitles go");
+
+    // Its device checks in: it's made again, and collected.
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    assert_eq!(check_in["downloads"][0]["action"], "wait");
+    let state = check_in["downloads"][0]["download"]["state"].as_str().unwrap().to_owned();
+    assert!(state == "queued" || state == "converting", "back in the queue: {state}");
+    s.until(&download, "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 2, "converted again");
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, converted());
+    assert_eq!(s.report("sam", SAMS_PHONE, &download, "on_device").await, StatusCode::NO_CONTENT);
+    assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "collected: it goes");
+
+    // Ended, it's listed for 30 days, then removed.
+    assert_eq!(s.report("sam", SAMS_PHONE, &download, "removed").await, StatusCode::NO_CONTENT);
+    assert_eq!(s.list("sam").await["downloads"][0]["state"], "expired");
+    s.clock.advance(29 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().ended, 0);
+    assert_eq!(s.list("sam").await["downloads"].as_array().unwrap().len(), 1);
+    s.clock.advance(2 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().ended, 1);
+    assert_eq!(s.list("sam").await["downloads"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    // Three files, a minute apart: the oldest being collected.
+    let mut asked = Vec::new();
+    for size in ["360p", "540p", "720p"] {
+        let id = s.ask_size(size).await;
+        s.until(&id, "ready").await;
+        asked.push(id);
+        s.clock.advance(Duration::from_secs(60));
+    }
+    let [collecting, oldest, newest] = <[String; 3]>::try_from(asked).unwrap();
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    let entries = check_in["downloads"].as_array().unwrap();
+    assert_eq!(entries[0]["download"]["id"], collecting.as_str(), "the oldest asked first");
+    let url = entries[0]["file"]["url"].as_str().unwrap();
+    let first = s.send("nobody", Method::GET, url, None, Some("bytes=0-99")).await;
+    assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
+    let oldest_url = entries[1]["file"]["url"].as_str().unwrap().to_owned();
+    // As big as real ones: the 2 GB budget full.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE download_files SET bytes = CASE size WHEN '360p' THEN 100000000 ELSE 950000000 END
+         WHERE state = 'ready'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.playback.change_settings(|settings| settings.conversions_budget_gb = 2).await.unwrap();
+
+    // Another file won't fit beside them (it's guessed at no more than its
+    // copy, 10 kB here): the oldest file no device is collecting goes
+    // first, and that's room enough.
+    let biggest = s.ask_size("1080p").await;
+    let list = s.until(&biggest, "ready").await;
+    assert_eq!(s.state_of(&list, &collecting), "collecting", "never one being fetched");
+    assert_eq!(s.state_of(&list, &oldest), "waiting");
+    assert_eq!(s.state_of(&list, &newest), "ready");
+    let mp4s = files_in(&s.conversions).into_iter().filter(|f| f.ends_with(".mp4")).count();
+    assert_eq!(mp4s, 3);
+    let gone = s.send("nobody", Method::GET, &oldest_url, None, None).await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND, "its key opens nothing");
+
+    // The queue, as Activity lists it: every one still on the server.
+    let queue = s.downloads.queue(&[SAM.profile]).await.unwrap();
+    let states: Vec<&str> = queue.iter().map(|d| d.state.as_str()).collect();
+    assert_eq!(states, ["collecting", "waiting", "ready", "ready"]);
+    assert_eq!(queue[0].device.as_ref().map(|(_, name)| name.as_str()), Some("iPhone, Safari"));
+    assert_eq!(queue[0].fetched, Some(100), "as far as its device asked");
+    assert!(s.downloads.queue(&[ALEX.profile]).await.unwrap().is_empty(), "only the profiles the caller sees");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_new_download_joined_has_its_own_grace_period() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = s.ask_size("720p").await;
+    s.until(&first, "ready").await;
+    s.clock.advance(6 * DAY);
+    // The same again, for any of Sam's devices: it joins the file, ready.
+    let body = json!({ "works": [s.work], "size": "720p", "device": "any" });
+    let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
+    let second = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(s.state_of(&s.list("sam").await, &second), "ready");
+
+    s.clock.advance(DAY + Duration::from_secs(60));
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 0, "seven days from the newest download");
+    s.clock.advance(6 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
+    let list = s.list("sam").await;
+    assert_eq!((s.state_of(&list, &first), s.state_of(&list, &second)), ("waiting".into(), "waiting".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloads_on_a_device_that_went_quiet_expire_and_a_canceled_one_goes() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let kept = s.ask_size("720p").await;
+    let canceled = s.ask_size("360p").await;
+    s.until(&kept, "ready").await;
+    s.until(&canceled, "ready").await;
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    for entry in check_in["downloads"].as_array().unwrap() {
+        s.collect(&entry["file"]).await;
+        let id = entry["download"]["id"].as_str().unwrap();
+        assert_eq!(s.report("sam", SAMS_PHONE, id, "on_device").await, StatusCode::NO_CONTENT);
+    }
+    // Cancelled on the phone, which is to be told at its next check-in.
+    let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{canceled}"), None, None).await;
+    assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
+
+    // The phone never checks in again.
+    s.clock.advance(29 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().expired, 0);
+    s.clock.advance(2 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().expired, 1);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &kept), "expired", "the phone let it go");
+    assert_eq!(s.state_of(&list, &canceled), "", "the canceled one goes");
 }

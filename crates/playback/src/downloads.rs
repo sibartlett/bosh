@@ -26,7 +26,12 @@
 //! - **Progress made offline** comes back with when it was watched, and is
 //!   kept only where it's newer than what the profile has
 //!   ([`Downloads::played_offline`]).
+//! - **Clearing up** ([`clear`]): a file nobody collected goes after a
+//!   grace period, `conversions/` keeps to a budget, conversions wait while
+//!   the disk is low, and ended downloads are removed after 30 days.
+//! - **Activity** lists the queue for administrators ([`Downloads::queue`]).
 
+mod clear;
 mod convert;
 
 use std::collections::hash_map::Entry;
@@ -45,6 +50,8 @@ use uuid::Uuid;
 use crate::history::PlayRow;
 use crate::language;
 use crate::sessions::Playback;
+
+pub use clear::Cleared;
 
 /// The job that converts a file; its subject is the file's id.
 pub const DOWNLOADS: &str = "playback.downloads";
@@ -74,6 +81,8 @@ pub const SUBTITLES_AT_MOST: usize = 32;
 pub const PLAYED_AT_MOST: usize = 500;
 /// A profile's downloads listed, at most: the newest.
 const LISTED_AT_MOST: i64 = 1000;
+/// Downloads in Activity's queue, at most: the oldest asked.
+const ACTIVITY_AT_MOST: i64 = 2000;
 /// Keys a download's file stays open at, given at its last check-ins,
 /// besides the newest: more than a device checks in while it fetches.
 const KEYS_KEPT: i64 = 31;
@@ -270,6 +279,30 @@ pub struct Download {
     pub asked: i64,
     pub ready: Option<i64>,
     pub collected: Option<i64>,
+}
+
+/// A download in the queue, as Activity lists it for administrators.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Queued {
+    pub id: Uuid,
+    pub profile: Uuid,
+    pub work: Uuid,
+    pub title: String,
+    /// For an episode, its show's title.
+    pub show: Option<String>,
+    /// The device it's for, or that took it, with its name; `None` for any
+    /// of the account's, not yet taken.
+    pub device: Option<(Uuid, String)>,
+    pub size: Size,
+    pub state: State,
+    /// Of its conversion, 0 to 1, while converting.
+    pub progress: Option<f64>,
+    /// The file's size, once ready.
+    pub bytes: Option<u64>,
+    /// How far its device has fetched, while collecting.
+    pub fetched: Option<u64>,
+    pub asked: i64,
+    pub ready: Option<i64>,
 }
 
 /// A device of the account's that keeps downloads.
@@ -774,6 +807,57 @@ impl Downloads {
             .collect())
     }
 
+    /// The queue, for Activity: every download that holds something on
+    /// the server (queued, converting, ready, collecting or waiting), of
+    /// `profiles`, the oldest asked first, 2,000 at most.
+    pub async fn queue(&self, profiles: &[Uuid]) -> Result<Vec<Queued>, DbError> {
+        let profiles = serde_json::Value::Array(
+            profiles.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
+        )
+        .to_string();
+        let rows = sqlx::query!(
+            r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
+                      IFNULL(w.title, '') AS "title!: String", r.title AS "show?: String",
+                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS "device?: Uuid", v.name AS "device_name?: String",
+                      f.progress AS "progress?: f64", f.bytes AS "bytes?: i64"
+               FROM downloads d
+               LEFT JOIN works w ON w.id = d.work_id
+               LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
+               LEFT JOIN download_files f ON f.id = d.file_id
+               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)
+               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')
+                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))
+               ORDER BY d.asked, d.id
+               LIMIT ?2"#,
+            profiles,
+            ACTIVITY_AT_MOST
+        )
+        .fetch_all(self.db().read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let state = State::of(&r.state)?;
+                Some(Queued {
+                    id: r.id,
+                    profile: r.profile,
+                    work: r.work,
+                    title: r.title,
+                    show: r.show,
+                    device: r.device.zip(r.device_name),
+                    size: Size::of(&r.size)?,
+                    state,
+                    progress: (state == State::Converting).then_some(r.progress).flatten(),
+                    // A waiting download has no file.
+                    bytes: r.bytes.and_then(|b| u64::try_from(b).ok()),
+                    fetched: (state == State::Collecting).then(|| u64::try_from(r.fetched_to).unwrap_or(0)),
+                    asked: r.asked,
+                    ready: r.ready,
+                })
+            })
+            .collect())
+    }
+
     /// Cancels one of `profile`'s downloads; one on a device, or being
     /// collected, is removed from it at its next check-in.
     pub async fn cancel(&self, profile: Uuid, download: Uuid) -> Result<(), DownloadError> {
@@ -861,7 +945,8 @@ impl Downloads {
 
     /// Lets `file` go once no download needs it: its row, and what's in
     /// `conversions/`. A conversion under way sees it gone, and stops.
-    async fn release(&self, file: Uuid) -> Result<(), DbError> {
+    /// Whether it went.
+    async fn release(&self, file: Uuid) -> Result<bool, DbError> {
         let mut tx = self.db().write().await?;
         let gone = sqlx::query!(
             r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
@@ -873,13 +958,13 @@ impl Downloads {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        let Some(gone) = gone else { return Ok(()) };
+        let Some(gone) = gone else { return Ok(false) };
         self.remove_files(file, &parse_tracks(&gone.subtitles)).await;
         // It held its person's turn: their next is queued.
         if let Some(profile) = gone.turn_of {
             self.queue_next(profile).await?;
         }
-        Ok(())
+        Ok(true)
     }
 
     async fn remove_files(&self, file: Uuid, subtitles: &[i64]) {

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\" FROM download_files f WHERE NOT EXISTS (\n                   SELECT 1 FROM downloads d WHERE d.file_id = f.id\n                       AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3be57646807ca344b8b207303d84401bd3de331c6ca75b8d97d3e470eb1b2df6"
+}
