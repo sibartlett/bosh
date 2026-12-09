@@ -88,13 +88,13 @@ impl FromStr for Network {
             None => longest,
         };
         // An IPv4-mapped network is its IPv4 one, as addresses are matched.
-        if let IpAddr::V6(v6) = address
-            && let Some(v4) = v6.to_ipv4_mapped()
-            && prefix >= 96
-        {
-            let prefix = prefix - 96;
-            return Ok(Self { address: IpAddr::V4(mask_v4(u32::from(v4), prefix).into()), prefix });
-        }
+        let (address, prefix) = match address {
+            IpAddr::V6(v6) if prefix >= 96 => match v6.to_ipv4_mapped() {
+                Some(v4) => (IpAddr::V4(v4), prefix - 96),
+                None => (address, prefix),
+            },
+            _ => (address, prefix),
+        };
         let address = match address {
             IpAddr::V4(v4) => IpAddr::V4(mask_v4(u32::from(v4), prefix).into()),
             IpAddr::V6(v6) => IpAddr::V6(mask_v6(u128::from(v6), prefix).into()),
@@ -118,14 +118,16 @@ pub struct BadNetwork(pub String);
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Trusted(Vec<Network>);
 
-impl Trusted {
-    pub fn new(networks: Vec<Network>) -> Self {
-        Self(networks)
+impl FromIterator<Network> for Trusted {
+    fn from_iter<I: IntoIterator<Item = Network>>(networks: I) -> Self {
+        Self(networks.into_iter().collect())
     }
+}
 
+impl Trusted {
     /// Addresses and networks, separated by commas or spaces.
     pub fn parse(list: &str) -> Result<Self, BadNetwork> {
-        list.split([',', ' ', '\t', '\n']).filter(|s| !s.is_empty()).map(str::parse).collect::<Result<_, _>>().map(Self)
+        list.split([',', ' ', '\t', '\n']).filter(|s| !s.is_empty()).map(str::parse).collect()
     }
 
     /// Whether `ip` is a named proxy's.
@@ -135,10 +137,6 @@ impl Trusted {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-
-    pub fn networks(&self) -> &[Network] {
-        &self.0
     }
 }
 
@@ -150,26 +148,24 @@ pub struct Client {
     /// ([`UNKNOWN_CLIENT`] when it gave none). IPv4-mapped IPv6 addresses
     /// are given as IPv4.
     pub address: Option<IpAddr>,
-    /// The named proxy it came through, if it did.
-    pub proxy: Option<IpAddr>,
-    /// The scheme it asked for, `http` or `https`, as a named proxy said.
-    pub scheme: Option<&'static str>,
+    /// Whether a named proxy said the client asked over HTTPS.
+    pub https: bool,
     /// The host (and port) it asked for, as a named proxy said.
     pub host: Option<String>,
 }
 
 impl Client {
     /// A client that reached the server itself, at `peer`.
-    pub fn direct(peer: Option<IpAddr>) -> Self {
+    fn direct(peer: Option<IpAddr>) -> Self {
         Self { address: peer.map(|ip| ip.to_canonical()), ..Self::default() }
     }
 
     /// The client of a connection from `peer` with `headers`: the
     /// forwarded headers are read only when `peer` is a named proxy.
     pub fn of(peer: Option<IpAddr>, headers: &HeaderMap, trusted: &Trusted) -> Self {
-        let Some(proxy) = peer.map(|ip| ip.to_canonical()).filter(|ip| trusted.contains(*ip)) else {
+        if !peer.is_some_and(|ip| trusted.contains(ip)) {
             return Self::direct(peer);
-        };
+        }
         let hops = hops(headers);
         // From the right, past the named proxies: the first that isn't
         // one is the client. If all are, the first of the chain is.
@@ -179,12 +175,14 @@ impl Client {
         });
         let address = chosen.and_then(|(_, hop)| hop.client).unwrap_or(UNKNOWN_CLIENT);
         let hop = chosen.map(|(_, hop)| hop);
-        let scheme = first(headers, &X_FORWARDED_PROTO).or_else(|| hop.and_then(|hop| hop.proto)).and_then(scheme);
+        let https = first(headers, &X_FORWARDED_PROTO)
+            .or_else(|| hop.and_then(|hop| hop.proto))
+            .is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"));
         let host = first(headers, &X_FORWARDED_HOST)
             .or_else(|| hop.and_then(|hop| hop.host))
             .filter(|host| !host.is_empty())
             .map(str::to_owned);
-        Self { address: Some(address), proxy: Some(proxy), scheme, host }
+        Self { address: Some(address), https, host }
     }
 
     /// The client a request's extensions say: the one [`layer`] found,
@@ -194,11 +192,6 @@ impl Client {
             Some(client) => client.clone(),
             None => Self::direct(extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip())),
         }
-    }
-
-    /// Whether a named proxy said the client asked over HTTPS.
-    pub fn https(&self) -> bool {
-        self.scheme == Some("https")
     }
 }
 
@@ -255,11 +248,13 @@ fn hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
             for pair in unquoted_split(element, ';') {
                 let Some((name, value)) = pair.split_once('=') else { continue };
                 let value = unquote(value.trim());
-                match name.trim().to_ascii_lowercase().as_str() {
-                    "for" => hop.client = node_address(value),
-                    "host" => hop.host = Some(value),
-                    "proto" => hop.proto = Some(value),
-                    _ => {}
+                let name = name.trim();
+                if name.eq_ignore_ascii_case("for") {
+                    hop.client = node_address(value);
+                } else if name.eq_ignore_ascii_case("host") {
+                    hop.host = Some(value);
+                } else if name.eq_ignore_ascii_case("proto") {
+                    hop.proto = Some(value);
                 }
             }
             hop
@@ -274,15 +269,7 @@ fn texts<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Vec<&'a str> {
 
 /// The first of a list header's values.
 fn first<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
-    texts(headers, name).first().and_then(|value| value.split(',').next()).map(str::trim)
-}
-
-fn scheme(text: &str) -> Option<&'static str> {
-    match text.trim() {
-        s if s.eq_ignore_ascii_case("https") => Some("https"),
-        s if s.eq_ignore_ascii_case("http") => Some("http"),
-        _ => None,
-    }
+    headers.get(name)?.to_str().ok()?.split(',').next().map(str::trim)
 }
 
 /// `text` split at `separator`, but not inside a quoted string.
@@ -387,7 +374,6 @@ mod tests {
     #[test]
     fn lists() {
         let list = trusted("127.0.0.1, ::1  10.0.0.0/8,fd00::/8");
-        assert_eq!(list.networks().len(), 4);
         assert!(list.contains(ip("10.2.3.4")) && list.contains(ip("::ffff:127.0.0.1")));
         assert!(trusted("").is_empty());
         assert_eq!(Trusted::parse("10.0.0.1, nope").unwrap_err(), BadNetwork("nope".into()));
@@ -431,7 +417,7 @@ mod tests {
         ];
         let seen = client("203.0.113.9", "127.0.0.1", &spoofed);
         assert_eq!(seen, Client { address: Some(ip("203.0.113.9")), ..Client::default() });
-        assert!(!seen.https());
+        assert!(!seen.https);
         let none = client("203.0.113.9", "", &spoofed);
         assert_eq!(none.address, Some(ip("203.0.113.9")));
         assert_eq!(client("::ffff:203.0.113.9", "", &[]).address, Some(ip("203.0.113.9")), "given as IPv4");
@@ -441,7 +427,6 @@ mod tests {
     fn through_a_named_proxy_the_client_is_the_first_untrusted_from_the_right() {
         let seen = client("127.0.0.1", "127.0.0.1", &[("x-forwarded-for", "203.0.113.9")]);
         assert_eq!(seen.address, Some(ip("203.0.113.9")));
-        assert_eq!(seen.proxy, Some(ip("127.0.0.1")));
         // The client put its own guess first: what the proxy added wins.
         let spoof = client("127.0.0.1", "127.0.0.1", &[("x-forwarded-for", "192.168.1.5, 203.0.113.9")]);
         assert_eq!(spoof.address, Some(ip("203.0.113.9")));
@@ -462,7 +447,6 @@ mod tests {
         // IPv6 and IPv4-mapped proxies and clients.
         let v6 = client("::ffff:127.0.0.1", "127.0.0.1", &[("x-forwarded-for", "2001:db8::9, ::ffff:127.0.0.1")]);
         assert_eq!(v6.address, Some(ip("2001:db8::9")));
-        assert_eq!(v6.proxy, Some(ip("127.0.0.1")));
     }
 
     #[test]
@@ -490,10 +474,10 @@ mod tests {
         );
         assert_eq!(seen.address, Some(ip("2001:db8::9")));
         assert_eq!(seen.host.as_deref(), Some("media.example.org"), "the client's hop's");
-        assert!(seen.https());
+        assert!(seen.https);
         let obfuscated = client("10.0.0.2", "10.0.0.0/8", &[("forwarded", "For=_hidden;Proto=HTTPS")]);
         assert_eq!(obfuscated.address, Some(UNKNOWN_CLIENT));
-        assert_eq!(obfuscated.scheme, Some("https"));
+        assert!(obfuscated.https);
         // X-Forwarded-For wins: a proxy that adds only it passes a
         // client's own Forwarded on untouched.
         let both =
@@ -515,10 +499,10 @@ mod tests {
                 ("x-forwarded-host", "media.example.org, inner"),
             ],
         );
-        assert!(seen.https());
+        assert!(seen.https);
         assert_eq!(seen.host.as_deref(), Some("media.example.org"));
         let odd = client("127.0.0.1", "127.0.0.1", &[("x-forwarded-proto", "gopher")]);
-        assert_eq!(odd.scheme, None);
+        assert!(!odd.https);
     }
 
     #[tokio::test]

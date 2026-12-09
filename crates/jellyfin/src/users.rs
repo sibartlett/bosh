@@ -143,7 +143,7 @@ fn request_port(headers: &HeaderMap, asked: &proxies::Client) -> u16 {
     if let Some(port) = port.and_then(|(_, p)| p.parse().ok()) {
         return port;
     }
-    if asked.https() { 443 } else { 80 }
+    if asked.https { 443 } else { 80 }
 }
 
 async fn ping() -> &'static str {
@@ -760,7 +760,7 @@ mod tests {
         headers.insert(header::HOST, "localhost".parse().unwrap());
         headers.insert("x-forwarded-proto", "https".parse().unwrap());
         assert_eq!(request_port(&headers, &direct), 80);
-        let proxied = proxies::Client { scheme: Some("https"), ..proxies::Client::default() };
+        let proxied = proxies::Client { https: true, ..proxies::Client::default() };
         assert_eq!(request_port(&headers, &proxied), 443);
         let host = proxies::Client { host: Some("media.example.org:8443".into()), ..proxied };
         assert_eq!(request_port(&headers, &host), 8443);

@@ -143,9 +143,7 @@ impl Config {
         };
         let trusted_proxies = match (&flags.trusted_proxies, &file.trusted_proxies) {
             (Some(list), _) => proxies::Trusted::parse(list)?,
-            (None, Some(list)) => {
-                proxies::Trusted::new(list.iter().map(|one| one.parse()).collect::<Result<_, proxies::BadNetwork>>()?)
-            }
+            (None, Some(list)) => list.iter().map(|one| one.parse()).collect::<Result<_, _>>()?,
             (None, None) => proxies::Trusted::default(),
         };
         Ok(Self {
