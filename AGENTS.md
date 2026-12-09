@@ -31,7 +31,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
   - `cargo sqlx prepare --workspace --check` (regenerate `.sqlx/` when queries change)
   - `cargo deny check`
   - `bun run format:check`, `bun scripts/check-spelling.mjs` and `node scripts/check-boundaries.mjs` at the root
-  - `cd web && bun run check`, when the web client, the API or `openapi.json` changed
+  - `cd web && bun run check`, when the web client, the API or `openapi.json` changed; then, as the demo is built on the
+    client and mocks the API, `cd web && bun run build`, `cd demo && bun run check` and `cd demo && bun test`
 - **After a rebase**, with no conflicts, push: CI runs everything again. With conflicts, run `cargo fmt`, clippy and the
   tests of the crates whose files conflicted, and regenerate `openapi.json` and run `cd web && bun run check` if API
   files did. CI also checks `.sqlx/` against the migrations.
