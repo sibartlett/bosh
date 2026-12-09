@@ -670,6 +670,8 @@
     "noConnectionFree": "No connection is free to watch this channel.",
     "notYours": "That connection can't be taken over.",
     "noTranscoder": "This device can't play the channel as it comes, and there's no transcoder to convert it.",
+    "noTranscoderSound": "This device can't play the channel's {{codec}} sound, and there's no transcoder to convert it.",
+    "noTranscoderPicture": "This device can't play the channel's {{codec}} picture, and there's no transcoder to convert it.",
     "sessionEnded": "This session ended.",
     "invalid": {
       "daysAhead": "Days of guide kept ahead are 1 to 14.",
