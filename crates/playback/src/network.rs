@@ -21,8 +21,9 @@ const NETWORKS_AT_MOST: usize = 4096;
 /// Whether a player at `address` is on the home network: a local
 /// network's address (private, link-local or unique-local) or this
 /// computer's, as the household's sessions say (`home_network`). A player
-/// through a proxy, or a container's address translation, looks at home
-/// too, until proxies can be named (phase 1d).
+/// through a proxy the owner hasn't named, or a container's address
+/// translation, looks at home too; through a named one, its own address
+/// counts (remote.md#named-proxies).
 pub fn home(address: IpAddr) -> bool {
     match address.to_canonical() {
         IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),

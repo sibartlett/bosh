@@ -626,14 +626,14 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   ([playback.md](playback.md#sessions)).
 - **Sign-in**: the web client's session, from this server's own pages
   only (a browser's `Origin` must match the address it asked: `Host`, or
-  behind a proxy the first `X-Forwarded-Host` or `Forwarded` host); the
+  behind a named proxy the host it forwards, `X-Forwarded-Host`'s first or
+  `Forwarded`'s); the
   socket checks the sign-in every 30 seconds (without counting as the
   session being used) and before each `hello` and `command` (which do
   count, as a request does), and closes
   with code 4401 when it ends, and 1001 when the server stops. The
-  forwarded headers are honored from any peer for now: a page can't set
-  them, and the list of trusted proxies they'll be tied to comes with
-  reaching the server from away ([remote.md](remote.md#setting-it-up)).
+  forwarded headers are believed only from proxies the owner named
+  ([remote.md](remote.md#named-proxies)).
   A sign-in that can't be checked for the moment (the database busy)
   keeps the socket, for 5 minutes at most: unchecked that long, it
   closes with 4401 as if it had ended. Each check also pings, and a client

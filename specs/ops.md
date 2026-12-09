@@ -106,7 +106,9 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
   file, [Configuration](#configuration)), and picks up renewed files
   without a restart; without them it speaks plain HTTP. HTTPS can also
   come from a reverse proxy or Tailscale Serve, which bring their own
-  certificates ([pairing.md](pairing.md#players-and-sources)); the docs
+  certificates ([pairing.md](pairing.md#players-and-sources)), and are
+  named in `trusted_proxies` so the server sees each client's own address
+  ([Configuration](#configuration)); the docs
   give Caddy, nginx, Traefik and Tailscale Serve setups, with the paths
   the relay and the event stream need (`/relay`, long-lived connections,
   no buffering). Passkeys, if taken on, need HTTPS one
@@ -129,12 +131,21 @@ Two places, each for its own kind of setting:
   database opens or what an owner sets once from outside: the data folder,
   the port and address to listen on (and the discovery port, for tests),
   the HTTPS certificate and key, the transcode folder, FFmpeg's paths,
-  the log level. Flags win over environment variables, which win over the
-  file.
+  the log level, and the reverse proxies whose forwarded headers are
+  believed (`trusted_proxies`, below). Flags win over environment
+  variables, which win over the file.
 - **The database**, for everything else, changed in Settings. Nothing is
   set in both places: a setting the file holds shows in Settings as
   "Set in the config file", read-only.
 - `bosh --help` and `bosh.example.toml` list every option.
+- **`trusted_proxies`** (`BOSH_TRUSTED_PROXIES`, `--trusted-proxies`,
+  separated by commas there): the reverse proxies in front of the server,
+  as addresses and networks (`["127.0.0.1", "::1"]` for Caddy or nginx on
+  the same computer, `["192.168.1.2"]` for one on the network). Only from
+  these are `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto` and
+  `X-Forwarded-Host` read ([remote.md](remote.md#named-proxies)). None
+  by default; set in the file only until Settings → Network shows it
+  (read-only, as the file's settings are).
 - Default data folders, as Pley's: `~/.local/share/bosh` on Linux
   (`/var/lib/bosh` for the service), `~/Library/Application
   Support/bosh` on macOS, `%LOCALAPPDATA%\bosh` on Windows
@@ -850,8 +861,8 @@ or a country. It fills the place wherever the web client shows an address
 (Account → Sessions, Quick Connect, Apps and devices, a user's sessions in
 Settings → Users, Activity, an opened log line;
 [web.md](web.md#administration), DESIGN.md → Places for addresses).
-Built (G1, the `places` crate), but for the proxy line below, which waits
-for phase 1d.
+Built (G1, the `places` crate). Behind a named proxy, the place is the
+client's own address's ([remote.md](remote.md#named-proxies), RP1).
 
 - **Off by default.** Turning it on fetches a file from an outside service;
   like update checks, that waits until an administrator turns it on, in
@@ -862,8 +873,8 @@ for phase 1d.
   takes every place away at once, and a newer list corrects old rows.
 - **What it says**, in order: the home network (the server's own networks,
   this computer (127.0.0.0/8, ::1) and link-local addresses (169.254.0.0/16,
-  fe80::/10), as Quick Connect already decides it; unreliable behind a
-  proxy until phase 1d, [#237](https://github.com/sibartlett/bosh/issues/237));
+  fe80::/10), as Quick Connect already decides it; behind a proxy the
+  owner hasn't named, every client looks home);
   a private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
   in 100.64.0.0/10 and fd7a:115c:a1e0::/48, Tailscale's ranges; then the
   country, as an ISO 3166 code. No list, or an address the list hasn't,

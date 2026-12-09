@@ -277,9 +277,9 @@ pub(crate) struct SessionView {
     /// Where it signed in from.
     address: String,
     /// It signed in from a local network's address (private, link-local or
-    /// this computer's). Until proxies can be named (phase 1d), a session
-    /// through a proxy, or through a container's address translation
-    /// (Docker Desktop, a published port), looks local too.
+    /// this computer's). A session through a proxy the owner hasn't
+    /// named, or through a container's address translation (Docker
+    /// Desktop, a published port), looks local too.
     home_network: bool,
     /// Where its address is (ops.md#places-for-addresses); none for an
     /// address that isn't one.

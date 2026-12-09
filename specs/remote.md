@@ -1,6 +1,7 @@
 # Reaching the server from away
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built so far: named proxies'
+forwarded headers ([below](#named-proxies), RP1); the rest isn't yet.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
 How players reach the home server when they aren't on its network: the web
@@ -69,7 +70,8 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
   ([accounts.md](accounts.md#security)). So the server has to learn each
   client's own address from the proxy, in one of two ways:
   - **A forwarded header**, from Caddy, nginx or Traefik: the guide names
-    that proxy as trusted, and the server reads the header it adds.
+    that proxy as trusted, and the server reads the header it adds
+    ([Named proxies](#named-proxies)).
   - **PROXY protocol**, from Tailscale: Serve's HTTP proxy adds no
     forwarded header (its docs list only Tailscale's identity headers), so
     the guide sets Serve, and Funnel on top of it, to forward TLS-ended TCP
@@ -81,10 +83,50 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
   computer counts as local only when it comes from no named proxy, or
   from a named one whose forwarded address is local. A named proxy that
   gives no address makes its clients outside ones, sharing one address
-  for limits, and the guide's check says so.
+  for limits, and the guide's check says so. (Until away addresses are
+  built, this holds whenever a proxy is named.)
 - **Before going on the internet**, the guide shows what changes
   ([Being on the internet](#being-on-the-internet)) and offers two-step
   sign-in for administrators.
+
+### Named proxies
+
+Built (RP1, the `proxies` crate). The owner names proxies in the config
+file, `trusted_proxies` (or `BOSH_TRUSTED_PROXIES`, `--trusted-proxies`;
+[ops.md](ops.md#configuration)): addresses and networks
+(`["127.0.0.1", "::1", "10.0.0.0/8"]`), none by default. The guides will
+set it; until they're written, the owner does. One helper reads who each
+request is from, for every route of both APIs:
+
+- **The client's address.** From a connection whose peer isn't named, the
+  peer, and no forwarded header is read. Through a named proxy, the
+  forwarded chain (`X-Forwarded-For`, else `Forwarded`'s `for=`) is read
+  from the right, past named proxies' addresses: the first that isn't
+  one is the client, so what a client puts in the chain itself is never
+  believed. A chain of named proxies alone gives its first address.
+- **A named proxy that gives no address** (no header, `unknown`, an
+  obfuscated name, or a hop that isn't an address before the client is
+  found) gives `100::`, in RFC 6666's discard-only prefix: an address no
+  network has, so the client counts as outside everywhere and every such
+  client shares it for limits.
+- **`X-Forwarded-For` wins over `Forwarded`**: the proxies the guides give
+  all add it, and one that adds only it passes a client's own `Forwarded`
+  through. A proxy that sends only `Forwarded` must drop the client's
+  `X-Forwarded-For`.
+- **What it asked for**: `X-Forwarded-Proto` and `X-Forwarded-Host`
+  (their first values), else `Forwarded`'s `proto=` and `host=` of the
+  client's hop, believed from named proxies alone: the remote socket's
+  same-origin check ([api.md](api.md#remote-control)) and the port the
+  Jellyfin-compatible API reports.
+- **Addresses** are matched and kept as IPv4 when a dual-stack listener
+  gives them IPv4-mapped (`::ffff:192.0.2.1`).
+- Everything that counts an address takes the client's: home or away
+  (playback's quality, Activity, sessions' `home_network`), sign-in and
+  code limits ([accounts.md](accounts.md#security)), Quick Connect, places
+  ([ops.md](ops.md#places-for-addresses)), the sessions list, Jellyfin's
+  public profile list, and what each answer sends, counted.
+- Not yet: PROXY protocol on a local port, for Tailscale; a Settings
+  field and the guides.
 
 ## The check
 

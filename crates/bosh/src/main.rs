@@ -607,7 +607,8 @@ fn run_once(
         .with_live(live)
         .with_tuning(tuning.clone())
         .with_recordings(recordings.clone())
-        .with_previews(previews.clone());
+        .with_previews(previews.clone())
+        .with_trusted_proxies(config.trusted_proxies.clone());
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when

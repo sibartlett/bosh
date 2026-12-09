@@ -1,7 +1,8 @@
 # bosh.toml: what's set before the database opens. Put it in the data
 # folder; everything else is changed in Settings. Flags (`bosh --help`) and
 # environment variables (BOSH_LISTEN, BOSH_DISCOVERY_PORT, BOSH_LOG,
-# BOSH_LOG_FORMAT, BOSH_TRANSCODER, BOSH_FFMPEG, BOSH_FFPROBE) win over it.
+# BOSH_LOG_FORMAT, BOSH_TRANSCODER, BOSH_FFMPEG, BOSH_FFPROBE,
+# BOSH_TRUSTED_PROXIES) win over it.
 # The data folder itself is set by --data-dir or BOSH_DATA_DIR.
 
 # Where to listen: an address and port, or a port alone for every address.
@@ -30,3 +31,10 @@
 # Country), for places beside addresses: Bosh reads it again when it
 # changes, and downloads nothing. Settings → Network shows it as set here.
 # places_file = "/var/lib/bosh/dbip-country-lite.mmdb"
+
+# Reverse proxies (Caddy, nginx, Traefik) in front of the server: addresses
+# and networks. Only from these is X-Forwarded-For (or Forwarded) believed
+# for each client's own address, and X-Forwarded-Proto and X-Forwarded-Host
+# for what it asked for. Without them, a proxy on this computer makes every
+# client look local. None by default.
+# trusted_proxies = ["127.0.0.1", "::1"]

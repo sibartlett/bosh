@@ -34,5 +34,6 @@ mod search;
 mod shows;
 mod shows_playing;
 mod task_runs;
+mod trusted_proxies;
 mod watched;
 mod works;

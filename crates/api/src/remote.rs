@@ -608,22 +608,14 @@ fn without_default_port<'a>(scheme: &str, host: &'a str) -> &'a str {
     host.strip_suffix(default).unwrap_or(host)
 }
 
-/// The host a `Forwarded` header names first, if it names one.
-fn forwarded_host(value: &str) -> Option<&str> {
-    let first = value.split(',').next()?;
-    first.split(';').find_map(|pair| {
-        let (name, value) = pair.trim().split_once('=')?;
-        name.eq_ignore_ascii_case("host").then(|| value.trim_matches('"'))
-    })
-}
-
 /// Whether a browser's request comes from the page this server serves: a
 /// WebSocket isn't held to the same origin, so another site's page could
 /// otherwise open one with the session's cookie. A request without
-/// `Origin` isn't a browser's page. Behind a proxy that rewrites `Host`,
-/// the address asked for is the first in `X-Forwarded-Host` or
-/// `Forwarded`, which a page can't set.
-fn same_origin(headers: &HeaderMap) -> bool {
+/// `Origin` isn't a browser's page. Behind a named proxy that rewrites
+/// `Host`, the address asked for is the one it forwards (`X-Forwarded-Host`
+/// or `Forwarded`'s `host=`, [`proxies::Client`]); from anyone else those
+/// headers aren't read.
+fn same_origin(headers: &HeaderMap, asked: &proxies::Client) -> bool {
     let Some(origin) = headers.get(header::ORIGIN) else {
         return true;
     };
@@ -631,13 +623,8 @@ fn same_origin(headers: &HeaderMap) -> bool {
         return false;
     };
     let origin = without_default_port(scheme, origin);
-    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
-    let asked = [
-        text(header::HOST.as_str()),
-        text("x-forwarded-host").and_then(|v| v.split(',').next()).map(str::trim),
-        text(header::FORWARDED.as_str()).and_then(forwarded_host),
-    ];
-    asked.into_iter().flatten().any(|host| without_default_port(scheme, host).eq_ignore_ascii_case(origin))
+    let hosts = [headers.get(header::HOST).and_then(|v| v.to_str().ok()), asked.host.as_deref()];
+    hosts.into_iter().flatten().any(|host| without_default_port(scheme, host).eq_ignore_ascii_case(origin))
 }
 
 /// The remote control socket (upgraded from `GET`): players announce
@@ -668,13 +655,14 @@ fn same_origin(headers: &HeaderMap) -> bool {
 pub(crate) async fn socket(
     State(state): State<AppState>,
     language: Lang,
+    asked: proxies::Client,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    if !same_origin(&headers) {
+    if !same_origin(&headers, &asked) {
         return ApiError::new(ErrorCode::Forbidden, "remote.notFromThisServer").into_response();
     }
     let Ok(upgrade) = upgrade else {
@@ -1405,29 +1393,44 @@ mod tests {
         headers
     }
 
-    #[test]
-    fn only_this_servers_pages_open_it() {
-        assert!(same_origin(&headers(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:8096")])));
-        assert!(same_origin(&headers(&[("host", "Bosh.Local"), ("origin", "https://bosh.local")])));
-        assert!(same_origin(&headers(&[("host", "bosh.local:8096")])), "not a browser's page");
-        assert!(!same_origin(&headers(&[("host", "bosh.local:8096"), ("origin", "http://evil.example")])));
-        assert!(!same_origin(&headers(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:9000")])));
-        assert!(!same_origin(&headers(&[("host", "bosh.local"), ("origin", "null")])));
+    /// The socket's same-origin check, for a request from `peer` with a
+    /// proxy named at 127.0.0.1.
+    fn same_origin_from(peer: &str, headers: &HeaderMap) -> bool {
+        let trusted = proxies::Trusted::parse("127.0.0.1").unwrap();
+        same_origin(headers, &proxies::Client::of(Some(peer.parse().unwrap()), headers, &trusted))
     }
 
     #[test]
-    fn behind_a_proxy_the_address_asked_for_counts() {
+    fn only_this_servers_pages_open_it() {
+        let direct = |pairs| same_origin_from("192.168.1.20", &headers(pairs));
+        assert!(direct(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:8096")]));
+        assert!(direct(&[("host", "Bosh.Local"), ("origin", "https://bosh.local")]));
+        assert!(direct(&[("host", "bosh.local:8096")]), "not a browser's page");
+        assert!(!direct(&[("host", "bosh.local:8096"), ("origin", "http://evil.example")]));
+        assert!(!direct(&[("host", "bosh.local:8096"), ("origin", "http://bosh.local:9000")]));
+        assert!(!direct(&[("host", "bosh.local"), ("origin", "null")]));
+    }
+
+    #[test]
+    fn behind_a_named_proxy_the_address_asked_for_counts() {
         // nginx's default rewrites Host; the address asked for comes beside.
         let proxied = |name, value| {
             headers(&[("host", "127.0.0.1:2674"), (name, value), ("origin", "https://media.example.org")])
         };
-        assert!(same_origin(&proxied("x-forwarded-host", "media.example.org")));
-        assert!(same_origin(&proxied("x-forwarded-host", "media.example.org:443")), "the default port");
-        assert!(same_origin(&proxied("x-forwarded-host", "media.example.org, 10.0.0.2")), "the first of a chain");
-        assert!(same_origin(&proxied("forwarded", "for=192.0.2.60;proto=https;host=media.example.org")));
-        assert!(same_origin(&proxied("forwarded", "host=\"media.example.org\", host=inner")));
-        assert!(!same_origin(&proxied("x-forwarded-host", "10.0.0.2, media.example.org")), "only the first");
-        assert!(!same_origin(&headers(&[("host", "127.0.0.1:2674"), ("origin", "https://media.example.org")])));
+        let named = |name, value| same_origin_from("127.0.0.1", &proxied(name, value));
+        assert!(named("x-forwarded-host", "media.example.org"));
+        assert!(named("x-forwarded-host", "media.example.org:443"), "the default port");
+        assert!(named("x-forwarded-host", "media.example.org, 10.0.0.2"), "the first of a chain");
+        assert!(named("forwarded", "for=192.0.2.60;proto=https;host=media.example.org"));
+        assert!(named("forwarded", "for=192.0.2.60;host=\"media.example.org\", for=127.0.0.1;host=inner"));
+        assert!(!named("x-forwarded-host", "10.0.0.2, media.example.org"), "only the first");
+        assert!(!same_origin_from(
+            "127.0.0.1",
+            &headers(&[("host", "127.0.0.1:2674"), ("origin", "https://media.example.org")])
+        ));
+        // From anyone else, the forwarded host isn't read (#116).
+        assert!(!same_origin_from("192.0.2.60", &proxied("x-forwarded-host", "media.example.org")));
+        assert!(!same_origin_from("192.0.2.60", &proxied("forwarded", "host=media.example.org")));
     }
 
     #[test]

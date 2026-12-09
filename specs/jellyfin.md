@@ -234,7 +234,8 @@ to pick. The server can list profiles there, Plex-style:
   and can hide them all.
 - **Only on the local network.** `/Users/Public` lists profiles only to
   requests from the local network (a reverse proxy's forwarded address is
-  believed only from proxies the administrator named); from anywhere else
+  believed only from proxies the owner named,
+  [remote.md](remote.md#named-proxies)); from anywhere else
   it lists no one, so no names show before signing in.
 - **What shows**: each listed profile's name and picture. Where two
   accounts have a profile of the same name, the account's name is added

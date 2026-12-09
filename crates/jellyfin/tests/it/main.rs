@@ -10,3 +10,4 @@ mod remote;
 mod shapes;
 mod swiftfin;
 mod transcoder;
+mod trusted_proxies;

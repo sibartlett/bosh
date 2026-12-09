@@ -22,6 +22,7 @@ limits.workspace = true
 live.workspace = true
 metadata.workspace = true
 playback.workspace = true
+proxies.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
