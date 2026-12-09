@@ -474,7 +474,7 @@ struct State {
     to_count: Vec<Played>,
 }
 
-/// A channel watched, to count: by one of its tuner's feeds as well, for
+/// A channel watched, to count: by the feed its tuner plays as well, for
 /// the channel it's in by then (a merge moves it).
 struct Played {
     channel: Uuid,
@@ -483,7 +483,9 @@ struct Played {
 
 impl Played {
     fn of(tuner: &Tuner) -> Self {
-        Self { channel: tuner.channel.id, feed: tuner.feeds.first().map(|f| (f.provider, f.feed.clone())) }
+        let playing = tuner.state().feed;
+        let feed = tuner.feeds.get(playing).or(tuner.feeds.first()).map(|f| (f.provider, f.feed.clone()));
+        Self { channel: tuner.channel.id, feed }
     }
 }
 
@@ -669,7 +671,7 @@ impl Tuning {
         }
         if delivery == Delivery::Hls
             && let Some(transcoder) = &transcoder
-            && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.fits_lines(), None).await
+            && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.max_height, None).await
         {
             tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
             inner.linger_if_unwatched(&tuner);
@@ -698,7 +700,7 @@ impl Tuning {
             position: Arc::new(AtomicU64::new(0)),
             state: PlayState::Buffering,
             reported_behind: 0,
-            max_height: watch.plays.fits_lines(),
+            max_height: watch.plays.max_height,
             smaller: None,
             replaces: watch.replaces,
             zap,

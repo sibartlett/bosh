@@ -158,10 +158,7 @@ impl Buffer {
         let state = self.state();
         let held = state.end - state.start;
         // Up to the last write, so a feed stalled doesn't seem to slow.
-        let span = match (state.marks.front(), state.marks.back()) {
-            (Some(first), Some(last)) => last.at.saturating_sub(first.at),
-            _ => Duration::ZERO,
-        };
+        let span = state.marks.front().map_or(Duration::ZERO, |m| state.last.saturating_sub(m.at));
         let mut most = self.bytes_at_most;
         if span >= RATE_KNOWN_AFTER {
             let reach = u128::from(held) * self.held_for.as_millis() * 3 / (2 * span.as_millis());

@@ -1032,9 +1032,12 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         None => {
             let (listed, candidates) = finished_works(&jellyfin, &caller, &recorder, &q).await?;
             let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());
+            // Checked under the lock: a sign-out after is the next look's.
+            let mut lists = jellyfin.lists();
             if !ended.has_changed().unwrap_or(true) {
-                jellyfin.lists().put(token, asked, (now, listed_for), (candidates, works));
+                lists.put(token, asked, (now, listed_for), (candidates, works));
             }
+            drop(lists);
             (listed.len(), listed.into_iter().skip(start).take(limit).collect())
         }
     };
