@@ -3,7 +3,8 @@
 // with them when Bosh can't be had, so the installed app opens with no
 // server. It answers for nothing else: the API, streams, pictures and the
 // Jellyfin-compatible API go to the network as if it weren't there (an
-// opening of the API's addresses passed on just as the network answers),
+// opening of the API's addresses, the Jellyfin-compatible API's among
+// them, passed on just as the network answers, however long it takes),
 // and none of their answers is ever kept.
 //
 // Written against what pages and workers share (Request, Response, the
@@ -72,6 +73,73 @@ export async function dropOthers(place: Place) {
 }
 
 /**
+ * The first parts of the Jellyfin-compatible API's addresses, as
+ * crates/jellyfin's `ONLY_JELLYFIN` lists them (keep.test.ts checks they
+ * agree). A link to one opened in a tab is the API's, never a page of the
+ * client's: passed on however long it takes, never answered offline.
+ */
+const JELLYFIN = new Set([
+  "albums",
+  "artists",
+  "audio",
+  "auth",
+  "backup",
+  "branding",
+  "channels",
+  "clientlog",
+  "devices",
+  "displaypreferences",
+  "environment",
+  "fallbackfont",
+  "genres",
+  "getutctime",
+  "items",
+  "livestreams",
+  "livetv",
+  "localization",
+  "mediasegments",
+  "movies",
+  "musicgenres",
+  "packages",
+  "persons",
+  "playback",
+  "plugins",
+  "providers",
+  "quickconnect",
+  "repositories",
+  "scheduledtasks",
+  "sessions",
+  "shows",
+  "socket",
+  "songs",
+  "startup",
+  "studios",
+  "syncplay",
+  "system",
+  "tags",
+  "trailers",
+  "userfavoriteitems",
+  "userimage",
+  "useritems",
+  "userplayeditems",
+  "users",
+  "userviews",
+  "videos",
+  "web",
+  "years",
+]);
+
+/** Addresses the client shares with the Jellyfin-compatible API: the API's with its key in the address. */
+const SHARED = new Set(["collections", "libraries", "library", "playlists", "search"]);
+
+/** Whether opening `url` is the Jellyfin-compatible API's, as the server tells them apart. */
+export function jellyfins(url: URL): boolean {
+  const first = url.pathname.replace(/^\/+/, "").split("/")[0]?.toLowerCase() ?? "";
+  if (JELLYFIN.has(first)) return true;
+  return SHARED.has(first) && (url.searchParams.has("api_key") || url.searchParams.has("apikey"));
+}
+
+/**
  * What the worker answers for: an opening of one of the client's own
  * addresses (`page`), or one of the build's files (`file`). An opening of
  * the server's own addresses (`server`) is passed on as the network
@@ -83,7 +151,8 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
   if (request.method !== "GET") return null;
   const url = new URL(request.url);
   if (url.origin !== place.origin) return null;
-  if (request.mode === "navigate") return /^\/(api|health)(\/|$)/.test(url.pathname) ? "server" : "page";
+  if (request.mode === "navigate")
+    return /^\/(api|health)(\/|$)/.test(url.pathname) || jellyfins(url) ? "server" : "page";
   if (url.pathname !== page && !url.search && place.build.files.includes(url.pathname)) return "file";
   return null;
 }

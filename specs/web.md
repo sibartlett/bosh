@@ -177,7 +177,8 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 
 ## Shape
 
-- **Navigation**: Home, My List, each library the profile sees, Live TV (where it may
+- **Navigation**: Home, My List, Downloads (where this device keeps them:
+  [Offline downloads](#offline-downloads)), each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
   group; administrators too, who set it up from Settings → Live TV), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
@@ -193,7 +194,7 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   profile. Playlists is one entry alongside the media libraries. Opening
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
   the same list from the bottom bar and is highlighted on library and detail
-  pages. Home, My List and Live TV are direct destinations.
+  pages. Home, My List, Downloads and Live TV are direct destinations.
   On desk widths the sidebar collapses to its icons using the control by
   the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
@@ -217,9 +218,11 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   phone's home screen or a computer's dock. It opens with no server, on a
   page that says so ([The installed app](#the-installed-app)); browsing,
   search and streaming still need the server.
-- **No downloads**: the web client streams and never offers a file to
-  keep. Downloads are for Jellyfin's apps and the native apps
-  ([playback.md](playback.md#downloads)).
+- **No files saved to the device**: the web client never offers a file
+  to keep. Its downloads are converted copies kept inside the app, in the
+  browser's private storage, reached only through Bosh
+  ([Offline downloads](#offline-downloads)); files as they are are for
+  Jellyfin's apps ([playback.md](playback.md#downloads)).
 - **Light and dark**: the web client follows the system's setting, or
   light or dark as the person picks it under Light or dark in Account → Appearance
   or at the foot of the sign-in pages. The choice is
@@ -254,25 +257,27 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   kept screens ([Kept screens](#kept-screens)) stay as they are, in local
   storage.
 - **Opening offline**: when the page can't be had from Bosh itself, the
-  worker gives the kept page, marked as opened offline, and the app is a
-  page that says the server can't be reached, with nothing else of the
-  navigation; it is the Downloads page, empty until downloads come
-  ([considered/web-offline.md](considered/web-offline.md)). "Can't be had"
+  worker gives the kept page, marked as opened offline, and the app is
+  its Downloads alone ([Offline downloads](#offline-downloads), "Opened
+  offline"). "Can't be had"
   is no answer at all, an answer not begun within 5 seconds (a weak
   signal), or a `5xx` (a reverse proxy's 502 with Bosh down). A captive
   portal on a train's Wi-Fi shows as no answer: it can't answer for a
   secure address, the only kind the worker runs at, so the browser refuses
   its certificate. Anything else that answers at Bosh's address is passed
   on as it is: a sign-in proxy's redirect or password prompt, another app
-  the proxy serves beside Bosh, the API's or media's answers. With no page
+  the proxy serves beside Bosh, the API's or media's answers. Opening an
+  address of the API's, the Jellyfin-compatible API's among them (a link
+  to `/Items/…` opened in a tab), is passed on however long it takes,
+  never answered offline. With no page
   kept yet, the network's answer is waited for, however long. For a minute
   after opening offline, the build's other files come from what's kept
   first, so the page isn't held up asking the server again. The page asks
-  the server again every 10 seconds, when the browser says it's online,
-  and at Try now; once Bosh answers (its own `/api/v1/server`, not a
-  proxy's error or a portal's page), it says "Connected again." with
-  Continue, rather than moving the person off it, and goes on asking, so
-  a link that drops again says so.
+  the server again every 10 seconds and when the browser says it's
+  online; once Bosh answers (its own `/api/v1/server`, not a proxy's
+  error or a portal's page), its line says so, with Go to Home, rather
+  than moving the person off what they're watching, and goes on asking,
+  so a link that drops again says so.
 - **Updates**: the browser asks for the worker's script on each opening,
   never from its cache, and a new build's worker fetches its build in the
   background. It takes over at the next opening, once no page of the old
@@ -286,6 +291,124 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
 - **Its scope** is the client's own (`/`), and the server sends its script
   (`/sw.js`) asked about each time (`no-cache`) under the page's Content
   Security Policy, so what it fetches is held to the server too.
+- **The manifest** (`web/public/manifest.webmanifest`) has Downloads as a
+  shortcut.
+
+## Offline downloads
+
+A converted copy kept inside the app, in the browser's private storage
+for the site (the Origin Private File System), to play with no server: on
+a flight, on a train, in a cabin with no signal. Never a file handed to
+the device: no `download` link, no save dialog, nothing in its Downloads
+folder or Files app. A download is asked for on any device and collected
+by the one it's for; the queue, converting, sharing and the check-in are
+the server's ([playback.md](playback.md#converted-downloads)). The
+screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
+`web/src/downloads/`.
+
+- **Where it shows**: Download on a film's page, a season and an
+  episode, where the profile's limits allow downloads and conversion
+  (`/api/v1/me`'s `profile.downloads`), the copy is available, and the
+  address is secure (HTTPS, or `localhost`). At a plain `http://`
+  address there's no Download and no Downloads page. The Downloads page,
+  and its entry in the sidebar and the phones' bottom bar (after My
+  List), only where this device keeps downloads too: not a TV's browser,
+  which keeps nothing; not Safari on an iPhone or iPad outside the Home
+  Screen app, which clears a site's storage; not a browser without the
+  private storage, file writing, hashes and a service worker. There,
+  Download still sends one to another device, and the page's address
+  says why it isn't there.
+- **Choosing**: the size from the ladder (1080p, 720p, 540p, 360p; never
+  bigger than the copy), each with its size estimated from its bitrate
+  and the length. The one suggested is the largest that fits this
+  screen's long side in real pixels and decodes smoothly (the Media
+  Capabilities API, `decodingInfo` with type `file`), one step smaller
+  where the device has room for fewer than five such files; for another
+  device, 720p for a phone and 1080p otherwise, by its name. Then the
+  device (this one, the account's others that keep downloads, or any of
+  them, `"any"`), and the audio and subtitles, the profile's usual
+  choices first.
+- **This device** says what it is (`PUT /api/v1/devices/{id}`, its name
+  as "iPhone · Bosh app" or "Mac · Chrome") once the Downloads page is
+  there for it, with the playback device id it already has. It goes on
+  checking in where the profile may no longer download but still has
+  downloads here, so the check-in removes them.
+- **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app
+  opens, comes back online, is shown again, when the event stream says a
+  download changed (`conversion_changed`), and when the service worker
+  filed a file. What was played offline goes first. Then it does what
+  the check-in says, one download at a time, oldest asked first:
+  collects; keeps (renewing how long it plays here); removes. One the
+  server says is here but isn't (the browser cleared it) is reported
+  `expired`, so the person sees what went and can ask again.
+- **Collecting**: in `Range` requests of the check-in's chunk size at the
+  keyed address, each chunk checked against its SHA-256 before it's
+  written, one stored file per chunk, so a cut resumes from the last
+  whole chunk and nothing is written twice. A chunk that doesn't match
+  is asked for again, three times at most; then the download is reported
+  `failed`. Then its WebVTT subtitles, and it's reported `on_device`. The
+  film's poster, or the episode's still and the show's poster, are kept
+  with it, with its title, show, season and number, length and resume
+  point, for the page and the player offline.
+- **Background Fetch** where the browser has it (Chrome and Edge, on
+  computers and Android): a file not begun is handed to the browser,
+  which carries on with the app closed and shows its own progress; the
+  service worker files what came as checked chunks, and the next
+  check-in finishes it. The browser holds what it fetched in the site's
+  storage until then, so it's used only where there's room for the file
+  twice. Elsewhere, and on iPhone and iPad, files come only while the
+  app is open.
+- **Room first**: before fetching, the file's size against what the
+  browser says is free (`navigator.storage.estimate()`); short of room,
+  it waits and says so, rather than failing partway. The app asks the
+  browser to keep its storage (`navigator.storage.persist()`); where it
+  won't, the page says downloads may be removed when the device is
+  short of space.
+- **Expiry**: a download plays here until the time the last check-in
+  gave (30 days from it); within 3 days the page says when, offline
+  "unless Bosh is reached". Expired, it stays listed, can't play, and
+  goes at the next check-in, or at once if removed.
+- **Removing**: one row's ×, a season or all, from the page or a
+  control's menu. Online it goes from here, is canceled on the server
+  and reported removed; offline its files go at once, after asking, and
+  the server is told at the next check-in. Another device's download is
+  removed when that device next checks in.
+- **Signing out** sends what was played offline, while the session
+  lasts, then removes the account's downloads from the browser, and the
+  app opened offline shows none.
+- **Opened offline**: the app is Downloads alone, for the profile last
+  used in this browser: the sidebar holds the logo and Downloads, any
+  other address comes back to it, and there's no top bar or bottom bar.
+  A line says the server can't be reached; what's coming stays, paused,
+  and other devices' downloads aren't listed. Downloads open with no PIN
+  asked, since the server can't check one; Account → Profile → PIN says
+  so for a profile with one. Another profile's downloads stay stored and
+  show once online and switched to.
+- **Playing offline**: the player plays the stored file (its chunks read
+  from storage as one `blob:` address), with seeking, and the WebVTT
+  subtitles kept beside it as its text tracks, styled as streaming's
+  are. Its play-mode badge reads "Downloaded · 720p" and opens nothing;
+  Settings has Playback speed and Quality as a fact, with no How it
+  plays; there's no queue. Audio and subtitles list only those
+  downloaded with it. Next is the next download of the show on the
+  device; at the end, that, else back to Downloads.
+- **Progress offline**: where it got to and how long it played, kept in
+  IndexedDB as it plays, and sent at the next check-in
+  (`POST /api/v1/devices/{id}/played`) with when it was watched, so the
+  server keeps the newer of what it has and what's sent.
+- **Nudges** (web push): the ask after a first download to this device,
+  and the switch on the Downloads page, are drawn; the subscription is
+  registered once the server's push routes exist (phase 1f's last
+  batch).
+- **One address, one store**: downloads made at the home address aren't
+  there at a remote one, and the other way round; a household that uses
+  both installs the app from the address it uses away.
+- **As private as the device**: the converted video in the browser's
+  storage for the site, not encrypted beyond what the device does, and
+  reachable by anyone using that browser profile. Each profile's
+  downloads are kept apart (the page and the player read only the
+  profile's), and the chunks' addresses are keyed, one download of one
+  profile's, expiring; no token is kept.
 
 ## Signing in
 

@@ -1,11 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { noteLastHere } from "../downloads/device";
 import { serve } from "../testing";
 import { OfflinePage, reachable } from "./OfflinePage";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  noteLastHere(null);
+});
 
 describe("the server answering again", () => {
   it("is Bosh's own answer", async () => {
@@ -29,26 +34,38 @@ describe("the server answering again", () => {
   });
 });
 
+function open(ask: () => Promise<boolean>, at = "/") {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={[at]}>
+        <OfflinePage ask={ask} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
 describe("opened offline", () => {
-  it("says it can't reach the server, and goes on once it answers", async () => {
+  it("is Downloads alone, saying whose server can't be reached, and Go to Home once it answers", async () => {
+    noteLastHere({ account: "a1", profile: "p1", owner: "Sam" });
     let answers = false;
-    const goOn = vi.fn();
-    const client = new QueryClient();
-    render(
-      <QueryClientProvider client={client}>
-        <OfflinePage ask={async () => answers} onGoOn={goOn} />
-      </QueryClientProvider>,
-    );
-    expect(await screen.findByRole("heading", { level: 1, name: "No downloads on this device" })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toContain("Can't reach the server.");
-    expect(screen.queryByRole("navigation")).toBeNull();
+    open(async () => answers, "/works/w1");
+    expect(await screen.findByRole("heading", { level: 1, name: "Downloads" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("Sam’s server can’t be reached.");
+    const nav = screen.getByRole("navigation");
+    expect([...nav.querySelectorAll("a")].map((a) => a.textContent)).toEqual(["Downloads"]);
+    expect(await screen.findByText("Nothing downloaded yet.")).toBeTruthy();
 
     answers = true;
-    await userEvent.click(await screen.findByRole("button", { name: "Try now" }));
-    expect(await screen.findByText("Connected again.")).toBeTruthy();
+    window.dispatchEvent(new Event("online"));
+    expect(await screen.findByText("Connected to Sam’s server again.")).toBeTruthy();
     // Still on this page until asked to go on.
     expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-    expect(goOn).toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Go to Home" }).getAttribute("href")).toBe("/");
+  });
+
+  it("shows no one's downloads when no one used Bosh here", async () => {
+    open(async () => false);
+    expect(await screen.findByText("Nothing downloaded yet.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("The server can’t be reached.");
   });
 });

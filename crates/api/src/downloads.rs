@@ -196,7 +196,7 @@ async fn viewer(state: &AppState, headers: &HeaderMap) -> Result<Viewer, Box<Res
 
 /// Whether the profile's limits allow converted downloads: downloads and
 /// conversion both (accounts.md#limits).
-fn allowed(effective: &limits::Effective) -> bool {
+pub(crate) fn allowed(effective: &limits::Effective) -> bool {
     effective.playing.downloads && effective.playing.conversion
 }
 

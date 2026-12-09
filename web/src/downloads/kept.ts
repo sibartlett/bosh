@@ -1,0 +1,260 @@
+// What this device keeps of its downloads (specs/web.md#offline-downloads):
+// a record of each in IndexedDB, and its file, subtitles and pictures in
+// the Origin Private File System, the browser's private storage for the
+// site, which the person reaches only through Bosh. Nothing is ever handed
+// to the device as a file.
+//
+// The file is kept as its chunks, one stored file each, written as each
+// arrives and is checked: a cut resumes from the last whole chunk, and no
+// chunk is ever written twice. Played, the chunks are one Blob of the
+// stored files, which the browser reads from storage as it plays.
+//
+// Written against what pages and workers share (IndexedDB, the storage
+// manager), so the service worker can keep what a Background Fetch
+// brought, and the tests can stand fakes in.
+
+/** A size from the ladder. */
+export type Size = "1080p" | "720p" | "540p" | "360p";
+
+/** Where a kept download is, on this device. */
+export type KeptState =
+  /** Its chunks are coming. */
+  | "collecting"
+  /** All of it is here, checked, and the server told. */
+  | "on_device"
+  /** Removed here while Bosh couldn't be reached: the server is told at the next check-in. */
+  | "removed";
+
+/** A text subtitle kept beside the file. */
+export interface KeptSubtitle {
+  track: number;
+  /** Its language, as an ISO 639 code, where it says. */
+  language: string | null;
+}
+
+/** A download kept on this device: what the Downloads page and the offline player need, with no server. */
+export interface Kept {
+  /** The server's download id. */
+  id: string;
+  /** Whose it is: only that profile sees it. */
+  account: string;
+  profile: string;
+  work: string;
+  copy: string;
+  size: Size;
+  /** The file's size, in bytes. */
+  bytes: number;
+  chunkBytes: number;
+  /** Each chunk's SHA-256, lowercase hex, in order. */
+  chunks: string[];
+  /** How many chunks are here and checked, from the first. */
+  have: number;
+  state: KeptState;
+  /** When it was asked for, in ms since 1970: newest first on the page. */
+  asked: number;
+  /** Until when it plays with no check-in, in ms since 1970. */
+  keepUntil: number;
+  subtitles: KeptSubtitle[];
+  /** The audio's language, as asked for. */
+  audio: string | null;
+  /** The work's title; an episode's own. */
+  title: string;
+  /** An episode's show, season and number. */
+  show: { id: string; title: string; season: number | null; number: number | null } | null;
+  durationMs: number | null;
+  /** Where the profile had got to, in ms. */
+  resumeMs: number | null;
+  /** Whether a picture is kept: a film's poster, an episode's still. */
+  art: boolean;
+  /** For an episode, whether its show's poster is kept. */
+  showArt: boolean;
+}
+
+/** What was played offline, to send once Bosh answers (`POST /devices/{id}/played`). */
+export interface Played {
+  profile: string;
+  work: string;
+  copy: string;
+  positionMs: number;
+  /** How long it played, in ms, all told. */
+  playedMs: number;
+  /** When it was last watched, in ms since 1970. */
+  at: number;
+}
+
+const DB = "bosh-downloads";
+const DOWNLOADS = "downloads";
+const PLAYED = "played";
+
+let opening: Promise<IDBDatabase> | null = null;
+
+/** The database, opened once. */
+function db(): Promise<IDBDatabase> {
+  opening ??= new Promise((resolve, reject) => {
+    const asked = indexedDB.open(DB, 1);
+    asked.onupgradeneeded = () => {
+      const made = asked.result;
+      made.createObjectStore(DOWNLOADS, { keyPath: "id" }).createIndex("profile", "profile");
+      made.createObjectStore(PLAYED, { keyPath: ["profile", "work"] }).createIndex("profile", "profile");
+    };
+    asked.onsuccess = () => {
+      // Another tab's newer build may ask to upgrade it: this one lets go.
+      asked.result.onversionchange = () => {
+        asked.result.close();
+        opening = null;
+      };
+      resolve(asked.result);
+    };
+    asked.onerror = () => {
+      opening = null;
+      reject(asked.error ?? new Error("IndexedDB refused"));
+    };
+  });
+  return opening;
+}
+
+function done<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("IndexedDB refused"));
+  });
+}
+
+async function store(name: string, mode: IDBTransactionMode = "readonly"): Promise<IDBObjectStore> {
+  return (await db()).transaction(name, mode).objectStore(name);
+}
+
+/** A profile's kept downloads, the newest asked first. */
+export async function keptOf(profile: string): Promise<Kept[]> {
+  const all = await done((await store(DOWNLOADS)).index("profile").getAll(profile));
+  return (all as Kept[]).sort((a, b) => b.asked - a.asked);
+}
+
+/** Every kept download of an account's, whichever profile's. */
+export async function keptOfAccount(account: string): Promise<Kept[]> {
+  return ((await done((await store(DOWNLOADS)).getAll())) as Kept[]).filter((k) => k.account === account);
+}
+
+export async function keptById(id: string): Promise<Kept | undefined> {
+  return (await done((await store(DOWNLOADS)).get(id))) as Kept | undefined;
+}
+
+export async function keep(kept: Kept): Promise<void> {
+  await done((await store(DOWNLOADS, "readwrite")).put(kept));
+}
+
+/** A kept download gone: its record, its files. */
+export async function forget(id: string): Promise<void> {
+  await done((await store(DOWNLOADS, "readwrite")).delete(id));
+  await removeFolder(id);
+}
+
+/** What a profile played offline, still to send. */
+export async function playedOf(profile: string): Promise<Played[]> {
+  return (await done((await store(PLAYED)).index("profile").getAll(profile))) as Played[];
+}
+
+/** Keeps where a play got to, adding to how long it played: one transaction. */
+export async function notePlayed(played: Played): Promise<void> {
+  const plays = await store(PLAYED, "readwrite");
+  const was = (await done(plays.get([played.profile, played.work]))) as Played | undefined;
+  await done(plays.put({ ...played, playedMs: (was?.playedMs ?? 0) + played.playedMs }));
+}
+
+/** Sent: those plays are gone, unless played again since (a later `at`); one transaction. */
+export async function sentPlayed(sent: Played[]): Promise<void> {
+  const plays = await store(PLAYED, "readwrite");
+  for (const play of sent) {
+    const now = (await done(plays.get([play.profile, play.work]))) as Played | undefined;
+    if (now && now.at <= play.at) await done(plays.delete([play.profile, play.work]));
+  }
+}
+
+// ---- Files, in the Origin Private File System ----
+
+/** Every download's folder, under one of the site's own. */
+const ROOT = "downloads";
+
+async function root(): Promise<FileSystemDirectoryHandle> {
+  return (await navigator.storage.getDirectory()).getDirectoryHandle(ROOT, { create: true });
+}
+
+async function folder(id: string, create = true): Promise<FileSystemDirectoryHandle | null> {
+  try {
+    return await (await root()).getDirectoryHandle(id, { create });
+  } catch {
+    return null;
+  }
+}
+
+/** A download's files gone, its record kept. */
+export async function removeFiles(id: string): Promise<void> {
+  await removeFolder(id);
+}
+
+async function removeFolder(id: string) {
+  try {
+    await (await root()).removeEntry(id, { recursive: true });
+  } catch {
+    // Never made, or gone already.
+  }
+}
+
+/** Writes a file of a download's (a chunk, a subtitle, a picture) whole, replacing any before. */
+export async function writeFile(id: string, name: string, data: BufferSource | Blob): Promise<void> {
+  const dir = await folder(id);
+  if (!dir) throw new Error("storage refused");
+  const handle = await dir.getFileHandle(name, { create: true });
+  const writable = await handle.createWritable();
+  try {
+    await writable.write(data);
+    await writable.close();
+  } catch (error) {
+    await writable.abort().catch(() => undefined);
+    throw error;
+  }
+}
+
+/** One of a download's stored files, if it's there. */
+export async function readFile(id: string, name: string): Promise<File | null> {
+  try {
+    const dir = await folder(id, false);
+    return dir ? await (await dir.getFileHandle(name)).getFile() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A chunk's file name. */
+export const chunkName = (n: number) => `${String(n).padStart(6, "0")}.part`;
+
+/** A subtitle track's file name. */
+export const subtitleName = (track: number) => `subtitles-${track}.vtt`;
+
+export const ART = "art";
+export const SHOW_ART = "show-art";
+
+/**
+ * The whole file, as the player reads it: its chunks, one after another,
+ * each read from storage as it's needed. Null when one's missing (the
+ * browser cleared the storage).
+ */
+export async function wholeFile(kept: Kept): Promise<Blob | null> {
+  const parts = await Promise.all(kept.chunks.map((_, n) => readFile(kept.id, chunkName(n))));
+  if (parts.some((part) => !part)) return null;
+  const blob = new Blob(parts as File[], { type: "video/mp4" });
+  return blob.size === kept.bytes ? blob : null;
+}
+
+/** How many bytes a kept download holds here now. */
+export const keptBytes = (kept: Kept) => Math.min(kept.bytes, kept.have * kept.chunkBytes);
+
+/** Whether it plays here: all of it here, and not past its time. */
+export function playable(kept: Kept, now = Date.now()): boolean {
+  return kept.state === "on_device" && kept.keepUntil > now;
+}
+
+/** Whether its time here ran out: it stays listed, unplayable, until Bosh is reached. */
+export function expired(kept: Kept, now = Date.now()): boolean {
+  return kept.state === "on_device" && kept.keepUntil <= now;
+}

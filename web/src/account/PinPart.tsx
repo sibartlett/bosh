@@ -6,7 +6,8 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { asError, fieldError, Section, useSay } from "../settings/common";
-import { Button, Dialog, DialogCancel, Field, Problem } from "../ui";
+import { useAccess } from "../downloads/access";
+import { Button, Dialog, DialogCancel, Field, Icon, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
 import { useHeldOpen } from "./parts";
 
@@ -17,6 +18,8 @@ export function PinPart(props: { profile: Profile; own: boolean; line: string })
   const [asking, setAsking] = useState(false);
   const [saved, setSaved] = useState(false);
   const { profile } = props;
+  // Offline, downloads play with no PIN asked (DESIGN.md#downloads): said where they're kept.
+  const downloads = useAccess().shows && props.own && profile.has_pin;
   const changed = (has: boolean) => {
     client.setQueryData<Profile>(profileQuery(profile.id).queryKey, (was) => (was ? { ...was, has_pin: has } : was));
     void client.invalidateQueries({ queryKey: ["account"] });
@@ -34,6 +37,12 @@ export function PinPart(props: { profile: Profile; own: boolean; line: string })
   return (
     <Section id={`pin-${profile.id}`} title={t("profile.pin")} saved={saved && !remove.isPending}>
       <p className="text-base text-ink-soft">{props.line}</p>
+      {downloads && (
+        <p className="flex items-start gap-2 text-sm text-muted">
+          <Icon name="download" className="mt-0.5 size-[18px]" />
+          {t("pin.offline")}
+        </p>
+      )}
       <div className="flex flex-wrap gap-3">
         <Button onClick={() => setAsking(true)}>{profile.has_pin ? t("pin.change") : t("pin.set")}</Button>
         {profile.has_pin && (

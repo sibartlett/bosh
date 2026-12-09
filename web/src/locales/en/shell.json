@@ -8,9 +8,6 @@
     "live": "Live TV"
   },
   "loading": "Loading…",
-  "offline": {
-    "empty": "No downloads on this device"
-  },
   "skipToContent": "Skip to content",
   "sidebar": {
     "name": "Sidebar",
@@ -21,6 +18,7 @@
   "mainNavigation": "Main navigation",
   "home": "Home",
   "myList": "My List",
+  "downloads": "Downloads",
   "playlists": "Playlists",
   "libraries": "Libraries",
   "activity": "Activity",

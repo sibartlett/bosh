@@ -15,6 +15,7 @@ import { useLocation, useNavigate } from "react-router";
 import { workQuery } from "../api";
 import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
+import { EpisodeDownload, SeasonDownload, useEpisodeDownloadWords } from "../downloads/Control";
 import { usePlayWhere } from "../play";
 import { Icon, Problem, Spinner, UndoNote, type Note } from "../ui";
 import {
@@ -238,6 +239,7 @@ function Season({
                 : t("season.markWatched", { number })}
           </button>
         )}
+        <SeasonDownload show={show.title} showId={show.id} season={number} episodes={rows} />
         <UndoNote className="work-note" note={said} />
       </div>
       <ol className="episode-list">
@@ -298,6 +300,7 @@ function EpisodeRow(props: {
   const code = episodeCode(season, episode.number, last);
   const title = rowTitle(episode);
   const resume = kind === "playing" ? episode.resume : null;
+  const downloadWords = useEpisodeDownloadWords(episode.id);
   const place = share(resume);
   const left = resume?.duration_ms ? timeLeft(resume.position_ms, resume.duration_ms) : null;
   const length = runtimeOf(episode);
@@ -410,6 +413,7 @@ function EpisodeRow(props: {
               onSaid={props.onSaid}
             />
           )}
+          <EpisodeDownload show={show.title} season={season} episode={episode} code={code} />
           <h3>
             <button
               type="button"
@@ -435,7 +439,15 @@ function EpisodeRow(props: {
               </bdi>
             </button>
           </h3>
-          <p className="episode-meta">{meta.join(" · ")}</p>
+          <p className="episode-meta">
+            {meta.join(" · ")}
+            {downloadWords && (
+              <>
+                {meta.length > 0 && " · "}
+                <span className={`ep-dl-state is-${downloadWords.shown}`}>{downloadWords.text}</span>
+              </>
+            )}
+          </p>
         </div>
         {status}
         <div className="episode-summary" id={more}>

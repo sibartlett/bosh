@@ -1,0 +1,364 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { serve } from "../testing";
+import type { Here } from "./collector";
+import type { Download } from "./data";
+import type { Kept, Played } from "./kept";
+
+// What this device keeps, in memory: the records, the plays and the files.
+const store = vi.hoisted(() => ({
+  kept: new Map<string, Kept>(),
+  played: new Map<string, Played>(),
+  files: new Map<string, ArrayBuffer | Blob>(),
+}));
+vi.mock("./kept", async (actual) => {
+  const real = await actual<typeof import("./kept")>();
+  return {
+    ...real,
+    keptOf: async (profile: string) =>
+      [...store.kept.values()].filter((k) => k.profile === profile).sort((a, b) => b.asked - a.asked),
+    keptOfAccount: async (account: string) => [...store.kept.values()].filter((k) => k.account === account),
+    keptById: async (id: string) => store.kept.get(id),
+    keep: async (k: Kept) => void store.kept.set(k.id, structuredClone(k)),
+    forget: async (id: string) => {
+      store.kept.delete(id);
+      for (const name of [...store.files.keys()]) if (name.startsWith(`${id}/`)) store.files.delete(name);
+    },
+    removeFiles: async (id: string) => {
+      for (const name of [...store.files.keys()]) if (name.startsWith(`${id}/`)) store.files.delete(name);
+    },
+    writeFile: async (id: string, name: string, data: ArrayBuffer | Blob) =>
+      void store.files.set(`${id}/${name}`, data),
+    playedOf: async (profile: string) => [...store.played.values()].filter((p) => p.profile === profile),
+    notePlayed: async (p: Played) => void store.played.set(`${p.profile}/${p.work}`, p),
+    sentPlayed: async (sent: Played[]) => {
+      for (const p of sent) store.played.delete(`${p.profile}/${p.work}`);
+    },
+  };
+});
+vi.mock("./background", () => ({
+  FILED: "bosh-download-filed",
+  handOver: async () => false,
+  inBackground: async () => false,
+}));
+
+const { collectChunks, Gone, Mismatch, sha256, span } = await import("./chunks");
+const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting } = await import("./collector");
+const { estimate, forHere, seen, sizesFor, suggest } = await import("./data");
+const { playableHere } = await import("../downloads/OfflinePlayer");
+const { deviceId } = await import("../profile");
+
+const DAY = 86_400_000;
+
+function kept(over: Partial<Kept> = {}): Kept {
+  return {
+    id: "d1",
+    account: "a1",
+    profile: "p1",
+    work: "w1",
+    copy: "c1",
+    size: "720p",
+    bytes: 10,
+    chunkBytes: 4,
+    chunks: [],
+    have: 0,
+    state: "on_device",
+    asked: 1,
+    keepUntil: Date.now() + 30 * DAY,
+    subtitles: [],
+    audio: null,
+    title: "Tenet",
+    show: null,
+    durationMs: 60_000,
+    resumeMs: null,
+    art: false,
+    showArt: false,
+    ...over,
+  };
+}
+
+function download(over: Partial<Download> = {}): Download {
+  return {
+    id: "d1",
+    work: "w1",
+    title: "Tenet",
+    copy: "c1",
+    device: deviceId(),
+    collector: null,
+    size: "720p",
+    state: "queued",
+    progress: null,
+    bytes: null,
+    error: null,
+    removing: false,
+    asked: 1,
+    ready: null,
+    collected: null,
+    ...over,
+  };
+}
+
+const nothingHere: Here = {
+  kept: [],
+  room: new Map(),
+  collecting: null,
+  free: null,
+  used: 0,
+  persisted: null,
+  read: true,
+  profile: "p1",
+};
+
+beforeEach(() => {
+  store.kept.clear();
+  store.played.clear();
+  store.files.clear();
+  forgetCollecting();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("sizes", () => {
+  it("are estimated from the ladder's bitrates and the length", () => {
+    // 720p: 4000 + 160 kbit/s for an hour.
+    expect(estimate("720p", 3_600_000)).toBe(1_872_000_000);
+  });
+
+  it("are never bigger than the copy", () => {
+    expect(sizesFor(1280, 720)).toEqual(["720p", "540p", "360p"]);
+    expect(sizesFor(1920, 800)).toEqual(["1080p", "720p", "540p", "360p"]);
+    expect(sizesFor(320, 240)).toEqual(["360p"]);
+    expect(sizesFor(null, null)).toEqual(["1080p", "720p", "540p", "360p"]);
+  });
+
+  it("suggest the largest this screen shows smoothly, a step smaller when few would fit", () => {
+    const offered = sizesFor(1920, 1080);
+    const smooth = new Set(["720p", "540p", "360p"] as const);
+    expect(suggest({ offered, screen: 2560, smooth: null, free: null, durationMs: 0 })).toBe("1080p");
+    expect(suggest({ offered, screen: 2560, smooth, free: null, durationMs: 0 })).toBe("720p");
+    expect(suggest({ offered, screen: 800, smooth: null, free: null, durationMs: 0 })).toBe("720p");
+    const hour = 3_600_000;
+    expect(suggest({ offered, screen: 2560, smooth: null, free: estimate("1080p", hour) * 4, durationMs: hour })).toBe(
+      "720p",
+    );
+    expect(suggest({ offered, screen: null, smooth: null, free: null, durationMs: 0, name: "iPhone · Bosh app" })).toBe(
+      "720p",
+    );
+    expect(suggest({ offered, screen: null, smooth: null, free: null, durationMs: 0, name: "Mac · Chrome" })).toBe(
+      "1080p",
+    );
+  });
+});
+
+describe("a download as this device sees it", () => {
+  it("is this device's when it's for it, or for any and taken by it", () => {
+    expect(forHere(download({ device: "me" }), "me")).toBe(true);
+    expect(forHere(download({ device: null, collector: "me" }), "me")).toBe(true);
+    expect(forHere(download({ device: null, collector: "other" }), "me")).toBe(false);
+    expect(forHere(download({ device: "other" }), "me")).toBe(false);
+  });
+
+  it("reads its own collecting and room beside the server's state", () => {
+    const here = { ...nothingHere, kept: [kept({ state: "collecting", have: 1, chunks: ["a", "b", "c", "d"] })] };
+    expect(seen(download({ state: "converting", progress: 0.42 }), here).shown).toBe("converting");
+    expect(seen(download({ state: "converting", progress: 0.42 }), here).pct).toBe(42);
+    expect(seen(download({ state: "ready" }), here)).toMatchObject({ shown: "collecting", pct: 25, mine: true });
+    expect(seen(download({ state: "ready" }), { ...here, room: new Map([["d1", 99]]) })).toMatchObject({
+      shown: "room",
+      needs: 99,
+    });
+    // Another device's, ready: waiting for it.
+    expect(seen(download({ state: "ready", device: "other" }), here).shown).toBe("waiting");
+    expect(seen(download({ state: "failed" }), here).shown).toBe("failed");
+  });
+
+  it("is expired once its time here ran out, whatever the server says", () => {
+    const here = { ...nothingHere, kept: [kept({ keepUntil: Date.now() - 1 })] };
+    expect(seen(download({ state: "on_device" }), here).shown).toBe("expired");
+    expect(seen(download({ state: "on_device" }), { ...nothingHere, kept: [kept()] }).shown).toBe("on_device");
+  });
+});
+
+describe("the offline player", () => {
+  it("plays a playable download, the next of its show kept here coming next", () => {
+    const show = (number: number) => ({ id: "s1", title: "Slow Horses", season: 5, number });
+    const all = [
+      kept({ id: "e3", work: "w3", show: show(3) }),
+      kept({ id: "e1", work: "w1", show: show(1) }),
+      kept({ id: "e2", work: "w2", show: show(2), keepUntil: Date.now() - 1 }),
+      kept({ id: "f1", work: "film" }),
+    ];
+    expect(playableHere(all, "w1")).toMatchObject({ kept: { id: "e1" }, next: { id: "e3" } });
+    expect(playableHere(all, "w3").next).toBeNull();
+    // Expired, it doesn't play.
+    expect(playableHere(all, "w2").kept).toBeNull();
+    expect(playableHere(all, "film").next).toBeNull();
+  });
+});
+
+/** A file of `bytes`, in chunks of `size`, with its hashes. */
+async function fileOf(bytes: Uint8Array, size: number) {
+  const chunks: string[] = [];
+  for (let at = 0; at < bytes.byteLength; at += size) chunks.push(await sha256(bytes.slice(at, at + size)));
+  return chunks;
+}
+
+/** A keyed file's address, answering ranges of `bytes`; `spoil` names chunks answered wrong. */
+function fileAt(bytes: Uint8Array, options: { spoil?: Set<number>; gone?: boolean } = {}) {
+  const asked: string[] = [];
+  const get = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+    if (options.gone) return new Response(null, { status: 410 });
+    const range = new Headers(init?.headers).get("Range") ?? "";
+    asked.push(range);
+    const [, from, to] = /bytes=(\d+)-(\d+)/.exec(range)!;
+    const part = bytes.slice(Number(from), Number(to) + 1);
+    if (options.spoil?.has(Number(from))) part[0] = part[0]! ^ 0xff;
+    return new Response(part, { status: 206 });
+  });
+  return { get: get as unknown as typeof fetch, asked };
+}
+
+describe("collecting a file", () => {
+  const bytes = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+
+  it("asks for each chunk in turn, keeping each once its hash matches", async () => {
+    const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    const file = fileAt(bytes);
+    expect(await collectChunks(k, "/key/file", { fetch: file.get })).toBe("done");
+    expect(file.asked).toEqual(["bytes=0-3", "bytes=4-7", "bytes=8-9"]);
+    expect(store.kept.get("d1")?.have).toBe(3);
+    expect(store.files.has("d1/000002.part")).toBe(true);
+    expect(span(k, 2)).toEqual([8, 9]);
+  });
+
+  it("goes on from the last whole chunk after a cut", async () => {
+    const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4), have: 2 });
+    const file = fileAt(bytes);
+    await collectChunks(k, "/key/file", { fetch: file.get });
+    expect(file.asked).toEqual(["bytes=8-9"]);
+  });
+
+  it("asks again for a chunk that doesn't match, and fails after three", async () => {
+    const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    const file = fileAt(bytes, { spoil: new Set([4]) });
+    await expect(collectChunks(k, "/key/file", { fetch: file.get })).rejects.toBeInstanceOf(Mismatch);
+    expect(file.asked).toEqual(["bytes=0-3", "bytes=4-7", "bytes=4-7", "bytes=4-7"]);
+    // What matched stays.
+    expect(k.have).toBe(1);
+  });
+
+  it("stops when its address is gone", async () => {
+    const k = kept({ state: "collecting", chunks: await fileOf(bytes, 4) });
+    await expect(collectChunks(k, "/key/file", { fetch: fileAt(bytes, { gone: true }).get })).rejects.toBeInstanceOf(
+      Gone,
+    );
+  });
+});
+
+const me = {
+  account: { id: "a1" },
+  profile: { id: "p1" },
+  server: { owner: "Sam" },
+} as unknown as Parameters<typeof startCollecting>[0];
+
+/** The routes, and the session still `me`'s. */
+const serveMe = (routes: Parameters<typeof serve>[0]) =>
+  serve({ "GET /api/v1/me": () => ({ status: 200, body: me }), ...routes });
+
+describe("checking in", () => {
+  it("sends what was played offline first, renews what's kept, and removes what the server says", async () => {
+    store.kept.set("d1", kept());
+    store.kept.set("d2", kept({ id: "d2", work: "w2" }));
+    store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 });
+    const until = Date.now() + 40 * DAY;
+    const sent = serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["POST /api/v1/devices/" + deviceId() + "/played"]: () => ({ status: 204 }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: {
+          downloads: [
+            { download: download({ id: "d1", state: "on_device" }), action: "keep" },
+            { download: download({ id: "d2", state: "on_device" }), action: "remove" },
+          ],
+          keep_until: until,
+        },
+      }),
+      ["PUT /api/v1/devices/" + deviceId() + "/downloads/d2"]: () => ({ status: 204 }),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent.some((s) => s.route.endsWith("/downloads/d2"))).toBe(true));
+    await checkIn();
+    stop();
+    const routes = sent.map((s) => s.route);
+    expect(routes.indexOf(`POST /api/v1/devices/${deviceId()}/played`)).toBeLessThan(
+      routes.indexOf(`GET /api/v1/devices/${deviceId()}/downloads`),
+    );
+    expect(sent.find((s) => s.route.endsWith("/played"))?.body).toEqual({
+      plays: [{ work: "w1", copy: "c1", position_ms: 5_000, played_ms: 4_000, at: 10 }],
+    });
+    expect(store.played.size).toBe(0);
+    expect(store.kept.get("d1")?.keepUntil).toBe(until);
+    expect(store.kept.has("d2")).toBe(false);
+    expect(sent.find((s) => s.route.endsWith("/downloads/d2"))?.body).toEqual({ state: "removed" });
+  });
+
+  it("tells the server a removal made offline: canceled, then gone from here", async () => {
+    store.kept.set("d1", kept());
+    await removeHere(kept(), false);
+    expect(store.kept.get("d1")?.state).toBe("removed");
+    const sent = serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+      ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
+        status: 200,
+        body: { downloads: [{ download: download({ state: "on_device" }), action: "keep" }], keep_until: 0 },
+      }),
+      "DELETE /api/v1/conversions/d1": () => ({ status: 204 }),
+      ["PUT /api/v1/devices/" + deviceId() + "/downloads/d1"]: () => ({ status: 204 }),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(store.kept.has("d1")).toBe(false));
+    stop();
+    const routes = sent.map((s) => s.route);
+    expect(routes.indexOf("DELETE /api/v1/conversions/d1")).toBeLessThan(
+      routes.indexOf(`PUT /api/v1/devices/${deviceId()}/downloads/d1`),
+    );
+  });
+
+  it("signing out sends what was played, then the account's downloads leave the browser", async () => {
+    store.kept.set("d1", kept());
+    store.kept.set("d9", kept({ id: "d9", account: "a2", profile: "p9" }));
+    store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 });
+    const sent = serveMe({
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 500, body: { code: "x", message: "x" } }),
+      ["POST /api/v1/devices/" + deviceId() + "/played"]: () => ({ status: 204 }),
+    });
+    startCollecting(me);
+    await leaveHere("a1", async () => {
+      // Forgotten only once signed out.
+      expect(store.kept.has("d1")).toBe(true);
+    });
+    expect(sent.some((s) => s.route.endsWith("/played"))).toBe(true);
+    expect([...store.kept.keys()]).toEqual(["d9"]);
+  });
+
+  it("keeps the downloads when signing out fails", async () => {
+    store.kept.set("d1", kept());
+    serveMe({ ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 500, body: { code: "x", message: "x" } }) });
+    const stop = startCollecting(me);
+    await expect(leaveHere("a1", () => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
+    stop();
+    expect(store.kept.has("d1")).toBe(true);
+  });
+
+  it("doesn't check in for another profile the session switched to", async () => {
+    store.kept.set("d1", kept());
+    const sent = serve({
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { id: "p2" } } }),
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/me")).toBe(true));
+    await checkIn();
+    stop();
+    expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(false);
+  });
+});

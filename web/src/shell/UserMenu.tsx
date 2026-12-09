@@ -7,7 +7,8 @@ import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
 import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
-import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
+import { meQuery, picksQuery, useSwitchProfile, type Pick } from "../signin/session";
+import { leaveHere } from "../downloads/collector";
 import { leaveThen } from "../collections/leaving";
 import { dropLook } from "./look";
 import { forgetScreens } from "../screens";
@@ -30,7 +31,11 @@ export function UserMenu({ me }: { me: Me }) {
   const [said, setSaid] = useState("");
   const picks = useQuery({ ...picksQuery, enabled: open });
   const signOut = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
+    mutationFn: async () => {
+      // Once signed out, this account's downloads leave the browser, what was played offline sent first.
+      const me = client.getQueryData<Me>(meQuery.queryKey);
+      return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
+    },
     onSuccess: () => {
       client.clear();
       // The screens kept for them go too (screens.ts).

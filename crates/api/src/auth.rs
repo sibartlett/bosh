@@ -307,6 +307,12 @@ pub(crate) struct ProfileInfo {
     /// read.
     #[serde(skip_serializing_if = "Option::is_none")]
     limits: Option<String>,
+    /// Whether it may keep converted downloads: its limits allow downloads
+    /// and conversion both, and the server makes them
+    /// (playback.md#converted-downloads). The web client shows Download
+    /// and the Downloads page only then; false while the limits can't be
+    /// read.
+    downloads: bool,
 }
 
 /// The server, as someone signed in to it sees it.
@@ -376,20 +382,25 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
     };
     // What its limits let it see, fingerprinted: left out if they can't be read.
     // Waited on no longer than the server's facts, like them.
+    // And whether they allow converted downloads, which the server makes.
+    let made = state.downloads.get().is_some();
     let limits = async {
         match tokio::time::timeout(SERVER_FACTS_WAIT, state.seer.effective(me.profile, me.role.is_admin())).await {
-            Ok(Ok(effective)) => Some(crate::profile_limits::fingerprint(&effective.access)),
+            Ok(Ok(effective)) => (
+                Some(crate::profile_limits::fingerprint(&effective.access)),
+                made && crate::downloads::allowed(&effective),
+            ),
             Ok(Err(err)) => {
                 tracing::error!("a profile's limits can't be read: {err}");
-                None
+                (None, false)
             }
             Err(_) => {
                 tracing::warn!("a profile's limits took too long to read");
-                None
+                (None, false)
             }
         }
     };
-    let (owner, country, playing, limits) = tokio::join!(owner, country, playing, limits);
+    let (owner, country, playing, (limits, downloads)) = tokio::join!(owner, country, playing, limits);
     MeInfo {
         account: AccountInfo {
             id: me.account,
@@ -405,6 +416,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             appearance: me.appearance.into(),
             playing: playing.into(),
             limits,
+            downloads,
         },
         server: MeServer { owner, country },
     }

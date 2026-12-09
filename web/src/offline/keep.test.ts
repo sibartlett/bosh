@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import {
   answerFile,
@@ -6,6 +8,7 @@ import {
   cacheFor,
   dropOthers,
   handles,
+  jellyfins,
   keepBuild,
   offlineMark,
   reached,
@@ -74,9 +77,27 @@ describe("what the worker answers for", () => {
   const { place } = placeWith(server);
 
   it("opens the client's own addresses", () => {
-    for (const path of ["/", "/works/abc", "/settings/server", "/Items/abc"]) {
+    for (const path of ["/", "/works/abc", "/settings/server", "/libraries/abc", "/search?q=film"]) {
       expect(handles(opening(path), place), path).toBe("page");
     }
+  });
+
+  it("passes on a link to the Jellyfin-compatible API, never answering it offline", () => {
+    for (const path of ["/Items/abc", "/web/index.html", "/Videos/abc/stream?static=true", "/Search/Hints?api_key=k"]) {
+      expect(handles(opening(path), place), path).toBe("server");
+    }
+  });
+
+  it("knows the Jellyfin-compatible API's addresses as the server does", () => {
+    const rust = readFileSync(
+      fileURLToPath(import.meta.url).replace(/web\/src\/offline\/keep\.test\.ts$/, "crates/jellyfin/src/lib.rs"),
+      "utf8",
+    );
+    const listed = /const ONLY_JELLYFIN: &\[&str\] = &\[([^\]]*)\]/.exec(rust)?.[1] ?? "";
+    const names = [...listed.matchAll(/"([a-z]+)"/g)].map((m) => m[1]!);
+    expect(names.length).toBeGreaterThan(20);
+    for (const name of names) expect(jellyfins(new URL(`${origin}/${name}`)), name).toBe(true);
+    expect(jellyfins(new URL(`${origin}/works/abc`))).toBe(false);
   });
 
   it("passes on openings of the API and health checks as the network answers, and nothing else of theirs", () => {

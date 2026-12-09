@@ -266,9 +266,9 @@ button.episode-still[aria-disabled="true"] img {
   min-width: 0;
   padding-top: 2px;
 }
+/* A block, so the ⋯ and Download buttons float at its end beside the title. */
 .episode-heading {
-  display: flex;
-  flex-direction: column;
+  display: flow-root;
 }
 .episode-text h3 {
   margin: 0;

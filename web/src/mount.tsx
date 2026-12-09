@@ -50,12 +50,14 @@ export function mount(
   );
 }
 
-/** Draws the app opened offline (offline/OfflinePage.tsx): no server, so nothing that asks it. */
+/** Draws the app opened offline (offline/OfflinePage.tsx): its downloads alone, with no server to ask. */
 export function mountOffline(root: HTMLElement) {
   createRoot(root).render(
     <StrictMode>
       <QueryClientProvider client={newQueryClient()}>
-        <OfflinePage />
+        <BrowserRouter>
+          <OfflinePage />
+        </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>,
   );

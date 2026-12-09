@@ -12,13 +12,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
-import { api, call } from "../api";
+import { api, call, type Me } from "../api";
+import { leaveHere } from "../downloads/collector";
 import { Button, Icon, Notice, Problem, Spinner } from "../ui";
 import { Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
 import { dropLook } from "../shell/look";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
-import { lastUsedHere, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
+import { lastUsedHere, meQuery, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
 import { forgetScreens } from "../screens";
 
 export function WhoIsWatchingPage() {
@@ -42,7 +43,11 @@ export function WhoIsWatchingPage() {
     if (refusal.kind === "needed") navigate(`/profiles/${chosen}`, { state: { asks: true } });
   }, [refusal?.kind, chosen]);
   const signOut = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
+    mutationFn: async () => {
+      // Once signed out, this account's downloads leave the browser, what was played offline sent first.
+      const me = client.getQueryData<Me>(meQuery.queryKey);
+      return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
+    },
     onSuccess: () => {
       client.clear();
       // The screens kept for them go too (screens.ts).
