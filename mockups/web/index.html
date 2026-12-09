@@ -2764,6 +2764,20 @@
         background: var(--color-tint);
         color: var(--color-primary-strong);
       }
+      /* Five destinations (Downloads and Live TV both) on the narrowest
+         phones: the labels a step smaller and the items edge to edge, so
+         "Downloads" keeps a gap from its neighbors at 320px. */
+      @media (max-width: 374px) {
+        .mobile-nav:has(> :nth-child(5)) {
+          gap: 2px;
+          padding-inline: 2px;
+        }
+        .mobile-nav:has(> :nth-child(5)) :is(a, button) {
+          padding-inline: 0;
+          font-size: 11px;
+          letter-spacing: -0.01em;
+        }
+      }
       .mobile-nav:has(+ #mobile-libraries:popover-open) button:not([aria-current]) {
         background: var(--color-well);
         color: var(--color-ink);
@@ -6231,14 +6245,16 @@
       const home = navLink("home", "Home", "M3 10l9-7 9 7v11h-7v-7h-4v7H3z");
       const myList = navLink("my-list", "My List", myListIcon);
       const live = window.boshLiveNav?.() || "";
+      const downloads = window.boshDownloadsNav?.() || "";
       const libraryLinks =
         libraries ??
         accessibleLibraries.map((lib) => navLink(lib.id, lib.name, lib.icon, shared(lib.icon) && lib.name[0])).join("");
-      destinations.innerHTML = home + myList + live + '<p class="nav-label">Libraries</p>' + libraryLinks;
+      destinations.innerHTML = home + myList + downloads + live + '<p class="nav-label">Libraries</p>' + libraryLinks;
       mobileNav.innerHTML =
         home +
         '<button type="button" popovertarget="mobile-libraries"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h10a2 2 0 0 1 2 2v11"/></svg>Libraries</button>' +
         myList +
+        downloads +
         live;
       mobileLibraries.querySelector(".mobile-library-links").innerHTML = libraryLinks;
     }

@@ -387,6 +387,12 @@
     // A download's audio is always stereo AAC, in the language chosen.
     const tracks = off ? [audioTracks(it)[0].split(" · ")[0] + " · Stereo"] : audioTracks(it);
     const subTracks = off ? SUB_TRACKS.slice(0, 2) : SUB_TRACKS;
+    // Only what was downloaded can be chosen, C included.
+    if (off) {
+      P.audio = 0;
+      P.sub = Math.min(P.sub, 1);
+      P.lastSub = 1;
+    }
     const quality = offered(it.copy);
     const radios = (name, list, current, label = (x) => x, hint = () => "") =>
       list
@@ -424,7 +430,7 @@
       <div class="p-upnext-actions">
         <button class="p-action" data-p="next-now"><span class="p-ring" aria-hidden="true"><svg viewBox="0 0 36 36"><circle class="p-ring-track" cx="18" cy="18" r="16"/><circle cx="18" cy="18" r="16"/></svg>${pIcon("play")}</span>Play now</button>
         <button class="p-quiet" data-p="stay">Stay</button>
-        <button class="p-quiet" data-p="queue-from-card">${pIcon("queue")}Queue</button>
+        ${off ? "" : `<button class="p-quiet" data-p="queue-from-card">${pIcon("queue")}Queue</button>`}
       </div>
     </section>
   </div>
@@ -1692,7 +1698,7 @@
       next: () => goNext(),
       queue: () => ($(".p-queue").hidden ? openQueue(b) : closeQueue(true)),
       "queue-close": () => closeQueue(true),
-      "queue-from-card": () => openQueue(b),
+      "queue-from-card": () => !$(".p-mode.is-offline") && openQueue(b),
       "kept-open": () => {
         $(".p-kept").hidden = true;
         openQueue();
@@ -1832,7 +1838,8 @@
       P.audio = Number(v);
       if (P.item.copy.convertsAudio) buffer(600);
       sync();
-      announce(`Audio: ${audioTracks(P.item)[P.audio]}`);
+      // The choice's own words: offline lists only the stereo download.
+      announce(`Audio: ${t.closest("label")?.textContent.trim() || audioTracks(P.item)[P.audio]}`);
     }
     if (t.name === "p-sub") {
       P.sub = Number(v);

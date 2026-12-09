@@ -326,7 +326,8 @@ and balance; numbers that change in place (times, counts) are tabular.
 ### The shell
 
 - **Sidebar** (`.rail`), from 681px: `clamp(170px, 17vw, 245px)` wide,
-  sticky, `sunken`. The logo; Home; My List; Libraries, listing the
+  sticky, `sunken`. The logo; Home; My List; Downloads and Live TV where
+  the profile has them ([Downloads](#downloads)); Libraries, listing the
   profile's libraries and Playlists; Settings at the foot, marked like the
   rest when current (`tint`), and under it the control that collapses
   the sidebar.
@@ -391,11 +392,15 @@ and balance; numbers that change in place (times, counts) are tabular.
   Christopher Nolan"), leaving out titles already found by name. A search is kept among
   the recent ones when it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
-  above the safe area. Home, Libraries, My List, and Live TV have equally
-  spaced icons and labels. Libraries opens a sheet with the profile's
-  libraries and Playlists, and stays highlighted within those pages.
-  Live TV appears when the profile has a lineup it can watch. Settings
-  moves into the user menu.
+  above the safe area. Home, Libraries, My List, Downloads and Live TV have
+  equally spaced icons and labels. Libraries opens a sheet with the
+  profile's libraries and Playlists, and stays highlighted within those
+  pages. Live TV appears when the profile has a lineup it can watch, and
+  Downloads by the same kind of rule: when this device can keep downloads
+  ([Downloads](#downloads)). With all five on a phone narrower than 375px,
+  the labels go a step smaller (11px) and the items edge to edge, so
+  "Downloads" keeps a gap from its neighbors at 320px. Settings moves into
+  the user menu.
 - **Content** (`main`): browsing uses the full workspace with `space-gutter`
   padding. Poster grids add columns as room permits. Settings, Account and
   editors cap their workspace at 1480px.
@@ -1441,8 +1446,7 @@ where it is and the target growing around it.
      with a lock where a PIN is needed. With more than four alternatives,
      **More** takes the fourth row and opens "Who's watching?"
      (`signin.html#profiles`).
-  2. **Downloads** (where the address is secure), **Account** and
-     **Settings** (on phones). Account → Appearance
+  2. **Account** and **Settings** (on phones). Account → Appearance
      brings together Light or dark and the profile's theme, fonts and text size.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
@@ -1730,13 +1734,17 @@ Downloads**, its states by `?dl=…`).
     for this device."
 - **A download under way or done** opens the same menu with its state:
   the state in a sentence ("Converting on the server · 42% · about 12
-  min", "Downloading · 1.2 of 3.4 GB", "Ready. It comes to iPhone · Bosh
+  min", "Downloading · 1.2 GB of 3.4 GB", "Ready. It comes to iPhone · Bosh
   app the next time Bosh opens there.", "Needs 3.4 GB, and this device
   has 1.1 GB free. Remove a download to make room."), a thin bar where
   it moves, who it's for when it isn't this device, then its actions as
   menu rows: **Play** and **Remove from this device** once it's here;
   **Download again** (expired) or **Try again** (failed) and **Remove**;
-  **Cancel the download** before then; and **All downloads** at the foot.
+  **Cancel the download** before then.
+- **See all downloads**, a `primary-strong` link under a rule at the foot
+  of every Download menu (a film's, a season's, an episode's, choosing or
+  under way), opens the Downloads page. Where this device has no Downloads
+  page (a TV, Safari on an iPhone), it isn't there.
 - **A season** (`#show/show-slow-horses/season-5`): **Download season 5**
   beside Mark season 5 as watched. With some of it here it says "3 of 6
   downloaded" with a ring for the share, and "Season 5 downloaded" with
@@ -1751,8 +1759,14 @@ Downloads**, its states by `?dl=…`).
   starts on another device and the control says whose it is ("Queued
   for iPhone").
 
-**The Downloads page** (`index.html#downloads`), in the user menu above
-Account, at the list's measure (52rem); no lede:
+**The Downloads page** (`index.html#downloads`), a destination of its own:
+in the sidebar under My List and in the bottom bar after it, before Live
+TV. Like Live TV's, the entry is there only where it can be used: at a
+secure (`https://`) address, for a profile whose limits allow downloads,
+on a device that can keep them. So never on a TV's browser, which keeps
+nothing, and not in Safari on an iPhone or iPad until Bosh is added to
+the Home Screen; there, Download on a title still sends one to another
+device. At the list's measure (52rem); no lede:
 
 - **Storage**: a `sunken` panel, "4.1 GB used by Bosh · 41 GB free" and an
   8px meter of Bosh's part against what the browser says is free. Free
@@ -1772,8 +1786,8 @@ Account, at the list's measure (52rem); no lede:
   with its sentence and, where it moves, a thin bar under it (280px at
   most); × cancels. Short of room, the row says so and the free figure in
   the storage panel turns `caution` (`?dl=room`).
-- **For other devices**, asked from here: the device and the state ("iPad
-  · On iPad", "Any of your devices · Waiting for a device"); × removes or
+- **For other devices**, asked from here: the device and the state ("On
+  iPad", "Any of your devices · Waiting for one to open Bosh"); × removes or
   cancels it, which the device carries out when it next checks in.
 - **Expired and failed**, kept 30 days: the still in gray, why in the row
   ("Expired: this device hadn't reached Bosh for 30 days", a failure's
@@ -1789,15 +1803,50 @@ Account, at the list's measure (52rem); no lede:
   then.
 - **None yet** (`?dl=empty`): the empty pattern, "Nothing downloaded yet."
   and "Choose Download on a film or an episode to watch it without Bosh."
-- **On a TV**, or in Safari on an iPhone: no storage and nothing on this
-  device; the line saying why, then For other devices.
+- **Where there's no Downloads** (a TV, Safari on an iPhone, a profile
+  whose limits have downloads off), its address answers with the empty
+  pattern saying why ("This TV's browser can't keep downloads. To send one
+  to a phone or a computer, choose Download on a film or an episode.",
+  "Downloads are off for Kids.") and **Go to Home**.
+
+**Nudges** (web push): a browser can't download in the background
+everywhere (an iPhone never does), so the server nudges the device that
+downloads wait for. It sends one when downloads are ready and the device
+hasn't checked in, or when a collection stalled; grouped per device, at
+most one a device every few hours, none in quiet hours, only to that
+device, and none once it checks in. Tapping it opens Bosh at Downloads,
+which collects.
+
+- **The ask** (`?dl=ask#title/…`): at a person's first download to this
+  device, the menu stays open after Download and asks instead of
+  closing: the queued line as its head, a bell, "Get a notification when
+  downloads are ready to collect?", then **Allow** (filled) and **Not
+  now** side by side. The browser's own prompt follows Allow, from that
+  tap, never before it. Either answer closes the menu, and it's never
+  asked again. Not asked where push can't reach (a TV, Safari on an
+  iPhone or iPad outside the Home Screen app), nor for a download sent
+  to another device.
+- **What it says**, as the phone draws it (`?nudge=ready`,
+  `?nudge=stalled`): "3 downloads are ready for iPhone. Open Bosh to
+  download them." and "Downloads paused on iPhone. Open Bosh to finish."
+  The device's name, as Downloads names it; no titles, which a locked
+  screen would show. On Android (`?nudge=android`) the push starts a
+  Background Fetch instead, and the browser's own progress notification
+  stands in: "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
+- **Turning it off**: one switch in the storage panel, "Notify me when
+  downloads are ready", where the downloads it's about are, rather than
+  in Account's Notifications, which isn't there yet. Where the
+  browser's settings block it (`?push=blocked`), the switch can't be
+  turned on and says "Blocked in this browser’s settings."
 
 **Opened offline** (`?offline=1#downloads`): when the app opens with no
 server, Downloads is the whole app, for the profile last used in this
 browser.
 
 - Nothing else in the navigation: the sidebar holds the logo and
-  Downloads; there's no top bar (search, casting, the administrator's
+  Downloads, the same entry as online, now first under the logo with
+  nothing around it, so the app offline is the app online with the rest
+  taken away. There's no top bar (search, casting, the administrator's
   indicator and the user menu all need the server) and no bottom bar on
   phones. Any other address comes back to Downloads.
 - Under the title, one quiet line with the offline icon: "Simon's server
