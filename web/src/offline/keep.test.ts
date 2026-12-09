@@ -111,14 +111,10 @@ describe("whether Bosh was had", () => {
   });
 
   it("isn't with no answer, a proxy's error, a redirect or someone else's page", async () => {
-    expect(await judge(null)).toBe("unreached");
     expect(await judge(Response.error())).toBe("unreached");
     for (const status of [500, 502, 503, 504]) {
       expect(await judge(html("<h1>Bad Gateway</h1>", { status })), `${status}`).toBe("unreached");
     }
-    expect(await judge(new Response(null, { status: 302, headers: { location: "http://portal.example/" } }))).toBe(
-      "unreached",
-    );
     const redirect = { type: "opaqueredirect", status: 0, headers: new Headers() } as Response;
     expect(await judge(redirect)).toBe("unreached");
     // A train's Wi-Fi sign-in, at Bosh's address.
@@ -154,7 +150,8 @@ describe("opening a page", () => {
       down,
       async () => html("<h1>502 Bad Gateway</h1>", { status: 502 }),
       async () => html("<title>Captive portal</title>"),
-      async () => new Response(null, { status: 307, headers: { location: "http://portal.example/" } }),
+      // A redirect, as a worker sees one: unfollowed, and saying nothing of where.
+      async () => ({ type: "opaqueredirect", status: 0, headers: new Headers() }) as Response,
     ];
     for (const answer of answers) {
       const page = await answerPage(opening("/works/abc"), { ...place, fetch: answer });

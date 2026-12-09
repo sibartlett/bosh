@@ -5,7 +5,16 @@
 // Never `skipWaiting` or `clients.claim`: a new build's worker waits until
 // no page of the old one is open, so a build is never swapped under a page
 // in use; it's used from the next opening.
-import { answerFile, answerPage, dropOthers, handles, keepBuild, type Build, type Place } from "../src/offline/keep";
+import {
+  answerFile,
+  answerPage,
+  answerWithin,
+  dropOthers,
+  handles,
+  keepBuild,
+  type Build,
+  type Place,
+} from "../src/offline/keep";
 
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD: Build;
@@ -18,9 +27,12 @@ const place: Place = {
 };
 
 self.addEventListener("install", (event) => event.waitUntil(keepBuild(place)));
-self.addEventListener("activate", (event) => event.waitUntil(dropOthers(place)));
+self.addEventListener("activate", (event) =>
+  // The page asked for while the worker wakes, rather than after.
+  event.waitUntil(Promise.all([dropOthers(place), self.registration.navigationPreload?.enable()])),
+);
 self.addEventListener("fetch", (event) => {
   const kind = handles(event.request, place);
-  if (kind === "page") event.respondWith(answerPage(event.request, place));
+  if (kind === "page") event.respondWith(answerPage(event.request, place, answerWithin, event.preloadResponse));
   else if (kind === "file") event.respondWith(answerFile(event.request, place));
 });

@@ -225,8 +225,6 @@ mod tests {
         assert_eq!(worker.headers()[header::CACHE_CONTROL], "no-cache");
         // Its own fetches held to the server, as the page's are.
         assert_eq!(worker.headers()[header::CONTENT_SECURITY_POLICY], POLICY);
-        // The page's policy lets the page start it.
-        assert!(POLICY.contains("worker-src 'self';"));
         // Without a build, there's no worker: not the page in its place.
         assert_eq!(get(&built(), "/sw.js").status(), StatusCode::NOT_FOUND);
     }

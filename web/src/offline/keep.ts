@@ -98,10 +98,9 @@ export function handles(request: Request, place: Place): "page" | "file" | null 
  *   sending the browser elsewhere); a page that isn't Bosh's (a portal's,
  *   a proxy's error page).
  */
-export async function judge(answer: Response | null): Promise<"bosh" | "other" | "unreached"> {
-  if (!answer || answer.type === "error") return "unreached";
-  if (answer.type === "opaqueredirect" || (answer.status >= 300 && answer.status < 400)) return "unreached";
-  if (answer.status >= 500) return "unreached";
+export async function judge(answer: Response): Promise<"bosh" | "other" | "unreached"> {
+  // A navigation's redirect comes back unfollowed, and says nothing of where.
+  if (answer.type === "error" || answer.type === "opaqueredirect" || answer.status >= 500) return "unreached";
   if (answer.status === 401 || answer.status === 407) return "other";
   const type = answer.headers.get("content-type") ?? "";
   if (!type.toLowerCase().startsWith("text/html")) return "other";
@@ -112,8 +111,8 @@ export async function judge(answer: Response | null): Promise<"bosh" | "other" |
   }
 }
 
-/** The answer to `request` if it starts within `ms`, else null; one that fails is null too. */
-export function within(answer: Promise<Response>, ms: number): Promise<Response | null> {
+/** What `answer` gives if it comes within `ms`, else null; one that fails is null too. */
+export function within<T>(answer: Promise<T>, ms: number): Promise<T | null> {
   return new Promise((resolve) => {
     const late = setTimeout(() => resolve(null), ms);
     answer.then(
@@ -132,11 +131,19 @@ export function within(answer: Promise<Response>, ms: number): Promise<Response 
 /**
  * Opening a page: the server's answer when it's Bosh's, or not a page at
  * all; when Bosh can't be had, the kept page, marked so the client opens
- * offline. With no page kept yet, whatever the network said.
+ * offline. With no page kept yet, whatever the network said. `preload` is
+ * the browser's own request for the page, made while the worker woke
+ * (navigation preload), where it made one.
  */
-export async function answerPage(request: Request, place: Place, wait = answerWithin): Promise<Response> {
-  const answer = await within(place.fetch(request), wait);
-  if ((await judge(answer)) !== "unreached" && answer) return answer;
+export async function answerPage(
+  request: Request,
+  place: Place,
+  wait = answerWithin,
+  preload?: Promise<Response | undefined>,
+): Promise<Response> {
+  const asked = preload ? preload.then((early) => early ?? place.fetch(request)) : place.fetch(request);
+  const answer = await within(asked, wait);
+  if (answer && (await judge(answer)) !== "unreached") return answer;
   const kept = await keptPage(place);
   return kept ?? answer ?? Response.error();
 }
@@ -160,14 +167,9 @@ async function keptPage(place: Place): Promise<Response | null> {
  * answers, else as kept.
  */
 export async function answerFile(request: Request, place: Place, wait = answerWithin): Promise<Response> {
-  const cache = await place.caches.open(cacheFor(place.build));
-  const path = new URL(request.url).pathname;
-  if (named(path)) {
-    const kept = await cache.match(request.url, { ignoreVary: true });
-    return kept ?? place.fetch(request);
-  }
+  const kept = async () => (await place.caches.open(cacheFor(place.build))).match(request.url, { ignoreVary: true });
+  if (named(new URL(request.url).pathname)) return (await kept()) ?? place.fetch(request);
   const answer = await within(place.fetch(request), wait);
   if (answer?.ok) return answer;
-  const kept = await cache.match(request.url, { ignoreVary: true });
-  return kept ?? answer ?? Response.error();
+  return (await kept()) ?? answer ?? Response.error();
 }

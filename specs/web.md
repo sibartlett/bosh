@@ -246,7 +246,9 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   loaded on demand among them) for the build it came with, and answers
   for them when the server doesn't (`web/worker/sw.ts`,
   `web/src/offline/keep.ts`). Files named by their contents come from what
-  it kept; the page and the others from the server while it answers. API
+  it kept; the page and the others from the server while it answers, the
+  page asked for while the worker wakes (navigation preload), so opening
+  isn't slower with it. API
   requests, streams, pictures and the Jellyfin-compatible API go to the
   network as if it weren't there, and it keeps none of their answers. The
   kept screens ([Kept screens](#kept-screens)) stay as they are, in local

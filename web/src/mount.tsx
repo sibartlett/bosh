@@ -54,7 +54,9 @@ export function mount(
 export function mountOffline(root: HTMLElement) {
   createRoot(root).render(
     <StrictMode>
-      <OfflinePage />
+      <QueryClientProvider client={newQueryClient()}>
+        <OfflinePage />
+      </QueryClientProvider>
     </StrictMode>,
   );
 }
