@@ -1219,17 +1219,6 @@ pub enum ChipHidden {
     Selinux,
 }
 
-impl ChipHidden {
-    /// Its name on the wire: `masked`, `apparmor`, `selinux`.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Masked => "masked",
-            Self::Apparmor => "apparmor",
-            Self::Selinux => "selinux",
-        }
-    }
-}
-
 /// The dynamic range of a transcode of HDR video.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]

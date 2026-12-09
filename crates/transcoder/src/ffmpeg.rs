@@ -495,26 +495,25 @@ const FULL_HD: [(u32, u32); 2] = [(1920, 1080), (1080, 1920)];
 /// alongside) would leave large output to the CPU until then.
 async fn rkmpp_max_sizes(ffmpeg: &Path, name: &str) -> Vec<(u32, u32)> {
     let test = |size| test_encoder_at(ffmpeg, name, HwAccel::Rkmpp, false, false, size);
+    // A size failing once may be MPP short of memory: tried again.
+    let passes = async |size| test(size).await || test(size).await;
     let mut sizes = Vec::new();
     let mut uhd = test(UHD).await;
     if !uhd {
         for size in FULL_HD {
-            if test(size).await || test(size).await {
+            if passes(size).await {
                 sizes.push(size);
             }
         }
         uhd = sizes.first() == Some(&FULL_HD[0]) && test(UHD).await;
     }
     if uhd {
-        if test(UHD_PORTRAIT).await || test(UHD_PORTRAIT).await {
+        // Not tried again: where 4K passed, a chip's limit fails each time.
+        if test(UHD_PORTRAIT).await {
             return Vec::new();
         }
         // 1080p on its side, unless it was tried already.
-        let portrait = if sizes.is_empty() {
-            test(FULL_HD[1]).await || test(FULL_HD[1]).await
-        } else {
-            sizes.contains(&FULL_HD[1])
-        };
+        let portrait = if sizes.is_empty() { passes(FULL_HD[1]).await } else { sizes.contains(&FULL_HD[1]) };
         return [UHD].into_iter().chain(portrait.then_some(FULL_HD[1])).collect();
     }
     if sizes.is_empty() {

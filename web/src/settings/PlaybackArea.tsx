@@ -15,6 +15,7 @@ import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./c
 import { LimitStepper as Stepper } from "./limits";
 
 type View = components["schemas"]["PlaybackSettingsView"];
+type ChipHidden = components["schemas"]["ChipHiddenView"];
 
 /** The security options that show Rockchip's MPP the device tree (deploy/docker). */
 const SYSTEMPATHS = "systempaths=unconfined";
@@ -206,24 +207,28 @@ function PlaybackForm({ view }: { view: View }) {
 }
 
 /** The fix for each cause the transcoder names; Docker's mask (or none said) names both of Docker's options. */
-const CHIP_FIX = {
+const CHIP_FIX: Record<
+  ChipHidden,
+  "playback.chipUnknownMore" | "playback.chipUnknownApparmor" | "playback.chipUnknownSelinux"
+> = {
   masked: "playback.chipUnknownMore",
   apparmor: "playback.chipUnknownApparmor",
   selinux: "playback.chipUnknownSelinux",
-} as const;
+};
 
 /**
  * Rockchip's video engines can't read the device tree they tell their chip
  * by (a container that hides it), so they convert H.264 alone, and the fix
  * for what hides it (`hidden`): here and in setup's Playback step.
  */
-export function ChipUnknown({ hidden, className }: { hidden?: string | null; className?: string }) {
+export function ChipUnknown({ hidden, className }: { hidden?: ChipHidden | null; className?: string }) {
   const { t } = useTranslation("settings");
-  const fix = hidden && hidden in CHIP_FIX ? CHIP_FIX[hidden as keyof typeof CHIP_FIX] : CHIP_FIX.masked;
+  const fix = CHIP_FIX[hidden ?? "masked"];
   return (
     <Notice tone="trouble" icon="alert" title={t("playback.chipUnknown")} className={className}>
       {/* One paragraph: the notice lays its children out one under another. */}
       <p>
+        {t("playback.chipUnknownLead")}{" "}
         <Trans
           t={t}
           i18nKey={fix}

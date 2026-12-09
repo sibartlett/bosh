@@ -71,8 +71,7 @@ fn pick_intel_node(nodes: &[(String, Option<String>)]) -> Option<String> {
 /// has. In a container it points into `/sys/firmware`, which Docker hides.
 pub const DEVICE_TREE_CHIP: &str = "/proc/device-tree/compatible";
 
-/// Why Rockchip's MPP can't read [`DEVICE_TREE_CHIP`]: each cause has its
-/// own Docker option, which the log names.
+/// Why Rockchip's MPP can't read [`DEVICE_TREE_CHIP`].
 pub use transcoder_api::ChipHidden;
 
 /// Rockchip's video engines are here, but MPP can't read which chip they
@@ -173,16 +172,20 @@ fn opens(path: &Path) -> &'static str {
     match std::fs::OpenOptions::new().read(true).write(true).open(path) {
         Ok(_) => "2",
         Err(e) if e.kind() == ErrorKind::NotFound => "0",
-        Err(e) => refused(&e),
+        Err(e) => match closed_by(&e) {
+            Some(Closed::Group) => "1",
+            Some(Closed::NotPassed) => "p",
+            None => "e",
+        },
     }
 }
 
-/// [`opens`]' word for an error other than the device not being there.
-fn refused(e: &std::io::Error) -> &'static str {
+/// Why a device that is there didn't open, where Bosh may not open it.
+fn closed_by(e: &std::io::Error) -> Option<Closed> {
     match e.raw_os_error() {
-        Some(EPERM) => "p",
-        _ if e.kind() == ErrorKind::PermissionDenied => "1",
-        _ => "e",
+        Some(EPERM) => Some(Closed::NotPassed),
+        _ if e.kind() == ErrorKind::PermissionDenied => Some(Closed::Group),
+        _ => None,
     }
 }
 
@@ -206,10 +209,9 @@ pub fn rockchip_devices_closed() -> Vec<(&'static str, Closed)> {
     }
     ["/dev/mpp_service", "/dev/rga"]
         .into_iter()
-        .filter_map(|device| match opens(Path::new(device)) {
-            "1" => Some((device, Closed::Group)),
-            "p" => Some((device, Closed::NotPassed)),
-            _ => None,
+        .filter_map(|device| {
+            let refused = std::fs::OpenOptions::new().read(true).write(true).open(device).err()?;
+            Some((device, closed_by(&refused)?))
         })
         .collect()
 }
@@ -297,10 +299,10 @@ mod tests {
 
     #[test]
     fn a_device_not_passed_is_told_from_one_whose_group_isnt_joined() {
-        assert_eq!(refused(&std::io::Error::from_raw_os_error(EPERM)), "p");
+        assert_eq!(closed_by(&std::io::Error::from_raw_os_error(EPERM)), Some(Closed::NotPassed));
         // EACCES, 13 on Linux and macOS.
-        assert_eq!(refused(&std::io::Error::from_raw_os_error(13)), "1");
-        assert_eq!(refused(&std::io::Error::other("no driver")), "e");
+        assert_eq!(closed_by(&std::io::Error::from_raw_os_error(13)), Some(Closed::Group));
+        assert_eq!(closed_by(&std::io::Error::other("no driver")), None);
     }
 
     #[test]

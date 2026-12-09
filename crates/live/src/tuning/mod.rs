@@ -563,12 +563,11 @@ impl Tuning {
         let transcoder = inner.transcoder();
         // What the channel carries is known from its PMT; not known yet,
         // HLS where there's a transcoder, which plays anything.
+        let codecs = tuner.buffer.codecs();
+        let unplayed = Unplayed::of(&watch.plays, codecs.clone());
         let plays_raw = watch.plays.ts
-            && match tuner.buffer.codecs() {
-                Some(c) => {
-                    c.video.is_none_or(|v| watch.plays.video.iter().any(|w| w == v))
-                        && c.audio.is_none_or(|a| watch.plays.audio.iter().any(|w| w == a))
-                }
+            && match codecs {
+                Some(_) => unplayed == Unplayed::default(),
                 None => transcoder.is_none(),
             };
         let delivery = if plays_raw {
@@ -577,7 +576,7 @@ impl Tuning {
             Delivery::Hls
         } else {
             inner.linger_if_unwatched(&tuner);
-            return Err(TuneError::NoTranscoder(Unplayed::of(&watch.plays, tuner.buffer.codecs())));
+            return Err(TuneError::NoTranscoder(unplayed));
         };
         // The channel plays: a film on the device ends now, before the
         // channel's HLS needs the transcoder its conversion holds (a box

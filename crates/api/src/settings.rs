@@ -296,7 +296,29 @@ pub(crate) struct TranscoderView {
     /// (that security module refuses reading it). None where the
     /// transcoder doesn't say.
     #[serde(skip_serializing_if = "Option::is_none")]
-    rockchip_chip_hidden: Option<&'static str>,
+    rockchip_chip_hidden: Option<ChipHiddenView>,
+}
+
+/// What hides the device tree from Rockchip's video engines.
+#[derive(Serialize, ToSchema, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum ChipHiddenView {
+    /// Docker hides it (no `systempaths=unconfined`).
+    Masked,
+    /// AppArmor refuses reading it.
+    Apparmor,
+    /// SELinux refuses reading it.
+    Selinux,
+}
+
+impl From<transcoder_api::ChipHidden> for ChipHiddenView {
+    fn from(cause: transcoder_api::ChipHidden) -> Self {
+        match cause {
+            transcoder_api::ChipHidden::Masked => Self::Masked,
+            transcoder_api::ChipHidden::Apparmor => Self::Apparmor,
+            transcoder_api::ChipHidden::Selinux => Self::Selinux,
+        }
+    }
 }
 
 /// A limit: what's in force, what an administrator set, and the default.
@@ -366,7 +388,7 @@ fn playback_view(playback: &playback::Playback, settings: playback::Settings) ->
             cores: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
             burns_pictures: info.capabilities.subtitle_burn_image,
             rockchip_chip_unknown: info.capabilities.rockchip_chip_unknown,
-            rockchip_chip_hidden: info.capabilities.rockchip_chip_hidden.map(|cause| cause.as_str()),
+            rockchip_chip_hidden: info.capabilities.rockchip_chip_hidden.map(ChipHiddenView::from),
         }
     });
     let count = |n: usize| u32::try_from(n).ok();

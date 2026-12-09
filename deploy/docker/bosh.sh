@@ -72,6 +72,7 @@ for arg in "$@"; do
     fi
     case $arg in
         -V | --version | -h | --help) starting=false ;;
+        # The options of Bosh's Flags (crates/bosh/src/config.rs), all taking a value.
         --data-dir | --listen | --discovery-port | --log | --log-format | --transcoder | --ffmpeg | --ffprobe)
             value=true ;;
         -*) ;;
