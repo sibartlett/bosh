@@ -127,6 +127,9 @@
       restart: "",
       checked: "2026-11-24T06:00",
       checking: false,
+      // The space for converted downloads (conversions_budget_gb), in GB; 50 unless set.
+      budget: 50,
+      budgetUnit: "GB",
       saved: {},
     },
   };
@@ -355,6 +358,7 @@
     num,
     confirmPanel: (...a) => confirmPanel(...a),
     historyKept: () => S.server.history,
+    downloadsBudget: () => S.pb.budget,
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
     // Draws the administrator's indicator again, after another file changes what needs doing.
@@ -381,7 +385,7 @@
     ["moving-in", "Moving in", "Bring a Plex server over: its libraries, people and what they watched."],
     ["connections", "Connections", "TMDB, its key, and whether it's working."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
-    ["playback", "Playback", "The transcoder, its limits, video conversion and subtitles."],
+    ["playback", "Playback", "How media plays on each device, and what’s converted for it."],
     ["network", "Network", "The proxies in front of Bosh, casting, and places for addresses."],
     ["users", "Users", "Accounts and profiles, invitations, and who lives here."],
     ["other-apps", "Other apps", "Jellyfin apps' Quick Connect, and answering apps looking for servers."],
@@ -1036,6 +1040,25 @@
   function savedMark(key) {
     return `<span class="saved-note" id="saved-${key}"${S.pb.saved[key] ? "" : " hidden"}>${svg("check")}Saved</span>`;
   }
+  // The space converted downloads may take in the data folder: 1 GB to 100 TB,
+  // in decimal units, as GB or TB. Past it, the oldest ready ones no device is
+  // collecting are cleared, and made again when their device asks.
+  const BUDGET_USED = 12.4;
+  const budgetText = (gbs) => (gbs >= 1000 ? `${+(gbs / 1000).toFixed(2)} TB` : `${+gbs.toFixed(1)} GB`);
+  function budgetSection() {
+    const pb = S.pb;
+    const shown = pb.budgetUnit === "TB" ? +(pb.budget / 1000).toFixed(3) : pb.budget;
+    const under = pb.budget < BUDGET_USED;
+    return `<section class="pb-section" aria-labelledby="dlb-h">
+        <div class="pb-head"><h2 id="dlb-h">Downloads</h2>${savedMark("budget")}</div>
+        <div class="field pb-budget"><label for="pb-budget">Space for converted downloads</label>
+          <div class="unit-field"><input id="pb-budget" type="number" inputmode="decimal" min="0" step="any" value="${shown}" aria-describedby="pb-budget-hint"><div class="control"><select id="pb-budget-unit" aria-label="Unit"><option${pb.budgetUnit === "GB" ? " selected" : ""}>GB</option><option${pb.budgetUnit === "TB" ? " selected" : ""}>TB</option></select>${svg("down", "chev")}</div></div>
+          <p class="hint" id="pb-budget-hint">Converted downloads wait in the data folder until their devices collect them. When it’s full, the oldest are cleared and made again when asked.</p>
+          <p class="pb-budget-use${under ? " is-under" : ""}" id="pb-budget-use">${under ? `${svg("alert")}<span>${BUDGET_USED} GB is in use now, so the oldest ready downloads are cleared within the hour.</span>` : `<span><b>${BUDGET_USED} GB</b> in use now.</span>`} <a href="#activity/downloads">See the queue in Activity</a></p>
+        </div>
+        ${pb.budget !== 50 ? '<button type="button" class="btn quiet" data-budget-default>Use the default, 50 GB</button>' : ""}
+      </section>`;
+  }
   function playbackPage() {
     const pb = S.pb;
     const changedLimits = pb.conversions !== 4 || pb.streams !== 8;
@@ -1066,6 +1089,7 @@
         <div class="pb-head"><h2 id="vc-h">Video conversion</h2>${savedMark("conversion")}</div>
         ${sw("pb-conversion", "Convert video for devices that can't play it", pb.conversion, pb.conversion ? "On: a device gets every copy, converted where it needs to be." : "Off: devices play only copies whose video they can play as it is, and say why when they can't. Audio is still converted.")}
       </section>
+      ${budgetSection()}
       <section class="pb-section" aria-labelledby="sub-h">
         <div class="pb-head"><h2 id="sub-h">Subtitles</h2>${savedMark("subs")}</div>
         <fieldset class="choice"><legend>Picture subtitles (PGS, VobSub, DVB), for players that can't draw them</legend>
@@ -2002,6 +2026,15 @@
       }, 1000);
       return;
     }
+    if (t.closest("[data-budget-default]")) {
+      S.pb.budget = 50;
+      S.pb.budgetUnit = "GB";
+      S.pb.saved.budget = true;
+      route();
+      say("Space for converted downloads back to 50 GB. Saved.");
+      view.querySelector("#pb-budget").focus();
+      return;
+    }
     if (t.closest("[data-limit-defaults]")) {
       S.pb.conversions = 4;
       S.pb.streams = 8;
@@ -2303,6 +2336,31 @@
       S.pb.saved.subs = true;
       document.getElementById("saved-subs").hidden = false;
       say("Saved.");
+      return;
+    }
+    if (t.id === "pb-budget" || t.id === "pb-budget-unit") {
+      const input = view.querySelector("#pb-budget");
+      const unit = view.querySelector("#pb-budget-unit").value;
+      const gbs = Number(input.value) * (unit === "TB" ? 1000 : 1);
+      const field = input.closest(".field");
+      field.querySelector(".field-error")?.remove();
+      if (!input.value || !(gbs >= 1 && gbs <= 100000)) {
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "pb-budget-error pb-budget-hint");
+        input
+          .closest(".unit-field")
+          .insertAdjacentHTML(
+            "afterend",
+            `<p class="field-error" id="pb-budget-error" role="alert">${svg("alert")}Enter from 1 GB to 100 TB.</p>`,
+          );
+        return;
+      }
+      S.pb.budget = gbs;
+      S.pb.budgetUnit = unit;
+      S.pb.saved.budget = true;
+      route();
+      say(`Space for converted downloads: ${budgetText(gbs)}. Saved.`);
+      view.querySelector(`#${t.id}`).focus();
       return;
     }
     if (t.id === "pb-conversions" || t.id === "pb-streams") {

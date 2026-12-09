@@ -10,8 +10,15 @@
 //   ?dl=<state>     Tenet's download, in one state (queued, converting,
 //                   waiting, collecting, room, done, expired, failed), or
 //                   menu (its menu open), safari (this is an iPhone's Safari
-//                   tab, which can't keep downloads), empty (none at all),
-//                   unkept (the browser didn't promise to keep them)
+//                   tab, which can't keep downloads), nokeep (a browser
+//                   without the storage, file writing, hashes or service
+//                   worker downloads need), empty (none at all), unkept (the
+//                   browser didn't promise to keep them), cleared (a ready
+//                   file went before its device came for it)
+//   ?install=<how>  the app isn't installed in this browser: prompt (Chrome
+//                   or Edge on a computer, which offers its own install
+//                   prompt), android (Chrome on Android, the same), mac-safari
+//                   (Safari on a Mac: File → Add to Dock)
 //   ?offline=1      opened with no server: Downloads is the whole app
 //   ?offline=back   the server answered again while Downloads was open
 //   ?http=1         a plain http:// address: no Download control, no page
@@ -44,6 +51,14 @@
     online: "M2 8.5a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M8.5 15.5a5 5 0 0 1 7 0 M12 19h.01",
     room: "M4 5h16v6H4z M4 13h16v6H4z M7.5 8h.01 M7.5 16h.01",
     bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0",
+    // Safari's Share (a box with an arrow out of it) and Add to Home Screen
+    // (a square with a plus), drawn as the browser draws them.
+    share:
+      "M12 3.5v11 M8.5 7L12 3.5 15.5 7 M8 10.5H6.5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-8.5a1 1 0 0 0-1-1H16",
+    addsq: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M12 8.5v7 M8.5 12h7",
+    tv: "M3.5 5.5h17a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z M7 21l1.5-3.5 M17 21l-1.5-3.5",
+    browser:
+      "M4 4.5h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z M3 9h18 M6 6.8h.01 M8.5 6.8h.01",
   };
   const ic = (name, cls = "dl-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
@@ -72,8 +87,13 @@
     ipad: { name: "iPad · Bosh app", free: 63 },
   };
   const safari = dlParam === "safari";
-  const here = () => (isTV() ? "tv" : isPhone() ? (safari ? "iphone-safari" : "iphone") : "mac");
-  const canKeep = () => !["tv", "iphone-safari"].includes(here());
+  const noKeep = dlParam === "nokeep";
+  // Not installed in this browser (?install=…): how it's installed here.
+  // Safari on an iPhone or iPad must be, to keep anything; elsewhere it only
+  // makes the browser less likely to clear what's kept, so it's a tip.
+  const installHow = params.get("install") || "";
+  const here = () => (isTV() ? "tv" : noKeep ? "nokeep" : isPhone() ? (safari ? "iphone-safari" : "iphone") : "mac");
+  const canKeep = () => !["tv", "iphone-safari", "nokeep"].includes(here());
   const deviceName = (id) =>
     id === "any" ? "any of your devices" : id === here() ? "this device" : devices[id]?.name.split(" · ")[0] || id;
   // Short names for a button: "iPad", "iPhone".
@@ -142,10 +162,12 @@
     add("show-slow-horses/5/2", "720p", { state: "on_device" }, { expires: offline ? 6 : null });
     add("show-slow-horses/5/3", "720p", { state: "on_device" });
     add("show-slow-horses/5/4", "720p", dlParam === "room" ? { state: "room" } : { state: "collecting", pct: 35 });
-    add("show-slow-horses/5/5", "720p", { state: "queued" });
+    add("show-slow-horses/5/5", "720p", dlParam === "room" ? { state: "queued" } : { state: "ready" });
+    add("show-slow-horses/5/6", "720p", { state: "queued" });
     add("film-6825120884", "720p", { state: "converting", pct: 42, left: "about 12 min" });
     add("film-6808370288", "1080p", { state: "on_device" }, { device: "ipad" });
     add("film-344796733", "720p", { state: "ready" }, { device: "any" });
+    if (dlParam === "cleared") add("film-6808034868", "720p", { state: "waiting" }, { device: "ipad" });
     add("film-6821732138", "720p", { state: "expired" });
     add("film-6800063149", "720p", {
       state: "failed",
@@ -186,6 +208,8 @@
     };
   }
   const sizeOf = (d) => sizeAt(info(d).minutes, d.quality);
+  // A download by its whole name: "Tenet", "Slow Horses S5 E1".
+  const fullName = (d) => (info(d).code ? `${info(d).show} ${info(d).code}` : info(d).title);
 
   /* ---------- The control's words ---------- */
   // What the button says, and the line under the menu's title.
@@ -197,7 +221,7 @@
         return {
           icon: ic("clock"),
           label: mine ? "Queued" : `Queued for ${who}`,
-          line: "Waiting its turn to be converted on the server.",
+          line: "Queued to be converted on the server.",
         };
       case "converting":
         return {
@@ -207,6 +231,13 @@
           line: `Converting on the server · ${d.pct}% · ${d.left}`,
         };
       case "ready":
+        // Coming to this device, one at a time: the rest wait their turn.
+        if (mine)
+          return {
+            icon: ic("clock"),
+            label: "Waiting",
+            line: "Waiting · it downloads once the one before it is done",
+          };
         return {
           icon: ic("phone"),
           label: d.device === "any" ? "Waiting for a device" : `Waiting for ${who}`,
@@ -229,6 +260,14 @@
           line: mine
             ? `Needs ${gb(sizeOf(d))}, and this device has ${gb(freeHere())} free. Remove a download to make room.`
             : `Needs ${gb(sizeOf(d))} of room on ${esc(devices[target(d)].name)}. It goes on once there’s room there.`,
+        };
+      // Its file was cleared before its device came for it (after 7 days, or
+      // to make room for newer ones): made again when the device opens Bosh.
+      case "waiting":
+        return {
+          icon: ic("clock"),
+          label: d.device === "any" ? "Waiting for a device" : `Waiting for ${who}`,
+          line: `Made again the next time Bosh opens on ${d.device === "any" ? "one of your devices" : esc(devices[target(d)].name)}.`,
         };
       case "on_device":
         return mine
@@ -273,10 +312,11 @@
   // Account's PIN note shows where downloads can be made.
   window.boshDownloadsAllowed = () => !insecure && limitsAllow();
   // Downloads, in the sidebar under My List and in the bottom bar after it:
-  // like Live TV's entry, only where it can be used, at a secure address, for
-  // a profile whose limits allow downloads, on a device that can keep them
-  // (never a TV, nor Safari on an iPhone until Bosh is on the Home Screen).
-  const hasPage = () => !insecure && limitsAllow() && canKeep();
+  // like Live TV's entry, only where it can be used, at a secure address and
+  // for a profile whose limits allow downloads. Where this device can't keep
+  // them (a TV, Safari on an iPhone outside the Home Screen app), the page
+  // follows the other devices' downloads, and says how to keep them here.
+  const hasPage = () => !insecure && limitsAllow();
   window.boshDownloadsNav = () =>
     hasPage()
       ? `<a href="#downloads" data-destination="downloads"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${P.download}"/></svg><span class="rail-name">Downloads</span></a>`
@@ -393,7 +433,9 @@
     const why = !canKeep()
       ? here() === "tv"
         ? "This TV’s browser can’t keep downloads."
-        : "To keep downloads on this iPhone, add Bosh to your Home Screen."
+        : here() === "nokeep"
+          ? "This browser can’t keep downloads."
+          : `To keep downloads on this iPhone, add Bosh to your Home Screen. <a href="#downloads" data-dl-close>How</a>`
       : "";
     const free =
       choice.device === "any"
@@ -412,7 +454,7 @@
       <form class="dl-form" data-dl-key="${esc(key)}">
         <fieldset class="dl-sizes"><legend>Size${s.kind === "season" ? `<span> · ${plural(s.keys.length, "episode")}</span>` : ""}</legend>${sizes}</fieldset>
         ${select("dl-for", "For", targets, choice.device)}
-        ${why ? `<p class="dl-why">${ic("phone")}${why}</p>` : ""}
+        ${why ? `<p class="dl-why">${ic("phone")}<span>${why}</span></p>` : ""}
         <div class="dl-pair">${select(
           "dl-audio",
           "Audio",
@@ -533,9 +575,26 @@
         askRemove(key);
         return;
       }
+      // Another device's, from where this one can't keep any: the row stays
+      // until the page is left, saying so, with Undo (a TV's remote presses
+      // OK easily, and the download can only be asked for again).
+      if (!canKeep()) {
+        d.gone = true;
+        redraw(`${d.state === "on_device" ? "Removed" : "Canceled"} ${fullName(d)}. Undo is beside it.`, key);
+        document.querySelector(`[data-dl-undo="${d.id}"]`)?.focus();
+        return;
+      }
       downloads.splice(downloads.indexOf(d), 1);
       menu().hidePopover();
-      redraw(d.state === "on_device" ? `Removed ${info(d).code || info(d).title}.` : `Canceled ${info(d).title}.`, key);
+      redraw(d.state === "on_device" ? `Removed ${fullName(d)}.` : `Canceled ${fullName(d)}.`, key);
+      return;
+    }
+    const undo = e.target.closest("[data-dl-undo]");
+    if (undo) {
+      const d = byId(undo.dataset.dlUndo);
+      delete d.gone;
+      redraw(`${fullName(d)} is back.`, d.key);
+      document.querySelector(`[data-dl-remove="${d.id}"]`)?.focus();
       return;
     }
     const again = e.target.closest("[data-dl-again]");
@@ -543,7 +602,7 @@
       const d = byId(again.dataset.dlAgain);
       Object.assign(d, { state: "queued", pct: null, reason: null, expires: null });
       menu().hidePopover();
-      redraw(`${info(d).title} is queued again.`, d.key);
+      redraw(`${fullName(d)} is queued again.`, d.key);
       return;
     }
     const rest = e.target.closest("[data-dl-rest]");
@@ -625,11 +684,7 @@
     const one = list.length === 1 && list[0].key === key;
     if (!list.length) return;
     const size = list.reduce((n, d) => n + sizeOf(d), 0);
-    const what = all
-      ? `all ${list.length} downloads`
-      : one
-        ? info(list[0]).code || info(list[0]).title
-        : `season ${key.split("/")[1]}`;
+    const what = all ? `all ${list.length} downloads` : one ? fullName(list[0]) : `season ${key.split("/")[1]}`;
     window.boshAdmin.openDialog(
       `<h2 id="adm-dialog-title">Remove ${what} from this device?</h2><div class="dialog-lede"><p>That frees ${gb(size)}. ${all ? "They" : one ? "It" : "Its episodes"} can be downloaded again ${offline ? "once Bosh is reachable" : "while Bosh is reachable"}.</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn danger-fill" data-dl-confirm="${esc(key)}">Remove ${all ? `${list.length} downloads` : one ? "it" : plural(list.length, "episode")}</button></div>`,
       false,
@@ -663,10 +718,14 @@
     const w = words(d);
     const playable = d.state === "on_device" && forHere(d);
     const art = `<span class="dl-art${s.poster ? " is-poster" : ""}"><img src="${s.art}" alt="" loading="lazy" onerror="this.remove()">${playable ? '<i class="play-mark" aria-hidden="true"></i>' : ""}</span>`;
-    const title = s.code ? `<strong>${esc(s.code)} · ${esc(s.title)}</strong>` : `<strong>${esc(s.title)}</strong>`;
+    // In its show's group an episode is its code and name; elsewhere it
+    // names its show first, as the code alone doesn't say what it is.
+    const title = s.code
+      ? `<strong>${opts.withShow ? `${esc(s.show)} · ${esc(s.code)}` : `${esc(s.code)} · ${esc(s.title)}`}</strong>`
+      : `<strong>${esc(s.title)}</strong>`;
     const near = d.expires != null && d.expires <= 3;
     const facts = [
-      opts.withShow && s.show ? esc(s.show) : "",
+      opts.withShow && s.code ? esc(s.title) : "",
       `${d.quality} · ${gb(sizeOf(d))}`,
       near
         ? `<span class="dl-expiry">Expires in ${d.expires} ${d.expires === 1 ? "day" : "days"}${offline ? " unless Bosh is reached" : ""}</span>`
@@ -677,12 +736,127 @@
     const play = offline ? `${s.play.replace(/\/(resume|start)$/, "")}/resume/state-offline` : s.play;
     const lead = playable
       ? `<a class="dl-main" href="#play/${play}" aria-label="Play ${esc(s.code ? `${s.show} ${s.code}, ${s.title}` : s.title)}">${art}<span class="dl-text">${title}<small>${facts}</small></span></a>`
-      : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `<span class="dl-row-state is-${d.state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
+      : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `${opts.withShow && s.code ? `${esc(s.title)} · ` : ""}<span class="dl-row-state is-${d.state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
     const end = opts.end ?? "";
     return `<li class="dl-row is-${d.state}">${lead}${end}</li>`;
   };
-  const removeButton = (d, label) =>
-    `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label}: ${esc(info(d).code ? `${info(d).show} ${info(d).code}` : info(d).title)}" title="${label}">${ic("close")}</button>`;
+  const removeButton = (d, label, where = "") =>
+    `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label}: ${esc(fullName(d))}${esc(where)}" title="${label}">${ic("close")}</button>`;
+
+  /* ---------- Installing, and where this device can't keep downloads ---------- */
+  // The app icon, as it will sit on the Home Screen or in the Dock.
+  const appIcon = `<img class="dl-app-icon" src="brand/app-icon-any-192.png" alt="" width="48" height="48">`;
+  const step = (n, html) => `<li><span class="dl-step-n" aria-hidden="true">${n}</span><span>${html}</span></li>`;
+  // Where keeping downloads works without installing (Chrome, Edge, Safari on
+  // a Mac, Android), a tip that can be put away: installed, the browser is
+  // less likely to clear them. The browser's own prompt where it offers one.
+  let tipGone = false;
+  function installTip() {
+    if (tipGone || !["prompt", "android", "mac-safari"].includes(installHow)) return "";
+    const title = {
+      prompt: "Install Bosh as an app",
+      android: "Add Bosh to your Home screen",
+      "mac-safari": "Add Bosh to your Dock",
+    }[installHow];
+    const how =
+      installHow === "mac-safari"
+        ? `<p class="dl-tip-how">In Safari’s menu bar, choose <b>File</b> › <b>Add to Dock</b>.</p>`
+        : `<button type="button" class="btn secondary small" data-dl-install>Install</button>`;
+    return `<aside class="dl-tip" aria-labelledby="dl-tip-h">${appIcon}<div class="dl-tip-body"><h2 id="dl-tip-h">${title}</h2><p>Once it’s installed, this browser is less likely to clear your downloads.</p>${how}</div><button type="button" class="dl-x" data-dl-tip-off aria-label="Not now: ${title}" title="Not now">${ic("close")}</button></aside>`;
+  }
+  document.addEventListener("click", (e) => {
+    const off = e.target.closest("[data-dl-tip-off]");
+    const install = e.target.closest("[data-dl-install]");
+    if (!off && !install) return;
+    // Install: the browser's own prompt (beforeinstallprompt) answers, then
+    // the tip goes. Not now: it goes, and isn't shown in this browser again.
+    tipGone = true;
+    redraw(install ? "Bosh is installed. Open it from your apps to keep downloads there." : "Tip put away.", "");
+  });
+
+  // Where this device can't keep downloads: what this browser can do about it
+  // in the panel the storage takes elsewhere, then each device's downloads.
+  const SEEN = { iphone: "Last opened Bosh 2 hours ago", ipad: "Last opened Bosh yesterday" };
+  function herePanel() {
+    if (here() === "iphone-safari")
+      return `<section class="dl-here" aria-labelledby="dl-here-h">${appIcon}<div class="dl-here-body"><h2 id="dl-here-h">Keep downloads on this iPhone</h2><p>Safari keeps them only in Bosh’s Home Screen app.</p>
+        <ol class="dl-steps">${step(1, `Tap <b>Share</b> ${ic("share", "dl-icon dl-glyph")} in Safari’s toolbar.`)}${step(2, `Choose <b>Add to Home Screen</b> ${ic("addsq", "dl-icon dl-glyph")}.`)}${step(3, "Open Bosh from your Home Screen.")}</ol></div></section>`;
+    const tv = here() === "tv";
+    return `<section class="dl-here is-cant" aria-labelledby="dl-here-h">${ic(tv ? "tv" : "browser", "dl-empty-icon")}<div class="dl-here-body"><h2 id="dl-here-h">${tv ? "This TV’s browser can’t keep downloads" : "This browser can’t keep downloads"}</h2><p>${
+      tv
+        ? "Choose Download on a film or an episode to send it to your phone, tablet or computer."
+        : "Open Bosh in a current Chrome, Edge, Firefox or Safari to keep them here. Download on a title still sends one to your other devices."
+    }</p></div></section>`;
+  }
+  // A row's words where its device has its own heading.
+  function elsewhereWords(d) {
+    const w = words(d);
+    switch (d.state) {
+      case "queued":
+        return "Queued on the server";
+      case "converting":
+        return `Converting ${d.pct}% · ${d.left}`;
+      case "ready":
+        return d.device === "any"
+          ? "Ready · the first device to open Bosh takes it"
+          : "Ready · it comes when Bosh opens there";
+      case "collecting":
+        return `Downloading ${d.pct}%`;
+      case "room":
+        return `Needs ${gb(sizeOf(d))} of room there`;
+      case "waiting":
+        return "Cleared before it came · made again when Bosh opens there";
+      case "on_device":
+        return `Downloaded · ${d.quality} · ${gb(sizeOf(d))}`;
+      case "expired":
+        return "Expired: it hadn’t reached Bosh for 30 days";
+      default:
+        return w.line;
+    }
+  }
+  function renderElsewhere(view) {
+    const order = ["queued", "converting", "waiting", "ready", "collecting", "room", "on_device", "expired", "failed"];
+    const groups = [...Object.keys(devices), "any"]
+      .map((id) => ({
+        id,
+        list: downloads.filter((d) => target(d) === id).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)),
+      }))
+      .filter((g) => g.list.length);
+    const body = groups.length
+      ? groups
+          .map(
+            (g) =>
+              `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)} <span class="dl-count">${g.list.length}</span></h2>${
+                g.id === "any"
+                  ? '<p class="dl-section-line">The first of your devices to open Bosh takes these.</p>'
+                  : SEEN[g.id]
+                    ? `<p class="dl-section-line">${SEEN[g.id]}.</p>`
+                    : ""
+              }<ul class="dl-list">${g.list
+                .map((d) => {
+                  const under = ["queued", "converting", "ready", "collecting", "room", "waiting"].includes(d.state);
+                  const where = g.id === "any" ? "" : ` for ${devices[g.id].name.split(" · ")[0]}`;
+                  return d.gone
+                    ? row(
+                        { ...d, pct: null },
+                        {
+                          withShow: true,
+                          state: under ? "Canceled" : "Removed · it goes when Bosh opens there",
+                          end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo: ${esc(fullName(d))}">Undo</button>`,
+                        },
+                      ).replace('class="dl-row ', 'class="dl-row is-gone ')
+                    : row(d, {
+                        withShow: true,
+                        state: esc(elsewhereWords(d)),
+                        end: removeButton(d, under ? "Cancel" : "Remove", where),
+                      });
+                })
+                .join("")}</ul></section>`,
+          )
+          .join("")
+      : `<p class="dl-none">None of your devices has downloads yet.</p>`;
+    view.innerHTML = `<div class="adm dl-page is-elsewhere"><div class="dl-head"><h1 tabindex="-1">Downloads</h1></div>${herePanel()}${body}</div>`;
+  }
 
   function renderPage() {
     const view = document.getElementById("view");
@@ -690,20 +864,24 @@
       view.innerHTML = `<div class="adm dl-page"><h1 tabindex="-1">Downloads</h1><div class="dl-empty">${ic("offline", "dl-empty-icon")}<p><strong>Downloads need a secure address.</strong> Open Bosh at its https:// address to keep films and episodes on this device.</p></div></div>`;
       return;
     }
-    // No Downloads here (a TV, Safari on an iPhone, a profile without
-    // downloads): the address says why, and Home.
+    // No Downloads for a profile whose limits have them off: the address says why.
     if (!hasPage()) {
-      const why = !limitsAllow()
-        ? `Downloads are off for ${esc(mock.profile.name)}.`
-        : here() === "tv"
-          ? "This TV’s browser can’t keep downloads. To send one to a phone or a computer, choose Download on a film or an episode."
-          : "To keep downloads on this iPhone, add Bosh to your Home Screen. To send one to another device, choose Download on a film or an episode.";
-      view.innerHTML = `<div class="adm dl-page"><div class="dl-head"><h1 tabindex="-1">Downloads</h1></div><div class="dl-empty">${ic("phone", "dl-empty-icon")}<p>${why} <a href="#home">Go to Home</a></p></div></div>`;
+      view.innerHTML = `<div class="adm dl-page"><div class="dl-head"><h1 tabindex="-1">Downloads</h1></div><div class="dl-empty">${ic("download", "dl-empty-icon")}<p>Downloads are off for ${esc(mock.profile.name)}. <a href="#home">Go to Home</a></p></div></div>`;
+      return;
+    }
+    // This device can't keep downloads: how to, where it can be installed,
+    // then the other devices' downloads to follow and remove.
+    if (!canKeep()) {
+      renderElsewhere(view);
       return;
     }
     const mine = downloads.filter(forHere);
     const onDevice = mine.filter((d) => d.state === "on_device");
-    const coming = mine.filter((d) => ["queued", "converting", "ready", "collecting", "room"].includes(d.state));
+    // By stage: the one coming in, those ready behind it, then the server's.
+    const stage = ["collecting", "room", "ready", "converting", "queued"];
+    const coming = mine
+      .filter((d) => stage.includes(d.state))
+      .sort((a, b) => stage.indexOf(a.state) - stage.indexOf(b.state));
     const others = offline ? [] : downloads.filter((d) => !forHere(d) && !["expired", "failed"].includes(d.state));
     const ended = mine.filter((d) => ["expired", "failed"].includes(d.state));
     const used = onDevice.reduce((n, d) => n + sizeOf(d), 0) + (coming.find((d) => d.state === "collecting") ? 1.1 : 0);
@@ -775,7 +953,7 @@
 
     view.innerHTML = `<div class="adm dl-page">
       <div class="dl-head"><h1 tabindex="-1">Downloads</h1></div>
-      ${offlineLine}${storage}${empty}
+      ${offlineLine}${storage}${offline ? "" : installTip()}${empty}
       ${section("here", "On this device", onDevice.length, groupHtml)}
       ${section("coming", "Coming to this device", coming.length, coming.length ? `${offline ? '<p class="dl-section-line">These go on when Bosh is reachable.</p>' : ""}<ul class="dl-list">${coming.map((d) => row(d, { withShow: true, state: comingWords(d), end: offline ? "" : removeButton(d, "Cancel") })).join("")}</ul>` : "")}
       ${section("others", "For other devices", others.length, others.length ? `<ul class="dl-list">${others.map((d) => row(d, { withShow: true, state: otherWords(d), end: removeButton(d, d.state === "on_device" ? "Remove" : "Cancel") })).join("")}</ul>` : "")}
@@ -835,6 +1013,11 @@
     }
   }
   extraPages.downloads = { title: () => "Downloads", active: "downloads", render: renderPage };
+  // Leaving Downloads carries out what was removed there.
+  addEventListener("hashchange", () => {
+    if (location.hash.startsWith("#downloads")) return;
+    for (let i = downloads.length - 1; i >= 0; i--) if (downloads[i].gone) downloads.splice(i, 1);
+  });
 
   /* ---------- The navigation, and the app opened offline ---------- */
   // The shell drew its destinations before this script ran: again, with Downloads.
@@ -915,6 +1098,14 @@
       link("?dl=room#downloads", "Downloads: short of room"),
       link("?dl=unkept#downloads", "Downloads: browser may remove them"),
       link("?dl=empty#downloads", "Downloads: none yet"),
+      link("?dl=cleared#downloads", "Downloads: one cleared before iPad came for it"),
+      link("?install=prompt#downloads", "Not installed: Chrome or Edge (a tip)"),
+      link("?install=android#downloads", "Not installed: Android (a tip, at phone width)"),
+      link("?install=mac-safari#downloads", "Not installed: Safari on a Mac (a tip)"),
+      link("?dl=safari#downloads", "Can’t keep: iPhone in Safari (phone width)"),
+      link("?tv#downloads", "Can’t keep: a TV’s browser"),
+      link("?dl=nokeep#downloads", "Can’t keep: a browser without the storage"),
+      link("?tv&dl=empty#downloads", "Can’t keep, and nothing for other devices"),
       link("?offline=1#downloads", "Opened offline"),
       link("?offline=back#downloads", "Offline, then connected again"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline", "Playing offline"),

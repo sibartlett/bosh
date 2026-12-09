@@ -1379,8 +1379,9 @@ the native apps. Jellyfin's apps only download files as they are
   download still on the server (`queued`, `converting`, `ready`,
   `collecting`, `waiting`), the oldest asked first, with who asked, what,
   which device, its state and how far it got, for the profiles Activity
-  shows the viewer. The web client's view of it is planned with the
-  Downloads page ([considered/web-offline.md](considered/web-offline.md)).
+  shows the viewer. The web client shows it as Activity → Downloads
+  ([web.md](web.md#activity)), and the budget's field in Settings →
+  Playback ([web.md](web.md#administration)).
 
 ## Music
 

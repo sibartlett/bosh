@@ -97,7 +97,7 @@ seasons and episode rows; Filters (watch status, genre, availability)
 in film and show libraries; the playback
 queue in the player and the cast menu; [Live TV](#live-tv)'s guide,
 player, small player and recordings, and Settings → Live TV;
-[Activity](#activity)'s Now playing, Tasks, Dashboard and History;
+[Activity](#activity)'s Now playing, Tasks, Downloads, Dashboard and History;
 the sidebar collapsing to its icons; and My List (its page, Home's shelf,
 the sidebar's entry and a work's My List button) and the profile's
 rating (the star among a work's actions and its five stars); long lists
@@ -310,14 +310,35 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   episode, where the profile's limits allow downloads and conversion
   (`/api/v1/me`'s `profile.downloads`), the copy is available, and the
   address is secure (HTTPS, or `localhost`). At a plain `http://`
-  address there's no Download and no Downloads page. The Downloads page,
+  address there's no Download and no Downloads page. The Downloads page
   and its entry in the sidebar and the phones' bottom bar (after My
-  List), only where this device keeps downloads too: not a TV's browser,
-  which keeps nothing; not Safari on an iPhone or iPad outside the Home
-  Screen app, which clears a site's storage; not a browser without the
-  private storage, file writing, hashes and a service worker. There,
-  Download still sends one to another device, and the page's address
-  says why it isn't there.
+  List) show wherever Download does.
+- **Where this device can't keep downloads**: a TV's browser, which
+  keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
+  which clears a site's storage; a browser without the private storage,
+  file writing, hashes and a service worker. Download sends one to
+  another device, and the Downloads page follows the account's other
+  devices' downloads, read only (`GET /api/v1/conversions`): a section
+  per device with when it last checked in, each download's state and
+  progress (queued, converting, ready, downloading, waiting after its
+  file was cleared, on the device, expired, failed), and × to cancel or
+  remove one; no storage, no This device, nothing played. In this
+  device's place, what it can do: in Safari on an iPhone or iPad, the
+  steps to add Bosh to the Home Screen (Share, then Add to Home Screen,
+  then open it there); on a TV, that it can't, and to send downloads to
+  a phone, tablet or computer; in a browser without the storage, to open
+  Bosh in a current browser. It doesn't say what it is to the server
+  (`PUT /api/v1/devices/{id}`) or check in.
+- **Installing**: where downloads work without installing (Chrome and
+  Edge on a computer, Chrome on Android, Safari on a Mac) and the app
+  isn't installed in this browser (`display-mode: standalone` doesn't
+  match), the Downloads page shows a tip under the storage: installed,
+  the browser is less likely to clear downloads. **Install** opens the
+  browser's own prompt where it offers one (`beforeinstallprompt`, kept
+  from when it fired); Safari on a Mac gives its step (File › Add to
+  Dock); a browser with neither shows none. Put away, or installed
+  (`appinstalled`), it isn't shown in this browser again (kept in its
+  storage).
 - **Choosing**: the size from the ladder (1080p, 720p, 540p, 360p; never
   bigger than the copy), each with its size estimated from its bitrate
   and the length. The one suggested is the largest that fits this
@@ -329,8 +350,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   them, `"any"`), and the audio and subtitles, the profile's usual
   choices first.
 - **This device** says what it is (`PUT /api/v1/devices/{id}`, its name
-  as "iPhone · Bosh app" or "Mac · Chrome") once the Downloads page is
-  there for it, with the playback device id it already has. It goes on
+  as "iPhone · Bosh app" or "Mac · Chrome") where it keeps downloads,
+  with the playback device id it already has. It goes on
   checking in where the profile may no longer download but still has
   downloads here, so the check-in removes them.
 - **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app
@@ -341,6 +362,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   collects; keeps (renewing how long it plays here); removes. One the
   server says is here but isn't (the browser cleared it) is reported
   `expired`, so the person sees what went and can ask again.
+- **Coming in**, one at a time, oldest asked first: the one being
+  collected shows how much has come, the rest "Waiting" until it's done.
+  An episode outside its show's group, and the dialog that removes one,
+  name it by its show and code ("Slow Horses S5 E1").
 - **Collecting**: in `Range` requests of the check-in's chunk size at the
   keyed address, each chunk checked against its SHA-256 before it's
   written, one stored file per chunk, so a cut resumes from the last
@@ -1331,7 +1356,7 @@ Automation and Notifications Upkeep, with their phases.
 | Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md)) |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
-| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`; its field is planned with the Downloads page) |
+| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads)) |
 | Network | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
@@ -1382,9 +1407,9 @@ administrators, confirmed as for [Administration](#administration). Its
 own area at `/activity` updates live and gives its cards and charts the
 full page width. Settings → Upkeep has an **Activity** row with what's
 playing ("5 playing").
-Settings → Playback links to it for what's converting now. Four tabs, in
-the address: **Now playing** (the first, with its count), **Tasks**, the
-**Dashboard** and **History**. A quiet "Live" says updates are arriving.
+Settings → Playback links to it for what's converting now. Five tabs, in
+the address: **Now playing** (the first, with its count), **Tasks**,
+**Downloads** (with its count), the **Dashboard** and **History**. A quiet "Live" says updates are arriving.
 The design is [DESIGN.md](../DESIGN.md#activity)'s.
 
 **Whose activity.** The owner sees everyone's. Another administrator
@@ -1463,11 +1488,24 @@ as an unknown one does.
   below its threshold ([ops.md](ops.md#disk-space)). A transcoder on
   another computer adds its own processor and memory. With Live TV, its
   connections in use against each provider's limit, a row a provider.
+- **Downloads**: the converted downloads' queue
+  (`GET /api/v1/activity/downloads`,
+  [playback.md](playback.md#converted-downloads)), read only: every
+  download still on the server, oldest asked first, by day, with when it
+  was asked, what (its size and file size), who, which device, and where
+  it is (queued, or waiting for room in the space for downloads;
+  converting, with its percentage; ready since when; downloading to its
+  device, with how far; waiting for its device after its file was
+  cleared), above a strip with how many and for how many people, what's
+  converting, and the space used against Settings → Playback's. It has
+  no event of its own, so it asks again every few seconds while open.
+  Its rows follow Whose activity, below.
 - **Tasks**: what the server is doing, by kind of work, never as its
   queue ([DESIGN.md](../DESIGN.md#a-row-per-kind-of-work)):
   - **A row per kind of work**, in one list: Seek previews, Scans, Reading files,
     Identifying, Artwork, Backups, the Live TV guide (once the server has
-    one), and Moving in from Plex while a move runs, each made of the
+    one), Converting downloads and Clearing up downloads, and Moving in
+    from Plex while a move runs, each made of the
     queue's kinds that do it. Ordering background work and Counting
     what's been watched have no card: their runs show only in Past runs
     (counting, under All kinds alone: it isn't one of the kind choices). Each says its state in plain words (Up to
