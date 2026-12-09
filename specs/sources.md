@@ -31,6 +31,10 @@ Contents: [Backends](#backends) · [The traits](#the-traits) ·
 | `debrid` | A debrid service's account (Real-Debrid, AllDebrid, TorBox, Premiumize): the files it holds, read over HTTPS; a download client too if built-in downloads are taken on ([Debrid connections](#debrid-connections)) | Phase 9 |
 | `smb` | An SMB share read directly, without a system mount, on a pure-Rust client under a permissive license (the `smb` or `smb2` crate), once one proves reliable | Phase 9, after `object` |
 
+Libraries on another media server (Jellyfin, Emby, Pley, Plex), read
+as a source with an account there, are under consideration as backends
+too ([considered/media-server-sources.md](considered/media-server-sources.md)).
+
 NFS has no permissively licensed client (`libnfs` is LGPL-2.1), so NFS
 shares are read through a system mount, with the `local` backend. A kind of
 store gets a backend of its own only when the `object_store` crate can't do
