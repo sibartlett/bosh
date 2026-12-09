@@ -123,7 +123,8 @@ helper reads who each request is from, for every route of both APIs:
   that adds `X-Forwarded-For` and gives the scheme and host only in
   `Forwarded` isn't read for them); with `Forwarded` alone, the client's
   hop's `proto=` and `host=`. A `Forwarded` line that ends inside a quote
-  is one unknown hop. Believed from
+  is one unknown hop, so behind a proxy that sends `Forwarded` alone a
+  client can put itself at `100::`, never at an address of its choosing. Believed from
   named proxies alone: the remote socket's
   same-origin check ([api.md](api.md#remote-control)) and the port the
   Jellyfin-compatible API reports.
@@ -134,11 +135,13 @@ helper reads who each request is from, for every route of both APIs:
   code limits ([accounts.md](accounts.md#security)), Quick Connect, places
   ([ops.md](ops.md#places-for-addresses)), the sessions list, Jellyfin
   apps' tokens, and what each answer sends, counted (at `100::`, which
-  stands for many, Activity joins a profile's own requests alone). Jellyfin's public profile list
+  stands for many, Activity joins a profile's own requests from one
+  device alone). Jellyfin's public profile list
   lists no one yet, so it reads no address; it will read this one.
 - **Forwarded headers from a peer that isn't named** are ignored. When
-  that peer is on this computer or a local network, the log says so once
-  a run, naming `trusted_proxies`.
+  that peer is on this computer, a local network or 100.64.0.0/10, the
+  log says so once a run (for the first such peer), naming
+  `trusted_proxies`.
 - Not yet: PROXY protocol on a local port, for Tailscale; a Settings
   field and the guides; Jellyfin apps' plays carry no address
   ([jellyfin.md](jellyfin.md)), so their home or away isn't told yet.

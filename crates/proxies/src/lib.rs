@@ -241,11 +241,15 @@ async fn find_client(State(trusted): State<Arc<Trusted>>, mut request: Request, 
     next.run(request).await
 }
 
-/// Whether `ip` is this computer's or a local network's: where a reverse
-/// proxy the owner runs would be.
+/// Whether `ip` is this computer's, a local network's or a shared space's
+/// (Tailscale's and carrier NAT's 100.64.0.0/10): where a reverse proxy
+/// the owner runs would be.
 fn nearby(ip: IpAddr) -> bool {
     match ip.to_canonical() {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || (a == 100 && (64..128).contains(&b))
+        }
         IpAddr::V6(v6) => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
     }
 }
