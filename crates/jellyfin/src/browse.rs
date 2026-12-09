@@ -404,9 +404,11 @@ pub(crate) async fn query(
     };
     let traits = items::Traits::of(q);
     let random = query.sort == WorksSort::Random;
-    // A shuffle leaves out what's excluded once it's shuffled and paged.
+    // A shuffle paged past its start leaves out what's excluded once it's
+    // shuffled and paged; from its start, the query leaves it out (and the
+    // most it finds is counted after).
     let except: HashSet<Uuid> =
-        if random { std::mem::take(&mut query.except).into_iter().collect() } else { HashSet::new() };
+        if random && start > 0 { std::mem::take(&mut query.except).into_iter().collect() } else { HashSet::new() };
     if traits.any() {
         query.offset = 0;
         query.limit = catalog::QUERIED_AT_MOST;

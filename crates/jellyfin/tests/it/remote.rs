@@ -986,7 +986,7 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
 }
 
 /// An app whose socket falls behind the libraries' changes misses none:
-/// each library it sees is told what changed in it.
+/// each library it sees with a change is told what changed in it.
 #[tokio::test]
 async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     let s = server().await;
@@ -1008,16 +1008,26 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
         .unwrap()
         .library
         .id;
-    // More of the first library's changes than a socket keeps, before it
-    // reads any: the other's is told all the same.
+    // The movie changed in the first library, and more of the other's
+    // changes come than a socket keeps, before it reads any: the first is
+    // told all the same, and the other, unchanged, isn't said to be.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE catalog_seq SET value = value + 1 WHERE id = 1").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq) WHERE id = ?1")
+        .bind(s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     for _ in 0..200 {
-        s.jellyfin.library_changed(s.library);
+        s.jellyfin.library_changed(other);
     }
-    let other = other.simple().to_string();
-    let told =
-        until(&mut moonfin, |m| m["MessageType"] == "LibraryChanged" && m["Data"]["CollectionFolders"][0] == other)
-            .await;
-    assert_eq!(told["Data"]["ItemsUpdated"], json!([other]));
+    let told = next_of(&mut moonfin, "LibraryChanged").await;
+    assert_eq!(told["Data"]["CollectionFolders"], json!([s.library.simple().to_string()]), "{told}");
+    assert_eq!(told["Data"]["ItemsUpdated"], json!([s.id()]));
+    // What waited is let go: nothing more of it.
+    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
+    assert_eq!(next(&mut moonfin).await["MessageType"], "KeepAlive", "nothing came before");
 }
 
 #[tokio::test]

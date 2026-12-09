@@ -229,9 +229,9 @@ fn ass_time(ms: i64) -> String {
 
 /// A cue's line as SubRip: italics, bold and underline kept, WebVTT's
 /// other tags left out, its escapes read. SubRip has no escapes of its own,
-/// so an escaped `<` or `{` (`&lt;b&gt;` is text, not a tag) is written with
-/// a word joiner after it, which players don't read as a tag (`<b>`,
-/// `{\an8}`) and don't show.
+/// so every `<` and `{` of the text (`&lt;b&gt;` is text, not a tag; so is
+/// `{\an8}` in WebVTT) is written with a word joiner after it, which
+/// players don't read as a tag and don't show.
 fn srt_text(line: &str) -> String {
     let text = |plain: &str| unescape(plain).replace('<', "<\u{2060}").replace('{', "{\u{2060}");
     tags_with(line, text, |tag, closing| match tag {

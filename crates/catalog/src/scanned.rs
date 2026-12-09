@@ -1089,13 +1089,6 @@ pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, w
     Ok(())
 }
 
-/// Brings `work`'s rows in `library_works` up to date with its copies: in
-/// each library, how many it has and how many play now (every part's file
-/// there, in a reachable location; a stack's discs numbered 1 to n, its
-/// missing disc kept while the others are there; a file alone plays
-/// whole); and when it first had one. A work with
-/// no copies left is marked so, for removing it later
-/// (catalog.md#when-works-go).
 /// Numbers the rows of `work` in libraries made by this write
 /// (`added_seq` still NULL) with a change number of the write's own: past
 /// any read before it's written, and within those read after
@@ -1116,6 +1109,13 @@ pub(crate) async fn stamp_added(tx: &mut Transaction<'static, Sqlite>, work: Uui
     Ok(())
 }
 
+/// Brings `work`'s rows in `library_works` up to date with its copies: in
+/// each library, how many it has and how many play now (every part's file
+/// there, in a reachable location; a stack's discs numbered 1 to n, its
+/// missing disc kept while the others are there; a file alone plays
+/// whole); and when it first had one. A work with
+/// no copies left is marked so, for removing it later
+/// (catalog.md#when-works-go).
 pub(crate) async fn availability(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,

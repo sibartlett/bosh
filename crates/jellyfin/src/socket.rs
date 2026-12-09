@@ -117,6 +117,7 @@ async fn socket(
         told: HashMap::new(),
         opened: i64::MAX,
         data_since: None,
+        caught_up: None,
     };
     upgrade.max_message_size(MESSAGE_AT_MOST).on_upgrade(move |ws| socket.run(ws))
 }
@@ -145,6 +146,9 @@ struct Socket {
     /// The profile's change number for its data (catalog.md#changes) as far
     /// as it's been told: what a socket that fell behind is told from.
     data_since: Option<i64>,
+    /// The profile's change number its last catching up read to: changes
+    /// still waiting at or below it were told by it.
+    caught_up: Option<i64>,
 }
 
 /// A `SessionsStart` feed: the sessions, every so often, when they changed.
@@ -284,11 +288,11 @@ impl Socket {
                 change = people.recv() => match change {
                     Ok(change) if change.profile == self.token.profile => {
                         let told = change.works().map(|(_, seq)| seq).max();
-                        if told <= self.data_since {
-                            // Told already, catching up after falling behind.
+                        if told <= self.caught_up {
+                            // Told already, by catching up after falling
+                            // behind: it was written before that read.
                             Next::Carry
                         } else {
-                            self.data_since = told;
                             self.user_data(change.works().map(|(work, _)| work).collect()).await
                         }
                     }
@@ -491,6 +495,7 @@ impl Socket {
         match catalog.people_changed_since(self.token.profile, since, CHANGED_AT_MOST).await {
             Ok(works) => {
                 self.data_since = now.or(self.data_since);
+                self.caught_up = now;
                 if works.is_empty() { Next::Carry } else { self.user_data(works).await }
             }
             Err(err) => {
@@ -513,7 +518,9 @@ impl Socket {
         };
         let mut said = Vec::with_capacity(seen.len());
         for library in seen {
-            said.push(self.tell_library(library.id).await);
+            // Only those with something to tell: an app reads a library
+            // said to be updated again.
+            said.extend(self.tell_library(library.id, true).await);
         }
         Next::SayEach(said)
     }
@@ -526,7 +533,9 @@ impl Socket {
     /// again.
     async fn library_changed(&mut self, library: Uuid) -> Next {
         match self.jellyfin.inner.catalog.libraries_seen(&self.limits.access).await {
-            Ok(seen) if seen.iter().any(|l| l.id == library) => Next::Say(self.tell_library(library).await),
+            Ok(seen) if seen.iter().any(|l| l.id == library) => {
+                self.tell_library(library, false).await.map_or(Next::Carry, Next::Say)
+            }
             Ok(_) => Next::Carry,
             Err(err) => {
                 tracing::warn!("a library's change can't be told to a Jellyfin app: {err}");
@@ -536,8 +545,8 @@ impl Socket {
     }
 
     /// [`Socket::library_changed`]'s message for a library the profile
-    /// sees.
-    async fn tell_library(&mut self, library: Uuid) -> String {
+    /// sees; none when `quiet` and nothing in it changed.
+    async fn tell_library(&mut self, library: Uuid, quiet: bool) -> Option<String> {
         let catalog = &self.jellyfin.inner.catalog;
         let since = self.told.get(&library).copied().unwrap_or(self.opened);
         // Read before what changed, so a change meanwhile is told next time.
@@ -557,6 +566,9 @@ impl Socket {
         if let Some(now) = now {
             self.told.insert(library, now);
         }
+        if quiet && !changes.more && changes.added.is_empty() && changes.updated.is_empty() {
+            return None;
+        }
         let id = hex(library);
         // More than are listed: the library too, so apps read it again.
         let more = changes.more;
@@ -575,7 +587,7 @@ impl Socket {
             "CollectionFolders": [id],
             "IsEmpty": false,
         });
-        socket_message(&self.jellyfin.inner, "LibraryChanged", Some(data))
+        Some(socket_message(&self.jellyfin.inner, "LibraryChanged", Some(data)))
     }
 
     /// The check every [`SESSION_CHECKED_EVERY`]: the sign-in still holds,

@@ -557,9 +557,9 @@ slow on an Apple TV.
   the other, each moved to where it starts, so a part's cues follow once
   the part before has all been read; a part whose subtitles can't be read
   for now is read again until the play has passed it, then passed over so
-  the next parts' come; SubRip has no escapes, so an escaped `<` or `{` in
-  the cues is written with a word joiner after it and shows as text, not
-  a tag) or
+  the next parts' come; SubRip has no escapes, so every `<` and `{` of
+  the cues' text (an escaped `&lt;`, or a brace) is written with a word
+  joiner after it and shows as text, not a tag) or
   `Encode` (drawn in); the others `Embed` where the player shows them from
   the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
   with the track, as every app does for subtitles drawn in, where the

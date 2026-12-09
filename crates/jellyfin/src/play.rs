@@ -1392,7 +1392,6 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
             tracing::warn!("a play's subtitles weren't all read in time: those read were sent");
             return None;
         }
-        reading.reads += 1;
         tokio::time::sleep(SUBTITLES_EVERY).await;
         let read = match reading.playback.subtitles_on(&reading.key, reading.at).await {
             Ok(read) => read,
@@ -1401,6 +1400,7 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
             Err(StreamError::Unavailable(why)) => {
                 tracing::debug!("a play's subtitles can't be read on now: {why}");
                 reading.idle += 1;
+                reading.reads += 1;
                 continue;
             }
             // The session ended: what was sent stays.
@@ -1409,6 +1409,11 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
         // Reading moved on, though nothing may be sent of it yet (cues
         // before the place asked for).
         let moved = read.next != reading.at || !read.text.is_empty();
+        // Waiting on a part the play is still in isn't counted against
+        // reading at all: the play ends it, or moves past the part.
+        if !read.failed {
+            reading.reads += 1;
+        }
         reading.at = passed_over(&read);
         let mut new = reading.writer.write(&read.text);
         cut_to(&mut new, SUBTITLES_AT_MOST - reading.sent);

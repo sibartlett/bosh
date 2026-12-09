@@ -312,7 +312,8 @@ impl Catalog {
             r#"SELECT w.id AS "id!: Uuid", IFNULL(v.added_seq > ?2, 0) AS "added!: bool"
                FROM library_works v JOIN works w ON w.id = v.work_id
                WHERE v.library_id = ?1 AND w.kind IN ('movie', 'show', 'season', 'episode')
-                 AND (w.seq > ?2 OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.seq > ?2))
+                 AND (w.seq > ?2 OR v.added_seq > ?2
+                      OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.seq > ?2))
                  AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
