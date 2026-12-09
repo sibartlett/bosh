@@ -119,7 +119,7 @@ impl Downloads {
         if self.streams_need_it() {
             return Ok(Done::GaveWay(GIVE_WAY));
         }
-        let (input, media) = match self.input(&row).await {
+        let (input, media, source_bytes) = match self.input(&row).await {
             Ok(found) => found,
             Err(Unmade::Gone(why)) => {
                 self.failed(file, why, None).await.map_err(retry)?;
@@ -129,20 +129,21 @@ impl Downloads {
         };
         // Below the data folder's disk-space warning, new conversions wait
         // (ops.md#disk-space); past the budget, the oldest file no device
-        // is collecting goes first, else this waits.
-        // Waiting keeps its class: a person's first is still Waiting once
-        // there's room.
-        // A run that only waits isn't kept as one.
-        let estimated = estimate(row.size.kbps(), media.duration_ms);
-        if self.room(0).await != Room::Enough || self.room(estimated).await == Room::NearlyFull {
-            tracing::info!(%file, "a converted download waits for space on the data folder's disk");
-            job.nothing_to_do();
-            return Ok(Done::GaveWay(WAIT_FOR_ROOM));
+        // is collecting goes first, else this waits. The file's size is
+        // guessed from its bitrates, never more than the copy's own.
+        let mut estimated = estimate(row.size.kbps(), media.duration_ms);
+        if source_bytes > 0 {
+            estimated = estimated.min(source_bytes);
+        }
+        if self.room(0).await != Room::Enough {
+            return Ok(self.waits(job, file, "disk_space"));
         }
         if !self.make_room(estimated).await.map_err(retry)?.0 {
-            tracing::info!(%file, "a converted download waits for room in the space for downloads");
-            job.nothing_to_do();
-            return Ok(Done::GaveWay(WAIT_FOR_ROOM));
+            return Ok(self.waits(job, file, "space_for_downloads"));
+        }
+        // Taking it mustn't leave the disk nearly full either.
+        if self.room(estimated).await == Room::NearlyFull {
+            return Ok(self.waits(job, file, "disk_space"));
         }
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
@@ -244,8 +245,17 @@ impl Downloads {
         let _ = transcoder.delete_conversion(id).await;
         self.queued_again(file).await.map_err(retry)?;
         tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
-        job.nothing_to_do();
-        Ok(Done::GaveWay(WAIT_FOR_ROOM))
+        job.summary("Stopped: the data folder's disk is nearly full");
+        Ok(self.waits(job, file, "disk_space"))
+    }
+
+    /// The conversion waits for room, `why` (`disk_space`, or
+    /// `space_for_downloads` for the budget), and looks again later: History
+    /// says what it waits for.
+    fn waits(&self, job: &JobCx, file: Uuid, why: &str) -> Done {
+        tracing::info!(%file, why, "a converted download waits for room");
+        job.waiting_for(why);
+        Done::Held(WAIT_FOR_ROOM)
     }
 
     /// A file to make: one queued or converting.
@@ -272,8 +282,9 @@ impl Downloads {
         streaming >= streams || converting >= video
     }
 
-    /// Where the transcoder reads the copy, and its probe.
-    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo), Unmade> {
+    /// Where the transcoder reads the copy, its probe, and its size in
+    /// bytes (0 where it isn't known).
+    async fn input(&self, row: &FileRow) -> Result<(String, MediaInfo, u64), Unmade> {
         let catalog = self.inner.playback.catalog();
         let work = catalog
             .work_to_play(&Access::everything(), row.work)
@@ -296,7 +307,7 @@ impl Downloads {
         match source.locate(&path, Reader::Transcoder).await {
             Ok(locator) => {
                 let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
-                Ok((input, media))
+                Ok((input, media, u64::try_from(part.size).unwrap_or(0)))
             }
             Err(SourceError::NotFound) => Err(Unmade::Gone(why::COPY_GONE)),
             Err(err) => Err(Unmade::Later(err.to_string())),

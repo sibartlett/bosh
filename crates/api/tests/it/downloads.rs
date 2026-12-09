@@ -617,10 +617,10 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     let first = s.send("nobody", Method::GET, url, None, Some("bytes=0-99")).await;
     assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
     let oldest_url = entries[1]["file"]["url"].as_str().unwrap().to_owned();
-    // As big as real ones: 1.5 GB in all, of a 2 GB budget.
+    // As big as real ones: the 2 GB budget full.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
-        "UPDATE download_files SET bytes = CASE size WHEN '360p' THEN 100000000 ELSE 700000000 END
+        "UPDATE download_files SET bytes = CASE size WHEN '360p' THEN 100000000 ELSE 950000000 END
          WHERE state = 'ready'",
     )
     .execute(&mut *tx)
@@ -629,8 +629,9 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     tx.commit().await.unwrap();
     s.playback.change_settings(|settings| settings.conversions_budget_gb = 2).await.unwrap();
 
-    // Ten minutes at 1080p (about 614 MB) won't fit beside them: the oldest
-    // file no device is collecting goes first, and that's room enough.
+    // Another file won't fit beside them (it's guessed at no more than its
+    // copy, 10 kB here): the oldest file no device is collecting goes
+    // first, and that's room enough.
     let biggest = s.ask_size("1080p").await;
     let list = s.until(&biggest, "ready").await;
     assert_eq!(s.state_of(&list, &collecting), "collecting", "never one being fetched");
@@ -669,4 +670,32 @@ async fn a_file_a_new_download_joined_has_its_own_grace_period() {
     assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
     let list = s.list("sam").await;
     assert_eq!((s.state_of(&list, &first), s.state_of(&list, &second)), ("waiting".into(), "waiting".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn downloads_on_a_device_that_went_quiet_expire_and_a_cancelled_one_goes() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let kept = s.ask_size("720p").await;
+    let cancelled = s.ask_size("360p").await;
+    s.until(&kept, "ready").await;
+    s.until(&cancelled, "ready").await;
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    for entry in check_in["downloads"].as_array().unwrap() {
+        s.collect(&entry["file"]).await;
+        let id = entry["download"]["id"].as_str().unwrap();
+        assert_eq!(s.report("sam", SAMS_PHONE, id, "on_device").await, StatusCode::NO_CONTENT);
+    }
+    // Cancelled on the phone, which is to be told at its next check-in.
+    let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{cancelled}"), None, None).await;
+    assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
+
+    // The phone never checks in again.
+    s.clock.advance(29 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().expired, 0);
+    s.clock.advance(2 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().expired, 1);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &kept), "expired", "the phone let it go");
+    assert_eq!(s.state_of(&list, &cancelled), "", "the cancelled one goes");
 }

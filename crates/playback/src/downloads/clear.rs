@@ -88,11 +88,18 @@ impl Downloads {
         let mut tx = self.db().write().await?;
         // A device unseen past what it keeps let its downloads go
         // (KEPT_ON_DEVICE_MS from its last check-in); one the person
-        // cancelled, waiting to tell it, simply goes.
+        // cancelled, waiting to tell a device that's been quiet as long (or
+        // forgotten), simply goes.
         let quiet = now.saturating_sub(KEPT_ON_DEVICE_MS);
-        sqlx::query!("DELETE FROM downloads WHERE state = 'on_device' AND remove = 1 AND seen < ?1", quiet)
-            .execute(&mut *tx)
-            .await?;
+        let cancelled = sqlx::query!(
+            r#"DELETE FROM downloads WHERE remove = 1 AND NOT EXISTS (
+                   SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id
+                       AND v.id = IFNULL(downloads.device_id, downloads.collector) AND v.seen >= ?1)
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            quiet
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         let expired = sqlx::query!(
             r#"UPDATE downloads SET state = 'expired', ended = ?2 WHERE state = 'on_device' AND seen < ?1
                RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
@@ -110,7 +117,9 @@ impl Downloads {
         .await?;
         tx.commit().await?;
         let quietened = expired.len();
-        self.tell(expired.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(
+            expired.into_iter().map(|r| (r.profile, r.id)).chain(cancelled.into_iter().map(|r| (r.profile, r.id))),
+        );
         // Rows no download needs any more: those pruned, and any a failure
         // left.
         let unneeded: Vec<Uuid> = sqlx::query_scalar!(
@@ -271,6 +280,24 @@ impl Downloads {
     }
 }
 
+/// What a clear-up did, for History: only what it did.
+fn summary(cleared: Cleared) -> String {
+    let count = |n: usize, one: &str, many: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {many}")),
+    };
+    let parts: Vec<String> = [
+        count(cleared.files, "converted file removed", "converted files removed"),
+        count(cleared.ended, "ended download removed", "ended downloads removed"),
+        count(cleared.expired, "download on a quiet device expired", "downloads on quiet devices expired"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    parts.join(", ")
+}
+
 /// About how big a converted file of `duration_ms` at `video_kbps` is, in
 /// bytes: its video and audio at their bitrates.
 pub(super) fn estimate(video_kbps: u32, duration_ms: Option<i64>) -> u64 {
@@ -294,19 +321,7 @@ impl Handler for ClearUp {
                 job.nothing_to_do();
             } else {
                 job.done(u64::try_from(done).unwrap_or(u64::MAX));
-                let files = match cleared.files {
-                    1 => "1 converted file".to_owned(),
-                    n => format!("{n} converted files"),
-                };
-                let ended = match cleared.ended {
-                    1 => "1 ended download".to_owned(),
-                    n => format!("{n} ended downloads"),
-                };
-                let expired = match cleared.expired {
-                    1 => "1 download on a device that went quiet expired".to_owned(),
-                    n => format!("{n} downloads on devices that went quiet expired"),
-                };
-                job.summary(format!("Removed {files} and {ended}; {expired}"));
+                job.summary(summary(cleared));
             }
             Ok(Done::Finished)
         })
@@ -316,6 +331,15 @@ impl Handler for ClearUp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_clear_ups_summary_says_only_what_it_did() {
+        assert_eq!(summary(Cleared { files: 1, ended: 0, expired: 0 }), "1 converted file removed");
+        assert_eq!(
+            summary(Cleared { files: 0, ended: 2, expired: 1 }),
+            "2 ended downloads removed, 1 download on a quiet device expired"
+        );
+    }
 
     #[test]
     fn a_files_size_is_guessed_from_its_bitrates() {

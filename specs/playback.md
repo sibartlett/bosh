@@ -1349,8 +1349,8 @@ the native apps. Jellyfin's apps only download files as they are
     length; past the budget, the oldest `ready` file no device is
     fetching (by its newest ready download) is evicted first, its
     downloads `waiting` as above, until it fits. None is evicted unless
-    that makes room enough: one that can't fit even then waits, keeping
-    its class, and looks again every 10 minutes; one bigger than the whole budget goes once nothing else is
+    that makes room enough: one that can't fit even then waits, and looks
+    again every 10 minutes; one bigger than the whole budget goes once nothing else is
     kept. A `waiting` download is made again only when its device checks
     in, so two devices don't evict each other's files in turn. The hourly
     job keeps to the budget too, so lowering it frees space within the
@@ -1358,11 +1358,16 @@ the native apps. Jellyfin's apps only download files as they are
   - **Disk space**: below the data folder's first disk-space threshold, new
     conversions wait; below 1 GB (or the first threshold, where that's
     less), one under way stops, back to `queued`, and its people are told
-    by `conversion_changed` ([ops.md](ops.md#disk-space)). A finished
-    conversion is taken only if its file leaves the disk above that.
+    by `conversion_changed` ([ops.md](ops.md#disk-space)). A conversion
+    starts only if its file (guessed as above, never more than the copy's
+    own size) would leave the disk above that, and a finished one is taken
+    only if it does. While it waits, Activity → Tasks says what for
+    (`disk_space`, or `space_for_downloads` for the budget).
   - **Ended records**: a download `expired` or `failed` is listed for 30
     days after it ended, then removed. One `on_device` whose device hasn't
-    checked in for 30 days is `expired`, as the device let it go.
+    checked in for 30 days is `expired`, as the device let it go; one the
+    person cancelled, still to be removed from a device quiet as long (or
+    forgotten), goes. Its profile is told by `conversion_changed`.
   - Files in `conversions/` that no file row names (a crash's) are
     removed too.
 - **Activity** lists the queue for administrators
