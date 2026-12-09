@@ -20,7 +20,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { api, call, Failure, fetchApi, isAdmin, type Me } from "./api";
+import { api, call, Failure, isAdmin, type Me } from "./api";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
@@ -228,34 +228,39 @@ export function saysNothing(error: MediaError | null): boolean {
 const ANSWERS_WITHIN_MS = 5_000;
 
 /**
- * Whether what failed at `atMs` answers, within 5 s, unless `stop` is
- * aborted first (the player closing). A file played as it is is asked
- * with a HEAD request, which neither plays nor starts anything; a stream
- * by the segment there (and its init section) of its first rendition,
- * which Safari starts with and which carries what's copied. (Not made
- * yet, the transcoder makes it, for a session about to be replaced: it
- * is where the player was.)
+ * Whether what failed at `atMs` answers, within 5 s, unless `closed` is
+ * aborted first (the player letting it go). A file played as it is is
+ * asked with a HEAD request, which neither plays nor starts anything; a
+ * stream, which hasn't played yet, by the segment there (and its init
+ * section) of its first rendition: what Safari loads first, and what
+ * carries what's copied. Asked the way the player loaded it, over the
+ * network.
  */
-export async function answers(src: string, stream: boolean, atMs: number, stop: AbortController): Promise<boolean> {
-  const timer = setTimeout(() => stop.abort(), ANSWERS_WITHIN_MS);
+export async function answers(src: string, stream: boolean, atMs: number, closed: AbortSignal): Promise<boolean> {
+  const stop = new AbortController();
+  const giveUp = () => stop.abort();
+  const timer = setTimeout(giveUp, ANSWERS_WITHIN_MS);
+  closed.addEventListener("abort", giveUp);
   try {
+    if (closed.aborted) return false;
     const files = stream ? await segmentAt(src, atMs / 1000, stop.signal) : [src];
     if (!files.length) return false;
     for (const file of files) {
       const request = new Request(file, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
-      if (!(await fetchApi(request)).ok) return false;
+      if (!(await fetch(request)).ok) return false;
     }
     return true;
   } catch {
     return false;
   } finally {
     clearTimeout(timer);
+    closed.removeEventListener("abort", giveUp);
   }
 }
 
 /** A playlist's lines. */
 async function playlistLines(url: string, signal: AbortSignal): Promise<string[]> {
-  const response = await fetchApi(new Request(url, { credentials: "same-origin", signal }));
+  const response = await fetch(new Request(url, { credentials: "same-origin", signal }));
   if (!response.ok) throw new Error(`the playlist answered ${response.status}`);
   return (await response.text()).split(/\r?\n/).map((line) => line.trim());
 }
@@ -2293,13 +2298,18 @@ function Playing(props: {
       gone = true;
       const why = decodeFailure(video.error);
       const src = video.currentSrc || video.src;
-      if (why.decode || !saysNothing(video.error) || !src) {
+      // A stream is asked about only before it played (once it has, the
+      // segment that failed may be one read ahead, or another rendition's),
+      // and only where something in it is copied, which alone it can count against.
+      const stream = decision.method !== "direct";
+      const copied = !!(decision.output?.audio?.copied || decision.output?.video?.copied);
+      if (why.decode || !saysNothing(video.error) || !src || (stream && (started || !copied))) {
         on.current.onFailed(position(), why);
         return;
       }
       // Safari's silent refusal: a decoder's if what failed answers.
       const at = position();
-      void answers(src, decision.method !== "direct", at, asking).then((loaded) => {
+      void answers(src, stream, at, asking.signal).then((loaded) => {
         if (!closed) on.current.onFailed(at, { decode: loaded, track: null });
       });
     };

@@ -322,7 +322,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 410, description = "A later change of channel on the device played first (`details.reason`: `replaced`)", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
         (status = 429, description = "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)", body = ApiError),
-        (status = 503, description = "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)", body = ApiError),
+        (status = 503, description = "The server has no Live TV, the channel is offline (`details.reason`: `offline`), or the transcoder can't make its HLS", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

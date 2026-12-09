@@ -534,6 +534,64 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
   expect(sent.some((s) => s.route.includes("/k3y/v1/"))).toBe(false);
 });
 
+test("a stream's silent refusal isn't asked about once it has played, nor with nothing copied in it", async () => {
+  claims([
+    "application/vnd.apple.mpegurl",
+    'video/mp4; codecs="avc1',
+    'audio/mp4; codecs="mp4a',
+    'audio/mp4; codecs="ac-3"',
+  ]);
+  const copied = {
+    segments: "fmp4",
+    video: { codec: "h264", copied: true, tone_mapped: false },
+    audio: { codec: "ac3", copied: true, channels: 6 },
+  };
+  const converted = {
+    segments: "fmp4",
+    video: { codec: "h264", copied: false, tone_mapped: false },
+    audio: { codec: "aac", copied: false, channels: 2 },
+  };
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: {
+        ...decision,
+        session: `s${++n}`,
+        url: "/api/v1/streams/k3y/main.m3u8",
+        output: n === 1 ? copied : converted,
+      },
+    }),
+    "GET /api/v1/streams/k3y/main.m3u8": () => ({ status: 200, raw: MASTER }),
+    "GET /api/v1/streams/k3y/v0/index.m3u8": () => ({ status: 200, raw: MEDIA }),
+    "HEAD /api/v1/streams/k3y/v0/init.mp4": () => ({ status: 200 }),
+    "HEAD /api/v1/streams/k3y/v0/s20.m4s": () => ({ status: 200 }),
+  });
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  const refuses = async (count: number, played: boolean) => {
+    const now = await vi.waitFor(() => {
+      const v = video();
+      expect(plays(sent)).toHaveLength(count);
+      expect(v.src).not.toBe("");
+      return v;
+    });
+    await act(async () => {});
+    if (played) now.dispatchEvent(new Event("playing"));
+    Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
+    now.dispatchEvent(new Event("error"));
+  };
+  // Copied, but it played: the segment that failed may be one read ahead.
+  await refuses(1, true);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  // Nothing copied: nothing it could count against.
+  await refuses(2, false);
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(3));
+  expect(sent.some((s) => s.route.includes("/streams/"))).toBe(false);
+  const profile = (body: unknown) => (body as { profile: { audio_decode: string[] } }).profile;
+  expect(profile(plays(sent)[2]).audio_decode).toContain("ac3");
+});
+
 test("what failed is asked for again in the stream's first rendition: its init section and the segment there", async () => {
   serve({
     "GET /s/main.m3u8": () => ({ status: 200, raw: MASTER }),
@@ -564,15 +622,18 @@ test("what failed is waited for 5 s at most, and no longer once the player lets 
   );
   vi.useFakeTimers();
   try {
-    const timed = answers("http://localhost/file.mp4", false, 0, new AbortController());
+    const open = new AbortController();
+    const timed = answers("http://localhost/file.mp4", false, 0, open.signal);
     await vi.advanceTimersByTimeAsync(4_999);
     expect(asked[0]!.signal.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     expect(await timed).toBe(false);
     expect(asked[0]!.signal.aborted).toBe(true);
+    // Given up for time: the player's own signal isn't touched.
+    expect(open.signal.aborted).toBe(false);
     // Let go sooner: given up at once.
     const stop = new AbortController();
-    const closed = answers("http://localhost/main.m3u8", true, 0, stop);
+    const closed = answers("http://localhost/main.m3u8", true, 0, stop.signal);
     await vi.advanceTimersByTimeAsync(100);
     stop.abort();
     expect(await closed).toBe(false);

@@ -1308,7 +1308,8 @@ impl AudioCodec {
 
 /// A codec as people know it, from FFmpeg's name; another as FFmpeg names
 /// it. The one table the server's messages and the transcoder's warnings
-/// name codecs from (the web client's, translated, is its own).
+/// take these names from (the web client's, translated, is its own); a
+/// warning's source codec stays FFmpeg's, as FFmpeg's log names it.
 pub fn codec_display_name(codec: &str) -> &str {
     match codec {
         "h264" => "H.264",
