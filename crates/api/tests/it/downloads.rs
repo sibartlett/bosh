@@ -417,6 +417,8 @@ async fn two_profiles_share_one_conversion_and_the_file_goes_once_both_collected
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;
+    let me = json(s.send("sam", Method::GET, "/api/v1/me", None, None).await).await;
+    assert_eq!(me["profile"]["downloads"], true, "who's signed in says it may download: {me}");
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
     s.ready("sam").await;
@@ -428,6 +430,8 @@ async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_
 
     let limits = limits::Limits { downloads: false, ..limits::Limits::default() };
     s.api.seer().limits().set(SAM.profile, limits).await.unwrap();
+    let me = json(s.send("sam", Method::GET, "/api/v1/me", None, None).await).await;
+    assert_eq!(me["profile"]["downloads"], false, "nor, now, that it may: {me}");
     let next = s.send("nobody", Method::GET, url, None, Some("bytes=100-199")).await;
     assert_eq!(next.status(), StatusCode::NOT_FOUND, "refused at the next chunk");
     let check_in = s.check_in("sam", SAMS_PHONE).await;

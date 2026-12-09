@@ -1207,9 +1207,8 @@ night with friends) are [under consideration](../PLAN.md#under-consideration).
 
 Downloads are for apps that keep files offline: Jellyfin's apps from
 version 1, as files as they are; the web client, as converted downloads
-([Converted downloads](#converted-downloads)), whose server half is
-built and whose web half is planned
-([considered/web-offline.md](considered/web-offline.md)); and the
+([Converted downloads](#converted-downloads)), kept inside the app
+([web.md](web.md#offline-downloads)); and the
 server's native apps from phase 6.
 
 - **Version 1**: a profile whose limits allow downloads
@@ -1237,7 +1236,7 @@ allow both downloads and conversion ([accounts.md](accounts.md#limits)).
 A download is asked for on any device and collected by the one it's for,
 which keeps and manages it, with expiry on the device and progress made
 offline sent back. The server half is built, for the web client first
-(its half: [considered/web-offline.md](considered/web-offline.md)), then
+(its half: [web.md](web.md#offline-downloads)), then
 the native apps. Jellyfin's apps only download files as they are
 ([jellyfin.md](jellyfin.md#not-offered)).
 

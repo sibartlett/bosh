@@ -12,5 +12,12 @@
     { "src": "/brand/app-icon-maskable.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "maskable" },
     { "src": "/brand/app-icon-maskable-192.png", "type": "image/png", "sizes": "192x192", "purpose": "maskable" },
     { "src": "/brand/app-icon-maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Downloads",
+      "url": "/downloads",
+      "icons": [{ "src": "/brand/app-icon-any-192.png", "type": "image/png", "sizes": "192x192" }]
+    }
   ]
 }

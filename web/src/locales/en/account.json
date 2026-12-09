@@ -98,7 +98,8 @@
     "saving": "Saving…",
     "savedSaid": "PIN saved.",
     "removedSaid": "PIN removed.",
-    "removing": "Removing…"
+    "removing": "Removing…",
+    "offline": "Your downloads play without the PIN when Bosh can’t be reached, so you may want them on a device of your own."
   },
   "profiles": {
     "line": "Everyone watching on this account. Each has its own progress, lists and limits.",

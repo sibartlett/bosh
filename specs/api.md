@@ -174,7 +174,10 @@ questions](#open-questions)
   the owner's name, for the words that name who runs it, and its country,
   where age ratings' countries start. It carries a fingerprint of what
   the profile's limits let it see, too (`profile.limits`), which changes
-  whenever they do ([web.md](web.md#kept-screens)).
+  whenever they do ([web.md](web.md#kept-screens)), and whether it may
+  keep converted downloads (`profile.downloads`: its limits allow
+  downloads and conversion, and the server makes them;
+  [web.md](web.md#offline-downloads)).
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 

@@ -718,7 +718,7 @@ Against the Synology unless the results say otherwise.
 
 **CLI-22 · Offline files on an iPhone** (before the web client's
 downloads are built: it decides what they can promise there;
-[considered/web-offline.md](considered/web-offline.md#what-browsers-allow))
+[web.md](web.md#offline-downloads))
 - Set up: a test page on an HTTPS address that writes a 2 GB MP4 into the
   Origin Private File System in 8 MiB chunks, plays it from there, and
   shows `navigator.storage.estimate()` and `navigator.storage.persist()`'s
@@ -733,7 +733,7 @@ downloads are built: it decides what they can promise there;
   or the screen locks and goes on after, whether playing seeks smoothly,
   and which still has the file after two weeks. Expected: the Home Screen
   app keeps it; Safari alone doesn't.
-- Covers: [considered/web-offline.md: what browsers allow](considered/web-offline.md#what-browsers-allow).
+- Covers: [web.md: offline downloads](web.md#offline-downloads).
 
 **CLI-23 · Background Fetch on an Android phone** (before the web
 client's downloads are built)
@@ -746,7 +746,7 @@ client's downloads are built)
   the app sees); the service worker moves the file into the private
   storage and it plays offline. Note the phone, Android and Chrome
   versions.
-- Covers: [considered/web-offline.md: collecting](considered/web-offline.md#collecting).
+- Covers: [web.md: offline downloads](web.md#offline-downloads).
 
 ## Outside services
 

@@ -1,7 +1,7 @@
 // The shell (DESIGN.md#the-shell, specs/web.md#shape): the sidebar with
 // Home and the profile's libraries, Settings at its foot; the top bar with
 // search and the user menu, the server bar under it; on phones, a bottom
-// bar with Home, Libraries, My List and Live TV. The same on every page; the page
+// bar with Home, Libraries, My List, Downloads and Live TV. The same on every page; the page
 // goes in `main`. The shell holds the event stream for the pages in it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -29,6 +29,8 @@ import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import { onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
+import { useAccess } from "../downloads/access";
+import { startCollecting } from "../downloads/collector";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -94,6 +96,10 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const pageLibrary = useState<string | null>(null);
   const libraries = useQuery(librariesQuery);
   const live = useLiveEntry();
+  // Downloads, where this device keeps them: in the navigation, and
+  // collected while Bosh is open (downloads/collector.ts).
+  const downloads = useAccess().page;
+  useEffect(() => (downloads ? startCollecting(me) : undefined), [downloads, me.account.id, me.profile.id]);
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to
   // the sign-in page.
@@ -202,7 +208,14 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
         >
           {t("skipToContent")}
         </a>
-        <Sidebar libraries={items} live={live} collapsed={collapsed} moving={moving} onToggle={toggle} />
+        <Sidebar
+          libraries={items}
+          live={live}
+          downloads={downloads}
+          collapsed={collapsed}
+          moving={moving}
+          onToggle={toggle}
+        />
         <div className="flex min-w-0 flex-col">
           <TopBar me={me} />
           {/* Always in the page, so what fills it is heard. */}
@@ -226,7 +239,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
             {children}
           </main>
         </div>
-        <BottomBar libraries={items} live={live} />
+        <BottomBar libraries={items} live={live} downloads={downloads} />
       </div>
     </PageLibrary.Provider>
   );
@@ -258,11 +271,12 @@ type Tip = { name: string; key: boolean; top: number; left?: number; right?: num
 function Sidebar(props: {
   libraries: Library[];
   live: boolean;
+  downloads: boolean;
   collapsed: boolean;
   moving: boolean;
   onToggle: () => void;
 }) {
-  const { libraries, live, collapsed, moving, onToggle } = props;
+  const { libraries, live, downloads, collapsed, moving, onToggle } = props;
   const { t } = useTranslation("shell");
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.
@@ -315,6 +329,12 @@ function Sidebar(props: {
           <Icon name="myList" className="size-5" />
           <span className="rail-name">{t("myList")}</span>
         </NavLink>
+        {downloads && (
+          <NavLink to="/downloads" className={navItem}>
+            <Icon name="download" className="size-5" />
+            <span className="rail-name">{t("downloads")}</span>
+          </NavLink>
+        )}
         <NavLink to="/playlists" className={navItem}>
           <Icon name="playlist" className="size-5" />
           <span className="rail-name">{t("playlists")}</span>
@@ -577,7 +597,7 @@ const tabItem =
   "grid min-h-[52px] cursor-pointer content-center justify-items-center gap-1 rounded-md px-1 py-1 text-center text-xs font-medium text-ink-soft no-underline hover:bg-well [&[aria-current]]:bg-tint [&[aria-current]]:text-primary-strong";
 
 /** On phones, primary destinations are one tap away. Libraries opens its own picker. */
-function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean }) {
+function BottomBar({ libraries, live, downloads }: { libraries: Library[]; live: boolean; downloads: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();
@@ -609,6 +629,12 @@ function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean })
         <Icon name="myList" className="size-5" />
         {t("myList")}
       </NavLink>
+      {downloads && (
+        <NavLink to="/downloads" className={tabItem}>
+          <Icon name="download" className="size-5" />
+          {t("downloads")}
+        </NavLink>
+      )}
       {live && (
         <NavLink to="/live" className={tabItem}>
           <Icon name="antenna" className="size-5" />

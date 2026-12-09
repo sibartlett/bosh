@@ -78,6 +78,7 @@ import { episodePath } from "./shows/episodes";
 import { ShowPage } from "./shows/ShowPage";
 import { ListButton, RatingButton } from "./myList/actions";
 import { libraryHome } from "./libraryHome";
+import { FilmDownload } from "./downloads/Control";
 import { loadAhead } from "./ahead";
 import "./work.css";
 
@@ -236,6 +237,7 @@ function Loaded({ work }: { work: WorkDetail }) {
               />
             )}
             {work.listable && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
+            {work.kind !== "show" && <FilmDownload work={work} />}
             <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
             <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
             {work.copies.length > 0 && (

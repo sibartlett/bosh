@@ -124,6 +124,18 @@ const paths = {
   raise: "M12 19.5v-15 M6.5 10l5.5-5.5 5.5 5.5",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
+  // Downloads (DESIGN.md#downloads): an arrow onto a line.
+  download: "M12 4v11 M7 10.5l5 5 5-5 M5 20h14",
+  // On a device: a phone with a check, never the plain check Watched uses.
+  downloaded: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9.5 11l2 2 3.5-4 M11 18h2",
+  // A device a download waits for.
+  device: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M11 18h2",
+  // Download again.
+  again: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
+  // Short of room: two drives.
+  room: "M4 5h16v6H4z M4 13h16v6H4z M7.5 8h.01 M7.5 16h.01",
+  bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0",
+  online: "M2 8.5a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M8.5 15.5a5 5 0 0 1 7 0 M12 19h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

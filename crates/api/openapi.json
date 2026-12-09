@@ -35248,12 +35248,17 @@
           "role",
           "main",
           "appearance",
-          "playing"
+          "playing",
+          "downloads"
         ],
         "properties": {
           "appearance": {
             "$ref": "#/components/schemas/AppearanceView",
             "description": "Its theme, font set and text size, for the client to draw in before\nanything else (accounts.md#appearance)."
+          },
+          "downloads": {
+            "type": "boolean",
+            "description": "Whether it may keep converted downloads: its limits allow downloads\nand conversion both, and the server makes them\n(playback.md#converted-downloads). The web client shows Download\nand the Downloads page only then; false while the limits can't be\nread."
           },
           "id": {
             "type": "string",

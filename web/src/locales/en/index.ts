@@ -17,6 +17,7 @@ import browse from "./browse.json";
 import collections from "./collections.json";
 import common from "./common.json";
 import confirm from "./confirm.json";
+import downloads from "./downloads.json";
 import home from "./home.json";
 import library from "./library.json";
 import myList from "./myList.json";
@@ -54,6 +55,7 @@ export const en = {
   profiles,
   confirm,
   queue,
+  downloads,
 };
 
 /** The words that come with the pages loaded on demand (only their types are read here). */

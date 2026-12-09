@@ -1,0 +1,199 @@
+{
+  "title": "Downloads",
+  "backToDownloads": "Back to Downloads",
+  "goHome": "Go to Home",
+  "download": "Download",
+  "downloadThe": "Download {{title}}",
+  "downloadEpisodes_one": "Download {{count, number}} episode",
+  "downloadEpisodes_other": "Download {{count, number}} episodes",
+  "episodes_one": "{{count, number}} episode",
+  "episodes_other": "{{count, number}} episodes",
+  "downloadAgain": "Download again",
+  "tryAgain": "Try again",
+  "play": "Play",
+  "removeIt": "Remove",
+  "removeHere": "Remove from this device",
+  "removeFrom": "Remove from {{device}}",
+  "removeAll": "Remove all from this device",
+  "cancel": "Cancel",
+  "done": "Done",
+  "cancelDownload": "Cancel the download",
+  "seeAll": "See all downloads",
+  "seeWhatsHere": "See what's here",
+  "size": "Size",
+  "suggested": "Suggested",
+  "for": "For",
+  "audio": "Audio",
+  "subtitles": "Subtitles",
+  "off": "Off",
+  "usualAudio": "The usual audio",
+  "thisDevice": "This device ({{name}})",
+  "anyOfMine": "Any of my devices",
+  "anyDevice": "Any of your devices",
+  "aDevice": "a device",
+  "anotherDevice": "another device",
+  "forAnyOfYours": "For any of your devices",
+  "forDevice": "For {{device}}",
+  "forThis": "this device",
+  "forAny": "the first of your devices to open Bosh",
+  "convertedSoFar": "Converted so far",
+  "downloadedSoFar": "Downloaded so far",
+  "why": {
+    "tv": "This TV’s browser can’t keep downloads.",
+    "homeScreen": "To keep downloads on this iPhone, add Bosh to your Home Screen.",
+    "browser": "This browser can’t keep downloads."
+  },
+  "free": {
+    "here": "{{free}} free on this device.",
+    "other": "{{device}} keeps them where it has room.",
+    "any": "The first of your devices to open Bosh takes it."
+  },
+  "menu": {
+    "film": "Download {{title}}",
+    "season": "Download season {{number}}",
+    "episode": "Download this episode"
+  },
+  "season": {
+    "title": "Season {{number}}",
+    "name": "season {{number}}",
+    "download": "Download season {{number}}",
+    "allHere": "Season {{number}} downloaded",
+    "someHere": "{{done, number}} of {{of, number}} downloaded",
+    "comingToo_one": ", {{count, number}} more coming",
+    "comingToo_other": ", {{count, number}} more coming",
+    "atSize": "{{quality}} · about {{size}}",
+    "downloadOther_one": "Download the other {{count, number}}",
+    "downloadOther_other": "Download the other {{count, number}}",
+    "downloadedLine_one": "{{done, number}} of {{count, number}} episode downloaded",
+    "downloadedLine_other": "{{done, number}} of {{count, number}} episodes downloaded",
+    "hereLine_one": "{{done, number}} of {{count, number}} episode on this device · {{size}}",
+    "hereLine_other": "{{done, number}} of {{count, number}} episodes on this device · {{size}}",
+    "moreComing_one": "{{count, number}} more coming to this device.",
+    "moreComing_other": "{{count, number}} more coming to this device.",
+    "onThisDevice": "Episodes on this device",
+    "remove": "Remove season {{number}} from this device"
+  },
+  "queued": {
+    "one": "{{title}} queued for {{device}}.",
+    "episodes_one": "{{count, number}} episode queued for {{device}}.",
+    "episodes_other": "{{count, number}} episodes queued for {{device}}."
+  },
+  "ask": {
+    "question": "Get a notification when downloads are ready to collect?",
+    "allow": "Allow",
+    "notNow": "Not now",
+    "on": "Notifications on.",
+    "off": "No notifications. Turn them on in Downloads."
+  },
+  "state": {
+    "queued": "Queued",
+    "queuedFor": "Queued for {{device}}",
+    "converting": "Converting",
+    "convertingFor": "Converting for {{device}}",
+    "waitingAny": "Waiting for a device",
+    "waitingFor": "Waiting for {{device}}",
+    "collecting": "Downloading",
+    "room": "Needs room",
+    "here": "Downloaded",
+    "on": "On {{device}}",
+    "expired": "Expired",
+    "failed": "Download failed"
+  },
+  "line": {
+    "queued": "Waiting its turn to be converted on the server.",
+    "converting": "Converting on the server · {{pct, number}}%",
+    "waitingAny": "Ready. The first of your devices to open Bosh takes it.",
+    "waitingFor": "Ready. It comes to {{device}} the next time Bosh opens there.",
+    "collecting": "Downloading · {{got}} of {{of}}",
+    "room": "Needs {{needs}}, and this device has {{free}} free. Remove a download to make room.",
+    "here": "On this device · {{quality}} · {{size}}",
+    "on": "On {{device}} · {{quality}}",
+    "expired": "This device hadn’t reached Bosh for 30 days, so it can’t play."
+  },
+  "failed": {
+    "conversion": "The server couldn’t convert it.",
+    "copyGone": "The copy it was made from is no longer in the library.",
+    "notAllowed": "Downloads aren’t allowed for this profile any more.",
+    "device": "The device couldn’t keep it.",
+    "other": "It couldn’t be downloaded."
+  },
+  "none": {
+    "insecure": "Downloads need Bosh at a secure (https://) address.",
+    "off": "Downloads are off for {{name}}.",
+    "tv": "This TV’s browser can’t keep downloads. To send one to a phone or a computer, choose Download on a film or an episode.",
+    "homeScreen": "To keep downloads on this iPhone, add Bosh to your Home Screen. To send one to another device, choose Download on a film or an episode.",
+    "browser": "This browser can’t keep downloads. To send one to another device, choose Download on a film or an episode."
+  },
+  "storage": {
+    "title": "Storage",
+    "usedBy": "used by Bosh",
+    "free": "{{free}} free",
+    "label": "{{used}} used by Bosh, {{free}} free",
+    "used": "{{used}} used by Bosh",
+    "unkept": "This browser may remove downloads when the device is short of space.",
+    "notify": "Notify me when downloads are ready",
+    "notifyOff": "Notifications off.",
+    "blocked": "Blocked in this browser’s settings."
+  },
+  "empty": {
+    "title": "Nothing downloaded yet.",
+    "line": "Choose Download on a film or an episode to watch it without Bosh."
+  },
+  "section": {
+    "here": "On this device",
+    "coming": "Coming to this device",
+    "others": "For other devices",
+    "ended": "Expired and failed"
+  },
+  "group": {
+    "line_one": "Season {{season}} · {{count, number}} episode · {{size}}",
+    "line_other": "Season {{season}} · {{count, number}} episodes · {{size}}",
+    "remove": "Remove season"
+  },
+  "row": {
+    "play": "Play {{title}}",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "expires_one": "Expires in {{count, number}} day",
+    "expires_other": "Expires in {{count, number}} days",
+    "expiresOffline_one": "Expires in {{count, number}} day unless Bosh is reached",
+    "expiresOffline_other": "Expires in {{count, number}} days unless Bosh is reached",
+    "expired": "Expired: this device hadn’t reached Bosh for 30 days",
+    "stoppedAt": "Downloaded {{pct, number}}%",
+    "anyWaiting": "Any of your devices · Waiting for one to open Bosh",
+    "anyState": "Any of your devices · {{state}}",
+    "otherState": "{{device}} · {{state}}",
+    "forWord": "for"
+  },
+  "remove": {
+    "title": "Remove {{what}} from this device?",
+    "all": "all {{count, number}} downloads",
+    "season": "season {{number}}",
+    "frees": "This frees {{size}}.",
+    "again_one": "It can be downloaded again while Bosh is reachable.",
+    "again_other": "They can be downloaded again while Bosh is reachable.",
+    "againOnline_one": "Bosh can’t be reached now, so it can’t be downloaded again until it is.",
+    "againOnline_other": "Bosh can’t be reached now, so they can’t be downloaded again until it is.",
+    "it": "Remove",
+    "count_one": "Remove {{count, number}} download",
+    "count_other": "Remove {{count, number}} downloads",
+    "removing": "Removing…"
+  },
+  "said": {
+    "removed": "Removed {{title}}.",
+    "removedCount_one": "Removed {{count, number}} download.",
+    "removedCount_other": "Removed {{count, number}} downloads.",
+    "removedFrom": "{{title}} is removed from {{device}} when it next opens Bosh.",
+    "canceled": "Canceled {{title}}.",
+    "again": "{{title}} asked for again.",
+    "restQueued": "The rest of the season is queued."
+  },
+  "offline": {
+    "unreached": "The server can’t be reached.",
+    "unreachedOwner": "{{owner}}’s server can’t be reached.",
+    "back": "Connected to the server again.",
+    "backOwner": "Connected to {{owner}}’s server again.",
+    "goesOn": "These go on when Bosh is reachable.",
+    "missing": "This download is no longer in this browser’s storage."
+  }
+}

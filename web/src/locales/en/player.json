@@ -181,7 +181,9 @@
     "asItIsFile": "The file as it is",
     "adjusts": "Adjusts to conditions",
     "originalOnly": "This server doesn't convert video, so the Original alone plays.",
-    "smallerOnly": "Only the qualities that make this copy smaller are offered."
+    "smallerOnly": "Only the qualities that make this copy smaller are offered.",
+    "asDownloaded": "{{size}}, as downloaded",
+    "onlyDownloaded": "Only the audio and subtitles downloaded with it."
   },
   "details": {
     "methods": {
@@ -284,7 +286,8 @@
     "audio": "Direct Stream · Audio Transcoding",
     "video": "Video Transcoding",
     "videoAudio": "Video and Audio Transcoding",
-    "label": "How it plays: {{mode}}"
+    "label": "How it plays: {{mode}}",
+    "downloaded": "Downloaded · {{size}}"
   },
   "codecs": {
     "h264": "H.264",

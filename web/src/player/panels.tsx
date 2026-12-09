@@ -123,6 +123,8 @@ export function TracksPanel(props: {
   timing: boolean;
   offset: number;
   onOffset: (seconds: number) => void;
+  /** A line under the tracks: offline, that only those downloaded are there. */
+  note?: string;
 }) {
   const { style } = props;
   const { t } = useTranslation("player");
@@ -169,6 +171,7 @@ export function TracksPanel(props: {
           ))}
         </fieldset>
       </div>
+      {props.note && <p className="p-hint">{props.note}</p>}
       <div className="p-rows">
         <Row
           value={t(`panels.styleValue.${style.color}`, { size: named(style.size) })}
@@ -425,6 +428,60 @@ export function SettingsPanel(props: {
   return (
     <Panel id="p-settings" label={t("panels.settings")} view={props.view}>
       {views[props.view] ?? main}
+    </Panel>
+  );
+}
+
+/**
+ * Settings for a download played offline (DESIGN.md#downloads): speed and
+ * chapters as online; Quality a fact, as downloaded, with no way in; no
+ * How it plays, which is the server's to say.
+ */
+export function OfflineSettingsPanel(props: {
+  view: string;
+  onView: (view: string) => void;
+  onClose: () => void;
+  /** The size it was downloaded at ("720p"). */
+  size: string;
+  rate: number;
+  onRate: (rate: number) => void;
+}) {
+  const { t } = useTranslation("player");
+  const main = (
+    <>
+      <Head title={t("panels.settings")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <div className="p-rows">
+        <p className="p-row p-fact">
+          {t("panels.quality")}
+          <span className="p-value">{t("panels.asDownloaded", { size: props.size })}</span>
+        </p>
+        <Row value={speedLabel(props.rate)} onOpen={() => props.onView("speed")}>
+          {t("panels.speed")}
+        </Row>
+      </div>
+    </>
+  );
+  const speedView = (
+    <>
+      <Head
+        title={t("panels.speed")}
+        back={t("panels.backToSettings")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
+      <fieldset className="p-list">
+        <legend className="sr-only">{t("panels.speed")}</legend>
+        {SPEEDS.map((rate) => (
+          <Option key={rate} name="p-speed" checked={props.rate === rate} onChoose={() => props.onRate(rate)}>
+            {speedLabel(rate)}
+          </Option>
+        ))}
+      </fieldset>
+    </>
+  );
+  return (
+    <Panel id="p-settings" label={t("panels.settings")} view={props.view}>
+      {props.view === "speed" ? speedView : main}
     </Panel>
   );
 }

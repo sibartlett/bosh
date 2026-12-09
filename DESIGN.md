@@ -1676,7 +1676,7 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
 
 ### Downloads
 
-Offline downloads ([web-offline.md](specs/considered/web-offline.md)): a
+Offline downloads ([web.md](specs/web.md#offline-downloads)): a
 converted copy kept inside the app, in the browser's private storage, to
 play with no server. Never a file handed to the device. Asked for on any
 device for the one that keeps it; the queue is the server's, and the

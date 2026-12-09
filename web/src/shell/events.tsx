@@ -39,6 +39,7 @@ import { refreshList, refreshRating } from "../myList/myList";
 import { LIVE_ENDED_EVENT } from "../live/watch";
 import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
+import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -376,6 +377,11 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["moving-in"], exact: true });
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({ queryKey: ["activity", "jobs"] });
+          return;
+        case "conversion_changed":
+          // A download was queued, converted, collected or removed: the controls and Downloads ask again, and this device checks in.
+          void client.invalidateQueries({ queryKey: ["downloads"] });
+          window.dispatchEvent(new Event(DOWNLOADS_CHANGED));
           return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.

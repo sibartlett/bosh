@@ -1,0 +1,455 @@
+// Collecting (specs/web.md#offline-downloads): this device says what it is
+// (`PUT /devices/{id}`), checks in (`GET /devices/{id}/downloads`) as the
+// app opens, comes back online or is shown again, and when the server says
+// a download changed; then does what the check-in says, oldest asked
+// first, one file at a time: collects, keeps, removes. What was played
+// offline goes back first. Chunks are fetched and checked as chunks.ts
+// says; Background Fetch carries a file on with the app closed where the
+// browser has it (background.ts).
+import { useSyncExternalStore } from "react";
+import { api, call, type Me } from "../api";
+import { deviceId } from "../profile";
+import type { components } from "../schema";
+import { FILED, handOver, inBackground } from "./background";
+import { collectChunks, Gone, Mismatch } from "./chunks";
+import { deviceName, noteLastHere } from "./device";
+import {
+  ART,
+  expired,
+  forget,
+  keep,
+  keptOf,
+  keptOfAccount,
+  playedOf,
+  removeFiles,
+  SHOW_ART,
+  sentPlayed,
+  subtitleName,
+  writeFile,
+  type Kept,
+} from "./kept";
+
+type CheckIn = components["schemas"]["CheckInView"];
+type CheckedIn = components["schemas"]["CheckedInDownloadView"];
+type FileToCollect = components["schemas"]["DownloadFileView"];
+
+/** What the page shows of this device's downloads: what's kept, and how collecting goes. */
+export interface Here {
+  /** The profile's kept downloads, the newest asked first. */
+  kept: Kept[];
+  /** Downloads waiting for room here, by id, with the bytes they need. */
+  room: Map<string, number>;
+  /** The one coming now, if any. */
+  collecting: string | null;
+  /** Free here, as the browser says, in bytes; null where it doesn't. */
+  free: number | null;
+  /** Bosh's own use here, in bytes. */
+  used: number;
+  /** Whether the browser promised to keep the site's storage. */
+  persisted: boolean | null;
+  /** Read at least once. */
+  read: boolean;
+}
+
+const empty: Here = {
+  kept: [],
+  room: new Map(),
+  collecting: null,
+  free: null,
+  used: 0,
+  persisted: null,
+  read: false,
+};
+
+let here: Here = empty;
+const watchers = new Set<() => void>();
+const show = (next: Partial<Here>) => {
+  here = { ...here, ...next };
+  watchers.forEach((changed) => changed());
+};
+
+/** This device's downloads now, drawn again as they change. */
+export function useHere(): Here {
+  return useSyncExternalStore(
+    (changed) => {
+      watchers.add(changed);
+      return () => void watchers.delete(changed);
+    },
+    () => here,
+  );
+}
+
+/** Who collects: the profile signed in, on this device. */
+interface Who {
+  account: string;
+  profile: string;
+}
+let who: Who | null = null;
+let running: Promise<void> | null = null;
+let again = false;
+
+/** Reads the profile's kept downloads and the storage again, for the page. */
+export async function readHere(profile = who?.profile): Promise<void> {
+  // No one's downloads (opened offline, with no one signed in here before): none.
+  if (!profile) return show({ ...empty, read: true });
+  const kept = await keptOf(profile).catch(() => [] as Kept[]);
+  let free: number | null = null;
+  try {
+    const estimate = await navigator.storage.estimate();
+    if (estimate.quota !== undefined && estimate.usage !== undefined)
+      free = Math.max(0, estimate.quota - estimate.usage);
+  } catch {
+    // Not said.
+  }
+  let persisted: boolean | null = null;
+  try {
+    persisted = await navigator.storage.persisted();
+  } catch {
+    // Not said.
+  }
+  const used = kept.reduce((sum, k) => sum + Math.min(k.bytes, k.have * k.chunkBytes), 0);
+  show({ kept, free, used, persisted, read: true });
+}
+
+/**
+ * Starts collecting for `me` on this device, which keeps downloads: says
+ * what it is, and checks in now and whenever it should again. Returns the
+ * way to stop.
+ */
+export function startCollecting(me: Me): () => void {
+  who = { account: me.account.id, profile: me.profile.id };
+  // Opened offline later, these are the downloads to show, and whose server it is.
+  noteLastHere({ account: me.account.id, profile: me.profile.id, owner: me.server.owner ?? null });
+  here = empty;
+  void readHere();
+  // Kept by the browser when it's short of room, where it agrees.
+  void navigator.storage
+    ?.persist?.()
+    .then(() => readHere())
+    .catch(() => undefined);
+  const registered = call(
+    api.PUT("/api/v1/devices/{id}", {
+      params: { path: { id: deviceId() } },
+      body: { name: deviceName(), keeps_downloads: true },
+    }),
+  ).then(
+    () => true,
+    () => false,
+  );
+  const wake = () => {
+    void registered.then((ok) => (ok ? checkIn() : undefined));
+  };
+  wake();
+  const shown = () => {
+    if (document.visibilityState === "visible") wake();
+  };
+  window.addEventListener("online", wake);
+  document.addEventListener("visibilitychange", shown);
+  // The worker filed a file fetched in the background (background.ts).
+  const filed = (event: MessageEvent<unknown>) => {
+    if ((event.data as { type?: unknown } | null)?.type === FILED) wake();
+  };
+  navigator.serviceWorker?.addEventListener("message", filed);
+  window.addEventListener(CHANGED, wake);
+  const mine = who;
+  return () => {
+    window.removeEventListener("online", wake);
+    document.removeEventListener("visibilitychange", shown);
+    window.removeEventListener(CHANGED, wake);
+    navigator.serviceWorker?.removeEventListener("message", filed);
+    if (who === mine) who = null;
+  };
+}
+
+/** The event the shell's stream sends on `conversion_changed`: a check-in follows. */
+export const CHANGED = "bosh-downloads-changed";
+
+/** Asks for a check-in: one at a time, and one more if asked meanwhile. */
+export function checkIn(): Promise<void> {
+  if (running) {
+    again = true;
+    return running;
+  }
+  running = (async () => {
+    do {
+      again = false;
+      await checkInOnce().catch(() => undefined);
+    } while (again && who);
+  })().finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function checkInOnce() {
+  const mine = who;
+  if (!mine) return;
+  const device = deviceId();
+  // What was played offline, first.
+  await sendPlayed(mine.profile);
+  const answer: CheckIn = await call(api.GET("/api/v1/devices/{id}/downloads", { params: { path: { id: device } } }));
+  if (who !== mine) return;
+  const kept = new Map((await keptOf(mine.profile)).map((k) => [k.id, k]));
+  const told = new Set<string>();
+  const toCollect: CheckedIn[] = [];
+  for (const entry of answer.downloads) {
+    const id = entry.download.id;
+    told.add(id);
+    const mineHere = kept.get(id);
+    // Removed here while Bosh couldn't be reached: told now.
+    if (mineHere?.state === "removed") {
+      await removedEverywhere(id);
+      await forget(id);
+      continue;
+    }
+    switch (entry.action) {
+      case "collect":
+        toCollect.push(entry);
+        break;
+      case "keep":
+        if (mineHere?.state === "on_device" && !expired(mineHere)) {
+          mineHere.keepUntil = answer.keep_until;
+          await keep(mineHere);
+        } else if (mineHere && expired(mineHere)) {
+          // Its time ran out before this check-in: it goes, and the server hears so.
+          await report(id, "expired");
+          await forget(id);
+        } else if (!mineHere || mineHere.state === "on_device") {
+          // The server thinks it's here, but it isn't (the browser cleared the storage).
+          await report(id, "expired");
+          if (mineHere) await forget(id);
+        }
+        break;
+      case "remove":
+        if (mineHere) await forget(id);
+        await report(id, "removed");
+        break;
+      default:
+        // Waiting, or failed and ended: nothing kept of it stays.
+        if (mineHere && mineHere.state !== "on_device") await forget(id);
+    }
+  }
+  // Kept here, but no longer the server's (canceled, or ended long ago): gone.
+  for (const [id, k] of kept) if (!told.has(id) && k.state !== "on_device") await forget(id);
+  await readHere(mine.profile);
+  for (const entry of toCollect) {
+    if (who !== mine) return;
+    await collect(mine, entry, answer.keep_until);
+  }
+  show({ collecting: null });
+  await readHere(mine.profile);
+}
+
+/** Sends what `profile` played offline, the oldest 500 at a time. */
+async function sendPlayed(profile: string) {
+  const plays = (await playedOf(profile)).slice(0, 500);
+  if (!plays.length) return;
+  await call(
+    api.POST("/api/v1/devices/{id}/played", {
+      params: { path: { id: deviceId() } },
+      body: {
+        plays: plays.map((p) => ({
+          work: p.work,
+          copy: p.copy,
+          position_ms: Math.round(p.positionMs),
+          played_ms: Math.round(p.playedMs),
+          at: Math.min(p.at, Date.now()),
+        })),
+      },
+    }),
+  );
+  await sentPlayed(plays);
+}
+
+/**
+ * Signing out here (specs/web.md#offline-downloads): what was played
+ * offline is sent while the session lasts, then the account's downloads
+ * leave this browser, and opened offline it shows none.
+ */
+export async function leaveHere(account: string): Promise<void> {
+  const mine = who;
+  who = null;
+  if (mine) await sendPlayed(mine.profile).catch(() => undefined);
+  for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) await forget(k.id).catch(() => undefined);
+  noteLastHere(null);
+  here = empty;
+  show({});
+}
+
+/** Tells the server what became of a download here; a refusal (already ended) is fine. */
+async function report(download: string, state: "on_device" | "removed" | "expired" | "failed") {
+  await api
+    .PUT("/api/v1/devices/{id}/downloads/{download}", {
+      params: { path: { id: deviceId(), download } },
+      body: { state },
+    })
+    .catch(() => undefined);
+}
+
+/** Room for `bytes` more here, as the browser says; true where it doesn't say. */
+async function roomFor(bytes: number): Promise<boolean> {
+  try {
+    const { quota, usage } = await navigator.storage.estimate();
+    if (quota === undefined || usage === undefined) return true;
+    return quota - usage >= bytes;
+  } catch {
+    return true;
+  }
+}
+
+/** One download's file, subtitles and pictures, collected; reported once it's whole. */
+async function collect(mine: Who, entry: CheckedIn, keepUntil: number) {
+  const file = entry.file;
+  const d = entry.download;
+  if (!file) return;
+  let k = (await keptOf(mine.profile)).find((x) => x.id === d.id);
+  if (k?.state === "on_device") return report(d.id, "on_device");
+  const total = file.bytes;
+  const need = total - (k ? Math.min(total, k.have * k.chunkBytes) : 0);
+  if (!(await roomFor(need))) {
+    const room = new Map(here.room);
+    room.set(d.id, need);
+    show({ room });
+    return;
+  }
+  if (here.room.has(d.id)) {
+    const room = new Map(here.room);
+    room.delete(d.id);
+    show({ room });
+  }
+  // A file whose chunks changed (made again) starts again.
+  if (k && (k.bytes !== total || k.chunkBytes !== file.chunk_bytes || k.chunks.join() !== file.chunks.join())) {
+    await forget(k.id);
+    k = undefined;
+  }
+  if (!k) {
+    try {
+      k = await describe(mine, d, file, keepUntil);
+    } catch {
+      return;
+    }
+  }
+  show({ collecting: d.id });
+  // Where the browser can carry it on with the app closed, it does, from the start.
+  if (k.have === 0 && (await handOver(k, file.url, total))) return;
+  if (await inBackground(k.id)) return;
+  try {
+    const result = await collectChunks(k, file.url, {
+      progress: () => void readHere(mine.profile),
+      stopped: () => who !== mine,
+    });
+    if (result === "stopped") return;
+    await finish(k, file);
+  } catch (error) {
+    if (error instanceof Mismatch) {
+      await report(d.id, "failed");
+      await forget(d.id);
+    }
+    // Gone (the key ran out) or the network: what came stays, and the next check-in goes on.
+    if (error instanceof Gone) return;
+  }
+}
+
+/** Its subtitles, then the server told it's whole. */
+export async function finish(k: Kept, file: FileToCollect) {
+  for (const subtitle of file.subtitles) {
+    const answer = await fetch(subtitle.url, { cache: "no-store", credentials: "omit" });
+    if (!answer.ok) throw new Error(`subtitles answered ${answer.status}`);
+    await writeFile(k.id, subtitleName(subtitle.track), await answer.blob());
+  }
+  k.state = "on_device";
+  await keep(k);
+  await report(k.id, "on_device");
+  await readHere(k.profile);
+}
+
+/** The record of a download about to be collected: what the page and the player need offline. */
+async function describe(
+  mine: Who,
+  d: components["schemas"]["DownloadView"],
+  file: FileToCollect,
+  keepUntil: number,
+): Promise<Kept> {
+  const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: d.work } } }));
+  const show = work.show ?? null;
+  const k: Kept = {
+    id: d.id,
+    account: mine.account,
+    profile: mine.profile,
+    work: d.work,
+    copy: d.copy,
+    size: d.size,
+    bytes: file.bytes,
+    chunkBytes: file.chunk_bytes,
+    chunks: file.chunks,
+    have: 0,
+    state: "collecting",
+    asked: d.asked,
+    keepUntil,
+    subtitles: file.subtitles.map((s) => ({ track: s.track, language: s.language ?? null })),
+    audio: null,
+    title: work.title,
+    show: show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null,
+    durationMs: work.duration_ms ?? null,
+    resumeMs: work.resume?.position_ms ?? null,
+    art: false,
+    showArt: false,
+  };
+  // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
+  let still = show ? null : (work.poster?.address ?? null);
+  if (show && show.season != null) {
+    const season = await call(
+      api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number: show.season } } }),
+    ).catch(() => null);
+    still = season?.episodes.find((e) => e.id === d.work)?.still?.address ?? work.backdrop?.address ?? null;
+    const showWork = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: show.id } } })).catch(() => null);
+    k.showArt = await keepPicture(k.id, SHOW_ART, showWork?.poster?.address ?? null);
+  }
+  k.art = await keepPicture(k.id, ART, still);
+  await keep(k);
+  return k;
+}
+
+async function keepPicture(id: string, name: string, address: string | null): Promise<boolean> {
+  if (!address) return false;
+  try {
+    const answer = await fetch(address, { credentials: "same-origin" });
+    if (!answer.ok) return false;
+    await writeFile(id, name, await answer.blob());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The person removed a download: canceled on the server (so it isn't
+ * kept as expired), then reported gone from here.
+ */
+async function removedEverywhere(id: string) {
+  await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id } } }).catch(() => undefined);
+  await report(id, "removed");
+}
+
+/**
+ * Removed on this device by the person: its files go at once; the server
+ * is told now, or at the next check-in when it can't be reached.
+ */
+export async function removeHere(k: Kept, reachable: boolean): Promise<void> {
+  if (reachable) {
+    await forget(k.id);
+    await removedEverywhere(k.id);
+  } else {
+    await removeFiles(k.id);
+    await keep({ ...k, state: "removed", have: 0 });
+  }
+  await readHere(k.profile);
+}
+
+/** For tests: forgets who collects and what was shown. */
+export function forgetCollecting() {
+  who = null;
+  running = null;
+  again = false;
+  here = empty;
+}
