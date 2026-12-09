@@ -15,12 +15,12 @@ CREATE TABLE push_keys (
 
 -- A browser's push subscription, one per profile and device: its endpoint
 -- and keys, sealed and bound to the pair. The device is one of the
--- account's download devices, and goes with it. With what the device was
--- last told, for the rules in notifications.md.
+-- account's download devices (playback's, a plain id): one forgotten there
+-- has its subscriptions dropped when the profile next subscribes. With
+-- what the device was last told, for the rules in notifications.md.
 CREATE TABLE push_subscriptions (
     profile_id BLOB NOT NULL REFERENCES profiles (id) ON DELETE CASCADE,
     device_id BLOB NOT NULL,
-    account_id BLOB NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     nonce BLOB NOT NULL,
     sealed BLOB NOT NULL,                  -- the endpoint, p256dh and auth, as JSON
     created INTEGER NOT NULL,
@@ -28,8 +28,5 @@ CREATE TABLE push_subscriptions (
     failed_told INTEGER NOT NULL DEFAULT 0,-- failed downloads up to this time were told
     sent INTEGER NOT NULL DEFAULT 0,       -- when anything was last sent
     nudged INTEGER NOT NULL DEFAULT 0,     -- when the last nudge was sent
-    PRIMARY KEY (profile_id, device_id),
-    FOREIGN KEY (account_id, device_id) REFERENCES download_devices (account_id, id) ON DELETE CASCADE
+    PRIMARY KEY (profile_id, device_id)
 ) WITHOUT ROWID;
-
-CREATE INDEX push_subscriptions_by_device ON push_subscriptions (account_id, device_id);

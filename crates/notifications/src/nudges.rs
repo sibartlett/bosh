@@ -64,8 +64,8 @@ pub struct Told {
 /// What to say.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Say {
-    /// `count` downloads are ready to collect.
-    Ready { count: usize },
+    /// Downloads are ready to collect: all of [`Facts::ready`].
+    Ready,
     /// `count` downloads failed; `why` when they all failed for one reason.
     Failed { count: usize, why: Option<String> },
     /// A collection stopped part-way.
@@ -97,7 +97,7 @@ pub fn due(facts: &Facts, told: Told, now: i64) -> Option<Due> {
         // Failures due now go with it: the Downloads page says which.
         let failed = failed_through.filter(|&at| at <= now.saturating_sub(SETTLE)).unwrap_or(told.failed);
         return Some(Due {
-            say: Say::Ready { count: facts.ready.len() },
+            say: Say::Ready,
             nudge: false,
             told: Told { ready: newest, failed: failed.max(told.failed), sent: now, ..told },
         });
@@ -124,11 +124,7 @@ pub fn due(facts: &Facts, told: Told, now: i64) -> Option<Due> {
     }
     let waiting = told.sent <= long_ago && unseen.iter().any(|&r| r <= told.ready && r > told.nudged);
     if waiting {
-        return Some(Due {
-            say: Say::Ready { count: facts.ready.len() },
-            nudge: true,
-            told: Told { sent: now, nudged: now, ..told },
-        });
+        return Some(Due { say: Say::Ready, nudge: true, told: Told { sent: now, nudged: now, ..told } });
     }
     None
 }
@@ -154,7 +150,7 @@ mod tests {
         f.converting = 0;
         assert_eq!(due(&f, Told::default(), T + 6 * MIN + 30_000), None, "the newest is a moment old");
         let told = due(&f, Told::default(), T + 8 * MIN).unwrap();
-        assert_eq!(told.say, Say::Ready { count: 3 });
+        assert_eq!(told.say, Say::Ready);
         assert!(!told.nudge);
         assert_eq!(due(&f, told.told, T + 9 * MIN), None, "told once");
     }
@@ -165,7 +161,7 @@ mod tests {
         f.ready = vec![T + MIN];
         f.converting = 5;
         assert_eq!(due(&f, Told::default(), T + 10 * MIN), None);
-        assert_eq!(due(&f, Told::default(), T + 16 * MIN).unwrap().say, Say::Ready { count: 1 });
+        assert_eq!(due(&f, Told::default(), T + 16 * MIN).unwrap().say, Say::Ready);
     }
 
     #[test]
@@ -186,12 +182,12 @@ mod tests {
         let told = due(&f, Told::default(), T + 2 * MIN).unwrap().told;
         assert_eq!(due(&f, told, T + 10 * MIN), None, "too soon");
         let nudged = due(&f, told, T + 17 * MIN).unwrap();
-        assert_eq!((nudged.say.clone(), nudged.nudge), (Say::Ready { count: 1 }, true));
+        assert_eq!((nudged.say.clone(), nudged.nudge), (Say::Ready, true));
         assert_eq!(due(&f, nudged.told, T + 10 * 60 * MIN), None, "nothing newer: not told again");
         // Another made later is told, and nudged only once the hours pass.
         f.ready.push(T + 30 * MIN);
         let told = due(&f, nudged.told, T + 32 * MIN).unwrap();
-        assert_eq!((told.say.clone(), told.nudge), (Say::Ready { count: 2 }, false));
+        assert_eq!((told.say.clone(), told.nudge), (Say::Ready, false));
         assert_eq!(due(&f, told.told, T + 60 * MIN), None, "within the hours of the last nudge");
         let again = due(&f, told.told, T + 17 * MIN + NUDGE_EVERY).unwrap();
         assert!(again.nudge);
@@ -233,7 +229,7 @@ mod tests {
         f.ready = vec![T + MIN];
         f.failed = vec![(T + 2 * MIN, "conversion".into())];
         let told = due(&f, Told::default(), T + 5 * MIN).unwrap();
-        assert_eq!(told.say, Say::Ready { count: 1 });
+        assert_eq!(told.say, Say::Ready);
         assert_eq!(due(&f, told.told, T + 6 * MIN), None, "the failure was told with it");
     }
 }

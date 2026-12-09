@@ -329,8 +329,6 @@ pub(crate) struct Inner {
     pub(crate) downloads: OnceLock<playback::Downloads>,
     /// Web push, for the download kinds alone ([`Api::with_push`]).
     pub(crate) push: OnceLock<notifications::Push>,
-    /// Pushes that didn't go, to try again.
-    pub(crate) push_retries: push::Retries,
     /// The logs and their levels, for Settings → Logs ([`Api::with_logs`]).
     pub(crate) logs: OnceLock<server_logs::LogsState>,
     /// Set once the server casts ([`Api::with_casting`]).
@@ -453,7 +451,6 @@ impl Api {
             previews: OnceLock::new(),
             downloads: OnceLock::new(),
             push: OnceLock::new(),
-            push_retries: push::Retries::default(),
             logs: OnceLock::new(),
             casting: OnceLock::new(),
             places: OnceLock::new(),

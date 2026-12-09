@@ -36337,9 +36337,6 @@
             "type": "string",
             "description": "The push service's address: kept sealed, never shown again."
           },
-          "expirationTime": {
-            "description": "What the browser says of when it ends: not used."
-          },
           "keys": {
             "$ref": "#/components/schemas/PushKeysBody"
           }

@@ -5,7 +5,6 @@
 //! what each device has waiting is `playback`'s.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::Json;
@@ -25,10 +24,6 @@ use crate::{AppState, Viewer};
 pub const NUDGES_EVERY: Duration = Duration::from_secs(30);
 /// Failures older than this aren't told: a day.
 const FAILED_WITHIN: i64 = 24 * 60 * 60 * 1000;
-/// A push that didn't go is tried again after this, three times in all
-/// (notifications.md#errors), then given up.
-const RETRY_AFTER: i64 = 20 * 60 * 1000;
-const TRIES: u32 = 3;
 /// Where a notification opens the web client.
 const LINK: &str = "/downloads";
 
@@ -38,10 +33,7 @@ pub(crate) struct PushSubscriptionBody {
     /// The push service's address: kept sealed, never shown again.
     endpoint: String,
     keys: PushKeysBody,
-    /// What the browser says of when it ends: not used.
-    #[serde(default, rename = "expirationTime")]
-    #[allow(dead_code, reason = "taken so toJSON()'s output is taken as it is")]
-    expiration_time: Option<serde_json::Value>,
+    // `expirationTime`, which toJSON() adds, is taken and not used.
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -109,16 +101,16 @@ fn failed(err: &PushError) -> Response {
 /// Whether `device` is one of the account's that keep downloads, for a
 /// profile whose limits allow converted downloads: the only devices
 /// pushed to, for now.
-async fn may_push_to(state: &AppState, viewer: &Viewer, device: Uuid) -> Result<(), Box<Response>> {
+async fn may_push_to(state: &AppState, viewer: &Viewer, device: Uuid) -> Result<Vec<Uuid>, Box<Response>> {
     let effective = crate::profile_limits::effective(state, viewer).await?;
-    if !(effective.playing.downloads && effective.playing.conversion) {
+    if !crate::downloads::allowed(&effective) {
         return Err(Box::new(ApiError::not_found().into_response()));
     }
     let Some(downloads) = state.downloads.get() else {
         return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "notifications.notYet").into_response()));
     };
     match downloads.devices(viewer.account).await {
-        Ok(devices) if devices.iter().any(|d| d.id == device) => Ok(()),
+        Ok(devices) if devices.iter().any(|d| d.id == device) => Ok(devices.into_iter().map(|d| d.id).collect()),
         Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
         Err(err) => Err(Box::new(internal_error!("notifications.unreadable", "devices can't be read: {err}"))),
     }
@@ -191,13 +183,13 @@ pub(crate) async fn subscribe(
         return ApiError::new(ErrorCode::BadRequest, "notifications.notASubscription").into_response();
     };
     let push = take!(push_of(&state));
-    take!(may_push_to(&state, &viewer, body.device).await);
+    let devices = take!(may_push_to(&state, &viewer, body.device).await);
     let subscription = Subscription {
         endpoint: body.subscription.endpoint,
         p256dh: body.subscription.keys.p256dh,
         auth: body.subscription.keys.auth,
     };
-    match push.subscribe(viewer.account, viewer.profile, body.device, &subscription).await {
+    match push.subscribe(viewer.profile, body.device, &devices, &subscription).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
@@ -234,33 +226,6 @@ pub(crate) async fn unsubscribe(
     }
 }
 
-/// A push that didn't go: how many times, and when to try again.
-#[derive(Default)]
-pub(crate) struct Retries(Mutex<HashMap<(Uuid, Uuid), (u32, i64)>>);
-
-impl Retries {
-    fn waiting(&self, key: (Uuid, Uuid), now: i64) -> bool {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).is_some_and(|(_, at)| *at > now)
-    }
-
-    /// One more failure: whether to give up on it.
-    fn failed(&self, key: (Uuid, Uuid), now: i64) -> bool {
-        let mut tries = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let entry = tries.entry(key).or_insert((0, 0));
-        entry.0 += 1;
-        entry.1 = now.saturating_add(RETRY_AFTER);
-        if entry.0 >= TRIES {
-            tries.remove(&key);
-            return true;
-        }
-        false
-    }
-
-    fn went(&self, key: (Uuid, Uuid)) {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&key);
-    }
-}
-
 /// The message pushed: what the web client's service worker shows, opens
 /// and, on Android, starts a Background Fetch from. Never a title, a key
 /// or an address with a key in it (api.md#web-push-messages).
@@ -292,9 +257,11 @@ struct Message {
 fn message(due: &Due, waiting: &playback::downloads::Waiting, language: &str) -> Message {
     let device = waiting.name.as_str();
     let (reason, body, why) = match &due.say {
-        Say::Ready { count } => {
-            ("ready", i18n::Text::new("notifications.pushReady").count(*count as u64).with("device", device), None)
-        }
+        Say::Ready => (
+            "ready",
+            i18n::Text::new("notifications.pushReady").count(waiting.ready.len() as u64).with("device", device),
+            None,
+        ),
         Say::Stalled => ("stalled", i18n::Text::new("notifications.pushStalled").with("device", device), None),
         Say::Failed { count, why } => {
             let count = *count as u64;
@@ -364,7 +331,7 @@ impl crate::Api {
         if subscribed.is_empty() {
             return 0;
         }
-        let now = context::unix_ms(state.context.clock().now());
+        let now = state.context.now_ms();
         let waiting = match downloads.waiting_on_devices(now.saturating_sub(FAILED_WITHIN)).await {
             Ok(waiting) => waiting,
             Err(err) => {
@@ -376,13 +343,7 @@ impl crate::Api {
             waiting.iter().map(|w| ((w.profile, w.device), w)).collect();
         let mut sent = 0;
         for sub in subscribed {
-            let key = (sub.profile, sub.device);
-            // Only the device's own: a subscription of another account's
-            // can't name it (its key is the account and the device).
-            let Some(w) = by_pair.get(&key).filter(|w| w.account == sub.account) else { continue };
-            if state.push_retries.waiting(key, now) {
-                continue;
-            }
+            let Some(w) = by_pair.get(&(sub.profile, sub.device)) else { continue };
             let facts = Facts {
                 seen: w.seen,
                 ready: w.ready.clone(),
@@ -395,19 +356,18 @@ impl crate::Api {
             let message = serde_json::to_value(message(&due, w, language)).unwrap_or_default();
             let keep = match push.send(sub.profile, sub.device, &message).await {
                 Ok(Sent::Delivered) => {
-                    state.push_retries.went(key);
                     sent += 1;
                     true
                 }
-                Ok(Sent::Gone) => false,
-                Ok(Sent::Failed(why)) => {
+                Ok(Sent::Gone | Sent::NotYet) => false,
+                Ok(Sent::Failed { why, gave_up }) => {
                     tracing::info!("a push to a device didn't go: {why}");
                     // Given up after its tries: told, so it isn't sent again.
-                    state.push_retries.failed(key, now)
+                    gave_up
                 }
                 Err(err) => {
                     tracing::warn!("a push to a device can't be sent: {err}");
-                    state.push_retries.failed(key, now)
+                    false
                 }
             };
             if keep && let Err(err) = push.told(sub.profile, sub.device, due.told).await {

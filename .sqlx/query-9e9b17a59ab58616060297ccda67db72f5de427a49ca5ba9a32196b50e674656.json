@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO push_keys (id, nonce, sealed, created) VALUES (1, ?1, ?2, ?3)\n             ON CONFLICT (id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed, created = excluded.created",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "9e9b17a59ab58616060297ccda67db72f5de427a49ca5ba9a32196b50e674656"
+}

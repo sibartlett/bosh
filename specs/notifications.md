@@ -127,8 +127,10 @@ themselves, except where marked:
     of the account's devices (playback.md's, which keep downloads), each
     with its endpoint and keys sealed the same way and bound to the
     pair. Subscribing again on a device replaces its subscription. A
-    device that's forgotten takes its subscriptions with it, and they're
-    never in a backup, as the devices aren't; the key is, so the
+    device that's forgotten has nothing waiting, so nothing is sent to
+    it, and the profile's subscriptions on it are dropped when it next
+    subscribes. Subscriptions are never in a backup, as the devices
+    aren't; the key is, so the
     browsers' subscriptions still hold after a restore.
   - **Push services**: an endpoint must be `https`, on the usual port, at
     a browser's push service: Firebase Cloud Messaging

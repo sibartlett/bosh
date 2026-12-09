@@ -416,7 +416,6 @@ pub struct PlayedOffline {
 /// ([`Downloads::waiting_on_devices`]). Times are milliseconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiting {
-    pub account: Uuid,
     pub profile: Uuid,
     pub device: Uuid,
     /// As the person sees it: "iPhone, Safari".
@@ -1423,7 +1422,7 @@ impl Downloads {
     /// one that took it alone.
     pub async fn waiting_on_devices(&self, failed_since: i64) -> Result<Vec<Waiting>, DbError> {
         let rows = sqlx::query!(
-            r#"SELECT d.account_id AS "account!: Uuid", d.profile_id AS "profile!: Uuid", v.id AS "device!: Uuid",
+            r#"SELECT d.profile_id AS "profile!: Uuid", v.id AS "device!: Uuid",
                       v.name, v.seen, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
                FROM downloads d
                JOIN download_devices v ON v.account_id = d.account_id
@@ -1443,7 +1442,6 @@ impl Downloads {
             let same = waiting.last().is_some_and(|w| w.profile == row.profile && w.device == row.device);
             if !same {
                 waiting.push(Waiting {
-                    account: row.account,
                     profile: row.profile,
                     device: row.device,
                     name: row.name,

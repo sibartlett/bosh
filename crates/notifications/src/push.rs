@@ -5,10 +5,11 @@
 //! RFC 8291, the server named by RFC 8292). A subscription the push
 //! service says is gone (`404`, `410`) is dropped.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -44,6 +45,10 @@ const SIGNED_FOR: Duration = Duration::from_secs(12 * 60 * 60);
 /// A message to a device replaces the one before it still waiting at the
 /// push service: one topic for downloads.
 const TOPIC: &str = "downloads";
+/// A push that didn't go is tried again after this (notifications.md#errors).
+pub const RETRY_AFTER: i64 = 20 * 60 * 1000;
+/// Tries in all before a push is given up.
+pub const TRIES: u32 = 3;
 /// What the VAPID key is sealed to.
 const VAPID_AAD: &[u8] = b"vapid";
 
@@ -177,8 +182,12 @@ pub enum Sent {
     Delivered,
     /// The push service says the subscription is gone: it was dropped.
     Gone,
-    /// It didn't go, and may later: why, without the endpoint.
-    Failed(String),
+    /// It didn't go: why, without the endpoint. Tried again
+    /// [`RETRY_AFTER`] later, [`TRIES`] times in all; `gave_up` on the
+    /// last, and it isn't tried again.
+    Failed { why: String, gave_up: bool },
+    /// An earlier try failed, and the next isn't due yet: nothing was sent.
+    NotYet,
 }
 
 /// Sends a request to a push service: the outside client, or a fake.
@@ -251,12 +260,14 @@ struct Inner {
     transport: Arc<dyn Transport>,
     hosts: Hosts,
     vapid: OnceCell<Vapid>,
+    /// Pushes that didn't go, by profile and device: tries, and when the
+    /// next is due. In memory: a restart tries again at once.
+    retries: Mutex<HashMap<(Uuid, Uuid), (u32, i64)>>,
 }
 
 /// What a device was last told, and its subscription's ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Subscribed {
-    pub account: Uuid,
     pub profile: Uuid,
     pub device: Uuid,
     pub told: crate::Told,
@@ -274,12 +285,13 @@ impl Push {
                 transport,
                 hosts,
                 vapid: OnceCell::new(),
+                retries: Mutex::new(HashMap::new()),
             }),
         }
     }
 
     fn now(&self) -> i64 {
-        context::unix_ms(self.inner.context.clock().now())
+        self.inner.context.now_ms()
     }
 
     /// The server's VAPID key pair: made at first need, and kept.
@@ -291,16 +303,10 @@ impl Push {
         let kept = sqlx::query!("SELECT nonce, sealed FROM push_keys WHERE id = 1")
             .fetch_optional(self.inner.db.read())
             .await?;
-        if let Some(row) = kept {
-            if let Some(vapid) = self.open_vapid(&Sealed { nonce: row.nonce, sealed: row.sealed }) {
-                return Ok(vapid);
-            }
-            // Sealed with another secret.key (a restore without it): a new
-            // pair, and the browsers subscribe again, as their
-            // subscriptions were to the old one and can't be read either.
-            tracing::warn!(
-                "web push's key can't be read with this secret.key: a new one is made, and browsers turn push on again"
-            );
+        if let Some(row) = &kept
+            && let Some(vapid) = self.open_vapid(&Sealed { nonce: row.nonce.clone(), sealed: row.sealed.clone() })
+        {
+            return Ok(vapid);
         }
         // A scalar from the server's random numbers: almost every 32 bytes
         // is one, and the rare one that isn't is drawn again.
@@ -314,26 +320,27 @@ impl Push {
         let sealed = self.inner.seal.seal(self.inner.context.random(), VAPID_AAD, secret.to_bytes().as_slice());
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
-        let unreadable = sqlx::query!("SELECT nonce, sealed FROM push_keys WHERE id = 1")
-            .fetch_optional(&mut *tx)
-            .await?
-            .filter(|row| self.open_vapid(&Sealed { nonce: row.nonce.clone(), sealed: row.sealed.clone() }).is_none());
-        if unreadable.is_some() {
+        if kept.is_some() {
+            // Sealed with another secret.key (a restore without it): a new
+            // pair, and the browsers subscribe again, as their
+            // subscriptions were to the old one and can't be read either.
+            tracing::warn!(
+                "web push's key can't be read with this secret.key: a new one is made, and browsers turn push on again"
+            );
             sqlx::query!("DELETE FROM push_subscriptions").execute(&mut *tx).await?;
-            sqlx::query!("DELETE FROM push_keys").execute(&mut *tx).await?;
         }
-        // Two made at once: the first kept is the one.
+        // The one writer: nothing made another in between.
         sqlx::query!(
-            "INSERT INTO push_keys (id, nonce, sealed, created) VALUES (1, ?1, ?2, ?3) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO push_keys (id, nonce, sealed, created) VALUES (1, ?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed, created = excluded.created",
             sealed.nonce,
             sealed.sealed,
             now
         )
         .execute(&mut *tx)
         .await?;
-        let row = sqlx::query!("SELECT nonce, sealed FROM push_keys WHERE id = 1").fetch_one(&mut *tx).await?;
         tx.commit().await?;
-        self.open_vapid(&Sealed { nonce: row.nonce, sealed: row.sealed }).ok_or(PushError::Unreadable)
+        self.open_vapid(&sealed).ok_or(PushError::Unreadable)
     }
 
     fn open_vapid(&self, sealed: &Sealed) -> Option<Vapid> {
@@ -349,14 +356,16 @@ impl Push {
         Ok(URL_SAFE_NO_PAD.encode(&self.vapid().await?.public))
     }
 
-    /// Keeps `profile`'s subscription on `device`, one of `account`'s
-    /// devices, replacing the one before it there: at most
-    /// [`PER_PROFILE`] a profile. What the device was told is kept.
+    /// Keeps `profile`'s subscription on `device`, replacing the one
+    /// before it there: at most [`PER_PROFILE`] a profile. What the device
+    /// was told is kept. `devices` are the account's devices now, as
+    /// playback has them (the caller checks `device` is one): the
+    /// profile's subscriptions on any other, forgotten since, are dropped.
     pub async fn subscribe(
         &self,
-        account: Uuid,
         profile: Uuid,
         device: Uuid,
+        devices: &[Uuid],
         subscription: &Subscription,
     ) -> Result<(), PushError> {
         subscription.check(&self.inner.hosts)?;
@@ -365,35 +374,36 @@ impl Push {
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         let others = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM push_subscriptions WHERE profile_id = ?1 AND device_id <> ?2"#,
+            r#"SELECT device_id AS "device!: Uuid" FROM push_subscriptions WHERE profile_id = ?1 AND device_id <> ?2"#,
             profile,
             device
         )
-        .fetch_one(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?;
-        if others >= PER_PROFILE {
+        let mut kept = 0;
+        for other in others {
+            if devices.contains(&other) {
+                kept += 1;
+            } else {
+                sqlx::query!("DELETE FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2", profile, other)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        if kept >= PER_PROFILE {
             return Err(PushError::LimitReached);
         }
-        let kept = sqlx::query!(
-            "INSERT INTO push_subscriptions (profile_id, device_id, account_id, nonce, sealed, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (profile_id, device_id) DO UPDATE SET account_id = excluded.account_id,
-                 nonce = excluded.nonce, sealed = excluded.sealed",
+        sqlx::query!(
+            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
             profile,
             device,
-            account,
             sealed.nonce,
             sealed.sealed,
             now
         )
         .execute(&mut *tx)
-        .await;
-        match kept {
-            Ok(_) => {}
-            // The device isn't one of the account's.
-            Err(sqlx::Error::Database(err)) if err.is_foreign_key_violation() => return Err(PushError::NotFound),
-            Err(err) => return Err(err.into()),
-        }
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -425,7 +435,7 @@ impl Push {
     /// Every subscription, with what its device was last told.
     pub async fn all(&self) -> Result<Vec<Subscribed>, PushError> {
         Ok(sqlx::query!(
-            r#"SELECT account_id AS "account!: Uuid", profile_id AS "profile!: Uuid", device_id AS "device!: Uuid",
+            r#"SELECT profile_id AS "profile!: Uuid", device_id AS "device!: Uuid",
                       ready_told, failed_told, sent, nudged
                FROM push_subscriptions ORDER BY profile_id, device_id"#
         )
@@ -433,7 +443,6 @@ impl Push {
         .await?
         .into_iter()
         .map(|r| Subscribed {
-            account: r.account,
             profile: r.profile,
             device: r.device,
             told: crate::Told { ready: r.ready_told, failed: r.failed_told, sent: r.sent, nudged: r.nudged },
@@ -462,8 +471,39 @@ impl Push {
 
     /// Pushes `message` (JSON, encrypted for the browser alone) to
     /// `profile`'s subscription on `device`. A subscription the push
-    /// service says is gone is dropped.
+    /// service says is gone is dropped; a push that fails is tried again
+    /// later (the caller sends it again), and given up after [`TRIES`].
     pub async fn send(&self, profile: Uuid, device: Uuid, message: &serde_json::Value) -> Result<Sent, PushError> {
+        let key = (profile, device);
+        let now = self.now();
+        if self.retries().get(&key).is_some_and(|(_, next)| *next > now) {
+            return Ok(Sent::NotYet);
+        }
+        let sent = self.try_send(profile, device, message).await;
+        let mut retries = self.retries();
+        match sent {
+            Ok(Sent::Failed { why, .. }) => {
+                let tries = retries.entry(key).or_insert((0, 0));
+                tries.0 += 1;
+                tries.1 = now.saturating_add(RETRY_AFTER);
+                let gave_up = tries.0 >= TRIES;
+                if gave_up {
+                    retries.remove(&key);
+                }
+                Ok(Sent::Failed { why, gave_up })
+            }
+            sent => {
+                retries.remove(&key);
+                sent
+            }
+        }
+    }
+
+    fn retries(&self) -> std::sync::MutexGuard<'_, HashMap<(Uuid, Uuid), (u32, i64)>> {
+        self.inner.retries.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    async fn try_send(&self, profile: Uuid, device: Uuid, message: &serde_json::Value) -> Result<Sent, PushError> {
         let body = serde_json::to_vec(message).unwrap_or_default();
         if body.len() > MESSAGE_AT_MOST {
             return Err(PushError::TooLong);
@@ -497,7 +537,9 @@ impl Push {
         // RFC 8291's encryption, with a key pair of its own each time.
         let encrypted = match web_push_native::encrypt(body, &checked.public, &checked.auth) {
             Ok(encrypted) => encrypted,
-            Err(err) => return Ok(Sent::Failed(format!("the message can't be encrypted: {err}"))),
+            Err(err) => {
+                return Ok(Sent::Failed { why: format!("the message can't be encrypted: {err}"), gave_up: false });
+            }
         };
         let headers = vec![
             ("authorization", authorization),
@@ -513,8 +555,8 @@ impl Push {
                 self.unsubscribe(profile, device).await?;
                 Ok(Sent::Gone)
             }
-            Ok(status) => Ok(Sent::Failed(format!("the push service answered {status}"))),
-            Err(why) => Ok(Sent::Failed(why)),
+            Ok(status) => Ok(Sent::Failed { why: format!("the push service answered {status}"), gave_up: false }),
+            Err(why) => Ok(Sent::Failed { why, gave_up: false }),
         }
     }
 
