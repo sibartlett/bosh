@@ -91,6 +91,7 @@ mod show_marks;
 mod shows;
 mod task_runs;
 mod tasks;
+mod trusted_proxies;
 mod watched;
 mod web;
 mod works;
@@ -349,9 +350,8 @@ pub(crate) struct Inner {
     /// What answers in front of the API: set by [`Api::with_front`].
     front: OnceLock<Front>,
     /// The proxies the owner named, whose forwarded headers say who each
-    /// request is from: set by [`Api::with_trusted_proxies`], none
-    /// otherwise.
-    trusted_proxies: OnceLock<Arc<proxies::Trusted>>,
+    /// request is from: set by [`Api::with_proxies`], none otherwise.
+    pub(crate) proxies: OnceLock<proxies::Proxies>,
     /// Whether discovery answers Jellyfin apps: set by
     /// [`Api::with_discovery`].
     pub(crate) discovery: OnceLock<DiscoveryStateOf>,
@@ -460,7 +460,7 @@ impl Api {
             scans: OnceLock::new(),
             pictures: OnceLock::new(),
             front: OnceLock::new(),
-            trusted_proxies: OnceLock::new(),
+            proxies: OnceLock::new(),
             discovery: OnceLock::new(),
             backups: OnceLock::new(),
             moving_in: OnceLock::new(),
@@ -667,7 +667,15 @@ impl Api {
     /// no one else, for who each request is from
     /// ([remote.md](../../../specs/remote.md#setting-it-up)).
     pub fn with_trusted_proxies(self, trusted: proxies::Trusted) -> Self {
-        let _ = self.state.trusted_proxies.set(Arc::new(trusted));
+        let context = self.state.context.clone();
+        self.with_proxies(proxies::Proxies::configured(context, trusted, proxies::SetBy::File))
+    }
+
+    /// Believes the forwarded headers of the proxies `proxies` names at
+    /// each request: the configuration's, or the list Settings → Network
+    /// keeps.
+    pub fn with_proxies(self, proxies: proxies::Proxies) -> Self {
+        let _ = self.state.proxies.set(proxies);
         self
     }
 
@@ -790,8 +798,8 @@ impl Api {
         // answer sends, and to whom, for Activity.
         let router = layers::counted(router, self.state.clone());
         // Outside that: who each request is from, as every route reads it.
-        let trusted = self.state.trusted_proxies.get().cloned().unwrap_or_default();
-        proxies::layer(router, trusted)
+        let proxies = self.state.proxies.get().cloned().unwrap_or_default();
+        proxies::layer(router, proxies)
     }
 
     /// Serves the API on `listener` until [`Api::stop`]; requests already
@@ -1060,6 +1068,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(network::forget_device))
         .routes(routes!(network::list_pairings))
         .routes(routes!(network::forget_pairing))
+        .routes(routes!(trusted_proxies::get_proxies, trusted_proxies::add_proxies, trusted_proxies::remove_proxy))
         .routes(routes!(places::get_places, places::change_places))
         .routes(routes!(places::update_places))
 }

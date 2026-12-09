@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM proxies_trusted WHERE network = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c6e438263c87c5b695ce4da028a24ecaf3a1b24fa47585c18326a2cae9ded310"
+}

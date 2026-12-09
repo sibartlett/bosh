@@ -29,7 +29,7 @@
     },
     "network": {
       "name": "Network",
-      "line": "Casting, and places for addresses."
+      "line": "The proxies in front of Bosh, casting, and places for addresses."
     },
     "connections": {
       "name": "Connections",

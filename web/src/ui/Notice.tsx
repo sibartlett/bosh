@@ -1,7 +1,8 @@
 // Notices (DESIGN.md#notices): an icon, a bold first sentence and what to
 // do. Good news on `tint`; trouble (busy, offline, waiting) on `well`;
 // problems (wrong, refused, unavailable) on `danger-soft`; a caution to
-// stop and decide (an app asking from outside the home) on `caution-soft`.
+// stop and decide (an app asking from outside the home) on `caution-soft`;
+// a question to answer, not a fault (a proxy to trust), on `tint-soft`.
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useOutletContext } from "react-router";
@@ -11,13 +12,14 @@ import { Button, buttonClass } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 
-export type NoticeTone = "good" | "trouble" | "problem" | "caution";
+export type NoticeTone = "good" | "trouble" | "problem" | "caution" | "question";
 
 const tones: Record<NoticeTone, [string, IconName]> = {
   good: ["bg-tint text-primary-strong", "check"],
   trouble: ["bg-well text-ink", "clock"],
   problem: ["bg-danger-soft text-ink", "alert"],
   caution: ["border border-caution/40 bg-caution-soft text-ink", "alert"],
+  question: ["bg-tint-soft text-ink", "info"],
 };
 
 export function Notice(props: {
@@ -48,6 +50,7 @@ export function Notice(props: {
           "mt-0.5 size-5",
           props.tone === "problem" && "text-danger",
           props.tone === "caution" && "text-caution",
+          props.tone === "question" && "text-primary-strong",
         )}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-1">

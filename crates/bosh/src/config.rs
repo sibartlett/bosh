@@ -55,8 +55,8 @@ pub struct Flags {
     #[arg(long, env = "BOSH_FFPROBE", value_name = "PROGRAM", global = true)]
     pub ffprobe: Option<PathBuf>,
 
-    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`) [default: none]
-    #[arg(long, env = "BOSH_TRUSTED_PROXIES", value_name = "ADDRESSES", global = true)]
+    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`); set here, Settings → Network only shows them [default: the list Settings → Network keeps, none at first]
+    #[arg(long, env = TRUSTED_PROXIES_VAR, value_name = "ADDRESSES", global = true)]
     pub trusted_proxies: Option<String>,
 }
 
@@ -105,9 +105,10 @@ pub struct Config {
     /// in place of DB-IP's downloaded one; from the data folder when relative.
     pub places_file: Option<PathBuf>,
     /// The reverse proxies whose forwarded headers are believed
-    /// ([remote.md](../../../specs/remote.md#setting-it-up)): none unless
-    /// named.
-    pub trusted_proxies: proxies::Trusted,
+    /// ([remote.md](../../../specs/remote.md#named-proxies)), and what set
+    /// them: when none of the file, the environment or a flag names a
+    /// list, Settings → Network keeps it.
+    pub trusted_proxies: Option<(proxies::Trusted, proxies::SetBy)>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -141,11 +142,11 @@ impl Config {
             Some(value) => parse_listen(value)?,
             None => SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), DEFAULT_PORT),
         };
-        let trusted_proxies = match (&flags.trusted_proxies, &file.trusted_proxies) {
-            (Some(list), _) => proxies::Trusted::parse(list)?,
-            (None, Some(list)) => list.iter().map(|one| one.parse::<proxies::Network>()).collect::<Result<_, _>>()?,
-            (None, None) => proxies::Trusted::default(),
-        };
+        let trusted_proxies = trusted_proxies(
+            flags.trusted_proxies.as_deref(),
+            std::env::var(TRUSTED_PROXIES_VAR).ok().as_deref(),
+            file.trusted_proxies.as_deref(),
+        )?;
         Ok(Self {
             listen,
             trusted_proxies,
@@ -159,6 +160,37 @@ impl Config {
             places_file: file.places_file.map(|p| if p.is_absolute() { p } else { data_dir.join(p) }),
             data_dir,
         })
+    }
+}
+
+/// The environment variable that names the trusted proxies.
+const TRUSTED_PROXIES_VAR: &str = "BOSH_TRUSTED_PROXIES";
+
+/// The trusted proxies from `given` (a flag, or the environment's `env`
+/// that clap gave it), else the file's `listed`, and which set them; none
+/// when none names one (an empty one doesn't), for Settings to keep.
+fn trusted_proxies(
+    given: Option<&str>,
+    env: Option<&str>,
+    listed: Option<&[String]>,
+) -> Result<Option<(proxies::Trusted, proxies::SetBy)>, ConfigError> {
+    // clap gives the environment's value as the flag's when no flag is
+    // passed; a flag passed empty sets nothing, so the environment's does.
+    let named = |list: &&str| !list.trim().is_empty();
+    let set = match (given.filter(named), env.filter(named)) {
+        (Some(given), env) if env != Some(given) => Some((given, proxies::SetBy::Flag)),
+        (_, Some(env)) => Some((env, proxies::SetBy::Environment)),
+        _ => None,
+    };
+    if let Some((list, set_by)) = set {
+        return Ok(Some((proxies::Trusted::parse(list)?, set_by)));
+    }
+    match listed {
+        Some(listed) if !listed.is_empty() => {
+            let trusted = listed.iter().map(|one| one.parse::<proxies::Network>()).collect::<Result<_, _>>()?;
+            Ok(Some((trusted, proxies::SetBy::File)))
+        }
+        _ => Ok(None),
     }
 }
 
@@ -311,13 +343,28 @@ mod tests {
 
     #[test]
     fn trusted_proxies_from_the_file_or_a_flag() {
+        use proxies::SetBy;
         let dir = tempfile::tempdir().unwrap();
-        assert!(Config::resolve(&flags(dir.path())).unwrap().trusted_proxies.is_empty(), "none by default");
+        assert_eq!(Config::resolve(&flags(dir.path())).unwrap().trusted_proxies, None, "Settings keeps them");
         std::fs::write(dir.path().join(FILE_NAME), "trusted_proxies = [\"127.0.0.1\", \"fd00::/8\"]\n").unwrap();
         let config = Config::resolve(&flags(dir.path())).unwrap();
-        assert_eq!(config.trusted_proxies, proxies::Trusted::parse("127.0.0.1, fd00::/8").unwrap());
+        let file = (proxies::Trusted::parse("127.0.0.1, fd00::/8").unwrap(), SetBy::File);
+        assert_eq!(config.trusted_proxies, Some(file.clone()));
         let flag = Flags { trusted_proxies: Some("10.0.0.0/8,::1".into()), ..flags(dir.path()) };
-        assert_eq!(Config::resolve(&flag).unwrap().trusted_proxies, proxies::Trusted::parse("10.0.0.0/8 ::1").unwrap());
+        let flagged = (proxies::Trusted::parse("10.0.0.0/8 ::1").unwrap(), SetBy::Flag);
+        assert_eq!(Config::resolve(&flag).unwrap().trusted_proxies, Some(flagged));
+        let list = proxies::Trusted::parse("::1").unwrap();
+        assert_eq!(trusted_proxies(Some("::1"), Some("::1"), None).unwrap(), Some((list, SetBy::Environment)));
+        assert_eq!(trusted_proxies(Some(" "), Some(" "), None).unwrap(), None, "an empty one names none");
+        assert_eq!(trusted_proxies(None, None, Some(&[])).unwrap(), None);
+        let env = proxies::Trusted::parse("10.0.0.2").unwrap();
+        assert_eq!(
+            trusted_proxies(Some(""), Some("10.0.0.2"), None).unwrap(),
+            Some((env, SetBy::Environment)),
+            "a flag passed empty leaves the environment's"
+        );
+        let empty = Flags { trusted_proxies: Some(String::new()), ..flags(dir.path()) };
+        assert_eq!(Config::resolve(&empty).unwrap().trusted_proxies, Some(file), "the file's, then");
         let bad = Flags { trusted_proxies: Some("10.0.0.0/8, proxy.example.org".into()), ..flags(dir.path()) };
         let err = Config::resolve(&bad).unwrap_err();
         assert!(matches!(err, ConfigError::TrustedProxies(_)), "{err}");

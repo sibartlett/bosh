@@ -264,6 +264,7 @@ Every answer that isn't a success carries:
 | `unavailable` | 503 | Starting, shutting down, or a part it needs is down (the transcoder) |
 | `other_profile` | 403 | Remote control: the player is on another profile of the account ([Remote control](#remote-control)) |
 | `not_supported` | 422 | Remote control: the target can't be told that |
+| `on_the_internet` | 409 | Trusting a reverse proxy on the internet needs the owner's confirmation, sent with the request; `details.networks` says which ([remote.md](remote.md#named-proxies)) |
 
 ## Listings
 
@@ -306,6 +307,7 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
   - a profile's playlists: at most 500;
   - connections, integrations, metadata candidates, network devices: a
     handful, or a provider's few answers;
+  - trusted proxies: at most 64;
   - Live TV's rules, providers, groups and guides: set by hand, a few each;
     `/live/schedule` is a window of at most 15 days, at most 500;
   - Live TV's channels, guide and lineup page with `cursor` rather than

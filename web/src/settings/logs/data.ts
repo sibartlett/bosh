@@ -23,6 +23,7 @@ export const AREAS: Record<LogName, string[]> = {
     "backups",
     "connections",
     "database",
+    "settings",
     "server",
   ],
   transcoder: ["streams", "probing", "previews", "hardware", "ffmpeg"],

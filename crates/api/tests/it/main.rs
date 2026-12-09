@@ -27,6 +27,7 @@ mod paging;
 mod people;
 mod places;
 mod play;
+mod proxies_setting;
 mod push;
 mod queue;
 mod remote;

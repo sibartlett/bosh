@@ -515,6 +515,28 @@
     "cantPlace": "The keys couldn't be put in place.",
     "waiting": "The server is waiting for its backup's keys. Open the web client."
   },
+  "proxies": {
+    "ownerOnly": "Only the owner changes the trusted proxies.",
+    "setBy": "The server's configuration sets the trusted proxies, so they're changed there.",
+    "unavailable": "The trusted proxies can't be changed now. Try again.",
+    "unreadable": "The trusted proxies couldn't be read or written.",
+    "notSent": "That isn't a change to the trusted proxies.",
+    "notListed": "That isn't on the list.",
+    "onTheInternet": "Trusting an address on the internet needs confirming.",
+    "refused": {
+      "nothing": "Type an address or a network.",
+      "notAnAddress": "That isn't an address or a network. Try one like 192.168.1.2 or 172.18.0.0/16.",
+      "everyone": "Bosh can't trust every address: anyone could then say who they are. Add the proxy's own address.",
+      "tooWide": "{{entry}} covers about {{millions}} million addresses on the internet, too many to all be your proxies. Add the proxy's own address.",
+      "tooWideV6": "{{entry}} covers a vast share of the addresses on the internet, too many to all be your proxies. Add the proxy's own address.",
+      "home": "{{entry}} is your whole home network: everyone at home would count as a proxy and seem to be away. Add the proxy's own address.",
+      "holdsHome": "{{entry}} holds your whole home network: everyone at home would count as a proxy and seem to be away. Add the proxy's own address.",
+      "listed": "{{entry}} is already on the list.",
+      "twice": "{{entry}} is in what you typed twice.",
+      "tooMany": "The list holds {{most}} at most. Remove one first, or trust a network that holds several.",
+      "named": "{{entry}}: {{why}}"
+    }
+  },
   "casting": {
     "forHousehold": "Casting to the network's devices is for the household's accounts.",
     "accountUnreadable": "Your account couldn't be read.",

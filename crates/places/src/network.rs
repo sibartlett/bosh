@@ -58,6 +58,10 @@ pub struct Home {
     /// This computer's own addresses, all but loopback: its Tailscale,
     /// public and link-local ones too, which no subnet above holds.
     pub own: Vec<IpAddr>,
+    /// Those of `subnets` that are this computer's bridges for containers
+    /// and virtual machines (`docker0`, `br-…`, `virbr0`), which hold no
+    /// one's home: a proxy's network among them may be trusted whole.
+    pub bridges: Vec<Subnet>,
 }
 
 impl Home {
@@ -72,27 +76,42 @@ impl Home {
         let mut subnets = Vec::new();
         let mut own_v4 = Vec::new();
         let mut own = Vec::new();
+        let mut bridges = Vec::new();
         for interface in interfaces.iter().filter(|i| !i.is_loopback()) {
             own.push(interface.ip());
-            match &interface.addr {
+            let subnet = match &interface.addr {
                 if_addrs::IfAddr::V4(v4) => {
                     own_v4.push(v4.ip);
-                    if v4.ip.is_private() {
-                        subnets.push(Subnet { address: IpAddr::V4(v4.ip), prefix: prefix_v4(v4.netmask) });
-                    }
+                    v4.ip.is_private().then(|| Subnet { address: IpAddr::V4(v4.ip), prefix: prefix_v4(v4.netmask) })
                 }
                 if_addrs::IfAddr::V6(v6) => {
                     let first = v6.ip.segments()[0];
-                    if (first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip) {
-                        subnets.push(Subnet { address: IpAddr::V6(v6.ip), prefix: prefix_v6(v6.netmask) });
-                    }
+                    ((first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip))
+                        .then(|| Subnet { address: IpAddr::V6(v6.ip), prefix: prefix_v6(v6.netmask) })
                 }
+            };
+            if let Some(subnet) = subnet {
+                if is_bridge(&interface.name) {
+                    bridges.push(subnet);
+                }
+                subnets.push(subnet);
             }
         }
         let docker = std::path::Path::new("/.dockerenv").exists();
         let podman = std::path::Path::new("/run/.containerenv").exists();
-        Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman), own }
+        Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman), own, bridges }
     }
+}
+
+/// Whether an interface named `name` is a bridge for containers or virtual
+/// machines, as Docker, Podman, libvirt, LXD and Incus name theirs.
+fn is_bridge(name: &str) -> bool {
+    // Docker names a network's bridge `br-` and 12 hex digits of its id; a
+    // LAN bridge such as OpenWrt's `br-lan` isn't one.
+    let docker_network =
+        name.strip_prefix("br-").is_some_and(|id| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+    docker_network
+        || ["docker", "virbr", "podman", "cni", "lxdbr", "lxcbr", "incusbr"].iter().any(|start| name.starts_with(start))
 }
 
 /// Whether `own` (not loopback) are all a bridge network's, as a
@@ -150,6 +169,16 @@ pub fn network(ip: IpAddr, home: &Home) -> Network {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bridge_is_a_containers_or_a_virtual_machines_not_the_lan() {
+        for name in ["docker0", "br-0123456789ab", "virbr0", "podman0", "cni0", "lxdbr0", "lxcbr0", "incusbr0"] {
+            assert!(super::is_bridge(name), "{name}");
+        }
+        for name in ["br-lan", "br-home", "br0", "eth0", "en0"] {
+            assert!(!super::is_bridge(name), "{name}");
+        }
+    }
+
     use super::*;
 
     fn ip(s: &str) -> IpAddr {
@@ -164,6 +193,7 @@ mod tests {
             ],
             bridged: false,
             own: vec![ip("100.101.102.103")],
+            bridges: Vec::new(),
         }
     }
 
@@ -206,7 +236,7 @@ mod tests {
     #[test]
     fn in_a_containers_bridge_network_every_private_address_is_home() {
         let bridged =
-            Home { subnets: vec![Subnet { address: ip("172.17.0.2"), prefix: 16 }], bridged: true, own: Vec::new() };
+            Home { subnets: vec![Subnet { address: ip("172.17.0.2"), prefix: 16 }], bridged: true, ..Home::default() };
         assert_eq!(network(ip("192.168.1.34"), &bridged), Network::Home);
         assert_eq!(network(ip("10.8.0.6"), &bridged), Network::Home);
         assert_eq!(network(ip("100.64.0.1"), &bridged), Network::Tailscale);

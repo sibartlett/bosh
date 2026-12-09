@@ -57,7 +57,7 @@ async fn server() -> Server {
     let home = Home {
         subnets: vec![Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }],
         bridged: false,
-        own: Vec::new(),
+        ..Home::default()
     };
     let options = Options { home: Some(home), ..Options::new(dir.path().join("places")) };
     let places = Places::new(context.clone(), db.clone(), http, options);

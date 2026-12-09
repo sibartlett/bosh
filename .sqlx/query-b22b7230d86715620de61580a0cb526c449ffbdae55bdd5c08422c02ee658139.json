@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT network FROM proxies_trusted",
+  "describe": {
+    "columns": [
+      {
+        "name": "network",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "proxies_trusted",
+            "name": "network"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b22b7230d86715620de61580a0cb526c449ffbdae55bdd5c08422c02ee658139"
+}

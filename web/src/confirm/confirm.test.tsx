@@ -23,6 +23,10 @@ function asking(more: Record<string, Handler> = {}) {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/network/settings": admin(() => ({ status: 200, body: status })),
     "GET /api/v1/network/devices": admin(() => ({ status: 200, body: [] })),
+    "GET /api/v1/network/proxies": admin(() => ({
+      status: 200,
+      body: { set_by: null, changes: true, owner: "Sam", proxies: [], suggested: null, you: null },
+    })),
     "GET /api/v1/network/airplay-pairings": admin(() => ({ status: 200, body: [] })),
     "GET /api/v1/network/places": admin(() => ({
       status: 200,
@@ -194,7 +198,9 @@ test("opened again while too many tries still wait, it says so", async () => {
   expect(await within(dialog).findByText("Too many tries. Try again in 14 minutes.")).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  // Both the proxies and the rest of Network wait on it: either asks again.
+  const [again] = await screen.findAllByRole("button", { name: "Try again" });
+  await userEvent.click(again as HTMLElement);
   dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
   expect(within(dialog).getByText("Too many tries. Try again in 14 minutes.")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Confirm" }).getAttribute("aria-disabled")).toBe("true");

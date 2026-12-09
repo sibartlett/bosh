@@ -4121,10 +4121,15 @@ name = "proxies"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "context",
+ "db",
+ "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tower",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

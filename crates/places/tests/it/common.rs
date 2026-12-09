@@ -75,7 +75,7 @@ pub fn home() -> Home {
     Home {
         subnets: vec![Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }],
         bridged: false,
-        own: Vec::new(),
+        ..Home::default()
     }
 }
 

@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT network, confirmed_by AS \"confirmed_by: Uuid\", confirmed_at\n           FROM proxies_trusted ORDER BY added, network",
+  "describe": {
+    "columns": [
+      {
+        "name": "network",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "proxies_trusted",
+            "name": "network"
+          }
+        }
+      },
+      {
+        "name": "confirmed_by: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "proxies_trusted",
+            "name": "confirmed_by"
+          }
+        }
+      },
+      {
+        "name": "confirmed_at",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "proxies_trusted",
+            "name": "confirmed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "5b2255bfeeadc39841bfa36ab2767f647a4fb3665b78524301b20df0bbd6f5ea"
+}

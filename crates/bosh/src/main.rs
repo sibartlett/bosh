@@ -598,6 +598,16 @@ fn run_once(
         casting.follow_owners(owner_changes);
         // Channels cast as viewers of Live TV's (casting.md#live-tv).
         casting.serve_live(tuning.clone());
+        // The reverse proxies whose forwarded headers are believed
+        // (remote.md#named-proxies): the configuration's, else the list
+        // Settings → Network keeps, read as each request comes.
+        let trusted_proxies = match config.trusted_proxies.clone() {
+            Some((trusted, set_by)) => proxies::Proxies::configured(context.clone(), trusted, set_by),
+            None => proxies::Proxies::kept(context.clone(), db.clone()).await.unwrap_or_else(|err| {
+                tracing::error!("the trusted proxies can't be read, so none are trusted for now: {err}");
+                proxies::Proxies::default()
+            }),
+        };
         let api = api::Api::new(
             context.clone(),
             db.clone(),
@@ -621,7 +631,7 @@ fn run_once(
         .with_tuning(tuning.clone())
         .with_recordings(recordings.clone())
         .with_previews(previews.clone())
-        .with_trusted_proxies(config.trusted_proxies.clone())
+        .with_proxies(trusted_proxies)
         .with_downloads(downloads);
         // Web push, for downloads' notifications alone for now
         // (notifications.md#downloads-by-web-push): its keys sealed with
