@@ -14,7 +14,7 @@ import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
 import { announce, AskFirst, Icon, Menu, Problem } from "../ui";
 import { useAccess } from "./access";
-import { checkIn, removeHere, useHere, type Here } from "./collector";
+import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
   devicesQuery,
   downloadsQuery,
@@ -368,10 +368,8 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
   }, [props.devices, keeps, me, t]);
   const [device, setDevice] = useState<string>(targets[0]!.id);
   const copies = (detail.data?.copies ?? []).filter((c) => c.available);
-  const best = copies.reduce<(typeof copies)[number] | null>(
-    (top, c) => (!top || (c.height ?? 0) > (top.height ?? 0) ? c : top),
-    null,
-  );
+  // The copy converted: the one the server would choose (the first offered), named for a single work.
+  const best = copies[0] ?? null;
   const offered = sizesFor(best?.width, best?.height);
   const [smooth, setSmooth] = useState<Set<Size> | null>(null);
   useEffect(() => {
@@ -423,6 +421,7 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
         api.POST("/api/v1/conversions", {
           body: {
             works: subject.works,
+            ...(subject.works.length === 1 && best ? { copy: best.id } : {}),
             size: chosen,
             audio: (audio ?? usualAudio) || null,
             subtitles: (subs ?? usualSubs) ? [(subs ?? usualSubs)!] : [],
@@ -648,15 +647,7 @@ function Status(props: {
     }
   };
   const cancel = () => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
-  const again = async () => {
-    await call(
-      api.POST("/api/v1/conversions", {
-        body: { works: [d.work], size: d.size, device: d.device ?? "any", subtitles: [] },
-      }),
-    );
-    await cancel().catch(() => undefined);
-    if (forHere(d)) void checkIn();
-  };
+  const again = () => askAgain(d, s.kept);
   const name = props.subject.kind === "episode" ? props.subject.title.split(" · ").pop()! : props.subject.title;
   const otherName =
     (d.device ?? d.collector) ? (props.devices?.find((x) => x.id === (d.device ?? d.collector))?.name ?? null) : null;
@@ -803,7 +794,8 @@ function SeasonStatus(props: {
   const here = props.mine.map((d) => seen(d, props.here)).filter((s) => s.shown === "on_device" && s.mine && s.kept);
   const bytes = here.reduce((sum, s) => sum + (s.kept?.bytes ?? 0), 0);
   const size = props.like?.size ?? "720p";
-  const device = props.like?.device ?? (props.keeps ? deviceId() : "any");
+  // As the season's others were asked for: a device, or any of them.
+  const device = props.like ? (props.like.device ?? "any") : props.keeps ? deviceId() : "any";
   const rest = subject.works.length;
   const downloadRest = async () => {
     setBusy(true);

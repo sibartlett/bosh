@@ -68,6 +68,8 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
       if (gone) return;
       const now = playableHere(all, props.work);
       setFound(now);
+      // Subtitles stay on into the next episode where it has the same track.
+      setSubtitles((was) => (now.kept?.subtitles.some((s) => s.track === was) ? was : null));
       if (!now.kept) return;
       const file = await wholeFile(now.kept);
       if (gone) return;
@@ -159,7 +161,7 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
       gone = true;
       track.mode = "disabled";
     };
-  }, [kept, subtitles, t]);
+  }, [kept, src, subtitles, t]);
 
   useEffect(() => {
     const v = video.current;

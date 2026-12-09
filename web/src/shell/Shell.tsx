@@ -97,9 +97,10 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const libraries = useQuery(librariesQuery);
   const live = useLiveEntry();
   // Downloads, where this device keeps them: in the navigation, and
-  // collected while Bosh is open (downloads/collector.ts).
-  const downloads = useAccess().page;
-  useEffect(() => (downloads ? startCollecting(me) : undefined), [downloads, me.account.id, me.profile.id]);
+  // collected while Bosh is open (downloads/collector.ts), even where the
+  // profile may no longer download: its check-in says what to remove.
+  const { page: downloads, collects } = useAccess();
+  useEffect(() => (collects ? startCollecting(me) : undefined), [collects, me.account.id, me.profile.id]);
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to
   // the sign-in page.

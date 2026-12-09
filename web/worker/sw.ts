@@ -18,7 +18,13 @@ import {
   type Place,
   within,
 } from "../src/offline/keep";
-import { downloadOf, fileBackground, FILED, type BackgroundFetchRegistrationLike } from "../src/downloads/background";
+import {
+  ASK_FILES,
+  downloadOf,
+  fileBackground,
+  FILED,
+  type BackgroundFetchRegistrationLike,
+} from "../src/downloads/background";
 
 declare const self: ServiceWorkerGlobalScope;
 declare const BUILD: Build;
@@ -71,6 +77,10 @@ for (const type of ["backgroundfetchfail", "backgroundfetchabort"]) {
     if (downloadOf(fetched.registration.id)) fetched.waitUntil(tellPages());
   });
 }
+// A page asking whether this worker files what the browser fetches: it does.
+self.addEventListener("message", (event) => {
+  if ((event.data as { type?: unknown } | null)?.type === ASK_FILES) event.ports[0]?.postMessage(true);
+});
 // Its notification, tapped: Bosh at Downloads.
 self.addEventListener("backgroundfetchclick", (event) => {
   const fetched = event as BackgroundFetched;

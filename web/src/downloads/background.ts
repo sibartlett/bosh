@@ -11,6 +11,8 @@ import { keptById, type Kept } from "./kept";
 
 /** What the worker tells the pages open once it filed what the browser fetched: they check in. */
 export const FILED = "bosh-download-filed";
+/** What a page asks the active worker: whether it files what the browser fetches (an older build's doesn't). */
+export const ASK_FILES = "bosh-files-downloads";
 
 /** Its id for the browser, from the download's. */
 const tag = (id: string) => `bosh-download:${id}`;
@@ -32,10 +34,29 @@ async function manager(): Promise<BackgroundFetchManagerLike | null> {
     const registration = await navigator.serviceWorker.getRegistration("/");
     const active = registration as
       (ServiceWorkerRegistration & { backgroundFetch?: BackgroundFetchManagerLike }) | undefined;
-    return active?.active ? (active.backgroundFetch ?? null) : null;
+    if (!active?.active || !active.backgroundFetch) return null;
+    return (await files(active.active)) ? active.backgroundFetch : null;
   } catch {
     return null;
   }
+}
+
+/** Whether the worker answers that it files what's fetched, within a second; asked once a page. */
+let filing: { worker: ServiceWorker; answer: Promise<boolean> } | null = null;
+function files(worker: ServiceWorker): Promise<boolean> {
+  if (filing?.worker !== worker) {
+    const answer = new Promise<boolean>((resolve) => {
+      const channel = new MessageChannel();
+      const late = setTimeout(() => resolve(false), 1000);
+      channel.port1.onmessage = (event) => {
+        clearTimeout(late);
+        resolve(event.data === true);
+      };
+      worker.postMessage({ type: ASK_FILES }, [channel.port2]);
+    });
+    filing = { worker, answer };
+  }
+  return filing.answer;
 }
 
 /** Whether the browser is fetching this download in the background, or the worker filing what it fetched. */

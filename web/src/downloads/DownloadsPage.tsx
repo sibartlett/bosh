@@ -12,7 +12,7 @@ import { size as bytesWords } from "../format";
 import { announce, EmptyState, Icon, Switch } from "../ui";
 import { useAccess } from "./access";
 import { RemoveAsk, useDownloads } from "./Control";
-import { checkIn, readHere, removeHere, useHere, type Here } from "./collector";
+import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import { forHere, nameOf, seen, whyFailed, type Download, type DownloadDevice, type Seen } from "./data";
 import { lastHere, shortName } from "./device";
 import { ART, expired, playable, readFile, SHOW_ART, type Kept } from "./kept";
@@ -325,21 +325,14 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
       },
       (error: Error) => announce(error.message),
     );
-  const again = (d: Download) =>
-    void call(
-      api.POST("/api/v1/conversions", {
-        body: { works: [d.work], size: d.size, device: d.device ?? "any", subtitles: [] },
-      }),
-    )
-      .then(() => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })))
-      .then(
-        () => {
-          void client.invalidateQueries({ queryKey: ["downloads"] });
-          void checkIn();
-          announce(t("said.again", { title: d.title }));
-        },
-        (error: Error) => announce(error.message),
-      );
+  const again = (s: Seen) =>
+    void askAgain(s.download, s.kept).then(
+      () => {
+        void client.invalidateQueries({ queryKey: ["downloads"] });
+        announce(t("said.again", { title: s.download.title }));
+      },
+      (error: Error) => announce(error.message),
+    );
   const nothing =
     here.read &&
     !onDevice.length &&
@@ -482,7 +475,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
                 kind="ended"
                 end={(info) => (
                   <>
-                    <button type="button" className="dl-small-button is-secondary" onClick={() => again(s.download)}>
+                    <button type="button" className="dl-small-button is-secondary" onClick={() => again(s)}>
                       {s.shown === "expired" ? t("downloadAgain") : t("tryAgain")}
                     </button>
                     <RemoveButton

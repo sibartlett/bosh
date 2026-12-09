@@ -680,10 +680,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
     gap: 12px;
     padding-inline: 0;
   }
-  /* An ended row opens its menu, which holds Download again. */
-  .dl-row > .dl-small-button {
-    display: none;
-  }
 }
 
 /* ---------- Account → Profile → PIN ---------- */

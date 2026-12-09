@@ -16,6 +16,8 @@ export interface Access {
   why: CantKeep | null;
   /** The Downloads page is there: Download shows and this device keeps them. */
   page: boolean;
+  /** This device collects for whoever's signed in: it keeps them, whatever the profile may do now. */
+  collects: boolean;
 }
 
 export function useAccess(): Access {
@@ -23,5 +25,12 @@ export function useAccess(): Access {
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const { keeps, why } = useKeeps();
   const shows = !!globalThis.isSecureContext && me?.profile.downloads === true;
-  return { me, shows, keeps, why, page: shows && keeps === true };
+  return {
+    me,
+    shows,
+    keeps,
+    why,
+    page: shows && keeps === true,
+    collects: !!globalThis.isSecureContext && !!me && keeps === true,
+  };
 }

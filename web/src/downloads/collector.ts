@@ -88,6 +88,8 @@ interface Who {
 let who: Who | null = null;
 let running: Promise<void> | null = null;
 let again = false;
+/** Downloads handed to the browser to fetch in the background, this session. */
+const handedOver = new Set<string>();
 
 /** Reads the profile's kept downloads and the storage again, for the page. */
 export async function readHere(profile = who?.profile): Promise<void> {
@@ -126,17 +128,22 @@ export function startCollecting(me: Me): () => void {
   void Promise.resolve(navigator.storage?.persist?.())
     .catch(() => undefined)
     .then(() => readHere());
-  const registered = call(
-    api.PUT("/api/v1/devices/{id}", {
-      params: { path: { id: deviceId() } },
-      body: { name: deviceName(), keeps_downloads: true },
-    }),
-  ).then(
-    () => true,
-    () => false,
-  );
+  // Said once; asked again at the next wake should it not have been heard.
+  let registered: Promise<boolean> | null = null;
   const wake = () => {
-    void registered.then((ok) => (ok ? checkIn() : undefined));
+    registered ??= call(
+      api.PUT("/api/v1/devices/{id}", {
+        params: { path: { id: deviceId() } },
+        body: { name: deviceName(), keeps_downloads: true },
+      }),
+    ).then(
+      () => true,
+      () => false,
+    );
+    void registered.then((ok) => {
+      if (ok) return checkIn();
+      registered = null;
+    });
   };
   wake();
   const shown = () => {
@@ -184,6 +191,9 @@ async function checkInOnce() {
   const mine = who;
   if (!mine) return;
   const device = deviceId();
+  // The session may be another profile's now (switched in another tab): its check-in isn't ours.
+  const me = await call(api.GET("/api/v1/me"));
+  if (me.account.id !== mine.account || me.profile.id !== mine.profile || who !== mine) return;
   // What was played offline, first.
   await sendPlayed(mine.profile);
   const answer: CheckIn = await call(api.GET("/api/v1/devices/{id}/downloads", { params: { path: { id: device } } }));
@@ -257,22 +267,42 @@ async function sendPlayed(profile: string) {
       },
     }),
   );
+  // Where each got to stays with its download, so the player starts there once the play's sent.
+  const last = new Map(plays.map((p) => [p.work, p.positionMs]));
+  for (const k of await keptOf(profile)) {
+    const at = last.get(k.work);
+    if (at !== undefined && k.resumeMs !== at) await keep({ ...k, resumeMs: at });
+  }
   await sentPlayed(plays);
 }
 
 /**
- * Signing out here (specs/web.md#offline-downloads): what was played
- * offline is sent while the session lasts, then the account's downloads
- * leave this browser, and opened offline it shows none.
+ * Signing out here (specs/web.md#offline-downloads): collecting stops,
+ * what was played offline is sent while the session lasts, then `signOut`
+ * runs; once it has, the account's downloads leave this browser, and
+ * opened offline it shows none. Should it fail, collecting goes on.
  */
-export async function leaveHere(account: string): Promise<void> {
+export async function leaveHere<T>(account: string | undefined, signOut: () => Promise<T>): Promise<T> {
   const mine = who;
   who = null;
+  await running?.catch(() => undefined);
   if (mine) await sendPlayed(mine.profile).catch(() => undefined);
-  for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) await forget(k.id).catch(() => undefined);
+  let out: T;
+  try {
+    out = await signOut();
+  } catch (error) {
+    if (mine && !who) {
+      who = mine;
+      void checkIn();
+    }
+    throw error;
+  }
+  if (account)
+    for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) await forget(k.id).catch(() => undefined);
   noteLastHere(null);
   here = empty;
   show({});
+  return out;
 }
 
 /** Tells the server what became of a download here; a refusal (already ended) is fine. */
@@ -329,8 +359,12 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Ke
     }
   }
   show({ collecting: d.id });
-  // Where the browser can carry it on with the app closed, it does, from the start.
-  if (k.have === 0 && (await handOver(k, file.url, total))) return;
+  // Where the browser can carry it on with the app closed, it does, from the start; once
+  // a session, so one it gave up on is fetched here.
+  if (k.have === 0 && !handedOver.has(k.id)) {
+    handedOver.add(k.id);
+    if (await handOver(k, file.url, total)) return;
+  }
   if (await inBackground(k.id)) return;
   try {
     const result = await collectChunks(k, file.url, {
@@ -438,6 +472,22 @@ async function keepPicture(id: string, name: string, address: string | null): Pr
 async function removedEverywhere(id: string) {
   await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id } } }).catch(() => undefined);
   await report(id, "removed");
+}
+
+/**
+ * Download again or Try again: asked anew as it was (its copy, size and
+ * device, and the subtitles kept with it where it was here), then the
+ * ended one goes.
+ */
+export async function askAgain(d: components["schemas"]["DownloadView"], kept: Kept | null): Promise<void> {
+  const subtitles = [...new Set((kept?.subtitles ?? []).flatMap((s) => (s.language ? [s.language] : [])))];
+  await call(
+    api.POST("/api/v1/conversions", {
+      body: { works: [d.work], copy: d.copy, size: d.size, device: d.device ?? "any", subtitles },
+    }),
+  );
+  await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }).catch(() => undefined);
+  if (d.device === deviceId() || d.collector === deviceId()) void checkIn();
 }
 
 /**

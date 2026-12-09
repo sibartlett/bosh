@@ -258,13 +258,17 @@ const me = {
   server: { owner: "Sam" },
 } as unknown as Parameters<typeof startCollecting>[0];
 
+/** The routes, and the session still `me`'s. */
+const serveMe = (routes: Parameters<typeof serve>[0]) =>
+  serve({ "GET /api/v1/me": () => ({ status: 200, body: me }), ...routes });
+
 describe("checking in", () => {
   it("sends what was played offline first, renews what's kept, and removes what the server says", async () => {
     store.kept.set("d1", kept());
     store.kept.set("d2", kept({ id: "d2", work: "w2" }));
     store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 });
     const until = Date.now() + 40 * DAY;
-    const sent = serve({
+    const sent = serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
       ["POST /api/v1/devices/" + deviceId() + "/played"]: () => ({ status: 204 }),
       ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
@@ -300,7 +304,7 @@ describe("checking in", () => {
     store.kept.set("d1", kept());
     await removeHere(kept(), false);
     expect(store.kept.get("d1")?.state).toBe("removed");
-    const sent = serve({
+    const sent = serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
       ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
         status: 200,
@@ -322,13 +326,38 @@ describe("checking in", () => {
     store.kept.set("d1", kept());
     store.kept.set("d9", kept({ id: "d9", account: "a2", profile: "p9" }));
     store.played.set("p1/w1", { profile: "p1", work: "w1", copy: "c1", positionMs: 5_000, playedMs: 4_000, at: 10 });
-    const sent = serve({
+    const sent = serveMe({
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 500, body: { code: "x", message: "x" } }),
       ["POST /api/v1/devices/" + deviceId() + "/played"]: () => ({ status: 204 }),
     });
     startCollecting(me);
-    await leaveHere("a1");
+    await leaveHere("a1", async () => {
+      // Forgotten only once signed out.
+      expect(store.kept.has("d1")).toBe(true);
+    });
     expect(sent.some((s) => s.route.endsWith("/played"))).toBe(true);
     expect([...store.kept.keys()]).toEqual(["d9"]);
+  });
+
+  it("keeps the downloads when signing out fails", async () => {
+    store.kept.set("d1", kept());
+    serveMe({ ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 500, body: { code: "x", message: "x" } }) });
+    const stop = startCollecting(me);
+    await expect(leaveHere("a1", () => Promise.reject(new Error("offline")))).rejects.toThrow("offline");
+    stop();
+    expect(store.kept.has("d1")).toBe(true);
+  });
+
+  it("doesn't check in for another profile the session switched to", async () => {
+    store.kept.set("d1", kept());
+    const sent = serve({
+      "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { id: "p2" } } }),
+      ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
+    });
+    const stop = startCollecting(me);
+    await vi.waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/me")).toBe(true));
+    await checkIn();
+    stop();
+    expect(sent.some((s) => s.route.endsWith("/downloads"))).toBe(false);
   });
 });

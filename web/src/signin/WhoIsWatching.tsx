@@ -44,10 +44,9 @@ export function WhoIsWatchingPage() {
   }, [refusal?.kind, chosen]);
   const signOut = useMutation({
     mutationFn: async () => {
-      // This account's downloads leave the browser, what was played offline sent first.
+      // Once signed out, this account's downloads leave the browser, what was played offline sent first.
       const me = client.getQueryData<Me>(meQuery.queryKey);
-      if (me) await leaveHere(me.account.id);
-      return call(api.POST("/api/v1/auth/sign-out"));
+      return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
     },
     onSuccess: () => {
       client.clear();
