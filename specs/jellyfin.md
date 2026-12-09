@@ -557,7 +557,7 @@ slow on an Apple TV.
   the other, each moved to where it starts, so a part's cues follow once
   the part before has all been read; a part whose subtitles can't be read
   for now is read again until the play has passed it, then passed over so
-  the next parts' come; SubRip has no escapes, so every `<` and `{` of
+  the next parts' come (within the hour an answer reads for at most); SubRip has no escapes, so every `<` and `{` of
   the cues' text (an escaped `&lt;`, or a brace) is written with a word
   joiner after it and shows as text, not a tag) or
   `Encode` (drawn in); the others `Embed` where the player shows them from
@@ -947,8 +947,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   sessions its profile sees (`Sessions`, when they changed). A socket
   that falls behind the changes (a burst, a slow app) misses none: each
   library it sees is told what changed since it was last told of it, and
-  one `UserDataChanged` names the works whose data changed since the last
-  it was told of (the latest 500). Messages are
+  one `UserDataChanged` names the works whose data changed since it
+  opened or last caught up (the latest 500). Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it
