@@ -13,6 +13,7 @@ web/dist/
 demo/dist/
 demo/public/media/
 demo/public/live-worker.js
+demo/public/theme.js
 site/dist/
 site/.astro/
 site/.wrangler/

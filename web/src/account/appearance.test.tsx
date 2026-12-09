@@ -612,6 +612,23 @@ test("the theme script draws the last profile's look before the page does, but n
     });
     expect(root.dataset.theme).toBe("dark");
   }
+  // Served from the server's root, as the script says it is: the same.
+  const currentScript = vi
+    .spyOn(document, "currentScript", "get")
+    .mockReturnValue(Object.assign(document.createElement("script"), { src: `${location.origin}/theme.js` }));
+  try {
+    runScript("/profiles");
+    expect({ ...drawn(), before: root.dataset.beforeProfile }).toEqual({
+      palette: undefined,
+      fonts: undefined,
+      size: undefined,
+      before: "",
+    });
+    runScript("/libraries/l1");
+    expect(drawn().palette).toBe("plum");
+  } finally {
+    currentScript.mockRestore();
+  }
   // Account's own profiles page is a profile's.
   runScript("/account/profiles");
   expect(drawn().palette).toBe("plum");

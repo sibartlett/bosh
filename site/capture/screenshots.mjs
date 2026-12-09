@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { artworkFiles, channelLogo, installCaptureFixture } from "./fixture.mjs";
 
-const help = `Usage: bun run screenshots [--url http://localhost:5173/demo/]
+const help = `Usage: bun run screenshots [--url http://localhost:5174/demo/]
 
 By default, captures demo/dist through a temporary loopback server.
 Pass --url to capture a running demo instead. Use bun run --cwd ../demo build to prepare local media. Requires Chrome and cwebp on the machine.

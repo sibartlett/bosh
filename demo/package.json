@@ -4,10 +4,10 @@
   "type": "module",
   "scripts": {
     "media": "bun prepare-media.ts",
-    "worker": "bun build live-worker.ts --outfile public/live-worker.js",
-    "dev": "bun run worker && cd ../web && bun x vite ../demo --config ../demo/vite.config.mts",
+    "public": "bun build live-worker.ts --outfile public/live-worker.js && cp ../web/public/theme.js public/theme.js",
+    "dev": "bun run public && cd ../web && bun x vite ../demo --config ../demo/vite.config.mts",
     "check": "cd ../web && bun run generate && bun x tsc -p ../demo/tsconfig.json",
     "build": "bun run media && bun run build:app",
-    "build:app": "bun run worker && bun run check && cd ../web && bun x vite build ../demo --config ../demo/vite.config.mts"
+    "build:app": "bun run public && bun run check && cd ../web && bun x vite build ../demo --config ../demo/vite.config.mts"
   }
 }
