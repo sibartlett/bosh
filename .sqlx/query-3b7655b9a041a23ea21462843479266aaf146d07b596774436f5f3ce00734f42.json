@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM live_recordings WHERE copy_id = ?1 AND id != ?2 AND state = 'recorded'",
+  "query": "SELECT IFNULL(MAX(rowid), 0) AS \"n!: i64\" FROM works",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 0
     },
     "nullable": [
       false
     ]
   },
-  "hash": "3b1e47b9c96e92d031bec752e9bc822b5784a95c9f0fbdb3ddfbb03a91bb322f"
+  "hash": "3b7655b9a041a23ea21462843479266aaf146d07b596774436f5f3ce00734f42"
 }

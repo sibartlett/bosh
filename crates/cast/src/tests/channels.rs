@@ -259,10 +259,17 @@ impl Setup {
             client: playback::Client::default(),
             address: None,
             small: false,
-            plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
+            plays: Plays {
+                ts: true,
+                video: vec!["h264".into()],
+                audio: vec!["aac".into()],
+                max_height: None,
+                max_kbps: None,
+            },
             take_over,
             replaces: None,
             streams: None,
+            uncounted: Vec::new(),
         };
         self.tuning.watch(watch).await.map(|w| w.session)
     }

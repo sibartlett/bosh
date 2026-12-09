@@ -39,6 +39,16 @@ pub struct NewWant<'a> {
     pub until: Option<i64>,
 }
 
+/// A want made ([`Catalog::want`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WantMade {
+    pub work: Uuid,
+    pub want: Uuid,
+    /// The works made for it, none found: its work, and an episode's
+    /// season and show where they're new too; the latest made first.
+    pub made: Vec<Uuid>,
+}
+
 /// What a guide's program is, found among the works here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Found {
@@ -61,11 +71,13 @@ impl Catalog {
     }
 
     /// Makes a want of a work, the work found or made as `new` says.
-    /// Returns the work and the want.
-    pub async fn want(&self, new: &NewWant<'_>) -> Result<(Uuid, Uuid), CatalogError> {
+    pub async fn want(&self, new: &NewWant<'_>) -> Result<WantMade, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
+        // Works are only added: those after the last now are made here.
+        let before: i64 =
+            sqlx::query_scalar!(r#"SELECT IFNULL(MAX(rowid), 0) AS "n!: i64" FROM works"#).fetch_one(&mut *tx).await?;
         let language = sqlx::query_scalar!("SELECT language FROM libraries WHERE id = ?1", new.library)
             .fetch_optional(&mut *tx)
             .await?
@@ -124,8 +136,43 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        let made =
+            sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM works WHERE rowid > ?1 ORDER BY rowid DESC"#, before)
+                .fetch_all(&mut *tx)
+                .await?;
         tx.commit().await?;
-        Ok((work, id))
+        Ok(WantMade { work, want: id, made })
+    }
+
+    /// Undoes a want and what was made for it ([`WantMade::made`]): the
+    /// want, unless it's met or missed, and each work made for it that
+    /// nothing else keeps (catalog.md#when-works-go): no copy, no other
+    /// want, no child, nobody's data, in no collection or playlist. For a
+    /// recording deleted as it was imported, whose work was new.
+    pub async fn undo_want(&self, want: Uuid, made: &[Uuid]) -> Result<(), CatalogError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("DELETE FROM wants WHERE id = ?1 AND state IN ('wanted', 'recording')", want)
+            .execute(&mut *tx)
+            .await?;
+        // An episode before its season, a season before its show.
+        for work in made {
+            sqlx::query!(
+                "DELETE FROM works WHERE id = ?1
+                   AND NOT EXISTS (SELECT 1 FROM copies WHERE work_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM wants WHERE work_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM works c WHERE (c.parent_id = ?1 OR c.root_id = ?1) AND c.id != ?1)
+                   AND NOT EXISTS (SELECT 1 FROM work_states WHERE work_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM progress WHERE work_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM history WHERE work_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM collection_works WHERE work_id = ?1)
+                   AND NOT EXISTS (SELECT 1 FROM playlist_entries WHERE work_id = ?1)",
+                work
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
     }
 
     /// Changes a want's state (one of [`WANT_STATES`]), its note and when
@@ -162,13 +209,8 @@ impl Catalog {
 
     /// Forgets a want: its rule no longer wants the work.
     pub async fn drop_want(&self, want: Uuid) -> Result<(), CatalogError> {
-        let mut tx = self.db.write().await?;
         // One met or missed stays, for the work's history.
-        sqlx::query!("DELETE FROM wants WHERE id = ?1 AND state IN ('wanted', 'recording')", want)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(())
+        self.undo_want(want, &[]).await
     }
 
     /// A want's state, if it's still kept.
@@ -303,34 +345,37 @@ impl Catalog {
     }
 
     /// Removes a recorded copy and its files' rows (the files themselves
-    /// are the caller's to delete). Returns whether there was one.
-    pub async fn remove_recorded_copy(&self, copy: Uuid) -> Result<bool, CatalogError> {
+    /// are the caller's to delete). Returns whether there was one. In the
+    /// caller's transaction, so what deletes its recording goes with it.
+    pub async fn remove_recorded_copy(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        copy: Uuid,
+    ) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
         let Some(work) = sqlx::query_scalar!(
             r#"SELECT work_id AS "w!: Uuid" FROM copies WHERE id = ?1 AND origin = 'recorded'"#,
             copy
         )
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?
         else {
             return Ok(false);
         };
         let files: Vec<Uuid> =
             sqlx::query_scalar!(r#"SELECT file_id AS "f!: Uuid" FROM copy_parts WHERE copy_id = ?1"#, copy)
-                .fetch_all(&mut *tx)
+                .fetch_all(&mut **tx)
                 .await?;
-        sqlx::query!("DELETE FROM copies WHERE id = ?1", copy).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM copies WHERE id = ?1", copy).execute(&mut **tx).await?;
         for file in files {
             sqlx::query!(
                 "DELETE FROM files WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM copy_parts WHERE file_id = ?1)",
                 file
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         }
-        availability(&mut tx, work, now).await?;
-        tx.commit().await?;
+        availability(tx, work, now).await?;
         Ok(true)
     }
 }

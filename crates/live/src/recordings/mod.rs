@@ -924,6 +924,9 @@ impl Recordings {
         .await?;
         sqlx::query!("DELETE FROM live_rules WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
+        // What it recorded is no longer its: a list of its own is out of
+        // date.
+        inner.lists_out_of_date();
         drop(planning);
         for want in wants.into_iter().flatten() {
             if let Err(err) = inner.catalog.drop_want(want).await {
@@ -1305,6 +1308,15 @@ impl Inner {
 
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
         self.changed_of(recording, profile, state, None);
+    }
+
+    /// Puts every list of finished recordings read before now out of date
+    /// ([`Recordings::works_changed_after`] tells none): what they list
+    /// changed in a way no recording's change tells.
+    fn lists_out_of_date(&self) {
+        let mut generations = self.generations.lock().unwrap_or_else(PoisonError::into_inner);
+        generations.all += 1;
+        generations.works_gone = generations.all;
     }
 
     /// [`Inner::changed`], for a recording whose copy came or went: its

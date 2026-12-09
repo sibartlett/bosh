@@ -209,6 +209,7 @@ impl Jellyfin {
         secret_key: &[u8; 32],
         server_language: i18n::ServerLanguage,
     ) -> Self {
+        let recorded_lists = Mutex::new(recordings::Lists::new(accounts.sign_ins_ended()));
         Self {
             inner: Arc::new(Inner {
                 context,
@@ -230,7 +231,7 @@ impl Jellyfin {
                 tuning: OnceLock::new(),
                 live: Mutex::default(),
                 recordings: OnceLock::new(),
-                recorded_lists: Mutex::default(),
+                recorded_lists,
                 seeds: Mutex::default(),
             }),
         }

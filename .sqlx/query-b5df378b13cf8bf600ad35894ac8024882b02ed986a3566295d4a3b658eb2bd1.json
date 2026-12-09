@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT want_id AS \"want: Uuid\", state FROM live_recordings WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "want: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "want_id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "b5df378b13cf8bf600ad35894ac8024882b02ed986a3566295d4a3b658eb2bd1"
+}

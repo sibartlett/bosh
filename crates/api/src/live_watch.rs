@@ -368,6 +368,13 @@ pub(crate) async fn watch(
         return tune_error(err, &caller);
     }
     crate::history::describe_browser(&state, &headers, body.device).await;
+    // A feed no bigger than its network carries, away from home.
+    let mut plays = body.profile.live_plays();
+    plays.max_kbps = state
+        .playback
+        .get()
+        .zip(address.0)
+        .and_then(|(playback, at)| playback.network_carries(caller.profile, body.device, at));
     let request = Watch {
         viewer: Viewer { account: caller.account, profile: caller.profile, admin: caller.admin, name },
         channel: id,
@@ -378,10 +385,11 @@ pub(crate) async fn watch(
         },
         address: address.0,
         small: body.small,
-        plays: body.profile.live_plays(),
+        plays,
         take_over: body.take_over,
         replaces: None,
         streams: Some(streams),
+        uncounted: Vec::new(),
     };
     let watching = match tuning.watch(request).await {
         Ok(watching) => watching,

@@ -320,7 +320,7 @@ impl Inner {
                 until: Some(first.stop + rule.after),
             };
             match self.catalog.want(&new).await {
-                Ok((work, want)) => {
+                Ok(catalog::WantMade { work, want, .. }) => {
                     candidate.work = Some(work);
                     let mut tx = self.live.0.db.write().await?;
                     sqlx::query!("UPDATE live_recordings SET work_id = ?2, want_id = ?3 WHERE id = ?1", id, work, want)

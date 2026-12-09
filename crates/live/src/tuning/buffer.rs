@@ -35,6 +35,9 @@ const READ_BYTES: usize = 64 << 10;
 /// A moment is marked this often without a keyframe, for a feed that marks
 /// none.
 const MARK_EVERY: Duration = Duration::from_secs(1);
+/// What a buffer holds once it has held this long tells the rate its feed
+/// comes at, for the room it may still take.
+const RATE_KNOWN_AFTER: Duration = Duration::from_secs(30);
 
 /// Where a reader starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,10 +150,21 @@ impl Buffer {
         self.state().codecs.clone()
     }
 
-    /// The bytes it may still grow by before its oldest go.
+    /// The bytes it may still grow by before its oldest go: to its size
+    /// cap, or, once it has held long enough to tell the rate its feed
+    /// comes at ([`RATE_KNOWN_AFTER`]), to what its time limit lets it
+    /// reach at half again that rate, where that's less.
     pub fn room(&self) -> u64 {
         let state = self.state();
-        self.bytes_at_most.saturating_sub(state.end - state.start)
+        let held = state.end - state.start;
+        // Up to the last write, so a feed stalled doesn't seem to slow.
+        let span = state.marks.front().map_or(Duration::ZERO, |m| state.last.saturating_sub(m.at));
+        let mut most = self.bytes_at_most;
+        if span >= RATE_KNOWN_AFTER {
+            let reach = u128::from(held) * self.held_for.as_millis() * 3 / (2 * span.as_millis());
+            most = most.min(u64::try_from(reach).unwrap_or(u64::MAX));
+        }
+        most.saturating_sub(held)
     }
 
     /// Whether anything came yet.
@@ -482,6 +496,35 @@ mod tests {
         // Further back than it goes: the oldest.
         assert_eq!(buffer.reader(From::Behind(3_600_000)).position(), 2 * 188);
         assert_eq!(buffer.bounds().held_ms, 10_000);
+    }
+
+    #[tokio::test]
+    async fn its_room_is_what_its_time_limit_lets_it_reach_once_its_rate_is_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let (context, clock) = clock();
+        let cap = 1 << 30;
+        let (buffer, mut writer) =
+            Buffer::new(dir.path().join("b"), context, Duration::from_secs(60), cap).await.unwrap();
+        assert_eq!(buffer.room(), cap, "nothing held: its cap");
+        for n in 0..10 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        let held = buffer.bounds().bytes;
+        assert_eq!(buffer.room(), cap - held, "its rate not known yet: up to its cap");
+        for n in 10..40 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        // Written over 39 s, its first write to its last.
+        let (held, span) = (buffer.bounds().bytes, 39_000);
+        // Its minute at half again the rate it came at, less what it holds.
+        let reach = held * 60_000 * 3 / (2 * span);
+        assert_eq!(buffer.room(), reach - held);
+        assert!(buffer.room() < cap / 1000, "far under its cap: {}", buffer.room());
+        // Its feed stalled: the rate it came at stays.
+        clock.advance(Duration::from_secs(600));
+        assert_eq!(buffer.room(), reach - held, "a stall doesn't slow its rate");
     }
 
     #[tokio::test]

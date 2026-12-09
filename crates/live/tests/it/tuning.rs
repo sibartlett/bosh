@@ -220,6 +220,7 @@ impl LiveProvider for SaysProvider {
 
 struct Setup {
     _dir: tempfile::TempDir,
+    db: db::Db,
     clock: Arc<ManualClock>,
     live: Live,
     tuning: Tuning,
@@ -272,9 +273,9 @@ async fn setup_timed(transcoders: Option<playback::Transcoders>, timings: Timing
     );
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
-    let live = Live::new(context, db, connections);
+    let live = Live::new(context, db.clone(), connections);
     let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), transcoders, timings);
-    Setup { _dir: dir, clock, live, tuning, feeds, base }
+    Setup { _dir: dir, db, clock, live, tuning, feeds, base }
 }
 
 impl Setup {
@@ -361,10 +362,17 @@ fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
         client: Client { device: format!("Device {device}"), ..Client::default() },
         address: None,
         small: false,
-        plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: Some(1080) },
+        plays: Plays {
+            ts: true,
+            video: vec!["h264".into()],
+            audio: vec!["aac".into()],
+            max_height: Some(1080),
+            max_kbps: None,
+        },
         take_over: None,
         replaces: None,
         streams: None,
+        uncounted: Vec::new(),
     }
 }
 
@@ -827,6 +835,31 @@ async fn of_two_channel_changes_at_once_on_a_device_the_later_one_asked_stays() 
 }
 
 #[tokio::test]
+async fn a_later_change_of_channel_stopped_first_still_keeps_the_earlier_one_from_playing() {
+    let long = Duration::from_secs(60);
+    let s = setup_timed(None, Timings { first_bytes: long, stall: long, tune_wait: long, ..timings() }).await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 4, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    s.mode("News", Mode::Slow);
+    let earlier = tokio::spawn({
+        let tuning = s.tuning.clone();
+        let asked = watch(&sam, news, 1);
+        async move { tuning.watch(asked).await }
+    });
+    until("News was asked for", || s.asked("News") == 1).await;
+    // The later one plays, and the viewer stops it, before News starts.
+    let later = s.watch(&sam, films, 1).await.unwrap();
+    s.tuning.leave(sam.profile, later.session, true).unwrap();
+    s.mode("News", Mode::Play);
+    assert!(matches!(earlier.await.unwrap(), Err(TuneError::Replaced)), "stopped means stopped");
+    assert!(s.tuning.sessions_of(sam.profile).is_empty());
+    // Another device of the profile's isn't held back by it.
+    s.watch(&sam, news, 2).await.unwrap();
+}
+
+#[tokio::test]
 async fn activity_shows_live_sessions_with_their_channel() {
     let s = setup().await;
     let p = s.provider("a", &[("News", "news.uk")]).await;
@@ -999,6 +1032,26 @@ async fn a_session_counts_against_its_profiles_streams_with_its_plays() {
     );
     assert_eq!(s.tuning.streams_of(sam.profile, Uuid::from_u128(3)).len(), 2);
     assert!(s.tuning.streams_of(Uuid::from_u128(5), Uuid::from_u128(3)).is_empty());
+}
+
+#[tokio::test]
+async fn what_ends_as_a_session_plays_is_left_out_of_its_count() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 3, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let film = Uuid::from_u128(900);
+    s.tuning.set_plays(Arc::new(Films(vec![(sam.profile, Uuid::from_u128(9), film)])));
+    let first = s.tuning.watch(watch(&sam, news, 1)).await.unwrap();
+    // A cast: a device of its own, counted again as it starts with the
+    // film, but what moves to it.
+    let cast = |uncounted: Vec<Uuid>| Watch { streams: Some(2), uncounted, ..watch(&sam, films, 7) };
+    let Err(TuneError::StreamsLimit(holding)) = s.tuning.watch(cast(Vec::new())).await else {
+        panic!("over the limit")
+    };
+    assert_eq!(holding, vec![first.session, film]);
+    s.tuning.watch(cast(vec![first.session])).await.unwrap();
 }
 
 /// Plays, as the test sets them: each with its device.
@@ -1367,7 +1420,10 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
 
 /// A browser's watch: no raw stream, so HLS, at the screen's size.
 fn watch_hls(who: &Viewer, channel: Uuid, device: u128, max_height: Option<u32>) -> Watch {
-    Watch { plays: Plays { ts: false, video: vec![], audio: vec![], max_height }, ..watch(who, channel, device) }
+    Watch {
+        plays: Plays { ts: false, video: vec![], audio: vec![], max_height, max_kbps: None },
+        ..watch(who, channel, device)
+    }
 }
 
 #[tokio::test]
@@ -1478,6 +1534,55 @@ async fn a_player_alone_on_a_channel_moves_to_its_own_1080p_feed() {
 }
 
 #[tokio::test]
+async fn a_feed_is_chosen_for_the_network_as_well_as_the_screen() {
+    let s = setup().await;
+    s.provider("P", &[("Sport UHD", "sport"), ("Sport FHD", "sport"), ("Sport HD", "sport")]).await;
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+    let channel = s.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap().items[0].id;
+    let sam = viewer(1, false, "Sam");
+    let tv = |max_kbps| {
+        let plays = Plays { max_height: Some(2160), max_kbps, ..watch(&sam, channel, 1).plays };
+        Watch { plays, ..watch(&sam, channel, 1) }
+    };
+    // A 4K TV on a network that carries 5 Mbps: the 720p feed.
+    let w = s.tuning.watch(tv(Some(5_000))).await.unwrap();
+    until("the 720p feed plays", || s.open("SportHD") == 1).await;
+    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    until("let go", || s.open("SportHD") == 0).await;
+    // 10 Mbps carries 1080p.
+    let w = s.tuning.watch(tv(Some(10_000))).await.unwrap();
+    until("the 1080p feed plays", || s.open("SportFHD") == 1).await;
+    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    until("let go", || s.open("SportFHD") == 0).await;
+    // A network not known: the screen's.
+    s.tuning.watch(tv(None)).await.unwrap();
+    until("the 4K feed plays", || s.open("SportUHD") == 1).await;
+}
+
+#[tokio::test]
+async fn a_player_moved_to_the_1080p_feed_gets_a_smaller_picture_once_that_feed_fails_over() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport"), ("Sport FHD", "sport")]).await;
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+    let channel = s.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap().items[0].id;
+    let sam = viewer(1, false, "Sam");
+    let browser = s.tuning.watch(watch_hls(&sam, channel, 1, None)).await.unwrap();
+    until("the 4K feed plays", || s.open("SportUHD") == 1).await;
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    until("the 1080p feed plays", || s.open("SportFHD") == 1 && s.open("SportUHD") == 0).await;
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");
+
+    // The 1080p feed fails: the tuner goes back to the 4K one.
+    s.mode("SportFHD", Mode::Fail);
+    until("back on the 4K feed", || s.open("SportUHD") == 1).await;
+    // Asked again, it isn't taken as having its picture: it's made smaller.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    s.tuning.hls(&browser.key).await.unwrap();
+    assert_eq!(maker.made.lock().unwrap().last(), Some(&Some(1080)), "a smaller channel made for it");
+}
+
+#[tokio::test]
 async fn a_shared_channel_keeps_its_feed_and_makes_the_picture_smaller() {
     let (transcoders, maker) = live_maker().await;
     let s = setup_with(Some(transcoders)).await;
@@ -1501,34 +1606,106 @@ async fn a_shared_channel_keeps_its_feed_and_makes_the_picture_smaller() {
 async fn the_home_counts_what_it_watches_for_a_week() {
     let s = setup().await;
     s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Kids", "kids.uk")]).await;
-    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (news, films, kids) = (s.channel("News").await, s.channel("Films").await, s.channel("Kids").await);
     let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
     let most = Filter { watched_most: true, ..Filter::default() };
     let names = |page: live::ChannelPage| page.items.into_iter().map(|c| c.name).collect::<Vec<_>>();
     let seeing = Seeing { profile: Uuid::from_u128(3), groups: None };
     assert!(names(s.live.channels_for(&seeing, &most, None, 4).await.unwrap()).is_empty());
+    // Watched two minutes, then left.
+    let watched = |who: &Viewer, channel: Uuid| {
+        let who = who.clone();
+        let s = &s;
+        async move {
+            let w = s.watch(&who, channel, 1).await.unwrap();
+            s.two_minutes_on(&[(&who, w.session)]).await;
+            s.tuning.leave(who.profile, w.session, true).unwrap();
+            s.tuning.count_plays().await;
+        }
+    };
 
     // Two in the home watch Films, one News: the home's count, whoever asks.
-    let w = s.watch(&sam, films, 1).await.unwrap();
-    s.tuning.leave(sam.profile, w.session, true).unwrap();
-    let w = s.watch(&kim, films, 2).await.unwrap();
+    watched(&sam, films).await;
+    watched(&kim, films).await;
+    watched(&sam, news).await;
+    // Kids flicked past, under a minute: not counted.
+    let w = s.watch(&kim, kids, 2).await.unwrap();
+    s.later(Duration::from_secs(15)).await;
     s.tuning.leave(kim.profile, w.session, true).unwrap();
-    let w = s.watch(&sam, news, 1).await.unwrap();
-    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    s.tuning.count_plays().await;
     let page = s.live.channels_for(&seeing, &most, None, 4).await.unwrap();
     assert_eq!(page.total, 2);
     assert_eq!(names(page), ["Films", "News"], "watched most first, Kids never");
 
     // A week on, News again: what's older than a week no longer counts.
     s.clock.advance(Duration::from_secs(8 * 86_400));
-    let w = s.watch(&sam, news, 1).await.unwrap();
-    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    watched(&sam, news).await;
     assert_eq!(names(s.live.channels_for(&seeing, &most, None, 4).await.unwrap()), ["News"]);
 
     // Merged into another channel, its plays count for that one.
     s.live.merge(&[films, news]).await.unwrap();
     let page = s.live.channels_for(&seeing, &most, None, 4).await.unwrap();
     assert_eq!(page.items.iter().map(|c| c.id).collect::<Vec<_>>(), [films]);
+}
+
+#[tokio::test]
+async fn a_channel_watched_still_counts_once_it_has_lasted_a_minute() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")]).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let most = Filter { watched_most: true, ..Filter::default() };
+    let seeing = Seeing { profile: Uuid::from_u128(3), groups: None };
+    let counted = || async { s.live.channels_for(&seeing, &most, None, 4).await.unwrap().total };
+    let w = s.watch(&sam, news, 1).await.unwrap();
+    s.tuning.count_plays().await;
+    assert_eq!(counted().await, 0, "just started");
+    s.two_minutes_on(&[(&sam, w.session)]).await;
+    s.tuning.count_plays().await;
+    assert_eq!(counted().await, 1, "counted while it plays");
+    // Once: watching on, and leaving, it isn't counted again.
+    s.two_minutes_on(&[(&sam, w.session)]).await;
+    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    s.tuning.count_plays().await;
+    let plays: i64 = sqlx::query_scalar("SELECT SUM(plays) FROM live_plays").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(plays, 1);
+}
+
+#[tokio::test]
+async fn a_player_gone_is_counted_for_what_it_watched_not_for_how_long_it_was_kept() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let plays = || async {
+        sqlx::query_scalar::<_, i64>("SELECT IFNULL(SUM(plays), 0) FROM live_plays")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    // Played 40 s, then its player went: kept till the sweep ends it, but
+    // watched under a minute.
+    let w = s.watch(&sam, news, 1).await.unwrap();
+    for _ in 0..4 {
+        let report = Report { state: PlayState::Playing, behind_ms: None, small: None };
+        s.tuning.report(sam.profile, w.session, report).unwrap();
+        s.later(Duration::from_secs(10)).await;
+    }
+    s.later(Duration::from_secs(15)).await;
+    s.later(Duration::from_secs(10)).await;
+    assert!(s.tuning.state_of(sam.profile, w.session).is_err(), "ended as gone");
+    s.tuning.count_plays().await;
+    assert_eq!(plays().await, 0);
+
+    // Watched two minutes, and its channel merged into another meanwhile:
+    // the play counts for that one.
+    let w = s.watch(&sam, films, 2).await.unwrap();
+    s.two_minutes_on(&[(&sam, w.session)]).await;
+    s.live.merge(&[news, films]).await.unwrap();
+    s.tuning.count_plays().await;
+    let counted: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT channel_id, plays FROM live_plays").fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(counted, [(news, 1)]);
 }
 
 #[tokio::test]

@@ -254,6 +254,7 @@ impl ProfileBody {
             video: self.video.iter().map(|v| v.codec.clone()).collect(),
             audio: self.audio_decode.clone(),
             max_height: self.screen.as_ref().and_then(|s| u32::try_from(s.height).ok()),
+            max_kbps: None,
         }
     }
 

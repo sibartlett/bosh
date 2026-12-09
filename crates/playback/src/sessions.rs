@@ -1160,6 +1160,20 @@ impl Playback {
         self.inner.other_streams.get().map(|o| o.streams_of(who.profile, who.device)).unwrap_or_default()
     }
 
+    /// What the network at `address` carried lately for `profile`'s
+    /// `device`, kbit/s, as Automatic would start a title there
+    /// (playback.md#automatic): `None` at home, where it isn't read, and
+    /// where it isn't known. For Live TV's choice of feed (live.md#tuning).
+    pub fn network_carries(&self, profile: Uuid, device: Uuid, address: IpAddr) -> Option<u32> {
+        if crate::network::home(address) {
+            return None;
+        }
+        let now = self.now();
+        let state = self.state();
+        let networks = state.networks.as_ref()?;
+        networks.get(now, networks.id(profile, device, address)).map(|(kbps, _)| kbps)
+    }
+
     /// `profile`'s plays but the one on `device`, which a channel starting
     /// there ends: its streams, as Live TV counts them with its sessions.
     pub fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
