@@ -616,7 +616,9 @@ impl Catalog {
     pub async fn failed_previews(&self, limit: u32) -> Result<(Vec<FailedPreview>, u64), CatalogError> {
         // One file for each set: the one it failed for, or was tried again
         // for, if it's still there in a library with previews on, else the
-        // first such with its fingerprint.
+        // first such with its fingerprint. One snapshot for both: a try
+        // that failed again between them would be in neither.
+        let mut read = self.db.read().begin().await?;
         let failed = sqlx::query!(
             r#"SELECT f.id AS "file!: Uuid", lib.id AS "library!: Uuid", lib.name AS "library_name!",
                       l.root AS "root!", f.path AS "path!", p.error_code AS "code!", p.error AS "said!",
@@ -642,7 +644,7 @@ impl Catalog {
                WHERE p.error_code IS NOT NULL AND lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0"#
         )
-        .fetch_all(self.db.read())
+        .fetch_all(&mut *read)
         .await?;
         let tried = sqlx::query!(
             r#"SELECT f.id AS "file!: Uuid", lib.id AS "library!: Uuid", lib.name AS "library_name!",
@@ -667,7 +669,7 @@ impl Catalog {
                WHERE (r.outcome IS NULL OR r.outcome = 'made') AND lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0"#
         )
-        .fetch_all(self.db.read())
+        .fetch_all(&mut *read)
         .await?;
         let mut rows: Vec<FailedPreview> = failed
             .into_iter()

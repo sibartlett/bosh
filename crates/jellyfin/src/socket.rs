@@ -246,7 +246,7 @@ impl Socket {
     async fn run(mut self, mut ws: WebSocket) {
         let (outbox, mut inbox) = mpsc::channel(OUTBOX);
         let number = self.jellyfin.socket_opened(&self.token, &self.client, outbox);
-        let _opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number };
+        let opened = Opened { jellyfin: self.jellyfin.clone(), token: self.token.id, number };
         let mut people = self.jellyfin.inner.catalog.people_changes();
         let mut libraries = self.jellyfin.inner.library_changes.subscribe();
         let mut stopping = self.jellyfin.inner.stopping.subscribe();
@@ -321,8 +321,15 @@ impl Socket {
                     }
                 }
                 Next::Close(code, reason) => {
+                    // Off the targets at once, whatever the app does now.
+                    drop(opened);
+                    drop(self);
                     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
-                    let _ = tokio::time::timeout(SEND_AT_MOST, ws.send(Message::Close(Some(frame)))).await;
+                    let sent = tokio::time::timeout(SEND_AT_MOST, ws.send(Message::Close(Some(frame)))).await;
+                    if matches!(sent, Ok(Ok(()))) {
+                        let answered = async { while let Some(Ok(_)) = ws.recv().await {} };
+                        let _ = tokio::time::timeout(CLOSE_ANSWERED_WITHIN, answered).await;
+                    }
                     return;
                 }
             }
@@ -538,6 +545,12 @@ impl Socket {
 /// How long a send may wait on an app that doesn't read: past it, the
 /// socket is given up rather than left to hold its loop.
 const SEND_AT_MOST: Duration = Duration::from_secs(10);
+
+/// How long a socket the server closes waits for the app's close in answer,
+/// reading (and dropping) what it sent meanwhile: let go with the app's
+/// messages unread, the connection is reset, and the app can lose the last
+/// messages and the close's code.
+const CLOSE_ANSWERED_WITHIN: Duration = Duration::from_secs(1);
 
 /// Sends `text`; false when the socket is gone or doesn't take it in time.
 async fn say(ws: &mut WebSocket, text: String) -> bool {

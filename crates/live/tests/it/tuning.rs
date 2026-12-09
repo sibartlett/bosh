@@ -631,10 +631,17 @@ async fn the_buffer_rewinds_and_goes_back_to_live() {
     let sam = viewer(1, false, "Sam");
     let watching = s.watch(&sam, news, 1).await.unwrap();
     let mut live = s.tuning.stream(&watching.key, None).unwrap();
-    // A minute of the feed, a second at a time.
+    // A minute of the feed, a second at a time. The feed comes in real
+    // time, not by the clock: each second waits for two writes (the first
+    // may have begun before the clock moved), so each has a keyframe however
+    // slow the machine.
+    let held = || s.tuning.state_of(sam.profile, watching.session).unwrap().bounds.bytes;
     for _ in 0..60 {
         s.clock.advance(Duration::from_secs(1));
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        for _ in 0..2 {
+            let before = held();
+            until("the feed wrote", || held() > before).await;
+        }
         while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(1), live.next()).await {}
     }
     let state = s.tuning.state_of(sam.profile, watching.session).unwrap();

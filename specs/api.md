@@ -639,6 +639,11 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   closes with 4401 as if it had ended. Each check also pings, and a client
   silent for three checks is closed (4408), so a vanished player leaves
   the list.
+- **Closing**: a socket the server closes sends its close (within 10
+  seconds), then reads on, dropping what comes, until the client's close
+  answers it (a second at most): let go with the client's messages
+  unread, the connection would be reset, and the client could lose the
+  last messages and the close's code.
 
 ## Languages
 
