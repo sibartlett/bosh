@@ -1219,6 +1219,9 @@ no downloads; it streams ([web.md](web.md#shape)).
   `direct` grant, relayed.
 - A copy at an address isn't offered for download
   ([Copies at an address](#copies-at-an-address)).
+- Nor would a copy on another media server (Jellyfin, Emby, Pley, Plex),
+  if that's taken on: it streams only
+  ([considered/media-server-sources.md](considered/media-server-sources.md#the-direction)).
 - Downloads count against neither stream limit, and are listed in the
   administrators' activity while they run.
 

@@ -35,7 +35,10 @@ Settled with the owner:
   adding one is adding backends, not changing them.
 - **Bosh streams; it never copies files.** It reads either the original's
   bytes, by ranges, or the other server's converted stream, as it plays.
-  A copy the household wants to keep is theirs to move.
+  A copy the household wants to keep is theirs to move. So these copies
+  aren't offered for download through Bosh either, as copies at an
+  address aren't ([playback.md](../playback.md#downloads)), whatever the
+  other server allows.
 - **Both kinds of stream, chosen per play**, as a copy on a paired server
   plays ([federation.md](../federation.md#playback)): there, a conversion
   runs next to the file when the pairing allows it, else the home server
@@ -74,12 +77,23 @@ items as files:
   way.
 - **Entries**: one per playable part (a movie's file, an episode's file,
   each part of a movie in several files), at a path the backend makes
-  from ids, not names: `<item id>/<part id>.<container>`, so a rename
-  there changes nothing here. `source_file` holds their part's id
-  ([catalog.md](../catalog.md#files)); `version` their own change mark (an
-  `Etag`, an `updatedAt`); `hints` what they know of it: external ids,
-  title, year, season and episode, edition, their rating and markers
-  ([Matching](#matching)).
+  from their item's id and the part's place in it, not from names:
+  `<item id>/<version>-<part>.<container>`, the version and part counted
+  from 1 in their order. `hints` say what they know of it: external ids,
+  title, year, season and episode, edition, which version and which part
+  of how many (so a movie in two files is one copy of two parts,
+  [catalog.md](../catalog.md#grouping-files-into-copies)), their rating
+  and markers ([Matching](#matching)). `version` is a mark of the file,
+  not the item: its size and the modified time they give (Plex's part
+  changestamp), so their metadata refreshes don't read as a changed file.
+- **Their ids change more than files do**: Jellyfin's and Emby's item ids
+  are made from the file's path, so a rename or move there gives a new
+  id; Pley's change with its `secret.key`, and its media source ids with
+  each sign-in, which is why the path doesn't use them. A new id reads as
+  a removal and an addition, and as for a paired server's new id, the
+  same fingerprint and size are the same copy, so it keeps its edition
+  and what's tied to it ([federation.md](../federation.md#files)). Plex's
+  item ids survive a rename.
 - **Reading**: `read` asks for the original by ranges with the account's
   token ([The servers](#the-servers) says how on each). The `locator` is
   always `Proxy`: every address that reaches the original holds the
@@ -88,7 +102,11 @@ items as files:
 - **Fingerprints** are made as for any file, from two 64 KiB ranges, so
   a title on the household's old server and on a Bosh disk is one work
   with two copies, and playback takes the local one first
-  ([playback.md](../playback.md#choosing-a-copy)).
+  ([playback.md](../playback.md#choosing-a-copy)). On Plex they wait for
+  the first play: there every read of a part opens a playback decision
+  on their server, and away from it may be refused ([Plex](#plex)), so
+  a scan reads none. A fingerprint read that's refused leaves the copy
+  without one, matched by ids alone; it doesn't fail the scan.
 - **Probes**: their listing's stream details (codecs, profile, HDR,
   bitrate, tracks) are enough to filter, sort and decide a first play.
   The transcoder's probe is made at the first play, reading ranges
@@ -105,12 +123,16 @@ items as files:
   once, for both ([Their conversion](#their-conversion)).
 - **Background work** that reads whole files (seek previews made here,
   chapter pictures, audio fingerprints for intro markers) is off for these
-  locations, as for any `Limited` source
-  ([sources.md](../sources.md#costs-and-limits)). Their own seek previews
-  and markers are used instead where they have them.
-- **Cache**: the start-of-file cache is on by default for these
-  locations, since every play otherwise waits on a server at the other end
-  of the internet.
+  locations, and not offered: the rule for metered sources
+  ([sources.md](../sources.md#costs-and-limits)) applied to these too,
+  since a whole-file read crosses someone else's upload. Their own seek
+  previews and markers are used instead where they have them.
+- **Cache**: the start-of-file cache ([sources.md](../sources.md#caching))
+  is on by default for these locations, unlike others, since every play
+  otherwise waits on a server at the other end of the internet. It fills
+  only on plays and for what's likely next, never on the scanner's
+  reads, so adding a friend's library doesn't pull minutes of every
+  file.
 
 ## Matching
 
@@ -186,6 +208,10 @@ relays the result:
 - **Ending**: Bosh tells their server when the play stops, or it stops
   sending, so a conversion isn't left running on someone else's
   computer.
+- **No progress sent**: Bosh reports nothing that their server keeps as
+  the account's place or watched mark ([Watch state](#watch-state)). It
+  keeps a conversion alive by fetching it, and pings where their server
+  asks for one while paused.
 
 What Bosh gives up on this path, and how it's limited:
 
@@ -200,10 +226,13 @@ What Bosh gives up on this path, and how it's limited:
   Plex's preview thumbnails), else none.
 - **Their transcoder's quality and limits**: a server without hardware
   encoding may not keep up with 4K, its tone mapping is its own, and an
-  owner may have turned conversion off for the account. A conversion they
-  refuse, or one that falls behind (Bosh's buffer emptying while the path
-  has room), falls back to the original at the most the path carries,
-  with the reason said in the player's details.
+  owner may have turned conversion off for the account. A conversion that
+  falls behind (Bosh's buffer emptying while the path has room) is asked
+  for again at a lower quality, as Automatic steps down. One they refuse
+  falls back to the original only where the original fits the path;
+  otherwise the play stops with the reason ("Sam's server won't convert
+  this, and it's too big to stream as it is"), and the next copy is tried
+  first where there is one.
 - **A second conversion**, when a player needs something their server
   won't make (a codec it lacks, a bitrate below its floor): Bosh asks for
   the nearest it will make and converts that, the double conversion said
@@ -231,7 +260,8 @@ Later options, each on a connection's own switch, off by default:
 - **Writing plays back**, for an account that is one person's own (their
   user on the household's Jellyfin while the rest of the house still
   uses it): progress and watched marks reported to the other server as a
-  player would. Only for a connection whose locations one profile sees.
+  player would. Only for a connection whose locations are in libraries
+  that one profile alone sees.
 
 ## The servers
 
@@ -321,7 +351,7 @@ Read from Jellyfin's source (10.11.11, the current release, and master at
   (`/api-docs/openapi.json`, also at api.jellyfin.org). Routes move between
   releases (10.9 moved the per-user ones), with the old ones kept a while.
   The backend is tested against the current and the previous release.
-- **Licence**: GPL-2.0. Bosh talks to it over HTTP and takes none of its
+- **License**: GPL-2.0. Bosh talks to it over HTTP and takes none of its
   code, so nothing follows from it.
 
 ### Emby
@@ -361,7 +391,7 @@ said here is checked against a real Emby before it's built.
 
 Pley is where Bosh started: Bosh brings over its transcoder and much of its
 design ([PLAN.md](../../PLAN.md#reused-from-pley)), and both are AGPL-3.0.
-Reading Pley over HTTP takes none of its code, so the licence asks
+Reading Pley over HTTP takes none of its code, so the license asks
 nothing here. Pley has three APIs: its own (`/api`), a Jellyfin-compatible
 one and a Plex-compatible one for tools (its `docs/API.md` and
 `docs/COMPATIBILITY.md`, checked at upstream `89410d56`).
@@ -443,8 +473,11 @@ From Plex's published OpenAPI document for the media server
   `mediaIndex`, `partIndex`, `offset`, `audioStreamID`,
   `subtitleStreamID` and `subtitles=burn|sidecar|none`, and the codecs
   Bosh wants in `X-Plex-Client-Profile-Extra` (`add-transcode-target`).
-  `/:/timeline` is reported every 10 seconds while it plays, as Plex asks
-  of players, and `/video/:/transcode/universal/stop` ends it. The owner's
+  Plex asks players to report `/:/timeline` every 10 seconds, but those
+  reports set the account's place and watched mark, so Bosh doesn't send
+  them: it keeps the conversion alive with
+  `/video/:/transcode/universal/ping` and ends it with `…/stop`. Whether
+  a conversion keeps running without timeline reports is noted in PLX-3. The owner's
   remote quality limit and upload setting can refuse the original and
   force this path.
 - **Changes**: the notifications websocket (`/:/websockets/notifications`)
@@ -517,7 +550,7 @@ things a user agrees not to do bear on this:
 - (e) "disable, circumvent … any security device, mechanism, protocol",
   as above.
 
-Plex's licence is also "personal (non-commercial)". Neither PLX check can
+Plex's license is also "personal (non-commercial)". Neither PLX check can
 settle the terms: that's a decision for the owner ([Open
 questions](#open-questions)).
 
@@ -525,7 +558,9 @@ questions](#open-questions)).
 
 - **Where**: their libraries' titles show in the Bosh libraries the
   administrator put them in, mixed with the rest, as a paired server's
-  are. A work with copies in both is one work.
+  are. A work with copies in both is one work. A friend's share goes into
+  a library of its own by default ([Open questions](#open-questions)), so
+  who sees it is chosen by the libraries limit.
 - **Labels**: a copy's details say where it is and how it plays, as for a
   paired server ("From Sam's Plex, direct", "… converted by Sam's
   Plex"), with the connection's name, which the administrator gives it.
@@ -565,7 +600,12 @@ questions](#open-questions)).
 - **Tokens are secrets**: a connection keeps the token their server gave,
   stored as connections' secrets are, sealed with `secret.key`, never
   returned by the API, logged, exported or shown
-  ([integrations.md](../integrations.md#settings-and-secrets)). Bosh
+  ([integrations.md](../integrations.md#settings-and-secrets)). Today a
+  connection's secrets are only what an administrator sends; these
+  backends get theirs from a sign-in (Quick Connect, Plex's PIN) and Plex
+  renews its every 7 days, so the integrations layer gains a way for a
+  connection to replace its own secret, sealed the same way, the old one
+  kept until the new one is written. Bosh
   keeps no password: a Jellyfin, Emby or Pley password is used once to
   get a token and forgotten, as moving in forgets Plex's
   ([moving-in.md](../moving-in.md#security)).
@@ -629,7 +669,8 @@ After phase 2, in this order, each its own pull request:
    `sources-mediaserver`, with the `jellyfin` integration. Signing in by
    Quick Connect or password; movies and shows; the original only, by
    ranges, with Bosh's own decision; changes by polling and the full
-   listing every 6 hours; matching by `ProviderIds`; watch state on
+   listing every 6 hours (on Pley, which has no `MinDateLastSaved`, the
+   full listing every 15 minutes until step 3); matching by `ProviderIds`; watch state on
    Bosh's side; the connection's streams at once. Tested against
    Jellyfin in CI and against Pley. This alone serves the household's
    own Jellyfin, or Pley, on the local network, where the original
@@ -696,10 +737,13 @@ on.
   terms. Decide once PLX-2 and PLX-3 are in; if the terms seem too much,
   leave Plex out and keep moving in as the way off it.
 - **Who sees a friend's share.** A friend shares with one person; Bosh
-  could show it to every profile. Recommended: a connection's libraries
-  are seen, by default, only by the profile of whoever set it up, and the
-  administrator chooses whom else, by the libraries limit that exists
-  already. The household's own server needs no such default.
+  could show it to every profile. Recommended: a friend's share goes into
+  a Bosh library of its own by default, seen at first only by the profile
+  of whoever set it up, and the administrator chooses whom else by the
+  libraries limit that exists already (profiles see libraries, not
+  locations, so mixing it into the household's Movies would show it to
+  everyone who sees Movies). The administrator may still mix it in. The
+  household's own server needs no such default.
 - **Where it's set up.** In Settings → Libraries, as a location on
   another server (recommended: it is a library's source, as a folder is),
   or under Servers beside pairings (people may think of "Sam's Plex" as a

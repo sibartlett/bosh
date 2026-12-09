@@ -800,19 +800,23 @@ backend is built: it decides whether that's worth building;
   and whether the test account can open `/:/websockets/notifications`.
 - Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
 
-**PLX-3 · Plex's remote playback check** (with PLX-2's setup; needs a
-second network, such as a phone's hotspot, and neither account on Plex
-Pass or a Remote Watch Pass to begin with)
-- Do: from the second network, as the test account, at the server's
-  remote address: list the library, then ask for the part (without
-  `download=1`) and for a conversion (`/video/:/transcode/universal/start.m3u8`
-  at 4 Mbps). Then give the owner's account Plex Pass (or the test account
-  a Remote Watch Pass) and ask again.
+**PLX-3 · Plex's remote playback check** (with PLX-2's test account;
+needs a second network, such as a phone's hotspot, and a second Plex
+server, in a VM, signed in to a Plex account with no Plex Pass, sharing a
+movie library with the test account, which has no pass either)
+- Do: from the second network, as the test account, at each server's
+  remote address: list the library, then ask for a part (without
+  `download=1`) and for a conversion
+  (`/video/:/transcode/universal/start.m3u8` at 4 Mbps), and let the
+  conversion run five minutes fetching segments, with no `/:/timeline`
+  reports. First the passless server, then the owner's (whose Plex Pass
+  covers everyone it shares with).
 - Pass: this is a finding, not a pass or fail. Write down which requests
-  were refused, with their status, and the line each left in
-  `Plex Media Server.log` (`(WAN)` or `(LAN)`); then the same with the
-  pass. Expected: listing works, the part and the conversion are refused
-  `403` without a pass and answer with one.
+  each server refused, with their status, the line each left in
+  `Plex Media Server.log` (`(WAN)` or `(LAN)`), and whether the
+  conversion kept running without timeline reports. Expected: listing
+  works on both; the part and the conversion are refused `403` by the
+  passless server and answered by the owner's.
 - Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
 
 ## Other systems
