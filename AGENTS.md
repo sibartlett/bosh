@@ -77,7 +77,10 @@ An issue closes when every line is ticked.
   token. Specs may name it.
 - **Copy:** a page's lede is one short sentence, or none. It never lists the fields below it. No hints or notices that
   repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
-- **No download buttons** anywhere in the web client.
+- **No buttons that save files to the device** anywhere in the web client. A copy kept inside the app for offline
+  play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
+  handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
+  is not.
 - **Design work** runs impeccable's critique on every surface, lists the taste calls for the owner with a
   recommendation, and adds each new page to both the mockup and DESIGN.md.
 - **`crates/transcoder`** mirrors Pley's layout. Don't split or reorganize it.
