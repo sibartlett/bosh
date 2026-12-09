@@ -784,8 +784,8 @@ owner's Plex account owns, with a Plex Pass for the DVR)
 **PLX-2 · A shared Plex account reads the original** (before the Plex
 backend is built: it decides whether that's worth building;
 [considered/media-server-sources.md](considered/media-server-sources.md#plex))
-- Set up: a Plex Media Server the owner's account owns, on the current
-  release; a second Plex account (a test one) it shares a movie library
+- Set up: PLX-1's Plex Media Server (the owner's account, with its Plex
+  Pass), on the current release; a second Plex account (a test one) it shares a movie library
   with, with "Allow downloads" off. Sign the test account in with
   `python-plexapi` and take the server's token for it from
   `/api/v2/resources`.
@@ -797,7 +797,8 @@ backend is built: it decides whether that's worth building;
 - Pass: without `download=1`, `206` with 1,024 bytes whether downloads
   are allowed or not; with it, `403` while they're off. Note the server's
   version, whether listings show the shared account `Part.file` paths,
-  and whether the test account can open `/:/websockets/notifications`.
+  whether the test account can open `/:/websockets/notifications`, and
+  whether a file renamed on Plex keeps its part id.
 - Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
 
 **PLX-3 · Plex's remote playback check** (with PLX-2's test account;
@@ -818,7 +819,7 @@ whose low speed would confuse the result)
   `Plex Media Server.log` (`(WAN)` or `(LAN)`), and whether the
   conversion kept running without timeline reports. Expected: listing
   works on both; the part and the conversion are refused `403` by the
-  passless server and answered by the owner's.
+  passless server and answered by PLX-2's.
 - Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
 
 ## Other systems

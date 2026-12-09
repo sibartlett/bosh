@@ -81,8 +81,10 @@ items as files:
   id being their own for that one file (Plex's part id, Jellyfin's and
   Emby's media source id), so a version added or reordered there doesn't
   move another file's path. Pley gives a new media source id with each
-  sign-in, so on Pley the file id is a hash of the file's name, which Pley
-  gives without its folders. `hints` say what they know of it: external ids,
+  sign-in, so on Pley the file id is a hash of the file's name (which
+  Pley gives without its folders) and size, with the file's place in the
+  item added only to tell two alike apart. `hints` say what they know of
+  it: external ids,
   title, year, season and episode, edition, which version and which part
   of how many (so a movie in two files is one copy of two parts,
   [catalog.md](../catalog.md#grouping-files-into-copies)), their rating
@@ -96,9 +98,11 @@ items as files:
   a removal and an addition, and as for a paired server's new id, the
   same fingerprint and size are the same copy, so it keeps its edition
   and what's tied to it ([federation.md](../federation.md#files)). Plex's
-  ids survive a rename but not a move to another library, and a Plex copy
-  has no fingerprint until it has played (below), so one moved before
-  then comes back as a new copy, without its edition.
+  item ids survive a rename, but whether its part ids do isn't known
+  (noted in PLX-2), they change with a move to another library, and a
+  Plex copy has no fingerprint until it has played (below), so one whose
+  part id changes before then comes back as a new copy, without its
+  edition.
 - **Reading**: `read` asks for the original by ranges with the account's
   token ([The servers](#the-servers) says how on each). The `locator` is
   always `Proxy`: every address that reaches the original holds the
@@ -137,9 +141,10 @@ items as files:
   otherwise waits on a server at the other end of the internet. It fills
   only on plays and for what's likely next, never on the scanner's
   reads, so adding a friend's library doesn't pull minutes of every
-  file. The cache fills on any first read today, so it learns which
-  reader is reading ([sources.md](../sources.md#reading-files)) when this
-  is taken on.
+  file. The cache fills on any first read today, and `Reader::Server`
+  covers both a scan's reads and streaming
+  ([sources.md](../sources.md#reading-files)), so reads gain a purpose
+  (scanning or playing) the cache goes by, when this is taken on.
 
 ## Matching
 
@@ -218,8 +223,9 @@ relays the result:
 - **No progress sent**: Bosh reports nothing that their server keeps as
   the account's place or watched mark ([Watch state](#watch-state)). It
   keeps a conversion alive by fetching it, and while paused by their
-  ping, which records no place (Jellyfin's `/Sessions/Playing/Ping`,
-  Plex's transcode ping). A conversion their server ended anyway starts
+  ping, which records no place (`/Sessions/Playing/Ping`, which Jellyfin,
+  Emby and Pley all answer; Plex's transcode ping). A conversion their
+  server ended anyway starts
   again from the place on resume, as after a seek.
 
 What Bosh gives up on this path, and how it's limited:
@@ -239,8 +245,10 @@ What Bosh gives up on this path, and how it's limited:
   falls behind (Bosh's buffer emptying while the path has room) is asked
   for again at a lower quality, as Automatic steps down. One they refuse
   moves the play to the work's next copy where there is one; where there
-  isn't, it stops with the reason ("Sam's server won't convert this, and
-  it's too big to stream as it is").
+  isn't, it stops with the reason, by its cause: too big for the path
+  ("Sam's server won't convert this, and it's too big to stream as it
+  is"), or the original refused as well ("Sam's server won't send this
+  as it is or convert it").
 - **A second conversion**, when a player needs something their server
   won't make (a codec it lacks, a bitrate below its floor): Bosh asks for
   the nearest it will make and converts that, the double conversion said
@@ -392,9 +400,10 @@ said here is checked against a real Emby before it's built.
   profile's shape. Which one is answering is read from
   `/System/Info/Public` (Jellyfin calls itself `Jellyfin Server`), and
   Pley, which answers as Jellyfin, takes the Jellyfin dialect. Pley is told
-  apart by its own API answering at the same address (its
-  `/.well-known/oauth-authorization-server`), for what differs on it: file
-  ids from names, and polling by full listing.
+  apart by its own public `/api/server`, which answers its name and
+  version at the same address, for what differs on it: file ids from
+  names, and polling by full listing. Where that doesn't answer, it's
+  read as Jellyfin.
 - **Terms**: Emby publishes its API for other apps to use; no terms
   for them were found beyond its general terms of service.
 
@@ -414,7 +423,9 @@ one and a Plex-compatible one for tools (its `docs/API.md` and
   through `PlaybackInfo` and `master.m3u8`, subtitles by `DeliveryUrl`,
   trickplay, `MediaSegments` for intro and credits, and `LibraryChanged`
   on `/socket` (by library, not by item). So the Jellyfin backend reads
-  it with no code of its own, only tests against it. An account with
+  it, with a small Pley variant for what differs (file ids from names,
+  and polling by full listing, as [Emby](#emby) says), and tests against
+  it. An account with
   two-step sign-in can't sign in with its password there; it makes a
   token for other apps in Pley's Account, which the setup takes instead.
   Pley's ids are keyed with its `secret.key`: a Pley given a new one
@@ -684,7 +695,8 @@ After phase 2, in this order, each its own pull request:
    ranges, with Bosh's own decision; changes by polling and the full
    listing every 6 hours (on Pley, which has no `MinDateLastSaved`, the
    full listing every 15 minutes until step 3); matching by `ProviderIds`;
-   watch state on Bosh's side; the connection's streams at once. Tested against
+   watch state on Bosh's side; the connection's streams at once. Tested
+   against
    Jellyfin in CI and against Pley. This alone serves the household's
    own Jellyfin, or Pley, on the local network, where the original
    nearly always fits, and a friend's with a fast upload.
@@ -751,10 +763,12 @@ on.
   leave Plex out and keep moving in as the way off it.
 - **Who sees a friend's share.** A friend shares with one person; Bosh
   could show it to every profile. Recommended: someone else's library
-  goes into a Bosh library of its own, and setup asks which profiles see
-  it, narrowing the libraries limit of those on "all" so it isn't
-  added to theirs unasked. Administrators see every library, as always.
-  The household's own server needs none of this.
+  goes into a Bosh library of its own, which isn't part of "all" in
+  profiles' libraries limit: setup asks which profiles see it, and only
+  those named do. That needs the limit to tell such a library apart
+  ([accounts.md](../accounts.md#limits)), changed there when this is
+  taken on. Administrators see every library, as always. The household's
+  own server needs none of this.
 - **Where it's set up.** In Settings → Libraries, as a location on
   another server (recommended: it is a library's source, as a folder is),
   or under Servers beside pairings (people may think of "Sam's Plex" as a
