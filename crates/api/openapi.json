@@ -22912,12 +22912,11 @@
             ]
           },
           "size": {
-            "type": "string",
-            "description": "`1080p`, `720p`, `540p` or `360p`."
+            "$ref": "#/components/schemas/DownloadSize"
           },
           "state": {
-            "type": "string",
-            "description": "`queued`, `converting`, `ready`, `collecting`, or `waiting` (its file\nwent before its device collected it, and is made again when the\ndevice next checks in)."
+            "$ref": "#/components/schemas/DownloadState",
+            "description": "One that holds something on the server: `queued`, `converting`,\n`ready`, `collecting` or `waiting`."
           },
           "title": {
             "type": "string",

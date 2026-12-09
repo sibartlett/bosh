@@ -51,7 +51,7 @@ use crate::history::PlayRow;
 use crate::language;
 use crate::sessions::Playback;
 
-pub use clear::{CLEAR_UP, Cleared, ENDED_KEPT_MS, GRACE_MS};
+pub use clear::Cleared;
 
 /// The job that converts a file; its subject is the file's id.
 pub const DOWNLOADS: &str = "playback.downloads";
@@ -82,7 +82,7 @@ pub const PLAYED_AT_MOST: usize = 500;
 /// A profile's downloads listed, at most: the newest.
 const LISTED_AT_MOST: i64 = 1000;
 /// Downloads in Activity's queue, at most: the oldest asked.
-pub const QUEUE_AT_MOST: i64 = 2000;
+const ACTIVITY_AT_MOST: i64 = 2000;
 /// Keys a download's file stays open at, given at its last check-ins,
 /// besides the newest: more than a device checks in while it fetches.
 const KEYS_KEPT: i64 = 31;
@@ -807,9 +807,12 @@ impl Downloads {
 
     /// The queue, for Activity: every download that holds something on
     /// the server (queued, converting, ready, collecting or waiting), of
-    /// the profiles `seen` says, the oldest asked first, [`QUEUE_AT_MOST`]
-    /// at most.
-    pub async fn queue(&self, seen: impl Fn(Uuid) -> bool) -> Result<Vec<Queued>, DbError> {
+    /// `profiles`, the oldest asked first, 2,000 at most.
+    pub async fn queue(&self, profiles: &[Uuid]) -> Result<Vec<Queued>, DbError> {
+        let profiles = serde_json::Value::Array(
+            profiles.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
+        )
+        .to_string();
         let rows = sqlx::query!(
             r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
                       IFNULL(w.title, '') AS "title!: String", d.size, d.state, d.asked, d.ready,
@@ -820,15 +823,16 @@ impl Downloads {
                LEFT JOIN download_files f ON f.id = d.file_id
                LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)
                WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')
+                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))
                ORDER BY d.asked, d.id
-               LIMIT ?1"#,
-            QUEUE_AT_MOST
+               LIMIT ?2"#,
+            profiles,
+            ACTIVITY_AT_MOST
         )
         .fetch_all(self.db().read())
         .await?;
         Ok(rows
             .into_iter()
-            .filter(|r| seen(r.profile))
             .filter_map(|r| {
                 let state = State::of(&r.state)?;
                 Some(Queued {
@@ -840,7 +844,8 @@ impl Downloads {
                     size: Size::of(&r.size)?,
                     state,
                     progress: (state == State::Converting).then_some(r.progress).flatten(),
-                    bytes: r.bytes.and_then(|b| u64::try_from(b).ok()).filter(|_| state != State::Waiting),
+                    // A waiting download has no file.
+                    bytes: r.bytes.and_then(|b| u64::try_from(b).ok()),
                     fetched: (state == State::Collecting).then(|| u64::try_from(r.fetched_to).unwrap_or(0)),
                     asked: r.asked,
                     ready: r.ready,
@@ -936,7 +941,8 @@ impl Downloads {
 
     /// Lets `file` go once no download needs it: its row, and what's in
     /// `conversions/`. A conversion under way sees it gone, and stops.
-    async fn release(&self, file: Uuid) -> Result<(), DbError> {
+    /// Whether it went.
+    async fn release(&self, file: Uuid) -> Result<bool, DbError> {
         let mut tx = self.db().write().await?;
         let gone = sqlx::query!(
             r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
@@ -948,13 +954,13 @@ impl Downloads {
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
-        let Some(gone) = gone else { return Ok(()) };
+        let Some(gone) = gone else { return Ok(false) };
         self.remove_files(file, &parse_tracks(&gone.subtitles)).await;
         // It held its person's turn: their next is queued.
         if let Some(profile) = gone.turn_of {
             self.queue_next(profile).await?;
         }
-        Ok(())
+        Ok(true)
     }
 
     async fn remove_files(&self, file: Uuid, subtitles: &[i64]) {

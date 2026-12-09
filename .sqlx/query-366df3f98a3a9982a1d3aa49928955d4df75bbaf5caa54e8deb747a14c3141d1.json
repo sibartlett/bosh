@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", d.size, d.state, d.asked, d.ready,\n                      d.fetched_to, v.id AS \"device?: Uuid\", v.name AS \"device_name?: String\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n               ORDER BY d.asked, d.id\n               LIMIT ?1",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", d.size, d.state, d.asked, d.ready,\n                      d.fetched_to, v.id AS \"device?: Uuid\", v.name AS \"device_name?: String\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -143,7 +143,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -161,5 +161,5 @@
       true
     ]
   },
-  "hash": "29501ab6f0c1141274f54fcfc3c9387e6158d2bf522112dbc90974b553f620f2"
+  "hash": "366df3f98a3a9982a1d3aa49928955d4df75bbaf5caa54e8deb747a14c3141d1"
 }

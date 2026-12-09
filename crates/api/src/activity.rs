@@ -28,6 +28,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::auth::{error, session};
+use crate::downloads::{DownloadSize, DownloadState, unreadable};
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
 use crate::household::{on_home_network, picture_address};
@@ -376,12 +377,10 @@ pub(crate) struct ActivityDownload {
     /// The device it's for, or that took it; null for any of the account's
     /// devices, not yet taken.
     device: Option<ActivityDownloadDevice>,
-    /// `1080p`, `720p`, `540p` or `360p`.
-    size: &'static str,
-    /// `queued`, `converting`, `ready`, `collecting`, or `waiting` (its file
-    /// went before its device collected it, and is made again when the
-    /// device next checks in).
-    state: &'static str,
+    size: DownloadSize,
+    /// One that holds something on the server: `queued`, `converting`,
+    /// `ready`, `collecting` or `waiting`.
+    state: DownloadState,
     /// Of its conversion, 0 to 1, while converting.
     progress: Option<f64>,
     /// The file's size in bytes, once made.
@@ -426,12 +425,10 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
     let Some(downloads) = state.downloads.get() else {
         return Json(ActivityDownloads { items: Vec::new() }).into_response();
     };
-    let queue = match downloads.queue(|profile| profiles.contains_key(&profile)).await {
+    let seen: Vec<Uuid> = profiles.keys().copied().collect();
+    let queue = match downloads.queue(&seen).await {
         Ok(queue) => queue,
-        Err(err) => {
-            tracing::error!("Activity can't read the queue of converted downloads: {err}");
-            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
-        }
+        Err(err) => return unreadable(err),
     };
     let items = queue
         .into_iter()
@@ -442,8 +439,8 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
                 work: d.work,
                 title: d.title,
                 device: d.device.map(|(id, name)| ActivityDownloadDevice { id, name }),
-                size: d.size.as_str(),
-                state: d.state.as_str(),
+                size: DownloadSize::of(d.size),
+                state: DownloadState::of(d.state),
                 progress: d.progress,
                 bytes: d.bytes,
                 fetched_bytes: d.fetched,

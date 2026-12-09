@@ -642,10 +642,10 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     assert_eq!(gone.status(), StatusCode::NOT_FOUND, "its key opens nothing");
 
     // The queue, as Activity lists it: every one still on the server.
-    let queue = s.downloads.queue(|_| true).await.unwrap();
+    let queue = s.downloads.queue(&[SAM.profile]).await.unwrap();
     let states: Vec<&str> = queue.iter().map(|d| d.state.as_str()).collect();
     assert_eq!(states, ["collecting", "waiting", "ready", "ready"]);
     assert_eq!(queue[0].device.as_ref().map(|(_, name)| name.as_str()), Some("iPhone, Safari"));
     assert_eq!(queue[0].fetched, Some(100), "as far as its device asked");
-    assert!(s.downloads.queue(|_| false).await.unwrap().is_empty(), "only the profiles the caller sees");
+    assert!(s.downloads.queue(&[ALEX.profile]).await.unwrap().is_empty(), "only the profiles the caller sees");
 }

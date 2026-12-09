@@ -868,10 +868,10 @@ pub fn free_space(path: &Path) -> Option<u64> {
 /// A disk is low below this much free, or 5 % of it where that's less
 /// (ops.md#disk-space): administrators are warned, and new converted
 /// downloads wait.
-pub const LOW_BYTES: u64 = 5 * 1000 * 1000 * 1000;
+const LOW_BYTES: u64 = 5 * 1000 * 1000 * 1000;
 /// Below this much free, converted downloads under way stop
 /// (ops.md#disk-space).
-pub const NEARLY_FULL_BYTES: u64 = 1000 * 1000 * 1000;
+pub(crate) const NEARLY_FULL_BYTES: u64 = 1000 * 1000 * 1000;
 
 /// Whether a disk of `total` bytes with `free` left is below its first
 /// threshold ([`LOW_BYTES`], or 5 % of it where that's less).

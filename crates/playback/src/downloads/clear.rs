@@ -18,7 +18,6 @@
 //! never evicted by either.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,20 +25,20 @@ use db::DbError;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
-use super::{Downloads, KEY_LASTS_MS, parse_tracks};
+use super::{Downloads, KEY_LASTS_MS};
 use crate::machine;
 
 /// The job that clears up `conversions/` and ended downloads.
 pub const CLEAR_UP: &str = "playback.downloads_clear_up";
 /// How often it runs.
-pub const CLEAR_UP_EVERY: Duration = Duration::from_secs(60 * 60);
+const CLEAR_UP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long a file nobody has collected is kept after it's ready.
 pub const GRACE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 /// How long a download that ended (`expired` or `failed`) is listed.
 pub const ENDED_KEPT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 /// A collection is under way while its device asked for a chunk this
 /// recently: as long as a key lasts.
-pub const FETCHING_MS: i64 = KEY_LASTS_MS;
+const FETCHING_MS: i64 = KEY_LASTS_MS;
 /// The audio a converted file carries, in kbit/s: stereo AAC's.
 const AUDIO_KBPS: u64 = 192;
 
@@ -76,9 +75,7 @@ impl Downloads {
         .await?;
         let mut files = 0;
         for file in stale {
-            if self.evict(file).await? {
-                files += 1;
-            }
+            files += usize::from(self.evict(file).await?.is_some());
         }
         let mut tx = self.db().write().await?;
         let pruned = sqlx::query!(
@@ -111,21 +108,20 @@ impl Downloads {
 
     /// Lets a `ready` file go before its devices collected it, unless one
     /// is fetching it: its downloads become `waiting`, made again when
-    /// their device next checks in. Whether it went.
-    pub(super) async fn evict(&self, file: Uuid) -> Result<bool, DbError> {
+    /// their device next checks in. The bytes it freed, if it went.
+    pub(super) async fn evict(&self, file: Uuid) -> Result<Option<u64>, DbError> {
         let now = self.now();
         let mut tx = self.db().write().await?;
-        let fetching = sqlx::query_scalar!(
-            r#"SELECT 1 AS "x!: i64" FROM downloads WHERE file_id = ?1 AND state = 'collecting' AND fetched >= ?2
-               LIMIT 1"#,
+        let bytes = sqlx::query_scalar!(
+            r#"SELECT IFNULL(bytes, 0) AS "bytes!: i64" FROM download_files f WHERE id = ?1 AND state = 'ready'
+                 AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
+                     AND d.fetched >= ?2)"#,
             file,
             now.saturating_sub(FETCHING_MS)
         )
         .fetch_optional(&mut *tx)
         .await?;
-        if fetching.is_some() {
-            return Ok(false);
-        }
+        let Some(bytes) = bytes else { return Ok(None) };
         let moved = sqlx::query!(
             r#"UPDATE downloads SET state = 'waiting', file_id = NULL, ready = NULL, fetched = NULL, fetched_to = 0
                WHERE file_id = ?1 AND state IN ('ready', 'collecting')
@@ -137,17 +133,10 @@ impl Downloads {
         for download in &moved {
             super::forget_keys(&mut tx, download.id).await?;
         }
-        let gone = sqlx::query_scalar!(
-            "DELETE FROM download_files WHERE id = ?1 AND state = 'ready' RETURNING subtitles",
-            file
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        let Some(subtitles) = gone else { return Ok(false) };
         tx.commit().await?;
-        self.remove_files(file, &parse_tracks(&subtitles)).await;
         self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
-        Ok(true)
+        // Another download may have taken it meanwhile: then it stays.
+        Ok(self.release(file).await?.then(|| u64::try_from(bytes).unwrap_or(0)))
     }
 
     /// Makes room in the budget for a file of about `bytes`, evicting the
@@ -156,8 +145,14 @@ impl Downloads {
     /// else.
     pub(super) async fn make_room(&self, bytes: u64) -> Result<bool, DbError> {
         let budget = self.inner.playback.settings().conversions_budget();
-        let mut held = self.held_bytes().await?;
-        if held.saturating_add(bytes) <= budget || held == 0 {
+        let held = sqlx::query_scalar!(
+            r#"SELECT IFNULL(SUM(bytes), 0) AS "n!: i64" FROM download_files WHERE state = 'ready'"#
+        )
+        .fetch_one(self.db().read())
+        .await?;
+        let mut held = u64::try_from(held).unwrap_or(0);
+        let fits = |held: u64| held == 0 || held.saturating_add(bytes) <= budget;
+        if fits(held) {
             return Ok(true);
         }
         let oldest: Vec<Uuid> = sqlx::query_scalar!(
@@ -166,9 +161,9 @@ impl Downloads {
         .fetch_all(self.db().read())
         .await?;
         for file in oldest {
-            if self.evict(file).await? {
-                held = self.held_bytes().await?;
-                if held.saturating_add(bytes) <= budget || held == 0 {
+            if let Some(freed) = self.evict(file).await? {
+                held = held.saturating_sub(freed);
+                if fits(held) {
                     return Ok(true);
                 }
             }
@@ -176,23 +171,17 @@ impl Downloads {
         Ok(false)
     }
 
-    /// What the ready files in `conversions/` take, in bytes.
-    async fn held_bytes(&self) -> Result<u64, DbError> {
-        let held = sqlx::query_scalar!(
-            r#"SELECT IFNULL(SUM(bytes), 0) AS "n!: i64" FROM download_files WHERE state = 'ready'"#
-        )
-        .fetch_one(self.db().read())
-        .await?;
-        Ok(u64::try_from(held).unwrap_or(0))
-    }
-
     /// Room on the data folder's disk, where `conversions/` is: enough
     /// where it can't be read.
     pub(super) async fn room(&self) -> Room {
         let folder = self.inner.folder.clone();
-        let path: PathBuf =
-            if folder.exists() { folder } else { folder.parent().map_or(folder.clone(), std::path::Path::to_path_buf) };
-        let space = tokio::task::spawn_blocking(move || machine::free_and_total(&path)).await.ok().flatten();
+        // Before its first file, the data folder it's in.
+        let space = tokio::task::spawn_blocking(move || {
+            folder.ancestors().find(|p| p.exists()).and_then(machine::free_and_total)
+        })
+        .await
+        .ok()
+        .flatten();
         match space {
             Some((free, _)) if free < machine::NEARLY_FULL_BYTES => Room::NearlyFull,
             Some((free, total)) if machine::low(free, total) => Room::Low,

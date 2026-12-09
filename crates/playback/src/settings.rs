@@ -17,7 +17,7 @@ pub const CONVERSIONS_BUDGET_GB: u32 = 50;
 /// The most it can be set to, in GB: 100 TB.
 pub const CONVERSIONS_BUDGET_AT_MOST_GB: u32 = 100_000;
 /// A GB, in bytes, as disk sizes are told.
-pub const GB: u64 = 1_000_000_000;
+const GB: u64 = 1_000_000_000;
 
 /// Picture subtitles (PGS, VobSub, DVB) for a player that can't draw them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -41,6 +41,9 @@ const PROGRESS_STEP: f64 = 0.01;
 const QUIET_AT_MOST: Duration = Duration::from_secs(120);
 /// Looks at the transcoder that may fail in a row before the job does.
 const UNREACHABLE_AT_MOST: u32 = 5;
+/// Looks between two checks of the disk's room while converting: about
+/// every 30 seconds.
+const ROOM_EVERY: u32 = 15;
 /// How long a conversion waits for room (the budget, or the disk) before
 /// it looks again.
 const WAIT_FOR_ROOM: Duration = Duration::from_secs(10 * 60);
@@ -148,6 +151,7 @@ impl Downloads {
         self.converting(file, 0.0).await.map_err(retry)?;
         let mut told = 0.0;
         let mut unreachable = 0;
+        let mut looks = 0u32;
         loop {
             tokio::time::sleep(LOOK_EVERY).await;
             if !self.needed(file).await.map_err(retry)? {
@@ -161,7 +165,8 @@ impl Downloads {
                 return Ok(Done::GaveWay(GIVE_WAY));
             }
             // The data folder's disk is nearly full: it stops.
-            if self.room().await == Room::NearlyFull {
+            looks = looks.wrapping_add(1);
+            if looks.is_multiple_of(ROOM_EVERY) && self.room().await == Room::NearlyFull {
                 let _ = transcoder.delete_conversion(&id).await;
                 self.queued_again(file).await.map_err(retry)?;
                 tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
