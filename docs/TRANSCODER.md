@@ -941,6 +941,13 @@ N of them use the slowest that makes 2 N times real time alone.
   those of transcoders that are gone (a crash).
 - FFmpeg never outlives the transcoder: on Windows it runs in a kill-on-close
   job object; on Linux every child gets a parent-death signal.
+- An FFmpeg run for its output (a cover, a subtitle track) is stopped when
+  its time runs out or its output grows too large, with whatever it started
+  (the real FFmpeg behind a wrapper script): it leads a process group of its
+  own on Unix and has a kill-on-close job object of its own on Windows. Once
+  it ends by itself, the rest of its output and log is waited for 2 s at
+  most; once stopped, its end is, so that on Windows the files it wrote can
+  be removed.
 - On shutdown (a signal, or stdin closed with `--exit-with-parent`) all jobs
   are stopped, then open requests get 5 s to finish.
 
