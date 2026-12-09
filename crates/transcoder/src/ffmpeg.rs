@@ -241,7 +241,7 @@ fn gpu_summary(caps: &Capabilities) -> String {
     } else if caps.encoders.iter().any(|e| e.hardware && e.accel == HwAccel::Rkmpp) {
         // Its decoder is tested only where FFmpeg has it and RGA's scaler.
         let why = if !caps.encoders.iter().any(|e| e.name == "h264_rkmpp") {
-            "its H.264 encoder, which its decoder's tests end in, failed its own"
+            "its H.264 encoder, which its decoder's tests end in, isn't working (missing, or failed its test)"
         } else if !caps.hwaccels.iter().any(|h| h == "rkmpp") {
             "FFmpeg lacks its decoder (`-hwaccel rkmpp`)"
         } else if !caps.scale_rkrga {
