@@ -1424,6 +1424,28 @@ pub(crate) struct Listing<'a> {
     pub(crate) device_id: Option<&'a str>,
 }
 
+/// The profile a session is listed as: its own, else, for a cast device,
+/// which is no profile's, the reader's, whose commands reach it.
+fn user_of(listed: &targets::Listed, who: Who) -> Option<Uuid> {
+    listed.description.profile.or(listed.reachable.then_some(who.profile))
+}
+
+/// A profile of `account` as sessions name their user
+/// ([`crate::users::user_name`]), looked up once a listing.
+async fn user_name_of(
+    jellyfin: &Jellyfin,
+    names: &mut HashMap<Uuid, Option<String>>,
+    account: Uuid,
+    profile: Uuid,
+) -> JfResult<Option<String>> {
+    if let Some(name) = names.get(&profile) {
+        return Ok(name.clone());
+    }
+    let name = jellyfin.inner.accounts.me(account, profile).await?.map(|me| crate::users::user_name(&me).to_owned());
+    names.insert(profile, name.clone());
+    Ok(name)
+}
+
 /// The targets `token`'s profile sees, as Jellyfin's sessions, words in
 /// `language`: its account's players (the web client's and Jellyfin apps,
 /// this app among them) and the household's cast devices. Another
@@ -1455,15 +1477,9 @@ pub(crate) async fn session_list(
         if listing.device_id.is_some_and(|d| !d.eq_ignore_ascii_case(&session_device)) {
             continue;
         }
-        let user_name = match listed.description.profile {
-            Some(profile) => match names.get(&profile) {
-                Some(name) => name.clone(),
-                None => {
-                    let name = jellyfin.inner.accounts.me(who.account, profile).await?.map(|me| me.profile_name);
-                    names.insert(profile, name.clone());
-                    name
-                }
-            },
+        let user = user_of(&listed, who);
+        let user_name = match user {
+            Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,
             None => None,
         };
         // Its session's queue, as its profile sees it: to the profile only
@@ -1475,7 +1491,7 @@ pub(crate) async fn session_list(
             .filter(|session| playback.queue_owner(*session) == Some(who.profile))
             .map(|session| playback.queue_items(session))
             .unwrap_or_default();
-        let seen = Seen { who, device_id: session_device, user_name, language, now: &now, queue };
+        let seen = Seen { device_id: session_device, user, user_name, language, now: &now, queue };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));
     }
     // The caller's own, as Jellyfin always lists it, though it's no
@@ -1496,8 +1512,12 @@ pub(crate) async fn session_list(
             state: TargetState::default(),
             reachable: false,
         };
-        let user_name = jellyfin.inner.accounts.me(who.account, who.profile).await?.map(|me| me.profile_name);
-        let seen = Seen { who, device_id, user_name, language, now: &now, queue: Default::default() };
+        let user = user_of(&listed, who);
+        let user_name = match user {
+            Some(profile) => user_name_of(jellyfin, &mut names, who.account, profile).await?,
+            None => None,
+        };
+        let seen = Seen { device_id, user, user_name, language, now: &now, queue: Default::default() };
         sessions.push(session_info(jellyfin, listed, Some(&app), seen));
     }
     let playing = sessions.iter().filter_map(|s| s.now_playing_item.as_ref().map(|item| item.work)).collect();
@@ -1537,9 +1557,9 @@ fn hide_unseen(session: &mut SessionInfo, shown: &HashMap<Uuid, Shown>, queued: 
 
 /// What a session's listing says beside its target.
 struct Seen<'a> {
-    /// Who it's listed to.
-    who: Who,
     device_id: String,
+    /// The profile it's listed as ([`user_of`]), and its name.
+    user: Option<Uuid>,
     user_name: Option<String>,
     language: &'static str,
     now: &'a str,
@@ -1564,9 +1584,7 @@ fn session_info(jellyfin: &Jellyfin, listed: targets::Listed, app: Option<&AppTa
         (None, TargetKind::JellyfinApp) => (String::new(), String::new()),
     };
     let playing = state.work.filter(|_| state.playing != Playing::Idle);
-    // A cast device is no profile's: it's listed as the reader's, whose
-    // commands reach it.
-    let user = description.profile.or(listed.reachable.then_some(seen.who.profile));
+    let user = seen.user;
     SessionInfo {
         play_state: PlayState {
             position_ticks: playing.and(state.position_ms).map(|ms| ms.saturating_mul(TICKS_PER_MS)),

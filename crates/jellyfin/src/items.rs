@@ -86,6 +86,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/userviews/groupingoptions", get(grouping_options))
         .route("/users/{user}/groupingoptions", get(grouping_options))
         .route("/library/virtualfolders", get(virtual_folders))
+        .route("/library/mediafolders", get(media_folders))
         .route("/items", get(items))
         .route("/users/{user}/items", get(user_items))
         .route("/items/{id}", get(item).delete(delete_item))
@@ -608,6 +609,13 @@ pub(crate) async fn libraries(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<
     Ok(seen.into_iter().filter(|l| collection_type(&l.kind).is_some()).collect())
 }
 
+/// [`libraries`], sorted by name.
+async fn libraries_by_name(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Library>> {
+    let mut libraries = libraries(jellyfin, caller).await?;
+    libraries.sort_by_cached_key(|library| library.name.to_lowercase());
+    Ok(libraries)
+}
+
 fn view(jellyfin: &Jellyfin, library: &Library) -> Item {
     Item {
         name: library.name.clone(),
@@ -687,9 +695,22 @@ async fn grouping_options(
     if let Some(user) = q.get("UserId") {
         check_user(&caller, user)?;
     }
-    let mut libraries = libraries(&jellyfin, &caller).await?;
-    libraries.sort_by_cached_key(|library| library.name.to_lowercase());
+    let libraries = libraries_by_name(&jellyfin, &caller).await?;
     Ok(Json(libraries.into_iter().map(|library| NameId { name: library.name, id: hex(library.id) }).collect()))
+}
+
+/// `/Library/MediaFolders`: the libraries, sorted by name, which tools that
+/// offer a choice of them ask for (LatestArr). Jellyfin lists every library
+/// there to its administrators; a token here is one profile's, so it lists
+/// the libraries that profile may open, as `/UserViews` does, and no folders
+/// on disk. Jellyfin leaves hidden folders out before `isHidden` filters,
+/// so `isHidden=true` finds none there, and none here.
+async fn media_folders(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<QueryResult<Item>>> {
+    if q.flag("isHidden") == Some(true) {
+        return Ok(Json(QueryResult::all(Vec::new())));
+    }
+    let libraries = libraries_by_name(&jellyfin, &caller).await?;
+    Ok(Json(QueryResult::all(libraries.iter().map(|l| view(&jellyfin, l)).collect())))
 }
 
 /// Infuse probes this administrator endpoint when opening a library.

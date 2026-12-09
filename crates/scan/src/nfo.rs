@@ -131,13 +131,25 @@ pub fn parse(bytes: &[u8]) -> Vec<Nfo> {
 }
 
 /// The entry of `entries` that's a movie's: its `<movie>`, else a link
-/// that isn't to a show.
+/// that isn't to a show, else its first `<episodedetails>` as a movie's.
+///
+/// Some tools write `<episodedetails>` beside every video they save
+/// (YouTube archivers among them), and Jellyfin, Emby and Kodi up to 21
+/// read it beside a movie as the movie's. Its fields and `<lockdata>`
+/// describe the movie; its ids, season and episode don't: those tools write
+/// no ids, and a file Kodi wrote for an episode holds the episode's, which
+/// TMDB numbers apart from movies. So the movie is matched by its name.
 pub fn movie(entries: Vec<Nfo>) -> Option<Nfo> {
-    entries.into_iter().find(|nfo| match nfo.kind {
-        NfoKind::Movie => true,
-        NfoKind::Link => nfo.links_to != Some(NfoKind::TvShow),
-        _ => false,
-    })
+    let mut episode = None;
+    for nfo in entries {
+        match nfo.kind {
+            NfoKind::Movie => return Some(nfo),
+            NfoKind::Link if nfo.links_to != Some(NfoKind::TvShow) => return Some(nfo),
+            NfoKind::Episode if episode.is_none() => episode = Some(nfo),
+            _ => {}
+        }
+    }
+    episode.map(|nfo| Nfo { ids: NfoIds::default(), season: None, episode: None, ..nfo })
 }
 
 /// The entry of `entries` that's a show's: its `<tvshow>`, else a link to
@@ -1209,6 +1221,46 @@ https://www.themoviedb.org/tv/1"#;
         assert_eq!(nfo.fields.rating, Some(8.4));
         assert_eq!(nfo.fields.content_rating.as_deref(), Some("PG-13"));
         assert_eq!(nfo.fields.release_date.as_deref(), Some("2010-07-15"));
+    }
+
+    /// Some tools write `<episodedetails>` beside every video they save:
+    /// beside a movie it describes the movie, but its ids, an episode's,
+    /// aren't taken.
+    #[test]
+    fn a_movie_takes_an_episodes_entry_without_its_ids() {
+        let written = parse(
+            br#"<?xml version="1.0"?>
+<episodedetails>
+  <title>Title my movie</title>
+  <premiered>2026-05-13</premiered>
+  <plot>A video saved from the web.</plot>
+  <uniqueid type="tmdb">62085</uniqueid>
+  <uniqueid type="imdb">tt0959621</uniqueid>
+  <season>1</season>
+  <episode>2</episode>
+  <lockdata>true</lockdata>
+</episodedetails>"#,
+        );
+        let taken = movie(written.clone()).unwrap();
+        let f = &taken.fields;
+        assert_eq!(f.title.as_deref(), Some("Title my movie"));
+        assert_eq!((f.year, f.release_date.as_deref()), (Some(2026), Some("2026-05-13")));
+        assert_eq!(f.summary.as_deref(), Some("A video saved from the web."));
+        assert_eq!((&taken.ids, taken.season, taken.episode), (&NfoIds::default(), None, None));
+        assert!(taken.locked);
+        // An episode's file is its own, ids and all.
+        assert_eq!(episode(written).unwrap().ids.tmdb, Some(62085));
+
+        // A movie's entry wins, wherever it is; of several episodes', the first.
+        let title = |xml: &[u8]| movie(parse(xml)).and_then(|e| e.fields.title);
+        let both = b"<episodedetails><title>An episode</title></episodedetails><movie><title>A movie</title></movie>";
+        assert_eq!(title(both).as_deref(), Some("A movie"));
+        let two =
+            b"<episodedetails><title>One</title></episodedetails><episodedetails><title>Two</title></episodedetails>";
+        assert_eq!(title(two).as_deref(), Some("One"));
+        // A show's or a season's doesn't describe a movie.
+        assert_eq!(title(b"<tvshow><title>A show</title></tvshow>"), None);
+        assert_eq!(title(b"<season><title>Season 1</title></season>"), None);
     }
 
     #[test]

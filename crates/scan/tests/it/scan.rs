@@ -1286,6 +1286,115 @@ async fn an_nfo_names_its_movie_and_gives_its_fields() {
     assert_eq!(s.scan().await, Scanned::default(), "an NFO that didn't change isn't read again");
 }
 
+/// Some tools write `<episodedetails>` beside every video they save: beside
+/// a movie it's the movie's, its fields and lock, but not its ids.
+const SAVED_VIDEO_NFO: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<episodedetails>
+  <title>A Talk on Rivers</title>
+  <premiered>2024-05-13</premiered>
+  <plot>Saved from the web.</plot>
+  <uniqueid type="tmdb">62085</uniqueid>
+  <season>1</season>
+  <episode>2</episode>
+  <lockdata>true</lockdata>
+</episodedetails>"#;
+
+#[tokio::test]
+async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
+    let s = setup().await;
+    s.file("Videos/talk-0042.mkv", 300_000);
+    s.text("Videos/talk-0042.nfo", SAVED_VIDEO_NFO, OLD);
+    // And a movie whose NFO says something, which the step below leaves.
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.nfos), (2, 2), "{scanned:?}");
+    assert_eq!(s.works().await, ["Heat (1995): 1/1", "A Talk on Rivers (2024): 1/1"]);
+    assert!(s.ids("A Talk on Rivers").await.is_empty(), "an episode's ids aren't the movie's");
+    let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
+    assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
+
+    // An older server read it as saying nothing: the work had its file's
+    // name, and no lock. The step that has such NFOs read again makes the
+    // next scan read it, and only it.
+    let file = s.catalog.location_files(s.location).await.unwrap();
+    let file = file.into_iter().find(|f| f.path == "Videos/talk-0042.mkv").unwrap();
+    let said_nothing = catalog::NfoSidecar {
+        ids: Vec::new(),
+        title: None,
+        year: None,
+        edition: None,
+        locked: false,
+        ..file.nfo.clone().unwrap()
+    };
+    let name_of = |_: &str| catalog::Named { title: "talk-0042".into(), year: None };
+    s.catalog.set_nfo(file.id, Some(&said_nothing), None, &name_of).await.unwrap();
+    assert_eq!(s.works().await, ["Heat (1995): 1/1", "talk-0042: 1/1"]);
+    assert!(!s.work_fields("talk-0042").await.4, "no lock");
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::raw_sql(include_str!("../../../db/migrations/20270162000000_catalog_movie_nfos_read_again.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.scan().await.nfos, 1, "the episode's entry, read again; Heat's NFO isn't");
+    let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
+    assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
+    assert_eq!(s.works().await, ["Heat (1995): 1/1", "A Talk on Rivers (2024): 1/1"]);
+    assert_eq!(s.scan().await, Scanned::default(), "read once");
+}
+
+/// An NFO that gave nothing, read again and still saying nothing, or one
+/// that says nothing coming beside a file that had none, takes nothing
+/// back: what another copy's NFO gave stays while that copy is away.
+#[tokio::test]
+async fn an_nfo_that_gave_nothing_takes_nothing_back() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", &HEAT_NFO.replace("</movie>", "<lockdata>true</lockdata></movie>"), OLD);
+    s.file("Elsewhere/Heat (1995).mkv", 300_000);
+    s.text("Elsewhere/Heat (1995).nfo", "not an NFO", OLD);
+    s.file("Third/Heat (1995).mkv", 300_000);
+    s.scan().await;
+    assert_eq!(s.works().await, ["Heat (1995): 3/3"]);
+    let files = s.catalog.location_files(s.location).await.unwrap();
+    let elsewhere = files.iter().find(|f| f.path == "Elsewhere/Heat (1995).mkv").unwrap();
+    // The copy whose NFO gave the fields is away.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET missing_since = 1 WHERE path = 'Heat (1995)/Heat (1995).mkv'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let name_of = |_: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
+    let nfo = elsewhere.nfo.clone().unwrap();
+    assert!(!nfo.said);
+    s.catalog.set_nfo(elsewhere.id, Some(&nfo), None, &name_of).await.unwrap();
+    let kept = (Some("A group of professional bank robbers start to feel the heat.".to_owned()), true);
+    let (summary, _, _, _, locked) = s.work_fields("Heat").await;
+    assert_eq!((summary, locked), kept);
+    // A file with no NFO gains one that says nothing.
+    let third = files.iter().find(|f| f.path == "Third/Heat (1995).mkv").unwrap();
+    assert!(third.nfo.is_none());
+    let junk = catalog::NfoSidecar { path: "Third/Heat (1995).nfo".into(), size: 10, ..catalog::NfoSidecar::default() };
+    s.catalog.set_nfo(third.id, Some(&junk), None, &name_of).await.unwrap();
+    let (summary, _, _, _, locked) = s.work_fields("Heat").await;
+    assert_eq!((summary, locked), kept);
+}
+
+/// Saved videos often share a title and year: an episode's entry names
+/// each, but they stay apart, grouped by their files' names.
+#[tokio::test]
+async fn saved_videos_of_one_title_stay_apart() {
+    let s = setup().await;
+    for name in ["upd-0101", "upd-0315"] {
+        s.file(&format!("Videos/{name}.mkv"), 300_000);
+        s.text(&format!("Videos/{name}.nfo"), SAVED_VIDEO_NFO, OLD);
+    }
+    assert_eq!(s.scan().await.added, 2);
+    assert_eq!(s.works().await, ["A Talk on Rivers (2024): 1/1", "A Talk on Rivers (2024): 1/1"]);
+}
+
 #[tokio::test]
 async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_providers() {
     let s = setup().await;

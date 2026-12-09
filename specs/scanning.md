@@ -438,7 +438,12 @@ Read beside the file, and in its folder for the folder's work:
   ([catalog.md](catalog.md#where-values-come-from)). A movie's is
   `<name>.nfo` beside it, else its stack's (`Heat.nfo` for
   `Heat - cd1.mkv`), else `movie.nfo` in its folder; one that only links
-  to the movie's TMDB or IMDb page gives its ids. Its ids, title, year and
+  to the movie's TMDB or IMDb page gives its ids. One with no `<movie>`
+  but an `<episodedetails>`, as some tools write beside every video they
+  save, gives the first episode entry's fields and `<lockdata>` (as
+  Jellyfin, Emby and Kodi up to 21 read it), never its ids, season or
+  episode, which would name an episode; its title and year name the movie
+  (and so match it) but don't group it, as saved videos often share them. Its ids, title, year and
   `<edition>` count as the name's do when files are grouped, ahead of
   them. A show's is `tvshow.nfo` in its folder: its ids (TMDB, TheTVDB,
   IMDb), title and year stand for the folder's name for each of its
