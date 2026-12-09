@@ -946,7 +946,7 @@
             icon: "wait",
             tone: "waiting",
             state: "Waiting for room",
-            line: "The Odyssey needs 6.9 GB, and the space for downloads has 1.2 GB left. It looks again every 10 minutes.",
+            line: "Sense and Sensibility needs 5.2 GB, and the space for downloads has 1.2 GB left. Bosh looks again every 10 minutes.",
             last: lastTenet,
             actions: `<a class="btn quiet small" href="#settings/playback" aria-label="Converting downloads: change the space for downloads">Change the space</a>${queue}`,
           };
@@ -2142,7 +2142,7 @@
   // [asked, profile, title, line, still, device, its icon, state, how far, more]
   const DLQ = [
     [
-      "2026-11-16T21:40",
+      "2026-11-17T19:40",
       "priya",
       "Heart of the Beast",
       "2026 · 1080p · 4.7 GB",
@@ -2207,8 +2207,6 @@
       "MacBook Pro · Chrome",
       "laptop",
       "queued",
-      null,
-      "room",
     ],
     [
       "2026-11-24T20:30",
@@ -2223,12 +2221,18 @@
   ];
   // Nothing running or waiting (Tasks' idle scene) is an empty queue; waiting
   // for room, nothing converts and The Odyssey waits.
+  // The queue follows Tasks' scene: nothing converts when nothing runs (idle:
+  // only what waits for devices is left), and the one at the head waits for
+  // room, the transcoder, or playback to finish.
+  const HELD = { dlroom: "room", notranscoder: "transcoder", yield: "playback" };
   const dlQueue = () =>
-    ACT.state === "empty" || TK.scene === "idle"
+    ACT.state === "empty"
       ? []
-      : DLQ.filter((d) => sees(d[1])).map((d) =>
-          TK.scene === "dlroom" && d[7] === "converting" ? [...d.slice(0, 7), "queued"] : d,
-        );
+      : DLQ.filter((d) => sees(d[1]))
+          .filter((d) => TK.scene !== "idle" || !["converting", "queued"].includes(d[7]))
+          .map((d) =>
+            HELD[TK.scene] && d[7] === "converting" ? [...d.slice(0, 7), "queued", null, HELD[TK.scene]] : d,
+          );
   // Where it is, in a word or two, then the line under it when it adds something.
   function dlState(d) {
     const [, , , , , device, , state, at, more] = d;
@@ -2237,8 +2241,12 @@
       case "queued":
         return {
           word: "Queued",
-          line: more === "room" ? "Waiting for room" : "",
-          tone: more === "room" ? "is-caution" : "",
+          line: {
+            room: "Waiting for room",
+            transcoder: "Waiting for the transcoder",
+            playback: "Giving way to playback; starts again after it",
+          }[more],
+          tone: more === "room" || more === "transcoder" ? "is-caution" : "",
         };
       case "converting":
         return { word: `Converting · ${at} %`, bar: at, line: more };
@@ -2654,6 +2662,8 @@
   group.querySelector("#mock-tk-scene").onchange = (e) => {
     setScene(e.target.value);
     rerender();
+    // Settings → Playback's space in use follows the scene too.
+    if (location.hash.startsWith("#settings/playback")) dispatchEvent(new HashChangeEvent("hashchange"));
   };
   group.querySelector("#mock-act-jordan").onchange = (e) => {
     if (window.boshUsers) window.boshUsers.U.owner = !e.target.checked;

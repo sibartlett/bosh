@@ -273,7 +273,9 @@
       case "waiting":
         // This device is the one opening Bosh: it's queued again at once.
         if (mine)
-          return { icon: ic("clock"), label: "Queued", line: "Its file was cleared, so it’s being made again." };
+          return offline
+            ? { icon: ic("clock"), label: "Cleared", line: "Made again when Bosh is reached." }
+            : { icon: ic("clock"), label: "Queued", line: "Its file was cleared, so it’s being made again." };
         return {
           icon: ic("clock"),
           label: d.device === "any" ? "Waiting for a device" : `Waiting for ${who}`,
@@ -844,7 +846,7 @@
         ? groups
             .map(
               (g) =>
-                `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)} <span class="dl-count">${g.list.length}</span></h2>${
+                `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)} <span class="dl-count">${g.list.filter((d) => !d.gone).length}</span></h2>${
                   g.id === "any"
                     ? '<p class="dl-section-line">The first of your devices to open Bosh takes these.</p>'
                     : SEEN[g.id]

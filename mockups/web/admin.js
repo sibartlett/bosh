@@ -2347,6 +2347,9 @@
       const unit = view.querySelector("#pb-budget-unit").value;
       // A new unit shows the same space in it, and changes nothing.
       if (t.id === "pb-budget-unit") {
+        input.closest(".field").querySelector(".field-error")?.remove();
+        input.removeAttribute("aria-invalid");
+        input.setAttribute("aria-describedby", "pb-budget-hint");
         S.pb.budgetUnit = unit;
         input.value = unit === "TB" ? +(S.pb.budget / 1000).toFixed(3) : S.pb.budget;
         input.step = unit === "TB" ? "0.001" : "1";

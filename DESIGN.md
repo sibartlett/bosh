@@ -1893,7 +1893,6 @@ device, Coming or Remove all, and rows don't open a menu or play.
 - **Offline**, the other devices' downloads are the server's to say: the
   panel stays and one `muted` line replaces the list, "Simon's server
   can't be reached, so your devices' downloads can't be shown."
-
 - **None yet** (`?tv&dl=empty`): under the panel, one `muted` line, "None
   of your devices has downloads yet." The panel already says how to send
   one.
@@ -2414,8 +2413,9 @@ to play.
   where it moves (10rem at most) and a `muted` line where it adds
   something ("about 12 min", "Since 7:05 PM, for iPhone to collect",
   "Its file was cleared after 7 days. Made again when iPad opens
-  Bosh."). One waiting for room says so in `caution`: "Waiting for
-  room". Percentages are Activity's ("42 %"), as Tasks writes them. A `muted` line at the foot, as History's:
+  Bosh."). The one at the head held back says why under Queued: "Waiting
+  for room" or "Waiting for the transcoder" in `caution`, "Giving way to
+  playback; starts again after it" in `muted`, as Tasks says it. Percentages are Activity's ("42 %"), as Tasks writes them. A `muted` line at the foot, as History's:
   "Ready downloads no device collects are cleared after 7 days, or sooner
   when the space for downloads is full." with **Change the space in
   Settings → Playback**. None: the empty state, the download icon, "No
@@ -2622,8 +2622,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   for whom ("Working on Sense and Sensibility, for Alex · 42 %"),
   "Giving way: something's playing" with "Sense and Sensibility starts
   again once playback leaves room.", or "Waiting for room" with what it
-  needs ("The Odyssey needs 6.9 GB, and the space for downloads has 1.2
-  GB left. It looks again every 10 minutes.") and **Change the space**
+  needs ("Sense and Sensibility needs 5.2 GB, and the space for downloads
+  has 1.2 GB left. Bosh looks again every 10 minutes.") and **Change the space**
   (`?tasks=dlroom`); its actions end with **See the queue** (Activity →
   Downloads) before Past runs. Clearing up says what it last freed ("Last
   ran 8:00 PM: cleared Heart of the Beast after 7 days, 4.7 GB"). Neither
