@@ -51,6 +51,25 @@
     "notYet": "Downloads aren't available yet. Try again.",
     "unreadable": "Downloads can't be read now. Try again."
   },
+  "notifications": {
+    "notYet": "Notifications aren't available yet. Try again.",
+    "notASubscription": "The body isn't a push subscription for a device.",
+    "noDevice": "Name this browser's device: ?device=…",
+    "endpoint": "This browser's push service isn't one the server sends to.",
+    "keys": "The push subscription's keys can't be read.",
+    "limit": "You have notifications turned on in as many browsers as you may. Turn them off in one first.",
+    "unreadable": "Notifications can't be read now. Try again.",
+    "pushTitle": "Bosh",
+    "pushReady_one": "1 download is ready for {{device}}. Open Bosh to download it.",
+    "pushReady_other": "{{count}} downloads are ready for {{device}}. Open Bosh to download them.",
+    "pushStalled": "Downloads paused on {{device}}. Open Bosh to finish.",
+    "pushFailedConversion_one": "A download for {{device}} couldn't be converted. Open Bosh to try again.",
+    "pushFailedConversion_other": "{{count}} downloads for {{device}} couldn't be converted. Open Bosh to try again.",
+    "pushFailedGone_one": "A download for {{device}} failed: its file left the library.",
+    "pushFailedGone_other": "{{count}} downloads for {{device}} failed: their files left the library.",
+    "pushFailed_one": "A download for {{device}} failed. Open Bosh to see why.",
+    "pushFailed_other": "{{count}} downloads for {{device}} failed. Open Bosh to see why."
+  },
   "play": {
     "notARequest": "The body isn't a play request.",
     "notAReport": "The body isn't a report.",

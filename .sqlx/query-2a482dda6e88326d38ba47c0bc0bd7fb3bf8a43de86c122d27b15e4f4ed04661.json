@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT nonce, sealed FROM push_keys WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "nonce",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_keys",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "name": "sealed",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_keys",
+            "name": "sealed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2a482dda6e88326d38ba47c0bc0bd7fb3bf8a43de86c122d27b15e4f4ed04661"
+}

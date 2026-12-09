@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2 AND nonce = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f407a0b7e1ed32fc8470eed88f8d7530e1b680446e4c47d1903345e044d4e594"
+}

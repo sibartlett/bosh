@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT nonce, sealed FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "nonce",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "nonce"
+          }
+        }
+      },
+      {
+        "name": "sealed",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "sealed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "28af6aefb8ec7fe01a2920ea407ff3f0db7ed48e89e8564efa0bbbc93e165a42"
+}

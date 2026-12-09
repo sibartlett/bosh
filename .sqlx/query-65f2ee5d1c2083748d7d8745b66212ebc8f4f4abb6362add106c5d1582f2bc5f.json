@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT device_id AS \"device!: Uuid\" FROM push_subscriptions WHERE profile_id = ?1 AND device_id <> ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "device!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "65f2ee5d1c2083748d7d8745b66212ebc8f4f4abb6362add106c5d1582f2bc5f"
+}

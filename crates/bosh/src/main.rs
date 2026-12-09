@@ -623,6 +623,23 @@ fn run_once(
         .with_previews(previews.clone())
         .with_trusted_proxies(config.trusted_proxies.clone())
         .with_downloads(downloads);
+        // Web push, for downloads' notifications alone for now
+        // (notifications.md#downloads-by-web-push): its keys sealed with
+        // `secret.key`'s secrets, sent over the public internet to the
+        // browsers' push services alone.
+        let api = match notifications::HttpTransport::new(context.clone()) {
+            Ok(transport) => api.with_push(notifications::Push::new(
+                context.clone(),
+                db.clone(),
+                keys.secret.bytes(),
+                Arc::new(transport),
+                notifications::Hosts::known(),
+            )),
+            Err(err) => {
+                tracing::error!("web push can't be set up, so no device is told of its downloads: {err}");
+                api
+            }
+        };
         // The Jellyfin-compatible API answers its apps' requests in front
         // of the server's own (jellyfin.md). Both write words in the
         // server's language, the API's one cache of it, read again when
@@ -706,6 +723,7 @@ fn run_once(
         tokio::spawn(api.send_cast_stops());
         tokio::spawn(api.clone().send_previews_ready());
         tokio::spawn(api.clone().send_download_changes());
+        tokio::spawn(api.clone().send_nudges());
         tokio::spawn(api.send_recording_changes(recordings.changes()));
         tokio::spawn(jellyfin.clone().tell_stops(playback.changes()));
         tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));

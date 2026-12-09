@@ -1,0 +1,43 @@
+[package]
+name = "notifications"
+description = "Notifications: web push (VAPID keys, browsers' subscriptions, sending), and the rules for nudging a device about its downloads"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Web push's keys and subscriptions written as browsers give them:
+# base64url without padding (already in the tree through reqwest).
+base64 = "0.22.1"
+chacha20poly1305.workspace = true
+context.workspace = true
+db.workspace = true
+hkdf.workspace = true
+hmac = { version = "0.13.0", default-features = false }
+integrations.workspace = true
+# The VAPID key pair and its ES256 signatures (RFC 8292), the curve the
+# Web Push standard names; RustCrypto, as web-push-native's own is.
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+# Web push's message encryption (RFC 8291, aes128gcm), in Rust on
+# RustCrypto: the maintained crate without OpenSSL (`web-push` needs it).
+# Its VAPID signing is left out: it reads the system's clock, and drops
+# an endpoint's port from the audience; this crate signs its own.
+web-push-native = { version = "0.6.0", default-features = false }
+zeroize.workspace = true
+
+[dev-dependencies]
+context = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

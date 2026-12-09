@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT language FROM profiles WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "language",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "language"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e02e9a974b4ab31a1fea25a52449f1575a66d06ccccb2b33c90b9d8e62cd3149"
+}

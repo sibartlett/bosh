@@ -38,6 +38,7 @@ metadata-tmdb.workspace = true
 moving-in.workspace = true
 places.workspace = true
 rpassword = "7.4.0"
+notifications.workspace = true
 playback.workspace = true
 proxies.workspace = true
 scan.workspace = true

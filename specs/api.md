@@ -78,7 +78,10 @@ and Settings → Other apps (`/api/v1/other-apps/settings`); and Live TV
 (`/api/v1/live/…`: providers, guides, the lineup, groups, channels, the
 guide, watching, rules, the schedule and recordings,
 [live.md](live.md#as-built); a channel's `logo_plate`, `dark`, `light`,
-`panel` or `mid`, says which plate its logo sits on, [live.md](live.md#logos)).
+`panel` or `mid`, says which plate its logo sits on, [live.md](live.md#logos));
+and web push for downloads' kinds (`/api/v1/notifications/push`,
+[notifications.md](notifications.md#downloads-by-web-push), its messages
+[below](#web-push-messages)).
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the
@@ -92,8 +95,8 @@ Contents: [Basics](#basics) · [Versions](#versions) · [Types](#types) ·
 [Signing in](#signing-in) · [Scopes](#scopes) · [Errors](#errors) ·
 [Listings](#listings) · [Screens the server
 composes](#screens-the-server-composes) · [Media
-addresses](#media-addresses) · [Events](#events) · [Remote
-control](#remote-control) · [Languages](#languages) · [Caching](#caching) ·
+addresses](#media-addresses) · [Events](#events) · [Web push
+messages](#web-push-messages) · [Remote control](#remote-control) · [Languages](#languages) · [Caching](#caching) ·
 [Limits](#limits) · [Headers](#headers) · [The OpenAPI
 document](#the-openapi-document) · [Box sets](#box-sets) · [Collections](#collections) · [Route families](#route-families) · [Open
 questions](#open-questions)
@@ -522,6 +525,51 @@ phase 8;
 (progress, finished), server (starting, updates, settings, tasks), and
 `notification` for each new one
 ([notifications.md](notifications.md#the-api)).
+
+## Web push messages
+
+What the server pushes to a browser's subscription
+([notifications.md](notifications.md#downloads-by-web-push)): JSON,
+encrypted for that browser alone, read by the web client's service worker
+in its `push` event. Built for downloads' kinds alone:
+
+```json
+{
+  "kind": "download_ready",
+  "reason": "ready",
+  "title": "Bosh",
+  "body": "3 downloads are ready for iPhone. Open Bosh to download them.",
+  "link": "/downloads",
+  "tag": "downloads-0193…-0193…",
+  "device": "0193…",
+  "profile": "0193…",
+  "count": 3,
+  "bytes": 3400000000,
+  "why": null
+}
+```
+
+- `kind`: `download_ready`, the first word of downloads ready or failed;
+  `download_nudge`, a reminder of ones still waiting or stalled.
+- `reason`: `ready`, `failed` (`why` is `conversion` or `copy_gone` when
+  they all failed for one reason, else null) or `stalled`.
+- `title` and `body`: the words to show, in the profile's language,
+  naming the device and never a title.
+- `link`: where tapping it opens the web client: Downloads.
+- `tag`: the same for each device and profile, so a newer notification
+  replaces the one before it, never another profile's on the same
+  browser.
+- `device`: the device it's for (the browser's own id); `profile`: the
+  profile whose downloads they are, to check in as
+  (`GET /devices/{id}/downloads`) before collecting. A service worker
+  holding another device's id, or signed in to no profile of the
+  account, shows it and does nothing more.
+- `count` and `bytes`: the ready downloads for the device, and their
+  files' sizes together, for a Background Fetch's progress on Android
+  (`downloadTotal`) before its check-in says exactly what to fetch.
+- **Never** a title, a key, a keyed address or anything else that opens
+  a file: the service worker checks in for those, with the browser's
+  session.
 
 ## Remote control
 

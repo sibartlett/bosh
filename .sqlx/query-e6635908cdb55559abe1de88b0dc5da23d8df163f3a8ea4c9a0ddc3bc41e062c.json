@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile!: Uuid\", device_id AS \"device!: Uuid\", seen,\n                      ready_told, failed_told, sent, nudged\n               FROM push_subscriptions ORDER BY profile_id, device_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "device!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "seen",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "ready_told",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "ready_told"
+          }
+        }
+      },
+      {
+        "name": "failed_told",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "failed_told"
+          }
+        }
+      },
+      {
+        "name": "sent",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "sent"
+          }
+        }
+      },
+      {
+        "name": "nudged",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "nudged"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e6635908cdb55559abe1de88b0dc5da23d8df163f3a8ea4c9a0ddc3bc41e062c"
+}

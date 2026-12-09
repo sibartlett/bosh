@@ -28,6 +28,7 @@ jobs.workspace = true
 live.workspace = true
 logs.workspace = true
 limits.workspace = true
+notifications.workspace = true
 metadata.workspace = true
 moving-in.workspace = true
 places.workspace = true
@@ -53,6 +54,9 @@ utoipa-axum.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
+# A browser's side of web push, for the fake push service: its keys, and
+# reading what was sent to it.
+base64 = "0.22.1"
 context = { workspace = true, features = ["test-util"] }
 image.workspace = true
 integrations.workspace = true
@@ -62,6 +66,7 @@ live-m3u.workspace = true
 live-xmltv.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 moving-in = { workspace = true, features = ["test-util"] }
+p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
 places = { workspace = true, features = ["test-util"] }
 schedulesdirect = { workspace = true, features = ["test-util"] }
 scan = { workspace = true, features = ["test-util"] }
@@ -74,6 +79,7 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
+web-push-native = { version = "0.6.0", default-features = false }
 
 [lints]
 workspace = true
