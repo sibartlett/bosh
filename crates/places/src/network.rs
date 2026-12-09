@@ -104,7 +104,7 @@ impl Home {
 }
 
 /// Whether an interface named `name` is a bridge for containers or virtual
-/// machines, as Docker, Podman, libvirt and LXD name theirs.
+/// machines, as Docker, Podman, libvirt, LXD and Incus name theirs.
 fn is_bridge(name: &str) -> bool {
     // Docker names a network's bridge `br-` and 12 hex digits of its id; a
     // LAN bridge such as OpenWrt's `br-lan` isn't one.

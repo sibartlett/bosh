@@ -421,17 +421,8 @@ impl Proxies {
     /// holding `peer`, or noticing `peer` when it's a nearby one that
     /// isn't named and sends forwarded headers.
     pub fn client(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
-        let peer = peer.map(|ip| ip.to_canonical());
-        let listed = self.listed();
-        let client = Client::of(peer, headers, &listed.trusted);
-        let Some(peer) = peer else { return client };
-        let mut named = false;
-        for (at, network) in listed.trusted.0.iter().enumerate() {
-            if network.contains(peer) {
-                named = true;
-                listed.used[at].store(self.0.context.now_ms(), Ordering::Relaxed);
-            }
-        }
+        let (client, named) = self.seen(peer, headers);
+        let Some(peer) = peer.map(|ip| ip.to_canonical()) else { return client };
         // Once a run: an owner who put a proxy on this computer or the home
         // network in front and didn't name it learns why it's seen as one
         // client, and Settings suggests it. Only such a peer: anyone on the
@@ -448,6 +439,29 @@ impl Proxies {
             );
         }
         client
+    }
+
+    /// The client of a request seen again after the list changed, as it
+    /// names proxies now: its use of an entry is noted, but a peer not named
+    /// isn't noticed (it was, if it ever would be, when the request came).
+    pub fn client_again(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
+        self.seen(peer, headers).0
+    }
+
+    /// The client, and whether `peer` is named: noting the request on each
+    /// entry holding it.
+    fn seen(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> (Client, bool) {
+        let peer = peer.map(|ip| ip.to_canonical());
+        let listed = self.listed();
+        let client = Client::of(peer, headers, &listed.trusted);
+        let mut named = false;
+        for (at, network) in listed.trusted.0.iter().enumerate() {
+            if peer.is_some_and(|peer| network.contains(peer)) {
+                named = true;
+                listed.used[at].store(self.0.context.now_ms(), Ordering::Relaxed);
+            }
+        }
+        (client, named)
     }
 
     fn writable(&self) -> Result<&Db, ProxiesError> {

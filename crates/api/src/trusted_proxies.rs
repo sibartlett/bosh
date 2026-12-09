@@ -183,43 +183,27 @@ fn home_networks(home: &places::Home) -> Vec<Network> {
         .collect()
 }
 
-fn place_of_ip(ip: IpAddr, home: &places::Home) -> ProxyPlace {
-    if ip == proxies::UNKNOWN_CLIENT {
-        return ProxyPlace::Unknown;
-    }
-    if ip.to_canonical().is_loopback() {
-        return ProxyPlace::ThisComputer;
-    }
-    match places::place_in(ip, home, None) {
-        places::Place::Home => ProxyPlace::Home,
-        places::Place::Private => ProxyPlace::Private,
-        places::Place::Tailscale => ProxyPlace::Tailscale,
-        places::Place::Country { .. } | places::Place::None => ProxyPlace::Internet,
-    }
-}
-
-fn place_of_network(network: &Network, home: &places::Home) -> ProxyPlace {
-    if network.is_one() {
-        return place_of_ip(network.address(), home);
-    }
-    // As `places` places one address: inside the server's own networks (its
-    // global IPv6 prefix included), or private where it runs bridged.
-    let in_home = || {
-        network.is_link_local()
-            || home.subnets.iter().filter_map(|s| Network::new(s.address, s.prefix)).any(|s| s.holds(network))
-            || (home.bridged && !network.is_public())
-    };
-    if network.is_loopback() {
+/// Where `network` is, by the rule `add` checks with: the home is the
+/// server's own networks but its containers' bridges, so what's trusted
+/// as Home is never asked about as the internet, nor the other way round.
+fn place_of_network(network: &Network, home: &[Network]) -> ProxyPlace {
+    if network.is_one() && network.address() == proxies::UNKNOWN_CLIENT {
+        ProxyPlace::Unknown
+    } else if network.is_loopback() {
         ProxyPlace::ThisComputer
     } else if network.is_tailscale() {
         ProxyPlace::Tailscale
-    } else if in_home() {
+    } else if network.is_link_local() || home.iter().any(|h| h.holds(network)) {
         ProxyPlace::Home
     } else if network.is_public() {
         ProxyPlace::Internet
     } else {
         ProxyPlace::Private
     }
+}
+
+fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
+    ProxyAddress { address: ip.to_string(), place: place_of_network(&Network::one(ip), home) }
 }
 
 /// The proxy to suggest: the one this request came through, when it's
@@ -233,14 +217,10 @@ fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap) -> Option<
     own.or_else(|| proxies.noticed())
 }
 
-fn address(ip: IpAddr, home: &places::Home) -> ProxyAddress {
-    ProxyAddress { address: ip.to_string(), place: place_of_ip(ip, home) }
-}
-
 /// The list as `owner` (whether the one asking is the owner) sees it, for
 /// a request with `headers` from `client`.
 async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client, headers: &HeaderMap) -> Response {
-    let home = crate::places::home(state);
+    let home = home_networks(&crate::places::home(state));
     let owner_name = state.accounts.owner_name().await.unwrap_or_else(|err| {
         tracing::warn!("the owner's name couldn't be read: {err}");
         None
@@ -344,7 +324,7 @@ pub(crate) async fn add_proxies(
         Ok(added) => {
             changed(&viewer, &client, "added", &added, &proxies);
             // Seen again as the list now names proxies.
-            let client = Client::of(client.peer(), &headers, &proxies.trusted());
+            let client = proxies.client_again(client.peer(), &headers);
             view(&state, &proxies, true, &client, &headers).await
         }
         Err(err) => proxies_error(err),
@@ -381,7 +361,7 @@ pub(crate) async fn remove_proxy(
     match proxies.remove(&query.network).await {
         Ok(removed) => {
             changed(&viewer, &client, "removed", &[removed], &proxies);
-            let client = Client::of(client.peer(), &headers, &proxies.trusted());
+            let client = proxies.client_again(client.peer(), &headers);
             view(&state, &proxies, true, &client, &headers).await
         }
         Err(err) => proxies_error(err),
@@ -457,5 +437,49 @@ fn refusal_text(refused: &Refused) -> Text {
         Text::new("proxies.refused.named").with("entry", entry).with_words("why", why)
     } else {
         why
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn subnet(address: &str, prefix: u8) -> places::Subnet {
+        places::Subnet { address: address.parse().unwrap(), prefix }
+    }
+
+    fn place(typed: &str, home: &places::Home) -> ProxyPlace {
+        place_of_network(&typed.parse().unwrap(), &home_networks(home))
+    }
+
+    #[test]
+    fn a_place_is_the_same_for_an_address_and_a_network_by_the_rule_add_checks_with() {
+        let home = places::Home {
+            subnets: vec![subnet("192.168.1.0", 24), subnet("172.17.0.0", 16), subnet("2001:db8:1::", 64)],
+            bridges: vec![subnet("172.17.0.0", 16)],
+            ..places::Home::default()
+        };
+        for (typed, want) in [
+            ("127.0.0.1", ProxyPlace::ThisComputer),
+            ("192.168.1.2", ProxyPlace::Home),
+            ("192.168.1.0/28", ProxyPlace::Home),
+            ("fe80::1", ProxyPlace::Home),
+            // A container bridge holds no one's home.
+            ("172.17.0.5", ProxyPlace::Private),
+            ("172.17.0.0/16", ProxyPlace::Private),
+            ("10.0.0.0/8", ProxyPlace::Private),
+            ("100.101.102.103", ProxyPlace::Tailscale),
+            // The home's global IPv6 prefix is home, not the internet.
+            ("2001:db8:1::5", ProxyPlace::Home),
+            ("2001:db8:1::/80", ProxyPlace::Home),
+            ("2001:db8:2::5", ProxyPlace::Internet),
+            ("203.0.113.0/24", ProxyPlace::Internet),
+        ] {
+            assert_eq!(place(typed, &home), want, "{typed}");
+        }
+        // Bridged in a container, the home can't be seen: private is private.
+        let bridged = places::Home { bridged: true, ..home };
+        assert_eq!(place("192.168.1.2", &bridged), ProxyPlace::Private);
+        assert_eq!(place(&proxies::UNKNOWN_CLIENT.to_string(), &bridged), ProxyPlace::Unknown);
     }
 }

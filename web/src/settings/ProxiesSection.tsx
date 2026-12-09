@@ -148,7 +148,7 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
   const suggestionRefused = fieldSent || asking ? undefined : fieldError(add.error, "add");
   const otherFailure = suggestionRefused
     ? new Error(suggestionRefused)
-    : add.error != null && !aboutFields(add.error) && !onTheInternet(add.error)
+    : add.error != null && !asking && !aboutFields(add.error) && !onTheInternet(add.error)
       ? asError(add.error)
       : null;
   const askingRemove = (proxy: Proxy) => (proxy.last_request != null ? setStopping(proxy) : remove.mutate(proxy));
