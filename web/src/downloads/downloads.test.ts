@@ -105,6 +105,7 @@ const nothingHere: Here = {
   used: 0,
   persisted: null,
   read: true,
+  profile: "p1",
 };
 
 beforeEach(() => {

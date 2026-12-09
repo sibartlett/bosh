@@ -21,6 +21,7 @@ export const downloadOf = (fetchId: string) =>
 
 export interface BackgroundFetchRegistrationLike {
   id: string;
+  abort(): Promise<boolean>;
   matchAll(): Promise<{ responseReady: Promise<Response> }[]>;
 }
 interface BackgroundFetchManagerLike {
@@ -43,31 +44,44 @@ async function manager(): Promise<BackgroundFetchManagerLike | null> {
 
 /**
  * Whether the worker answers that it files what's fetched, within a
- * second. Asked once a worker; one that didn't answer in time (waking
- * slowly) is asked once more, then taken as an older build's.
+ * second; asked once a worker. One that didn't answer in time (waking
+ * slowly, or an older build's) is asked again after a while.
  */
-let filing: { worker: ServiceWorker; answer: Promise<boolean>; tries: number } | null = null;
+let filing: { worker: ServiceWorker; answer: Promise<boolean>; silent: boolean; at: number } | null = null;
 function files(worker: ServiceWorker): Promise<boolean> {
-  if (filing?.worker !== worker) filing = { worker, answer: ask(worker), tries: 1 };
-  else if (filing.tries < 2)
-    filing.answer = filing.answer.then((yes) => {
-      if (yes || !filing || filing.worker !== worker || filing.tries >= 2) return yes;
-      filing.tries += 1;
-      return ask(worker);
+  if (!filing || filing.worker !== worker || (filing.silent && Date.now() - filing.at > 30_000)) {
+    const asked = { worker, silent: false, at: Date.now(), answer: Promise.resolve(false) };
+    asked.answer = ask(worker).then((yes) => {
+      asked.silent = yes === null;
+      return yes === true;
     });
+    filing = asked;
+  }
   return filing.answer;
 }
 
-function ask(worker: ServiceWorker): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+/** The worker's answer, or null when it gave none within a second. */
+function ask(worker: ServiceWorker): Promise<boolean | null> {
+  return new Promise((resolve) => {
     const channel = new MessageChannel();
-    const late = setTimeout(() => resolve(false), 1000);
+    const late = setTimeout(() => resolve(null), 1000);
     channel.port1.onmessage = (event) => {
       clearTimeout(late);
       resolve(event.data === true);
     };
     worker.postMessage({ type: ASK_FILES }, [channel.port2]);
   });
+}
+
+/** Stops the browser fetching this download in the background, where it is. */
+export async function stopBackground(id: string): Promise<void> {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration("/");
+    const fetches = (registration as { backgroundFetch?: BackgroundFetchManagerLike } | undefined)?.backgroundFetch;
+    await (await fetches?.get(tag(id)))?.abort();
+  } catch {
+    // None, or already done.
+  }
 }
 
 /** Whether the browser is fetching this download in the background, or the worker filing what it fetched. */
@@ -131,7 +145,8 @@ export async function fileBackground(fetchId: string, registration: BackgroundFe
       filled += take;
       part = part.subarray(take);
       if (filled < chunk.byteLength) break;
-      if (!(await fileChunk(kept, n, chunk.buffer))) {
+      // Forgotten meanwhile (signed out, removed): nothing more is filed.
+      if (!(await keptById(id)) || !(await fileChunk(kept, n, chunk.buffer))) {
         await reader.cancel().catch(() => undefined);
         return false;
       }

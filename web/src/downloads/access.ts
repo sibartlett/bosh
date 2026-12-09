@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Me } from "../api";
 import { meQuery } from "../signin/session";
 import { useKeeps, type CantKeep } from "./device";
-import { useHere } from "./collector";
+import { useHereOf } from "./collector";
 import { keptOf } from "./kept";
 
 export interface Access {
@@ -34,8 +34,9 @@ export function useAccess(): Access {
  * before, though it may no longer download, so its check-in removes them.
  */
 export function useCollects(access: Access): boolean {
-  const here = useHere();
   const profile = access.me?.profile.id;
+  // Only whether the profile's read and has some, so a chunk coming in draws nothing here.
+  const read = useHereOf((here) => (here.read && here.profile === profile ? here.kept.length > 0 : null));
   const keptHere = useQuery({
     queryKey: ["downloads", "kept-here", profile],
     queryFn: () => keptOf(profile!).then((kept) => kept.length > 0),
@@ -45,5 +46,5 @@ export function useCollects(access: Access): boolean {
   if (access.page) return true;
   if (access.keeps !== true) return false;
   // Once collecting, what it read says, so it stops once the last is removed.
-  return here.read ? here.kept.length > 0 : keptHere === true;
+  return read ?? keptHere === true;
 }

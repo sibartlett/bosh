@@ -10,7 +10,7 @@ import { useSyncExternalStore } from "react";
 import { api, call, Failure, type Me } from "../api";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
-import { FILED, handOver, inBackground } from "./background";
+import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { deviceName, noteLastHere } from "./device";
 import {
@@ -50,6 +50,8 @@ export interface Here {
   persisted: boolean | null;
   /** Read at least once. */
   read: boolean;
+  /** Whose they are, once read. */
+  profile: string | null;
 }
 
 const empty: Here = {
@@ -60,6 +62,7 @@ const empty: Here = {
   used: 0,
   persisted: null,
   read: false,
+  profile: null,
 };
 
 let here: Here = empty;
@@ -69,15 +72,19 @@ const show = (next: Partial<Here>) => {
   watchers.forEach((changed) => changed());
 };
 
+const watch = (changed: () => void) => {
+  watchers.add(changed);
+  return () => void watchers.delete(changed);
+};
+
 /** This device's downloads now, drawn again as they change. */
 export function useHere(): Here {
-  return useSyncExternalStore(
-    (changed) => {
-      watchers.add(changed);
-      return () => void watchers.delete(changed);
-    },
-    () => here,
-  );
+  return useSyncExternalStore(watch, () => here);
+}
+
+/** One thing of them, drawn again only when it changes; `of` gives a value compared by identity. */
+export function useHereOf<T>(of: (here: Here) => T): T {
+  return useSyncExternalStore(watch, () => of(here));
 }
 
 /** Who collects: the profile signed in, on this device. */
@@ -111,7 +118,7 @@ export async function readHere(profile = who?.profile): Promise<void> {
     // Not said.
   }
   const used = kept.reduce((sum, k) => sum + keptBytes(k), 0);
-  show({ kept, free, used, persisted, read: true });
+  show({ kept, free, used, persisted, read: true, profile });
 }
 
 /**
@@ -240,11 +247,13 @@ async function checkInOnce() {
   }
   // Kept here, but no longer the server's (canceled, or ended long ago): gone.
   for (const [id, k] of kept) if (!told.has(id) && k.state !== "on_device") await forget(id);
+  if (who !== mine) return;
   await readHere(mine.profile);
   for (const entry of toCollect) {
     if (who !== mine) return;
     await collect(mine, entry, answer.keep_until, kept.get(entry.download.id));
   }
+  if (who !== mine) return;
   show({ collecting: null });
   await readHere(mine.profile);
 }
@@ -303,7 +312,11 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   }
   const forgetAccount = async () => {
     if (!account || who?.account === account) return;
-    for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) await forget(k.id).catch(() => undefined);
+    for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) {
+      // One the browser's fetching stops first, so the worker files nothing of it after.
+      if (k.state === "collecting") await stopBackground(k.id);
+      await forget(k.id).catch(() => undefined);
+    }
   };
   await forgetAccount();
   // A chunk still coming when it was waited for: forgotten again once it's in.
@@ -367,6 +380,7 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Ke
       return;
     }
   }
+  if (who !== mine) return;
   show({ collecting: d.id });
   // Where the browser can carry it on with the app closed, it does, from the start; once
   // a session, so one it gave up on is fetched here.
