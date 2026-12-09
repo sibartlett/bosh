@@ -822,6 +822,11 @@ pub struct Capabilities {
     /// it (false).
     #[serde(default)]
     pub rockchip_chip_unknown: bool,
+    /// Where [`Capabilities::rockchip_chip_unknown`], what hides the device
+    /// tree from MPP, as found at the transcoder's start: each has its own
+    /// fix. Older transcoders lack it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rockchip_chip_hidden: Option<ChipHidden>,
     /// Live channels: an MPEG-TS stream sent in as it comes made into a
     /// live HLS stream (`/v1/live`). Older transcoders lack it.
     #[serde(default)]
@@ -1189,6 +1194,34 @@ pub fn default_video_kbps(width: i64, height: i64) -> u32 {
         h if h >= 500 => 2_000,
         h if h >= 400 => 1_200,
         _ => 700,
+    }
+}
+
+/// Why Rockchip's MPP can't read the device tree it tells the chip by
+/// ([`Capabilities::rockchip_chip_hidden`]).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ChipHidden {
+    /// The file is missing or empty, as where Docker hides `/sys/firmware`
+    /// (without `systempaths=unconfined`). That also hides whether a
+    /// security module would refuse it.
+    Masked,
+    /// The file is there and AppArmor refuses reading it, as its profile
+    /// for Docker does (`deny /sys/firmware/** rwklx`).
+    Apparmor,
+    /// The file is there and SELinux refuses reading it: the container's
+    /// label doesn't reach it.
+    Selinux,
+}
+
+impl ChipHidden {
+    /// Its name on the wire: `masked`, `apparmor`, `selinux`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Masked => "masked",
+            Self::Apparmor => "apparmor",
+            Self::Selinux => "selinux",
+        }
     }
 }
 

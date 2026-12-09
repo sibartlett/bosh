@@ -73,16 +73,7 @@ pub const DEVICE_TREE_CHIP: &str = "/proc/device-tree/compatible";
 
 /// Why Rockchip's MPP can't read [`DEVICE_TREE_CHIP`]: each cause has its
 /// own Docker option, which the log names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChipHidden {
-    /// The file is missing or empty, as where Docker hides `/sys/firmware`
-    /// (without `systempaths=unconfined`). That also hides whether AppArmor
-    /// would refuse it.
-    Masked,
-    /// The file is there and reading it is refused, as AppArmor's profile
-    /// for Docker does (`deny /sys/firmware/** rwklx`).
-    Denied,
-}
+pub use transcoder_api::ChipHidden;
 
 /// Rockchip's video engines are here, but MPP can't read which chip they
 /// are on ([`DEVICE_TREE_CHIP`]), and why: it then takes the chip for one
@@ -103,18 +94,33 @@ fn chip_hidden(mpp: &Path, tree: &Path) -> Option<ChipHidden> {
     match std::fs::read(tree) {
         Ok(name) if !name.is_empty() => None,
         Ok(_) => Some(ChipHidden::Masked),
-        Err(e) => Some(hidden_by(e.kind())),
+        Err(e) => Some(hidden_by(e.kind(), &std::fs::read_to_string(SECURITY_LABEL).unwrap_or_default())),
     }
 }
 
-/// What kept the chip's name from being read, by the error: a refusal is
-/// AppArmor's, and anything else is taken for Docker's mask, whose fix
-/// names both options.
-fn hidden_by(error: ErrorKind) -> ChipHidden {
+/// The security module's word on this process: AppArmor's profile
+/// (`docker-default (enforce)`), or SELinux's label
+/// (`system_u:system_r:container_t:s0:c1,c2`).
+const SECURITY_LABEL: &str = "/proc/self/attr/current";
+
+/// What kept the chip's name from being read, by the error and the
+/// process's [`SECURITY_LABEL`]: a refusal is SELinux's where the process
+/// has an SELinux label, else AppArmor's; anything else is taken for
+/// Docker's mask, whose fix names both of Docker's options.
+fn hidden_by(error: ErrorKind, label: &str) -> ChipHidden {
     match error {
-        ErrorKind::PermissionDenied => ChipHidden::Denied,
+        ErrorKind::PermissionDenied if is_selinux_label(label) => ChipHidden::Selinux,
+        ErrorKind::PermissionDenied => ChipHidden::Apparmor,
         _ => ChipHidden::Masked,
     }
+}
+
+/// An SELinux label: user, role, type and level, split by colons
+/// (`system_u:system_r:container_t:s0`). AppArmor's says its mode in
+/// brackets, or is `unconfined`.
+fn is_selinux_label(label: &str) -> bool {
+    let label = label.trim_end_matches(['\0', '\n']);
+    label.split(':').count() >= 4 && !label.contains(' ')
 }
 
 /// What detection's results depend on besides FFmpeg: the render nodes and
@@ -260,11 +266,16 @@ mod tests {
 
     #[test]
     fn a_refused_read_is_told_from_a_masked_file() {
-        // AppArmor refuses the read of a file that is there.
-        assert_eq!(hidden_by(ErrorKind::PermissionDenied), ChipHidden::Denied);
+        // AppArmor refuses the read of a file that is there…
+        for label in ["docker-default (enforce)\n", "", "unconfined\n"] {
+            assert_eq!(hidden_by(ErrorKind::PermissionDenied, label), ChipHidden::Apparmor, "{label:?}");
+        }
+        // …or SELinux, where the process has its label.
+        let selinux = "system_u:system_r:container_t:s0:c123,c456\0";
+        assert_eq!(hidden_by(ErrorKind::PermissionDenied, selinux), ChipHidden::Selinux);
         // Anything else is taken for the mask.
         for other in [ErrorKind::NotFound, ErrorKind::InvalidInput, ErrorKind::Other] {
-            assert_eq!(hidden_by(other), ChipHidden::Masked, "{other:?}");
+            assert_eq!(hidden_by(other, selinux), ChipHidden::Masked, "{other:?}");
         }
     }
 
@@ -283,7 +294,7 @@ mod tests {
         if std::fs::read(&tree).is_ok() {
             return;
         }
-        assert_eq!(chip_hidden(&mpp, &tree), Some(ChipHidden::Denied));
+        assert!(matches!(chip_hidden(&mpp, &tree), Some(ChipHidden::Apparmor | ChipHidden::Selinux)));
     }
 
     #[test]

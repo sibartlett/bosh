@@ -141,7 +141,9 @@ converts on the processor.
   reading the device tree as well. `compose.rockchip.apparmor.yaml` runs
   Bosh without that profile (`security_opt: apparmor=unconfined`), since
   Docker can't lift one rule of it; [Who it runs as](#who-it-runs-as)
-  says what that gives up.
+  says what that gives up. On a host with SELinux (Fedora, RHEL), the
+  log says SELinux refuses it instead, and the option is
+  `security_opt: label=disable`.
 - Docker won't start the container if a device it's handed is missing:
   older vendor kernels (4.19, common on RK3568) have no `/dev/dma_heap`,
   so leave it out there.
@@ -165,7 +167,8 @@ converts on the processor.
   can't read the device tree: the log warns "Rockchip's MPP can't read the
   device tree" and names the option missing, `security_opt:
   systempaths=unconfined`, which `compose.rockchip.yaml` has, and on a
-  host with AppArmor `compose.rockchip.apparmor.yaml` too.
+  host with AppArmor `compose.rockchip.apparmor.yaml` too, or on one with
+  SELinux `label=disable`.
 
 The ARM64 image's FFmpeg takes Rockchip's libraries, which makes it GPLv3
 ([LICENSING.md](../../LICENSING.md)); the x86-64 image's is GPLv2.

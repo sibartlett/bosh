@@ -52,7 +52,8 @@ impl Ffmpeg {
         let ffprobe = resolve_executable(ffprobe).unwrap_or_else(|| ffprobe.to_path_buf());
         let key = cache_key(&ffmpeg, &ffprobe);
 
-        if !force && let Some(cached) = read_cache(cache_path, &key) {
+        if !force && let Some(mut cached) = read_cache(cache_path, &key) {
+            cached.caps.rockchip_chip_hidden = chip_hidden_now(&cached.caps);
             tracing::info!(
                 "ffmpeg {} (cached capabilities): encoders [{}], tone mapping [{}]{}",
                 cached.caps.ffmpeg_version.as_deref().unwrap_or("?"),
@@ -66,7 +67,8 @@ impl Ffmpeg {
         }
 
         let started = Instant::now();
-        let (caps, relative) = detect_capabilities(&ffmpeg, &ffprobe).await;
+        let (mut caps, relative) = detect_capabilities(&ffmpeg, &ffprobe).await;
+        caps.rockchip_chip_hidden = chip_hidden_now(&caps);
         if caps.ffmpeg_available {
             tracing::info!(
                 "ffmpeg {} detected in {:.1}s: encoders [{}], tone mapping [{}], dolby vision: {}{}",
@@ -242,15 +244,18 @@ fn gpu_summary(caps: &Capabilities) -> String {
     parts.iter().map(|p| format!(", {p}")).collect()
 }
 
+/// What hides the chip from MPP, where it can't tell it
+/// ([`Capabilities::rockchip_chip_hidden`]). Asked at every start, not kept
+/// with the capabilities: it changes once one of the options is given, and
+/// the cache's key doesn't.
+fn chip_hidden_now(caps: &Capabilities) -> Option<ChipHidden> {
+    caps.rockchip_chip_unknown.then(devices::rockchip_chip_hidden).flatten()
+}
+
 /// At every start, as long as Rockchip's MPP can't tell the chip
 /// ([`Capabilities::rockchip_chip_unknown`]), what that costs and the fix.
-/// What hides the chip is asked now, not kept with the capabilities: it
-/// changes once one of the two options is given, and the cache's key
-/// doesn't.
 fn warn_of_unknown_chip(caps: &Capabilities) {
-    if caps.rockchip_chip_unknown
-        && let Some(cause) = devices::rockchip_chip_hidden()
-    {
+    if let Some(cause) = caps.rockchip_chip_hidden {
         tracing::warn!("{}", unknown_chip_warning(cause));
     }
 }
@@ -304,10 +309,16 @@ fn unknown_chip_warning(cause: ChipHidden) -> String {
              systempaths=unconfined` (compose.rockchip.yaml; `--security-opt systempaths=unconfined` with docker \
              run), and `apparmor=unconfined` too on a host with AppArmor (compose.rockchip.apparmor.yaml)"
         }
-        ChipHidden::Denied => {
+        ChipHidden::Apparmor => {
             "The file is there but reading it is refused, as AppArmor's profile for Docker does: give the container \
              `security_opt: apparmor=unconfined` (compose.rockchip.apparmor.yaml; `--security-opt \
              apparmor=unconfined` with docker run)"
+        }
+        // AppArmor's option does nothing under SELinux: its label is what
+        // refuses.
+        ChipHidden::Selinux => {
+            "The file is there but SELinux refuses reading it: give the container `security_opt: label=disable` \
+             (`--security-opt label=disable` with docker run or podman run)"
         }
     };
     format!(
@@ -1842,7 +1853,7 @@ mod tests {
     #[test]
     fn the_unknown_chip_warning_names_the_option_that_is_missing() {
         let masked = unknown_chip_warning(ChipHidden::Masked);
-        let denied = unknown_chip_warning(ChipHidden::Denied);
+        let denied = unknown_chip_warning(ChipHidden::Apparmor);
         for warning in [&masked, &denied] {
             // deploy/docker/README.md's troubleshooting quotes these words.
             assert!(warning.starts_with("Rockchip's MPP can't read the device tree (/proc/device-tree/compatible)"));
@@ -1854,6 +1865,10 @@ mod tests {
         assert!(masked.contains("`--security-opt systempaths=unconfined` with docker run"), "{masked}");
         // The file is shown already: AppArmor's option alone.
         assert!(!denied.contains("systempaths") && !denied.contains("compose.rockchip.yaml"), "{denied}");
+        // Refused by SELinux: its option, not AppArmor's.
+        let selinux = unknown_chip_warning(ChipHidden::Selinux);
+        assert!(selinux.contains("SELinux") && selinux.contains("`security_opt: label=disable`"), "{selinux}");
+        assert!(!selinux.contains("apparmor") && !selinux.contains("systempaths"), "{selinux}");
     }
 
     /// A stand-in FFmpeg in `dir` that fails what `fails` (a shell

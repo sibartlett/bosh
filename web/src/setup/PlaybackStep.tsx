@@ -152,7 +152,7 @@ function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry:
         </Notice>
       )}
       {transcoder && <Found transcoder={transcoder} hardware={hardware} />}
-      {transcoder?.rockchip_chip_unknown && <ChipUnknown className="mt-6" />}
+      {transcoder?.rockchip_chip_unknown && <ChipUnknown hidden={transcoder.rockchip_chip_hidden} className="mt-6" />}
       <form onSubmit={submit} noValidate aria-busy={save.isPending || undefined}>
         {transcoder && (
           <fieldset className="mt-8 min-w-0 border-0 p-0">

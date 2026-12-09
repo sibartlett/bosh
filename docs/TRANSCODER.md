@@ -1201,7 +1201,11 @@ the start-up test.
   is `systempaths=unconfined`, and `apparmor=unconfined` with it for a
   host with AppArmor, whose refusal Docker's mask hides. Where the file is
   there and reading it is refused, as AppArmor's profile for Docker does,
-  it is `apparmor=unconfined` alone. Whether the file can be read is part
+  it is `apparmor=unconfined` alone; where the transcoder runs with an
+  SELinux label (`/proc/self/attr/current`, `system_u:system_r:container_t:…`),
+  SELinux refused it, and it is `label=disable`. The cause, found at every
+  start, is `rockchip_chip_hidden` (`masked`, `apparmor`, `selinux`), so
+  the notice names the same option as the log. Whether the file can be read is part
   of the cached capabilities' key, so they are tested again once it can.
 - A transcoder with Rockchip MPP needs a server that knows it: update the
   server first. Servers from this one on read an `accel` they don't know
