@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE push_subscriptions SET ready_told = ?3, failed_told = ?4, sent = ?5, nudged = ?6\n             WHERE profile_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "45c6cebd11c05fc310911083039ce1bc6f7ae9129a56c2e79abf44f9260dd569"
+}

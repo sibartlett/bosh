@@ -1313,9 +1313,13 @@ the native apps. Jellyfin's apps only download files as they are
   when; it's kept where it's newer than what the server has (the newer
   by watch time wins), and past the end it's watched, with a play in
   History.
-- **Ready and stalled downloads** will nudge their device by web push
-  (DL5: notifications.md's web push brought forward for these kinds
-  only), from the times recorded above.
+- **Ready, failed and stalled downloads** tell their device by web push,
+  from the times recorded above
+  ([notifications.md](notifications.md#downloads-by-web-push), web push
+  brought forward for these kinds alone): once what it waits for is
+  made, again if it's still not collected or a collection stalls (at
+  most once every 3 hours), and nothing once it checks in. A download
+  for any device tells each that keeps downloads until one takes it.
 - **Limits**: each profile up to 20 not yet on a device or ended at
   once; past it, a new one answers `limit_reached`. `on_device` ones
   don't count, so a season can live on a phone.

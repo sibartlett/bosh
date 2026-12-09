@@ -362,6 +362,15 @@ impl Accounts {
         Ok(autoplay.map_or_else(Playing::default, |autoplay| Playing { autoplay }))
     }
 
+    /// The language the profile `id` chose for the interface, if it chose
+    /// one: what's written to it outside a request (a push).
+    pub async fn language_of(&self, id: Uuid) -> Result<Option<String>, AccountsError> {
+        Ok(sqlx::query_scalar!("SELECT language FROM profiles WHERE id = ?1", id)
+            .fetch_optional(self.inner.db.read())
+            .await?
+            .flatten())
+    }
+
     /// The profile `id`, if there is one.
     pub(crate) async fn profile_row(&self, id: Uuid) -> Result<Option<Profile>, AccountsError> {
         let account = sqlx::query_scalar!(r#"SELECT account_id AS "a: Uuid" FROM profiles WHERE id = ?1"#, id)

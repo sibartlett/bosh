@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_id AS \"account!: Uuid\", profile_id AS \"profile!: Uuid\", device_id AS \"device!: Uuid\",\n                      ready_told, failed_told, sent, nudged\n               FROM push_subscriptions ORDER BY profile_id, device_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "device!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "ready_told",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "ready_told"
+          }
+        }
+      },
+      {
+        "name": "failed_told",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "failed_told"
+          }
+        }
+      },
+      {
+        "name": "sent",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "sent"
+          }
+        }
+      },
+      {
+        "name": "nudged",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "nudged"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b71adba4fc15d4ede5bd0b761d3ae6eb761883074fa41e21cfe830ea6771f1f2"
+}

@@ -1,0 +1,341 @@
+//! Web push for downloads (notifications.md#downloads-by-web-push),
+//! against the downloads server of `downloads` and a fake push service
+//! that reads each message as the browser would: a device is told once
+//! when what it's waiting for is ready, grouped; nudged a quarter of an
+//! hour later, then not for hours; told nothing once it checks in; a
+//! download for one device tells that device alone, one for any device
+//! each of them until one takes it; a stalled collection is nudged; a
+//! subscription the push service refuses is dropped; and no message
+//! names a title.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::http::{Method, StatusCode};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use p256::ecdsa::signature::Verifier as _;
+use p256::elliptic_curve::sec1::ToSec1Point as _;
+use serde_json::{Value, json};
+use url::Url;
+use uuid::Uuid;
+
+use crate::downloads::{ALEXS_TABLET, SAMS_PHONE, Server, json, server};
+
+const SAMS_LAPTOP: Uuid = Uuid::from_u128(0xc);
+const MINUTE: Duration = Duration::from_secs(60);
+
+/// What the fake push service was sent: where, the headers, and the
+/// message as the browser reads it.
+#[derive(Debug, Clone)]
+struct Pushed {
+    endpoint: String,
+    headers: HashMap<&'static str, String>,
+    message: Value,
+}
+
+/// A browser's private key and authentication secret.
+type Browser = (p256::SecretKey, [u8; 16]);
+
+/// A push service that keeps each browser's keys, reads what's sent to
+/// it, and answers each endpoint as told (201 unless).
+#[derive(Clone, Default)]
+struct FakePushService {
+    browsers: Arc<Mutex<HashMap<String, Browser>>>,
+    pushed: Arc<Mutex<Vec<Pushed>>>,
+    answers: Arc<Mutex<HashMap<String, u16>>>,
+}
+
+impl FakePushService {
+    /// A browser's subscription at `endpoint`, its keys made from `seed`.
+    fn subscription(&self, endpoint: &str, seed: u8) -> Value {
+        let secret = p256::SecretKey::from_slice(&[seed; 32]).unwrap();
+        let auth = [seed; 16];
+        let public = secret.public_key().as_affine().to_sec1_point(false).as_bytes().to_vec();
+        self.browsers.lock().unwrap().insert(endpoint.to_owned(), (secret, auth));
+        json!({
+            "endpoint": endpoint,
+            "expirationTime": null,
+            "keys": { "p256dh": URL_SAFE_NO_PAD.encode(public), "auth": URL_SAFE_NO_PAD.encode(auth) },
+        })
+    }
+
+    fn answer(&self, endpoint: &str, status: u16) {
+        self.answers.lock().unwrap().insert(endpoint.to_owned(), status);
+    }
+
+    /// What was pushed since last asked.
+    fn take(&self) -> Vec<Pushed> {
+        std::mem::take(&mut *self.pushed.lock().unwrap())
+    }
+}
+
+impl notifications::Transport for FakePushService {
+    fn post<'a>(
+        &'a self,
+        url: &'a Url,
+        headers: Vec<(&'static str, String)>,
+        body: Vec<u8>,
+    ) -> Pin<Box<dyn Future<Output = Result<u16, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let endpoint = url.to_string();
+            let (secret, auth) = self.browsers.lock().unwrap().get(&endpoint).cloned().unwrap();
+            let plain = web_push_native::decrypt(body, &secret, &auth).unwrap();
+            let message: Value = serde_json::from_slice(&plain).unwrap();
+            let status = self.answers.lock().unwrap().get(&endpoint).copied().unwrap_or(201);
+            self.pushed.lock().unwrap().push(Pushed { endpoint, headers: headers.into_iter().collect(), message });
+            Ok(status)
+        })
+    }
+}
+
+const PHONE: &str = "https://push.test/sam-phone";
+const LAPTOP: &str = "https://push.test/sam-laptop";
+const TABLET: &str = "https://push.test/alex-tablet";
+
+/// The downloads server with web push to the fake service, and Sam's
+/// phone and laptop and Alex's tablet each subscribed.
+async fn pushing() -> (Server, FakePushService) {
+    let s = server().await;
+    let fake = FakePushService::default();
+    let push = notifications::Push::new(
+        s.context.clone(),
+        s.db.clone(),
+        &[9; 32],
+        Arc::new(fake.clone()),
+        notifications::Hosts::only(["push.test"]),
+    );
+    let _ = s.api.clone().with_push(push);
+    s.device("sam", SAMS_PHONE, "iPhone").await;
+    s.device("sam", SAMS_LAPTOP, "MacBook").await;
+    s.device("alex", ALEXS_TABLET, "iPad").await;
+    for (who, device, endpoint, seed) in
+        [("sam", SAMS_PHONE, PHONE, 1), ("sam", SAMS_LAPTOP, LAPTOP, 2), ("alex", ALEXS_TABLET, TABLET, 3)]
+    {
+        let body = json!({ "device": device, "subscription": fake.subscription(endpoint, seed) });
+        let answer = s.send(who, Method::POST, "/api/v1/notifications/push", Some(body), None).await;
+        assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    }
+    // What's asked is made after the devices were last seen.
+    s.clock.advance(MINUTE);
+    (s, fake)
+}
+
+/// Asks for the film at `size` for `device` (an id, or "any").
+async fn ask(s: &Server, size: &str, device: Value) {
+    let body = json!({ "works": [s.work], "size": size, "device": device });
+    let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::CREATED);
+}
+
+async fn subscribed(s: &Server, who: &str, device: Uuid) -> Value {
+    let uri = format!("/api/v1/notifications/push?device={device}");
+    let answer = s.send(who, Method::GET, &uri, None, None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    json(answer).await
+}
+
+/// Checks the VAPID header names the push service and the project, and
+/// is signed with the server's key.
+fn check_vapid(pushed: &Pushed, public_key: &str) {
+    let header = &pushed.headers["authorization"];
+    let rest = header.strip_prefix("vapid t=").unwrap();
+    let (token, key) = rest.split_once(", k=").unwrap();
+    assert_eq!(key, public_key);
+    let (signed, signature) = token.rsplit_once('.').unwrap();
+    let claims: Value =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(signed.split_once('.').unwrap().1).unwrap()).unwrap();
+    assert_eq!(claims["aud"], "https://push.test");
+    assert_eq!(claims["sub"], "https://bosh.media");
+    let verifying = p256::ecdsa::VerifyingKey::from_sec1_bytes(&URL_SAFE_NO_PAD.decode(key).unwrap()).unwrap();
+    let signature = p256::ecdsa::Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).unwrap()).unwrap();
+    verifying.verify(signed.as_bytes(), &signature).unwrap();
+    assert_eq!(pushed.headers["content-encoding"], "aes128gcm");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_by_its_check_in() {
+    let (s, fake) = pushing().await;
+    ask(&s, "1080p", json!(SAMS_PHONE)).await;
+    ask(&s, "720p", json!(SAMS_PHONE)).await;
+    s.ready("sam").await;
+    assert_eq!(s.api.nudge().await, 0, "not in the minute an open app collects in");
+
+    s.clock.advance(2 * MINUTE);
+    assert_eq!(s.api.nudge().await, 1);
+    let pushed = fake.take();
+    assert_eq!(pushed.len(), 1, "grouped: one for both");
+    let told = &pushed[0];
+    assert_eq!(told.endpoint, PHONE, "the device they're for alone");
+    assert_eq!(told.message["kind"], "download_ready");
+    assert_eq!(told.message["reason"], "ready");
+    assert_eq!(told.message["body"], "2 downloads are ready for iPhone. Open Bosh to download them.");
+    assert_eq!(told.message["link"], "/downloads");
+    assert_eq!(told.message["device"], SAMS_PHONE.to_string());
+    assert_eq!(told.message["count"], 2);
+    assert!(told.message["bytes"].as_u64().unwrap() > 0);
+    let text = told.message.to_string();
+    assert!(!text.contains("Heat"), "no title in the message: {text}");
+    assert!(!text.contains("/api/v1/downloads/"), "no keyed address in it");
+    let public_key = subscribed(&s, "sam", SAMS_PHONE).await["public_key"].as_str().unwrap().to_owned();
+    check_vapid(told, &public_key);
+
+    assert_eq!(s.api.nudge().await, 0, "told once");
+    // Still not collected a quarter of an hour later: one nudge.
+    s.clock.advance(16 * MINUTE);
+    assert_eq!(s.api.nudge().await, 1);
+    let nudged = fake.take();
+    assert_eq!(nudged[0].message["kind"], "download_nudge");
+    assert_eq!(nudged[0].endpoint, PHONE);
+    // Then nothing for hours, about the same downloads.
+    s.clock.advance(60 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0);
+    s.clock.advance(4 * 60 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0, "nothing new since the nudge");
+
+    // Another, made after; the device checks in before it's told.
+    ask(&s, "540p", json!(SAMS_PHONE)).await;
+    s.ready("sam").await;
+    s.clock.advance(MINUTE / 2);
+    s.check_in("sam", SAMS_PHONE).await;
+    s.clock.advance(5 * 60 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0, "a check-in stops what came before it");
+    assert!(fake.take().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_for_any_device_tells_each_until_one_takes_it() {
+    let (s, fake) = pushing().await;
+    ask(&s, "720p", json!("any")).await;
+    s.ready("sam").await;
+    s.clock.advance(2 * MINUTE);
+    assert_eq!(s.api.nudge().await, 2);
+    let mut pushed: Vec<(String, String)> =
+        fake.take().into_iter().map(|p| (p.endpoint, p.message["body"].as_str().unwrap().to_owned())).collect();
+    pushed.sort();
+    assert_eq!(
+        pushed,
+        [
+            (LAPTOP.to_owned(), "1 download is ready for MacBook. Open Bosh to download it.".to_owned()),
+            (PHONE.to_owned(), "1 download is ready for iPhone. Open Bosh to download it.".to_owned()),
+        ],
+        "Sam's devices alone, never Alex's"
+    );
+    // The phone takes it: the laptop isn't nudged about it.
+    s.check_in("sam", SAMS_PHONE).await;
+    s.clock.advance(5 * 60 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stalled_collection_is_nudged_and_a_check_in_stops_it() {
+    let (s, fake) = pushing().await;
+    ask(&s, "720p", json!(SAMS_PHONE)).await;
+    s.ready("sam").await;
+    let checked_in = s.check_in("sam", SAMS_PHONE).await;
+    let url = checked_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned();
+    s.clock.advance(Duration::from_secs(5));
+    let first = s.send("sam", Method::GET, &url, None, Some("bytes=0-1023")).await;
+    assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
+    s.clock.advance(10 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0, "fetching a moment ago");
+    s.clock.advance(6 * MINUTE);
+    assert_eq!(s.api.nudge().await, 1);
+    let pushed = fake.take();
+    assert_eq!(pushed[0].endpoint, PHONE);
+    assert_eq!(pushed[0].message["reason"], "stalled");
+    assert_eq!(pushed[0].message["body"], "Downloads paused on iPhone. Open Bosh to finish.");
+    s.clock.advance(60 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0, "at most one nudge in a few hours");
+    s.check_in("sam", SAMS_PHONE).await;
+    s.clock.advance(5 * 60 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0, "it checked in");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscription_the_push_service_refuses_is_dropped() {
+    let (s, fake) = pushing().await;
+    fake.answer(PHONE, 410);
+    fake.answer(LAPTOP, 500);
+    ask(&s, "720p", json!("any")).await;
+    s.ready("sam").await;
+    s.clock.advance(2 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0);
+    assert_eq!(fake.take().len(), 2, "both were tried");
+    assert_eq!(subscribed(&s, "sam", SAMS_PHONE).await["subscribed"], false, "gone: dropped");
+    assert_eq!(subscribed(&s, "sam", SAMS_LAPTOP).await["subscribed"], true, "a failure is tried again");
+    assert_eq!(s.api.nudge().await, 0);
+    assert!(fake.take().is_empty(), "not at once");
+    fake.answer(LAPTOP, 201);
+    s.clock.advance(21 * MINUTE);
+    assert_eq!(s.api.nudge().await, 1);
+    assert_eq!(fake.take()[0].endpoint, LAPTOP);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_accounts_own_devices_take_a_subscription_and_only_push_services() {
+    let (s, fake) = pushing().await;
+    let post = |who: &'static str, body: Value| {
+        let s = &s;
+        async move { s.send(who, Method::POST, "/api/v1/notifications/push", Some(body), None).await.status() }
+    };
+    // Alex's tablet isn't Sam's.
+    let body = json!({ "device": ALEXS_TABLET, "subscription": fake.subscription(PHONE, 1) });
+    assert_eq!(post("sam", body).await, StatusCode::NOT_FOUND);
+    assert_eq!(subscribed(&s, "alex", ALEXS_TABLET).await["subscribed"], true, "Alex's own stays");
+    assert_eq!(subscribed(&s, "sam", ALEXS_TABLET).await["subscribed"], false);
+    // Only https at a push service's host.
+    for endpoint in ["http://push.test/x", "https://elsewhere.test/x", "https://push.test:8443/x"] {
+        let body = json!({ "device": SAMS_PHONE, "subscription": fake.subscription(endpoint, 4) });
+        assert_eq!(post("sam", body).await, StatusCode::UNPROCESSABLE_ENTITY, "{endpoint}");
+    }
+    let mut bad_keys = fake.subscription(PHONE, 1);
+    bad_keys["keys"]["auth"] = json!("AAAA");
+    assert_eq!(
+        post("sam", json!({ "device": SAMS_PHONE, "subscription": bad_keys })).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    // Ten a profile: the laptop and phone, and eight more.
+    for n in 0..8u128 {
+        let device = Uuid::from_u128(0x100 + n);
+        s.device("sam", device, &format!("Browser {n}")).await;
+        let endpoint = format!("https://push.test/more-{n}");
+        let body = json!({ "device": device, "subscription": fake.subscription(&endpoint, 10 + n as u8) });
+        assert_eq!(post("sam", body).await, StatusCode::NO_CONTENT);
+    }
+    let eleventh = Uuid::from_u128(0x200);
+    s.device("sam", eleventh, "One too many").await;
+    let body = json!({ "device": eleventh, "subscription": fake.subscription("https://push.test/eleventh", 30) });
+    assert_eq!(post("sam", body).await, StatusCode::TOO_MANY_REQUESTS);
+    // Again on a device that has one replaces it.
+    let body = json!({ "device": SAMS_PHONE, "subscription": fake.subscription("https://push.test/sam-phone-2", 5) });
+    assert_eq!(post("sam", body).await, StatusCode::NO_CONTENT);
+    // Turned off.
+    let answer =
+        s.send("sam", Method::DELETE, &format!("/api/v1/notifications/push?device={SAMS_PHONE}"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    assert_eq!(subscribed(&s, "sam", SAMS_PHONE).await["subscribed"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_sealed_with_another_secret_key_is_made_again_and_browsers_subscribe_again() {
+    let (s, fake) = pushing().await;
+    let before = subscribed(&s, "sam", SAMS_PHONE).await["public_key"].as_str().unwrap().to_owned();
+    // The same database with another secret.key, as a restore without it.
+    let other = notifications::Push::new(
+        s.context.clone(),
+        s.db.clone(),
+        &[8; 32],
+        Arc::new(fake.clone()),
+        notifications::Hosts::only(["push.test"]),
+    );
+    let after = other.public_key().await.unwrap();
+    assert_ne!(after, before);
+    assert!(!other.subscribed(crate::downloads::SAM.profile, SAMS_PHONE).await.unwrap(), "to the old key: dropped");
+    assert!(other.all().await.unwrap().is_empty());
+}

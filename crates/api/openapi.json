@@ -15534,6 +15534,208 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/notifications/push": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "The server's public key to subscribe with, and whether the signed-in\nprofile has a subscription on this device.",
+        "operationId": "get_push",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "query",
+            "description": "The device: this browser's own id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Web push for this device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No device named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Web push isn't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Keeps this browser's push subscription for the signed-in profile on one\nof the account's devices that keep downloads, replacing the one before\nit there. It's told when downloads for that device are ready, failed,\nor stalled part-way; never anything about other devices.",
+        "operationId": "subscribe_push",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Kept"
+          },
+          "400": {
+            "description": "The body isn't a subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The device isn't one of the account's that keep downloads, or the profile may not download",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The endpoint isn't an https address of a browser's push service, or the keys can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`limit_reached`: the profile has 10 subscriptions on other devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Web push isn't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Drops the signed-in profile's push subscription on this device.",
+        "operationId": "unsubscribe_push",
+        "parameters": [
+          {
+            "name": "device",
+            "in": "query",
+            "description": "The device: this browser's own id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Dropped, or there was none"
+          },
+          "400": {
+            "description": "No device named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Web push isn't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/openapi.json": {
       "get": {
         "tags": [
@@ -36086,6 +36288,81 @@
           }
         }
       },
+      "PushBody": {
+        "type": "object",
+        "description": "This browser's push subscription, for one of the account's devices.",
+        "required": [
+          "device",
+          "subscription"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The device it's for: this browser's own id, one of the account's\nthat keep downloads (`PUT /devices/{id}` first)."
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/PushSubscriptionBody"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushKeysBody": {
+        "type": "object",
+        "required": [
+          "p256dh",
+          "auth"
+        ],
+        "properties": {
+          "auth": {
+            "type": "string",
+            "description": "Its 16-byte authentication secret, base64url."
+          },
+          "p256dh": {
+            "type": "string",
+            "description": "The browser's P-256 public key, base64url."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushSubscriptionBody": {
+        "type": "object",
+        "description": "A browser's push subscription, as `PushSubscription.toJSON()` gives it.",
+        "required": [
+          "endpoint",
+          "keys"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "description": "The push service's address: kept sealed, never shown again."
+          },
+          "expirationTime": {
+            "description": "What the browser says of when it ends: not used."
+          },
+          "keys": {
+            "$ref": "#/components/schemas/PushKeysBody"
+          }
+        }
+      },
+      "PushView": {
+        "type": "object",
+        "description": "Web push for this device.",
+        "required": [
+          "public_key",
+          "subscribed"
+        ],
+        "properties": {
+          "public_key": {
+            "type": "string",
+            "description": "The server's VAPID public key, base64url: `applicationServerKey`\nto subscribe with."
+          },
+          "subscribed": {
+            "type": "boolean",
+            "description": "Whether the signed-in profile has a subscription on this device."
+          }
+        }
+      },
       "QualityAnswer": {
         "type": "object",
         "description": "The quality it plays at.",
@@ -42119,6 +42396,10 @@
     {
       "name": "activity",
       "description": "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"
+    },
+    {
+      "name": "notifications",
+      "description": "Web push: this browser's subscription, for downloads' notifications alone for now"
     },
     {
       "name": "moving_in",

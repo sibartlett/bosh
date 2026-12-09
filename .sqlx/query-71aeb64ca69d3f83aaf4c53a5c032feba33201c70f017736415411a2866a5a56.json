@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.account_id AS \"account!: Uuid\", d.profile_id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      v.name, v.seen, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id\n                    AND (v.id = d.device_id\n                         OR (d.device_id IS NULL AND v.keeps = 1 AND (d.collector = v.id OR d.collector IS NULL)))\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1 AND d.error IN ('conversion', 'copy_gone')))\n               ORDER BY d.profile_id, v.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "device!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "seen",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "ready",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "ready"
+          }
+        }
+      },
+      {
+        "name": "fetched",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "fetched"
+          }
+        }
+      },
+      {
+        "name": "ended",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "bytes?: i64",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "71aeb64ca69d3f83aaf4c53a5c032feba33201c70f017736415411a2866a5a56"
+}

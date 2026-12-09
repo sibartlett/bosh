@@ -36,10 +36,10 @@ use transcoder_api::{
 };
 use uuid::Uuid;
 
-const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
-const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
-const SAMS_PHONE: Uuid = Uuid::from_u128(0xa);
-const ALEXS_TABLET: Uuid = Uuid::from_u128(0xb);
+pub(crate) const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: false };
+pub(crate) const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
+pub(crate) const SAMS_PHONE: Uuid = Uuid::from_u128(0xa);
+pub(crate) const ALEXS_TABLET: Uuid = Uuid::from_u128(0xb);
 const TOKEN: &str = "fake-token";
 /// The converted file: two whole chunks and a bit.
 const CONVERTED: usize = 2 * 8 * 1024 * 1024 + 1000;
@@ -127,16 +127,17 @@ async fn subtitles(Json(request): Json<SubtitleRequest>) -> Response {
     format!("WEBVTT\n\n00:00.000 --> 00:01.000\nTrack {}\n", request.stream_index.unwrap_or(-1)).into_response()
 }
 
-struct Server {
+pub(crate) struct Server {
     _dir: tempfile::TempDir,
     _media: tempfile::TempDir,
-    api: Api,
-    work: Uuid,
+    pub(crate) api: Api,
+    pub(crate) db: db::Db,
+    pub(crate) context: Context,
+    pub(crate) work: Uuid,
     copy: Uuid,
     fake: Fake,
     conversions: std::path::PathBuf,
-    clock: Arc<ManualClock>,
-    db: db::Db,
+    pub(crate) clock: Arc<ManualClock>,
     playback: playback::Playback,
     downloads: playback::Downloads,
 }
@@ -145,7 +146,7 @@ struct Server {
 /// French audio and English subtitles in SubRip, scanned and probed; two
 /// accounts, Sam's and Alex's, both allowed downloads; and a fake
 /// transcoder.
-async fn server() -> Server {
+pub(crate) async fn server() -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -244,7 +245,7 @@ async fn server() -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    let api = Api::new(context, db.clone(), accounts, catalog, connections, jobs, Arc::new(ByHeader))
+    let api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, Arc::new(ByHeader))
         .with_playback(playback.clone())
         .with_downloads(downloads.clone());
     // Downloads are off until allowed.
@@ -252,11 +253,18 @@ async fn server() -> Server {
         let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
         api.seer().limits().set(viewer.profile, limits).await.unwrap();
     }
-    Server { _dir: dir, _media: media, api, work, copy, fake, conversions, clock, db, playback, downloads }
+    Server { _dir: dir, _media: media, api, db, context, work, copy, fake, conversions, clock, playback, downloads }
 }
 
 impl Server {
-    async fn send(&self, who: &str, method: Method, uri: &str, body: Option<Value>, range: Option<&str>) -> Response {
+    pub(crate) async fn send(
+        &self,
+        who: &str,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        range: Option<&str>,
+    ) -> Response {
         let mut request =
             Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-viewer", who);
         if let Some(range) = range {
@@ -272,13 +280,13 @@ impl Server {
         self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
     }
 
-    async fn device(&self, who: &str, device: Uuid, name: &str) {
+    pub(crate) async fn device(&self, who: &str, device: Uuid, name: &str) {
         let body = json!({ "name": name, "keeps_downloads": true });
         let answer = self.send(who, Method::PUT, &format!("/api/v1/devices/{device}"), Some(body), None).await;
         assert_eq!(answer.status(), StatusCode::NO_CONTENT);
     }
 
-    async fn ask(&self, who: &str, device: Uuid) -> Response {
+    pub(crate) async fn ask(&self, who: &str, device: Uuid) -> Response {
         let body =
             json!({ "works": [self.work], "size": "1080p", "audio": "fr", "subtitles": ["en"], "device": device });
         self.send(who, Method::POST, "/api/v1/conversions", Some(body), None).await
@@ -309,11 +317,11 @@ impl Server {
         found.map_or_else(String::new, |d| d["state"].as_str().unwrap().to_owned())
     }
 
-    async fn list(&self, who: &str) -> Value {
+    pub(crate) async fn list(&self, who: &str) -> Value {
         json(self.send(who, Method::GET, "/api/v1/conversions", None, None).await).await
     }
 
-    async fn check_in(&self, who: &str, device: Uuid) -> Value {
+    pub(crate) async fn check_in(&self, who: &str, device: Uuid) -> Value {
         let answer = self.send(who, Method::GET, &format!("/api/v1/devices/{device}/downloads"), None, None).await;
         assert_eq!(answer.status(), StatusCode::OK);
         json(answer).await
@@ -325,7 +333,7 @@ impl Server {
     }
 
     /// Waits for `who`'s downloads all to be ready.
-    async fn ready(&self, who: &str) -> Value {
+    pub(crate) async fn ready(&self, who: &str) -> Value {
         for _ in 0..200 {
             let list = self.list(who).await;
             let downloads = list["downloads"].as_array().unwrap();
@@ -339,7 +347,7 @@ impl Server {
 
     /// Fetches a download's file chunk by chunk, checking each against
     /// its hash: the whole file.
-    async fn collect(&self, file: &Value) -> Vec<u8> {
+    pub(crate) async fn collect(&self, file: &Value) -> Vec<u8> {
         let url = file["url"].as_str().unwrap();
         let chunk = file["chunk_bytes"].as_u64().unwrap();
         let size = file["bytes"].as_u64().unwrap();
@@ -363,7 +371,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-async fn json(response: Response) -> Value {
+pub(crate) async fn json(response: Response) -> Value {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     serde_json::from_slice(&body).unwrap()
 }

@@ -1,6 +1,8 @@
 # Notifications
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built: web push for the download
+kinds alone ([Downloads by web push](#downloads-by-web-push)), brought
+forward from phase 1d; the rest is still to build.
 Meets NOTE-1 to NOTE-4 in the [overview](overview.md#notifications-note).
 
 What the server tells people, and how: new episodes and recordings for
@@ -12,6 +14,7 @@ Contents: [Terms](#terms) · [For everyone](#for-everyone) ·
 [Security](#security-notifications) · [For
 administrators](#for-administrators) · [Channels](#channels) ·
 [Choosing](#choosing) · [Grouping](#grouping) · [Quiet hours](#quiet-hours)
+· [Downloads by web push](#downloads-by-web-push)
 · [What a notification holds](#what-a-notification-holds) · [The notifier
 role](#the-notifier-role) · [The API](#the-api) · [Phases](#phases) ·
 [Errors](#errors) · [Limits](#limits) · [Security](#security) · [Open
@@ -38,7 +41,7 @@ Each profile turns these on or off for itself:
 | `recording_done` | A recording the profile scheduled finished, finished cut short, failed or was missed, with why ([live.md](live.md#recordings)) | On |
 | `recording_at_risk` | A recording the profile scheduled can't get a provider connection: a day ahead, and again an hour before | On |
 | `requests` | A request approved, declined or ready to watch (phase 8) | On |
-| `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is nudged by web push when it's ready or stalled (DL5, web push brought forward for these kinds only) | On |
+| `download_ready` | A converted download the profile asked for, in the web client or a native app, is ready, or failed, with why ([playback.md](playback.md#converted-downloads)); its device is told, and nudged when it's ready or stalled, by web push ([Downloads by web push](#downloads-by-web-push), built ahead) | On |
 
 - What the profile's limits hide never causes a notification: a new
   episode of a show above its age limit, or in a library it can't see,
@@ -101,7 +104,7 @@ themselves, except where marked:
 | Channel | What | Phase |
 |---|---|---|
 | **The web client** | A bell with the list, unread first, kept 30 days; always on | 1d |
-| **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d |
+| **Web push** | To browsers and installed web apps (phones once the web app is on the home screen), by the Web Push standard with VAPID keys the server makes | 1d; built ahead for downloads' kinds ([Downloads by web push](#downloads-by-web-push)) |
 | **Email** | Through an `smtp` notifier connection the owner sets up, to each account's verified address | 1d |
 | **ntfy**, **Discord** | Notifier connections, set per person (their own topic or webhook) or for administrators as a group | 1d |
 | Telegram, Pushover, Gotify, webhooks | Notifier connections | 7, with extensions |
@@ -114,6 +117,36 @@ themselves, except where marked:
 - **Web push** keys (VAPID) are kept with `secret.key`'s secrets
   ([ops.md](ops.md#keys)); a subscription that the push service refuses
   is dropped.
+- **Web push's details**, as built:
+  - **Keys**: one P-256 key pair, made at first need from the server's
+    random numbers, its private key sealed with a key derived from
+    `secret.key` (XChaCha20-Poly1305). Read with another `secret.key` (a
+    restore without it), it's made again, and every subscription is
+    dropped: browsers subscribe again.
+  - **Subscriptions** are kept per profile and device: one browser, one
+    of the account's devices (playback.md's, which keep downloads), each
+    with its endpoint and keys sealed the same way and bound to the
+    pair. Subscribing again on a device replaces its subscription. A
+    device that's forgotten takes its subscriptions with it, and they're
+    never in a backup, as the devices aren't; the key is, so the
+    browsers' subscriptions still hold after a restore.
+  - **Push services**: an endpoint must be `https`, on the usual port, at
+    a browser's push service: Firebase Cloud Messaging
+    (`fcm.googleapis.com`, `android.googleapis.com`; Chrome and the other
+    Chromium browsers), Mozilla's (`updates.push.services.mozilla.com`),
+    Apple's (`web.push.apple.com`, `*.push.apple.com`) and Windows'
+    (`*.notify.windows.com`; Edge). Anything else is refused, so a
+    subscription can't make the server send requests elsewhere; requests
+    go through the outside client, to the public internet only, with the
+    endpoint's path kept out of its logs.
+  - **Sending**: the message encrypted for the browser alone (RFC 8291,
+    `aes128gcm`), the server named by a VAPID signature (RFC 8292, ES256,
+    for 12 hours) whose contact (`sub`) is the project's site,
+    `https://bosh.media`, never a person's address; kept by the push
+    service 12 hours for a device that's off (`TTL`), on one topic, so a
+    newer message replaces one still waiting. `404` or `410` drops the
+    subscription; another failure is tried again 20 minutes later, three
+    times in all ([Errors](#errors)).
 
 ## Choosing
 
@@ -146,6 +179,58 @@ themselves, except where marked:
   notifications and `backup_failed` and `disk_low` past their second day,
   and send what was held, grouped, when they end. The web client's list
   fills as usual.
+
+## Downloads by web push
+
+Brought forward from phase 1d for the download kinds alone (DL5): a
+browser can't download in the background everywhere (an iPhone never
+does), so the server tells the device its downloads wait for
+([playback.md](playback.md#converted-downloads)), and a tap opens the web
+client at Downloads, which collects. On Android, the service worker can
+start a Background Fetch from the push instead. The message's shape is
+in [api.md](api.md#web-push-messages).
+
+- **Ready** (`download_ready`): downloads became ready since the device
+  last checked in, and it wasn't told of them. Told once its queue
+  settles (nothing more for it queued or converting), or once the oldest
+  has waited 15 minutes, so a season is one notification; never in the
+  minute after the newest, which an open app collects by itself. "3
+  downloads are ready for iPhone. Open Bosh to download them."
+- **Failed** (`download_ready` too): downloads that failed on the server
+  (`conversion`, `copy_gone`) since the device last checked in, grouped
+  the same way, with why when there's one reason ("A download for iPhone
+  couldn't be converted. Open Bosh to try again."). Failures due with a
+  ready notification go with it, and the Downloads page says which.
+  Those the device's own check-in failed (`not_allowed`) or it reported
+  (`device`) aren't told: it knows.
+- **Nudges** (`download_nudge`): a ready download still not collected 15
+  minutes after the device was told ("3 downloads are ready for iPhone.
+  Open Bosh to download them."), or a collection with no chunk fetched
+  for 15 minutes ("Downloads paused on iPhone. Open Bosh to finish.").
+  At most one every **3 hours** a device, and only about something newer
+  than the last one, so a device left alone isn't told again and again.
+- **Grouped per device**: one notification counts all of the profile's
+  ready downloads for that device. A browser two profiles use has a
+  subscription for each, and each is told of its own.
+- **Stopped by a check-in**: everything is counted from the device's last
+  check-in (or its `PUT /devices/{id}`), so once it checks in, nothing
+  before is told or nudged.
+- **The device's alone**: a download for a device tells that device. One
+  for any of the account's devices tells each of them that keeps
+  downloads and has a subscription, until one takes it; then that one
+  alone. Never another account's.
+- **Words**: the device's name, as Downloads names it, and never a title,
+  which a locked screen would show. In the profile's language, else the
+  server's.
+- **Quiet hours**: none yet, as they're part of the rest of this page;
+  once they're built, these are held through them like the rest.
+- **Who may subscribe**: a session alone (not a token), for one of its
+  account's devices that keep downloads, for a profile whose limits
+  allow converted downloads.
+- **The web client's side** (asking, subscribing, the service worker
+  showing the notification, opening Downloads, and Background Fetch) is
+  [DESIGN.md](../DESIGN.md)'s Nudges, built with the web client's
+  downloads.
 
 ## What a notification holds
 
@@ -208,7 +293,8 @@ pub trait Notifier: Send + Sync {
 | `GET` | `/api/v1/notifications` | The profile's notifications, newest first, keyset pages; `unread` counts |
 | `POST` | `/api/v1/notifications/read` | Marks ones (or all before a time) read |
 | `GET`, `PUT` | `/api/v1/notifications/settings` | The profile's kinds by channels, quiet hours, summary time |
-| `POST`, `DELETE` | `/api/v1/notifications/push` | Adds or removes this browser's push subscription |
+| `GET` | `/api/v1/notifications/push?device=` | The server's VAPID public key (`applicationServerKey`), and whether the profile has a subscription on this device (built) |
+| `POST`, `DELETE` | `/api/v1/notifications/push` | Adds (`{ "device", "subscription": PushSubscription.toJSON() }`) or removes (`?device=`) this browser's push subscription for one of the account's devices (built) |
 | `POST` | `/api/v1/notifications/test` | Sends a test to each of the profile's channels |
 
 - A new notification is also an event, `notification`, on the profile's
@@ -219,6 +305,8 @@ pub trait Notifier: Send + Sync {
 
 ## Phases
 
+- **Built ahead**: web push, for the download kinds alone
+  ([Downloads by web push](#downloads-by-web-push)).
 - **Phase 1d**: every channel (the web client, web push, email, ntfy and
   Discord); the everyday kinds of the library, security, and
   administrators' kinds for backups, disks, libraries (`move_finished`
@@ -245,7 +333,8 @@ pub trait Notifier: Send + Sync {
 |---|---|
 | Kept in the web client | 30 days, at most 500 per profile |
 | Sent outside per profile | 20 an hour; past that, held into one "and 14 more" |
-| Push subscriptions | 10 per profile |
+| Push subscriptions | 10 per profile, one a device |
+| Download nudges | One every 3 hours a device ([Downloads by web push](#downloads-by-web-push)) |
 | Notifier targets | 5 per profile |
 | Email to one address | 50 a day |
 

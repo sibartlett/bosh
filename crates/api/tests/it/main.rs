@@ -27,6 +27,7 @@ mod paging;
 mod people;
 mod places;
 mod play;
+mod push;
 mod queue;
 mod remote;
 mod routes;

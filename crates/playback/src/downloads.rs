@@ -412,6 +412,29 @@ pub struct PlayedOffline {
     pub at: i64,
 }
 
+/// What one device has waiting for it of one profile's downloads
+/// ([`Downloads::waiting_on_devices`]). Times are milliseconds since 1970.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Waiting {
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub device: Uuid,
+    /// As the person sees it: "iPhone, Safari".
+    pub name: String,
+    /// Its last check-in.
+    pub seen: i64,
+    /// When each ready download became ready.
+    pub ready: Vec<i64>,
+    /// Their files' sizes together.
+    pub ready_bytes: u64,
+    /// How many are queued or converting.
+    pub converting: usize,
+    /// When each download being collected last had a chunk fetched.
+    pub collecting: Vec<i64>,
+    /// When each failed on the server, and why (`conversion`, `copy_gone`).
+    pub failed: Vec<(i64, String)>,
+}
+
 /// A change to a profile's downloads, for the event stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changed {
@@ -1386,6 +1409,66 @@ impl Downloads {
         }
         self.changed(profile, vec![download]);
         Ok(())
+    }
+
+    // ---------------------------------------------------------------------
+    // What devices haven't collected, for nudges
+    // ---------------------------------------------------------------------
+
+    /// What each device has waiting for it, by profile: ready and not
+    /// collected, still to be made, being collected, and failed on the
+    /// server since `failed_since` (notifications.md#downloads-by-web-push).
+    /// A download for any of the account's devices that none has taken is
+    /// waiting for each of them that keeps downloads; once taken, for the
+    /// one that took it alone.
+    pub async fn waiting_on_devices(&self, failed_since: i64) -> Result<Vec<Waiting>, DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT d.account_id AS "account!: Uuid", d.profile_id AS "profile!: Uuid", v.id AS "device!: Uuid",
+                      v.name, v.seen, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
+               FROM downloads d
+               JOIN download_devices v ON v.account_id = d.account_id
+                    AND (v.id = d.device_id
+                         OR (d.device_id IS NULL AND v.keeps = 1 AND (d.collector = v.id OR d.collector IS NULL)))
+               LEFT JOIN download_files f ON f.id = d.file_id
+               WHERE d.remove = 0
+                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')
+                      OR (d.state = 'failed' AND d.ended > ?1 AND d.error IN ('conversion', 'copy_gone')))
+               ORDER BY d.profile_id, v.id"#,
+            failed_since
+        )
+        .fetch_all(self.db().read())
+        .await?;
+        let mut waiting: Vec<Waiting> = Vec::new();
+        for row in rows {
+            let same = waiting.last().is_some_and(|w| w.profile == row.profile && w.device == row.device);
+            if !same {
+                waiting.push(Waiting {
+                    account: row.account,
+                    profile: row.profile,
+                    device: row.device,
+                    name: row.name,
+                    seen: row.seen,
+                    ready: Vec::new(),
+                    ready_bytes: 0,
+                    converting: 0,
+                    collecting: Vec::new(),
+                    failed: Vec::new(),
+                });
+            }
+            let Some(w) = waiting.last_mut() else { continue };
+            match State::of(&row.state) {
+                Some(State::Queued | State::Converting) => w.converting += 1,
+                Some(State::Ready) => {
+                    w.ready.push(row.ready.unwrap_or(0));
+                    w.ready_bytes =
+                        w.ready_bytes.saturating_add(row.bytes.and_then(|b| u64::try_from(b).ok()).unwrap_or(0));
+                }
+                Some(State::Collecting) => w.collecting.push(row.fetched.or(row.ready).unwrap_or(0)),
+                Some(State::Failed) => w.failed.push((row.ended.unwrap_or(0), row.error.unwrap_or_default())),
+                _ => {}
+            }
+        }
+        Ok(waiting)
     }
 
     // ---------------------------------------------------------------------

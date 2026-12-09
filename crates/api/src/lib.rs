@@ -76,6 +76,7 @@ mod play;
 mod playlists;
 mod problems;
 mod profile_limits;
+mod push;
 mod queue;
 mod quick_connect;
 mod remote;
@@ -326,6 +327,10 @@ pub(crate) struct Inner {
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
     /// Converted downloads and their queue ([`Api::with_downloads`]).
     pub(crate) downloads: OnceLock<playback::Downloads>,
+    /// Web push, for the download kinds alone ([`Api::with_push`]).
+    pub(crate) push: OnceLock<notifications::Push>,
+    /// Pushes that didn't go, to try again.
+    pub(crate) push_retries: push::Retries,
     /// The logs and their levels, for Settings → Logs ([`Api::with_logs`]).
     pub(crate) logs: OnceLock<server_logs::LogsState>,
     /// Set once the server casts ([`Api::with_casting`]).
@@ -447,6 +452,8 @@ impl Api {
             machine: OnceLock::new(),
             previews: OnceLock::new(),
             downloads: OnceLock::new(),
+            push: OnceLock::new(),
+            push_retries: push::Retries::default(),
             logs: OnceLock::new(),
             casting: OnceLock::new(),
             places: OnceLock::new(),
@@ -861,6 +868,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
         (name = "live", description = "Live TV: providers, the lineup, groups and guides for administrators; channels, groups, the guide and favorites for profiles"),
         (name = "activity", description = "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"),
+        (name = "notifications", description = "Web push: this browser's subscription, for downloads' notifications alone for now"),
         (name = "moving_in", description = "Moving in from Plex, for administrators: signing in with Plex, the plan, the move, its progress and report"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
@@ -935,6 +943,7 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::check_in))
         .routes(routes!(downloads::report))
         .routes(routes!(downloads::played))
+        .routes(routes!(push::get, push::subscribe, push::unsubscribe))
 }
 
 /// Libraries, their works, matching and search.

@@ -323,6 +323,13 @@ impl OutsideClient {
         self.reach
     }
 
+    /// The same client, sharing its connections and budget, taking what
+    /// `redactor` names out of what it logs too: for an address that is
+    /// itself a secret (a browser's push endpoint).
+    pub fn redacting(&self, redactor: Redactor) -> Self {
+        Self { redactor: Arc::new(redactor), ..self.clone() }
+    }
+
     pub fn budget(&self) -> &Budget {
         &self.budget
     }
