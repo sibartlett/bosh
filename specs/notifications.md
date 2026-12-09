@@ -146,11 +146,14 @@ themselves, except where marked:
     for 12 hours) whose contact (`sub`) is the project's site,
     `https://bosh.media`, never a person's address; kept by the push
     service 12 hours for a device that's off (`TTL`), on a topic of the
-    profile's (its id hashed with a key from `secret.key`, so push
+    profile's (an HMAC of its id keyed from `secret.key`, so push
     services aren't told it), so its newer message replaces its own still waiting, never
     another profile's on the same browser. `404` or `410` drops the
     subscription; another failure is tried again 20 minutes later, three
-    times in all ([Errors](#errors)).
+    times in all ([Errors](#errors)), and the same subscription sent again
+    doesn't cut the wait short. A message too long to send is given up at
+    once; a fault of the server's own (its database, its key) waits 20
+    minutes the same way but is never given up, as it isn't the device's.
 
 ## Choosing
 

@@ -3484,6 +3484,7 @@ dependencies = [
  "context",
  "db",
  "hkdf",
+ "hmac",
  "integrations",
  "p256",
  "serde",

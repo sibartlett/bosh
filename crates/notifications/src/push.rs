@@ -26,7 +26,7 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::seal::{SealKey, Sealed};
+use crate::seal::{SealKey, Sealed, TopicKey};
 
 /// Push subscriptions a profile may have: one a device (notifications.md#limits).
 pub const PER_PROFILE: i64 = 10;
@@ -258,8 +258,7 @@ struct Inner {
     context: Context,
     db: Db,
     seal: SealKey,
-    /// `secret.key`, for the profiles' push topics.
-    topics: Zeroizing<[u8; 32]>,
+    topics: TopicKey,
     transport: Arc<dyn Transport>,
     hosts: Hosts,
     vapid: OnceCell<Vapid>,
@@ -287,7 +286,7 @@ impl Push {
                 context,
                 db,
                 seal: SealKey::derive(secret_key),
-                topics: Zeroizing::new(*secret_key),
+                topics: TopicKey::derive(secret_key),
                 transport,
                 hosts,
                 vapid: OnceCell::new(),
@@ -334,6 +333,7 @@ impl Push {
                 "web push's key can't be read with this secret.key: a new one is made, and browsers turn push on again"
             );
             sqlx::query!("DELETE FROM push_subscriptions").execute(&mut *tx).await?;
+            self.retries().clear();
         }
         // The one writer: nothing made another in between.
         sqlx::query!(
@@ -394,11 +394,23 @@ impl Push {
                 sqlx::query!("DELETE FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2", profile, other)
                     .execute(&mut *tx)
                     .await?;
+                self.settled(profile, other);
             }
         }
         if kept >= PER_PROFILE {
             return Err(PushError::LimitReached);
         }
+        let before = sqlx::query!(
+            "SELECT nonce, sealed FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2",
+            profile,
+            device
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let same_endpoint = before.is_some_and(|row| {
+            self.open_subscription(profile, device, row.nonce, row.sealed)
+                .is_some_and(|before| before.endpoint == subscription.endpoint)
+        });
         sqlx::query!(
             "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5)
@@ -412,8 +424,11 @@ impl Push {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        // A new endpoint starts its tries afresh.
-        self.settled(profile, device);
+        // A new endpoint starts its tries afresh; the same one sent again
+        // (as a browser does each time Bosh opens) keeps waiting.
+        if !same_endpoint {
+            self.settled(profile, device);
+        }
         Ok(())
     }
 
@@ -536,10 +551,14 @@ impl Push {
         }
         let sent = self.try_send(profile, device, message).await;
         let mut retries = self.retries();
-        // An error of the server's own backs off as a refusal does.
         let sent = match sent {
             Err(err @ (PushError::NotFound | PushError::Endpoint | PushError::Keys | PushError::LimitReached)) => {
                 return Err(err);
+            }
+            // The same message is too long every time: given up at once.
+            Err(PushError::TooLong) => {
+                retries.remove(&key);
+                return Ok(Sent::Failed { why: PushError::TooLong.to_string(), gave_up: true });
             }
             // The server's own fault (its database, its key): backed off as
             // a refusal is, but never given up, as it isn't the device's.
@@ -567,6 +586,11 @@ impl Push {
         }
     }
 
+    fn open_subscription(&self, profile: Uuid, device: Uuid, nonce: Vec<u8>, sealed: Vec<u8>) -> Option<Subscription> {
+        let plain = self.inner.seal.open(&bound_to(profile, device), &Sealed { nonce, sealed })?;
+        serde_json::from_slice(&plain).ok()
+    }
+
     fn retries(&self) -> std::sync::MutexGuard<'_, HashMap<(Uuid, Uuid), (u32, i64)>> {
         self.inner.retries.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -587,8 +611,7 @@ impl Push {
         // One sealed with another secret.key can't be sent to: dropped,
         // for the browser to subscribe again.
         let nonce = row.nonce.clone();
-        let opened = self.inner.seal.open(&bound_to(profile, device), &Sealed { nonce: row.nonce, sealed: row.sealed });
-        let Some(subscription) = opened.and_then(|plain| serde_json::from_slice::<Subscription>(&plain).ok()) else {
+        let Some(subscription) = self.open_subscription(profile, device, row.nonce, row.sealed) else {
             self.drop_sent_to(profile, device, &nonce).await?;
             return Ok(Sent::Gone);
         };
@@ -617,7 +640,7 @@ impl Push {
             // One topic a profile: its newer message replaces one still
             // waiting at the push service, never another profile's on the
             // same browser. Hashed: push services aren't told the id.
-            ("topic", SealKey::topic(&self.inner.topics, profile.as_bytes())),
+            ("topic", self.inner.topics.topic(profile.as_bytes())),
             ("content-encoding", "aes128gcm".to_owned()),
             ("content-type", "application/octet-stream".to_owned()),
         ];

@@ -194,6 +194,7 @@ async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_b
     let nudged = fake.take();
     assert_eq!(nudged[0].message["kind"], "download_nudge");
     assert_eq!(nudged[0].endpoint, PHONE);
+    assert_eq!(&nudged[0].headers["topic"], topic, "one topic for the profile");
     // Then nothing for hours, about the same downloads.
     s.clock.advance(60 * MINUTE);
     assert_eq!(s.api.nudge().await, 0);
@@ -273,6 +274,13 @@ async fn a_subscription_the_push_service_refuses_is_dropped() {
     assert_eq!(subscribed(&s, "sam", SAMS_LAPTOP).await["subscribed"], true, "a failure is tried again");
     assert_eq!(s.api.nudge().await, 0);
     assert!(fake.take().is_empty(), "not at once");
+    // The browser sending the same subscription again (as it does each
+    // time Bosh opens) doesn't cut the wait short.
+    let body = json!({ "device": SAMS_LAPTOP, "subscription": fake.subscription(LAPTOP, 2) });
+    let answer = s.send("sam", Method::POST, "/api/v1/notifications/push", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.api.nudge().await, 0);
+    assert!(fake.take().is_empty(), "still waiting");
     fake.answer(LAPTOP, 201);
     s.clock.advance(21 * MINUTE);
     assert_eq!(s.api.nudge().await, 1);
