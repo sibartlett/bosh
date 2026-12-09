@@ -716,6 +716,36 @@ Against the Synology unless the results say otherwise.
   and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard).
 
+**CLI-22 · Offline files on an iPhone** (before the web client's
+downloads are built: it decides what they can promise there;
+[considered/web-offline.md](considered/web-offline.md#what-browsers-allow))
+- Set up: a test page on an HTTPS address that writes a 2 GB MP4 into the
+  Origin Private File System in 8 MiB chunks, plays it from there, and
+  shows `navigator.storage.estimate()` and `navigator.storage.persist()`'s
+  answer. An iPhone on the current iOS.
+- Do: open it in Safari, write the file, and play it with seeks in
+  airplane mode. Add it to the Home Screen and do the same from there.
+  Leave both unopened for two weeks, then open each in airplane mode.
+- Pass: this is a finding, not a pass or fail. Write down the quota and
+  persistence each reports, whether writing pauses when the app is left
+  or the screen locks and goes on after, whether playing seeks smoothly,
+  and which still has the file after two weeks. Expected: the Home Screen
+  app keeps it; Safari alone doesn't.
+- Covers: [considered/web-offline.md: what browsers allow](considered/web-offline.md#what-browsers-allow).
+
+**CLI-23 · Background Fetch on an Android phone** (before the web
+client's downloads are built)
+- Set up: CLI-22's test page, installed from Chrome on an Android phone,
+  fetching the rest of the file with Background Fetch.
+- Do: start it, close the app, and turn Wi-Fi off and on again partway;
+  then open the app.
+- Pass: the browser's own progress shows while the app is closed; the
+  fetch carries on after Wi-Fi returns (or note that it fails, and what
+  the app sees); the service worker moves the file into the private
+  storage and it plays offline. Note the phone, Android and Chrome
+  versions.
+- Covers: [considered/web-offline.md: collecting](considered/web-offline.md#collecting).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -890,6 +920,8 @@ built:
 - **Game controllers**: CLI-21.
 - **Places for addresses**: SVC-2.
 - **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
+- **Before the web client's downloads are built** (under consideration):
+  CLI-22 and CLI-23.
 
 ## Results
 
