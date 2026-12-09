@@ -248,6 +248,9 @@ The message's shape is in [api.md](api.md#web-push-messages).
   meanwhile; and the browser requires a notification for each push
   anyway, so its progress couldn't stand in for it. The tap's check-in
   hands the files over instead.
+- **A subscription the server refuses** (the profile's 10 are used, or
+  the device isn't the account's) turns the switch back off, saying why
+  under it ([DESIGN.md](../DESIGN.md)'s Nudges; DL4b).
 
 ## What a notification holds
 

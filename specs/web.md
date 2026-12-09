@@ -453,6 +453,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   tapped, does the same. No Background Fetch starts from a push itself
   ([notifications.md](notifications.md#downloads-by-web-push) says why);
   on Android the tap's check-in hands the files over.
+- **A subscription the server refuses** turns the switch back off,
+  saying why under it (DESIGN.md's Nudges; DL4b).
 - **One address, one store**: downloads made at the home address aren't
   there at a remote one, and the other way round; a household that uses
   both installs the app from the address it uses away.

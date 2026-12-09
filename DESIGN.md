@@ -1940,14 +1940,23 @@ which collects.
   `?nudge=stalled`): "3 downloads are ready for iPhone. Open Bosh to
   download them." and "Downloads paused on iPhone. Open Bosh to finish."
   The device's name, as Downloads names it; no titles, which a locked
-  screen would show. On Android (`?nudge=android`) the push starts a
-  Background Fetch instead, and the browser's own progress notification
-  stands in: "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
+  screen would show. The push only shows the notification, on Android
+  too (`?nudge=android`): tapped, it opens Downloads, whose check-in
+  hands the files to Background Fetch, so Bosh can be closed straight
+  away and the browser's own progress notification takes over:
+  "Downloading 3 episodes", "1.2 GB of 3.4 GB" and its bar.
 - **Turning it off**: one switch in the storage panel, "Notify me when
   downloads are ready", where the downloads it's about are, rather than
   in Account's Notifications, which isn't there yet. Where the
   browser's settings block it (`?push=blocked`), the switch can't be
   turned on and says "Blocked in this browser’s settings."
+- **Refused by the server** (`?push=refused&refuse=full`,
+  `?push=off&refuse=unknown`): turned on, from the switch or the ask's
+  Allow, and the server says no, the switch turns back off and says why
+  under it, in the caution color, until it's touched again: "Turned off:
+  10 of your devices already get notifications." or "Turned off: Bosh
+  didn’t recognize this device. Try again." The ask's menu closes on
+  "Notifications couldn’t be turned on. Downloads says why."
 
 **Opened offline** (`?offline=1#downloads`): when the app opens with no
 server, Downloads is the whole app, for the profile last used in this

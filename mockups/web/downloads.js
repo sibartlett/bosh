@@ -30,9 +30,17 @@
   const offline = offlineParam === "1";
   const insecure = params.get("http") === "1";
   const isTV = () => document.documentElement.classList.contains("tv");
-  // Notifications that downloads are ready (?push=on|off|blocked; unasked
-  // until the person answers the ask at their first download here).
+  // Notifications that downloads are ready (?push=on|off|blocked|refused;
+  // unasked until the person answers the ask at their first download here).
+  // ?refuse=full|unknown: the server refuses the subscription (10 devices
+  // have one already, or it doesn't know this device), so turning it on
+  // turns it back off with why.
   let push = params.get("push") || "unasked";
+  const refuse = params.get("refuse") || (push === "refused" ? "full" : "");
+  const refusedWhy = {
+    full: "Turned off: 10 of your devices already get notifications.",
+    unknown: "Turned off: Bosh didn’t recognize this device. Try again.",
+  };
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
 
   const P = {
@@ -685,11 +693,18 @@
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-push]");
     if (!b) return;
-    push = b.dataset.push === "allow" ? "on" : "off";
+    push = b.dataset.push === "allow" ? (refuse ? "refused" : "on") : "off";
     delete menu().dataset.asking;
     const key = menu().dataset.key;
     menu().hidePopover();
-    redraw(push === "on" ? "Notifications on." : "No notifications. Turn them on in Downloads.", key);
+    redraw(
+      push === "on"
+        ? "Notifications on."
+        : push === "refused"
+          ? "Notifications couldn’t be turned on. Downloads says why."
+          : "No notifications. Turn them on in Downloads.",
+      key,
+    );
   });
   // Removing a season, or everything, asks first: the files go from this device.
   const inScope = (d, key) => key === "all" || d.key === key || d.key.startsWith(key + "/");
@@ -950,12 +965,14 @@
       return `${esc(who)} · ${esc(label)}${w.pct != null ? ` ${w.pct}%` : ""}`;
     };
 
+    const pushHint =
+      push === "blocked" ? "Blocked in this browser’s settings." : push === "refused" ? refusedWhy[refuse] || "" : "";
     const storage = `<section class="dl-storage" aria-labelledby="dl-storage-h"><h2 id="dl-storage-h" class="sr-only">Storage on this device</h2>
           <p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh<span aria-hidden="true"> · </span><span class="dl-free-here${free < 2 ? " is-low" : ""}">${gb(free)} free</span></p>
           <div class="dl-meter" role="img" aria-label="${gb(used)} used by Bosh, ${gb(free)} free"><span style="width:${Math.max(2, (used / (used + free)) * 100)}%"></span></div>
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${
             pushPossible()
-              ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true" aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${push === "blocked" ? `<p class="hint" id="dl-push-hint">Blocked in this browser’s settings.</p>` : ""}</div>`
+              ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true"' : ""}${pushHint ? ' aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${pushHint ? `<p class="hint${push === "refused" ? " is-caution" : ""}" id="dl-push-hint">${pushHint}</p>` : ""}</div>`
               : ""
           }</section>`;
     const offlineLine = offline
@@ -1010,26 +1027,40 @@
       e.target.checked = false;
       return;
     }
+    // Refused by the server, it turns back off and says why under it.
+    if (e.target.checked && refuse) {
+      push = "refused";
+      redraw(refusedWhy[refuse]);
+      document.getElementById("dl-push")?.focus();
+      return;
+    }
     push = e.target.checked ? "on" : "off";
-    say(push === "on" ? "Notifications on." : "Notifications off.");
+    redraw(push === "on" ? "Notifications on." : "Notifications off.");
+    document.getElementById("dl-push")?.focus();
   });
 
   /* ---------- Nudges, as the phone draws them (mockup only) ---------- */
   // ?nudge=ready|stalled|android: the server's push, at most one a device
   // every few hours, none in quiet hours; tapping it opens Downloads, which
-  // collects. On Android the push starts a Background Fetch instead, and the
-  // browser shows its progress.
+  // collects. The push only shows the notification, Android too: there,
+  // Downloads' check-in hands the files to Background Fetch, so Bosh can be
+  // closed at once and the browser shows its own progress.
   const nudge = params.get("nudge");
   if (nudge) {
     const text = {
       ready: ["Bosh", "3 downloads are ready for iPhone. Open Bosh to download them."],
       stalled: ["Bosh", "Downloads paused on iPhone. Open Bosh to finish."],
-      android: ["Downloading 3 episodes", "1.2 GB of 3.4 GB"],
+      android: ["Bosh", "3 downloads are ready for Pixel. Open Bosh to download them."],
     }[nudge];
     if (text) {
+      const notice = (top, when, body, bar) =>
+        `<div class="dl-nudge-card"><img src="brand/app-icon-any-192.png" alt="" width="38" height="38"><div><p class="dl-nudge-top"><strong>${esc(top)}</strong><span>${when}</span></p><p>${esc(body)}</p>${bar ? '<span class="dl-nudge-bar"><span style="width:35%"></span></span>' : ""}</div></div>`;
       const card = document.createElement("div");
       card.className = `dl-nudge is-${nudge}`;
-      card.innerHTML = `<div class="dl-nudge-card"><img src="brand/app-icon-any-192.png" alt="" width="38" height="38"><div><p class="dl-nudge-top"><strong>${esc(text[0])}</strong><span>${nudge === "android" ? "Chrome" : "now"}</span></p><p>${esc(text[1])}</p>${nudge === "android" ? '<span class="dl-nudge-bar"><span style="width:35%"></span></span>' : ""}</div></div><p class="dl-nudge-cap">The phone’s own notification, drawn for the mockup.</p>`;
+      card.innerHTML =
+        nudge === "android"
+          ? `${notice(text[0], "Chrome · now", text[1])}<p class="dl-nudge-cap">Tapped, it opens Downloads, which hands the files to the browser. Bosh can be closed then:</p>${notice("Downloading 3 episodes", "Chrome", "1.2 GB of 3.4 GB", true)}<p class="dl-nudge-cap">The phone’s own notifications, drawn for the mockup.</p>`
+          : `${notice(text[0], "now", text[1])}<p class="dl-nudge-cap">The phone’s own notification, drawn for the mockup.</p>`;
       document.body.append(card);
     }
   }
@@ -1111,9 +1142,11 @@
       "<hr>",
       link("?nudge=ready#downloads", "Nudge: downloads ready (iPhone)"),
       link("?nudge=stalled#downloads", "Nudge: downloads paused (iPhone)"),
-      link("?nudge=android#downloads", "Nudge: Background Fetch (Android)"),
+      link("?nudge=android#downloads", "Nudge: tapped, then Background Fetch (Android)"),
       link("?push=on#downloads", "Downloads: notifications on"),
       link("?push=blocked#downloads", "Downloads: notifications blocked"),
+      link("?push=refused&refuse=full#downloads", "Downloads: notifications refused, 10 devices"),
+      link("?push=off&refuse=unknown#downloads", "Downloads: turning notifications on is refused"),
       "<hr>",
       link("?#downloads", "Downloads"),
       link("?dl=room#downloads", "Downloads: short of room"),

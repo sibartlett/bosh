@@ -769,6 +769,9 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
+.dl-push .hint.is-caution {
+  color: var(--color-caution);
+}
 
 /* Mockup only: the phone's own notification, drawn over the page. */
 .dl-nudge {
@@ -781,7 +784,7 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 }
 .dl-nudge-cap {
   width: fit-content;
-  margin: 10px auto 0;
+  margin: 10px auto;
   padding: 4px 12px;
   border-radius: var(--radius-full);
   background: rgb(0 0 0 / 0.7);
