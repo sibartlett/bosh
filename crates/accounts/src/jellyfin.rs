@@ -117,6 +117,13 @@ fn clean_to(text: &str, at_most: usize) -> String {
     text.chars().filter(|c| !c.is_control()).take(at_most).collect::<String>().trim().to_owned()
 }
 
+/// The hash a Jellyfin token is kept by, when `token` is one in form: hex
+/// of its length, in any case.
+fn jellyfin_token_hash(token: &str) -> Option<Vec<u8>> {
+    (token.len() == TOKEN_LEN * 2 && token.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| hash_token(&token.to_ascii_lowercase()))
+}
+
 impl Accounts {
     /// Signs in to the Jellyfin-compatible API with a name and password,
     /// by the same checks as the web client's sign-in (attempt limits,
@@ -268,10 +275,7 @@ impl Accounts {
     }
 
     async fn jellyfin_token_used(&self, token: &str, used: bool) -> Result<Option<TokenViewer>, AccountsError> {
-        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(None);
-        }
-        let hash = hash_token(&token.to_ascii_lowercase());
+        let Some(hash) = jellyfin_token_hash(token) else { return Ok(None) };
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
                       t.device_id, t.app, t.version, t.device, t.capabilities, t.last_used, p.role, a.disabled AS "disabled: bool",
@@ -358,6 +362,25 @@ impl Accounts {
             }
         }
         Ok(Some(viewer))
+    }
+
+    /// Ends the Jellyfin token `token`, as an app presents it, whatever its
+    /// account's state: an app signs out of an account that's disabled or
+    /// holds for its password too. Its id, if there was one.
+    pub async fn sign_out_jellyfin_token(&self, token: &str) -> Result<Option<Uuid>, AccountsError> {
+        let Some(hash) = jellyfin_token_hash(token) else { return Ok(None) };
+        let mut tx = self.inner.db.write().await?;
+        let ended = sqlx::query_scalar!(
+            r#"DELETE FROM jellyfin_tokens WHERE token_hash = ?1 RETURNING id AS "id!: Uuid""#,
+            hash
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if ended.is_some() {
+            self.sign_ins_may_have_ended();
+        }
+        Ok(ended)
     }
 
     /// Ends the Jellyfin token with id `id`, if there is one.

@@ -1131,9 +1131,14 @@ async fn subtitles_of_parts_are_read_one_part_after_the_other() {
     fake.unreadable_subtitles.lock().unwrap().push("cd1.mkv".into());
     let stuck = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
     assert_eq!(
-        (stuck.text.as_str(), stuck.next, stuck.complete, stuck.failed),
-        ("WEBVTT\n\n", SubtitlesAt::default(), false, true)
+        (stuck.text.as_str(), stuck.next, stuck.complete, stuck.failed, stuck.passed),
+        ("WEBVTT\n\n", SubtitlesAt::default(), false, true, false),
+        "the play is in it: still wanted"
     );
+    // The play moved on to the second part: the first's are no longer wanted.
+    s.report(sam_on(TV), &played, 3_600_500, PlayState::Playing).await.unwrap();
+    let moved = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+    assert_eq!((moved.failed, moved.passed), (true, true));
     // Read past it, the second part's follow.
     let past = s.playback.subtitles_on(&played.key, SubtitlesAt { part: 1, bytes: 0 }).await.unwrap();
     assert_eq!((past.text.as_str(), past.complete), ("\n01:00:01.000 --> 01:00:02.000\nOne\n\n", true));

@@ -1339,6 +1339,13 @@ number of one catalog counter (`catalog_seq`), so that:
 - people's data changes are numbered per profile, so a client syncs only
   its profile's.
 
+A work's row in a library keeps the number it was made at (`added_seq`),
+so what was added to a library since a number is told apart from what
+was updated by the same counter, never by the clock: a write that began
+before a number was read but was made after it adds what it holds. The
+number is one the write takes for itself, past any read before it's
+made.
+
 ## Access
 
 - A person sees a work when they may see a library it belongs to and their

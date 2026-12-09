@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_works SET added_seq = ?2 WHERE work_id = ?1 AND added_seq IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "ad3cd9bae24532cf23e2bbcf9a992e69e102169ca149253860d76c5c3258c741"
+}

@@ -1090,8 +1090,13 @@ async fn gathered(
     if let Some(series) = q.flag("IsSeries") {
         works.retain(|w| matches!(w.kind.as_str(), "show" | "season" | "episode") == series);
     }
+    let (sort, descending) = browse::sort_of(q);
+    // A shuffle leaves out what's excluded once it's shuffled and paged.
+    let shuffled = sort == WorksSort::Random && live.is_empty();
     let except: HashSet<Uuid> = q.list("ExcludeItemIds").iter().filter_map(|id| parse(id)).collect();
-    works.retain(|w| !except.contains(&w.id));
+    if !shuffled {
+        works.retain(|w| !except.contains(&w.id));
+    }
     let years: Vec<i64> = q.list("Years").iter().filter_map(|y| y.parse().ok()).collect();
     if !q.list("Years").is_empty() {
         works.retain(|w| w.year.is_some_and(|y| years.contains(&y)));
@@ -1125,7 +1130,6 @@ async fn gathered(
     }
     let traits = Traits::of(q);
     let kept_counts = traits.keep(jellyfin, caller, &mut works).await?;
-    let (sort, descending) = browse::sort_of(q);
     // By name, or a season's and an episode's place, whatever else:
     // libraries are walked one after another. Those named by `Ids` stay in
     // the order asked unless a sort is.
@@ -1151,8 +1155,10 @@ async fn gathered(
         WorksSort::LastPlayed | WorksSort::TimesWatched => {
             // As listings sort them: a show by the episodes the profile
             // sees, when it last played by when its progress was saved
-            // too. A season, or a missing episode, by its own row.
-            let keys = catalog.sort_keys(access, caller.token.profile, &all_ids, (sort, false), None).await?;
+            // too. The rest by their own rows, which the profile's data
+            // already holds: the catalog is asked for the shows alone.
+            let shows: Vec<Uuid> = works.iter().filter(|w| w.kind == "show").map(|w| w.id).collect();
+            let keys = catalog.sort_keys(access, caller.token.profile, &shows, (sort, false), None).await?;
             let own = |w: &Listed| {
                 let d = data.get(&w.id);
                 if sort == WorksSort::LastPlayed {
@@ -1186,7 +1192,7 @@ async fn gathered(
             let rating = |w: &Listed| details.get(&w.id).and_then(|d| d.audience_rating);
             works.sort_by(|a, b| rating(a).partial_cmp(&rating(b)).unwrap_or(std::cmp::Ordering::Equal));
         }
-        WorksSort::Random => browse::shuffle(&mut works, browse::seed_for(jellyfin, caller, q)),
+        WorksSort::Random => browse::shuffle(&mut works, browse::seed_for(jellyfin, caller, q), |w| w.id),
         // A season's and an episode's place is their name's order; the
         // rest have nothing to sort by here.
         _ => {}
@@ -1218,9 +1224,9 @@ async fn gathered(
         let page = listed.into_iter().skip(start).take(page_limit(q)).map(|(_, item)| item).collect();
         return Ok(QueryResult::new(page, total, start));
     }
-    let total = works.len();
-    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0).min(total);
-    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(q)).collect();
+    let start = usize::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
+    // What's excluded is out already, but for a shuffle.
+    let (page, total, start) = browse::page_of(works, &except, start, page_limit(q), |w| w.id);
     let items =
         build(jellyfin, caller, page, Fields::of(q)).await?.into_iter().map(|i| Listing::Work(Box::new(i))).collect();
     Ok(QueryResult::new(items, total, start))

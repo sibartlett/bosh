@@ -767,6 +767,7 @@ pub(crate) async fn tree_availability(
         .execute(&mut **tx)
         .await?;
     }
+    crate::scanned::stamp_added(tx, work).await?;
     let libraries = crate::played::as_json(&rows.iter().map(|r| r.library).collect::<Vec<_>>());
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",

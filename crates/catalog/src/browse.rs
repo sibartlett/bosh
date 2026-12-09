@@ -295,8 +295,9 @@ impl Catalog {
     /// The movies, shows, seasons and episodes in `library` that `access`
     /// sees and that changed after change `since` (they, or a copy of
     /// theirs), the latest first, `at_most` of them: those that first had a
-    /// copy here at `added_since` (ms) or after are added (a show or a
-    /// season: its first copy anywhere), the rest updated.
+    /// copy here after it (a show or a season: its first episode here) are
+    /// added, the rest updated, both by the change counter, so a write
+    /// begun before `since` was read but made after is told as it is.
     /// What left the library isn't kept, so isn't among them. `more` says
     /// whether more changed.
     pub async fn library_changes(
@@ -304,20 +305,16 @@ impl Catalog {
         access: &Access,
         library: Uuid,
         since: i64,
-        added_since: i64,
         at_most: u32,
     ) -> Result<LibraryChanges, CatalogError> {
         let rules = access.rules_json();
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid",
-                      -- New to this library: a movie's or an episode's first copy here; a show or a
-                      -- season (whose `added` here is its newest episode's) first had one at all.
-                      IFNULL(CASE WHEN w.kind IN ('movie', 'episode') THEN v.added ELSE w.added END >= ?3, 0)
-                          AS "added!: bool"
+            r#"SELECT w.id AS "id!: Uuid", IFNULL(v.added_seq > ?2, 0) AS "added!: bool"
                FROM library_works v JOIN works w ON w.id = v.work_id
                WHERE v.library_id = ?1 AND w.kind IN ('movie', 'show', 'season', 'episode')
-                 AND (w.seq > ?2 OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.seq > ?2))
-                 AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+                 AND (w.seq > ?2 OR v.added_seq > ?2
+                      OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.seq > ?2))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
@@ -326,10 +323,9 @@ impl Catalog {
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
                ORDER BY w.seq DESC, w.id
-               LIMIT ?5"#,
+               LIMIT ?4"#,
             library,
             since,
-            added_since,
             rules,
             // One more, to know whether there are more.
             i64::from(at_most) + 1

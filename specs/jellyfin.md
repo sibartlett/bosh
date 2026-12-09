@@ -396,7 +396,8 @@ sorted by name, with no folders on disk. No library is hidden, so
   A double file's episode, one item, is found by its second's title and
   people too.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
-  them (a name may hold a comma). A genre asked for by name and by id (or
+  them (a name may hold a comma): Jellyfin's web client joins them by
+  `|`, and its Kotlin and Swift SDKs repeat the parameter. A genre asked for by name and by id (or
   as the parent) keeps what has both.
   Watch-state filters (`IsPlayed`, `IsResumable`, `IsFavorite`,
   `Filters=`) apply to what the query found. A filter the catalog has no
@@ -418,7 +419,11 @@ sorted by name, with no folders on disk. No library is hidden, so
   `Random` is a shuffle kept for the token and what it asks: a page past
   the first follows the same order, whatever else the app shuffles
   meanwhile, so paging doesn't repeat titles, nor does asking again with
-  what's been shown in `ExcludeItemIds`, as Swiftfin's shuffle does.
+  what's been shown in `ExcludeItemIds`, as Swiftfin's shuffle does. Each
+  title's place in it is its own (a hash of the seed and its id), so
+  titles left out or newly kept don't move the rest; and `ExcludeItemIds`
+  leaves out only what comes after `StartIndex`, so an app that pages by
+  both neither repeats nor skips a title.
 - **`/Items/Filters2`** and **`/Items/Filters`**: the genres, tags (as
   above), years, age ratings and audio and subtitle languages of what the
   profile sees within the `ParentId` (a library, or every one) and
@@ -550,7 +555,12 @@ slow on an Apple TV.
   load the file once; the transcoder is asked only for what follows the
   cues already sent. A copy of several parts has its parts' read one after
   the other, each moved to where it starts, so a part's cues follow once
-  the part before has all been read) or
+  the part before has all been read; a part whose subtitles can't be read
+  for now is read again until the play has passed it, then passed over so
+  the next parts' come (waiting up to four hours, apart from the hour an
+  answer otherwise reads for at most); SubRip has no escapes, so every `<` and `{` of
+  the cues' text (an escaped `&lt;`, or a brace) is written with a word
+  joiner after it and shows as text, not a tag) or
   `Encode` (drawn in); the others `Embed` where the player shows them from
   the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
   with the track, as every app does for subtitles drawn in, where the
@@ -925,13 +935,21 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   its profile may see (`LibraryChanged`: the movies, shows, seasons and
   episodes there it sees that changed since it was last told of the
   library, or since it connected, at most 500, those that first had a copy
-  since then as `ItemsAdded` and the library as `FoldersAddedTo`, the rest
-  as `ItemsUpdated`; the library itself updated when none did; what left
-  the library isn't kept, so `ItemsRemoved` stays empty), its
+  there since then as `ItemsAdded` (a show or a season: its first episode
+  there) and the library as `FoldersAddedTo`, the rest as `ItemsUpdated`,
+  both told apart by the catalog's change number rather than the clock
+  ([catalog.md](catalog.md#changes)), so a scan written after the app was
+  last told adds what it found, whenever it began; the library itself
+  updated when none did; what left the library isn't kept, so
+  `ItemsRemoved` stays empty), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
   asks with `SessionsStart` (`"due,period"`, a second to a minute), the
-  sessions its profile sees (`Sessions`, when they changed). Messages are
+  sessions its profile sees (`Sessions`, when they changed). A socket
+  that falls behind the changes (a burst, a slow app) misses none: each
+  library it sees is told what changed since it was last told of it, and
+  one `UserDataChanged` names the works whose data changed since it
+  opened or last caught up (the latest 500). Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it
@@ -944,8 +962,9 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   using it, and closes (4401) when the sign-in ended, or when it couldn't
   be checked for 5 minutes, as the server's own sockets do; an app whose
   sign-in ended is no target from then on, as signing out in the app
-  (`/Sessions/Logout`) takes it off the targets at once. An app may send 5 messages a
-  second (bursts of 20), and is closed (1008) past 100 refused. A socket
+  (`/Sessions/Logout`) takes it off the targets at once; a token whose
+  account is disabled or holds for its password can still sign out,
+  though it can do nothing else. An app may send 5 messages a second (bursts of 20), and is closed (1008) past 100 refused. A socket
   the server closes waits for the app's close in answer, a second at
   most, as the server's own do ([api.md](api.md#remote-control)).
 - **What an app can do** is what it last said in `/Sessions/Capabilities`
@@ -1091,7 +1110,10 @@ none of everyone's, and finding the way back to an app is limited of
 itself (twenty at once, then ten a second). Another program on UDP 7359 (a
 Jellyfin on the same computer) is said in the log and in Settings →
 Other apps, and the server goes on without it, trying the port again
-every minute. The port is `discovery_port` in the config file, for tests:
+every minute. On Windows, an app that closed its socket before its
+answer came makes the next read fail (`WSAECONNRESET`); that read is
+passed over, which loses nothing, so the socket isn't changed
+(`SIO_UDP_CONNRESET` would take `unsafe` for no more). The port is `discovery_port` in the config file, for tests:
 apps look on 7359 alone.
 
 ## Collections, playlists and editing

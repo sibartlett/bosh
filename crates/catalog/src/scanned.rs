@@ -1089,6 +1089,26 @@ pub(crate) async fn remove_empty_copies(tx: &mut Transaction<'static, Sqlite>, w
     Ok(())
 }
 
+/// Numbers the rows of `work` in libraries made by this write
+/// (`added_seq` still NULL) with a change number of the write's own: past
+/// any read before it's written, and within those read after
+/// (catalog.md#changes). Nothing is taken when none was made.
+pub(crate) async fn stamp_added(tx: &mut Transaction<'static, Sqlite>, work: Uuid) -> Result<(), CatalogError> {
+    let made = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM library_works WHERE work_id = ?1 AND added_seq IS NULL) AS "made!: bool""#,
+        work
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if made {
+        let seq = next_seq(tx).await?;
+        sqlx::query!("UPDATE library_works SET added_seq = ?2 WHERE work_id = ?1 AND added_seq IS NULL", work, seq)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Brings `work`'s rows in `library_works` up to date with its copies: in
 /// each library, how many it has and how many play now (every part's file
 /// there, in a reachable location; a stack's discs numbered 1 to n, its
@@ -1165,6 +1185,7 @@ async fn availability_of(
         .execute(&mut **tx)
         .await?;
     }
+    stamp_added(tx, work).await?;
     // A copy arrived: every want of the work for its library still
     // waiting is met (automation.md#wants).
     for row in &rows {

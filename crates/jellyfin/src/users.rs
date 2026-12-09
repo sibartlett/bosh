@@ -18,7 +18,7 @@ use serde::Serialize;
 
 use crate::client::{Body, Q};
 use crate::ids::{hex, parse};
-use crate::{Caller, Client, Jellyfin, JfError, JfResult, MaybeCaller, PRODUCT, SERVER_NAME, VERSION};
+use crate::{Caller, Client, Jellyfin, JfError, JfResult, MaybeCaller, PRODUCT, Presented, SERVER_NAME, VERSION};
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
@@ -517,11 +517,13 @@ async fn user(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     )))
 }
 
-/// `POST /Sessions/Logout`: the token it was sent with ends.
-async fn logout(State(jellyfin): State<Jellyfin>, Caller { token, .. }: Caller) -> JfResult<StatusCode> {
-    jellyfin.inner.accounts.end_jellyfin_token(token.id).await?;
+/// `POST /Sessions/Logout`: the token it was sent with ends, though its
+/// account is disabled or holds for its password, where it can do nothing
+/// else.
+async fn logout(State(jellyfin): State<Jellyfin>, Presented(token): Presented) -> JfResult<StatusCode> {
+    let id = jellyfin.inner.accounts.sign_out_jellyfin_token(&token).await?.ok_or(JfError::Unauthorized)?;
     // No longer a target now; its socket closes at its next check.
-    jellyfin.forget_app(token.id);
+    jellyfin.forget_app(id);
     Ok(StatusCode::NO_CONTENT)
 }
 

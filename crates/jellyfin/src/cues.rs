@@ -228,9 +228,13 @@ fn ass_time(ms: i64) -> String {
 }
 
 /// A cue's line as SubRip: italics, bold and underline kept, WebVTT's
-/// other tags left out, its escapes read.
+/// other tags left out, its escapes read. SubRip has no escapes of its own,
+/// so every `<` and `{` of the text (`&lt;b&gt;` is text, not a tag; so is
+/// `{\an8}` in WebVTT) is written with a word joiner after it, which
+/// players don't read as a tag and don't show.
 fn srt_text(line: &str) -> String {
-    tags(line, |tag, closing| match tag {
+    let text = |plain: &str| unescape(plain).replace('<', "<\u{2060}").replace('{', "{\u{2060}");
+    tags_with(line, text, |tag, closing| match tag {
         "i" | "b" | "u" => Some(format!("<{}{tag}>", if closing { "/" } else { "" })),
         _ => None,
     })
@@ -249,20 +253,14 @@ fn ass_text(line: &str) -> String {
 }
 
 /// `line` with each tag `<name …>` or `</name>` written as `tag` says (none
-/// for left out), and `&amp;` and the like read.
-fn tags(line: &str, tag: impl Fn(&str, bool) -> Option<String>) -> String {
-    tags_with(line, unescape, tag)
-}
-
-/// [`tags`], with the text between them written by `text`.
+/// for left out), and the text between them by `text`.
 fn tags_with(line: &str, text: impl Fn(&str) -> String, tag: impl Fn(&str, bool) -> Option<String>) -> String {
-    let unescape = text;
     let mut out = String::new();
     let mut rest = line;
     while let Some(open) = rest.find('<') {
-        out.push_str(&unescape(&rest[..open]));
+        out.push_str(&text(&rest[..open]));
         let Some(close) = rest[open..].find('>') else {
-            out.push_str(&unescape(&rest[open..]));
+            out.push_str(&text(&rest[open..]));
             return out;
         };
         let inner = &rest[open + 1..open + close];
@@ -277,7 +275,7 @@ fn tags_with(line: &str, text: impl Fn(&str) -> String, tag: impl Fn(&str, bool)
         }
         rest = &rest[open + close + 1..];
     }
-    out.push_str(&unescape(rest));
+    out.push_str(&text(rest));
     out
 }
 
@@ -342,6 +340,16 @@ mod tests {
             all(Format::SubRip, 0, false, &[first, rest]),
             "1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Hello</i> & welcome\r\nsecond line\r\n\r\n\
 2\r\n00:01:03,250 --> 01:00:04,000\r\nBye\r\n\r\n"
+        );
+    }
+
+    #[test]
+    fn subrip_keeps_escaped_tags_as_text() {
+        let cue = "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n&lt;b&gt;not bold&lt;/b&gt; <b>bold</b> {\\an8}\n\n";
+        let text = all(Format::SubRip, 0, false, &[cue]);
+        assert!(
+            text.contains("<\u{2060}b>not bold<\u{2060}/b> <b>bold</b> {\u{2060}\\an8}\r\n"),
+            "escaped, they stay text: {text:?}"
         );
     }
 

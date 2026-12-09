@@ -521,6 +521,19 @@ impl FromRequestParts<Jellyfin> for Caller {
     }
 }
 
+/// The token a request presents, unchecked: for signing out, which a
+/// token that can do nothing else may still do.
+pub(crate) struct Presented(pub(crate) String);
+
+impl FromRequestParts<Jellyfin> for Presented {
+    type Rejection = JfError;
+
+    async fn from_request_parts(parts: &mut Parts, _: &Jellyfin) -> Result<Self, Self::Rejection> {
+        let client = Client::of(&parts.headers);
+        request_token(parts, &client).map(Self).ok_or(JfError::Unauthorized)
+    }
+}
+
 /// The token of a request, wherever its app put it.
 fn request_token(parts: &Parts, client: &Client) -> Option<String> {
     client.token.clone().or_else(|| query_value(parts.uri.query(), &["api_key", "apikey"]))
