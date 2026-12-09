@@ -23,6 +23,10 @@ function asking(more: Record<string, Handler> = {}) {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/network/settings": admin(() => ({ status: 200, body: status })),
     "GET /api/v1/network/devices": admin(() => ({ status: 200, body: [] })),
+    "GET /api/v1/network/proxies": admin(() => ({
+      status: 200,
+      body: { set_by: null, changes: true, owner: "Sam", proxies: [], suggested: null, you: null },
+    })),
     "GET /api/v1/network/airplay-pairings": admin(() => ({ status: 200, body: [] })),
     "GET /api/v1/network/places": admin(() => ({
       status: 200,

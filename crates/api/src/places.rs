@@ -5,7 +5,7 @@
 //! carries the address.
 
 use std::net::IpAddr;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use axum::Json;
 use axum::extract::State;
@@ -81,6 +81,14 @@ impl From<Place> for PlaceView {
 /// The networks this computer is on, for a server made without places
 /// (tests): read once.
 static HOME: LazyLock<places::Home> = LazyLock::new(places::Home::of_this_computer);
+
+/// The server's networks, as places reads them.
+pub(crate) fn home(state: &AppState) -> Arc<places::Home> {
+    match state.places.get() {
+        Some(places) => places.home(),
+        None => Arc::new(HOME.clone()),
+    }
+}
 
 /// The place of `ip`.
 pub(crate) fn place_of_ip(state: &AppState, ip: IpAddr) -> PlaceView {

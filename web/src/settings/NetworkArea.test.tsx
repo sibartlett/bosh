@@ -22,6 +22,10 @@ function signedIn(more: Record<string, Handler> = {}) {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/network/settings": () => ({ status: 200, body: status }),
     "GET /api/v1/network/devices": () => ({ status: 200, body: [] }),
+    "GET /api/v1/network/proxies": () => ({
+      status: 200,
+      body: { set_by: null, changes: true, owner: "Sam", proxies: [], suggested: null, you: null },
+    }),
     "GET /api/v1/network/airplay-pairings": () => ({ status: 200, body: [] }),
     ...more,
   });
@@ -82,14 +86,15 @@ test("a device is added by address, says why one isn't, and is forgotten after a
   });
   start("/settings/network");
   const field = await screen.findByLabelText("IP address");
-  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  const add = () => within(field.closest("section") as HTMLElement).getByRole("button", { name: "Add" });
+  await userEvent.click(add());
   expect(await screen.findByText("Enter the device's IP address.")).toBeTruthy();
   await userEvent.type(field, "8.8.8.8");
-  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await userEvent.click(add());
   expect(await screen.findByText("Not an address of a local network.")).toBeTruthy();
   await userEvent.clear(field);
   await userEvent.type(field, "192.0.2.20");
-  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  await userEvent.click(add());
   expect(await screen.findByText("192.0.2.20:8009")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Forget Den TV" }));
   const dialog = await screen.findByRole("dialog", { name: "Forget Den TV?" });

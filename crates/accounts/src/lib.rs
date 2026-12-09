@@ -1156,6 +1156,13 @@ impl Accounts {
         }))
     }
 
+    /// A profile's name; none once it's gone.
+    pub async fn profile_name(&self, profile: Uuid) -> Result<Option<String>, AccountsError> {
+        Ok(sqlx::query_scalar!("SELECT name FROM profiles WHERE id = ?1", profile)
+            .fetch_optional(self.inner.db.read())
+            .await?)
+    }
+
     /// The owner's name, as their main profile has it: for the words that
     /// name who runs the server to someone signed in. None before setup.
     pub async fn owner_name(&self) -> Result<Option<String>, AccountsError> {

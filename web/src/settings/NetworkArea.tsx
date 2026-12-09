@@ -1,4 +1,6 @@
-// Settings → Network, of it what casting needs (specs/casting.md): the
+// Settings → Network: first the reverse proxies Bosh believes
+// (ProxiesSection.tsx), as they decide every address the rest sees; then, of
+// it what casting needs (specs/casting.md): the
 // casting switch, with why devices can't be reached where the server sees
 // it; devices added by address, for networks mDNS doesn't cross; and the
 // server's AirPlay pairings, each with Forget; and places for addresses
@@ -11,6 +13,7 @@ import { date } from "../format";
 import type { components } from "../schema";
 import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { PlacesSection } from "./PlacesSection";
+import { ProxiesSection } from "./ProxiesSection";
 import { AreaHead, asError, fieldError, Section, useSay } from "./common";
 
 /** Bosh's option to listen on the network, as it takes it: the same in every language. */
@@ -45,6 +48,7 @@ export function NetworkArea() {
       {status.isPending && <Skeleton className="h-48 w-full max-w-[44rem]" />}
       {status.data && (
         <>
+          <ProxiesSection />
           <Casting status={status.data} />
           <AddedDevices />
           <Pairings />

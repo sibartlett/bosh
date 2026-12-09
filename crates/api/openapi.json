@@ -15432,6 +15432,209 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/network/proxies": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "The reverse proxies the server trusts, the one it suggests, and how\nthis request reached it.",
+        "operationId": "get_trusted_proxies",
+        "responses": {
+          "200": {
+            "description": "The list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedProxies"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Trusts more reverse proxies, for the owner alone. Refused, with the\nreason on `add`: what isn't an address or network, every address, a\npublic network wider than /12 (IPv4) or /28 (IPv6), the home network or\none holding it, one already on the list, and more than 64 in all. One\non the internet is refused with `on_the_internet` (its networks in\n`details.networks`) unless `internet` confirms it.",
+        "operationId": "add_trusted_proxies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxiesAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Trusted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedProxies"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't addresses to add",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The configuration sets the list (`conflict`), or one is on the internet and `internet` wasn't sent (`on_the_internet`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "One was refused",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Stops trusting a reverse proxy, for the owner alone.",
+        "operationId": "remove_trusted_proxy",
+        "parameters": [
+          {
+            "name": "network",
+            "in": "query",
+            "description": "An address or network on the list, written as it lists it or\notherwise.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrustedProxies"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No network named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner, or administration isn't confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It isn't on the list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The configuration sets the list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/network/settings": {
       "get": {
         "tags": [
@@ -29407,7 +29610,8 @@
           "plex_refused",
           "plex_not_owned",
           "plex_unreachable",
-          "move_running"
+          "move_running",
+          "on_the_internet"
         ]
       },
       "EventType": {
@@ -36288,6 +36492,106 @@
           }
         }
       },
+      "ProxiedRequest": {
+        "type": "object",
+        "description": "How this request reached the server.",
+        "required": [
+          "client"
+        ],
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/ProxyAddress",
+            "description": "The client, as the server believes it."
+          },
+          "through": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxyAddress",
+                "description": "The trusted proxy it came through, if it did."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ProxiesAdd": {
+        "type": "object",
+        "description": "Addresses or networks to trust.",
+        "required": [
+          "add"
+        ],
+        "properties": {
+          "add": {
+            "type": "string",
+            "description": "Addresses and networks, separated by commas or spaces\n(`192.168.1.2, 172.18.0.0/16`)."
+          },
+          "internet": {
+            "type": "boolean",
+            "description": "The owner confirmed trusting those on the internet: without it, one\non the internet is refused with `on_the_internet`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProxiesSetBy": {
+        "type": "string",
+        "description": "What sets the list, when the server's configuration does.",
+        "enum": [
+          "file",
+          "environment",
+          "flag"
+        ]
+      },
+      "ProxyAddress": {
+        "type": "object",
+        "description": "An address, and where it is.",
+        "required": [
+          "address",
+          "place"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "place": {
+            "$ref": "#/components/schemas/ProxyPlace"
+          }
+        }
+      },
+      "ProxyConfirmed": {
+        "type": "object",
+        "description": "Who confirmed trusting one on the internet.",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since 1970."
+          },
+          "by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The profile's name; none once it's gone."
+          }
+        }
+      },
+      "ProxyPlace": {
+        "type": "string",
+        "description": "Where an address or network is.",
+        "enum": [
+          "this_computer",
+          "home",
+          "private",
+          "tailscale",
+          "internet",
+          "unknown"
+        ]
+      },
       "PushBody": {
         "type": "object",
         "description": "This browser's push subscription, for one of the account's devices.",
@@ -41373,6 +41677,115 @@
           "version": {
             "type": "string",
             "description": "Its program's version."
+          }
+        }
+      },
+      "TrustedProxies": {
+        "type": "object",
+        "description": "The reverse proxies.",
+        "required": [
+          "changes",
+          "proxies"
+        ],
+        "properties": {
+          "changes": {
+            "type": "boolean",
+            "description": "Whether the one asking may change the list: the owner, when the\nconfiguration doesn't set it."
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's name, who changes the list."
+          },
+          "proxies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrustedProxy"
+            }
+          },
+          "set_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxiesSetBy",
+                "description": "What sets the list when the server's configuration does: then no\none changes it here."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggested": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxyAddress",
+                "description": "A nearby address that sent forwarded headers this run while not on\nthe list: a proxy, most likely, to trust."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "you": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxiedRequest",
+                "description": "How this request reached the server."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "TrustedProxy": {
+        "type": "object",
+        "description": "One on the list.",
+        "required": [
+          "network",
+          "place",
+          "ipv6"
+        ],
+        "properties": {
+          "confirmed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProxyConfirmed",
+                "description": "For one on the internet: who confirmed it, and when."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ipv6": {
+            "type": "boolean"
+          },
+          "last_request": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When a request last came through it since the server started,\nmilliseconds since 1970."
+          },
+          "network": {
+            "type": "string",
+            "description": "An address (`127.0.0.1`) or a network (`172.18.0.0/16`), as the\nlist keeps it; what removes it."
+          },
+          "place": {
+            "$ref": "#/components/schemas/ProxyPlace"
+          },
+          "prefix": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For a network, its prefix's length; none for one address.",
+            "minimum": 0
           }
         }
       },

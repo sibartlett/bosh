@@ -1,7 +1,8 @@
 # Reaching the server from away
 
 Status: **draft**. Expect changes. Built so far: named proxies'
-forwarded headers ([below](#named-proxies), RP1); the rest isn't yet.
+forwarded headers ([below](#named-proxies), RP1), and the list in
+Settings → Network (RP3); the rest isn't yet.
 Meets REACH-1 to REACH-5 in the [overview](overview.md#reaching-the-server-reach).
 
 How players reach the home server when they aren't on its network: the web
@@ -91,15 +92,46 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
 
 ### Named proxies
 
-Built (RP1, the `proxies` crate). The owner names proxies in the config
-file, `trusted_proxies` (or `BOSH_TRUSTED_PROXIES`, `--trusted-proxies`;
-[ops.md](ops.md#configuration)): addresses and networks
-(`["127.0.0.1", "::1"]` for a proxy on the same computer), none by
-default. A named network must hold proxies alone: a client inside one
-is taken for a proxy, so its own connections count as outside ones
-(it adds no forwarded header) and what it puts in a chain is believed.
-The guides will set it; until they're written, the owner does. One
-helper reads who each request is from, for every route of both APIs:
+Built (RP1 and RP3, the `proxies` crate). The owner names proxies in
+Settings → Network ([web.md](web.md#administration)): addresses and
+networks (`127.0.0.1` and `::1` for a proxy on the same computer), none
+by default, kept in the database. `trusted_proxies` in the config file,
+`BOSH_TRUSTED_PROXIES` or `--trusted-proxies` set the list instead, and
+Settings then shows it read-only, naming which
+([ops.md](ops.md#configuration)). A named network must hold proxies
+alone: a client inside one is taken for a proxy, so its own connections
+count as outside ones (it adds no forwarded header) and what it puts in a
+chain is believed. The guides will set it; until they're written, the
+owner does.
+
+- **Who changes it**: the owner alone, with administration confirmed
+  ([accounts.md](accounts.md#confirming-for-administration), the usual
+  window); other administrators read it. A change holds from the next
+  request, without a restart, and is a line in the log's Settings area
+  ([ops.md](ops.md#logs)).
+- **Refused**, each with its reason, and then nothing typed is added: what
+  isn't an address or network; every address (`0.0.0.0/0`, `::/0`); a
+  public network wider than /12 for IPv4 or /28 for IPv6 (Cloudflare's
+  widest, 104.16.0.0/13 and 2a06:98c0::/29, fit); the home network, or
+  one holding it (one of the server's own private networks, but its
+  containers' bridges; none in a container's bridge network, where the
+  home can't be seen); one on the list already, however it's written
+  (`127.0.0.1/32` is `127.0.0.1`, `::ffff:127.0.0.1` too), or typed twice;
+  and more than 64 in all. A network is private only when all of it lies
+  in one private block (this computer, 10/8, 172.16/12, 192.168/16,
+  link-local, 100.64/10, fc00::/7): `10.0.0.0/1` is mostly the internet.
+- **One on the internet** (any that isn't private) asks again: the server
+  refuses it (`on_the_internet`, [api.md](api.md#errors)) until the request
+  says the owner confirmed, and keeps who did and when.
+- **The suggestion**: the first nearby peer (this computer, a local
+  network or 100.64.0.0/10) to send forwarded headers while not on the
+  list is noticed once a run, as the log says, and Settings suggests
+  trusting it until it's trusted. Each entry's last request is kept in
+  memory: a restart starts it again.
+- **How this request was seen**: Settings shows the browser's own address
+  as the server believes it, and the proxy it came through.
+
+One helper reads who each request is from, for every route of both APIs:
 
 - **The client's address.** From a connection whose peer isn't named, the
   peer, and no forwarded header is read. Through a named proxy, the
@@ -142,8 +174,8 @@ helper reads who each request is from, for every route of both APIs:
   that peer is on this computer, a local network or 100.64.0.0/10, the
   log says so once a run (for the first such peer), naming
   `trusted_proxies`.
-- Not yet: PROXY protocol on a local port, for Tailscale; a Settings
-  field and the guides; Jellyfin apps' plays carry no address
+- Not yet: PROXY protocol on a local port, for Tailscale; the guides;
+  Jellyfin apps' plays carry no address
   ([jellyfin.md](jellyfin.md)), so their home or away isn't told yet.
 
 ## The check

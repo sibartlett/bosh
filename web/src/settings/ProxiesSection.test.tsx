@@ -1,0 +1,249 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { me, serve, start, type Handler } from "../testing";
+
+type Proxy = {
+  network: string;
+  place: string;
+  prefix: number | null;
+  ipv6: boolean;
+  last_request: number | null;
+  confirmed: { by: string | null; at: number } | null;
+};
+
+const loopback: Proxy = {
+  network: "127.0.0.1",
+  place: "this_computer",
+  prefix: null,
+  ipv6: false,
+  last_request: null,
+  confirmed: null,
+};
+const docker: Proxy = {
+  network: "172.18.0.0/16",
+  place: "private",
+  prefix: 16,
+  ipv6: false,
+  last_request: Date.now() - 3 * 60_000,
+  confirmed: null,
+};
+const base = {
+  set_by: null as string | null,
+  changes: true,
+  owner: "Sam",
+  proxies: [] as Proxy[],
+  suggested: null as { address: string; place: string } | null,
+  you: {
+    client: { address: "127.0.0.1", place: "this_computer" },
+    through: null as { address: string; place: string } | null,
+  },
+};
+
+function signedIn(proxies: Handler, more: Record<string, Handler> = {}) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/network/settings": () => ({
+      status: 200,
+      body: { casting: false, reachable: true, docker_bridge: false },
+    }),
+    "GET /api/v1/network/devices": () => ({ status: 200, body: [] }),
+    "GET /api/v1/network/airplay-pairings": () => ({ status: 200, body: [] }),
+    "GET /api/v1/network/proxies": proxies,
+    ...more,
+  });
+}
+
+/** The section, once its list is in. */
+async function section() {
+  const heading = await screen.findByRole("heading", { name: "Reverse proxies" });
+  const rp = within(heading.closest("section") as HTMLElement);
+  await rp.findByText(/You reach Bosh from/);
+  return rp;
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("the section leads Network: the list, how this browser is seen, and none at first", async () => {
+  signedIn(() => ({ status: 200, body: base }));
+  start("/settings/network");
+  const rp = await section();
+  expect(rp.getByText("None. Each request’s address is the one it arrives from.")).toBeTruthy();
+  expect(rp.getByText(/You reach Bosh from/).textContent).toBe("You reach Bosh from 127.0.0.1 (this computer).");
+  const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  expect(headings[0]).toBe("Reverse proxies");
+});
+
+test("the suggestion is trusted with its button, and the browser is then seen through it", async () => {
+  let answer: typeof base = { ...base, suggested: { address: "127.0.0.1", place: "this_computer" } };
+  const sent = signedIn(() => ({ status: 200, body: answer }), {
+    "POST /api/v1/network/proxies": () => {
+      answer = {
+        ...base,
+        proxies: [{ ...loopback, last_request: Date.now() }],
+        you: {
+          client: { address: "192.168.1.20", place: "home" },
+          through: { address: "127.0.0.1", place: "this_computer" },
+        },
+      };
+      return { status: 200, body: answer };
+    },
+  });
+  start("/settings/network");
+  const rp = await section();
+  expect(rp.getByText(/look like they come through a proxy/).textContent).toBe(
+    "Requests from 127.0.0.1 (this computer) look like they come through a proxy.",
+  );
+  await userEvent.click(rp.getByRole("button", { name: "Trust 127.0.0.1" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/network/proxies").map((s) => s.body)).toEqual([
+      { add: "127.0.0.1", internet: false },
+    ]),
+  );
+  await waitFor(() =>
+    expect(rp.getByText(/You reach Bosh from/).textContent).toBe(
+      "You reach Bosh from 192.168.1.20 (home network), through 127.0.0.1 (this computer).",
+    ),
+  );
+  expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
+  expect(rp.getByText(/This computer · Last request just now/)).toBeTruthy();
+  expect(await screen.findByText(/Trusted 127\.0\.0\.1\. Requests through it now show/)).toBeTruthy();
+});
+
+test("a refusal says why on the field and keeps what was typed", async () => {
+  signedIn(() => ({ status: 200, body: base }), {
+    "POST /api/v1/network/proxies": () => ({
+      status: 422,
+      body: {
+        code: "invalid",
+        message: "Check the field.",
+        details: { fields: { add: "198.0.0.0/8 covers about 17 million addresses on the internet." } },
+      },
+    }),
+  });
+  start("/settings/network");
+  const rp = await section();
+  const field = rp.getByLabelText("Add an address or network");
+  await userEvent.type(field, "198.0.0.0/8");
+  await userEvent.click(rp.getByRole("button", { name: "Add" }));
+  expect(await rp.findByText("198.0.0.0/8 covers about 17 million addresses on the internet.")).toBeTruthy();
+  expect((field as HTMLInputElement).value).toBe("198.0.0.0/8");
+  await userEvent.clear(field);
+  await userEvent.click(rp.getByRole("button", { name: "Add" }));
+  expect(await rp.findByText("Type an address or a network.")).toBeTruthy();
+});
+
+test("an address on the internet is asked again, then sent confirmed", async () => {
+  let answer = base;
+  const sent = signedIn(() => ({ status: 200, body: answer }), {
+    "POST /api/v1/network/proxies": (body) => {
+      if (!(body as { internet: boolean }).internet)
+        return {
+          status: 409,
+          body: {
+            code: "on_the_internet",
+            message: "Trusting an address on the internet needs confirming.",
+            details: { networks: ["203.0.113.80"] },
+          },
+        };
+      answer = {
+        ...base,
+        proxies: [
+          { ...loopback, network: "203.0.113.80", place: "internet", confirmed: { by: "Sam", at: Date.now() } },
+        ],
+      };
+      return { status: 200, body: answer };
+    },
+  });
+  start("/settings/network");
+  const rp = await section();
+  await userEvent.type(rp.getByLabelText("Add an address or network"), "203.0.113.80");
+  await userEvent.click(rp.getByRole("button", { name: "Add" }));
+  const dialog = await screen.findByRole("dialog", { name: "Trust 203.0.113.80, an address on the internet?" });
+  expect(document.activeElement?.textContent).toBe("Cancel");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Trust 203.0.113.80" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/network/proxies").map((s) => s.body)).toEqual([
+      { add: "203.0.113.80", internet: false },
+      { add: "203.0.113.80", internet: true },
+    ]),
+  );
+  expect(await rp.findByText(/On the internet, confirmed by Sam on/)).toBeTruthy();
+});
+
+test("a proxy in use asks before it's removed; an unused one goes at once", async () => {
+  let answer = { ...base, proxies: [loopback, docker] };
+  const sent = signedIn(() => ({ status: 200, body: answer }), {
+    "DELETE /api/v1/network/proxies": (_body, url) => {
+      const network = url.searchParams.get("network");
+      answer = { ...answer, proxies: answer.proxies.filter((p) => p.network !== network) };
+      return { status: 200, body: answer };
+    },
+  });
+  start("/settings/network");
+  const rp = await section();
+  expect(rp.getByText("Private network, 65,536 addresses · Last request 3 minutes ago")).toBeTruthy();
+  await userEvent.click(rp.getByRole("button", { name: "Remove 172.18.0.0/16" }));
+  const dialog = await screen.findByRole("dialog", { name: "Stop trusting 172.18.0.0/16?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stop trusting 172.18.0.0/16" }));
+  await userEvent.click(await rp.findByRole("button", { name: "Remove 127.0.0.1" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "DELETE /api/v1/network/proxies").map((s) => s.url.search)).toEqual([
+      "?network=172.18.0.0%2F16",
+      "?network=127.0.0.1",
+    ]),
+  );
+  expect(await rp.findByText("None. Each request’s address is the one it arrives from.")).toBeTruthy();
+});
+
+test("set by the configuration, the list is read-only and names where", async () => {
+  for (const [set_by, line] of [
+    ["file", "Set in bosh.toml, as trusted_proxies."],
+    ["environment", "Set by BOSH_TRUSTED_PROXIES in the server’s environment."],
+    ["flag", "Set by --trusted-proxies where Bosh is started."],
+  ] as const) {
+    signedIn(() => ({
+      status: 200,
+      body: {
+        ...base,
+        set_by,
+        changes: false,
+        proxies: [loopback],
+        suggested: { address: "192.168.1.2", place: "home" },
+      },
+    }));
+    start("/settings/network");
+    const rp = await section();
+    expect(rp.getByText((_, el) => el?.tagName === "SPAN" && el.textContent === line)).toBeTruthy();
+    expect(rp.queryByRole("button", { name: /Remove/ })).toBeNull();
+    expect(rp.queryByLabelText("Add an address or network")).toBeNull();
+    expect(rp.queryByRole("button", { name: /^Trust/ })).toBeNull();
+    expect(rp.getByText(/To trust it, add it to/)).toBeTruthy();
+    cleanup();
+    forgetShellShown();
+  }
+});
+
+test("another administrator reads the list, and is told who changes it", async () => {
+  signedIn(() => ({
+    status: 200,
+    body: { ...base, changes: false, proxies: [loopback], suggested: { address: "192.168.1.2", place: "home" } },
+  }));
+  start("/settings/network");
+  const rp = await section();
+  expect(rp.getByText("Only Sam, the owner, changes these.")).toBeTruthy();
+  expect(rp.getByText("Sam, the owner, can trust it here.")).toBeTruthy();
+  expect(rp.queryByRole("button", { name: /Remove|^Trust/ })).toBeNull();
+  expect(rp.queryByLabelText("Add an address or network")).toBeNull();
+});

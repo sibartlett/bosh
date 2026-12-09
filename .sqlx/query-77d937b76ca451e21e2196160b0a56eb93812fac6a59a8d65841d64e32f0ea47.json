@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO proxies_trusted (network, added, confirmed_by, confirmed_at) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT (network) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "77d937b76ca451e21e2196160b0a56eb93812fac6a59a8d65841d64e32f0ea47"
+}

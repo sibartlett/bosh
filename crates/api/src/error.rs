@@ -104,6 +104,9 @@ pub enum ErrorCode {
     PlexUnreachable,
     /// A move from Plex is already running.
     MoveRunning,
+    /// Trusting a proxy on the internet needs confirming
+    /// (remote.md#named-proxies); `details.networks` says which.
+    OnTheInternet,
 }
 
 impl ErrorCode {
@@ -137,7 +140,8 @@ impl ErrorCode {
             | Self::QueueFull
             | Self::NoConnectionFree
             | Self::PlexSignedOut
-            | Self::MoveRunning => StatusCode::CONFLICT,
+            | Self::MoveRunning
+            | Self::OnTheInternet => StatusCode::CONFLICT,
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,

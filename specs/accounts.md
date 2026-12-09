@@ -88,6 +88,9 @@ Each profile has one role:
   session, with their password (and code). It goes to the main profile of
   another account, not disabled; the owner's profile becomes an
   administrator, and the new owner's account is home.
+- Only the owner changes the reverse proxies the server trusts, which
+  decide whose address is believed ([remote.md](remote.md#named-proxies));
+  other administrators read them.
 - Only the owner makes or unmakes administrators. A profile is an
   administrator only where its account's main profile is one, so a
   member's household can't hold one; making a main profile a member makes

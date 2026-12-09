@@ -36,5 +36,6 @@
 # and networks. Only from these is X-Forwarded-For (or Forwarded) believed
 # for each client's own address, and X-Forwarded-Proto and X-Forwarded-Host
 # for what it asked for. Without them, a proxy on this computer makes every
-# client look local. None by default.
+# client look local. Settings → Network keeps the list unless it's set here;
+# set here, Settings only shows it.
 # trusted_proxies = ["127.0.0.1", "::1"]

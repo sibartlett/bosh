@@ -3,7 +3,10 @@
 //! ([remote.md](../../../specs/remote.md#setting-it-up)).
 //!
 //! A connection's peer is the client, unless the peer is a proxy the owner
-//! named (`trusted_proxies` in the config file, [ops.md](../../../specs/ops.md#configuration)).
+//! named: in Settings → Network, or `trusted_proxies` in the server's
+//! configuration, which then wins ([ops.md](../../../specs/ops.md#configuration)).
+//! A change to the list holds from the next request; [`Proxies`] keeps it,
+//! when each was last used, and a nearby proxy it doesn't name.
 //! Through a named proxy, the client is the first address from the right of
 //! its forwarded chain (`X-Forwarded-For`, else `Forwarded`'s `for=`) that
 //! isn't a named proxy's, so a client can't name itself by adding to the
@@ -16,12 +19,15 @@
 //! `unknown`, or an obfuscated name) gives [`UNKNOWN_CLIENT`]: an outside
 //! address, shared by all such clients for the sign-in limits.
 
+pub mod check;
+mod store;
+
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::fmt;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use axum::Router;
 use axum::extract::connect_info::ConnectInfo;
@@ -30,6 +36,12 @@ use axum::http::request::Parts;
 use axum::http::{Extensions, HeaderMap, HeaderName, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
+use context::Context;
+use db::Db;
+use uuid::Uuid;
+
+pub use check::{Refusal, Refused};
+pub use store::StoreError;
 
 /// The address of a named proxy's client it gave no address for: in
 /// RFC 6666's discard-only prefix (`100::/64`), which is no network's, so it
@@ -41,12 +53,8 @@ const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host")
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
 const FORWARDED_HEADERS: [HeaderName; 4] = [X_FORWARDED_FOR, X_FORWARDED_HOST, X_FORWARDED_PROTO, header::FORWARDED];
 
-/// Whether the log has said forwarded headers from an unnamed peer are
-/// ignored: once a run.
-static TOLD_UNNAMED: AtomicBool = AtomicBool::new(false);
-
 /// An address, or a network of them (`10.0.0.0/8`, `fd00::/8`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Network {
     /// Its first address: the bits past the prefix are zero.
     address: IpAddr,
@@ -62,6 +70,26 @@ impl Network {
             (IpAddr::V6(net), IpAddr::V6(ip)) => u128::from(net) == mask_v6(u128::from(ip), self.prefix),
             _ => false,
         }
+    }
+
+    /// `address`'s network of `prefix` bits; none for a prefix too long.
+    pub fn new(address: IpAddr, prefix: u8) -> Option<Self> {
+        Self::from_str(&format!("{address}/{prefix}")).ok()
+    }
+
+    /// Its first address.
+    pub fn address(&self) -> IpAddr {
+        self.address
+    }
+
+    /// Its prefix's length: 32 or 128 for one address.
+    pub fn prefix(&self) -> u8 {
+        self.prefix
+    }
+
+    /// Whether it's one address, not a network of them.
+    pub fn is_one(&self) -> bool {
+        self.prefix == if self.address.is_ipv4() { 32 } else { 128 }
     }
 }
 
@@ -110,9 +138,11 @@ impl FromStr for Network {
     }
 }
 
+/// An address alone (`127.0.0.1`), a network with its prefix
+/// (`10.0.0.0/8`).
 impl fmt::Display for Network {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}/{}", self.address, self.prefix)
+        if self.is_one() { write!(f, "{}", self.address) } else { write!(f, "{}/{}", self.address, self.prefix) }
     }
 }
 
@@ -145,6 +175,233 @@ impl Trusted {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// The first named network `ip` is in.
+    fn holding(&self, ip: IpAddr) -> Option<Network> {
+        self.0.iter().find(|network| network.contains(ip)).copied()
+    }
+}
+
+impl fmt::Display for Trusted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut first = true;
+        for network in &self.0 {
+            if !std::mem::take(&mut first) {
+                f.write_str(", ")?;
+            }
+            write!(f, "{network}")?;
+        }
+        Ok(())
+    }
+}
+
+/// What sets the list, when the server's configuration does: then it's
+/// read-only in Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetBy {
+    /// `trusted_proxies` in `bosh.toml`.
+    File,
+    /// `BOSH_TRUSTED_PROXIES`.
+    Environment,
+    /// `--trusted-proxies`.
+    Flag,
+}
+
+/// Who confirmed trusting an address on the internet, and when
+/// (milliseconds since 1970).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Confirmed {
+    /// A profile.
+    pub by: Uuid,
+    pub at: i64,
+}
+
+/// One on the list, as Settings shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub network: Network,
+    /// For one on the internet, who confirmed it.
+    pub confirmed: Option<Confirmed>,
+    /// When a request last came through it this run, in milliseconds since
+    /// 1970.
+    pub last_request: Option<i64>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProxiesError {
+    /// The server's configuration sets the list.
+    #[error("the server's configuration sets the trusted proxies")]
+    SetBy(SetBy),
+    /// There's nowhere to keep the list (a server made without one).
+    #[error("the trusted proxies aren't kept anywhere")]
+    NotKept,
+    #[error("{} can't be trusted: {:?}", .0.entry, .0.why)]
+    Refused(Refused),
+    /// These are on the internet, and trusting them wasn't confirmed.
+    #[error("trusting an address on the internet needs confirming")]
+    OnTheInternet(Vec<Network>),
+    /// It isn't on the list.
+    #[error("that isn't on the list")]
+    NotListed,
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+/// The proxies the owner named, as each request reads them: the
+/// configuration's, or the list kept in the database, which a change in
+/// Settings changes at once. None, unless one of them names some.
+#[derive(Clone, Default)]
+pub struct Proxies(Arc<Inner>);
+
+struct Inner {
+    context: Context,
+    /// Where the list is kept, when the configuration doesn't set it.
+    db: Option<Db>,
+    set_by: Option<SetBy>,
+    listed: RwLock<Listed>,
+    /// When a request last came through each, this run.
+    used: Mutex<HashMap<Network, i64>>,
+    /// The first nearby peer this run that sent forwarded headers and
+    /// wasn't named then.
+    noticed: OnceLock<IpAddr>,
+    /// Held while the list changes: one change at a time.
+    changing: tokio::sync::Mutex<()>,
+}
+
+#[derive(Default)]
+struct Listed {
+    trusted: Arc<Trusted>,
+    confirmed: HashMap<Network, Confirmed>,
+}
+
+impl Listed {
+    fn of(kept: Vec<store::Kept>) -> Self {
+        let confirmed = kept.iter().filter_map(|k| k.confirmed.map(|c| (k.network, c))).collect();
+        Self { trusted: Arc::new(kept.into_iter().map(|k| k.network).collect()), confirmed }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Default for Inner {
+    fn default() -> Self {
+        Self {
+            context: Context::system(),
+            db: None,
+            set_by: None,
+            listed: RwLock::default(),
+            used: Mutex::default(),
+            noticed: OnceLock::new(),
+            changing: tokio::sync::Mutex::default(),
+        }
+    }
+}
+
+impl Proxies {
+    /// The list the server's configuration sets, by `set_by`: never
+    /// changed while it runs.
+    pub fn configured(context: Context, trusted: Trusted, set_by: SetBy) -> Self {
+        let listed = Listed { trusted: Arc::new(trusted), confirmed: HashMap::new() };
+        Self(Arc::new(Inner { context, set_by: Some(set_by), listed: RwLock::new(listed), ..Inner::default() }))
+    }
+
+    /// The list kept in `db`, which Settings changes.
+    pub async fn kept(context: Context, db: Db) -> Result<Self, StoreError> {
+        let listed = Listed::of(store::list(&db).await?);
+        Ok(Self(Arc::new(Inner { context, db: Some(db), listed: RwLock::new(listed), ..Inner::default() })))
+    }
+
+    /// The proxies named now.
+    pub fn trusted(&self) -> Arc<Trusted> {
+        self.0.listed.read().unwrap_or_else(PoisonError::into_inner).trusted.clone()
+    }
+
+    /// What sets the list, when the configuration does.
+    pub fn set_by(&self) -> Option<SetBy> {
+        self.0.set_by
+    }
+
+    /// The list, in its order, with when each was last used.
+    pub fn entries(&self) -> Vec<Entry> {
+        let listed = self.0.listed.read().unwrap_or_else(PoisonError::into_inner);
+        let used = lock(&self.0.used);
+        listed
+            .trusted
+            .0
+            .iter()
+            .map(|network| Entry {
+                network: *network,
+                confirmed: listed.confirmed.get(network).copied(),
+                last_request: used.get(network).copied(),
+            })
+            .collect()
+    }
+
+    /// The nearby peer noticed this run sending forwarded headers, while
+    /// it isn't named: a proxy, most likely, to suggest trusting.
+    pub fn noticed(&self) -> Option<IpAddr> {
+        self.0.noticed.get().copied().filter(|ip| !self.trusted().contains(*ip))
+    }
+
+    /// Adds what `typed` names (addresses and networks separated by commas
+    /// or spaces), unless one is refused ([`check::read_new`]; `home` are
+    /// the home's networks) or is on the internet and `internet` isn't
+    /// `by`'s confirmation of it. Gives what was added.
+    pub async fn add(
+        &self,
+        typed: &str,
+        home: &[Network],
+        internet: Option<Uuid>,
+        now: i64,
+    ) -> Result<Vec<Network>, ProxiesError> {
+        let db = self.writable()?;
+        let _changing = self.0.changing.lock().await;
+        let new = check::read_new(typed, &self.trusted(), home).map_err(ProxiesError::Refused)?;
+        let public: Vec<Network> = new.iter().filter(|n| n.is_public()).copied().collect();
+        if !public.is_empty() && internet.is_none() {
+            return Err(ProxiesError::OnTheInternet(public));
+        }
+        let kept: Vec<store::Kept> = new
+            .iter()
+            .map(|network| store::Kept {
+                network: *network,
+                confirmed: internet.filter(|_| network.is_public()).map(|by| Confirmed { by, at: now }),
+            })
+            .collect();
+        store::add(db, &kept, now).await?;
+        self.reload(db).await?;
+        Ok(new)
+    }
+
+    /// Takes `typed` (an address or network, written as on the list or
+    /// otherwise) off the list. Gives what was taken off.
+    pub async fn remove(&self, typed: &str) -> Result<Network, ProxiesError> {
+        let db = self.writable()?;
+        let _changing = self.0.changing.lock().await;
+        let network: Network = typed.parse().map_err(|_| ProxiesError::NotListed)?;
+        if !self.trusted().0.contains(&network) {
+            return Err(ProxiesError::NotListed);
+        }
+        store::remove(db, &network).await?;
+        lock(&self.0.used).remove(&network);
+        self.reload(db).await?;
+        Ok(network)
+    }
+
+    fn writable(&self) -> Result<&Db, ProxiesError> {
+        if let Some(set_by) = self.0.set_by {
+            return Err(ProxiesError::SetBy(set_by));
+        }
+        self.0.db.as_ref().ok_or(ProxiesError::NotKept)
+    }
+
+    async fn reload(&self, db: &Db) -> Result<(), StoreError> {
+        let listed = Listed::of(store::list(db).await?);
+        *self.0.listed.write().unwrap_or_else(PoisonError::into_inner) = listed;
+        Ok(())
+    }
 }
 
 /// Who a request came from, as every route reads it.
@@ -155,6 +412,8 @@ pub struct Client {
     /// ([`UNKNOWN_CLIENT`] when it gave none). IPv4-mapped IPv6 addresses
     /// are given as IPv4.
     pub address: Option<IpAddr>,
+    /// The named proxy it came through: the connection's peer.
+    pub via: Option<IpAddr>,
     /// Whether a named proxy said the client asked over HTTPS.
     pub https: bool,
     /// The host (and port) it asked for, as a named proxy said.
@@ -192,7 +451,7 @@ impl Client {
         };
         let https = proto.is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"));
         let host = host.map(str::trim).filter(|host| !host.is_empty()).map(str::to_owned);
-        Self { address: Some(address), https, host }
+        Self { address: Some(address), via: peer.map(|ip| ip.to_canonical()), https, host }
     }
 
     /// The client a request's extensions say: the one [`layer`] found,
@@ -213,29 +472,44 @@ impl<S: Send + Sync> FromRequestParts<S> for Client {
     }
 }
 
-/// Finds each request's [`Client`] from its connection and `trusted`, for
-/// every route under `router` to read.
-pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, trusted: Arc<Trusted>) -> Router<S> {
-    router.layer(middleware::from_fn_with_state(trusted, find_client))
+/// Finds each request's [`Client`] from its connection and the proxies
+/// named at the time, for every route under `router` to read.
+pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, proxies: Proxies) -> Router<S> {
+    router.layer(middleware::from_fn_with_state(proxies, find_client))
 }
 
-async fn find_client(State(trusted): State<Arc<Trusted>>, mut request: Request, next: Next) -> Response {
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+async fn find_client(State(proxies): State<Proxies>, mut request: Request, next: Next) -> Response {
+    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
+    let trusted = proxies.trusted();
     let client = Client::of(peer, request.headers(), &trusted);
-    // Once a run: an owner who put a proxy on this computer or the home
-    // network in front and didn't name it learns why it's seen as one
-    // client. Only such a peer: anyone on the internet may send the
-    // headers, and the line mustn't be spent on them.
-    if let Some(peer) = peer
-        && !trusted.contains(peer)
-        && nearby(peer)
-        && FORWARDED_HEADERS.iter().any(|name| request.headers().contains_key(name))
-        && !TOLD_UNNAMED.swap(true, Ordering::Relaxed)
-    {
-        tracing::info!(
-            %peer,
-            "forwarded headers from a peer not in trusted_proxies are ignored; if this is your reverse proxy, name it there to see each client's own address"
-        );
+    if let Some(peer) = peer {
+        match trusted.holding(peer) {
+            Some(network) => {
+                lock(&proxies.0.used).insert(network, proxies.0.context.now_ms());
+            }
+            // Once a run: an owner who put a proxy on this computer or the
+            // home network in front and didn't name it learns why it's
+            // seen as one client, and Settings suggests it. Only such a
+            // peer: anyone on the internet may send the headers, and the
+            // line mustn't be spent on them.
+            None if nearby(peer)
+                && FORWARDED_HEADERS.iter().any(|name| request.headers().contains_key(name))
+                && proxies.0.noticed.set(peer).is_ok() =>
+            {
+                if proxies.set_by().is_some() {
+                    tracing::info!(
+                        %peer,
+                        "forwarded headers from a peer not in trusted_proxies are ignored; if this is your reverse proxy, name it there to see each client's own address"
+                    );
+                } else {
+                    tracing::info!(
+                        %peer,
+                        "forwarded headers from a peer not among the trusted proxies are ignored; if this is your reverse proxy, trust it in Settings → Network to see each client's own address"
+                    );
+                }
+            }
+            None => {}
+        }
     }
     request.extensions_mut().insert(client);
     next.run(request).await
@@ -569,7 +843,10 @@ mod tests {
         odd.insert(X_FORWARDED_FOR, HeaderValue::from_bytes("\u{e9}, 203.0.113.9".as_bytes()).unwrap());
         odd.insert(header::FORWARDED, HeaderValue::from_static("for=192.168.1.5;host=evil.example;proto=https"));
         let seen = Client::of(Some(ip("127.0.0.1")), &odd, &trusted("127.0.0.1"));
-        assert_eq!(seen, Client { address: Some(ip("203.0.113.9")), https: false, host: None });
+        assert_eq!(
+            seen,
+            Client { address: Some(ip("203.0.113.9")), via: Some(ip("127.0.0.1")), https: false, host: None }
+        );
         // An odd node past the client is an unknown hop.
         odd.insert(X_FORWARDED_FOR, HeaderValue::from_bytes("203.0.113.9, \u{e9}".as_bytes()).unwrap());
         assert_eq!(Client::of(Some(ip("127.0.0.1")), &odd, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));
@@ -596,7 +873,12 @@ mod tests {
         );
         assert_eq!(
             seen,
-            Client { address: Some(ip("203.0.113.9")), https: false, host: Some("media.example.org".into()) }
+            Client {
+                address: Some(ip("203.0.113.9")),
+                via: Some(ip("10.0.0.2")),
+                https: false,
+                host: Some("media.example.org".into())
+            }
         );
     }
 
@@ -625,7 +907,7 @@ mod tests {
 
         let router: Router = layer(
             Router::new().route("/", get(|client: Client| async move { client.address.unwrap().to_string() })),
-            Arc::new(trusted("127.0.0.1")),
+            Proxies::configured(Context::system(), trusted("127.0.0.1"), SetBy::File),
         );
         let ask = |peer: &str, forwarded: &str| {
             let mut request =
@@ -639,5 +921,91 @@ mod tests {
         };
         assert_eq!(text(ask("127.0.0.1", "203.0.113.9").await.unwrap()).await, "203.0.113.9");
         assert_eq!(text(ask("198.51.100.4", "192.168.1.5").await.unwrap()).await, "198.51.100.4");
+    }
+
+    async fn kept() -> (tempfile::TempDir, Proxies) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        (dir, Proxies::kept(Context::system(), db).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn the_kept_list_changes_at_once_and_stays() {
+        let (_dir, proxies) = kept().await;
+        assert!(proxies.trusted().is_empty(), "none by default");
+        let added = proxies.add("127.0.0.1, 172.18.0.0/16", &[], None, 1000).await.unwrap();
+        assert_eq!(added.iter().map(ToString::to_string).collect::<Vec<_>>(), ["127.0.0.1", "172.18.0.0/16"]);
+        assert!(proxies.trusted().contains(ip("172.18.3.4")));
+        // A refusal adds none of what was typed.
+        let refused = proxies.add("10.0.0.1, 127.0.0.1/32", &[], None, 1000).await.unwrap_err();
+        assert!(matches!(refused, ProxiesError::Refused(Refused { why: Refusal::Listed, .. })), "{refused}");
+        assert!(!proxies.trusted().contains(ip("10.0.0.1")));
+        // Kept: read again as the server starts.
+        let again = Proxies::kept(Context::system(), proxies.0.db.clone().unwrap()).await.unwrap();
+        assert_eq!(again.trusted(), proxies.trusted());
+        assert_eq!(proxies.remove("127.0.0.1/32").await.unwrap().to_string(), "127.0.0.1");
+        assert!(!proxies.trusted().contains(ip("127.0.0.1")));
+        assert!(matches!(proxies.remove("127.0.0.1").await, Err(ProxiesError::NotListed)));
+        assert!(matches!(proxies.remove("nonsense").await, Err(ProxiesError::NotListed)));
+    }
+
+    #[tokio::test]
+    async fn an_address_on_the_internet_needs_confirming() {
+        let (_dir, proxies) = kept().await;
+        let asked = proxies.add("127.0.0.1, 203.0.113.80", &[], None, 1000).await.unwrap_err();
+        assert!(matches!(&asked, ProxiesError::OnTheInternet(public) if public.len() == 1), "{asked}");
+        assert!(proxies.trusted().is_empty(), "none added");
+        let by = Uuid::from_u128(7);
+        proxies.add("127.0.0.1, 203.0.113.80", &[], Some(by), 2000).await.unwrap();
+        let entries = proxies.entries();
+        assert_eq!(entries[0].confirmed, None, "a local one needs no confirming");
+        assert_eq!(entries[1].confirmed, Some(Confirmed { by, at: 2000 }));
+    }
+
+    #[tokio::test]
+    async fn a_configured_list_isnt_changed() {
+        let proxies = Proxies::configured(Context::system(), trusted("127.0.0.1"), SetBy::Environment);
+        let err = proxies.add("10.0.0.1", &[], None, 0).await.unwrap_err();
+        assert!(matches!(err, ProxiesError::SetBy(SetBy::Environment)));
+        assert!(matches!(proxies.remove("127.0.0.1").await, Err(ProxiesError::SetBy(_))));
+        assert!(matches!(Proxies::default().add("10.0.0.1", &[], None, 0).await, Err(ProxiesError::NotKept)));
+    }
+
+    #[tokio::test]
+    async fn each_entrys_last_request_and_a_proxy_not_named_are_noticed() {
+        use axum::body::Body;
+        use axum::routing::get;
+        use tower::ServiceExt;
+
+        let (_dir, proxies) = kept().await;
+        proxies.add("172.18.0.0/16", &[], None, 0).await.unwrap();
+        let router: Router = layer(Router::new().route("/", get(|| async { "" })), proxies.clone());
+        let ask = |peer: &str, forwarded: bool| {
+            let mut request = Request::builder().uri("/");
+            if forwarded {
+                request = request.header("x-forwarded-for", "203.0.113.9");
+            }
+            let mut request = request.body(Body::empty()).unwrap();
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip(peer), 50000)));
+            router.clone().oneshot(request)
+        };
+        assert_eq!(proxies.entries()[0].last_request, None);
+        ask("172.18.0.5", true).await.unwrap();
+        assert!(proxies.entries()[0].last_request.is_some());
+        // Anyone on the internet sending the headers isn't suggested.
+        ask("198.51.100.4", true).await.unwrap();
+        assert_eq!(proxies.noticed(), None);
+        // Nor a nearby peer that sends none.
+        ask("127.0.0.1", false).await.unwrap();
+        assert_eq!(proxies.noticed(), None);
+        ask("127.0.0.1", true).await.unwrap();
+        assert_eq!(proxies.noticed(), Some(ip("127.0.0.1")));
+        // Once a run: another isn't noticed.
+        ask("192.168.1.2", true).await.unwrap();
+        assert_eq!(proxies.noticed(), Some(ip("127.0.0.1")));
+        // Trusted, it's no longer suggested.
+        proxies.add("127.0.0.1", &[], None, 0).await.unwrap();
+        assert_eq!(proxies.noticed(), None);
     }
 }

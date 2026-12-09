@@ -19,6 +19,10 @@ function signedIn(places: unknown, more: Record<string, Handler> = {}) {
       body: { casting: false, reachable: true, docker_bridge: false },
     }),
     "GET /api/v1/network/devices": () => ({ status: 200, body: [] }),
+    "GET /api/v1/network/proxies": () => ({
+      status: 200,
+      body: { set_by: null, changes: true, owner: "Sam", proxies: [], suggested: null, you: null },
+    }),
     "GET /api/v1/network/airplay-pairings": () => ({ status: 200, body: [] }),
     "GET /api/v1/network/places": () => ({ status: 200, body: places }),
     ...more,

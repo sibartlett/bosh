@@ -131,22 +131,27 @@ Two places, each for its own kind of setting:
   database opens or what an owner sets once from outside: the data folder,
   the port and address to listen on (and the discovery port, for tests),
   the HTTPS certificate and key, the transcode folder, FFmpeg's paths,
-  the log level, and the reverse proxies whose forwarded headers are
-  believed (`trusted_proxies`, below). Flags win over environment
-  variables, which win over the file.
-- **The database**, for everything else, changed in Settings. Nothing is
-  set in both places: a setting the file holds shows in Settings as
-  "Set in the config file", read-only.
+  and the log level. Flags win over environment variables, which win
+  over the file.
+- **The database**, for everything else, changed in Settings. A few
+  settings are kept in the database and may also be set from outside
+  (`places_file`, `trusted_proxies`): then the outside one wins, and
+  Settings shows it read-only, naming where it's set ("Set in bosh.toml,
+  as trusted_proxies.", "Set by BOSH_TRUSTED_PROXIES in the server's
+  environment.", "Set by --trusted-proxies where Bosh is started."), as
+  Docker and Synology owners have no file to look for.
 - `bosh --help` and `bosh.example.toml` list every option.
-- **`trusted_proxies`** (`BOSH_TRUSTED_PROXIES`, `--trusted-proxies`,
-  separated by commas there): the reverse proxies in front of the server,
-  as addresses and networks holding proxies alone (`["127.0.0.1", "::1"]`
-  for Caddy or nginx on the same computer, `["192.168.1.2"]` for one on
-  the network; never the home's whole network). Only from
-  these are `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto` and
+- **`trusted_proxies`**: the reverse proxies in front of the server, as
+  addresses and networks holding proxies alone (`127.0.0.1` and `::1`
+  for Caddy or nginx on the same computer, `192.168.1.2` for one on the
+  network; never the home's whole network). Only from these are
+  `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto` and
   `X-Forwarded-Host` read ([remote.md](remote.md#named-proxies)). None
-  by default; set in the file only until Settings → Network shows it
-  (read-only, as the file's settings are).
+  by default. The owner keeps the list in Settings → Network, where a
+  change holds from the next request; `trusted_proxies` in the file
+  (`["127.0.0.1", "::1"]`), `BOSH_TRUSTED_PROXIES` or
+  `--trusted-proxies` (separated by commas there) set it instead, and
+  then Settings only shows it. An empty one sets nothing.
 - Default data folders, as Pley's: `~/.local/share/bosh` on Linux
   (`/var/lib/bosh` for the service), `~/Library/Application
   Support/bosh` on macOS, `%LOCALAPPDATA%\bosh` on Windows
@@ -518,7 +523,11 @@ Then:
 - **Areas** are what the levels, the filters and Settings → Logs name,
   each covering parts of the code (`crates/logs/src/areas.rs`). The
   server's: requests, signin, scan, metadata, playback, live, jobs,
-  backups, connections, database, and server for the rest. The
+  backups, connections, database, settings, and server for the rest.
+  Settings holds a line for each change to a server setting that decides
+  who's believed: so far the trusted proxies ("trusted proxies changed",
+  with the account's id, the address the change came from, what was
+  added or removed, and the list after). The
   transcoder's: streams (and the rest), probing, previews, hardware,
   ffmpeg.
 - **Levels**: error, warn, info (the default), debug, trace; set for the

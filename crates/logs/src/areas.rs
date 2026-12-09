@@ -67,6 +67,7 @@ pub const SERVER: &[Area] = &[
     Area { id: "backups", targets: &["backups"] },
     Area { id: "connections", targets: &["integrations", "moving_in", "reqwest", "hyper_util"] },
     Area { id: "database", targets: &["db", "sqlx"] },
+    Area { id: "settings", targets: &["settings", "proxies"] },
     Area { id: "server", targets: &["bosh", "context", "i18n"] },
 ];
 
