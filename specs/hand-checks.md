@@ -781,6 +781,47 @@ owner's Plex account owns, with a Plex Pass for the DVR)
   [smart collections](moving-in.md#smart-collections-and-playlists),
   [recording rules](moving-in.md#recording-rules).
 
+**PLX-2 · A shared Plex account reads the original** (before the Plex
+backend is built: it decides whether that's worth building;
+[considered/media-server-sources.md](considered/media-server-sources.md#plex))
+- Set up: PLX-1's Plex Media Server (the owner's account, with its Plex
+  Pass), on the current release; a second Plex account (a test one) it shares a movie library
+  with, with "Allow downloads" off. Sign the test account in with
+  `python-plexapi` and take the server's token for it from
+  `/api/v2/resources`.
+- Do: on the local network, as the test account, call
+  `/video/:/transcode/universal/decision` for a movie with direct play,
+  then fetch its part (`/library/parts/{part}/{changestamp}/file.mkv`)
+  with `Range: bytes=0-1023`, once without `download=1` and once with it.
+  Then turn "Allow downloads" on and do both again.
+- Pass: without `download=1`, `206` with 1,024 bytes whether downloads
+  are allowed or not; with it, `403` while they're off. Note the server's
+  version, whether listings show the shared account `Part.file` paths,
+  whether the test account can open `/:/websockets/notifications`, and
+  whether a file renamed on Plex keeps its part id.
+- Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
+
+**PLX-3 · Plex's remote playback check** (with PLX-2's test account;
+needs a second network, such as a phone's hotspot, and a second Plex
+server, in a VM, signed in to a Plex account with no Plex Pass, sharing a
+movie library with the test account, which has no pass either; both
+servers with remote access on through a forwarded port, not Plex's relay,
+whose low speed would confuse the result)
+- Do: from the second network, as the test account, at each server's
+  remote address: list the library, then ask for a part (without
+  `download=1`) and for a conversion
+  (`/video/:/transcode/universal/start.m3u8` at 4 Mbps), and let the
+  conversion run five minutes fetching segments, with no `/:/timeline`
+  reports. First the passless server, then PLX-2's (with PLX-1's Plex
+  Pass, which covers everyone it shares with).
+- Pass: this is a finding, not a pass or fail. Write down which requests
+  each server refused, with their status, the line each left in
+  `Plex Media Server.log` (`(WAN)` or `(LAN)`), and whether the
+  conversion kept running without timeline reports. Expected: listing
+  works on both; the part and the conversion are refused `403` by the
+  passless server and answered by PLX-2's.
+- Covers: [considered/media-server-sources.md: Plex](considered/media-server-sources.md#plex).
+
 ## Other systems
 
 **FRE-1 · FreeBSD isn't watched** (only when someone builds it there; it
@@ -848,6 +889,7 @@ built:
 - **Live TV's 1080p feed**: CLI-20.
 - **Game controllers**: CLI-21.
 - **Places for addresses**: SVC-2.
+- **Before a Plex source is built** (under consideration): PLX-2 and PLX-3.
 
 ## Results
 
