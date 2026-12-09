@@ -18,10 +18,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use transcoder_api::{
-    AudioCodec, AudioMode, AudioPlan, Capabilities, DolbyVisionLayer, DolbyVisionMode, DynamicRange, EncoderInfo,
-    FileContainer, HwAccel, JobRequest, MediaInfo, MediaStream, SegmentFormat, StreamKind, TonemapMode, TonemapQuality,
-    TonemapSpeed, Tonemapper, VideoCodec, VideoMode, VideoPlan, VideoRequest, decode_key, default_video_kbps,
-    is_text_subtitle_codec,
+    AudioCodec, AudioMode, AudioPlan, CPU_DECODING_WARNING, Capabilities, DolbyVisionLayer, DolbyVisionMode,
+    DynamicRange, EncoderInfo, FileContainer, HwAccel, JobRequest, MediaInfo, MediaStream, SegmentFormat, StreamKind,
+    TonemapMode, TonemapQuality, TonemapSpeed, Tonemapper, VideoCodec, VideoMode, VideoPlan, VideoRequest, decode_key,
+    default_video_kbps, is_text_subtitle_codec,
 };
 
 use crate::devices::{qsv_device, vaapi_device};
@@ -455,7 +455,8 @@ pub struct VideoOut {
     pub base_layer_only: bool,
     /// OpenCL's tone mapper has BT.2390 ([`Capabilities::opencl_bt2390`]).
     pub opencl_bt2390: bool,
-    /// HDR10 whose frames carry no mastering display metadata
+    /// HDR10 (HDR10+ included, whose dynamic metadata OpenCL doesn't read)
+    /// whose frames carry no mastering display metadata
     /// ([`MediaStream::hdr10_metadata`]), which OpenCL's tone mapper is
     /// given a peak for ([`OPENCL_FALLBACK_PEAK`]).
     pub unknown_peak: bool,
@@ -1003,19 +1004,22 @@ impl Plan {
                     // at all, and VAAPI's scales none in 10 bits. Not 8-bit
                     // video kept at its size: Quick Sync's copy to memory
                     // costs the CPU more than Direct3D's.
-                    // Nor Dolby Vision or HDR10+ that libplacebo or OpenCL
-                    // tone maps: Quick Sync's decoder reads neither's
-                    // metadata, and profile 5's colors are only in it.
+                    // Nor Dolby Vision that libplacebo or OpenCL tone maps,
+                    // nor HDR10+ that libplacebo does: Quick Sync's decoder
+                    // reads none of that metadata. OpenCL reads no HDR10+,
+                    // only the static HDR10 metadata that Quick Sync's and
+                    // Rockchip's decoders bring too: HDR10+ is HDR10 to it.
                     let resized = (width, height) != (src_width, src_height);
-                    let has_scene_metadata = (range == DynamicRange::DolbyVision && !fel_base)
-                        || range == DynamicRange::Hdr10plus
-                        || src.hdr10plus == Some(true);
+                    let dolby_vision_metadata = range == DynamicRange::DolbyVision && !fel_base;
+                    let has_scene_metadata =
+                        dolby_vision_metadata || range == DynamicRange::Hdr10plus || src.hdr10plus == Some(true);
                     let scene_metadata = has_scene_metadata && tonemap == Some(Tonemapper::Libplacebo);
+                    let metadata_read =
+                        scene_metadata || (dolby_vision_metadata && tonemap == Some(Tonemapper::Opencl));
                     let qsv_first = qsv_decodes(encoder.accel)
                         && !deinterlace
                         && !turned
-                        && !(has_scene_metadata
-                            && matches!(tonemap, Some(Tonemapper::Libplacebo | Tonemapper::Opencl)))
+                        && !metadata_read
                         && (resized || ten_bits || src.bit_depth.unwrap_or(8) > 8);
                     // What Quick Sync could take over where the computer
                     // falls behind: the HDR10 picture under that metadata.
@@ -1034,19 +1038,23 @@ impl Plan {
                     // where RGA makes P010 (RGA3), never in its own packed
                     // 10-bit format: where its tests didn't pass for the
                     // video, or RGA can't take its size, the CPU decodes.
-                    // Nor Dolby Vision or HDR10+ that libplacebo or OpenCL
-                    // tone maps by their metadata, which FFmpeg's own
-                    // decoder brings, as for Quick Sync.
+                    // Nor, as for Quick Sync, Dolby Vision that libplacebo or
+                    // OpenCL tone maps, or HDR10+ that libplacebo does. MPP's
+                    // decoder brings Dolby Vision's metadata too, but no tone
+                    // mapper has been tried reshaping RGA's P010 by it;
+                    // HDR10+'s only FFmpeg's own decoder brings.
                     let on_rkmpp = |e: &EncoderInfo| e.accel == HwAccel::Rkmpp && e.hardware;
-                    let rkmpp_decodes = (on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp))
+                    let rockchip_job = on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp);
+                    // What Rockchip's start-up tests brought to memory.
+                    let rkmpp = ff.caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp);
+                    let rkmpp_to_memory = rkmpp.is_some_and(|p| p.to_memory.contains(&key));
+                    let rkmpp_decodes = rockchip_job
                         && !deinterlace
                         && !turned
                         && rga
-                        && !(has_scene_metadata
-                            && matches!(tonemap, Some(Tonemapper::Libplacebo | Tonemapper::Opencl)))
-                        && ff.caps.gpu_pipelines.iter().any(|p| {
-                            p.accel == HwAccel::Rkmpp && p.codecs.contains(&key) && (!ten_bits || p.p010.contains(&key))
-                        });
+                        && !metadata_read
+                        && rkmpp_to_memory
+                        && (!ten_bits || rkmpp.is_some_and(|p| p.p010.contains(&key)));
                     let hw_decode = match pipeline {
                         Pipeline::Vulkan { .. } => Some("vulkan".to_owned()),
                         Pipeline::D3d11 { .. } => Some("d3d11va".to_owned()),
@@ -1056,6 +1064,44 @@ impl Plan {
                         Pipeline::Software if hardware_decoding => pick_hw_decoder(ff, &encoder),
                         Pipeline::Software => None,
                     };
+                    // Why Rockchip's encoder gets frames the CPU decoded, which
+                    // takes most of a board's cores at 4K: the job says so,
+                    // as the conditions above go.
+                    if rockchip_job && hw_decode.is_none() {
+                        let why = if !hardware_decoding {
+                            "hardware decoding is off".to_owned()
+                        } else if deinterlace {
+                            "the video is interlaced".to_owned()
+                        } else if turned {
+                            "the picture is turned".to_owned()
+                        } else if !rga && src_width < RGA_MIN_WIDTH {
+                            format!("RGA takes no video under {RGA_MIN_WIDTH} pixels wide ({src_width}x{src_height})")
+                        } else if !rga {
+                            format!(
+                                "RGA scales {RGA_MAX_SCALE} times at most, not {src_width}x{src_height} to \
+                                 {width}x{height}"
+                            )
+                        } else if metadata_read && dolby_vision_metadata {
+                            // MPP's decoder brings it too, untried (above).
+                            "the tone mapper reads its Dolby Vision metadata, untried from Rockchip's decoder"
+                                .to_owned()
+                        } else if metadata_read {
+                            "the tone mapper reads its HDR10+ metadata, which only FFmpeg's decoder brings".to_owned()
+                        } else if !rkmpp_to_memory
+                            && ff.caps.rockchip_chip_unknown
+                            && matches!(key.as_str(), "hevc" | "hevc10" | "vp9" | "vp9-10" | "av1")
+                        {
+                            // MPP takes the chip for an older one, which has
+                            // these codecs' decoders; the start-up log says
+                            // which Docker option is missing.
+                            "Rockchip's MPP can't read the device tree, so it decodes no HEVC, VP9 or AV1".to_owned()
+                        } else if !rkmpp_to_memory {
+                            format!("no start-up test showed Rockchip's decoder taking {key}")
+                        } else {
+                            format!("no start-up test showed RGA bringing {key} to memory in 10 bits (P010)")
+                        };
+                        warnings.push(format!("{CPU_DECODING_WARNING}{why}"));
+                    }
                     // Frames that come to memory are scaled by the GPU that
                     // decoded them first, where its pipeline handles the codec;
                     // not those deinterlaced (by fields, at their own size)
@@ -1078,7 +1124,11 @@ impl Plan {
                             && !turned
                             && (tonemap != Some(Tonemapper::Libplacebo)
                                 || matches!(accel, HwAccel::Qsv | HwAccel::Rkmpp))
-                            && ff.caps.gpu_pipelines.iter().any(|p| p.accel == *accel && p.codecs.contains(&key))
+                            // Rockchip's by its own test of frames to memory.
+                            && match accel {
+                                HwAccel::Rkmpp => rkmpp_to_memory,
+                                _ => ff.caps.gpu_pipelines.iter().any(|p| p.accel == *accel && p.codecs.contains(&key)),
+                            }
                     });
                     // Dolby Vision that OpenCL could tone map by its metadata
                     // where libplacebo can't keep up, unless libplacebo is
@@ -1129,7 +1179,8 @@ impl Plan {
                         opencl_dovi,
                         base_layer_only: fel_base,
                         opencl_bt2390: ff.caps.opencl_bt2390,
-                        unknown_peak: range == DynamicRange::Hdr10 && src.hdr10_metadata == Some(false),
+                        unknown_peak: matches!(range, DynamicRange::Hdr10 | DynamicRange::Hdr10plus)
+                            && src.hdr10_metadata == Some(false),
                         placebo_fallback_peak: ff.caps.placebo_fallback_peak,
                         amf_upload,
                         // BT.709 out of every tone mapper; the source's otherwise.
@@ -2492,9 +2543,14 @@ pub fn rkmpp_scale(w: i64, h: i64, format: &str) -> String {
 /// which RGA3 (RK3588) takes and RGA2 too, from sources 68 pixels wide or
 /// more, which RGA3 needs.
 pub fn rga_fits(src: (i64, i64), out: (i64, i64)) -> bool {
-    let within = |a: i64, b: i64| a > 0 && b > 0 && a <= 8 * b && b <= 8 * a;
-    src.0 >= 68 && within(src.0, out.0) && within(src.1, out.1)
+    let within = |a: i64, b: i64| a > 0 && b > 0 && a <= RGA_MAX_SCALE * b && b <= RGA_MAX_SCALE * a;
+    src.0 >= RGA_MIN_WIDTH && within(src.0, out.0) && within(src.1, out.1)
 }
+
+/// RGA3's narrowest source, and how many times RGA scales either way
+/// ([`rga_fits`]).
+const RGA_MIN_WIDTH: i64 = 68;
+const RGA_MAX_SCALE: i64 = 8;
 
 /// `num`:`den` as H.264's and HEVC's VUI write a sample aspect ratio, in
 /// lowest terms below 65536 (16 bits each); `None` for square pixels.
@@ -3543,18 +3599,23 @@ mod tests {
     fn opencl_gets_a_peak_for_hdr10_without_metadata() {
         let mut ff = ffmpeg_with(vec![x264(), x265()], vec![Tonemapper::Opencl]);
         ff.caps.opencl_bt2390 = true;
-        let args = |has: Option<bool>| {
-            let mut m = ten_bit(media(DynamicRange::Hdr10, None));
+        let args_for = |range: DynamicRange, has: Option<bool>| {
+            let mut m = ten_bit(media(range, None));
             m.streams[0].hdr10_metadata = has;
+            m.streams[0].hdr10plus = Some(range == DynamicRange::Hdr10plus);
             args_string(&Plan::build(&request(), &m, &ff, None).unwrap(), 0, 2)
         };
-        assert!(
-            args(Some(false)).contains("tonemap=bt2390:tonemap_mode=max:desat=0:peak=10:"),
-            "{}",
-            args(Some(false))
-        );
-        assert!(!args(Some(true)).contains("peak=10"));
-        assert!(!args(None).contains("peak=10"));
+        // HDR10+ alike: OpenCL reads none of its dynamic metadata.
+        for range in [DynamicRange::Hdr10, DynamicRange::Hdr10plus] {
+            let args = |has| args_for(range, has);
+            assert!(
+                args(Some(false)).contains("tonemap=bt2390:tonemap_mode=max:desat=0:peak=10:"),
+                "{range:?}: {}",
+                args(Some(false))
+            );
+            assert!(!args(Some(true)).contains("peak=10"));
+            assert!(!args(None).contains("peak=10"));
+        }
     }
 
     #[test]
@@ -3910,6 +3971,7 @@ mod tests {
             accel: HwAccel::Rkmpp,
             codecs: codecs.iter().map(|c| c.to_string()).collect(),
             p010: p010.iter().map(|c| c.to_string()).collect(),
+            to_memory: codecs.iter().map(|c| c.to_string()).collect(),
             ..Default::default()
         }];
         ff
@@ -4013,6 +4075,24 @@ mod tests {
         assert_eq!((v.tonemap, v.hw_decode.as_deref()), (Some(Tonemapper::Opencl), None));
         let v = Plan::build(&request(), &hdr, &opencl, None).unwrap().video.unwrap();
         assert_eq!((v.tonemap, v.hw_decode.as_deref()), (Some(Tonemapper::Opencl), Some("rkmpp")));
+        // So does HDR10+: OpenCL reads none of it, only the static HDR10
+        // metadata Rockchip's decoder brings too.
+        let mut plus = ten_bit(media(DynamicRange::Hdr10plus, None));
+        plus.streams[0].hdr10plus = Some(true);
+        let v = Plan::build(&request(), &plus, &opencl, None).unwrap().video.unwrap();
+        assert_eq!((v.tonemap, v.hw_decode.as_deref()), (Some(Tonemapper::Opencl), Some("rkmpp")));
+        // Not Dolby Vision that also has HDR10+: OpenCL reads its metadata.
+        let mut dv_plus = dv.clone();
+        dv_plus.streams[0].hdr10plus = Some(true);
+        let v = Plan::build(&request(), &dv_plus, &opencl, None).unwrap().video.unwrap();
+        assert_eq!((v.tonemap, v.hw_decode.as_deref()), (Some(Tonemapper::Opencl), None));
+        // The job says why the CPU decodes, and says nothing where it doesn't.
+        assert_eq!(
+            cpu_decoding(&Plan::build(&request(), &dv, &opencl, None).unwrap()).as_deref(),
+            Some("the tone mapper reads its Dolby Vision metadata, untried from Rockchip's decoder")
+        );
+        assert_eq!(cpu_decoding(&Plan::build(&request(), &hdr, &opencl, None).unwrap()), None);
+        assert_eq!(cpu_decoding(&Plan::build(&request(), &plus, &opencl, None).unwrap()), None);
 
         // RGA2 (RK3568) makes none: the CPU decodes, as it scales.
         let ff = rockchip(&["hevc", "hevc10"], &[]);
@@ -4022,38 +4102,96 @@ mod tests {
         let args = args_string(&plan, 0, 2);
         assert!(!args.contains("rkmpp=rk") && !args.contains("scale_rkrga"), "{args}");
         assert!(args.contains("-c:v h264_rkmpp"), "{args}");
+        assert_eq!(
+            cpu_decoding(&plan).as_deref(),
+            Some("no start-up test showed RGA bringing hevc10 to memory in 10 bits (P010)")
+        );
+        // Nor where MPP's 10-bit test failed.
+        let ff = rockchip(&["hevc"], &[]);
+        assert_eq!(
+            cpu_decoding(&Plan::build(&request(), &hdr, &ff, None).unwrap()).as_deref(),
+            Some("no start-up test showed Rockchip's decoder taking hevc10")
+        );
+        // Nor where MPP can't read the chip's name, as in Docker without its
+        // options: it takes the chip for one with H.264 alone.
+        let mut ff = rockchip(&["h264"], &[]);
+        ff.caps.rockchip_chip_unknown = true;
+        assert_eq!(
+            cpu_decoding(&Plan::build(&request(), &hdr, &ff, None).unwrap()).as_deref(),
+            Some("Rockchip's MPP can't read the device tree, so it decodes no HEVC, VP9 or AV1")
+        );
+        // Not for a codec the older chips decode too: its own test failed.
+        let mut sdr = media(DynamicRange::Sdr, None);
+        sdr.streams[0].codec = "mpeg2video".into();
+        assert_eq!(
+            cpu_decoding(&Plan::build(&request(), &sdr, &ff, None).unwrap()).as_deref(),
+            Some("no start-up test showed Rockchip's decoder taking mpeg2video")
+        );
+    }
+
+    #[test]
+    fn rockchip_decodes_what_reaches_memory_without_its_zero_copy_test() {
+        // Its decoder's frames reach memory through RGA but failed the test
+        // straight into its encoder: decoded on the chip all the same, and
+        // brought to memory for the encoder, SDR and HDR alike.
+        let mut ff = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        ff.caps.gpu_pipelines[0].codecs.clear();
+        for media in [media(DynamicRange::Sdr, None), ten_bit(media(DynamicRange::Hdr10, None))] {
+            let plan = Plan::build(&request(), &media, &ff, None).unwrap();
+            let v = plan.video.as_ref().unwrap();
+            assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Software, Some("rkmpp")));
+            assert_eq!(cpu_decoding(&plan), None);
+            let args = args_string(&plan, 0, 2);
+            assert!(args.contains("scale_rkrga=w=1920:h=1080") && args.contains("hwdownload"), "{args}");
+            assert!(args.contains("-c:v h264_rkmpp"), "{args}");
+        }
+    }
+
+    /// Why the job says the CPU decodes for Rockchip's encoder, if it does.
+    fn cpu_decoding(plan: &Plan) -> Option<String> {
+        plan.warnings.iter().find_map(|w| w.strip_prefix(CPU_DECODING_WARNING)).map(str::to_owned)
     }
 
     #[test]
     fn rockchip_leaves_to_the_cpu_what_its_engines_cant_take() {
         let ff = rockchip(&["hevc", "h264"], &[]);
+        // Where the job decodes, and why it says the CPU does.
         let decoded_by = |req: &JobRequest, media: &MediaInfo| {
-            let v = Plan::build(req, media, &ff, None).unwrap().video.unwrap();
-            (v.pipeline, v.hw_decode)
+            let plan = Plan::build(req, media, &ff, None).unwrap();
+            let why = cpu_decoding(&plan);
+            let v = plan.video.unwrap();
+            ((v.pipeline, v.hw_decode), why)
         };
-        let cpu = (Pipeline::Software, None);
+        let cpu = |why: &str| ((Pipeline::Software, None), Some(why.to_owned()));
         // RGA scales within 8 times: 4K made 240 lines is 9 times.
         let mut small = request();
         small.video.as_mut().unwrap().max_height = Some(240);
-        assert_eq!(decoded_by(&small, &media(DynamicRange::Sdr, None)), cpu);
+        assert_eq!(
+            decoded_by(&small, &media(DynamicRange::Sdr, None)),
+            cpu("RGA scales 8 times at most, not 3840x2160 to 426x240")
+        );
         small.video.as_mut().unwrap().max_height = Some(270);
-        assert_eq!(decoded_by(&small, &media(DynamicRange::Sdr, None)).0, Pipeline::Gpu(HwAccel::Rkmpp));
+        let (on_chip, why) = decoded_by(&small, &media(DynamicRange::Sdr, None));
+        assert_eq!((on_chip.0, why), (Pipeline::Gpu(HwAccel::Rkmpp), None));
         // RGA3 takes nothing narrower than 68 pixels.
         let mut tiny = media(DynamicRange::Sdr, None);
         (tiny.streams[0].width, tiny.streams[0].height) = (Some(64), Some(48));
-        assert_eq!(decoded_by(&request(), &tiny), cpu);
+        assert_eq!(decoded_by(&request(), &tiny), cpu("RGA takes no video under 68 pixels wide (64x48)"));
         // Interlaced video is deinterlaced on the CPU, from the CPU's frames.
         let mut interlaced = media(DynamicRange::Sdr, None);
         interlaced.streams[0].interlaced = Some(true);
-        assert_eq!(decoded_by(&request(), &interlaced), cpu);
+        assert_eq!(decoded_by(&request(), &interlaced), cpu("the video is interlaced"));
         // A codec its tests didn't pass (VP9 here): the CPU, MPP encoding.
         let mut vp9 = media(DynamicRange::Sdr, None);
         vp9.streams[0].codec = "vp9".into();
-        assert_eq!(decoded_by(&request(), &vp9), cpu);
+        assert_eq!(decoded_by(&request(), &vp9), cpu("no start-up test showed Rockchip's decoder taking vp9"));
         // Hardware decoding off.
         let mut off = request();
         off.options.hardware_decoding = false;
-        assert_eq!(decoded_by(&off, &media(DynamicRange::Sdr, None)), cpu);
+        assert_eq!(decoded_by(&off, &media(DynamicRange::Sdr, None)), cpu("hardware decoding is off"));
+        // Other encoders' jobs say nothing of it.
+        let x264 = ffmpeg_with(vec![x264()], vec![]);
+        assert_eq!(cpu_decoding(&Plan::build(&request(), &vp9, &x264, None).unwrap()), None);
         assert!(rga_fits((1920, 1080), (240, 135)) && !rga_fits((1920, 1080), (238, 134)));
     }
 
@@ -4385,6 +4523,16 @@ mod tests {
         assert_ne!(v.hw_decode.as_deref(), Some("qsv"));
         let args = args_string(&plan, 0, 2);
         assert!(!args.contains("-hwaccel qsv") && !args.contains("vpp_qsv"), "{args}");
+        // HDR10+ is HDR10 to OpenCL: Quick Sync decodes and scales it.
+        let plan = Plan::build(&request(), &hdr10plus, &ff, None).unwrap();
+        let v = plan.video.as_ref().unwrap();
+        assert_eq!(
+            (v.tonemap, v.hw_decode.as_deref(), v.gpu_scale),
+            (Some(Tonemapper::Opencl), Some("qsv"), Some(HwAccel::Qsv))
+        );
+        let args = args_string(&plan, 0, 2);
+        assert!(args.contains("-hwaccel qsv") && args.contains("vpp_qsv"), "{args}");
+        assert!(!args.contains("apply_dovi=0"), "{args}");
     }
 
     /// Picture subtitles are burned in on the CPU. Quick Sync decodes and

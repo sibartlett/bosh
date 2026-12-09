@@ -131,16 +131,6 @@ pub fn stamp() -> String {
         .and_then(|text| text.lines().next().map(str::to_owned))
         .unwrap_or_default();
     let present = |path: &str| if Path::new(path).exists() { "1" } else { "0" };
-    // 2 where it opens, 1 where this user may not open it (its group not
-    // joined), e where it fails otherwise (its driver not loaded), 0 where
-    // it isn't there. Opened and closed at once, as FFmpeg opens them,
-    // with no buffers asked for.
-    let opens = |path: &Path| match std::fs::OpenOptions::new().read(true).write(true).open(path) {
-        Ok(_) => "2",
-        Err(e) if e.kind() == ErrorKind::NotFound => "0",
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => "1",
-        Err(_) => "e",
-    };
     // The DMA heaps: the best of them, as MPP takes any it may open.
     let best = |a: &'static str, b: &'static str| {
         let rank = |s: &str| ["0", "e", "1", "2"].iter().position(|r| *r == s);
@@ -157,10 +147,34 @@ pub fn stamp() -> String {
         vaapi_device(),
         present("/dev/nvidia0"),
         present("/dev/dxg"),
-        opens("/dev/mpp_service".as_ref()),
-        opens("/dev/rga".as_ref()),
+        opens(Path::new("/dev/mpp_service")),
+        opens(Path::new("/dev/rga")),
         if rockchip_chip_hidden().is_some() { ":chip-hidden" } else { "" },
     )
+}
+
+/// Whether a device opens: 2 where it does, 1 where this user may not open
+/// it (its group not joined), e where it fails otherwise (its driver not
+/// loaded), 0 where it isn't there. Opened and closed at once, as FFmpeg
+/// opens them, with no buffers asked for.
+fn opens(path: &Path) -> &'static str {
+    match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+        Ok(_) => "2",
+        Err(e) if e.kind() == ErrorKind::NotFound => "0",
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => "1",
+        Err(_) => "e",
+    }
+}
+
+/// Rockchip's devices that are here but that Bosh may not open: MPP's,
+/// without which nothing is decoded or encoded on the chip, and RGA's,
+/// without which nothing is decoded on it (jobs send every frame from its
+/// decoder through RGA) while MPP still encodes.
+pub fn rockchip_devices_closed() -> Vec<&'static str> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
+    ["/dev/mpp_service", "/dev/rga"].into_iter().filter(|device| opens(Path::new(device)) == "1").collect()
 }
 
 fn pick_render_node(nodes: &[(String, Option<String>)]) -> String {

@@ -624,6 +624,12 @@ pub struct GpuPipeline {
     /// RGA3 (RK3588) makes P010, RGA2 (RK3568 and older) doesn't.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p010: Vec<String>,
+    /// Those whose frames its scaler brings to memory (NV12), for the
+    /// CPU's filters and encoders, the chip's encoder among them, whether
+    /// or not they also go straight into its encoder (`codecs`). Rockchip's
+    /// only; older transcoders tried none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_memory: Vec<String>,
 }
 
 /// A sample aspect ratio as FFmpeg writes it (`64:45`, or `64/45`), where
@@ -1234,6 +1240,11 @@ pub enum DolbyVisionMode {
 /// what said so before [`VideoPlan::dynamic_range_out`].
 pub const TONE_MAPPED: &str = "is tone-mapped to SDR";
 
+/// How a job's warning starts that says why the CPU decodes for a GPU's
+/// encoder ([`JobCreated::warnings`]): how the job runs, never why its
+/// video must be converted.
+pub const CPU_DECODING_WARNING: &str = "decoding on the CPU: ";
+
 /// The codec converted audio is encoded to.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
@@ -1534,6 +1545,8 @@ pub struct JobCreated {
     pub segment_count: u32,
     pub video: Option<VideoPlan>,
     pub audio: Option<AudioPlan>,
+    /// What the job notes about how it runs, such as why the CPU decodes
+    /// ([`CPU_DECODING_WARNING`]).
     pub warnings: Vec<String>,
     /// The lower renditions made of [`JobRequest::variants`]: with any, the
     /// job is played from its `master.m3u8`.
