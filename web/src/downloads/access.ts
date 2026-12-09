@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Me } from "../api";
 import { meQuery } from "../signin/session";
 import { useKeeps, type CantKeep } from "./device";
+import { useHere } from "./collector";
 import { keptOf } from "./kept";
 
 export interface Access {
@@ -17,8 +18,6 @@ export interface Access {
   why: CantKeep | null;
   /** The Downloads page is there: Download shows and this device keeps them. */
   page: boolean;
-  /** This device collects: the page is there, or it keeps downloads of the profile's from before. */
-  collects: boolean;
 }
 
 export function useAccess(): Access {
@@ -26,12 +25,25 @@ export function useAccess(): Access {
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const { keeps, why } = useKeeps();
   const shows = !!globalThis.isSecureContext && me?.profile.downloads === true;
-  const page = shows && keeps === true;
-  // Kept here for a profile that may no longer download: still collected, so its check-in removes them.
+  return { me, shows, keeps, why, page: shows && keeps === true };
+}
+
+/**
+ * Whether this device collects for the profile (the shell's alone): where
+ * the page is there, or where it keeps downloads of the profile's from
+ * before, though it may no longer download, so its check-in removes them.
+ */
+export function useCollects(access: Access): boolean {
+  const here = useHere();
+  const profile = access.me?.profile.id;
   const keptHere = useQuery({
-    queryKey: ["downloads", "kept-here", me?.profile.id],
-    queryFn: () => keptOf(me!.profile.id).then((kept) => kept.length > 0),
-    enabled: !!globalThis.isSecureContext && !!me && keeps === true && !page,
+    queryKey: ["downloads", "kept-here", profile],
+    queryFn: () => keptOf(profile!).then((kept) => kept.length > 0),
+    enabled: !!globalThis.isSecureContext && !!profile && access.keeps === true && !access.page,
+    staleTime: Infinity,
   }).data;
-  return { me, shows, keeps, why, page, collects: page || (keeps === true && keptHere === true) };
+  if (access.page) return true;
+  if (access.keeps !== true) return false;
+  // Once collecting, what it read says, so it stops once the last is removed.
+  return here.read ? here.kept.length > 0 : keptHere === true;
 }

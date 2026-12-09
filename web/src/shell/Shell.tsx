@@ -29,7 +29,7 @@ import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import { onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
-import { useAccess } from "../downloads/access";
+import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
@@ -99,7 +99,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // Downloads, where this device keeps them: in the navigation, and
   // collected while Bosh is open (downloads/collector.ts), even where the
   // profile may no longer download: its check-in says what to remove.
-  const { page: downloads, collects } = useAccess();
+  const access = useAccess();
+  const downloads = access.page;
+  const collects = useCollects(access);
   useEffect(() => (collects ? startCollecting(me) : undefined), [collects, me.account.id, me.profile.id]);
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to

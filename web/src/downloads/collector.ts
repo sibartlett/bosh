@@ -7,7 +7,7 @@
 // says; Background Fetch carries a file on with the app closed where the
 // browser has it (background.ts).
 import { useSyncExternalStore } from "react";
-import { api, call, type Me } from "../api";
+import { api, call, Failure, type Me } from "../api";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
 import { FILED, handOver, inBackground } from "./background";
@@ -286,7 +286,10 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
   const mine = who;
   who = null;
   // The file coming in stops at its next chunk; signing out waits a few seconds for it at most.
-  await Promise.race([running?.catch(() => undefined), new Promise((done) => setTimeout(done, 3000))]);
+  const late = running;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([late?.catch(() => undefined), new Promise((done) => (timer = setTimeout(done, 3000)))]);
+  clearTimeout(timer);
   if (mine) await sendPlayed(mine.profile).catch(() => undefined);
   let out: T;
   try {
@@ -298,8 +301,13 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
     }
     throw error;
   }
-  if (account)
+  const forgetAccount = async () => {
+    if (!account || who?.account === account) return;
     for (const k of await keptOfAccount(account).catch(() => [] as Kept[])) await forget(k.id).catch(() => undefined);
+  };
+  await forgetAccount();
+  // A chunk still coming when it was waited for: forgotten again once it's in.
+  void late?.finally(forgetAccount);
   noteLastHere(null);
   here = empty;
   show({});
@@ -370,7 +378,9 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Ke
   try {
     const result = await collectChunks(k, file.url, {
       // Drawn from what's in hand, not read again: a chunk at a time.
-      progress: (now) => drawCollecting(now),
+      progress: (now) => {
+        if (who === mine) drawCollecting(now);
+      },
       stopped: () => who !== mine,
     });
     if (result === "stopped") return;
@@ -401,7 +411,8 @@ export async function finish(k: Kept, file: FileToCollect) {
   k.state = "on_device";
   await keep(k);
   await report(k.id, "on_device");
-  await readHere(k.profile);
+  // Shown, unless they signed out meanwhile.
+  if (who?.profile === k.profile) await readHere(k.profile);
 }
 
 /** The record of a download about to be collected: what the page and the player need offline. */
@@ -482,18 +493,20 @@ async function removedEverywhere(id: string) {
  */
 export async function askAgain(d: components["schemas"]["DownloadView"], kept: Kept | null): Promise<void> {
   const subtitles = [...new Set((kept?.subtitles ?? []).flatMap((s) => (s.language ? [s.language] : [])))];
-  await call(
-    api.POST("/api/v1/conversions", {
-      body: {
-        works: [d.work],
-        ...(d.error === "copy_gone" ? {} : { copy: d.copy }),
-        size: d.size,
-        device: d.device ?? "any",
-        subtitles,
-      },
-    }),
-  );
-  await call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+  const ask = (copy: string | undefined) =>
+    call(
+      api.POST("/api/v1/conversions", {
+        body: { works: [d.work], ...(copy ? { copy } : {}), size: d.size, device: d.device ?? "any", subtitles },
+      }),
+    );
+  // Its copy, unless that went (replaced, or gone from the library): then the server chooses.
+  const copy = d.error === "copy_gone" ? undefined : d.copy;
+  await ask(copy).catch((error: unknown) => {
+    if (copy && error instanceof Failure && error.status === 404) return ask(undefined);
+    throw error;
+  });
+  // Asked anew either way; the ended one goes where it can.
+  await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }).catch(() => undefined);
   void checkIn();
 }
 

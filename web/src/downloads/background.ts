@@ -41,26 +41,33 @@ async function manager(): Promise<BackgroundFetchManagerLike | null> {
   }
 }
 
-/** Whether the worker answers that it files what's fetched, within a second; asked once a page. */
-let filing: { worker: ServiceWorker; answer: Promise<boolean> } | null = null;
+/**
+ * Whether the worker answers that it files what's fetched, within a
+ * second. Asked once a worker; one that didn't answer in time (waking
+ * slowly) is asked once more, then taken as an older build's.
+ */
+let filing: { worker: ServiceWorker; answer: Promise<boolean>; tries: number } | null = null;
 function files(worker: ServiceWorker): Promise<boolean> {
-  if (filing?.worker !== worker) {
-    const answer = new Promise<boolean>((resolve) => {
-      const channel = new MessageChannel();
-      // Not answered in time (a worker waking slowly): no, for now, and asked again next time.
-      const late = setTimeout(() => {
-        if (filing?.answer === answer) filing = null;
-        resolve(false);
-      }, 1000);
-      channel.port1.onmessage = (event) => {
-        clearTimeout(late);
-        resolve(event.data === true);
-      };
-      worker.postMessage({ type: ASK_FILES }, [channel.port2]);
+  if (filing?.worker !== worker) filing = { worker, answer: ask(worker), tries: 1 };
+  else if (filing.tries < 2)
+    filing.answer = filing.answer.then((yes) => {
+      if (yes || !filing || filing.worker !== worker || filing.tries >= 2) return yes;
+      filing.tries += 1;
+      return ask(worker);
     });
-    filing = { worker, answer };
-  }
   return filing.answer;
+}
+
+function ask(worker: ServiceWorker): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const channel = new MessageChannel();
+    const late = setTimeout(() => resolve(false), 1000);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(late);
+      resolve(event.data === true);
+    };
+    worker.postMessage({ type: ASK_FILES }, [channel.port2]);
+  });
 }
 
 /** Whether the browser is fetching this download in the background, or the worker filing what it fetched. */
