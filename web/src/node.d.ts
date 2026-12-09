@@ -26,3 +26,10 @@ declare module "node:zlib" {
   export function brotliCompressSync(data: Uint8Array, options?: { params?: Record<number, number> }): Uint8Array;
   export function gzipSync(data: Uint8Array, options?: { level?: number }): Uint8Array;
 }
+declare module "node:crypto" {
+  interface Hash {
+    update(data: string | Uint8Array): Hash;
+    digest(encoding: "hex"): string;
+  }
+  export function createHash(algorithm: "sha256"): Hash;
+}

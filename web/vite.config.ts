@@ -1,10 +1,69 @@
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import type { Plugin } from "vite";
+import { build, type Plugin } from "vite";
 import { defineConfig } from "vitest/config";
+
+/** Each file of a built folder, by its path inside it. */
+function filesIn(folder: string): string[] {
+  return readdirSync(folder, { recursive: true, encoding: "utf8" })
+    .map((name) => name.replaceAll("\\", "/"))
+    .filter((name) => statSync(join(folder, name)).isFile())
+    .sort();
+}
+
+/**
+ * The service worker (worker/sw.ts, specs/web.md#the-installed-app), built
+ * after the client as `sw.js`, a script of its own with nothing to import,
+ * and the build it keeps written in: each file's path (bar the compressed
+ * copies, which the server picks between, and the worker itself) and a hash
+ * of them all, so a new build is a new worker. Only for the client served
+ * at `/`: the demo, under `/demo/`, has a worker of its own.
+ */
+function serviceWorker(): Plugin {
+  let folder = "dist";
+  let root = ".";
+  let base = "/";
+  return {
+    name: "bosh-service-worker",
+    apply: "build",
+    configResolved(config) {
+      folder = resolve(config.root, config.build.outDir);
+      root = config.root;
+      base = config.base;
+    },
+    closeBundle: {
+      sequential: true,
+      async handler() {
+        if (base !== "/") return;
+        const files = filesIn(folder).filter((name) => !/\.(br|gz|map)$/.test(name) && name !== "sw.js");
+        const hash = createHash("sha256");
+        for (const name of files) hash.update(name).update(readFileSync(join(folder, name)));
+        const kept = { version: hash.digest("hex").slice(0, 16), files: files.map((name) => `/${name}`) };
+        await build({
+          configFile: false,
+          logLevel: "warn",
+          publicDir: false,
+          define: { BUILD: JSON.stringify(kept) },
+          build: {
+            outDir: folder,
+            emptyOutDir: false,
+            copyPublicDir: false,
+            lib: {
+              entry: resolve(root, "worker/sw.ts"),
+              formats: ["iife"],
+              name: "boshWorker",
+              fileName: () => "sw.js",
+            },
+          },
+        });
+      },
+    },
+  };
+}
 
 /** The built files sent as text, which compress (pictures and fonts are compressed already). */
 const compressible = /\.(js|mjs|css|html|svg|json|webmanifest|txt|map)$/;
@@ -24,23 +83,27 @@ function precompress(): Plugin {
     configResolved(config) {
       folder = resolve(config.root, config.build.outDir);
     },
-    closeBundle() {
-      for (const name of readdirSync(folder, { recursive: true, encoding: "utf8" })) {
-        const path = join(folder, name);
-        if (!compressible.test(name) || !statSync(path).isFile()) continue;
-        const bytes = readFileSync(path);
-        if (bytes.length < 1024) continue;
-        const br = brotliCompressSync(bytes, {
-          params: {
-            [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
-            [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
-            [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
-          },
-        });
-        const gz = gzipSync(bytes, { level: 9 });
-        if (br.length < bytes.length * 0.9) writeFileSync(`${path}.br`, br);
-        if (gz.length < bytes.length * 0.9) writeFileSync(`${path}.gz`, gz);
-      }
+    // After the worker is written (`serviceWorker`), so it's compressed too.
+    closeBundle: {
+      sequential: true,
+      handler() {
+        for (const name of filesIn(folder)) {
+          const path = join(folder, name);
+          if (!compressible.test(name)) continue;
+          const bytes = readFileSync(path);
+          if (bytes.length < 1024) continue;
+          const br = brotliCompressSync(bytes, {
+            params: {
+              [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT,
+              [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
+              [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length,
+            },
+          });
+          const gz = gzipSync(bytes, { level: 9 });
+          if (br.length < bytes.length * 0.9) writeFileSync(`${path}.br`, br);
+          if (gz.length < bytes.length * 0.9) writeFileSync(`${path}.gz`, gz);
+        }
+      },
     },
   };
 }
@@ -48,7 +111,7 @@ function precompress(): Plugin {
 // `bun run dev` serves the client on 5173 and passes the API to a server
 // started with `cargo run -p bosh` (port 2674).
 export default defineConfig({
-  plugins: [react(), tailwindcss(), precompress()],
+  plugins: [react(), tailwindcss(), serviceWorker(), precompress()],
   server: {
     // `ws`: the remote control socket goes through too.
     proxy: { "/api": { target: "http://127.0.0.1:2674", ws: true } },

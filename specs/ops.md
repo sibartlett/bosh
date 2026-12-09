@@ -784,7 +784,9 @@ check when it's on (GEN-2).
 
 - **Built into the server**: release builds embed `web/dist`, the page
   `no-cache` with an `ETag`, the files Vite names by their contents
-  (`assets/`) kept a year as `immutable`.
+  (`assets/`) kept a year as `immutable`. The service worker (`sw.js`,
+  [web.md](web.md#the-installed-app)) is `no-cache` too, under the page's
+  Content Security Policy.
 - **Compressed once, when it's built**: each text file (scripts, styles,
   the page, SVG, JSON) is written beside itself as brotli (`.br`, the
   highest quality) and gzip (`.gz`), where either saves a tenth or more.

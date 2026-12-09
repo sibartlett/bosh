@@ -6,10 +6,10 @@
   "scripts": {
     "generate": "openapi-typescript ../crates/api/openapi.json -o src/schema.d.ts",
     "dev": "bun run generate && vite",
-    "build": "bun run generate && tsc -b && vite build",
-    "typecheck": "bun run generate && tsc -b",
+    "build": "bun run generate && tsc -b . worker && vite build",
+    "typecheck": "bun run generate && tsc -b . worker",
     "test": "bun run generate && vitest run",
-    "check": "bun run generate && tsc -b && eslint src && bun run format:check && vitest run",
+    "check": "bun run generate && tsc -b . worker && eslint src && bun run format:check && vitest run",
     "lint": "eslint src",
     "format": "prettier --ignore-path ../.prettierignore --ignore-path .gitignore --write .",
     "format:check": "prettier --ignore-path ../.prettierignore --ignore-path .gitignore --check ."

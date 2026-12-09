@@ -736,9 +736,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 
 Every answer carries `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`,
-`Cross-Origin-Opener-Policy: same-origin`, and on the web client's pages a
-`Content-Security-Policy` that loads only the server's own scripts and
-styles. CORS is answered only where a route says so: in version 1, only
+`Cross-Origin-Opener-Policy: same-origin`, and on the web client's pages
+and its service worker a `Content-Security-Policy` that loads only the
+server's own scripts, styles and workers. CORS is answered only where a route says so: in version 1, only
 the keyed media addresses ([playback.md](playback.md#streams)), since the
 web client is served by the server itself and casting receivers fetch
 media from other origins.

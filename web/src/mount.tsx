@@ -5,6 +5,7 @@ import { BrowserRouter } from "react-router";
 import { App } from "./App";
 import { setLanguage } from "./i18n";
 import { ChannelLogoUrl } from "./live/logoUrl";
+import { OfflinePage } from "./offline/OfflinePage";
 import { newQueryClient } from "./queries";
 import { keepScreens } from "./screens";
 import { HeaderActions } from "./shell/headerActions";
@@ -44,6 +45,17 @@ export function mount(
             </ChannelLogoUrl.Provider>
           </HeaderActions.Provider>
         </BrowserRouter>
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+/** Draws the app opened offline (offline/OfflinePage.tsx): no server, so nothing that asks it. */
+export function mountOffline(root: HTMLElement) {
+  createRoot(root).render(
+    <StrictMode>
+      <QueryClientProvider client={newQueryClient()}>
+        <OfflinePage />
       </QueryClientProvider>
     </StrictMode>,
   );

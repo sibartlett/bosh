@@ -14,11 +14,15 @@ use rust_embed::RustEmbed;
 
 use crate::compress::Coding;
 
-/// Only the server's own scripts, styles, pictures and requests
+/// Only the server's own scripts, styles, pictures, workers and requests
 /// ([api.md](../../../specs/api.md#headers)).
 const POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; \
-                      media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-                      form-action 'self'; frame-ancestors 'none'";
+                      media-src 'self' blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; \
+                      base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+/// The service worker's script ([web.md](../../../specs/web.md#the-installed-app)):
+/// at the root, so its scope is the whole client.
+const WORKER: &str = "sw.js";
 
 #[derive(RustEmbed)]
 #[folder = "../../web/dist/"]
@@ -140,10 +144,13 @@ pub(crate) fn answer(files: &impl Files, method: &Method, path: &str, headers: &
     if !offered.is_empty() {
         crate::compress::vary(out);
     }
-    // Vite names built files by their contents, so they never change.
+    // Vite names built files by their contents, so they never change. The
+    // rest, the service worker among them, are asked about each time, so a
+    // new build's worker is found at the next opening.
     let cache = if name.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
     out.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
-    if name.ends_with(".html") {
+    // The page's policy, and the worker's: what it fetches is held to it.
+    if name.ends_with(".html") || name == WORKER {
         out.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(POLICY));
     }
     response
@@ -205,6 +212,21 @@ mod tests {
             assert_eq!(page.headers()[header::CACHE_CONTROL], "no-cache");
             assert!(page.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("script-src 'self'"));
         }
+    }
+
+    #[test]
+    fn the_service_worker_is_asked_about_each_time_under_the_policy() {
+        assert!(is_file(WORKER));
+        let files = List(HashMap::from([("index.html", "<!doctype html>"), (WORKER, "self.addEventListener();")]));
+        let worker = get(&files, "/sw.js");
+        assert_eq!(worker.status(), StatusCode::OK);
+        assert_eq!(worker.headers()[header::CONTENT_TYPE], "text/javascript");
+        // Never kept by the browser, so a new build's worker is found.
+        assert_eq!(worker.headers()[header::CACHE_CONTROL], "no-cache");
+        // Its own fetches held to the server, as the page's are.
+        assert_eq!(worker.headers()[header::CONTENT_SECURITY_POLICY], POLICY);
+        // Without a build, there's no worker: not the page in its place.
+        assert_eq!(get(&built(), "/sw.js").status(), StatusCode::NOT_FOUND);
     }
 
     #[test]
