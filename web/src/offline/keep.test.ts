@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   answerFile,
   answerPage,
+  ask,
   cacheFor,
   dropOthers,
   handles,
@@ -78,7 +79,7 @@ describe("what the worker answers for", () => {
     }
   });
 
-  it("never the API, its streams or the health checks, which go as the network answers", () => {
+  it("passes on openings of the API and health checks as the network answers, and nothing else of theirs", () => {
     for (const path of ["/api", "/api/v1/me", "/api/v1/play/abc/stream.m3u8", "/health/ready"]) {
       expect(handles(opening(path), place), path).toBe("server");
       expect(handles(new Request(`${origin}${path}`), place), path).toBeNull();
@@ -108,6 +109,8 @@ describe("whether Bosh was had", () => {
     for (const status of [500, 502, 503, 504]) {
       expect(reached(html("<h1>Bad Gateway</h1>", { status })), `${status}`).toBe(false);
     }
+    // A proxy's own page for an address with nothing behind it.
+    expect(reached(html("<h1>Not Found</h1>", { status: 404 }))).toBe(false);
   });
 
   it("is with anything else at its address, passed on as it is", () => {
@@ -119,6 +122,7 @@ describe("whether Bosh was had", () => {
     expect(reached(html("<title>Grafana</title>"))).toBe(true);
     expect(reached(new Response("{}", { headers: { "content-type": "application/json" } }))).toBe(true);
     expect(reached(new Response("video", { headers: { "content-type": "video/mp4" } }))).toBe(true);
+    expect(reached(new Response("{}", { status: 404, headers: { "content-type": "application/json" } }))).toBe(true);
   });
 });
 
@@ -177,9 +181,12 @@ describe("opening a page", () => {
   it("is the browser's own early request, where it made one", async () => {
     const { place } = placeWith(server);
     const fetch = vi.fn(server);
-    const answer = await answerPage(opening("/"), { ...place, fetch }, 5_000, Promise.resolve(html("early")));
-    expect(await answer.text()).toBe("early");
+    const early = ask(opening("/"), { ...place, fetch }, Promise.resolve(html("early")));
+    expect(await (await answerPage(opening("/"), { ...place, fetch }, 5_000, early)).text()).toBe("early");
     expect(fetch).not.toHaveBeenCalled();
+    // A preload that failed is asked again.
+    const again = ask(opening("/"), { ...place, fetch }, Promise.reject(new TypeError("aborted")));
+    expect((await again).ok).toBe(true);
   });
 
   it("is what the network says when nothing is kept yet, however long it takes", async () => {

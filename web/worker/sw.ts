@@ -34,7 +34,16 @@ self.addEventListener("activate", (event) =>
 );
 self.addEventListener("fetch", (event) => {
   const kind = handles(event.request, place);
-  if (kind === "page") event.respondWith(answerPage(event.request, place, answerWithin, event.preloadResponse));
-  else if (kind === "server") event.respondWith(ask(event.request, place, event.preloadResponse));
+  if (kind === "page") {
+    const asked = ask(event.request, place, event.preloadResponse);
+    // Kept alive while it's asked, should the kept page answer first.
+    event.waitUntil(
+      asked.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    event.respondWith(answerPage(event.request, place, answerWithin, asked));
+  } else if (kind === "server") event.respondWith(ask(event.request, place, event.preloadResponse));
   else if (kind === "file") event.respondWith(answerFile(event.request, place));
 });

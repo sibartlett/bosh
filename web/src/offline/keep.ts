@@ -2,8 +2,9 @@
 // it keeps the client's own built files, one build at a time, and answers
 // with them when Bosh can't be had, so the installed app opens with no
 // server. It answers for nothing else: the API, streams, pictures and the
-// Jellyfin-compatible API go to the network as if it weren't there, and
-// none of their answers is ever kept.
+// Jellyfin-compatible API go to the network as if it weren't there (an
+// opening of the API's addresses passed on just as the network answers),
+// and none of their answers is ever kept.
 //
 // Written against what pages and workers share (Request, Response, the
 // Cache API), so its tests run here and the worker stays a few lines.
@@ -89,7 +90,8 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
 
 /**
  * Whether an answer to opening a page came from something at Bosh's
- * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down).
+ * address: anything but a `5xx` (a reverse proxy's 502 with Bosh down) or
+ * a page saying there's nothing there.
  * No answer, or none in time, is out of reach before it gets here. A
  * captive portal can't answer for a secure address, the only kind the
  * worker runs at: it shows as no answer, the browser refusing its
@@ -98,7 +100,11 @@ export function handles(request: Request, place: Place): "page" | "server" | "fi
  * the API's or media's answers.
  */
 export function reached(answer: Response): boolean {
-  return answer.type !== "error" && answer.status < 500;
+  if (answer.type === "error" || answer.status >= 500) return false;
+  // Bosh answers every address of the client with its page, so a page
+  // saying there's nothing there is a proxy's with Bosh gone from behind it.
+  const page = (answer.headers.get("content-type") ?? "").toLowerCase().startsWith("text/html");
+  return !(answer.status === 404 && page);
 }
 
 /** What `answer` gives if it comes within `ms`, else null; one that fails is null too. */
@@ -120,7 +126,8 @@ export function within<T>(answer: Promise<T>, ms: number): Promise<T | null> {
 
 /** The network's answer to an opening: the browser's own, asked while the worker woke (navigation preload), if it made one. */
 export function ask(request: Request, place: Place, preload?: Promise<Response | undefined>): Promise<Response> {
-  return preload ? preload.then((early) => early ?? place.fetch(request)) : place.fetch(request);
+  const asked = () => place.fetch(request);
+  return preload ? preload.then((early) => early ?? asked(), asked) : asked();
 }
 
 /**
@@ -132,9 +139,8 @@ export async function answerPage(
   request: Request,
   place: Place,
   wait = answerWithin,
-  preload?: Promise<Response | undefined>,
+  asked = ask(request, place),
 ): Promise<Response> {
-  const asked = ask(request, place, preload);
   const answer = await within(asked, wait);
   if (answer && reached(answer)) {
     place.offlineAt = undefined;
