@@ -402,6 +402,8 @@ struct Session {
     since: Duration,
     /// It counted for the home's Watched most ([`PLAYED_AFTER`]).
     counted: bool,
+    /// When its player last said it was playing.
+    last_played: Duration,
     last_seen: Duration,
     /// When its stream was last read: a playlist or segment fetched, or a
     /// raw stream opened or closed.
@@ -433,9 +435,13 @@ struct Session {
 }
 
 impl Session {
-    /// It's lasted [`PLAYED_AFTER`] and isn't counted yet.
+    /// It's been watched [`PLAYED_AFTER`] and isn't counted yet: up to
+    /// the last its stream was read or its player said it played, so a
+    /// player gone, or a cast that never loaded, isn't counted for the
+    /// time it's kept.
     fn due(&self, now: Duration) -> bool {
-        !self.counted && now.saturating_sub(self.since) >= PLAYED_AFTER
+        let watched_to = if self.readers > 0 { now } else { self.last_read.max(self.last_played) };
+        !self.counted && watched_to.saturating_sub(self.since) >= PLAYED_AFTER
     }
 }
 
@@ -465,7 +471,20 @@ struct State {
     played_zaps: HashMap<(Uuid, Uuid), (u64, Duration)>,
     /// The channels of sessions that ended after [`PLAYED_AFTER`] before
     /// they were counted, for [`Tuning::count_plays`].
-    to_count: Vec<Uuid>,
+    to_count: Vec<Played>,
+}
+
+/// A channel watched, to count: by one of its tuner's feeds as well, for
+/// the channel it's in by then (a merge moves it).
+struct Played {
+    channel: Uuid,
+    feed: Option<(Uuid, live_api::FeedId)>,
+}
+
+impl Played {
+    fn of(tuner: &Tuner) -> Self {
+        Self { channel: tuner.channel.id, feed: tuner.feeds.first().map(|f| (f.provider, f.feed.clone())) }
+    }
 }
 
 /// How long a device's latest change of channel to play is kept: longer
@@ -650,7 +669,7 @@ impl Tuning {
         }
         if delivery == Delivery::Hls
             && let Some(transcoder) = &transcoder
-            && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.max_height, None).await
+            && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.fits_lines(), None).await
         {
             tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
             inner.linger_if_unwatched(&tuner);
@@ -672,13 +691,14 @@ impl Tuning {
             started_ms: inner.context.now_ms(),
             since: now,
             counted: false,
+            last_played: now,
             last_seen: now,
             last_read: now,
             readers: 0,
             position: Arc::new(AtomicU64::new(0)),
             state: PlayState::Buffering,
             reported_behind: 0,
-            max_height: watch.plays.max_height,
+            max_height: watch.plays.fits_lines(),
             smaller: None,
             replaces: watch.replaces,
             zap,
@@ -885,6 +905,9 @@ impl Tuning {
         match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
             Some(session) => {
                 session.last_seen = now;
+                if playing == Some(PlayState::Playing) {
+                    session.last_played = now;
+                }
                 if let Some(playing) = playing
                     && session.state != playing
                 {
@@ -984,6 +1007,9 @@ impl Tuning {
             };
             session.last_seen = now;
             let changed = session.state != report.state || report.small.is_some_and(|small| small != session.small);
+            if report.state == PlayState::Playing {
+                session.last_played = now;
+            }
             session.state = report.state;
             if let Some(small) = report.small {
                 session.small = small;
@@ -1256,19 +1282,19 @@ impl Tuning {
     pub async fn count_plays(&self) {
         let inner = &self.0;
         let now = inner.now();
-        let channels: Vec<Uuid> = {
+        let played: Vec<Played> = {
             let mut state = inner.state();
-            let mut channels = std::mem::take(&mut state.to_count);
+            let mut played = std::mem::take(&mut state.to_count);
             for session in state.sessions.values_mut() {
                 if session.due(now) {
                     session.counted = true;
-                    channels.push(session.tuner.channel.id);
+                    played.push(Played::of(&session.tuner));
                 }
             }
-            channels
+            played
         };
-        for channel in channels {
-            if let Err(err) = inner.live.played(channel).await {
+        for Played { channel, feed } in played {
+            if let Err(err) = inner.live.played(channel, feed.as_ref().map(|(p, f)| (*p, f.0.as_str()))).await {
                 tracing::warn!("a channel watched can't be counted: {err}");
             }
         }
@@ -1719,7 +1745,7 @@ impl Inner {
                 self.end_smaller(&session.tuner, lines);
             }
             if session.due(now) && state.to_count.len() < TO_COUNT_AT_MOST {
-                state.to_count.push(session.tuner.channel.id);
+                state.to_count.push(Played::of(&session.tuner));
             }
             state.ended.push_back((id, session.key.clone(), session.viewer.profile, reason.clone(), now));
             while state.ended.len() > ENDED_KEPT

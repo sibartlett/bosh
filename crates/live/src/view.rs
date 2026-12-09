@@ -553,15 +553,22 @@ impl Live {
 
     /// Counts a watch of `channel` over a minute for the home's Watched
     /// most: a day at a time, a week kept, not whose.
-    pub async fn played(&self, channel: Uuid) -> Result<(), LiveError> {
+    pub async fn played(&self, channel: Uuid, feed: Option<(Uuid, &str)>) -> Result<(), LiveError> {
         let now = self.now();
         let (day, old_day) = (now.div_euclid(DAY_MS), (now - RECENT_FOR).div_euclid(DAY_MS));
+        let (provider, feed_id) = feed.unzip();
         let mut tx = self.0.db.write().await?;
+        // The channel the feed is in now, merged since or not; none once
+        // the channel's gone.
         sqlx::query!(
-            "INSERT INTO live_plays (channel_id, day, plays) VALUES (?1, ?2, 1)
+            "INSERT INTO live_plays (channel_id, day, plays)
+             SELECT id, ?2, 1 FROM live_channels
+             WHERE id = IFNULL((SELECT channel_id FROM live_feeds WHERE provider = ?3 AND feed_id = ?4), ?1)
              ON CONFLICT (channel_id, day) DO UPDATE SET plays = plays + 1",
             channel,
-            day
+            day,
+            provider,
+            feed_id
         )
         .execute(&mut *tx)
         .await?;

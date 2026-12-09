@@ -657,6 +657,7 @@ Wave 2 settled these:
   Jellyfin app says it streams at most (`MaxStreamingBitrate`): a feed's
   lines are those of the fixed qualities whose bitrate it carries (2 Mbps
   480p, 4 Mbps 720p, 8 Mbps 1080p, 15 Mbps 2160p), 480 below all of them.
+  The same lines bound the HLS made for it, on a tuner already running too.
 - **Failing over.** A feed the provider refuses (no connection free, a
   refused account, not there) gives way at once. One that breaks, ends or
   sends nothing for 15 s is connected again, 5 times at most with a wait
@@ -709,9 +710,12 @@ Wave 2 settled these:
   playing; through the transcoder, as soon as the channel's tuner sends,
   before its HLS needs the slot the film's conversion holds (so a channel
   whose HLS then can't be made has ended it). Watching records the
-  channel for Recently watched, and, once it has lasted a minute (counted
-  with each sweep, or as it ends), for the home's Watched most
-  (`live_plays`: a count a channel a day, not whose, kept a week).
+  channel for Recently watched, and, once it has been watched a minute
+  (up to the last its stream was read or its player said it played, so a
+  player gone or a cast that never loaded isn't counted for the time it's
+  kept; counted with each sweep, or as it ends), for the home's Watched
+  most (`live_plays`: a count a channel a day, not whose, kept a week),
+  for the channel its feed is in by then, should a merge have moved it.
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS
@@ -756,8 +760,9 @@ Wave 2 settled these:
   buffers running may still take (64 MB at least), so a small disk isn't
   filled; where that can't be read, the setting alone. What a running
   buffer may still take is up to its size, or, once it has held 30 s, up
-  to what its time lets it reach at half again the rate its feed came at,
-  where that's less. Tuners start one at a time, so two asked at once
+  to what its time lets it reach at half again the rate its feed came at
+  (up to its last write, so a stalled feed doesn't seem slower), where
+  that's less. Tuners start one at a time, so two asked at once
   count each other's. `stream.ts?behind_ms=` starts at the
   keyframe at or before that far back, tables first: pausing a raw stream
   is closing it and opening it again from where it was. A reader whose

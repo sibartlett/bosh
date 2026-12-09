@@ -1672,6 +1672,43 @@ async fn a_channel_watched_still_counts_once_it_has_lasted_a_minute() {
 }
 
 #[tokio::test]
+async fn a_player_gone_is_counted_for_what_it_watched_not_for_how_long_it_was_kept() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let plays = || async {
+        sqlx::query_scalar::<_, i64>("SELECT IFNULL(SUM(plays), 0) FROM live_plays")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+    };
+    // Played 40 s, then its player went: kept till the sweep ends it, but
+    // watched under a minute.
+    let w = s.watch(&sam, news, 1).await.unwrap();
+    for _ in 0..4 {
+        let report = Report { state: PlayState::Playing, behind_ms: None, small: None };
+        s.tuning.report(sam.profile, w.session, report).unwrap();
+        s.later(Duration::from_secs(10)).await;
+    }
+    s.later(Duration::from_secs(15)).await;
+    s.later(Duration::from_secs(10)).await;
+    assert!(s.tuning.state_of(sam.profile, w.session).is_err(), "ended as gone");
+    s.tuning.count_plays().await;
+    assert_eq!(plays().await, 0);
+
+    // Watched two minutes, and its channel merged into another meanwhile:
+    // the play counts for that one.
+    let w = s.watch(&sam, films, 2).await.unwrap();
+    s.two_minutes_on(&[(&sam, w.session)]).await;
+    s.live.merge(&[news, films]).await.unwrap();
+    s.tuning.count_plays().await;
+    let counted: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT channel_id, plays FROM live_plays").fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(counted, [(news, 1)]);
+}
+
+#[tokio::test]
 async fn a_switch_of_profile_stops_its_channel_on_the_device() {
     let s = setup().await;
     let p = s.provider("a", &[("News", "news.uk")]).await;

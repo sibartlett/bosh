@@ -677,13 +677,9 @@ impl Inner {
     /// another recording shares them; it stays as deleted, so its rule
     /// doesn't record the program again.
     pub(super) async fn delete_recorded(&self, id: Uuid) -> Result<(), LiveError> {
-        let Some(r) = sqlx::query!(
-            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", want_id AS "want: Uuid", state
-               FROM live_recordings WHERE id = ?1"#,
-            id
-        )
-        .fetch_optional(self.live.0.db.read())
-        .await?
+        let Some(r) = sqlx::query!(r#"SELECT want_id AS "want: Uuid", state FROM live_recordings WHERE id = ?1"#, id)
+            .fetch_optional(self.live.0.db.read())
+            .await?
         else {
             return Ok(());
         };
@@ -693,6 +689,18 @@ impl Inner {
             let _ = self.catalog.drop_want(want).await;
         }
         let mut tx = self.live.0.db.write().await?;
+        // Read again in the write, so of two deletes of it at once, the
+        // later finds it gone and touches no file.
+        let Some(r) = sqlx::query!(
+            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", state
+               FROM live_recordings WHERE id = ?1 AND state != 'deleted'"#,
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(());
+        };
         // Its work as written, after any merge meanwhile.
         let work = sqlx::query_scalar!(
             r#"UPDATE live_recordings SET state = 'deleted', copy_id = NULL, path = NULL WHERE id = ?1
@@ -714,8 +722,7 @@ impl Inner {
             .fetch_one(&mut *tx)
             .await?;
             if others == 0 {
-                self.catalog.remove_recorded_copy(&mut tx, copy).await?;
-                file_goes = true;
+                file_goes = self.catalog.remove_recorded_copy(&mut tx, copy).await?;
             }
         }
         tx.commit().await?;

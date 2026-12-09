@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_plays (channel_id, day, plays)\n             SELECT id, ?2, 1 FROM live_channels\n             WHERE id = IFNULL((SELECT channel_id FROM live_feeds WHERE provider = ?3 AND feed_id = ?4), ?1)\n             ON CONFLICT (channel_id, day) DO UPDATE SET plays = plays + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2dbb45f69e12214105350aa007a541b1b30067bbebc522182eb12fed7f232268"
+}

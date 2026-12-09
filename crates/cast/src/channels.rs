@@ -437,6 +437,8 @@ impl Casting {
         let watching = match tuning.watch(watch).await {
             Ok(watching) => watching,
             Err(TuneError::NoConnectionFree(busy)) => return Err(ChannelError::NoConnectionFree { channel, busy }),
+            // Something else started since the count above.
+            Err(TuneError::StreamsLimit(_)) => return Err(CastError::Failed("casting.failed.streamsInUse").into()),
             Err(err) => return Err(ChannelError::Tune(err)),
         };
         let session = watching.session;

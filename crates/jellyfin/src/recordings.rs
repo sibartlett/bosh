@@ -1011,7 +1011,13 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         access: caller.limits.access.clone(),
     };
     let changed = |all| recorder.recordings.works_changed_after(all);
-    let kept = if start == 0 { None } else { jellyfin.lists().get((token, &asked), now, &listed_for, changed) };
+    // And sign-ins ended as it's read: a profile deleted meanwhile leaves
+    // nothing kept.
+    let (kept, ended) = {
+        let lists = jellyfin.lists();
+        let kept = if start == 0 { None } else { lists.get((token, &asked), now, &listed_for, changed) };
+        (kept, lists.ended.clone())
+    };
     let kept = match kept {
         Some(works) => {
             let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
@@ -1026,7 +1032,9 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         None => {
             let (listed, candidates) = finished_works(&jellyfin, &caller, &recorder, &q).await?;
             let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());
-            jellyfin.lists().put(token, asked, (now, listed_for), (candidates, works));
+            if !ended.has_changed().unwrap_or(true) {
+                jellyfin.lists().put(token, asked, (now, listed_for), (candidates, works));
+            }
             (listed.len(), listed.into_iter().skip(start).take(limit).collect())
         }
     };

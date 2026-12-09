@@ -157,7 +157,11 @@ impl Buffer {
     pub fn room(&self) -> u64 {
         let state = self.state();
         let held = state.end - state.start;
-        let span = state.marks.front().map_or(Duration::ZERO, |m| self.now().saturating_sub(m.at));
+        // Up to the last write, so a feed stalled doesn't seem to slow.
+        let span = match (state.marks.front(), state.marks.back()) {
+            (Some(first), Some(last)) => last.at.saturating_sub(first.at),
+            _ => Duration::ZERO,
+        };
         let mut most = self.bytes_at_most;
         if span >= RATE_KNOWN_AFTER {
             let reach = u128::from(held) * self.held_for.as_millis() * 3 / (2 * span.as_millis());
@@ -515,11 +519,15 @@ mod tests {
             writer.write(&gop(n, 5)).await.unwrap();
             clock.advance(Duration::from_secs(1));
         }
-        let (held, span) = (buffer.bounds().bytes, buffer.bounds().held_ms);
+        // Written over 39 s, its first write to its last.
+        let (held, span) = (buffer.bounds().bytes, 39_000);
         // Its minute at half again the rate it came at, less what it holds.
         let reach = held * 60_000 * 3 / (2 * span);
         assert_eq!(buffer.room(), reach - held);
         assert!(buffer.room() < cap / 1000, "far under its cap: {}", buffer.room());
+        // Its feed stalled: the rate it came at stays.
+        clock.advance(Duration::from_secs(600));
+        assert_eq!(buffer.room(), reach - held, "a stall doesn't slow its rate");
     }
 
     #[tokio::test]
