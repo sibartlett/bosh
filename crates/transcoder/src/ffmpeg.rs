@@ -240,7 +240,9 @@ fn gpu_summary(caps: &Capabilities) -> String {
         ));
     } else if caps.encoders.iter().any(|e| e.hardware && e.accel == HwAccel::Rkmpp) {
         // Its decoder is tested only where FFmpeg has it and RGA's scaler.
-        let why = if !caps.hwaccels.iter().any(|h| h == "rkmpp") {
+        let why = if !caps.encoders.iter().any(|e| e.name == "h264_rkmpp") {
+            "its H.264 encoder, which its decoder's tests end in, failed its own"
+        } else if !caps.hwaccels.iter().any(|h| h == "rkmpp") {
             "FFmpeg lacks its decoder (`-hwaccel rkmpp`)"
         } else if !caps.scale_rkrga {
             "FFmpeg lacks RGA's scaler (`scale_rkrga`), which its decoder sends frames through"
@@ -320,7 +322,7 @@ fn unknown_chip_warning(cause: ChipHidden) -> String {
     let fix = match cause {
         // Docker's mask hides AppArmor's refusal too: naming both options
         // spares a host with AppArmor a second round.
-        ChipHidden::Masked => {
+        ChipHidden::Masked | ChipHidden::Unknown => {
             "The file is missing or empty, as where Docker hides it: give the container `security_opt: \
              systempaths=unconfined` (compose.rockchip.yaml; `--security-opt systempaths=unconfined` with docker \
              run), and `apparmor=unconfined` too on a host with AppArmor (compose.rockchip.apparmor.yaml)"
@@ -508,8 +510,7 @@ async fn rkmpp_max_sizes(ffmpeg: &Path, name: &str) -> Vec<(u32, u32)> {
         uhd = sizes.first() == Some(&FULL_HD[0]) && test(UHD).await;
     }
     if uhd {
-        // Not tried again: where 4K passed, a chip's limit fails each time.
-        if test(UHD_PORTRAIT).await {
+        if passes(UHD_PORTRAIT).await {
             return Vec::new();
         }
         // 1080p on its side, unless it was tried already.
@@ -1812,6 +1813,8 @@ mod tests {
 
     #[test]
     fn the_start_says_what_rockchips_decoder_takes() {
+        let hevc_only = Capabilities { encoders: vec![enc("hevc_rkmpp", HwAccel::Rkmpp)], ..Default::default() };
+        assert!(gpu_summary(&hevc_only).contains("its H.264 encoder"), "{}", gpu_summary(&hevc_only));
         let mut caps = Capabilities { encoders: vec![enc("h264_rkmpp", HwAccel::Rkmpp)], ..Default::default() };
         // No test of its decoder ran: FFmpeg lacks it, or RGA's scaler.
         assert_eq!(gpu_summary(&caps), ", Rockchip decodes nothing: FFmpeg lacks its decoder (`-hwaccel rkmpp`)");

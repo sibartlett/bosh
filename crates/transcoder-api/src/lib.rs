@@ -1217,6 +1217,10 @@ pub enum ChipHidden {
     /// The file is there and SELinux refuses reading it: the container's
     /// label doesn't reach it.
     Selinux,
+    /// A cause from a later transcoder, which this side doesn't know:
+    /// never sent.
+    #[serde(other)]
+    Unknown,
 }
 
 /// The dynamic range of a transcode of HDR video.

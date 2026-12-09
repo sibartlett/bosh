@@ -525,7 +525,15 @@ fn decoder_failed(lines: &[String], video: Option<i64>) -> bool {
         // As the job says the GPU's decoder gave up ([`crate::ffmpeg::hardware_decoder_failed`]).
         let setup = crate::ffmpeg::hardware_decoder_failed(said);
         let line = said.to_ascii_lowercase();
-        let own = line.contains("[dec:") && (line.contains("_rkmpp @") || line.contains("[vist#"));
+        // The video's input stream, where FFmpeg names it; not what it
+        // says after another's failure, under the decoder's name too.
+        let video_stream = match video {
+            Some(i) => line.contains(&format!("[vist#0:{i}/")),
+            None => line.contains("[vist#"),
+        };
+        let own = line.contains("[dec:")
+            && (line.contains("_rkmpp @") || video_stream)
+            && !line.contains("processing the decoded data");
         let stream = line.contains("[vist#") && STREAM_SAYS.iter().any(|said| line.contains(said));
         let mpp = line.contains("_rkmpp @") && line.contains("errinfo");
         own || stream || setup || mpp || older.as_ref().is_some_and(|older| line.contains(older))
@@ -539,12 +547,7 @@ fn crashed(status: &std::io::Result<ExitStatus>) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::process::ExitStatusExt;
-        #[cfg(target_os = "linux")]
         let crashes = [libc::SIGILL, libc::SIGABRT, libc::SIGFPE, libc::SIGSEGV, libc::SIGBUS];
-        // macOS and the BSDs, where the transcoder doesn't link libc: the
-        // same signals, numbered as there.
-        #[cfg(not(target_os = "linux"))]
-        let crashes = [4, 6, 8, 11, 10];
         status.as_ref().ok().and_then(|s| s.signal()).is_some_and(|sig| crashes.contains(&sig))
     }
     #[cfg(not(unix))]
@@ -6772,6 +6775,8 @@ mod tests {
         // The decoder's whatever it says, and only the video's.
         assert!(said("[vist#0:0/h264 @ 0x1] [dec:h264 @ 0x2] Task finished with error code: -1094995529"));
         assert!(!said("[aist#0:1/ac3 @ 0x1] [dec:ac3 @ 0x2] Task finished with error code: -1094995529"));
+        assert!(!said("[vist#0:2/mjpeg @ 0x1] [dec:mjpeg @ 0x2] Task finished with error code: -1094995529"));
+        assert!(!said("[vist#0:0/hevc @ 0x1] [dec:hevc @ 0x2] Error while processing the decoded data for stream"));
     }
 
     /// The real FFmpeg's lines, as a job keeps them, tell its decoder

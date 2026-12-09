@@ -297,6 +297,8 @@ mod tests {
         assert_eq!(chip_hidden(&mpp, &tree), Some(ChipHidden::Masked));
     }
 
+    /// Linux's numbers: Windows' 13 is another error.
+    #[cfg(unix)]
     #[test]
     fn a_device_not_passed_is_told_from_one_whose_group_isnt_joined() {
         assert_eq!(closed_by(&std::io::Error::from_raw_os_error(EPERM)), Some(Closed::NotPassed));

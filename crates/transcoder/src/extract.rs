@@ -2224,12 +2224,12 @@ mod tests {
         } else {
             (dir.join("program"), format!("#!/bin/sh\n{unix}\n"))
         };
-        std::fs::write(&path, script).unwrap();
+        // Written by another process on Unix, so no test's fork holds it
+        // open for writing as it runs (#364).
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::testing::write_program(&path, &script);
+        #[cfg(not(unix))]
+        std::fs::write(&path, script).unwrap();
         path
     }
 

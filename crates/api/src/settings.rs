@@ -314,7 +314,8 @@ enum ChipHiddenView {
 impl From<transcoder_api::ChipHidden> for ChipHiddenView {
     fn from(cause: transcoder_api::ChipHidden) -> Self {
         match cause {
-            transcoder_api::ChipHidden::Masked => Self::Masked,
+            // A later transcoder's: Docker's mask's fix names both options.
+            transcoder_api::ChipHidden::Masked | transcoder_api::ChipHidden::Unknown => Self::Masked,
             transcoder_api::ChipHidden::Apparmor => Self::Apparmor,
             transcoder_api::ChipHidden::Selinux => Self::Selinux,
         }

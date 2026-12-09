@@ -224,10 +224,14 @@ export function saysNothing(error: MediaError | null): boolean {
   return error?.code === 4 && !error.message;
 }
 
-/** Whether `src` answers: a HEAD request, which neither plays nor starts anything. */
+/** How long the source is waited for, asked again: the player says nothing meanwhile. */
+const ANSWERS_WITHIN_MS = 5_000;
+
+/** Whether `src` answers, soon: a HEAD request, which neither plays nor starts anything. */
 export async function answers(src: string): Promise<boolean> {
   try {
-    return (await fetch(new Request(src, { method: "HEAD", credentials: "same-origin" }))).ok;
+    const signal = AbortSignal.timeout(ANSWERS_WITHIN_MS);
+    return (await fetch(new Request(src, { method: "HEAD", credentials: "same-origin", signal }))).ok;
   } catch {
     return false;
   }
@@ -2233,7 +2237,9 @@ function Playing(props: {
       gone = true;
       const why = decodeFailure(video.error);
       const src = video.currentSrc || video.src;
-      if (why.decode || !saysNothing(video.error) || !src) {
+      // The file played as it is: a playlist answering says nothing of the
+      // segment that failed.
+      if (why.decode || !saysNothing(video.error) || !src || decision.method !== "direct") {
         on.current.onFailed(position(), why);
         return;
       }

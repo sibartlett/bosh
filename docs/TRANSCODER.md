@@ -1134,7 +1134,9 @@ the start-up test.
   boundaries. Tested at start-up into MPEG-TS and fMP4, then at 3840×2160;
   where that fails, at 1920×1080 and 1080×1920, each tried again before
   it's given up (4K too, where 1080p passed). One that passes 4K is tried
-  at 2160×3840 too, and where that fails, portrait is held to 1080×1920.
+  at 2160×3840 too; where that fails, its sizes are 3840×2160 and, where it
+  passes, 1080×1920 (a box each, so portrait output within 3840×2160's
+  box, up to 2160 lines, still fits).
   Those that pass are the encoder's `max_sizes` (RK3568's stop at 1080p).
   Larger output, a job's or a live channel's, goes to the software encoder.
 - **Zero-copy.** SDR without burned-in subtitles stays on the chip:
