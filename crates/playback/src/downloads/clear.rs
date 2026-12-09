@@ -25,7 +25,7 @@ use db::DbError;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
-use super::{Downloads, KEY_LASTS_MS};
+use super::{Downloads, KEPT_ON_DEVICE_MS, KEY_LASTS_MS};
 use crate::machine;
 
 /// The job that clears up `conversions/` and ended downloads.
@@ -45,7 +45,7 @@ const AUDIO_KBPS: u64 = 192;
 /// What a clear-up did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cleared {
-    /// Files gone after the grace period.
+    /// Files gone after the grace period, or to keep to the budget.
     pub files: usize,
     /// Ended downloads removed.
     pub ended: usize,
@@ -62,13 +62,18 @@ pub(super) enum Room {
 }
 
 impl Downloads {
-    /// Clears up: files past the grace period, ended downloads past
-    /// [`ENDED_KEPT_MS`], rows no download needs, and files in
-    /// `conversions/` no row names.
+    /// Clears up: files past the grace period, `conversions/` kept to its
+    /// budget (lowered since the last conversion), downloads on a device
+    /// that went quiet, ended downloads past [`ENDED_KEPT_MS`], rows no
+    /// download needs, and files in `conversions/` no row names.
     pub async fn clear_up(&self) -> Result<Cleared, DbError> {
         let now = self.now();
+        // A file's age is its newest ready download's: one that joined it
+        // since has its own seven days.
         let stale: Vec<Uuid> = sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM download_files WHERE state = 'ready' AND ready < ?1 ORDER BY ready"#,
+            r#"SELECT id AS "id!: Uuid" FROM download_files f WHERE state = 'ready'
+                 AND IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id
+                                 AND d.state IN ('ready', 'collecting')), f.ready) < ?1"#,
             now.saturating_sub(GRACE_MS)
         )
         .fetch_all(self.db().read())
@@ -77,7 +82,17 @@ impl Downloads {
         for file in stale {
             files += usize::from(self.evict(file).await?.is_some());
         }
+        files += self.make_room(0).await?.1;
         let mut tx = self.db().write().await?;
+        // A device unseen past what it keeps let its downloads go
+        // (KEPT_ON_DEVICE_MS from its last check-in).
+        sqlx::query!(
+            "UPDATE downloads SET state = 'expired', ended = ?2 WHERE state = 'on_device' AND seen < ?1",
+            now.saturating_sub(KEPT_ON_DEVICE_MS),
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
         let pruned = sqlx::query!(
             r#"DELETE FROM downloads WHERE state IN ('expired', 'failed') AND ended < ?1
                RETURNING file_id AS "file?: Uuid""#,
@@ -122,8 +137,11 @@ impl Downloads {
         .fetch_optional(&mut *tx)
         .await?;
         let Some(bytes) = bytes else { return Ok(None) };
+        // One for any of the account's devices is any's again: the device
+        // that took it may never come back.
         let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'waiting', file_id = NULL, ready = NULL, fetched = NULL, fetched_to = 0
+            r#"UPDATE downloads SET state = 'waiting', file_id = NULL, ready = NULL, fetched = NULL, fetched_to = 0,
+                   collector = CASE WHEN device_id IS NULL THEN NULL ELSE collector END
                WHERE file_id = ?1 AND state IN ('ready', 'collecting')
                RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
             file
@@ -140,40 +158,49 @@ impl Downloads {
     }
 
     /// Makes room in the budget for a file of about `bytes`, evicting the
-    /// oldest ready files no device is fetching: whether it fits. A file
-    /// bigger than the whole budget fits once `conversions/` holds nothing
-    /// else.
-    pub(super) async fn make_room(&self, bytes: u64) -> Result<bool, DbError> {
+    /// oldest ready files no device is fetching, the oldest by their
+    /// newest ready download: whether it fits, and how many files went.
+    /// None goes unless that's room enough. A file bigger than the whole
+    /// budget fits once `conversions/` holds nothing else.
+    pub(super) async fn make_room(&self, bytes: u64) -> Result<(bool, usize), DbError> {
         let budget = self.inner.playback.settings().conversions_budget();
-        let held = sqlx::query_scalar!(
-            r#"SELECT IFNULL(SUM(bytes), 0) AS "n!: i64" FROM download_files WHERE state = 'ready'"#
-        )
-        .fetch_one(self.db().read())
-        .await?;
-        let mut held = u64::try_from(held).unwrap_or(0);
         let fits = |held: u64| held == 0 || held.saturating_add(bytes) <= budget;
-        if fits(held) {
-            return Ok(true);
-        }
-        let oldest: Vec<Uuid> = sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM download_files WHERE state = 'ready' ORDER BY ready, id"#
+        let files = sqlx::query!(
+            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64",
+                      EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
+                          AND d.fetched >= ?1) AS "fetching!: bool"
+               FROM download_files f WHERE f.state = 'ready'
+               ORDER BY IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id
+                                    AND d.state IN ('ready', 'collecting')), f.ready), f.id"#,
+            self.now().saturating_sub(FETCHING_MS)
         )
         .fetch_all(self.db().read())
         .await?;
-        for file in oldest {
-            if let Some(freed) = self.evict(file).await? {
+        let size = |b: i64| u64::try_from(b).unwrap_or(0);
+        let mut held: u64 = files.iter().map(|f| size(f.bytes)).sum();
+        if fits(held) {
+            return Ok((true, 0));
+        }
+        let kept: u64 = files.iter().filter(|f| f.fetching).map(|f| size(f.bytes)).sum();
+        if !fits(kept) {
+            return Ok((false, 0));
+        }
+        let mut went = 0;
+        for file in files.iter().filter(|f| !f.fetching) {
+            if let Some(freed) = self.evict(file.id).await? {
+                went += 1;
                 held = held.saturating_sub(freed);
                 if fits(held) {
-                    return Ok(true);
+                    return Ok((true, went));
                 }
             }
         }
-        Ok(false)
+        Ok((false, went))
     }
 
-    /// Room on the data folder's disk, where `conversions/` is: enough
-    /// where it can't be read.
-    pub(super) async fn room(&self) -> Room {
+    /// Room on the data folder's disk, where `conversions/` is, once
+    /// `adding` more bytes are written there: enough where it can't be read.
+    pub(super) async fn room(&self, adding: u64) -> Room {
         let folder = self.inner.folder.clone();
         // Before its first file, the data folder it's in.
         let space = tokio::task::spawn_blocking(move || {
@@ -182,8 +209,8 @@ impl Downloads {
         .await
         .ok()
         .flatten();
-        match space {
-            Some((free, _)) if free < machine::NEARLY_FULL_BYTES => Room::NearlyFull,
+        match space.map(|(free, total)| (free.saturating_sub(adding), total)) {
+            Some((free, total)) if machine::nearly_full(free, total) => Room::NearlyFull,
             Some((free, total)) if machine::low(free, total) => Room::Low,
             _ => Room::Enough,
         }
@@ -257,10 +284,15 @@ impl Handler for ClearUp {
                 job.nothing_to_do();
             } else {
                 job.done(u64::try_from(done).unwrap_or(u64::MAX));
-                job.summary(format!(
-                    "Removed {} converted downloads nobody collected and {} ended downloads",
-                    cleared.files, cleared.ended
-                ));
+                let files = match cleared.files {
+                    1 => "1 converted file".to_owned(),
+                    n => format!("{n} converted files"),
+                };
+                let ended = match cleared.ended {
+                    1 => "1 ended download".to_owned(),
+                    n => format!("{n} ended downloads"),
+                };
+                job.summary(format!("Removed {files} and {ended}"));
             }
             Ok(Done::Finished)
         })

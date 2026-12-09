@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", d.size, d.state, d.asked, d.ready,\n                      d.fetched_to, v.id AS \"device?: Uuid\", v.name AS \"device_name?: String\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", r.title AS \"show?: String\",\n                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS \"device?: Uuid\", v.name AS \"device_name?: String\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.root_id <> w.id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -43,8 +43,19 @@
         "origin": "Expression"
       },
       {
-        "name": "size",
+        "name": "show?: String",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -55,7 +66,7 @@
       },
       {
         "name": "state",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -66,7 +77,7 @@
       },
       {
         "name": "asked",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -77,7 +88,7 @@
       },
       {
         "name": "ready",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -88,7 +99,7 @@
       },
       {
         "name": "fetched_to",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -99,7 +110,7 @@
       },
       {
         "name": "device?: Uuid",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -110,7 +121,7 @@
       },
       {
         "name": "device_name?: String",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -121,7 +132,7 @@
       },
       {
         "name": "progress?: f64",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Float",
         "origin": {
           "Table": {
@@ -132,7 +143,7 @@
       },
       {
         "name": "bytes?: i64",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -150,6 +161,7 @@
       false,
       false,
       false,
+      true,
       false,
       false,
       false,
@@ -161,5 +173,5 @@
       true
     ]
   },
-  "hash": "366df3f98a3a9982a1d3aa49928955d4df75bbaf5caa54e8deb747a14c3141d1"
+  "hash": "963800d47bdec79f1ab17b766714f70b602df9fe6071fc0a4cbd60e853fb4e72"
 }

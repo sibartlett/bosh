@@ -649,3 +649,24 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     assert_eq!(queue[0].fetched, Some(100), "as far as its device asked");
     assert!(s.downloads.queue(&[ALEX.profile]).await.unwrap().is_empty(), "only the profiles the caller sees");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_a_new_download_joined_has_its_own_grace_period() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = s.ask_size("720p").await;
+    s.until(&first, "ready").await;
+    s.clock.advance(6 * DAY);
+    // The same again, for any of Sam's devices: it joins the file, ready.
+    let body = json!({ "works": [s.work], "size": "720p", "device": "any" });
+    let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
+    let second = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(s.state_of(&s.list("sam").await, &second), "ready");
+
+    s.clock.advance(DAY + Duration::from_secs(60));
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 0, "seven days from the newest download");
+    s.clock.advance(6 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
+    let list = s.list("sam").await;
+    assert_eq!((s.state_of(&list, &first), s.state_of(&list, &second)), ("waiting".into(), "waiting".into()));
+}

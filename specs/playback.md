@@ -1339,22 +1339,30 @@ the native apps. Jellyfin's apps only download files as they are
   - **The grace period**: a `ready` file nobody has collected goes 7 days
     after it's ready, and its downloads become `waiting`, made again only
     when their device next checks in. So a phone left in a drawer doesn't
-    hold a file for ever, and still gets it once it's back.
+    hold a file for ever, and still gets it once it's back. A file's age
+    is its newest ready download's: one that joined it later has its own
+    7 days. One for any of the account's devices is any device's again,
+    as the device that took it may not come back.
   - **The budget** for `conversions/` (Settings → Playback: 1 GB to
-    100 TB, 50 GB unless set). Before a conversion starts, it's measured
+    100 TB, 50 GB unless set or set back with null). Before a conversion starts, it's measured
     at its size's bitrate and stereo AAC's 192 kbit/s for the copy's
     length; past the budget, the oldest `ready` file no device is
-    fetching is evicted first, its downloads `waiting` as above, until it
-    fits. One that can't fit even then waits, and looks again every 10
-    minutes; one bigger than the whole budget goes once nothing else is
+    fetching (by its newest ready download) is evicted first, its
+    downloads `waiting` as above, until it fits. None is evicted unless
+    that makes room enough: one that can't fit even then waits, keeping
+    its class, and looks again every 10 minutes; one bigger than the whole budget goes once nothing else is
     kept. A `waiting` download is made again only when its device checks
-    in, so two devices don't evict each other's files in turn.
+    in, so two devices don't evict each other's files in turn. The hourly
+    job keeps to the budget too, so lowering it frees space within the
+    hour.
   - **Disk space**: below the data folder's first disk-space threshold, new
-    conversions wait; below 1 GB, one under way stops, back to `queued`,
-    and its people are told by `conversion_changed`
-    ([ops.md](ops.md#disk-space)).
+    conversions wait; below 1 GB (or the first threshold, where that's
+    less), one under way stops, back to `queued`, and its people are told
+    by `conversion_changed` ([ops.md](ops.md#disk-space)). A finished
+    conversion is taken only if its file leaves the disk above that.
   - **Ended records**: a download `expired` or `failed` is listed for 30
-    days after it ended, then removed.
+    days after it ended, then removed. One `on_device` whose device hasn't
+    checked in for 30 days is `expired`, as the device let it go.
   - Files in `conversions/` that no file row names (a crash's) are
     removed too.
 - **Activity** lists the queue for administrators

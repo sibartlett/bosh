@@ -22859,7 +22859,7 @@
         "properties": {
           "asked": {
             "type": "string",
-            "description": "When it was asked for, and its file made (RFC 3339)."
+            "description": "When it was asked for (RFC 3339)."
           },
           "bytes": {
             "type": [
@@ -22909,7 +22909,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "When its file was ready for it (RFC 3339); null until then."
+          },
+          "show": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an episode, its show's title."
           },
           "size": {
             "$ref": "#/components/schemas/DownloadSize"
@@ -34666,7 +34674,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "1 to 100000.",
+            "description": "1 to 100000, or null for the default (50).",
             "minimum": 0
           },
           "convert_video": {

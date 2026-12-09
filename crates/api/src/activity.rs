@@ -374,6 +374,9 @@ pub(crate) struct ActivityDownload {
     work: Uuid,
     /// The work's title.
     title: String,
+    /// For an episode, its show's title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    show: Option<String>,
     /// The device it's for, or that took it; null for any of the account's
     /// devices, not yet taken.
     device: Option<ActivityDownloadDevice>,
@@ -387,8 +390,9 @@ pub(crate) struct ActivityDownload {
     bytes: Option<u64>,
     /// How far its device has fetched, in bytes, while collecting.
     fetched_bytes: Option<u64>,
-    /// When it was asked for, and its file made (RFC 3339).
+    /// When it was asked for (RFC 3339).
     asked: String,
+    /// When its file was ready for it (RFC 3339); null until then.
     ready: Option<String>,
 }
 
@@ -438,6 +442,7 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
                 profile: profile_view(profiles.get(&d.profile)?),
                 work: d.work,
                 title: d.title,
+                show: d.show,
                 device: d.device.map(|(id, name)| ActivityDownloadDevice { id, name }),
                 size: DownloadSize::of(d.size),
                 state: DownloadState::of(d.state),

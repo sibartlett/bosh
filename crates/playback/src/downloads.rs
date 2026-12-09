@@ -288,6 +288,8 @@ pub struct Queued {
     pub profile: Uuid,
     pub work: Uuid,
     pub title: String,
+    /// For an episode, its show's title.
+    pub show: Option<String>,
     /// The device it's for, or that took it, with its name; `None` for any
     /// of the account's, not yet taken.
     pub device: Option<(Uuid, String)>,
@@ -815,11 +817,12 @@ impl Downloads {
         .to_string();
         let rows = sqlx::query!(
             r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
-                      IFNULL(w.title, '') AS "title!: String", d.size, d.state, d.asked, d.ready,
-                      d.fetched_to, v.id AS "device?: Uuid", v.name AS "device_name?: String",
+                      IFNULL(w.title, '') AS "title!: String", r.title AS "show?: String",
+                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS "device?: Uuid", v.name AS "device_name?: String",
                       f.progress AS "progress?: f64", f.bytes AS "bytes?: i64"
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
+               LEFT JOIN works r ON r.id = w.root_id AND w.root_id <> w.id
                LEFT JOIN download_files f ON f.id = d.file_id
                LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)
                WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')
@@ -840,6 +843,7 @@ impl Downloads {
                     profile: r.profile,
                     work: r.work,
                     title: r.title,
+                    show: r.show,
                     device: r.device.zip(r.device_name),
                     size: Size::of(&r.size)?,
                     state,

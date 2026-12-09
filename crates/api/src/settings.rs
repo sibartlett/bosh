@@ -11,7 +11,9 @@ use axum::response::{IntoResponse, Response};
 use catalog::{Catalog, CatalogError};
 use context::Zone;
 use i18n::Text;
-use playback::settings::{CONVERSIONS_BUDGET_AT_MOST_GB, STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST};
+use playback::settings::{
+    CONVERSIONS_BUDGET_AT_MOST_GB, CONVERSIONS_BUDGET_GB, STREAMS_AT_MOST, VIDEO_CONVERSIONS_AT_MOST,
+};
 use playback::{PictureSubtitles, SettingsError};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -375,8 +377,10 @@ pub(crate) struct PlaybackSettingsChange {
     convert_video: Option<bool>,
     /// `burn` or `off`.
     picture_subtitles: Option<String>,
-    /// 1 to 100000.
-    conversions_budget_gb: Option<u32>,
+    /// 1 to 100000, or null for the default (50).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<u32>)]
+    conversions_budget_gb: Option<Option<u32>>,
 }
 
 /// A field that may be sent as null: `Some(None)` then, and `None` when
@@ -504,7 +508,7 @@ pub(crate) async fn change_playback(
                 settings.picture_subtitles = pictures;
             }
             if let Some(gb) = change.conversions_budget_gb {
-                settings.conversions_budget_gb = gb;
+                settings.conversions_budget_gb = gb.unwrap_or(CONVERSIONS_BUDGET_GB);
             }
         })
         .await;
