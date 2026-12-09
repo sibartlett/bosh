@@ -50,6 +50,8 @@ struct Server {
     library: Uuid,
     db: db::Db,
     limits: limits::ProfileLimits,
+    targets: targets::Targets,
+    catalog: catalog::Catalog,
 }
 
 /// A server with two accounts and one movie, whose app sockets check their
@@ -155,6 +157,7 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
         Some(within) => api.with_answer_window(within),
         None => api,
     };
+    let kept_catalog = catalog.clone();
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -167,6 +170,7 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
     )
     .with_targets(api.targets().clone())
     .with_session_check(check);
+    let targets = api.targets().clone();
     // Stops from Activity reach the apps playing (web.md#activity).
     tokio::spawn(jellyfin.clone().tell_stops(playback_changes));
     let api = api.with_front(Arc::new({
@@ -190,6 +194,8 @@ async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server
         library: library.library.id,
         db: kept_db,
         limits: profile_limits,
+        targets,
+        catalog: kept_catalog,
     };
     server.alex = server.join("alex").await;
     server
@@ -694,6 +700,67 @@ async fn an_app_stays_a_target_through_what_it_says_again() {
     assert_eq!(muted.status(), StatusCode::BAD_REQUEST);
 }
 
+/// A cast device, idle: the household's, reached by `owner`'s account,
+/// which cast to it, and no profile's until it plays.
+struct CastDevice {
+    owner: Uuid,
+}
+
+impl targets::Target for CastDevice {
+    fn describe(&self) -> targets::Description {
+        targets::Description {
+            name: "Living Room TV".into(),
+            kind: targets::TargetKind::GoogleCast,
+            can: vec![targets::Capability::Play, targets::Capability::Pause, targets::Capability::Stop],
+            profile: None,
+            device: None,
+            browser: None,
+            system: None,
+            app: None,
+        }
+    }
+    fn state(&self) -> targets::TargetState {
+        targets::TargetState::default()
+    }
+    fn reach(&self, who: &targets::Who) -> targets::Reach {
+        if who.account == self.owner { targets::Reach::Yes } else { targets::Reach::Never }
+    }
+    fn send(&self, _: targets::Command, _: targets::Who) -> targets::Sent<'_> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// A cast device the profile's commands reach is listed with the reader as
+/// its user, as Jellyfin's apps show who plays on a session; another
+/// account sees none of it.
+#[tokio::test]
+async fn a_reachable_cast_device_is_listed_as_the_readers() {
+    let s = server().await;
+    let (token, user) = s.sign_in(MOONFIN, "sam").await;
+    let me = json(s.app(MOONFIN, &token, Method::GET, "/Users/Me", None).await).await;
+    let account = sqlx::query_scalar::<_, Uuid>("SELECT account_id FROM profiles WHERE id = ?1")
+        .bind(Uuid::parse_str(&user).unwrap())
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let id = Uuid::from_u128(77);
+    let _cast = s.targets.add(id, Arc::new(CastDevice { owner: account }));
+
+    let sessions = json(s.app(MOONFIN, &token, Method::GET, "/Sessions", None).await).await;
+    let tv = sessions.as_array().unwrap().iter().find(|session| session["Id"] == id.simple().to_string());
+    let tv = tv.unwrap_or_else(|| panic!("the cast device is listed: {sessions}"));
+    shapes::check("SessionInfoDto", tv);
+    assert_eq!(tv["DeviceName"], "Living Room TV");
+    assert_eq!(tv["UserId"], me["Id"]);
+    assert_eq!(tv["UserName"], "sam");
+    assert_eq!(tv["UserName"], me["Name"], "as the user's own name");
+    assert_eq!(tv["SupportsRemoteControl"], true);
+
+    let (theirs, _) = s.sign_in(MOONFIN, "alex").await;
+    let listed = json(s.app(MOONFIN, &theirs, Method::GET, "/Sessions", None).await).await;
+    assert!(listed.as_array().unwrap().iter().all(|session| session["Id"] != id.simple().to_string()), "{listed}");
+}
+
 #[tokio::test]
 async fn another_accounts_apps_are_never_listed_or_reached() {
     let s = server().await;
@@ -875,23 +942,26 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
     assert_eq!(changed["Data"]["ItemsUpdated"], json!([library]));
     assert_eq!(changed["Data"]["ItemsAdded"], json!([]));
 
-    // A work that changed is named; one new to it is added.
-    for (added, list) in [(0_i64, "ItemsUpdated"), (i64::MAX, "ItemsAdded")] {
+    // A work that changed is named; one new to it is added, by the change
+    // number its row in the library was made at, whatever the clock said:
+    // a scan that began long before, written since, adds what it found.
+    for (new, list) in [(false, "ItemsUpdated"), (true, "ItemsAdded")] {
         let mut tx = s.db.write().await.unwrap();
         sqlx::query("UPDATE catalog_seq SET value = value + 1 WHERE id = 1").execute(&mut *tx).await.unwrap();
-        sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq), added = ?2 WHERE id = ?1")
+        sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq), added = 0 WHERE id = ?1")
             .bind(s.work)
-            .bind(added)
             .execute(&mut *tx)
             .await
             .unwrap();
-        // A movie's first copy in this library.
-        sqlx::query("UPDATE library_works SET added = ?2 WHERE work_id = ?1")
-            .bind(s.work)
-            .bind(added)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE library_works SET added = 0,
+                 added_seq = CASE WHEN ?2 THEN (SELECT value FROM catalog_seq) ELSE 0 END WHERE work_id = ?1",
+        )
+        .bind(s.work)
+        .bind(new)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
         tx.commit().await.unwrap();
         s.jellyfin.library_changed(s.library);
         let changed = next_of(&mut moonfin, "LibraryChanged").await;
@@ -913,6 +983,41 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
             break;
         }
     }
+}
+
+/// An app whose socket falls behind the libraries' changes misses none:
+/// each library it sees is told what changed in it.
+#[tokio::test]
+async fn an_app_behind_the_libraries_changes_is_told_of_each() {
+    let s = server().await;
+    let (_, mut moonfin, _) = moonfin(&s).await;
+    let connection: Uuid =
+        sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    let root = s._media.path().join("more");
+    std::fs::create_dir_all(&root).unwrap();
+    let other = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "More".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: root.to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap()
+        .library
+        .id;
+    // More of the first library's changes than a socket keeps, before it
+    // reads any: the other's is told all the same.
+    for _ in 0..200 {
+        s.jellyfin.library_changed(s.library);
+    }
+    let other = other.simple().to_string();
+    let told =
+        until(&mut moonfin, |m| m["MessageType"] == "LibraryChanged" && m["Data"]["CollectionFolders"][0] == other)
+            .await;
+    assert_eq!(told["Data"]["ItemsUpdated"], json!([other]));
 }
 
 #[tokio::test]

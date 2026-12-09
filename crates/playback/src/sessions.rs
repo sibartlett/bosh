@@ -940,9 +940,12 @@ pub struct SubtitlesRead {
     pub complete: bool,
     /// Whether reading stopped at a part of several whose subtitles can't
     /// be read now: read on from `next` later, or past that part
-    /// (`SubtitlesAt { part: next.part + 1, bytes: 0 }`) when they never
-    /// can be.
+    /// (`SubtitlesAt { part: next.part + 1, bytes: 0 }`) once they're no
+    /// longer wanted (`passed`).
     pub failed: bool,
+    /// Whether the play has passed that part: its position is in a later
+    /// one, so the part's subtitles would show no more.
+    pub passed: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -3082,9 +3085,12 @@ impl Playback {
             crate::traffic::name(session.profile, || {
                 session.shown.ready.then(|| crate::traffic::Device::from(&session.shown.client))
             });
-            session.parts.clone()
+            (session.parts.clone(), session.position)
         };
+        let (parts, position) = parts;
         let one = parts.len() == 1;
+        // Whether the play is past the part at `part`: in a later one.
+        let passed = |part: usize| parts.get(part + 1).is_some_and(|next| position >= next.start);
         let mut text = String::new();
         let mut at = from;
         // Read from the start, the answer is WebVTT with its header, even
@@ -3107,7 +3113,13 @@ impl Playback {
                 // be reached for now): read again later.
                 Some(Err(StreamError::NotFound)) if at.bytes > 0 => {
                     begun(&mut text);
-                    return Ok(SubtitlesRead { text, next: at, complete: false, failed: true });
+                    return Ok(SubtitlesRead {
+                        text,
+                        next: at,
+                        complete: false,
+                        failed: true,
+                        passed: passed(at.part),
+                    });
                 }
                 // Another part's: none.
                 Some(Err(StreamError::NotFound)) | None => (String::new(), true),
@@ -3115,7 +3127,13 @@ impl Playback {
                 Some(Err(err)) => {
                     tracing::debug!("a part's subtitles can't be read now: {err:?}");
                     begun(&mut text);
-                    return Ok(SubtitlesRead { text, next: at, complete: false, failed: true });
+                    return Ok(SubtitlesRead {
+                        text,
+                        next: at,
+                        complete: false,
+                        failed: true,
+                        passed: passed(at.part),
+                    });
                 }
             };
             let bytes = u64::try_from(new.len()).unwrap_or(u64::MAX);
@@ -3134,12 +3152,12 @@ impl Playback {
             if !complete {
                 at.bytes = at.bytes.saturating_add(bytes);
                 begun(&mut text);
-                return Ok(SubtitlesRead { text, next: at, complete: false, failed: false });
+                return Ok(SubtitlesRead { text, next: at, complete: false, failed: false, passed: false });
             }
             at = SubtitlesAt { part: at.part + 1, bytes: 0 };
         }
         begun(&mut text);
-        Ok(SubtitlesRead { text, next: at, complete: true, failed: false })
+        Ok(SubtitlesRead { text, next: at, complete: true, failed: false, passed: false })
     }
 
     /// A part's subtitles past their first `after` bytes, and whether

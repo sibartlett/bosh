@@ -288,6 +288,22 @@ async fn an_app_finds_the_server_and_signs_in_with_a_password() {
     let out = s.app(Method::POST, "/Sessions/Logout", None, &token).await;
     assert_eq!(out.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.app(Method::GET, "/Users/Me", None, &token).await.status(), StatusCode::UNAUTHORIZED);
+    let again = s.app(Method::POST, "/Sessions/Logout", None, &token).await;
+    assert_eq!(again.status(), StatusCode::UNAUTHORIZED, "it's gone");
+
+    // An account held for its password: its token does nothing else, but
+    // signs out.
+    let (token, _) = s.sign_in().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE accounts SET password_change_needed = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.app(Method::GET, "/Users/Me", None, &token).await.status(), StatusCode::UNAUTHORIZED);
+    let out = s.app(Method::POST, "/Sessions/Logout", None, &token).await;
+    assert_eq!(out.status(), StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(left, 0);
+    let unsent = s.send(Method::POST, "/Sessions/Logout", None, &[("authorization", APP)]).await;
+    assert_eq!(unsent.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

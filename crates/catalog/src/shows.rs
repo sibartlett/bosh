@@ -751,10 +751,13 @@ pub(crate) async fn tree_availability(
     )
     .fetch_all(&mut **tx)
     .await?;
+    // As a work's row ([`crate::scanned::availability`]): added at a change
+    // number of this write's own.
+    let seq = if rows.is_empty() { 0 } else { next_seq(tx).await? };
     for row in &rows {
         sqlx::query!(
-            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
-             SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5 FROM works WHERE id = ?2
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added, added_seq)
+             SELECT ?1, id, parent_id, root_id, kind, ?3, ?4, ?5, ?6 FROM works WHERE id = ?2
              ON CONFLICT (library_id, work_id) DO UPDATE SET
                  parent_id = excluded.parent_id, root_id = excluded.root_id,
                  copies = excluded.copies, reachable = excluded.reachable, added = excluded.added",
@@ -762,7 +765,8 @@ pub(crate) async fn tree_availability(
             work,
             row.copies,
             row.reachable,
-            row.added
+            row.added,
+            seq
         )
         .execute(&mut **tx)
         .await?;

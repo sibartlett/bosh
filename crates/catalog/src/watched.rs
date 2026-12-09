@@ -154,6 +154,37 @@ impl Catalog {
         self.changes.subscribe()
     }
 
+    /// The profile's change number for its data now (catalog.md#changes):
+    /// what [`Catalog::people_changed_since`] counts from.
+    pub async fn profile_change_number(&self, profile: Uuid) -> Result<i64, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT value AS "v!: i64" FROM profile_seq WHERE profile_id = ?1"#, profile)
+            .fetch_optional(self.db.read())
+            .await?
+            .unwrap_or(0))
+    }
+
+    /// The works whose data `profile` changed after its change `since`
+    /// (their state, or where it is in them), the latest first, `at_most`
+    /// of them: for one who missed some of [`Catalog::people_changes`].
+    pub async fn people_changed_since(
+        &self,
+        profile: Uuid,
+        since: i64,
+        at_most: u32,
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT work_id AS "work!: Uuid" FROM (
+                   SELECT work_id, seq FROM work_states WHERE profile_id = ?1 AND seq > ?2
+                   UNION ALL SELECT work_id, seq FROM progress WHERE profile_id = ?1 AND seq > ?2)
+               GROUP BY work_id ORDER BY MAX(seq) DESC LIMIT ?3"#,
+            profile,
+            since,
+            at_most
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     pub(crate) fn changed(&self, change: PeopleChange) {
         // No one listening is fine: nothing needs telling.
         let _ = self.changes.send(change);

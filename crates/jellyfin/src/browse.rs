@@ -133,21 +133,39 @@ impl Jellyfin {
     }
 }
 
-/// `works` in the order the seed shuffles them (Fisher–Yates, with
-/// SplitMix64).
-pub(crate) fn shuffle<T>(works: &mut [T], seed: u64) {
-    let mut state = seed;
-    let mut next = move || {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = state;
+/// `works` in the order the seed shuffles them: each by a hash of the seed
+/// and its id (SplitMix64), so a work's place among the others is the same
+/// whatever else is listed or left out.
+pub(crate) fn shuffle<T>(works: &mut [T], seed: u64, id: impl Fn(&T) -> Uuid) {
+    let mix = |state: u64| {
+        let mut z = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     };
-    for i in (1..works.len()).rev() {
-        let j = usize::try_from(next() % (i as u64 + 1)).unwrap_or(0);
-        works.swap(i, j);
-    }
+    works.sort_by_cached_key(|w| {
+        let id = id(w);
+        let (high, low) = id.as_u64_pair();
+        (mix(mix(seed ^ high) ^ low), id)
+    });
+}
+
+/// A page of a shuffled listing from `start`, and the total: what `except`
+/// names is taken out after the start alone, so the places before it stay
+/// as the pages before had them. An app that pages by `StartIndex` and
+/// leaves out what it has shown (`ExcludeItemIds`) neither repeats nor
+/// skips a title.
+pub(crate) fn shuffled_page<T>(
+    works: Vec<T>,
+    except: &HashSet<Uuid>,
+    start: usize,
+    limit: usize,
+    id: impl Fn(&T) -> Uuid,
+) -> (Vec<T>, usize) {
+    let start = start.min(works.len());
+    let rest: Vec<T> = works.into_iter().skip(start).filter(|w| !except.contains(&id(w))).collect();
+    let total = start + rest.len();
+    (rest.into_iter().take(limit).collect(), total)
 }
 
 /// The token's shuffle seed for a request: a new shuffle on a first page.
@@ -380,6 +398,9 @@ pub(crate) async fn query(
     };
     let traits = items::Traits::of(q);
     let random = query.sort == WorksSort::Random;
+    // A shuffle leaves out what's excluded once it's shuffled and paged.
+    let except: HashSet<Uuid> =
+        if random { std::mem::take(&mut query.except).into_iter().collect() } else { HashSet::new() };
     if traits.any() {
         query.offset = 0;
         query.limit = catalog::QUERIED_AT_MOST;
@@ -393,12 +414,14 @@ pub(crate) async fn query(
     }
     let mut works: Vec<Listed> = page.items.into_iter().map(listed).collect();
     traits.keep(jellyfin, caller, &mut works).await?;
-    if random {
-        shuffle(&mut works, seed_for(jellyfin, caller, q));
-    }
-    let total = works.len();
+    let (page, total) = if random {
+        shuffle(&mut works, seed_for(jellyfin, caller, q), |w| w.id);
+        shuffled_page(works, &except, start, page_limit(q), |w| w.id)
+    } else {
+        let total = works.len();
+        (works.into_iter().skip(start).take(page_limit(q)).collect(), total)
+    };
     let start = start.min(total);
-    let page: Vec<Listed> = works.into_iter().skip(start).take(page_limit(q)).collect();
     let items = items::build(jellyfin, caller, page, fields).await?;
     Ok(Json(QueryResult::new(items, total, start)))
 }
@@ -608,17 +631,58 @@ mod tests {
 
     #[test]
     fn a_shuffle_is_its_seeds() {
-        let mut one: Vec<u32> = (0..50).collect();
-        let mut two = one.clone();
-        shuffle(&mut one, 7);
-        shuffle(&mut two, 7);
-        assert_eq!(one, two, "the same seed, the same order");
-        assert_ne!(one, (0..50).collect::<Vec<_>>());
-        let mut three: Vec<u32> = (0..50).collect();
-        shuffle(&mut three, 8);
-        assert_ne!(one, three);
+        let ids: Vec<Uuid> = (0..50).map(Uuid::from_u128).collect();
+        let shuffled = |seed: u64, of: &[Uuid]| {
+            let mut works = of.to_vec();
+            shuffle(&mut works, seed, |w| *w);
+            works
+        };
+        let one = shuffled(7, &ids);
+        assert_eq!(one, shuffled(7, &ids), "the same seed, the same order");
+        assert_ne!(one, ids);
+        assert_ne!(one, shuffled(8, &ids));
         let mut sorted = one.clone();
         sorted.sort_unstable();
-        assert_eq!(sorted, (0..50).collect::<Vec<_>>(), "every one, once");
+        assert_eq!(sorted, ids, "every one, once");
+        // A work's place among the others holds with some left out.
+        let fewer: Vec<Uuid> = ids.iter().copied().filter(|id| id.as_u128() % 3 != 0).collect();
+        let kept: Vec<Uuid> = one.iter().copied().filter(|id| id.as_u128() % 3 != 0).collect();
+        assert_eq!(shuffled(7, &fewer), kept);
+    }
+
+    #[test]
+    fn shuffled_pages_neither_repeat_nor_skip_whatever_is_excluded() {
+        let ids: Vec<Uuid> = (0..25).map(Uuid::from_u128).collect();
+        let mut works = ids.clone();
+        shuffle(&mut works, 3, |w| *w);
+        let page = |start: usize, except: &[Uuid]| {
+            shuffled_page(works.clone(), &except.iter().copied().collect(), start, 10, |w| *w)
+        };
+        // Paged by `StartIndex`, with what's shown excluded too.
+        let (first, total) = page(0, &[]);
+        assert_eq!(total, 25);
+        let (second, total) = page(10, &first);
+        assert_eq!((second.as_slice(), total), (&works[10..20], 25), "the next ten, the same total");
+        let shown: Vec<Uuid> = first.iter().chain(&second).copied().collect();
+        let (third, _) = page(20, &shown);
+        assert_eq!(third, &works[20..]);
+        // By `ExcludeItemIds` alone, as Swiftfin pages.
+        let (rest, total) = page(0, &shown);
+        assert_eq!((rest.as_slice(), total), (&works[20..], 5));
+        // Excluded after the start: left out, and the page filled from further on.
+        let (later, total) = page(10, &[works[12]]);
+        assert_eq!(total, 24);
+        assert_eq!(later.len(), 10);
+        assert!(!later.contains(&works[12]) && later.contains(&works[20]));
+    }
+
+    #[test]
+    fn names_split_only_on_pipes_as_jellyfin_does() {
+        // Jellyfin binds `Genres`, `Studios`, `Tags` and `OfficialRatings`
+        // as lists joined by `|` (its web client) or repeated (the Kotlin
+        // and Swift SDKs): a comma is part of a name.
+        let q = Q::from_pairs(&[("Genres", "Action|Comedy"), ("genres", "Sci-Fi"), ("Studios", "Universal, Inc.")]);
+        assert_eq!(q.names("Genres"), ["Action", "Comedy", "Sci-Fi"]);
+        assert_eq!(q.names("Studios"), ["Universal, Inc."]);
     }
 }

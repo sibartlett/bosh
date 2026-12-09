@@ -76,10 +76,6 @@ const SUBTITLES_AT_MOST: usize = 16 * 1024 * 1024;
 const SUBTITLES_WAITED: u32 = 600;
 const SUBTITLES_READS: u32 = 3600;
 const SUBTITLES_EVERY: Duration = Duration::from_secs(1);
-/// Reads in a row a part of several can't be read in (five minutes, past a
-/// transcoder's restart) before its subtitles are passed over, so the next
-/// parts' show.
-const SUBTITLES_PART_FAILS: u32 = 300;
 
 pub(crate) fn routes() -> Router<Jellyfin> {
     // In two parts, each built in its own frame: Windows' main thread has
@@ -1340,8 +1336,7 @@ async fn subtitle_file(
         return Ok(response);
     }
     let sent = text.len();
-    let fails = u32::from(first.failed);
-    let rest = Reading { playback, key: play.key, at: first.next, writer, sent, idle: 0, reads: 0, fails };
+    let rest = Reading { playback, key: play.key, at: passed_over(&first), writer, sent, idle: 0, reads: 0 };
     let body = futures_util::stream::once(std::future::ready(Ok::<Bytes, io::Error>(Bytes::from(text))))
         .chain(futures_util::stream::unfold(Some(rest), read_on));
     *response.body_mut() = HttpBody::from_stream(body);
@@ -1371,8 +1366,18 @@ struct Reading {
     /// Reads in a row that brought nothing new, and reads in all.
     idle: u32,
     reads: u32,
-    /// Reads in a row that stopped at a part that can't be read now.
-    fails: u32,
+}
+
+/// Where reading goes on from: past a part of several whose subtitles
+/// can't be read now once the play has passed it, so the next parts' show;
+/// until then, the same part again, so none is lost while it's wanted.
+fn passed_over(read: &playback::SubtitlesRead) -> SubtitlesAt {
+    if read.failed && read.passed {
+        tracing::warn!(part = read.next.part + 1, "a part's subtitles couldn't be read before the play passed it");
+        SubtitlesAt { part: read.next.part + 1, bytes: 0 }
+    } else {
+        read.next
+    }
 }
 
 /// The cues read since those sent, once there are some; `None` once
@@ -1404,13 +1409,7 @@ async fn read_on(reading: Option<Reading>) -> Option<(Result<Bytes, io::Error>, 
         // Reading moved on, though nothing may be sent of it yet (cues
         // before the place asked for).
         let moved = read.next != reading.at || !read.text.is_empty();
-        reading.at = read.next;
-        reading.fails = if read.failed { reading.fails + 1 } else { 0 };
-        if reading.fails >= SUBTITLES_PART_FAILS {
-            tracing::warn!(part = reading.at.part + 1, "a part's subtitles can't be read: the next part's are read");
-            reading.at = SubtitlesAt { part: reading.at.part + 1, bytes: 0 };
-            reading.fails = 0;
-        }
+        reading.at = passed_over(&read);
         let mut new = reading.writer.write(&read.text);
         cut_to(&mut new, SUBTITLES_AT_MOST - reading.sent);
         // A part that can't be read is passed over by its own count.

@@ -360,6 +360,28 @@ impl Accounts {
         Ok(Some(viewer))
     }
 
+    /// Ends the Jellyfin token `token`, as an app presents it, whatever its
+    /// account's state: an app signs out of an account that's disabled or
+    /// holds for its password too. Its id, if there was one.
+    pub async fn sign_out_jellyfin_token(&self, token: &str) -> Result<Option<Uuid>, AccountsError> {
+        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Ok(None);
+        }
+        let hash = hash_token(&token.to_ascii_lowercase());
+        let mut tx = self.inner.db.write().await?;
+        let ended = sqlx::query_scalar!(
+            r#"DELETE FROM jellyfin_tokens WHERE token_hash = ?1 RETURNING id AS "id!: Uuid""#,
+            hash
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if ended.is_some() {
+            self.sign_ins_may_have_ended();
+        }
+        Ok(ended)
+    }
+
     /// Ends the Jellyfin token with id `id`, if there is one.
     pub async fn end_jellyfin_token(&self, id: Uuid) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
