@@ -822,7 +822,7 @@ function SeasonStatus(props: {
           {props.keeps
             ? t("season.hereLine", { done: props.done, count: props.total, size: bytesWords(bytes) })
             : t("season.downloadedLine", { done: props.done, count: props.total })}
-          {props.coming > 0 && ` ${t("season.moreComing", { count: props.coming })}`}
+          {props.coming > 0 && `. ${t("season.moreComing", { count: props.coming })}`}
         </p>
         <progress className="dl-bar" max={props.total} value={props.done} aria-label={t("season.onThisDevice")} />
       </div>

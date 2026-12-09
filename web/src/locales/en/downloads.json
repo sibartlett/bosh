@@ -68,8 +68,8 @@
     "downloadedLine_other": "{{done, number}} of {{count, number}} episodes downloaded",
     "hereLine_one": "{{done, number}} of {{count, number}} episode on this device · {{size}}",
     "hereLine_other": "{{done, number}} of {{count, number}} episodes on this device · {{size}}",
-    "moreComing_one": "{{count, number}} more coming to this device.",
-    "moreComing_other": "{{count, number}} more coming to this device.",
+    "moreComing_one": "{{count, number}} more coming.",
+    "moreComing_other": "{{count, number}} more coming.",
     "onThisDevice": "Episodes on this device",
     "remove": "Remove season {{number}} from this device"
   },

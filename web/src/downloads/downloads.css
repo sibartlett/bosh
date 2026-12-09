@@ -22,6 +22,14 @@
 .dl-control.is-failed .icon {
   color: var(--color-danger);
 }
+.dl-ring {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .dl-ring circle {
   stroke-width: 2.6;
 }
@@ -99,10 +107,14 @@
   overflow: auto;
 }
 .dl-menu .menu-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 12px;
   padding: 0 4px 4px;
 }
 .dl-menu .menu-top h2 {
+  margin: 0;
   font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.3;
@@ -136,7 +148,7 @@
   color: var(--color-muted);
 }
 /* The sizes: radio rows, the chosen one with a check, the size at the end. */
-.more-menu .dl-opt,
+.dl-menu.more-menu .dl-opt,
 .dl-opt {
   display: grid;
   grid-template-columns: 20px 1fr auto;
@@ -242,7 +254,7 @@
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
-.more-menu .dl-go,
+.dl-menu.more-menu .dl-go,
 .dl-go {
   display: inline-flex;
   align-items: center;
@@ -309,13 +321,13 @@
   padding-top: 6px;
   border-top: 1px solid var(--color-line);
 }
-.more-menu .dl-actions :is(button, a) {
+.dl-menu.more-menu .dl-actions :is(button, a) {
   align-items: center;
 }
 .dl-actions .dl-remove {
   color: var(--color-ink-soft);
 }
-.more-menu .dl-all {
+.dl-menu.more-menu .dl-all {
   display: block;
   margin-top: 4px;
   padding: 10px 12px 4px;
@@ -721,7 +733,7 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
-.more-menu .dl-later,
+.dl-menu.more-menu .dl-later,
 .dl-later {
   display: inline-flex;
   align-items: center;
@@ -757,7 +769,7 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 
 /* ---------- Pieces the mockup draws with its own classes ---------- */
 /* A menu row that acts: Play, Remove, Download again. */
-.more-menu .dl-action,
+.dl-menu.more-menu .dl-action,
 .dl-action {
   display: flex;
   gap: 12px;
@@ -781,18 +793,18 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   outline: 3px solid var(--color-focus);
   outline-offset: -1px;
 }
-.more-menu .dl-action .icon {
+.dl-menu.more-menu .dl-action .icon {
   margin-top: 0;
 }
 .dl-actions .dl-remove .icon {
   color: var(--color-ink-soft);
 }
-.more-menu .dl-go {
+.dl-menu.more-menu .dl-go {
   padding: 0 16px;
   align-items: center;
   justify-content: center;
 }
-.more-menu .dl-later {
+.dl-menu.more-menu .dl-later {
   padding: 0 16px;
   align-items: center;
   justify-content: center;
@@ -827,4 +839,30 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 .dl-offline-app > main {
   flex: 1;
   min-width: 0;
+}
+
+/* A menu's way out, on phones alone (as the mockup's menus). */
+.dl-menu .menu-done {
+  display: none;
+  width: auto;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  font: 500 var(--text-base) var(--font-sans);
+  color: var(--color-primary-strong);
+  cursor: pointer;
+}
+@media (max-width: 680px) {
+  .dl-menu .menu-done {
+    display: inline-flex;
+  }
+}
+.dl-menu.more-menu .dl-go .icon {
+  color: inherit;
+}
+/* The season's menu opens leftward from the bar's end. */
+.season-bar .dl-group .dl-menu {
+  right: 0;
+  left: auto;
 }
