@@ -318,11 +318,14 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   which clears a site's storage; a browser without the private storage,
   file writing, hashes and a service worker. Download sends one to
   another device, and the Downloads page follows the account's other
-  devices' downloads, read only (`GET /api/v1/conversions`): a section
-  per device with when it last checked in, each download's state and
+  devices' downloads, nothing of its own (`GET /api/v1/conversions`, the
+  devices' names and when each last checked in from
+  `GET /api/v1/devices`): a section per device with when it last checked
+  in, each download's state and
   progress (queued, converting, ready, downloading, waiting after its
   file was cleared, on the device, expired, failed), and × to cancel or
-  remove one; no storage, no This device, nothing played. In this
+  remove one (`DELETE /api/v1/conversions/{id}`, with Undo until the page
+  is left); offline, none of it, as it's the server's; no storage, no This device, nothing played. In this
   device's place, what it can do: in Safari on an iPhone or iPad, the
   steps to add Bosh to the Home Screen (Share, then Add to Home Screen,
   then open it there); on a TV, that it can't, and to send downloads to
@@ -336,7 +339,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   the browser is less likely to clear downloads. **Install** opens the
   browser's own prompt where it offers one (`beforeinstallprompt`, kept
   from when it fired); Safari on a Mac gives its step (File › Add to
-  Dock); a browser with neither shows none. Put away, or installed
+  Dock), and says the Dock app keeps downloads of its own, since it has
+  its own storage; a browser with neither shows none. Put away, or installed
   (`appinstalled`), it isn't shown in this browser again (kept in its
   storage).
 - **Choosing**: the size from the ladder (1080p, 720p, 540p, 360p; never
@@ -1356,7 +1360,7 @@ Automation and Notifications Upkeep, with their phases.
 | Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md)) |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
-| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads)) |
+| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads)) |
 | Network | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |

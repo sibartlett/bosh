@@ -932,6 +932,15 @@
         const lastTenet = "Last ran 7:05 PM: Tenet at 720p, for Alex";
         const queue = `<a class="btn quiet small" href="#activity/downloads" aria-label="Converting downloads: see the queue">See the queue</a>`;
         if (TK.scene === "idle") return { ...done("7:05 PM: Tenet at 720p, for Alex") };
+        if (TK.scene === "notranscoder")
+          return {
+            icon: "alert",
+            tone: "problem",
+            state: "Can’t run without the transcoder",
+            line: "Bosh can’t find FFmpeg on this server.",
+            last: lastTenet,
+            actions: `<a class="btn quiet small" href="#settings/playback" aria-label="Converting downloads: transcoder settings">Transcoder settings</a>${queue}`,
+          };
         if (TK.scene === "dlroom")
           return {
             icon: "wait",
@@ -1274,6 +1283,21 @@
     { id: "h4", kind: "scan", at: "2026-11-24T20:30", subject: "TV Shows", sum: "Found 2 new files" },
     { id: "h4b", kind: "watch", at: "2026-11-24T20:35", subject: "", sum: "Counted 3 shows for 2 profiles" },
     { id: "h5", kind: "order", at: "2026-11-24T20:00", subject: "Seek previews", sum: "Put 6,221 videos in order" },
+    {
+      id: "h5b",
+      kind: "dlclear",
+      at: "2026-11-24T20:00",
+      subject: "Heart of the Beast, for Priya",
+      sum: "Cleared after 7 days, 4.7 GB",
+    },
+    {
+      id: "h5c",
+      kind: "dlconvert",
+      at: "2026-11-24T18:52",
+      end: "2026-11-24T19:05",
+      subject: "Tenet at 720p, for Alex",
+      sum: "3.1 GB, made",
+    },
     { id: "h6", kind: "guide", at: "2026-11-24T18:00", subject: "412 channels", sum: "Guide to Dec 1" },
     { id: "h7", kind: "guide", at: "2026-11-24T06:00", subject: "412 channels", sum: "Guide to Nov 30" },
     {
@@ -1346,6 +1370,16 @@
     artwork: () => [
       ["A day", "about 30 pictures"],
       ["Each", "about 1 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    dlconvert: () => [
+      ["A day", "about 4 downloads"],
+      ["Each", "about 14 min"],
+      ["Failed, 7 days", "None"],
+    ],
+    dlclear: () => [
+      ["Runs a day", "24"],
+      ["Freed, 7 days", "11.3 GB"],
       ["Failed, 7 days", "None"],
     ],
     order: () => [
@@ -1478,6 +1512,8 @@
 
   // For Settings → Libraries' line: how seek previews are going.
   window.boshTasks = {
+    // Settings → Playback's space in use follows the scene: nearly full while a download waits for room.
+    scene: () => TK.scene,
     summary: () => {
       if (TK.scene === "idle") return { done: true, text: `Seek previews: all ${num(PREV.total)} made.` };
       if (isPaused("previews"))
@@ -2106,7 +2142,7 @@
   // [asked, profile, title, line, still, device, its icon, state, how far, more]
   const DLQ = [
     [
-      "2026-11-23T21:40",
+      "2026-11-16T21:40",
       "priya",
       "Heart of the Beast",
       "2026 · 1080p · 4.7 GB",
@@ -2185,7 +2221,14 @@
       "queued",
     ],
   ];
-  const dlQueue = () => (ACT.state === "empty" ? [] : DLQ.filter((d) => sees(d[1])));
+  // Nothing running or waiting (Tasks' idle scene) is an empty queue; waiting
+  // for room, nothing converts and The Odyssey waits.
+  const dlQueue = () =>
+    ACT.state === "empty" || TK.scene === "idle"
+      ? []
+      : DLQ.filter((d) => sees(d[1])).map((d) =>
+          TK.scene === "dlroom" && d[7] === "converting" ? [...d.slice(0, 7), "queued"] : d,
+        );
   // Where it is, in a word or two, then the line under it when it adds something.
   function dlState(d) {
     const [, , , , , device, , state, at, more] = d;

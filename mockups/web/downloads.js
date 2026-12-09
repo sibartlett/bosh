@@ -180,8 +180,12 @@
   const forHere = (d) => canKeep() && target(d) === here();
   // What a season counts: this device's downloads, or, where this device
   // can't keep any (a TV), every device's.
-  const counted = (d) => !["expired", "failed"].includes(d.state) && (forHere(d) || !canKeep());
-  const find = (key) => downloads.find((d) => d.key === key && forHere(d)) || downloads.find((d) => d.key === key);
+  // Still on its way: × cancels it. Otherwise × removes it from its device.
+  const PENDING = ["queued", "converting", "ready", "collecting", "room", "waiting"];
+  // One removed on the Downloads page (still drawn there, with Undo) is gone everywhere else.
+  const counted = (d) => !d.gone && !["expired", "failed"].includes(d.state) && (forHere(d) || !canKeep());
+  const find = (key) =>
+    downloads.find((d) => !d.gone && d.key === key && forHere(d)) || downloads.find((d) => !d.gone && d.key === key);
   // What a download is: its title, its line, its picture, its length.
   function info(d) {
     const [id, season, n] = d.key.split("/");
@@ -267,6 +271,9 @@
       // Its file was cleared before its device came for it (after 7 days, or
       // to make room for newer ones): made again when the device opens Bosh.
       case "waiting":
+        // This device is the one opening Bosh: it's queued again at once.
+        if (mine)
+          return { icon: ic("clock"), label: "Queued", line: "Its file was cleared, so it’s being made again." };
         return {
           icon: ic("clock"),
           label: d.device === "any" ? "Waiting for a device" : `Waiting for ${who}`,
@@ -333,7 +340,9 @@
     if (!keys.length) return "";
     const mine = keys.map((k) => downloads.find((d) => d.key === k && counted(d))).filter(Boolean);
     const here_ = mine.filter((d) => d.state === "on_device").length;
-    const coming = mine.filter((d) => ["queued", "converting", "collecting", "ready", "room"].includes(d.state)).length;
+    const coming = mine.filter((d) =>
+      ["queued", "converting", "collecting", "ready", "room", "waiting"].includes(d.state),
+    ).length;
     const name = `season ${number}`;
     if (!mine.length)
       return `<button type="button" class="sheet-secondary dl-control dl-season" data-dl-open="${showObj.id}/${number}" aria-haspopup="dialog" aria-label="Download ${name}">${ic("download")}<span>Download ${name}</span></button>`;
@@ -581,15 +590,16 @@
       // Another device's, from where this one can't keep any: the row stays
       // until the page is left, saying so, with Undo (a TV's remote presses
       // OK easily, and the download can only be asked for again).
-      if (!canKeep()) {
+      const word = PENDING.includes(d.state) ? "Canceled" : "Removed";
+      if (!canKeep() && location.hash.startsWith("#downloads")) {
         d.gone = true;
-        redraw(`${d.state === "on_device" ? "Removed" : "Canceled"} ${fullName(d)}. Undo is beside it.`, key);
+        redraw(`${word} ${fullName(d)}. Undo is beside it.`, key);
         document.querySelector(`[data-dl-undo="${d.id}"]`)?.focus();
         return;
       }
       downloads.splice(downloads.indexOf(d), 1);
       menu().hidePopover();
-      redraw(d.state === "on_device" ? `Removed ${fullName(d)}.` : `Canceled ${fullName(d)}.`, key);
+      redraw(`${word} ${fullName(d)}.`, key);
       return;
     }
     const undo = e.target.closest("[data-dl-undo]");
@@ -765,7 +775,11 @@
       installHow === "mac-safari"
         ? `<p class="dl-tip-how">In Safari’s menu bar, choose <b>File</b> › <b>Add to Dock</b>.</p>`
         : `<button type="button" class="btn secondary small" data-dl-install>Install</button>`;
-    return `<aside class="dl-tip" aria-labelledby="dl-tip-h">${appIcon}<div class="dl-tip-body"><h2 id="dl-tip-h">${title}</h2><p>Once it’s installed, this browser is less likely to clear your downloads.</p>${how}</div><button type="button" class="dl-x" data-dl-tip-off aria-label="Not now: ${title}" title="Not now">${ic("close")}</button></aside>`;
+    return `<aside class="dl-tip" aria-labelledby="dl-tip-h">${appIcon}<div class="dl-tip-body"><h2 id="dl-tip-h">${title}</h2><p>${
+      installHow === "mac-safari"
+        ? "Safari clears what a site keeps after a week away; the Dock app keeps its own downloads, made again there."
+        : "Once it’s installed, this browser is less likely to clear your downloads."
+    }</p>${how}</div><button type="button" class="dl-x" data-dl-tip-off aria-label="Not now: ${title}" title="Not now">${ic("close")}</button></aside>`;
   }
   document.addEventListener("click", (e) => {
     const off = e.target.closest("[data-dl-tip-off]");
@@ -799,9 +813,8 @@
       case "converting":
         return `Converting ${d.pct}% · ${d.left}`;
       case "ready":
-        return d.device === "any"
-          ? "Ready · the first device to open Bosh takes it"
-          : "Ready · it comes when Bosh opens there";
+        // Any device's group already says the first to open Bosh takes it.
+        return d.device === "any" ? "Ready" : "Ready · it comes when Bosh opens there";
       case "collecting":
         return `Downloading ${d.pct}%`;
       case "room":
@@ -813,11 +826,9 @@
       case "expired":
         return "Expired: it hadn’t reached Bosh for 30 days";
       default:
-        return words(d).line;
+        return d.reason;
     }
   }
-  // Still on its way: × cancels it. Otherwise × removes it from its device.
-  const PENDING = ["queued", "converting", "ready", "collecting", "room", "waiting"];
   function renderElsewhere(view) {
     const order = ["queued", "converting", "waiting", "ready", "collecting", "room", "on_device", "expired", "failed"];
     const groups = [...Object.keys(devices), "any"]
@@ -826,36 +837,43 @@
         list: downloads.filter((d) => target(d) === id).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state)),
       }))
       .filter((g) => g.list.length);
-    const body = groups.length
-      ? groups
-          .map(
-            (g) =>
-              `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)} <span class="dl-count">${g.list.length}</span></h2>${
-                g.id === "any"
-                  ? '<p class="dl-section-line">The first of your devices to open Bosh takes these.</p>'
-                  : SEEN[g.id]
-                    ? `<p class="dl-section-line">${SEEN[g.id]}.</p>`
-                    : ""
-              }<ul class="dl-list">${g.list
-                .map((d) => {
-                  const under = PENDING.includes(d.state);
-                  const where = g.id === "any" ? "" : ` for ${devices[g.id].name.split(" · ")[0]}`;
-                  return d.gone
-                    ? row(d, {
-                        withShow: true,
-                        state: under ? "Canceled" : "Removed · it goes when Bosh opens there",
-                        end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo: ${esc(fullName(d))}">Undo</button>`,
-                      })
-                    : row(d, {
-                        withShow: true,
-                        state: esc(elsewhereWords(d)),
-                        end: removeButton(d, under ? "Cancel" : "Remove", where),
-                      });
-                })
-                .join("")}</ul></section>`,
-          )
-          .join("")
-      : `<p class="dl-none">None of your devices has downloads yet.</p>`;
+    // Offline, what other devices have is the server's to say: none of it shows.
+    const body = offline
+      ? `<p class="dl-none">Simon’s server can’t be reached, so your devices’ downloads can’t be shown.</p>`
+      : groups.length
+        ? groups
+            .map(
+              (g) =>
+                `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)} <span class="dl-count">${g.list.length}</span></h2>${
+                  g.id === "any"
+                    ? '<p class="dl-section-line">The first of your devices to open Bosh takes these.</p>'
+                    : SEEN[g.id]
+                      ? `<p class="dl-section-line">${SEEN[g.id]}.</p>`
+                      : ""
+                }<ul class="dl-list">${g.list
+                  .map((d) => {
+                    const under = PENDING.includes(d.state);
+                    const where = g.id === "any" ? "" : ` for ${devices[g.id].name.split(" · ")[0]}`;
+                    return d.gone
+                      ? row(d, {
+                          withShow: true,
+                          state: under
+                            ? "Canceled"
+                            : d.state === "on_device"
+                              ? "Removed · it goes when Bosh opens there"
+                              : "Removed",
+                          end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo: ${esc(fullName(d))}">Undo</button>`,
+                        })
+                      : row(d, {
+                          withShow: true,
+                          state: esc(elsewhereWords(d)),
+                          end: removeButton(d, under ? "Cancel" : "Remove", where),
+                        });
+                  })
+                  .join("")}</ul></section>`,
+            )
+            .join("")
+        : `<p class="dl-none">None of your devices has downloads yet.</p>`;
     view.innerHTML = `<div class="adm dl-page is-elsewhere"><div class="dl-head"><h1 tabindex="-1">Downloads</h1></div>${herePanel()}${body}</div>`;
   }
 
@@ -879,7 +897,7 @@
     const mine = downloads.filter(forHere);
     const onDevice = mine.filter((d) => d.state === "on_device");
     // By stage: the one coming in, those ready behind it, then the server's.
-    const stage = ["collecting", "room", "ready", "converting", "queued"];
+    const stage = ["collecting", "room", "ready", "converting", "queued", "waiting"];
     const coming = mine
       .filter((d) => stage.includes(d.state))
       .sort((a, b) => stage.indexOf(a.state) - stage.indexOf(b.state));

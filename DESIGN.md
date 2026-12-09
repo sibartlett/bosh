@@ -1794,7 +1794,9 @@ the list's measure (52rem); no lede:
   sit in the Dock or on the Home screen, "Install Bosh as an app" ("Add
   Bosh to your Home screen" on Android, "Add Bosh to your Dock" in
   Safari), one line on why, "Once it's installed, this browser is less
-  likely to clear your downloads.", then **Install** (secondary, small), which
+  likely to clear your downloads." (in Safari, whose Dock app keeps its
+  own storage: "Safari clears what a site keeps after a week away; the
+  Dock app keeps its own downloads, made again there."), then **Install** (secondary, small), which
   opens the browser's own prompt (`beforeinstallprompt`), or in Safari
   on a Mac the step itself: "In Safari's menu bar, choose **File** ›
   **Add to Dock**." × at its end puts it away for this browser, named
@@ -1807,7 +1809,10 @@ the list's measure (52rem); no lede:
   say "Waiting · it downloads once the one before it is done", never a
   bar at 0; those still on the server say "Queued to be converted on the
   server." or how far converting has got. The section runs by stage: the
-  one coming in, those waiting behind it, converting, queued. An episode here, outside its show's group, is named by its
+  one coming in, those waiting behind it, converting, queued. One whose
+  file was cleared before it came is queued again as this device opens
+  Bosh: "Queued", "Its file was cleared, so it's being made again." An
+  episode here, outside its show's group, is named by its
   show and code ("Slow Horses · S5 E4"), its name first in the line
   under it ("Missiles · Downloading…"). Short of room, the row says so
   and the free figure in the storage panel turns `caution` (`?dl=room`).
@@ -1870,7 +1875,8 @@ device, Coming or Remove all, and rows don't open a menu or play.
 - **A row** is the page's row, with the device left out of its words, as
   the heading says it: "Queued on the server", "Converting 42% · about
   12 min" and "Downloading 35%" with the thin bar,
-  "Ready · it comes when Bosh opens there", "Cleared before it came ·
+  "Ready · it comes when Bosh opens there" ("Ready" alone under Any of
+  your devices, whose line says the rest), "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
   "Expired: it hadn't reached Bosh for 30 days", a failure's reason in
   `danger`. Episodes name their show. × at the end cancels one under
@@ -1878,10 +1884,16 @@ device, Coming or Remove all, and rows don't open a menu or play.
   next checks in), named with the device ("Cancel: Slow Horses S5 E6 for
   iPhone"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
-  goes when Bosh opens there"), and **Undo** (quiet, small) where × was,
+  goes when Bosh opens there" for one on its device, "Removed" for one
+  ended), and **Undo** (quiet, small) where × was,
   which takes focus. A TV's remote presses OK easily, and a download
-  canceled can only be asked for again. Nothing else: asking again is
-  Download on the title.
+  canceled can only be asked for again. Elsewhere (a title's Download
+  menu) Cancel and Remove act at once, as on any device. Nothing else:
+  asking again is Download on the title.
+- **Offline**, the other devices' downloads are the server's to say: the
+  panel stays and one `muted` line replaces the list, "Simon's server
+  can't be reached, so your devices' downloads can't be shown."
+
 - **None yet** (`?tv&dl=empty`): under the panel, one `muted` line, "None
   of your devices has downloads yet." The panel already says how to send
   one.
@@ -1897,8 +1909,11 @@ in the data folder until their devices collect them. When it's full, the
 oldest are cleared and made again when asked." Under it, what's in use, tabular ("**12.4 GB** in use now.") and
 **See the queue in Activity**. Set below what's in use, that line turns
 `caution` with the alert icon: "12.4 GB is in use now, so the oldest
-ready downloads are cleared within the hour." Out of range, the field's
-error: "Enter from 1 GB to 100 TB." Changed, **Use the default, 50 GB**
+ready downloads are cleared within the hour." It's kept in whole
+gigabytes, as the server keeps it (a TB figure takes three decimals,
+rounded to the GB). Changing the unit shows the same space in it and
+saves nothing. Out of range, the field's error: "Enter from 1 GB to 100
+TB." Changed, **Use the default, 50 GB**
 (quiet) follows. The area's line becomes "How media plays on each
 device, and what's converted for it."
 
@@ -2612,7 +2627,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   (`?tasks=dlroom`); its actions end with **See the queue** (Activity →
   Downloads) before Past runs. Clearing up says what it last freed ("Last
   ran 8:00 PM: cleared Heart of the Beast after 7 days, 4.7 GB"). Neither
-  has Pause. Kinds built later (intro
+  has Pause. Without the transcoder, Converting downloads says it can't
+  run, as Seek previews does. Kinds built later (intro
   and credits markers, chapter pictures, subtitles) join as rows.
   Ordering background work and Counting what's been watched have no row:
   they decide nothing the owner does, so their runs show only in Past

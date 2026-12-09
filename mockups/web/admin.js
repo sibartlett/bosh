@@ -359,7 +359,7 @@
     confirmPanel: (...a) => confirmPanel(...a),
     historyKept: () => S.server.history,
     // The space for converted downloads, for Activity → Downloads' strip.
-    downloadsSpace: () => ({ used: BUDGET_USED, budget: budgetText(S.pb.budget) }),
+    downloadsSpace: () => ({ used: budgetUsed(), budget: budgetText(S.pb.budget) }),
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
     // Draws the administrator's indicator again, after another file changes what needs doing.
@@ -1044,7 +1044,8 @@
   // The space converted downloads may take in the data folder: 1 GB to 100 TB,
   // in decimal units, as GB or TB. Past it, the oldest ready ones no device is
   // collecting are cleared, and made again when their device asks.
-  const BUDGET_USED = 12.4;
+  // In use now: nearly all of it while a download waits for room (Tasks' scene).
+  const budgetUsed = () => (window.boshTasks?.scene?.() === "dlroom" ? 48.8 : 12.4);
   const budgetText = (gbs) => (gbs >= 1000 ? `${+(gbs / 1000).toFixed(2)} TB` : `${+gbs.toFixed(1)} GB`);
   function saveBudget(gbs, unit, focusId) {
     Object.assign(S.pb, { budget: gbs, budgetUnit: unit });
@@ -1056,13 +1057,13 @@
   function budgetSection() {
     const pb = S.pb;
     const shown = pb.budgetUnit === "TB" ? +(pb.budget / 1000).toFixed(3) : pb.budget;
-    const under = pb.budget < BUDGET_USED;
+    const under = pb.budget < budgetUsed();
     return `<section class="pb-section" aria-labelledby="dlb-h">
         <div class="pb-head"><h2 id="dlb-h">Downloads</h2>${savedMark("budget")}</div>
         <div class="field pb-budget"><label for="pb-budget">Space for converted downloads</label>
-          <div class="unit-field"><input id="pb-budget" type="number" inputmode="decimal" min="0" step="any" value="${shown}" aria-describedby="pb-budget-hint"><div class="control"><select id="pb-budget-unit" aria-label="Unit"><option${pb.budgetUnit === "GB" ? " selected" : ""}>GB</option><option${pb.budgetUnit === "TB" ? " selected" : ""}>TB</option></select>${svg("down", "chev")}</div></div>
+          <div class="unit-field"><input id="pb-budget" type="number" inputmode="decimal" min="0" step="${pb.budgetUnit === "TB" ? "0.001" : "1"}" value="${shown}" aria-describedby="pb-budget-hint"><div class="control"><select id="pb-budget-unit" aria-label="Unit"><option${pb.budgetUnit === "GB" ? " selected" : ""}>GB</option><option${pb.budgetUnit === "TB" ? " selected" : ""}>TB</option></select>${svg("down", "chev")}</div></div>
           <p class="hint" id="pb-budget-hint">Converted downloads wait in the data folder until their devices collect them. When it’s full, the oldest are cleared and made again when asked.</p>
-          <p class="pb-budget-use${under ? " is-under" : ""}" id="pb-budget-use">${under ? `${svg("alert")}<span>${BUDGET_USED} GB is in use now, so the oldest ready downloads are cleared within the hour.</span>` : `<span><b>${BUDGET_USED} GB</b> in use now.</span>`} <a href="#activity/downloads">See the queue in Activity</a></p>
+          <p class="pb-budget-use${under ? " is-under" : ""}" id="pb-budget-use">${under ? `${svg("alert")}<span>${budgetUsed()} GB is in use now, so the oldest ready downloads are cleared within the hour.</span>` : `<span><b>${budgetUsed()} GB</b> in use now.</span>`} <a href="#activity/downloads">See the queue in Activity</a></p>
         </div>
         ${pb.budget !== 50 ? '<button type="button" class="btn quiet" data-budget-default>Use the default, 50 GB</button>' : ""}
       </section>`;
@@ -2344,7 +2345,15 @@
     if (t.id === "pb-budget" || t.id === "pb-budget-unit") {
       const input = view.querySelector("#pb-budget");
       const unit = view.querySelector("#pb-budget-unit").value;
-      const gbs = Number(input.value) * (unit === "TB" ? 1000 : 1);
+      // A new unit shows the same space in it, and changes nothing.
+      if (t.id === "pb-budget-unit") {
+        S.pb.budgetUnit = unit;
+        input.value = unit === "TB" ? +(S.pb.budget / 1000).toFixed(3) : S.pb.budget;
+        input.step = unit === "TB" ? "0.001" : "1";
+        return;
+      }
+      // Kept in whole gigabytes, as the server keeps it.
+      const gbs = Math.round(Number(input.value) * (unit === "TB" ? 1000 : 1));
       const field = input.closest(".field");
       field.querySelector(".field-error")?.remove();
       if (!input.value || !(gbs >= 1 && gbs <= 100000)) {
