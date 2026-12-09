@@ -120,14 +120,17 @@ owner does.
   and more than 64 in all. A network is private only when all of it lies
   in one private block (this computer, 10/8, 172.16/12, 192.168/16,
   link-local, 100.64/10, fc00::/7): `10.0.0.0/1` is mostly the internet.
-- **One on the internet** (any that isn't private) asks again: the server
+- **One on the internet** (any that isn't private, nor inside the home's
+  own networks, as its global IPv6 prefix is) asks again: the server
   refuses it (`on_the_internet`, [api.md](api.md#errors)) until the request
   says the owner confirmed, and keeps who did and when.
-- **The suggestion**: the first nearby peer (this computer, a local
-  network or 100.64.0.0/10) to send forwarded headers while not on the
-  list is noticed once a run, as the log says, and Settings suggests
-  trusting it until it's trusted. Each entry's last request is kept in
-  memory: a restart starts it again.
+- **The suggestion**: the peer the owner's own request came from, when
+  it's nearby (this computer, a local network or 100.64.0.0/10), sent
+  forwarded headers and isn't on the list; else the first nearby peer to
+  do so this run, noticed once, as the log says. Settings suggests
+  trusting it until it's trusted; any device nearby can send the headers,
+  so the owner trusts only one they know is their proxy. Each entry's
+  last request is kept in memory: a restart starts it again.
 - **How this request was seen**: Settings shows the browser's own address
   as the server believes it, and the proxy it came through.
 

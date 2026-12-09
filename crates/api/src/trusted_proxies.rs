@@ -155,12 +155,16 @@ fn proxies_of(state: &AppState) -> Result<Proxies, Box<Response>> {
         .ok_or_else(|| Box::new(ApiError::new(ErrorCode::Unavailable, "proxies.unavailable").into_response()))
 }
 
-/// Whether `viewer` is the owner's.
+/// Whether `viewer` is the owner: the profile, not just the account
+/// (accounts.md#roles).
 async fn owners(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
-    state.accounts.is_owners(viewer.account).await.map_err(|err| {
-        tracing::error!("an account couldn't be read: {err}");
-        Box::new(ApiError::new(ErrorCode::Internal, "proxies.unreadable").into_response())
-    })
+    match state.accounts.me(viewer.account, viewer.profile).await {
+        Ok(me) => Ok(me.is_some_and(|me| me.role == accounts::Role::Owner)),
+        Err(err) => {
+            tracing::error!("an account couldn't be read: {err}");
+            Err(Box::new(ApiError::new(ErrorCode::Internal, "proxies.unreadable").into_response()))
+        }
+    }
 }
 
 /// The home's networks, which no entry may hold: the server's own private
@@ -198,29 +202,40 @@ fn place_of_network(network: &Network, home: &places::Home) -> ProxyPlace {
     if network.is_one() {
         return place_of_ip(network.address(), home);
     }
-    let in_home = || {
-        network.is_link_local()
-            || home.subnets.iter().filter_map(|s| Network::new(s.address, s.prefix)).any(|s| s.holds(network))
-    };
+    // Inside one of the home's networks (not a container's bridge), its
+    // global IPv6 prefix included.
+    let in_home = || network.is_link_local() || home_networks(home).iter().any(|h| h.holds(network));
     if network.is_loopback() {
         ProxyPlace::ThisComputer
     } else if network.is_tailscale() {
         ProxyPlace::Tailscale
-    } else if network.is_public() {
-        ProxyPlace::Internet
     } else if in_home() {
         ProxyPlace::Home
+    } else if network.is_public() {
+        ProxyPlace::Internet
     } else {
         ProxyPlace::Private
     }
+}
+
+/// The proxy to suggest: the one this request came through, when it's
+/// nearby, not named and sent forwarded headers (the owner's own proxy,
+/// surely); else the one noticed this run.
+fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap) -> Option<IpAddr> {
+    let own = client
+        .address
+        .filter(|ip| client.via.is_none() && proxies::nearby(*ip) && proxies::forwards(headers))
+        .filter(|ip| !proxies.trusted().contains(*ip));
+    own.or_else(|| proxies.noticed())
 }
 
 fn address(ip: IpAddr, home: &places::Home) -> ProxyAddress {
     ProxyAddress { address: ip.to_string(), place: place_of_ip(ip, home) }
 }
 
-/// The list as `owner` (whether the one asking is the owner) sees it.
-async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client) -> Response {
+/// The list as `owner` (whether the one asking is the owner) sees it, for
+/// a request with `headers` from `client`.
+async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client, headers: &HeaderMap) -> Response {
     let home = crate::places::home(state);
     let owner_name = state.accounts.owner_name().await.unwrap_or_else(|err| {
         tracing::warn!("the owner's name couldn't be read: {err}");
@@ -260,7 +275,7 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client)
         changes: owner && set_by.is_none(),
         owner: owner_name,
         proxies: listed,
-        suggested: proxies.noticed().map(|ip| address(ip, &home)),
+        suggested: suggested(proxies, client, headers).map(|ip| address(ip, &home)),
         you,
     })
     .into_response()
@@ -284,7 +299,7 @@ pub(crate) async fn get_proxies(State(state): State<AppState>, headers: HeaderMa
     let viewer = take!(admin(&state, &headers).await);
     let proxies = take!(proxies_of(&state));
     let owner = take!(owners(&state, &viewer).await);
-    view(&state, &proxies, owner, &client).await
+    view(&state, &proxies, owner, &client, &headers).await
 }
 
 /// Trusts more reverse proxies, for the owner alone. Refused, with the
@@ -324,7 +339,9 @@ pub(crate) async fn add_proxies(
     match proxies.add(&body.add, &home, internet, state.context.now_ms()).await {
         Ok(added) => {
             changed(&viewer, &client, "added", &added, &proxies);
-            view(&state, &proxies, true, &client).await
+            // Seen again as the list now names proxies.
+            let client = proxies.client(client.peer(), &headers);
+            view(&state, &proxies, true, &client, &headers).await
         }
         Err(err) => proxies_error(err),
     }
@@ -360,7 +377,8 @@ pub(crate) async fn remove_proxy(
     match proxies.remove(&query.network).await {
         Ok(removed) => {
             changed(&viewer, &client, "removed", &[removed], &proxies);
-            view(&state, &proxies, true, &client).await
+            let client = proxies.client(client.peer(), &headers);
+            view(&state, &proxies, true, &client, &headers).await
         }
         Err(err) => proxies_error(err),
     }

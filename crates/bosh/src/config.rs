@@ -174,9 +174,16 @@ fn trusted_proxies(
     env: Option<&str>,
     listed: Option<&[String]>,
 ) -> Result<Option<(proxies::Trusted, proxies::SetBy)>, ConfigError> {
-    if let Some(given) = given.filter(|list| !list.trim().is_empty()) {
-        let set_by = if env == Some(given) { proxies::SetBy::Environment } else { proxies::SetBy::Flag };
-        return Ok(Some((proxies::Trusted::parse(given)?, set_by)));
+    // clap gives the environment's value as the flag's when no flag is
+    // passed; a flag passed empty sets nothing, so the environment's does.
+    let named = |list: &&str| !list.trim().is_empty();
+    let set = match (given.filter(named), env.filter(named)) {
+        (Some(given), env) if env != Some(given) => Some((given, proxies::SetBy::Flag)),
+        (_, Some(env)) => Some((env, proxies::SetBy::Environment)),
+        (given, None) => given.map(|given| (given, proxies::SetBy::Flag)),
+    };
+    if let Some((list, set_by)) = set {
+        return Ok(Some((proxies::Trusted::parse(list)?, set_by)));
     }
     match listed {
         Some(listed) if !listed.is_empty() => {
@@ -350,6 +357,12 @@ mod tests {
         assert_eq!(trusted_proxies(Some("::1"), Some("::1"), None).unwrap(), Some((list, SetBy::Environment)));
         assert_eq!(trusted_proxies(Some(" "), Some(" "), None).unwrap(), None, "an empty one names none");
         assert_eq!(trusted_proxies(None, None, Some(&[])).unwrap(), None);
+        let env = proxies::Trusted::parse("10.0.0.2").unwrap();
+        assert_eq!(
+            trusted_proxies(Some(""), Some("10.0.0.2"), None).unwrap(),
+            Some((env, SetBy::Environment)),
+            "a flag passed empty leaves the environment's"
+        );
         let empty = Flags { trusted_proxies: Some(String::new()), ..flags(dir.path()) };
         assert_eq!(Config::resolve(&empty).unwrap().trusted_proxies, Some(file), "the file's, then");
         let bad = Flags { trusted_proxies: Some("10.0.0.0/8, proxy.example.org".into()), ..flags(dir.path()) };

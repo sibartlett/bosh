@@ -137,8 +137,13 @@ function Body({ proxies, setSaved }: { proxies: Proxies; setSaved: (saved: boole
   };
   const fieldSent = add.variables?.from === "field";
   const error = empty ? t("network.proxies.empty") : fieldSent && !asking ? fieldError(add.error, "add") : undefined;
-  const otherFailure =
-    add.error != null && !aboutFields(add.error) && !onTheInternet(add.error) ? asError(add.error) : null;
+  // A reason the suggestion's Trust was refused has no field to sit beside.
+  const suggestionRefused = fieldSent ? undefined : fieldError(add.error, "add");
+  const otherFailure = suggestionRefused
+    ? new Error(suggestionRefused)
+    : add.error != null && !aboutFields(add.error) && !onTheInternet(add.error)
+      ? asError(add.error)
+      : null;
   const askingRemove = (proxy: Proxy) => (proxy.last_request != null ? setStopping(proxy) : remove.mutate(proxy));
   return (
     <div className="flex flex-col gap-4">

@@ -60,10 +60,14 @@ pub(crate) async fn add(db: &Db, added: &[Kept], now: i64) -> Result<(), StoreEr
     Ok(())
 }
 
+/// Takes `network` off, in every row naming it however it's written (a row
+/// written by hand may say `127.0.0.1/32`).
 pub(crate) async fn remove(db: &Db, network: &Network) -> Result<(), StoreError> {
-    let network = network.to_string();
     let mut tx = db.write().await?;
-    sqlx::query!("DELETE FROM proxies_trusted WHERE network = ?1", network).execute(&mut *tx).await?;
+    let rows = sqlx::query!("SELECT network FROM proxies_trusted").fetch_all(&mut *tx).await?;
+    for row in rows.into_iter().filter(|row| row.network.parse::<Network>().is_ok_and(|n| n == *network)) {
+        sqlx::query!("DELETE FROM proxies_trusted WHERE network = ?1", row.network).execute(&mut *tx).await?;
+    }
     tx.commit().await?;
     Ok(())
 }

@@ -106,7 +106,11 @@ impl Home {
 /// Whether an interface named `name` is a bridge for containers or virtual
 /// machines, as Docker, Podman, libvirt and LXD name theirs.
 fn is_bridge(name: &str) -> bool {
-    ["docker", "br-", "virbr", "podman", "cni", "lxdbr", "lxcbr"].iter().any(|start| name.starts_with(start))
+    // Docker names a network's bridge `br-` and 12 hex digits of its id; a
+    // LAN bridge such as OpenWrt's `br-lan` isn't one.
+    let docker_network =
+        name.strip_prefix("br-").is_some_and(|id| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+    docker_network || ["docker", "virbr", "podman", "cni", "lxdbr", "lxcbr"].iter().any(|start| name.starts_with(start))
 }
 
 /// Whether `own` (not loopback) are all a bridge network's, as a
@@ -164,6 +168,16 @@ pub fn network(ip: IpAddr, home: &Home) -> Network {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_bridge_is_a_containers_or_a_virtual_machines_not_the_lan() {
+        for name in ["docker0", "br-0123456789ab", "virbr0", "podman0", "cni0", "lxdbr0", "lxcbr0"] {
+            assert!(super::is_bridge(name), "{name}");
+        }
+        for name in ["br-lan", "br-home", "br0", "eth0", "en0"] {
+            assert!(!super::is_bridge(name), "{name}");
+        }
+    }
+
     use super::*;
 
     fn ip(s: &str) -> IpAddr {

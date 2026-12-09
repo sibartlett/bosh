@@ -74,8 +74,15 @@ impl Network {
     }
 
     /// `address`'s network of `prefix` bits; none for a prefix too long.
+    /// An IPv4-mapped address with a prefix of 96 or more is its IPv4
+    /// network, as when it's parsed.
     pub fn new(address: IpAddr, prefix: u8) -> Option<Self> {
-        let address = address.to_canonical();
+        let (address, prefix) = match address {
+            IpAddr::V6(v6) if prefix >= 96 => {
+                v6.to_ipv4_mapped().map_or((address, prefix), |v4| (IpAddr::V4(v4), prefix - 96))
+            }
+            _ => (address, prefix),
+        };
         let address = match address {
             IpAddr::V4(v4) if prefix <= 32 => IpAddr::V4(mask_v4(u32::from(v4), prefix).into()),
             IpAddr::V6(v6) if prefix <= 128 => IpAddr::V6(mask_v6(u128::from(v6), prefix).into()),
@@ -187,11 +194,6 @@ impl Trusted {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-
-    /// Where in the list the first named network `ip` is in is.
-    fn holding(&self, ip: IpAddr) -> Option<usize> {
-        self.0.iter().position(|network| network.contains(ip))
     }
 }
 
@@ -382,7 +384,9 @@ impl Proxies {
         let db = self.writable()?;
         let _changing = self.0.changing.lock().await;
         let new = check::read_new(typed, &self.trusted(), home).map_err(ProxiesError::Refused)?;
-        let public: Vec<Network> = new.iter().filter(|n| n.is_public()).copied().collect();
+        // The home's own global IPv6 prefix is public, but not the internet.
+        let on_the_internet = |n: &Network| n.is_public() && !home.iter().any(|h| h.holds(n));
+        let public: Vec<Network> = new.iter().filter(|n| on_the_internet(n)).copied().collect();
         if !public.is_empty() && internet.is_none() {
             return Err(ProxiesError::OnTheInternet(public));
         }
@@ -390,7 +394,7 @@ impl Proxies {
             .iter()
             .map(|network| store::Kept {
                 network: *network,
-                confirmed: internet.filter(|_| network.is_public()).map(|by| Confirmed { by, at: now }),
+                confirmed: internet.filter(|_| on_the_internet(network)).map(|by| Confirmed { by, at: now }),
             })
             .collect();
         store::add(db, &kept, now).await?;
@@ -410,6 +414,40 @@ impl Proxies {
         store::remove(db, &network).await?;
         self.reload(db).await?;
         Ok(network)
+    }
+
+    /// The client of a connection from `peer` with `headers`, as the list
+    /// names proxies now; noting when a request came through each entry
+    /// holding `peer`, or noticing `peer` when it's a nearby one that
+    /// isn't named and sends forwarded headers.
+    pub fn client(&self, peer: Option<IpAddr>, headers: &HeaderMap) -> Client {
+        let peer = peer.map(|ip| ip.to_canonical());
+        let listed = self.listed();
+        let client = Client::of(peer, headers, &listed.trusted);
+        let Some(peer) = peer else { return client };
+        let mut named = false;
+        for (at, network) in listed.trusted.0.iter().enumerate() {
+            if network.contains(peer) {
+                named = true;
+                listed.used[at].store(self.0.context.now_ms(), Ordering::Relaxed);
+            }
+        }
+        // Once a run: an owner who put a proxy on this computer or the home
+        // network in front and didn't name it learns why it's seen as one
+        // client, and Settings suggests it. Only such a peer: anyone on the
+        // internet may send the headers, and the line mustn't be spent on
+        // them.
+        if !named && nearby(peer) && forwards(headers) && self.0.noticed.set(peer).is_ok() {
+            let hint = match self.set_by() {
+                Some(_) => "name it in trusted_proxies",
+                None => "trust it in Settings → Network",
+            };
+            tracing::info!(
+                %peer,
+                "forwarded headers from a peer that isn't a trusted proxy are ignored; if this is your reverse proxy, {hint} to see each client's own address"
+            );
+        }
+        client
     }
 
     fn writable(&self) -> Result<&Db, ProxiesError> {
@@ -485,6 +523,11 @@ impl Client {
         Self { address: Some(address), via: peer.map(|ip| ip.to_canonical()), https, host }
     }
 
+    /// The connection's peer: the proxy it came through, else the client.
+    pub fn peer(&self) -> Option<IpAddr> {
+        self.via.or(self.address)
+    }
+
     /// The client a request's extensions say: the one [`layer`] found,
     /// else the connection's peer.
     pub fn of_request(extensions: &Extensions) -> Self {
@@ -510,41 +553,21 @@ pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, proxies: Proxi
 }
 
 async fn find_client(State(proxies): State<Proxies>, mut request: Request, next: Next) -> Response {
-    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip().to_canonical());
-    let listed = proxies.listed();
-    let client = Client::of(peer, request.headers(), &listed.trusted);
-    if let Some(peer) = peer {
-        match listed.trusted.holding(peer) {
-            Some(at) => listed.used[at].store(proxies.0.context.now_ms(), Ordering::Relaxed),
-            // Once a run: an owner who put a proxy on this computer or the
-            // home network in front and didn't name it learns why it's
-            // seen as one client, and Settings suggests it. Only such a
-            // peer: anyone on the internet may send the headers, and the
-            // line mustn't be spent on them.
-            None if nearby(peer)
-                && FORWARDED_HEADERS.iter().any(|name| request.headers().contains_key(name))
-                && proxies.0.noticed.set(peer).is_ok() =>
-            {
-                let hint = match proxies.set_by() {
-                    Some(_) => "name it in trusted_proxies",
-                    None => "trust it in Settings → Network",
-                };
-                tracing::info!(
-                    %peer,
-                    "forwarded headers from a peer that isn't a trusted proxy are ignored; if this is your reverse proxy, {hint} to see each client's own address"
-                );
-            }
-            None => {}
-        }
-    }
+    let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+    let client = proxies.client(peer, request.headers());
     request.extensions_mut().insert(client);
     next.run(request).await
+}
+
+/// Whether `headers` hold any forwarded header.
+pub fn forwards(headers: &HeaderMap) -> bool {
+    FORWARDED_HEADERS.iter().any(|name| headers.contains_key(name))
 }
 
 /// Whether `ip` is this computer's, a local network's or a shared space's
 /// (Tailscale's and carrier NAT's 100.64.0.0/10): where a reverse proxy
 /// the owner runs would be.
-fn nearby(ip: IpAddr) -> bool {
+pub fn nearby(ip: IpAddr) -> bool {
     !Network::one(ip).is_public()
 }
 
@@ -984,6 +1007,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_in_the_homes_own_ipv6_prefix_isnt_on_the_internet() {
+        let (_dir, proxies) = kept().await;
+        let home = ["2001:db8:1::/64".parse().unwrap()];
+        proxies.add("2001:db8:1::5", &home, None, 0).await.unwrap();
+        assert_eq!(proxies.entries()[0].confirmed, None);
+        assert!(matches!(proxies.add("2001:db8:2::5", &home, None, 0).await, Err(ProxiesError::OnTheInternet(_))));
+    }
+
+    #[tokio::test]
+    async fn one_written_by_hand_otherwise_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("INSERT INTO proxies_trusted (network, added) VALUES ('127.0.0.1/32', 0)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let proxies = Proxies::kept(Context::system(), db.clone()).await.unwrap();
+        assert_eq!(proxies.trusted().to_string(), "127.0.0.1");
+        proxies.remove("127.0.0.1").await.unwrap();
+        assert!(proxies.trusted().is_empty());
+        assert!(store::list(&db).await.unwrap().is_empty(), "gone from the database too");
+    }
+
+    #[test]
+    fn an_ipv4_mapped_network_is_its_ipv4_one() {
+        let mapped = ip("::ffff:192.168.1.10");
+        assert_eq!(Network::new(mapped, 120).unwrap().to_string(), "192.168.1.0/24");
+        assert_eq!(Network::new(mapped, 16).unwrap().to_string(), "::/16");
+    }
+
+    #[tokio::test]
     async fn a_configured_list_isnt_changed() {
         let proxies = Proxies::configured(Context::system(), trusted("127.0.0.1"), SetBy::Environment);
         let err = proxies.add("10.0.0.1", &[], None, 0).await.unwrap_err();
@@ -1010,9 +1067,11 @@ mod tests {
             request.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip(peer), 50000)));
             router.clone().oneshot(request)
         };
+        proxies.add("172.18.0.5", &[], None, 0).await.unwrap();
         assert_eq!(proxies.entries()[0].last_request, None);
         ask("172.18.0.5", true).await.unwrap();
         assert!(proxies.entries()[0].last_request.is_some());
+        assert!(proxies.entries()[1].last_request.is_some(), "each entry holding it");
         // Anyone on the internet sending the headers isn't suggested.
         ask("198.51.100.4", true).await.unwrap();
         assert_eq!(proxies.noticed(), None);

@@ -121,6 +121,23 @@ test("the suggestion is trusted with its button, and the browser is then seen th
   expect(await screen.findByText(/Trusted 127\.0\.0\.1\. Requests through it now show/)).toBeTruthy();
 });
 
+test("a refusal of the suggestion says why beside it", async () => {
+  signedIn(() => ({ status: 200, body: { ...base, suggested: { address: "127.0.0.1", place: "this_computer" } } }), {
+    "POST /api/v1/network/proxies": () => ({
+      status: 422,
+      body: {
+        code: "invalid",
+        message: "Check the fields.",
+        details: { fields: { add: "The list holds 64 at most. Remove one first." } },
+      },
+    }),
+  });
+  start("/settings/network");
+  const rp = await section();
+  await userEvent.click(rp.getByRole("button", { name: "Trust 127.0.0.1" }));
+  expect(await rp.findByText("The list holds 64 at most. Remove one first.")).toBeTruthy();
+});
+
 test("a refusal says why on the field and keeps what was typed", async () => {
   signedIn(() => ({ status: 200, body: base }), {
     "POST /api/v1/network/proxies": () => ({

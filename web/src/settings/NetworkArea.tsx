@@ -44,11 +44,12 @@ export function NetworkArea() {
   return (
     <div className="flex flex-col gap-section" aria-busy={status.isPending || undefined}>
       <AreaHead area="network" line={t("network.line")} />
+      {/* Its own: it doesn't wait on casting's status. */}
+      <ProxiesSection />
       {status.error && <Problem error={status.error} retry={() => void status.refetch()} />}
       {status.isPending && <Skeleton className="h-48 w-full max-w-[44rem]" />}
       {status.data && (
         <>
-          <ProxiesSection />
           <Casting status={status.data} />
           <AddedDevices />
           <Pairings />

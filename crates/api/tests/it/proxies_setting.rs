@@ -23,6 +23,8 @@ use uuid::Uuid;
 const OWNER: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(2), admin: true };
 /// An administrator who isn't the owner.
 const ADMIN: Viewer = Viewer { account: Uuid::from_u128(4), profile: Uuid::from_u128(5), admin: true };
+/// An administrator profile of the owner's account.
+const OWNERS_ADMIN: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uuid::from_u128(3), admin: true };
 /// A member.
 const MEMBER: Viewer = Viewer { account: Uuid::from_u128(6), profile: Uuid::from_u128(7), admin: false };
 
@@ -35,6 +37,7 @@ impl Auth for Who {
         let who = match headers.get("x-who").and_then(|v| v.to_str().ok()) {
             Some("owner") => Some(OWNER),
             Some("admin") => Some(ADMIN),
+            Some("owners-admin") => Some(OWNERS_ADMIN),
             Some("member") => Some(MEMBER),
             _ => None,
         };
@@ -72,6 +75,12 @@ async fn server(configured: Option<proxies::SetBy>) -> Server {
             .await
             .unwrap();
     }
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Robin', 2, 0, 0)")
+        .bind(OWNERS_ADMIN.profile)
+        .bind(OWNERS_ADMIN.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(3)));
     let connections = integrations::Connections::new(
@@ -152,12 +161,13 @@ async fn the_owner_trusts_a_proxy_and_the_next_request_is_seen_through_it() {
     assert_eq!(added["proxies"][1]["prefix"], 16);
     assert_eq!(added["proxies"][1]["place"], "private");
     assert_eq!(added["suggested"], Value::Null, "trusted now");
-    // The very next request is seen through it.
-    let after = server.list("owner").await;
     let you = json!({
         "client": { "address": "198.51.100.7", "place": "internet" },
         "through": { "address": "127.0.0.1", "place": "this_computer" },
     });
+    assert_eq!(added["you"], you, "the answer sees the request through it already");
+    // And the very next request.
+    let after = server.list("owner").await;
     assert_eq!(after["you"], you);
     assert!(after["proxies"][0]["last_request"].is_i64(), "{after}");
     assert_eq!(after["proxies"][1]["last_request"], Value::Null);
@@ -223,6 +233,11 @@ async fn only_the_owner_with_administration_confirmed_changes_the_list() {
     assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("forbidden")), "{body}");
     let uri = "/api/v1/network/proxies?network=127.0.0.1";
     let (status, _) = server.send("admin", "127.0.0.1", Method::DELETE, uri, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nor an administrator profile of the owner's account: the owner's
+    // profile alone.
+    assert_eq!(server.list("owners-admin").await["changes"], false);
+    let (status, _) = server.add("owners-admin", "127.0.0.1", false).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = server.send("member", "127.0.0.1", Method::GET, "/api/v1/network/proxies", None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
