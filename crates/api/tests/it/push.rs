@@ -339,3 +339,15 @@ async fn a_key_sealed_with_another_secret_key_is_made_again_and_browsers_subscri
     assert!(!other.subscribed(crate::downloads::SAM.profile, SAMS_PHONE).await.unwrap(), "to the old key: dropped");
     assert!(other.all().await.unwrap().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_that_may_no_longer_download_is_not_told() {
+    let (s, fake) = pushing().await;
+    ask(&s, "720p", json!(SAMS_PHONE)).await;
+    s.ready("sam").await;
+    let limits = limits::Limits { downloads: false, ..limits::Limits::default() };
+    s.api.seer().limits().set(crate::downloads::SAM.profile, limits).await.unwrap();
+    s.clock.advance(2 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0);
+    assert!(fake.take().is_empty());
+}

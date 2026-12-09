@@ -54,6 +54,7 @@
   "notifications": {
     "notYet": "Notifications aren't available yet. Try again.",
     "notASubscription": "The body isn't a push subscription for a device.",
+    "noDevice": "Name this browser's device: ?device=…",
     "endpoint": "This browser's push service isn't one the server sends to.",
     "keys": "The push subscription's keys can't be read.",
     "limit": "You have notifications turned on in as many browsers as you may. Turn them off in one first.",

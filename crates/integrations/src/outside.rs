@@ -324,10 +324,10 @@ impl OutsideClient {
     }
 
     /// The same client, sharing its connections and budget, taking what
-    /// `redactor` names out of what it logs too: for an address that is
-    /// itself a secret (a browser's push endpoint).
-    pub fn redacting(&self, redactor: Redactor) -> Self {
-        Self { redactor: Arc::new(redactor), ..self.clone() }
+    /// `redactor` names out of what it logs too, beside its own secrets:
+    /// for an address that is itself a secret (a browser's push endpoint).
+    pub fn redacting(&self, redactor: &Redactor) -> Self {
+        Self { redactor: Arc::new(self.redactor.joined(redactor)), ..self.clone() }
     }
 
     pub fn budget(&self) -> &Budget {

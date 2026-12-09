@@ -42,9 +42,9 @@ pub const CONTACT: &str = "https://bosh.media";
 const KEPT_FOR: Duration = Duration::from_secs(12 * 60 * 60);
 /// How long a VAPID signature holds: within the 24 hours RFC 8292 allows.
 const SIGNED_FOR: Duration = Duration::from_secs(12 * 60 * 60);
-/// A message to a device replaces the one before it still waiting at the
-/// push service: one topic for downloads.
-const TOPIC: &str = "downloads";
+/// The largest answer read from a push service: its status is what
+/// counts, but an error page is read whole.
+const ANSWER_AT_MOST: usize = 64 * 1024;
 /// A push that didn't go is tried again after this (notifications.md#errors).
 pub const RETRY_AFTER: i64 = 20 * 60 * 1000;
 /// Tries in all before a push is given up.
@@ -222,7 +222,8 @@ impl Transport for HttpTransport {
         body: Vec<u8>,
     ) -> Pin<Box<dyn Future<Output = Result<u16, String>> + Send + 'a>> {
         Box::pin(async move {
-            let mut call = Call::new(Method::POST, url.clone()).timeout(Duration::from_secs(30)).at_most(4096);
+            let mut call =
+                Call::new(Method::POST, url.clone()).timeout(Duration::from_secs(30)).at_most(ANSWER_AT_MOST);
             for (name, value) in headers {
                 let Ok(value) = value.parse() else { return Err(format!("a {name} header can't be written")) };
                 call.headers.insert(name, value);
@@ -230,7 +231,7 @@ impl Transport for HttpTransport {
             call.body = Some(body);
             // The endpoint's path is the subscription's secret: kept out of
             // what the client logs.
-            let client = self.client.redacting(Redactor::new([&Secret::new(url.path().to_owned())]));
+            let client = self.client.redacting(&Redactor::new([&Secret::new(url.path().to_owned())]));
             match client.send(call).await {
                 Ok(answer) => Ok(answer.status.as_u16()),
                 Err(err) => Err(err.to_string()),
@@ -270,6 +271,8 @@ struct Inner {
 pub struct Subscribed {
     pub profile: Uuid,
     pub device: Uuid,
+    /// The profile's last check-in on the device (or when it subscribed).
+    pub seen: i64,
     pub told: crate::Told,
 }
 
@@ -394,8 +397,10 @@ impl Push {
             return Err(PushError::LimitReached);
         }
         sqlx::query!(
-            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
+            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
+                 seen = excluded.seen",
             profile,
             device,
             sealed.nonce,
@@ -417,7 +422,47 @@ impl Push {
                 .await?
                 .rows_affected();
         tx.commit().await?;
+        self.settled(profile, device);
         Ok(gone > 0)
+    }
+
+    /// Drops the subscription sealed as `nonce` says, and not one the
+    /// browser sent since in its place.
+    async fn drop_sent_to(&self, profile: Uuid, device: Uuid, nonce: &[u8]) -> Result<(), PushError> {
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "DELETE FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2 AND nonce = ?3",
+            profile,
+            device,
+            nonce
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.settled(profile, device);
+        Ok(())
+    }
+
+    /// `profile` checked in on `device`: what came before isn't told.
+    pub async fn checked_in(&self, profile: Uuid, device: Uuid) -> Result<(), PushError> {
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE push_subscriptions SET seen = ?3 WHERE profile_id = ?1 AND device_id = ?2",
+            profile,
+            device,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Nothing is due for `profile` on `device`: tries of a push that
+    /// didn't go are forgotten, so the next message has all its own.
+    pub fn settled(&self, profile: Uuid, device: Uuid) {
+        self.retries().remove(&(profile, device));
     }
 
     /// Whether `profile` has a subscription on `device`.
@@ -435,7 +480,7 @@ impl Push {
     /// Every subscription, with what its device was last told.
     pub async fn all(&self) -> Result<Vec<Subscribed>, PushError> {
         Ok(sqlx::query!(
-            r#"SELECT profile_id AS "profile!: Uuid", device_id AS "device!: Uuid",
+            r#"SELECT profile_id AS "profile!: Uuid", device_id AS "device!: Uuid", seen,
                       ready_told, failed_told, sent, nudged
                FROM push_subscriptions ORDER BY profile_id, device_id"#
         )
@@ -445,6 +490,7 @@ impl Push {
         .map(|r| Subscribed {
             profile: r.profile,
             device: r.device,
+            seen: r.seen,
             told: crate::Told { ready: r.ready_told, failed: r.failed_told, sent: r.sent, nudged: r.nudged },
         })
         .collect())
@@ -481,6 +527,14 @@ impl Push {
         }
         let sent = self.try_send(profile, device, message).await;
         let mut retries = self.retries();
+        // An error of the server's own backs off as a refusal does.
+        let sent = match sent {
+            Err(err @ (PushError::NotFound | PushError::Endpoint | PushError::Keys | PushError::LimitReached)) => {
+                return Err(err);
+            }
+            Err(err) => Ok(Sent::Failed { why: err.to_string(), gave_up: false }),
+            sent => sent,
+        };
         match sent {
             Ok(Sent::Failed { why, .. }) => {
                 let tries = retries.entry(key).or_insert((0, 0));
@@ -518,16 +572,17 @@ impl Push {
         .ok_or(PushError::NotFound)?;
         // One sealed with another secret.key can't be sent to: dropped,
         // for the browser to subscribe again.
+        let nonce = row.nonce.clone();
         let opened = self.inner.seal.open(&bound_to(profile, device), &Sealed { nonce: row.nonce, sealed: row.sealed });
         let Some(subscription) = opened.and_then(|plain| serde_json::from_slice::<Subscription>(&plain).ok()) else {
-            self.unsubscribe(profile, device).await?;
+            self.drop_sent_to(profile, device, &nonce).await?;
             return Ok(Sent::Gone);
         };
         // Checked again: the known hosts may have changed since.
         let checked = match subscription.check(&self.inner.hosts) {
             Ok(checked) => checked,
             Err(PushError::Endpoint | PushError::Keys) => {
-                self.unsubscribe(profile, device).await?;
+                self.drop_sent_to(profile, device, &nonce).await?;
                 return Ok(Sent::Gone);
             }
             Err(err) => return Err(err),
@@ -545,14 +600,17 @@ impl Push {
             ("authorization", authorization),
             ("ttl", KEPT_FOR.as_secs().to_string()),
             ("urgency", "normal".to_owned()),
-            ("topic", TOPIC.to_owned()),
+            // One topic a profile: its newer message replaces one still
+            // waiting at the push service, never another profile's on the
+            // same browser.
+            ("topic", profile.simple().to_string()),
             ("content-encoding", "aes128gcm".to_owned()),
             ("content-type", "application/octet-stream".to_owned()),
         ];
         match self.inner.transport.post(&checked.endpoint, headers, encrypted).await {
             Ok(200..=202) => Ok(Sent::Delivered),
             Ok(404 | 410) => {
-                self.unsubscribe(profile, device).await?;
+                self.drop_sent_to(profile, device, &nonce).await?;
                 Ok(Sent::Gone)
             }
             Ok(status) => Ok(Sent::Failed { why: format!("the push service answered {status}"), gave_up: false }),

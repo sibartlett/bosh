@@ -183,6 +183,18 @@ impl Redactor {
         Self { forms }
     }
 
+    /// This one's secrets and `other`'s.
+    pub fn joined(&self, other: &Redactor) -> Redactor {
+        let mut forms = self.forms.clone();
+        for form in &other.forms {
+            if !forms.iter().any(|f| **f == **form) {
+                forms.push(form.clone());
+            }
+        }
+        forms.sort_by_key(|f| std::cmp::Reverse(f.len()));
+        Self { forms }
+    }
+
     /// `text` with every secret replaced by [`REDACTED`].
     pub fn redact(&self, text: &str) -> String {
         let mut text = text.to_owned();

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.profile_id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      v.name, v.seen, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id\n                    AND (v.id = d.device_id\n                         OR (d.device_id IS NULL AND v.keeps = 1 AND (d.collector = v.id OR d.collector IS NULL)))\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1 AND d.error IN ('conversion', 'copy_gone')))\n               ORDER BY d.profile_id, v.id",
+  "query": "SELECT d.profile_id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      v.name, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id\n                    AND (v.id = d.device_id\n                         OR (d.device_id IS NULL AND v.keeps = 1 AND (d.collector = v.id OR d.collector IS NULL)))\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1 AND d.error IN ('conversion', 'copy_gone')))\n               ORDER BY d.profile_id, v.id",
   "describe": {
     "columns": [
       {
@@ -37,19 +37,8 @@
         }
       },
       {
-        "name": "seen",
-        "ordinal": 3,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "download_devices",
-            "name": "seen"
-          }
-        }
-      },
-      {
         "name": "state",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "ready",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "fetched",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +71,7 @@
       },
       {
         "name": "ended",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +82,7 @@
       },
       {
         "name": "error",
-        "ordinal": 8,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +93,7 @@
       },
       {
         "name": "bytes?: i64",
-        "ordinal": 9,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -122,7 +111,6 @@
       false,
       false,
       false,
-      false,
       true,
       true,
       true,
@@ -130,5 +118,5 @@
       true
     ]
   },
-  "hash": "336776bd03ba9a31badee0811666bf712ee31724294609efe29b760bb43187eb"
+  "hash": "ccd587daaa757afc218ee1c9e7ee9ac0132c0ca93a40b5fa150a9dac5849193c"
 }

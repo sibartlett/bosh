@@ -24,6 +24,7 @@ CREATE TABLE push_subscriptions (
     nonce BLOB NOT NULL,
     sealed BLOB NOT NULL,                  -- the endpoint, p256dh and auth, as JSON
     created INTEGER NOT NULL,
+    seen INTEGER NOT NULL DEFAULT 0,       -- the profile's last check-in on the device
     ready_told INTEGER NOT NULL DEFAULT 0, -- ready downloads up to this time were told
     failed_told INTEGER NOT NULL DEFAULT 0,-- failed downloads up to this time were told
     sent INTEGER NOT NULL DEFAULT 0,       -- when anything was last sent

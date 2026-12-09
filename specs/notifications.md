@@ -145,8 +145,9 @@ themselves, except where marked:
     `aes128gcm`), the server named by a VAPID signature (RFC 8292, ES256,
     for 12 hours) whose contact (`sub`) is the project's site,
     `https://bosh.media`, never a person's address; kept by the push
-    service 12 hours for a device that's off (`TTL`), on one topic, so a
-    newer message replaces one still waiting. `404` or `410` drops the
+    service 12 hours for a device that's off (`TTL`), on a topic of the
+    profile's, so its newer message replaces its own still waiting, never
+    another profile's on the same browser. `404` or `410` drops the
     subscription; another failure is tried again 20 minutes later, three
     times in all ([Errors](#errors)).
 
@@ -214,9 +215,10 @@ in [api.md](api.md#web-push-messages).
 - **Grouped per device**: one notification counts all of the profile's
   ready downloads for that device. A browser two profiles use has a
   subscription for each, and each is told of its own.
-- **Stopped by a check-in**: everything is counted from the device's last
-  check-in (or its `PUT /devices/{id}`), so once it checks in, nothing
-  before is told or nudged.
+- **Stopped by a check-in**: everything is counted from the profile's
+  last check-in on the device (or its subscribing there), so once it
+  checks in, nothing before is told or nudged. Another profile's check-in
+  on the same browser doesn't stop this one's.
 - **The device's alone**: a download for a device tells that device. One
   for any of the account's devices tells each of them that keeps
   downloads and has a subscription, until one takes it; then that one
@@ -228,7 +230,8 @@ in [api.md](api.md#web-push-messages).
   once they're built, these are held through them like the rest.
 - **Who may subscribe**: a session alone (not a token), for one of its
   account's devices that keep downloads, for a profile whose limits
-  allow converted downloads.
+  allow converted downloads. The limits are read again before each
+  notification: a profile that may no longer download isn't told.
 - **The web client's side** (asking, subscribing, the service worker
   showing the notification, opening Downloads, and Background Fetch) is
   [DESIGN.md](../DESIGN.md)'s Nudges, built with the web client's

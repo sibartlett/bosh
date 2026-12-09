@@ -420,8 +420,6 @@ pub struct Waiting {
     pub device: Uuid,
     /// As the person sees it: "iPhone, Safari".
     pub name: String,
-    /// Its last check-in.
-    pub seen: i64,
     /// When each ready download became ready.
     pub ready: Vec<i64>,
     /// Their files' sizes together.
@@ -1423,7 +1421,7 @@ impl Downloads {
     pub async fn waiting_on_devices(&self, failed_since: i64) -> Result<Vec<Waiting>, DbError> {
         let rows = sqlx::query!(
             r#"SELECT d.profile_id AS "profile!: Uuid", v.id AS "device!: Uuid",
-                      v.name, v.seen, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
+                      v.name, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
                FROM downloads d
                JOIN download_devices v ON v.account_id = d.account_id
                     AND (v.id = d.device_id
@@ -1445,7 +1443,6 @@ impl Downloads {
                     profile: row.profile,
                     device: row.device,
                     name: row.name,
-                    seen: row.seen,
                     ready: Vec::new(),
                     ready_bytes: 0,
                     converting: 0,

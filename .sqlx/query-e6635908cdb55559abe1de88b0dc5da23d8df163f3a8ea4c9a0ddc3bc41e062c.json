@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT profile_id AS \"profile!: Uuid\", device_id AS \"device!: Uuid\",\n                      ready_told, failed_told, sent, nudged\n               FROM push_subscriptions ORDER BY profile_id, device_id",
+  "query": "SELECT profile_id AS \"profile!: Uuid\", device_id AS \"device!: Uuid\", seen,\n                      ready_told, failed_told, sent, nudged\n               FROM push_subscriptions ORDER BY profile_id, device_id",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,19 @@
         }
       },
       {
-        "name": "ready_told",
+        "name": "seen",
         "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "ready_told",
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "failed_told",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "sent",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "nudged",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -79,8 +90,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "338618b231823db4076e15eb5b691dc528f137e09772759e4dc81ec1c12aad67"
+  "hash": "e6635908cdb55559abe1de88b0dc5da23d8df163f3a8ea4c9a0ddc3bc41e062c"
 }

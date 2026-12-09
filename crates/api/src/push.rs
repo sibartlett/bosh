@@ -139,7 +139,7 @@ pub(crate) async fn get(
 ) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Query(query)) = query else {
-        return ApiError::bad_field("device", "notifications.notASubscription").into_response();
+        return ApiError::bad_field("device", "notifications.noDevice").into_response();
     };
     let push = take!(push_of(&state));
     let public_key = match push.public_key().await {
@@ -217,7 +217,7 @@ pub(crate) async fn unsubscribe(
 ) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Query(query)) = query else {
-        return ApiError::bad_field("device", "notifications.notASubscription").into_response();
+        return ApiError::bad_field("device", "notifications.noDevice").into_response();
     };
     let push = take!(push_of(&state));
     match push.unsubscribe(viewer.profile, query.device).await {
@@ -345,13 +345,26 @@ impl crate::Api {
         for sub in subscribed {
             let Some(w) = by_pair.get(&(sub.profile, sub.device)) else { continue };
             let facts = Facts {
-                seen: w.seen,
+                seen: sub.seen,
                 ready: w.ready.clone(),
                 converting: w.converting,
                 collecting: w.collecting.clone(),
                 failed: w.failed.clone(),
             };
-            let Some(due) = notifications::nudges::due(&facts, sub.told, now) else { continue };
+            let Some(due) = notifications::nudges::due(&facts, sub.told, now) else {
+                push.settled(sub.profile, sub.device);
+                continue;
+            };
+            // Its limits are read again: a profile that may no longer
+            // download isn't told of what it can't collect.
+            match state.seer.effective(sub.profile, false).await {
+                Ok(effective) if crate::downloads::allowed(&effective) => {}
+                Ok(_) => continue,
+                Err(err) => {
+                    tracing::warn!("a profile's limits can't be read, so it isn't told of its downloads: {err}");
+                    continue;
+                }
+            }
             let language = self.language_of(sub.profile).await;
             let message = serde_json::to_value(message(&due, w, language)).unwrap_or_default();
             let keep = match push.send(sub.profile, sub.device, &message).await {

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?5)\n             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,\n                 seen = excluded.seen",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "7f4d9a610fa62215853ec69c2c339af3680366d04d14fe86dde217980ba96ce2"
+}

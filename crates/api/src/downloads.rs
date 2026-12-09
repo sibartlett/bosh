@@ -566,7 +566,16 @@ pub(crate) async fn check_in(
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let allowed = allowed(&effective);
     match downloads.check_in(viewer.account, viewer.profile, device, &effective.access, allowed).await {
-        Ok(check_in) => Json(CheckInView::of(check_in)).into_response(),
+        Ok(check_in) => {
+            // What was waiting for this profile here is told no more
+            // (notifications.md#downloads-by-web-push).
+            if let Some(push) = state.push.get()
+                && let Err(err) = push.checked_in(viewer.profile, device).await
+            {
+                tracing::warn!("a device's check-in can't be kept for its notifications: {err}");
+            }
+            Json(CheckInView::of(check_in)).into_response()
+        }
         Err(err) => failed(&err),
     }
 }
