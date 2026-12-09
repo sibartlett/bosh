@@ -65,15 +65,23 @@ Taken on, these change with it, in the pull requests that build it
 - **playback.md's converted downloads** move from "From phase 6, in the
   native apps" to the server as it is now, for the web client first. What
   they make, how they're scheduled and their limits stay as written, with
-  four additions:
-  - a download names the device it's for ([The download
+  these changes:
+  - a download names the device it's for, and devices check in for
+    theirs (new routes under `/devices/…`; [The download
     queue](#the-download-queue));
   - downloads alike share one file ([Converting](#converting));
   - text subtitles come as WebVTT beside the file rather than as a track
     in it ([Sizes and formats](#sizes-and-formats));
-  - the 7 days a file is kept become a grace period, and the 50 GB for
-    everyone becomes a budget that evicts rather than refuses
-    ([Clearing up](#clearing-up)).
+  - the 7 days a file is kept become a grace period, after which its
+    downloads wait for their device rather than ending
+    ([Clearing up](#clearing-up));
+  - the 50 GB for everyone becomes a budget for `conversions/` that
+    evicts rather than answering `limit_reached`; the 20 per profile
+    stays, counting what's waiting or kept on the server, not what's on
+    a device.
+- **ops.md** follows: the data folder's `conversions/` line and Clean-up's
+  "go 7 days after they're ready" say what [Clearing up](#clearing-up)
+  says ([ops.md](../ops.md#clean-up)).
 - **accounts.md's Downloads limit** keeps its meaning (as they are or
   converted smaller, off by default for members); in the web client it
   allows converted ones only.
@@ -88,11 +96,16 @@ Taken on, these change with it, in the pull requests that build it
   pictures go to the network as before; it keeps none of them. The kept
   screens ([web.md](../web.md#kept-screens)) stay as they are, in local
   storage.
-- **Opening offline**: with no answer from the server (none at all, not
-  an error from it), the app opens on its Downloads page for the profile
+- **Opening offline**: when the page can't be had from Bosh itself, the
+  app opens on its Downloads page for the profile
   last in use in this browser, showing what's on the device. When the
   server answers again, the app goes on as usual, and the Downloads page
-  says so in one line rather than moving the person off it.
+  says so in one line rather than moving the person off it. "Can't be
+  had from Bosh" is no answer at all, a `5xx` (a reverse proxy's 502
+  with Bosh down), a redirect to another address (a captive portal on a
+  train's Wi-Fi), or an answer that isn't Bosh's own page; the
+  service worker asks with a short time limit, so a weak signal doesn't
+  hold the app on a blank screen.
 - **Updates**: a new build is fetched in the background when the server
   answers, and used from the next opening, never swapped under a page in
   use. A build the server no longer serves is still kept, so the app
@@ -118,14 +131,19 @@ A download is a server record, per profile:
 | For | A device of the account's that this profile uses, or "any of my devices" |
 | What | A copy (or a work, which takes the copy playback would choose), its size, audio track, subtitle choice |
 | File | The converted file it shares ([Converting](#converting)) |
-| State | `queued`, `converting`, `ready`, `on_device`, `expired`; or `failed`, with why |
+| State | `queued`, `converting`, `ready`, `collecting`, `on_device`, `expired`; `waiting` for its device; or `failed`, with why |
 | When | Asked, ready, collected, last seen on the device, expires |
 
 - **States**: `queued` until its conversion starts, `converting` while it
   runs (with progress), `ready` once the file is in `conversions/`,
-  `on_device` once the device says it has the whole file and checked it,
+  `collecting` while a device fetches it (from its first chunk until it
+  reports the file whole or stops for a day), `on_device` once the device says it has the whole file and checked it,
   `expired` when the device has let it go or its time on the device ran
   out. A download whose file already exists skips straight to `ready`.
+  `waiting` is a download whose file went before its device collected
+  it ([Clearing up](#clearing-up)): it isn't converted again until its
+  device (or, for "any of my devices", one of them) checks in, and then
+  goes back to `queued`.
   `failed` says why: the conversion failed, the copy went, or the profile
   may no longer see the work or download.
 - **Devices** are the devices playback already knows
@@ -137,7 +155,9 @@ A download is a server record, per profile:
   as targets.
 - **A chosen device by default**: Download, on a device that can keep
   downloads, is for that device; on one that can't (a TV, a desktop
-  browser the person doesn't use offline), it asks which. "Any of my
+  browser the person doesn't use offline), it asks which, with one line
+  saying why this one can't: on iPhone and iPad in Safari, that Bosh
+  needs adding to the Home Screen to keep downloads. "Any of my
   devices" is the other choice: the first of the profile's devices to
   check in collects it, and the others don't.
 - **Seasons and playlists** are asked for at once, as one download per
@@ -156,7 +176,9 @@ A download is a server record, per profile:
   - `conversion_changed` on the event stream, as written, also when a
     download moves to or from a device.
 - **Limits** as converted downloads' are: each profile up to 20 waiting
-  or kept at once (`on_device` ones count), and new ones wait below the
+  or kept on the server at once (`on_device` ones don't count: they
+  hold nothing there, so a 22-episode season can live on a phone), and
+  new ones wait below the
   data folder's disk-space warning ([ops.md](../ops.md#disk-space)).
 - **Access** is checked when it's asked for, at each check-in and when
   each part of the file is fetched: a profile that can no longer see the
@@ -215,16 +237,24 @@ What's new is sharing:
   hours, renewed by the check-in. Each chunk is written to the private
   storage as it comes, so a dropped connection, a closed app or a lost
   signal resumes from the last whole chunk, not the start.
-- **Checked**: the check-in gives the file's size and a hash. The device
-  checks the whole file against them before reporting it `on_device`; a
-  file that doesn't match is fetched again from the start, once, then
-  reported `failed`.
+- **Checked**: the check-in gives the file's size and a hash of each
+  chunk. The device checks each chunk as it's written (the browser's
+  digest takes a chunk at a time, never the whole file in memory) and
+  the size at the end before reporting it `on_device`; a chunk that
+  doesn't match is fetched again, up to three times, then the download
+  is reported `failed`.
 - **Background Fetch** where the browser has it (Chromium: Chrome and
   Edge, on computers and Android): the service worker hands the rest of
   the file to the browser, which carries on with the app closed and shows
   its own progress; the service worker moves what arrives into the
-  private storage when it's done. Elsewhere, and on iPhone and iPad,
-  files come only while the app is open.
+  private storage when it's done. The browser holds what it fetched in
+  the site's storage until then, so for a moment the file takes twice
+  its room: Background Fetch is used only when there's room for that,
+  else the file comes in the foreground. Its address is made to last
+  the fetch's expected time plus a day; one that expires partway leaves
+  what arrived, and the app resumes from there in the foreground at the
+  next check-in. Elsewhere, and on iPhone and iPad, files come only
+  while the app is open.
 - **Storage first**: before fetching, the device compares the file's size
   with what the browser says it has free (`navigator.storage.estimate()`)
   and, short of room, waits and says so on the Downloads page rather than
@@ -245,14 +275,17 @@ On the server:
   both have it.
 - **Grace**: a `ready` file nobody has collected goes 7 days after it's
   ready, as converted downloads' do now ([ops.md](../ops.md#clean-up)),
-  and its downloads go back to `queued`, made again when the device next
-  checks in. So a phone left in a drawer doesn't hold a file for ever,
+  and its downloads become `waiting`, made again only when their device
+  next checks in. So a phone left in a drawer doesn't hold a file for ever,
   and still gets it once it's back.
 - **A budget for `conversions/`**: the 50 GB "all of them together"
   becomes a disk budget for the folder, in Settings → Playback beside the
   other conversion settings. A conversion that would go past it first
-  evicts the oldest uncollected file, its downloads back to `queued` as
-  above; one that can't fit even then waits. Below the data folder's
+  evicts the oldest `ready` file no device is collecting, its downloads
+  `waiting` as above. A file being collected is never evicted, and a
+  `waiting` download is made again only when its device is online to
+  collect it, so two devices don't evict each other's files in turn. A
+  conversion that can't fit even then waits. Below the data folder's
   disk-space thresholds, `conversions/` does as written: new ones wait,
   and below 1 GB those running stop.
 - **Ended records**: a download `expired` or `failed` is listed on the
@@ -276,10 +309,20 @@ On the device:
   (see [What browsers allow](#what-browsers-allow)), the next check-in
   finds the device missing what the server thinks it has, and reports
   those `expired`, so the person sees what went and can ask again.
-- **Signing out** in the app removes this account's downloads from the
-  browser, saying how many first. An ended session (signed out
-  elsewhere, "Sign out everywhere", the account removed) removes them at
-  the next contact with the server.
+- **Signing out** in the app sends what was watched offline first when
+  the server answers, then removes this account's downloads from the
+  browser, saying how many first, and if anything watched offline is
+  still unsent, saying that too.
+- **A session ended by someone** (signed out elsewhere, "Sign out
+  everywhere", the account removed or disabled) removes the downloads
+  at the next contact with the server, which says the session was ended
+  rather than run out. Progress still unsent is kept until that profile
+  signs in again in this browser, then sent, and dropped if another
+  account signs in.
+- **A session run out** (30 days unused,
+  [accounts.md](../accounts.md#sessions), as after a long trip) removes
+  nothing: the downloads stay playable to their own expiry, and the
+  progress is sent once the person signs in again.
 
 ## Playing offline
 
@@ -380,15 +423,20 @@ in the interface:
 - **iPhone and iPad**: no Background Fetch, so files come only while the
   app is open. Safari clears the storage of a site left unused for a
   while, unless the app was added to the Home Screen; so on iPhone and
-  iPad Download is offered only in the Home Screen app, and in Safari
-  says it needs the app on the Home Screen.
+  iPad a device keeps downloads only in the Home Screen app; in Safari,
+  Download asks for another device, saying Bosh needs adding to the Home
+  Screen to keep them on this one.
 - **Storage quotas**: each browser gives a site a share of the device's
   space, which differs by browser and has changed between versions, and
   may clear a site's storage when the device runs short unless the site
   was granted persistent storage. Bosh reads what it has rather than
   assuming a figure.
-- **Firefox**: no installing on computers. Firefox on a computer can keep
-  downloads in a tab on a secure address, without the app's icon.
+- **Installing** differs: Chromium browsers install on computers and
+  Android, Safari adds to the Dock and the Home Screen, and Firefox has
+  only lately begun to on some systems. A browser that doesn't install
+  can still keep downloads in a tab on a secure address, without the
+  app's icon; it opens offline only where its service worker answers
+  for the tab.
 
 ## Security
 

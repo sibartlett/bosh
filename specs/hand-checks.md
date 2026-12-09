@@ -725,7 +725,9 @@ downloads are built: it decides what they can promise there;
   answer. An iPhone on the current iOS.
 - Do: open it in Safari, write the file, and play it with seeks in
   airplane mode. Add it to the Home Screen and do the same from there.
-  Leave both unopened for two weeks, then open each in airplane mode.
+  Then, for two weeks, open neither, but use Safari on other sites on
+  at least 8 separate days (Safari counts days it's used, not days
+  passed); then open each in airplane mode.
 - Pass: this is a finding, not a pass or fail. Write down the quota and
   persistence each reports, whether writing pauses when the app is left
   or the screen locks and goes on after, whether playing seeks smoothly,
