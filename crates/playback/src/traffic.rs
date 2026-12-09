@@ -283,7 +283,8 @@ pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds:
     let mut listed: Vec<(Client, u64)> = Vec::new();
     for signed_in in [true, false] {
         for &(client, bytes) in sent.iter().filter(|(c, _)| c.profile.is_some() == signed_in) {
-            let joins = client.address.and_then(|address| {
+            // An address that stands for many clients joins no one.
+            let joins = client.address.filter(|a| !crate::network::shared(*a)).and_then(|address| {
                 listed.iter().position(|(c, _)| {
                     c.profile.is_some() && c.address == Some(address) && (!signed_in || c.profile == client.profile)
                 })

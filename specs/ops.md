@@ -140,8 +140,9 @@ Two places, each for its own kind of setting:
 - `bosh --help` and `bosh.example.toml` list every option.
 - **`trusted_proxies`** (`BOSH_TRUSTED_PROXIES`, `--trusted-proxies`,
   separated by commas there): the reverse proxies in front of the server,
-  as addresses and networks (`["127.0.0.1", "::1"]` for Caddy or nginx on
-  the same computer, `["192.168.1.2"]` for one on the network). Only from
+  as addresses and networks holding proxies alone (`["127.0.0.1", "::1"]`
+  for Caddy or nginx on the same computer, `["192.168.1.2"]` for one on
+  the network; never the home's whole network). Only from
   these are `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto` and
   `X-Forwarded-Host` read ([remote.md](remote.md#named-proxies)). None
   by default; set in the file only until Settings → Network shows it

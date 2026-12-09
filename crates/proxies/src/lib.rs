@@ -20,6 +20,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::str::FromStr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use axum::Router;
 use axum::extract::connect_info::ConnectInfo;
@@ -37,6 +38,11 @@ pub const UNKNOWN_CLIENT: IpAddr = IpAddr::V6(Ipv6Addr::new(0x100, 0, 0, 0, 0, 0
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+const FORWARDED_HEADERS: [HeaderName; 4] = [X_FORWARDED_FOR, X_FORWARDED_HOST, X_FORWARDED_PROTO, header::FORWARDED];
+
+/// Whether the log has said forwarded headers from an unnamed peer are
+/// ignored: once a run.
+static TOLD_UNNAMED: AtomicBool = AtomicBool::new(false);
 
 /// An address, or a network of them (`10.0.0.0/8`, `fd00::/8`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,22 +172,25 @@ impl Client {
         if !peer.is_some_and(|ip| trusted.contains(ip)) {
             return Self::direct(peer);
         }
-        let hops = hops(headers);
+        // `Forwarded` only when it's there and `X-Forwarded-For` isn't.
+        let x_forwarded = headers.contains_key(X_FORWARDED_FOR) || !headers.contains_key(header::FORWARDED);
+        let hops = if x_forwarded { x_forwarded_hops(headers) } else { forwarded_hops(headers) };
         // From the right, past the named proxies: the first that isn't
-        // one is the client. If all are, the first of the chain is.
+        // one is the client. If all are, the first of the chain is: a
+        // named network holds proxies alone.
         let chosen = hops.iter().enumerate().rev().find(|(at, hop)| match hop.client {
             Some(ip) => *at == 0 || !trusted.contains(ip),
             None => true,
         });
         let address = chosen.and_then(|(_, hop)| hop.client).unwrap_or(UNKNOWN_CLIENT);
-        let hop = chosen.map(|(_, hop)| hop);
-        let https = first(headers, &X_FORWARDED_PROTO)
-            .or_else(|| hop.and_then(|hop| hop.proto))
-            .is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"));
-        let host = first(headers, &X_FORWARDED_HOST)
-            .or_else(|| hop.and_then(|hop| hop.host))
-            .filter(|host| !host.is_empty())
-            .map(str::to_owned);
+        // What it asked for, from the same family of headers as its address.
+        let (proto, host) = match chosen {
+            _ if x_forwarded => (first(headers, &X_FORWARDED_PROTO), first(headers, &X_FORWARDED_HOST)),
+            Some((_, hop)) => (hop.proto, hop.host),
+            None => (None, None),
+        };
+        let https = proto.is_some_and(|proto| proto.trim().eq_ignore_ascii_case("https"));
+        let host = host.map(str::trim).filter(|host| !host.is_empty()).map(str::to_owned);
         Self { address: Some(address), https, host }
     }
 
@@ -212,6 +221,18 @@ pub fn layer<S: Clone + Send + Sync + 'static>(router: Router<S>, trusted: Arc<T
 async fn find_client(State(trusted): State<Arc<Trusted>>, mut request: Request, next: Next) -> Response {
     let peer = request.extensions().get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
     let client = Client::of(peer, request.headers(), &trusted);
+    if let Some(peer) = peer
+        && !trusted.contains(peer)
+        && FORWARDED_HEADERS.iter().any(|name| request.headers().contains_key(name))
+        && !TOLD_UNNAMED.swap(true, Ordering::Relaxed)
+    {
+        // Once: an owner who put a proxy in front and didn't name it
+        // learns why it's seen as one client, without a line a request.
+        tracing::info!(
+            %peer,
+            "forwarded headers from a peer not in trusted_proxies are ignored; name a reverse proxy there to see its clients' own addresses"
+        );
+    }
     request.extensions_mut().insert(client);
     next.run(request).await
 }
@@ -226,23 +247,31 @@ struct Hop<'a> {
     proto: Option<&'a str>,
 }
 
-/// The forwarded chain, client first: `X-Forwarded-For`'s when it's there,
-/// as the proxies the guides give all add it, else `Forwarded`'s.
-fn hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
-    let x_forwarded = texts(headers, &X_FORWARDED_FOR);
-    if !x_forwarded.is_empty() {
-        return x_forwarded
-            .iter()
-            .flat_map(|value| value.split(','))
-            .map(str::trim)
-            .filter(|node| !node.is_empty())
-            .map(|node| Hop { client: node_address(node), ..Hop::default() })
-            .collect();
-    }
-    texts(headers, &header::FORWARDED)
-        .into_iter()
-        .flat_map(|value| unquoted_split(value, ','))
-        .filter(|element| !element.trim().is_empty())
+/// `X-Forwarded-For`'s chain, client first: read whenever the header is
+/// there, as the proxies the guides give all add it. A node that isn't
+/// text is an unknown hop, never a reason to read another header: a
+/// client's odd bytes mustn't hide what its proxy added beside them.
+fn x_forwarded_hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
+    headers
+        .get_all(X_FORWARDED_FOR)
+        .iter()
+        .flat_map(|value| value.as_bytes().split(|b| *b == b','))
+        .map(|node| std::str::from_utf8(node).map(str::trim))
+        .filter(|node| node.is_err() || node.is_ok_and(|node| !node.is_empty()))
+        .map(|node| Hop { client: node.ok().and_then(node_address), ..Hop::default() })
+        .collect()
+}
+
+/// `Forwarded`'s chain, client first, when there's no `X-Forwarded-For`. A
+/// line that isn't text is an unknown hop.
+fn forwarded_hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
+    headers
+        .get_all(header::FORWARDED)
+        .iter()
+        .flat_map(|value| match std::str::from_utf8(value.as_bytes()) {
+            Ok(text) => unquoted_split(text, ','),
+            Err(_) => vec![""],
+        })
         .map(|element| {
             let mut hop = Hop::default();
             for pair in unquoted_split(element, ';') {
@@ -262,14 +291,10 @@ fn hops(headers: &HeaderMap) -> Vec<Hop<'_>> {
         .collect()
 }
 
-/// A header's values that are text, in order.
-fn texts<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Vec<&'a str> {
-    headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).collect()
-}
-
-/// The first of a list header's values.
+/// The first of a list header's values, if it's text.
 fn first<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Option<&'a str> {
-    headers.get(name)?.to_str().ok()?.split(',').next().map(str::trim)
+    let value = headers.get(name)?.as_bytes();
+    std::str::from_utf8(value.split(|b| *b == b',').next()?).ok().map(str::trim)
 }
 
 /// `text` split at `separator`, but not inside a quoted string.
@@ -486,6 +511,41 @@ mod tests {
         // A comma inside a quoted value isn't a hop's end.
         let quoted = client("10.0.0.2", "10.0.0.0/8", &[("forwarded", "for=203.0.113.9;host=\"a,b\"")]);
         assert_eq!((quoted.address, quoted.host.as_deref()), (Some(ip("203.0.113.9")), Some("a,b")));
+    }
+
+    #[test]
+    fn odd_bytes_never_hide_what_the_proxy_added() {
+        // nginx appends to the client's own line, bytes and all.
+        let mut odd = HeaderMap::new();
+        odd.insert(X_FORWARDED_FOR, HeaderValue::from_bytes("\u{e9}, 203.0.113.9".as_bytes()).unwrap());
+        odd.insert(header::FORWARDED, HeaderValue::from_static("for=192.168.1.5;host=evil.example;proto=https"));
+        let seen = Client::of(Some(ip("127.0.0.1")), &odd, &trusted("127.0.0.1"));
+        assert_eq!(seen, Client { address: Some(ip("203.0.113.9")), https: false, host: None });
+        // An odd node past the client is an unknown hop.
+        odd.insert(X_FORWARDED_FOR, HeaderValue::from_bytes("203.0.113.9, \u{e9}".as_bytes()).unwrap());
+        assert_eq!(Client::of(Some(ip("127.0.0.1")), &odd, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));
+        let mut forwarded = HeaderMap::new();
+        forwarded.insert(header::FORWARDED, HeaderValue::from_bytes(b"for=\xff").unwrap());
+        assert_eq!(Client::of(Some(ip("127.0.0.1")), &forwarded, &trusted("127.0.0.1")).address, Some(UNKNOWN_CLIENT));
+    }
+
+    #[test]
+    fn what_it_asked_for_comes_from_the_same_headers_as_its_address() {
+        // A proxy that sends only Forwarded: the client's own
+        // X-Forwarded-Proto and -Host aren't its word.
+        let seen = client(
+            "10.0.0.2",
+            "10.0.0.2",
+            &[
+                ("x-forwarded-proto", "https"),
+                ("x-forwarded-host", "other.example"),
+                ("forwarded", "for=203.0.113.9;proto=http;host=media.example.org"),
+            ],
+        );
+        assert_eq!(
+            seen,
+            Client { address: Some(ip("203.0.113.9")), https: false, host: Some("media.example.org".into()) }
+        );
     }
 
     #[test]

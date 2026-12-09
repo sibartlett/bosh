@@ -94,9 +94,12 @@ Contents: [Terms](#terms) · [The ways](#the-ways) ·
 Built (RP1, the `proxies` crate). The owner names proxies in the config
 file, `trusted_proxies` (or `BOSH_TRUSTED_PROXIES`, `--trusted-proxies`;
 [ops.md](ops.md#configuration)): addresses and networks
-(`["127.0.0.1", "::1", "10.0.0.0/8"]`), none by default. The guides will
-set it; until they're written, the owner does. One helper reads who each
-request is from, for every route of both APIs:
+(`["127.0.0.1", "::1"]` for a proxy on the same computer), none by
+default. A named network must hold proxies alone: a client inside one
+is taken for a proxy, so its own connections count as outside ones
+(it adds no forwarded header) and what it puts in a chain is believed.
+The guides will set it; until they're written, the owner does. One
+helper reads who each request is from, for every route of both APIs:
 
 - **The client's address.** From a connection whose peer isn't named, the
   peer, and no forwarded header is read. Through a named proxy, the
@@ -109,13 +112,16 @@ request is from, for every route of both APIs:
   found) gives `100::`, in RFC 6666's discard-only prefix: an address no
   network has, so the client counts as outside everywhere and every such
   client shares it for limits.
-- **`X-Forwarded-For` wins over `Forwarded`**: the proxies the guides give
-  all add it, and one that adds only it passes a client's own `Forwarded`
-  through. A proxy that sends only `Forwarded` must drop the client's
-  `X-Forwarded-For`.
-- **What it asked for**: `X-Forwarded-Proto` and `X-Forwarded-Host`
-  (their first values), else `Forwarded`'s `proto=` and `host=` of the
-  client's hop, believed from named proxies alone: the remote socket's
+- **`X-Forwarded-For` wins over `Forwarded`** whenever it's there, odd
+  bytes and all (a node that isn't text is an unknown hop): the proxies
+  the guides give all add it, and one that adds only it passes a
+  client's own `Forwarded` through. A proxy that sends only `Forwarded`
+  must drop the client's `X-Forwarded-For`.
+- **What it asked for** comes from the same headers as the address:
+  with `X-Forwarded-For`, the first values of `X-Forwarded-Proto` and
+  `X-Forwarded-Host` (which the proxy must set, not append to); with
+  `Forwarded`, the client's hop's `proto=` and `host=`. Believed from
+  named proxies alone: the remote socket's
   same-origin check ([api.md](api.md#remote-control)) and the port the
   Jellyfin-compatible API reports.
 - **Addresses** are matched and kept as IPv4 when a dual-stack listener
@@ -123,10 +129,15 @@ request is from, for every route of both APIs:
 - Everything that counts an address takes the client's: home or away
   (playback's quality, Activity, sessions' `home_network`), sign-in and
   code limits ([accounts.md](accounts.md#security)), Quick Connect, places
-  ([ops.md](ops.md#places-for-addresses)), the sessions list, Jellyfin's
-  public profile list, and what each answer sends, counted.
+  ([ops.md](ops.md#places-for-addresses)), the sessions list, Jellyfin
+  apps' tokens, and what each answer sends, counted (Activity joins no
+  one at `100::`, which stands for many). Jellyfin's public profile list
+  lists no one yet, so it reads no address; it will read this one.
+- **Forwarded headers from a peer that isn't named** are ignored, and the
+  log says so once a run, naming `trusted_proxies`.
 - Not yet: PROXY protocol on a local port, for Tailscale; a Settings
-  field and the guides.
+  field and the guides; Jellyfin apps' plays carry no address
+  ([jellyfin.md](jellyfin.md)), so their home or away isn't told yet.
 
 ## The check
 

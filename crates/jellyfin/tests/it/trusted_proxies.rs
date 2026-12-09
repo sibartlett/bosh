@@ -131,6 +131,8 @@ async fn wrong_passwords_from_one_app_dont_lock_out_another() {
     assert_eq!(s.sign_in("203.0.113.66", "198.51.100.30", PASSWORD).await, StatusCode::TOO_MANY_REQUESTS);
 }
 
+/// It lists no one to anyone yet; this holds it to remote.md's test for
+/// when profiles are listed at home.
 #[tokio::test]
 async fn the_public_profile_list_shows_no_one_outside() {
     let s = server().await;

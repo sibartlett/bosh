@@ -55,7 +55,7 @@ pub struct Flags {
     #[arg(long, env = "BOSH_FFPROBE", value_name = "PROGRAM", global = true)]
     pub ffprobe: Option<PathBuf>,
 
-    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses and networks (`127.0.0.1,10.0.0.0/8`) [default: none]
+    /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`) [default: none]
     #[arg(long, env = "BOSH_TRUSTED_PROXIES", value_name = "ADDRESSES", global = true)]
     pub trusted_proxies: Option<String>,
 }
@@ -143,7 +143,7 @@ impl Config {
         };
         let trusted_proxies = match (&flags.trusted_proxies, &file.trusted_proxies) {
             (Some(list), _) => proxies::Trusted::parse(list)?,
-            (None, Some(list)) => list.iter().map(|one| one.parse()).collect::<Result<_, _>>()?,
+            (None, Some(list)) => list.iter().map(|one| one.parse::<proxies::Network>()).collect::<Result<_, _>>()?,
             (None, None) => proxies::Trusted::default(),
         };
         Ok(Self {

@@ -34,6 +34,13 @@ pub fn home(address: IpAddr) -> bool {
     }
 }
 
+/// Whether `address` stands for many clients rather than one: RFC 6666's
+/// discard-only prefix (`100::/64`), which a named proxy's clients it gave
+/// no address for are given (remote.md#named-proxies).
+pub fn shared(address: IpAddr) -> bool {
+    matches!(address, IpAddr::V6(v6) if v6.segments()[..4] == [0x100, 0, 0, 0])
+}
+
 /// One profile's device on one network.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NetworkId([u8; 32]);
@@ -96,6 +103,13 @@ impl NetworkMemory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_named_proxys_unknown_clients_share_an_address_that_is_away() {
+        let unknown: IpAddr = "100::".parse().unwrap();
+        assert!(shared(unknown) && !home(unknown));
+        assert!(!shared("2001:db8::1".parse().unwrap()) && !shared("192.0.2.1".parse().unwrap()));
+    }
 
     #[test]
     fn a_network_is_its_address_or_its_64_for_each_profile_and_device() {
