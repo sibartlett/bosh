@@ -214,6 +214,25 @@ export function decodeFailure(error: MediaError | null): Failed {
   return { decode, track: decode ? track : null };
 }
 
+/**
+ * Safari's "can't play this source" (code 4) says nothing, the same for a
+ * codec it won't decode as for a source that didn't load. The source asked
+ * for again tells them apart: one that answers loaded, so its decoder is
+ * what refused it.
+ */
+export function saysNothing(error: MediaError | null): boolean {
+  return error?.code === 4 && !error.message;
+}
+
+/** Whether `src` answers: a HEAD request, which neither plays nor starts anything. */
+export async function answers(src: string): Promise<boolean> {
+  try {
+    return (await fetch(new Request(src, { method: "HEAD", credentials: "same-origin" }))).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** How playing ended: played to the end, ended by the server, or failing too often. */
 interface Ended {
   at: number;
@@ -2098,6 +2117,8 @@ function Playing(props: {
     };
 
     let destroy = () => {};
+    // This stream let go: a failure found out since is no one's to report.
+    let closed = false;
     const native = decision.method === "direct" || video.canPlayType("application/vnd.apple.mpegurl") !== "";
     if (parts) {
       const at = partAt(parts, decision.start_ms);
@@ -2210,7 +2231,17 @@ function Playing(props: {
     const failed = () => {
       if (gone) return;
       gone = true;
-      on.current.onFailed(position(), decodeFailure(video.error));
+      const why = decodeFailure(video.error);
+      const src = video.currentSrc || video.src;
+      if (why.decode || !saysNothing(video.error) || !src) {
+        on.current.onFailed(position(), why);
+        return;
+      }
+      // Safari's silent refusal: a decoder's if the source answers.
+      const at = position();
+      void answers(src).then((loaded) => {
+        if (!closed) on.current.onFailed(at, { decode: loaded, track: null });
+      });
     };
     const paused = () => {
       measurer.interrupted();
@@ -2303,6 +2334,7 @@ function Playing(props: {
       forgetPosition();
       leaving();
       gone = true;
+      closed = true;
       destroy();
       video.removeAttribute("src");
       video.load();
