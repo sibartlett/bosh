@@ -2219,8 +2219,6 @@
       "queued",
     ],
   ];
-  // Nothing running or waiting (Tasks' idle scene) is an empty queue; waiting
-  // for room, nothing converts and The Odyssey waits.
   // The queue follows Tasks' scene: nothing converts when nothing runs (idle:
   // only what waits for devices is left), and the one at the head waits for
   // room, the transcoder, or playback to finish.
@@ -2663,7 +2661,8 @@
     setScene(e.target.value);
     rerender();
     // Settings → Playback's space in use follows the scene too.
-    if (location.hash.startsWith("#settings/playback")) dispatchEvent(new HashChangeEvent("hashchange"));
+    // Drawn again in place, as a save draws it (the shell's route()).
+    if (location.hash.startsWith("#settings/playback")) route();
   };
   group.querySelector("#mock-act-jordan").onchange = (e) => {
     if (window.boshUsers) window.boshUsers.U.owner = !e.target.checked;

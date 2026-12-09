@@ -846,7 +846,7 @@
         ? groups
             .map(
               (g) =>
-                `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)} <span class="dl-count">${g.list.filter((d) => !d.gone).length}</span></h2>${
+                `<section class="dl-section" aria-labelledby="dl-dev-${g.id}-h"><h2 id="dl-dev-${g.id}-h">${g.id === "any" ? "Any of your devices" : esc(devices[g.id].name)}${g.list.some((d) => !d.gone) ? ` <span class="dl-count">${g.list.filter((d) => !d.gone).length}</span>` : ""}</h2>${
                   g.id === "any"
                     ? '<p class="dl-section-line">The first of your devices to open Bosh takes these.</p>'
                     : SEEN[g.id]

@@ -1700,7 +1700,7 @@ Downloads**, its states by `?dl=…`).
   | Queued | clock | Queued (for iPad, when it's another's) |
   | Converting | ring, filling in `primary` | Converting 42% |
   | Waiting for a device | phone | Waiting for iPhone, or for a device |
-  | Cleared before it came | clock | Waiting for iPad (made again when it opens Bosh) |
+  | Cleared before it came | clock | Waiting for iPad |
   | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
@@ -1796,12 +1796,13 @@ the list's measure (52rem); no lede:
   Safari), one line on why, "Once it's installed, this browser is less
   likely to clear your downloads." (in Safari, whose Dock app keeps its
   own storage: "Safari clears what a site keeps after a week away; the
-  Dock app keeps its own downloads, made again there."), then **Install** (secondary, small), which
-  opens the browser's own prompt (`beforeinstallprompt`), or in Safari
-  on a Mac the step itself: "In Safari's menu bar, choose **File** ›
-  **Add to Dock**." × at its end puts it away for this browser, named
-  "Not now". Where the browser offers no prompt and has no steps to
-  give (Firefox), there's no tip. Installed, or put away, it's gone.
+  Dock app keeps its own downloads, made again there."), then
+  **Install** (secondary, small), which opens the browser's own prompt
+  (`beforeinstallprompt`), or in Safari on a Mac the step itself: "In
+  Safari's menu bar, choose **File** › **Add to Dock**." × at its end puts
+  it away for this browser, named "Not now". Where the browser offers no
+  prompt and has no steps to give (Firefox), there's no tip. Installed, or
+  put away, it's gone.
 - **Coming to this device**: queued, converting and downloading, each
   with its sentence and, where it moves, a thin bar under it (280px at
   most); × cancels. Files come one at a time: the one coming in says
@@ -1811,11 +1812,12 @@ the list's measure (52rem); no lede:
   server." or how far converting has got. The section runs by stage: the
   one coming in, those waiting behind it, converting, queued. One whose
   file was cleared before it came is queued again as this device opens
-  Bosh: "Queued", "Its file was cleared, so it's being made again." An
-  episode here, outside its show's group, is named by its
-  show and code ("Slow Horses · S5 E4"), its name first in the line
-  under it ("Missiles · Downloading…"). Short of room, the row says so
-  and the free figure in the storage panel turns `caution` (`?dl=room`).
+  Bosh: "Queued", "Its file was cleared, so it's being made again."
+  Offline it says "Cleared", "Made again when Bosh is reached." An
+  episode here, outside its show's group, is named by its show and code
+  ("Slow Horses · S5 E4"), its name first in the line under it ("Missiles
+  · Downloading…"). Short of room, the row says so and the free figure in
+  the storage panel turns `caution` (`?dl=room`).
 - **For other devices**, asked from here: the device and the state ("On
   iPad", "Any of your devices · Waiting for one to open Bosh", "Waiting
   for iPad" when its file was cleared before the iPad came for it and is
@@ -1886,7 +1888,8 @@ device, Coming or Remove all, and rows don't open a menu or play.
   its still gray, its title struck through, "Canceled" (or "Removed · it
   goes when Bosh opens there" for one on its device, "Removed" for one
   ended), and **Undo** (quiet, small) where × was,
-  which takes focus. A TV's remote presses OK easily, and a download
+  which takes focus. The heading's count leaves it out (and goes, at
+  none). A TV's remote presses OK easily, and a download
   canceled can only be asked for again. Elsewhere (a title's Download
   menu) Cancel and Remove act at once, as on any device. Nothing else:
   asking again is Download on the title.
@@ -1905,14 +1908,14 @@ saving on its own. **Space for converted downloads**, a number and its
 unit side by side (a select, GB or TB; decimal, so 1 TB is 1,000 GB),
 16rem together, 50 GB until changed; the hint: "Converted downloads wait
 in the data folder until their devices collect them. When it's full, the
-oldest are cleared and made again when asked." Under it, what's in use, tabular ("**12.4 GB** in use now.") and
-**See the queue in Activity**. Set below what's in use, that line turns
-`caution` with the alert icon: "12.4 GB is in use now, so the oldest
-ready downloads are cleared within the hour." It's kept in whole
-gigabytes, as the server keeps it (a TB figure takes three decimals,
-rounded to the GB). Changing the unit shows the same space in it and
-saves nothing. Out of range, the field's error: "Enter from 1 GB to 100
-TB." Changed, **Use the default, 50 GB**
+oldest are cleared and made again when asked." Under it, what's in use,
+tabular ("**12.4 GB** in use now."), and **See the queue in Activity**.
+Set below what's in use, that line turns `caution` with the alert icon:
+"12.4 GB is in use now, so the oldest ready downloads are cleared within
+the hour." It's kept in whole gigabytes, as the server keeps it (a TB
+figure takes three decimals, rounded to the GB). Changing the unit shows
+the same space in it and saves nothing. Out of range, the field's error:
+"Enter from 1 GB to 100 TB." Changed, **Use the default, 50 GB**
 (quiet) follows. The area's line becomes "How media plays on each
 device, and what's converted for it."
 
@@ -2307,14 +2310,14 @@ Portugal), `/590317/check` (a private network that isn't the home's),
 ### Activity
 
 `index.html#activity` (Now playing), `#activity/tasks`,
-`#activity/downloads`, `#activity/dashboard`, `#activity/history`; for administrators, after
-Confirm it's you, as Settings. It's reached from Settings → Upkeep but isn't
-a Settings area: it's watched rather than changed, it moves on its own,
-and its cards and charts want the width Settings' side list takes. The
-mock's **Activity** group switches a new server (nothing playing or
-waiting), lost live updates, Jordan (an administrator who isn't the
-owner, who sees fewer sessions), a stop that fails, and someone starting
-to play.
+`#activity/downloads`, `#activity/dashboard`, `#activity/history`; for
+administrators, after Confirm it's you, as Settings. It's reached from
+Settings → Upkeep but isn't a Settings area: it's watched rather than
+changed, it moves on its own, and its cards and charts want the width
+Settings' side list takes. The mock's **Activity** group switches a new
+server (nothing playing or waiting), lost live updates, Jordan (an
+administrator who isn't the owner, who sees fewer sessions), a stop that
+fails, and someone starting to play.
 
 - **The head**: "Activity" at `heading` size (it's a tool, like
   Settings' areas), a line on what it holds, and **Live** at the right, a
@@ -2415,7 +2418,9 @@ to play.
   "Its file was cleared after 7 days. Made again when iPad opens
   Bosh."). The one at the head held back says why under Queued: "Waiting
   for room" or "Waiting for the transcoder" in `caution`, "Giving way to
-  playback; starts again after it" in `muted`, as Tasks says it. Percentages are Activity's ("42 %"), as Tasks writes them. A `muted` line at the foot, as History's:
+  playback; starts again after it" in `muted`, as Tasks says it.
+  Percentages are Activity's ("42 %"), as Tasks writes them. A `muted`
+  line at the foot, as History's:
   "Ready downloads no device collects are cleared after 7 days, or sooner
   when the space for downloads is full." with **Change the space in
   Settings → Playback**. None: the empty state, the download icon, "No

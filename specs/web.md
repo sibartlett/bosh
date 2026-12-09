@@ -325,13 +325,13 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   progress (queued, converting, ready, downloading, waiting after its
   file was cleared, on the device, expired, failed), and × to cancel or
   remove one (`DELETE /api/v1/conversions/{id}`, with Undo until the page
-  is left); offline, none of it, as it's the server's; no storage, no This device, nothing played. In this
-  device's place, what it can do: in Safari on an iPhone or iPad, the
-  steps to add Bosh to the Home Screen (Share, then Add to Home Screen,
-  then open it there); on a TV, that it can't, and to send downloads to
-  a phone, tablet or computer; in a browser without the storage, to open
-  Bosh in a current browser. It doesn't say what it is to the server
-  (`PUT /api/v1/devices/{id}`) or check in.
+  is left); offline, none of it, as it's the server's; no storage, no This
+  device, nothing played. In this device's place, what it can do: in
+  Safari on an iPhone or iPad, the steps to add Bosh to the Home Screen
+  (Share, then Add to Home Screen, then open it there); on a TV, that it
+  can't, and to send downloads to a phone, tablet or computer; in a
+  browser without the storage, to open Bosh in a current browser. It
+  doesn't say what it is to the server (`PUT /api/v1/devices/{id}`) or check in.
 - **Installing**: where downloads work without installing (Chrome and
   Edge on a computer, Chrome on Android, Safari on a Mac) and the app
   isn't installed in this browser (`display-mode: standalone` doesn't
@@ -1413,8 +1413,9 @@ full page width. Settings → Upkeep has an **Activity** row with what's
 playing ("5 playing").
 Settings → Playback links to it for what's converting now. Five tabs, in
 the address: **Now playing** (the first, with its count), **Tasks**,
-**Downloads** (with its count), the **Dashboard** and **History**. A quiet "Live" says updates are arriving.
-The design is [DESIGN.md](../DESIGN.md#activity)'s.
+**Downloads** (with its count), the **Dashboard** and **History**. A quiet
+"Live" says updates are arriving. The design is
+[DESIGN.md](../DESIGN.md#activity)'s.
 
 **Whose activity.** The owner sees everyone's. Another administrator
 sees members' accounts' sessions and plays, and their own account's, never
