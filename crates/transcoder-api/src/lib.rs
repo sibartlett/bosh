@@ -2019,13 +2019,15 @@ pub struct ErrorBody {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// A cause a later transcoder sends is read rather than refused, so its
+    /// server still shows the chip (#306).
     #[test]
     fn a_chip_cause_from_a_later_transcoder_is_read_as_unknown() {
         assert_eq!(serde_json::from_str::<ChipHidden>("\"seccomp\"").unwrap(), ChipHidden::Unknown);
         assert_eq!(serde_json::from_str::<ChipHidden>("\"selinux\"").unwrap(), ChipHidden::Selinux);
     }
-
-    use super::*;
 
     /// An acceleration added after this side was built is read, not
     /// refused: a transcoder newer than its server still says what it has

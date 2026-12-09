@@ -229,7 +229,6 @@ const ANSWERS_WITHIN_MS = 5_000;
 
 /** Whether `src` answers, soon: a HEAD request, which neither plays nor starts anything. */
 export async function answers(src: string): Promise<boolean> {
-  // Not AbortSignal.timeout, which Safari has only from 16.
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), ANSWERS_WITHIN_MS);
   try {
