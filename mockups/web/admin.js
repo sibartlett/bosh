@@ -358,7 +358,8 @@
     num,
     confirmPanel: (...a) => confirmPanel(...a),
     historyKept: () => S.server.history,
-    downloadsBudget: () => S.pb.budget,
+    // The space for converted downloads, for Activity → Downloads' strip.
+    downloadsSpace: () => ({ used: BUDGET_USED, budget: budgetText(S.pb.budget) }),
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
     // Draws the administrator's indicator again, after another file changes what needs doing.
@@ -1045,6 +1046,13 @@
   // collecting are cleared, and made again when their device asks.
   const BUDGET_USED = 12.4;
   const budgetText = (gbs) => (gbs >= 1000 ? `${+(gbs / 1000).toFixed(2)} TB` : `${+gbs.toFixed(1)} GB`);
+  function saveBudget(gbs, unit, focusId) {
+    Object.assign(S.pb, { budget: gbs, budgetUnit: unit });
+    S.pb.saved.budget = true;
+    route();
+    say(`Space for converted downloads: ${budgetText(gbs)}. Saved.`);
+    view.querySelector(`#${focusId}`).focus();
+  }
   function budgetSection() {
     const pb = S.pb;
     const shown = pb.budgetUnit === "TB" ? +(pb.budget / 1000).toFixed(3) : pb.budget;
@@ -2027,12 +2035,7 @@
       return;
     }
     if (t.closest("[data-budget-default]")) {
-      S.pb.budget = 50;
-      S.pb.budgetUnit = "GB";
-      S.pb.saved.budget = true;
-      route();
-      say("Space for converted downloads back to 50 GB. Saved.");
-      view.querySelector("#pb-budget").focus();
+      saveBudget(50, "GB", "pb-budget");
       return;
     }
     if (t.closest("[data-limit-defaults]")) {
@@ -2355,12 +2358,7 @@
           );
         return;
       }
-      S.pb.budget = gbs;
-      S.pb.budgetUnit = unit;
-      S.pb.saved.budget = true;
-      route();
-      say(`Space for converted downloads: ${budgetText(gbs)}. Saved.`);
-      view.querySelector(`#${t.id}`).focus();
+      saveBudget(gbs, unit, t.id);
       return;
     }
     if (t.id === "pb-conversions" || t.id === "pb-streams") {

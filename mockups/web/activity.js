@@ -929,6 +929,7 @@
       // One download conversion at a time, giving way to playback; what
       // waits for it, and for whom, is the queue's (Activity → Downloads).
       case "dlconvert": {
+        const lastTenet = "Last ran 7:05 PM: Tenet at 720p, for Alex";
         const queue = `<a class="btn quiet small" href="#activity/downloads" aria-label="Converting downloads: see the queue">See the queue</a>`;
         if (TK.scene === "idle") return { ...done("7:05 PM: Tenet at 720p, for Alex") };
         if (TK.scene === "dlroom")
@@ -937,7 +938,7 @@
             tone: "waiting",
             state: "Waiting for room",
             line: "The Odyssey needs 6.9 GB, and the space for downloads has 1.2 GB left. It looks again every 10 minutes.",
-            last: "Last ran 7:05 PM: Tenet at 720p, for Alex",
+            last: lastTenet,
             actions: `<a class="btn quiet small" href="#settings/playback" aria-label="Converting downloads: change the space for downloads">Change the space</a>${queue}`,
           };
         if (TK.scene === "yield")
@@ -946,7 +947,7 @@
             tone: "waiting",
             state: "Giving way: something’s playing",
             line: "Sense and Sensibility starts again once playback leaves room.",
-            last: "Last ran 7:05 PM: Tenet at 720p, for Alex",
+            last: lastTenet,
             actions: queue,
           };
         return {
@@ -954,7 +955,7 @@
           tone: "busy",
           state: "Working on Sense and Sensibility, for Alex",
           pct: 42,
-          last: "Last ran 7:05 PM: Tenet at 720p, for Alex",
+          last: lastTenet,
           actions: queue,
         };
       }
@@ -2221,13 +2222,12 @@
         ),
       );
     const days = [...new Set(list.map((d) => d[0].slice(0, 10)))];
-    const used = 12.4;
-    const budget = A.downloadsBudget?.() ?? 50;
+    const { used, budget } = A.downloadsSpace();
     const converting = list.find((d) => d[7] === "converting");
     const strip = `<dl class="stat-strip dq-strip" aria-label="Downloads now">
       <div><dt>In the queue</dt><dd><span class="num">${list.length}</span> ${list.length === 1 ? "download" : "downloads"}<small>${plural(new Set(list.map((d) => d[1])).size, "person", "people")}</small></dd></div>
       <div><dt>Converting</dt><dd>${converting ? `<span class="num">${converting[8]}</span> %<small>${esc(converting[2])}, for ${esc(nameOf(converting[1]))}</small>` : "None"}</dd></div>
-      <div><dt>Space for downloads</dt><dd><span class="num">${used}</span> GB<small>of ${budget >= 1000 ? `${+(budget / 1000).toFixed(2)} TB` : `${budget} GB`}</small></dd></div>
+      <div><dt>Space for downloads</dt><dd><span class="num">${used}</span> GB<small>of ${budget}</small></dd></div>
     </dl>`;
     const body = days
       .map(
@@ -2242,7 +2242,7 @@
         <span class="hist-what"><strong>${esc(d[2])}</strong><small>${esc(d[3])}</small></span>
         <span class="hist-who">${avatar(d[1])}<span>${esc(nameOf(d[1]))}</span></span>
         <span class="hist-dev dq-dev">${svg(d[6])}<span>${esc(d[5])}</span></span>
-        <span class="dq-state is-${d[7]} ${st.tone || ""}"><b>${esc(st.word)}</b>${st.bar != null ? `<progress max="100" value="${st.bar}" aria-label="${esc(st.word)}"></progress>` : ""}${st.line ? `<small>${esc(st.line)}</small>` : ""}</span></li>`;
+        <span class="dq-state ${st.tone || ""}"><b>${esc(st.word)}</b>${st.bar != null ? `<progress class="dl-bar" max="100" value="${st.bar}" aria-label="${esc(st.word)}"></progress>` : ""}${st.line ? `<small>${esc(st.line)}</small>` : ""}</span></li>`;
             })
             .join("")}</ul></section>`,
       )

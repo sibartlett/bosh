@@ -209,7 +209,10 @@
   }
   const sizeOf = (d) => sizeAt(info(d).minutes, d.quality);
   // A download by its whole name: "Tenet", "Slow Horses S5 E1".
-  const fullName = (d) => (info(d).code ? `${info(d).show} ${info(d).code}` : info(d).title);
+  const fullName = (d) => {
+    const s = info(d);
+    return s.code ? `${s.show} ${s.code}` : s.title;
+  };
 
   /* ---------- The control's words ---------- */
   // What the button says, and the line under the menu's title.
@@ -736,9 +739,9 @@
     const play = offline ? `${s.play.replace(/\/(resume|start)$/, "")}/resume/state-offline` : s.play;
     const lead = playable
       ? `<a class="dl-main" href="#play/${play}" aria-label="Play ${esc(s.code ? `${s.show} ${s.code}, ${s.title}` : s.title)}">${art}<span class="dl-text">${title}<small>${facts}</small></span></a>`
-      : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `${opts.withShow && s.code ? `${esc(s.title)} · ` : ""}<span class="dl-row-state is-${d.state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
+      : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `${opts.withShow && s.code ? `${esc(s.title)} · ` : ""}<span class="dl-row-state is-${d.state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline && !d.gone ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
     const end = opts.end ?? "";
-    return `<li class="dl-row is-${d.state}">${lead}${end}</li>`;
+    return `<li class="dl-row is-${d.state}${d.gone ? " is-gone" : ""}">${lead}${end}</li>`;
   };
   const removeButton = (d, label, where = "") =>
     `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label}: ${esc(fullName(d))}${esc(where)}" title="${label}">${ic("close")}</button>`;
@@ -790,7 +793,6 @@
   }
   // A row's words where its device has its own heading.
   function elsewhereWords(d) {
-    const w = words(d);
     switch (d.state) {
       case "queued":
         return "Queued on the server";
@@ -811,9 +813,11 @@
       case "expired":
         return "Expired: it hadn’t reached Bosh for 30 days";
       default:
-        return w.line;
+        return words(d).line;
     }
   }
+  // Still on its way: × cancels it. Otherwise × removes it from its device.
+  const PENDING = ["queued", "converting", "ready", "collecting", "room", "waiting"];
   function renderElsewhere(view) {
     const order = ["queued", "converting", "waiting", "ready", "collecting", "room", "on_device", "expired", "failed"];
     const groups = [...Object.keys(devices), "any"]
@@ -834,17 +838,14 @@
                     : ""
               }<ul class="dl-list">${g.list
                 .map((d) => {
-                  const under = ["queued", "converting", "ready", "collecting", "room", "waiting"].includes(d.state);
+                  const under = PENDING.includes(d.state);
                   const where = g.id === "any" ? "" : ` for ${devices[g.id].name.split(" · ")[0]}`;
                   return d.gone
-                    ? row(
-                        { ...d, pct: null },
-                        {
-                          withShow: true,
-                          state: under ? "Canceled" : "Removed · it goes when Bosh opens there",
-                          end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo: ${esc(fullName(d))}">Undo</button>`,
-                        },
-                      ).replace('class="dl-row ', 'class="dl-row is-gone ')
+                    ? row(d, {
+                        withShow: true,
+                        state: under ? "Canceled" : "Removed · it goes when Bosh opens there",
+                        end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo: ${esc(fullName(d))}">Undo</button>`,
+                      })
                     : row(d, {
                         withShow: true,
                         state: esc(elsewhereWords(d)),

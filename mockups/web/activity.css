@@ -1564,24 +1564,9 @@ span.live.is-stale:before {
 .dq-state.is-caution small {
   color: var(--color-caution);
 }
-.dq-state progress {
-  width: 100%;
+.dq-state .dl-bar {
   max-width: 10rem;
-  height: 4px;
-  appearance: none;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-well);
-  overflow: hidden;
-}
-.dq-state progress::-webkit-progress-bar {
-  background: var(--color-well);
-}
-.dq-state progress::-webkit-progress-value {
-  background: var(--color-primary);
-}
-.dq-state progress::-moz-progress-bar {
-  background: var(--color-primary);
+  margin: 0;
 }
 
 /* ---------- States ---------- */
@@ -1731,11 +1716,7 @@ span.live.is-stale:before {
   .hist.dq {
     grid-template-columns: 52px minmax(0, 1fr) auto;
   }
-  .dq .hist-who {
-    grid-row: 2;
-  }
   .dq-dev {
-    grid-row: 3;
     display: flex;
   }
   .dq-state {
