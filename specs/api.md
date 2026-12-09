@@ -907,7 +907,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
-| Converted downloads | `/conversions/…`, `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; renaming a device, `PATCH /devices/{id}` (planned, DL4b); the queue in Activity, `/activity/downloads`; the space for them, `conversions_budget_gb` in `/playback/settings` | [playback.md](playback.md#converted-downloads) |
+| Converted downloads | `/conversions/…`, `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (planned, DL4b); a profile's offline limit, `offline_days` in its limits (planned, DL4b); the queue in Activity, `/activity/downloads`; the space for them, `conversions_budget_gb` in `/playback/settings` | [playback.md](playback.md#converted-downloads) |
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |

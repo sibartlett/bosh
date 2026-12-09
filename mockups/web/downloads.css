@@ -450,6 +450,11 @@
   justify-content: space-between;
   gap: 12px;
 }
+.dl-dev-acts {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
 .dl-dev-head h2 {
   flex-wrap: wrap;
   min-width: 0;
@@ -572,8 +577,8 @@ button.dl-main {
 a.dl-main:is(:hover, :focus-visible) .play-mark {
   opacity: 1;
 }
-.dl-row.is-expired .dl-art img,
-.dl-row.is-failed .dl-art img {
+.dl-row.is-failed .dl-art img,
+.dl-row.is-locked .dl-art img {
   filter: grayscale(1);
   opacity: 0.55;
 }
@@ -601,9 +606,9 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 .dl-row-state.is-failed {
   color: var(--color-danger);
 }
-.dl-expiry {
-  color: var(--color-caution);
-  font-weight: 600;
+/* Past a profile's offline limit: here, but waiting for Bosh to play. */
+.dl-section-line.is-locked {
+  color: var(--color-ink-soft);
 }
 .dl-row > .btn {
   flex: none;
@@ -996,4 +1001,16 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 .dl-row.is-gone .dl-text strong {
   text-decoration: line-through;
   color: var(--color-muted);
+}
+
+/* Phones: a device's Rename and Remove go under its name, which keeps the line. */
+@media (max-width: 680px) {
+  .dl-dev-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .dl-dev-acts {
+    margin: -6px 0 2px -12px;
+  }
 }

@@ -324,10 +324,14 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   Bosh opens there, so each says the view is as of then): a section per
   device with its name, when it last checked in and Rename, then each download's state and progress
   (queued, converting, ready, downloading, waiting after its file was
-  cleared, on the device, expired, failed), and × to cancel or remove
+  cleared, on the device, failed), and × to cancel or remove
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
   left; one on the device goes at its next check-in, and the row says
   so); offline, none of it, as it's the server's.
+- **Removing a device** (planned, DL4b): Remove on each of Other devices'
+  headings, asked first, forgets it (`DELETE /api/v1/devices/{id}`): its
+  downloads end and go from it when it next checks in, where it's added
+  again as a new device.
 - **Renaming a device** (planned, DL4b): Rename on This device's name and
   on each of Other devices' headings sends the name chosen
   (`PATCH /api/v1/devices/{id}`; the field left empty, or the device's
@@ -380,9 +384,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   download changed (`conversion_changed`), and when the service worker
   filed a file. What was played offline goes first. Then it does what
   the check-in says, one download at a time, oldest asked first:
-  collects; keeps (renewing how long it plays here); removes. One the
-  server says is here but isn't (the browser cleared it) is reported
-  `expired`, so the person sees what went and can ask again.
+  collects; keeps (renewing, for a profile with an offline limit, how
+  long it plays here); removes. One the server says is here but isn't
+  (the browser cleared it) is reported `failed` (`device`), so the person
+  sees what went and can try again (planned, DL4b; it was `expired`).
 - **Coming in**, one at a time, oldest asked first: the one being
   collected shows how much has come, the rest "Waiting" until it's done.
   An episode outside its show's group, and the dialog that removes one,
@@ -410,10 +415,21 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   browser to keep its storage (`navigator.storage.persist()`); where it
   won't, the page says downloads may be removed when the device is
   short of space.
-- **Expiry**: a download plays here until the time the last check-in
-  gave (30 days from it); within 3 days the page says when, offline
-  "unless Bosh is reached". Expired, it stays listed, can't play, and
-  goes at the next check-in, or at once if removed.
+- **No expiry** (planned, DL4b; was 30 days from the last check-in): a
+  download stays here until it's removed, here or from another device,
+  or a change in what the profile may see removes it at the next
+  check-in.
+- **The offline limit** (planned, DL4b): for a profile whose limits set
+  one (an age limit or a PIN, and "Downloads play without Bosh for" 1 to
+  30 days), each check-in gives until when its downloads here play.
+  Offline, On this device says until when; past it, they stay but don't
+  play, and say they play again once Bosh is reached. Reaching Bosh
+  starts it again.
+- **Remove downloads once watched** (planned, DL4b): this device's
+  choice, off unless turned on, a switch in the storage panel, kept by
+  the server with the device (`PATCH /api/v1/devices/{id}` with
+  `{ "remove_watched" }`). On, a download played here past where it
+  counts as watched is removed from this device and reported removed.
 - **Removing**: one row's ×, a season or all, from the page or a
   control's menu. Online it goes from here, is canceled on the server
   and reported removed; offline its files go at once, after asking, and

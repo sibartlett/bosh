@@ -1704,7 +1704,6 @@ Downloads**, its states by `?dl=…`).
   | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
   | Short of room | storage (two drives) | Needs room |
   | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
-  | Expired | the again arrow | Expired |
   | Failed | warning, `danger` | Download failed |
 
   Never a plain check: that's Watched's. The control's name says it whole
@@ -1744,7 +1743,7 @@ Downloads**, its states by `?dl=…`).
   has 1.1 GB free. Remove a download to make room."), a thin bar where
   it moves, who it's for when it isn't this device, then its actions as
   menu rows: **Play** and **Remove from this device** once it's here;
-  **Download again** (expired) or **Try again** (failed) and **Remove**;
+  **Try again** (failed) and **Remove**;
   **Cancel the download** before then.
 - **See all downloads**, a `primary-strong` link under a rule at the foot
   of every Download menu (a film's, a season's, an episode's, choosing or
@@ -1793,8 +1792,9 @@ device can't keep downloads only Other devices; neither has the tabs.
   under a head (a 36px poster, the show, "Season 5 · 3 episodes · 3.0 GB"
   and **Remove season**). A row is a 96px still (a film's poster,
   centered in the same room) and the title ("S5 E1 · Bad Dates"), its
-  size ("720p · 1.0 GB") and, once within 3 days, when it expires in
-  `caution` semibold; the row plays it, its still showing the play mark
+  size ("720p · 1.0 GB"). Downloads don't expire: one stays until it's
+  removed, here, from another device, or by a change in what the
+  profile may see, carried out at the next check-in. The row plays it, its still showing the play mark
   on hover or focus, and × at its end removes it at once. Streaming
   still plays it while Bosh answers; the download is for when it
   doesn't.
@@ -1830,11 +1830,14 @@ device can't keep downloads only Other devices; neither has the tabs.
   ("Slow Horses · S5 E4"), its name first in the line under it ("Missiles
   · Downloading…"). Short of room, the row says so and the free figure in
   the storage panel turns `caution` (`?dl=room`).
-- **Expired and failed**, kept 30 days: the still in gray, why in the row
-  ("Expired: this device hadn't reached Bosh for 30 days", a failure's
-  reason in `danger`), then **Download again** or **Try again**
-  (secondary, small) and ×. On phones the button goes and the row opens
+- **Failed**, kept 30 days: the still in gray, the reason in the row in
+  `danger`, then **Try again** (secondary, small) and ×. On phones the button goes and the row opens
   its menu, which holds it.
+- **Remove downloads once watched**: a switch in the storage panel,
+  under Notify me, off unless turned on (`?watched=remove`). It's this
+  device's, kept by the server with the device: a download watched to
+  the end (into the end credits) here is removed from it, the next
+  episode's left alone. Not shown offline.
 - **Remove all from this device**: a quiet `danger` text button at the
   foot. It and Remove season ask first, in a dialog ("Remove all 3
   downloads from this device?", what it frees, that they can be
@@ -1882,12 +1885,13 @@ only when Bosh opens there (nothing does in the background on an iPhone
 or iPad), so each device's line says so.
 
 - **Each device**, a section of its own: its name ("iPhone · Bosh app",
-  or the one it was given) at `subheading` with its count and **Rename**
-  (quiet, small) at the end, a `muted` line on when it last checked in
+  or the one it was given) at `subheading` with its count, and at the
+  end **Rename** and **Remove** (quiet, small; Remove in `danger`; on
+  phones, under the name), a `muted` line on when it last checked in
   ("As it was when Bosh last opened there, 2 hours ago.", "…, 3 weeks
   ago."), which also tells two of one name apart, then its rows in every state: what's moving first (coming
   in, short of room, ready, converting, queued, cleared), then what's on
-  it, then expired and failed. A device with none says "No downloads."
+  it, then failed. A device with none says "No downloads."
   **Any of your devices** comes last, its line "The first of your
   devices to open Bosh takes these."
 - **A row** is the page's row, with the device left out of its words, as
@@ -1896,8 +1900,7 @@ or iPad), so each device's line says so.
   "Ready · it comes when Bosh opens there" ("Ready" alone under Any of
   your devices, whose line says the rest), "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
-  "Expired: it hadn't reached Bosh for 30 days", a failure's reason in
-  `danger`. Episodes name their show. × at the end cancels one under
+  a failure's reason in `danger`. Episodes name their show. × at the end cancels one under
   way, or removes one that's there or ended (the device does it when it
   next checks in), named with the device ("Cancel: Slow Horses S5 E6 for
   iPhone"). It doesn't ask, but the row stays until the page is left:
@@ -1930,6 +1933,14 @@ now Old iPhone." The name is the person's: the server keeps it, and the
 device's own name, sent at each check-in, doesn't replace it. It shows
 wherever the device is named: the Download menu, these headings,
 Activity's queue.
+
+**Removing a device**: **Remove** on a device's heading asks first, in
+a dialog: "Remove iPad · Bosh app?", "Its 4 downloads end, and go from
+it the next time Bosh opens there. If Bosh opens there again, it's
+added as a new device.", Cancel and a filled danger **Remove device**.
+Its section goes, and the status says "Removed iPad · Bosh app." A
+device unseen for a year with nothing waiting for it is forgotten by
+itself.
 
 **Two devices with one name**, until one is renamed: each adds when it
 last opened Bosh, "(opened 3 weeks ago)", in the Download menu's For,
@@ -2007,11 +2018,21 @@ browser.
 - Under the title, one quiet line with the offline icon: "Simon's server
   can't be reached." No notice box: it isn't anyone's mistake, and the
   page below is what works.
-- On this device as online; near expiry adds "unless Bosh is reached".
-  Coming to this device stays, still, under one line, "These go on when
+- On this device as online. Coming to this device stays, still, under one line, "These go on when
   Bosh is reachable.", each row saying where it stopped ("Downloaded
-  35%", "Queued"). For other devices goes: it's the server's to say.
-  Expired rows can only be removed.
+  35%", "Queued"). Other devices goes, and with it the tabs: it's the
+  server's to say. Failed rows can only be removed.
+- **An offline limit**, for a profile with an age limit or a PIN whose
+  limits set one (Settings → Users, the profile's Playing: "Downloads
+  play without Bosh for" 1, 3, 7, 14 or 30 days; "As long as they're
+  kept" unless set). Offline, On this device's line says until when:
+  "These play without Bosh until Friday, 6:40 PM." (`?offline=1&dl=limit`,
+  as Robin). Past it (`?offline=1&dl=locked`), the player's address
+  comes back to Downloads, and the line reads "These play again once
+  Bosh is reached. Without it, they play for 7 days at a time.", in
+  `ink-soft`; the rows' stills go gray and they don't play, but stay,
+  and × still removes one. Online nothing is said: the limit is for
+  time away, and reaching Bosh starts it again.
 - **Back online** (`?offline=back#downloads`) the page stays where it is
   and the line says so instead, with the online icon: "Connected to
   Simon's server again." and **Go to Home**.
@@ -2152,8 +2173,16 @@ and Add a profile dialogs each say the other exists.
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
 for an account's main profile (`#account/profiles/kids`): the same editor
 in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
-away from home, conversion, subtitles); Live TV. Every change saves on
-its own and says "Saved".
+away from home, conversion, subtitles, downloads); Live TV. Every change
+saves on its own and says "Saved".
+
+- **Downloads**, in Playing: a switch, "Download films and episodes"
+  ("Smaller copies, kept on a phone, tablet or computer to watch without
+  Bosh."). On, for a profile with an age limit or a PIN, a select under
+  it, **Downloads play without Bosh for**: "As long as they're kept"
+  (unless set), 1, 3, 7, 14 or 30 days, with the hint "From the device's
+  last time with Bosh; then they wait until it reaches Bosh again."
+  (`#settings/users/a/simon/robin`, set to 7 days).
 
 - **Age limit**: a segmented choice (No limit, A rating, An age, A
   birthday). All three come down to an age, and a readout under it says so

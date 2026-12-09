@@ -8,13 +8,15 @@
 //
 // Mockup switches, in the address:
 //   ?dl=<state>     Tenet's download, in one state (queued, converting,
-//                   waiting, collecting, room, done, expired, failed), or
+//                   waiting, collecting, room, done, failed), or
 //                   menu (its menu open), safari (this is an iPhone's Safari
 //                   tab, which can't keep downloads), nokeep (a browser
 //                   without the storage, file writing, hashes or service
 //                   worker downloads need), empty (none at all), unkept (the
 //                   browser didn't promise to keep them), cleared (a ready
-//                   file went before its device came for it)
+//                   file went before its device came for it); with
+//                   ?offline=1, limit (a profile with an offline limit, before
+//                   it's reached) or locked (after: they wait for Bosh)
 //   ?install=<how>  the app isn't installed in this browser: prompt (Chrome
 //                   or Edge on a computer, which offers its own install
 //                   prompt), android (Chrome on Android, the same), mac-safari
@@ -125,6 +127,15 @@
   // A nudge can reach this device: a browser that keeps downloads can take
   // web push (on iPhone and iPad, only the Home Screen app, iOS 16.4 on).
   const pushPossible = () => canKeep() && !offline;
+  // A profile with a rating limit or a PIN can have an offline limit, set
+  // with its limits: past it, its downloads here play again once Bosh is
+  // reached. Shown only offline (?offline=1&dl=limit|locked), for a profile
+  // with one: the sample's Robin (rated 15, set to 7 days).
+  const limited = () => offline && mock.profile.id === "robin";
+  const limitShown = () => limited() && dlParam === "limit";
+  const locked = () => limited() && dlParam === "locked";
+  // Remove downloads once watched: this device's choice, off unless set.
+  let removeWatched = params.get("watched") === "remove";
   const freeHere = () => (dlParam === "room" ? 1.1 : (devices[here()]?.free ?? 0));
 
   /* ---------- The ladder ---------- */
@@ -163,7 +174,6 @@
     collecting: { state: "collecting", pct: 35 },
     room: { state: "room" },
     done: { state: "on_device" },
-    expired: { state: "expired" },
     failed: { state: "failed", reason: "The copy it was made from is no longer in the library." },
   }[dlParam];
   // Each download: the work (a film's id, or show/season/episode), its size,
@@ -171,19 +181,17 @@
   const downloads = [];
   let lastId = 0;
   const byId = (id) => downloads.find((d) => d.id === id);
-  // A new download of a key replaces its expired or failed one for the same device.
+  // A new download of a key replaces its failed one for the same device.
   const add = (key, quality, state, extra = {}) => {
     const row = { key, quality, device: "here", id: String(++lastId), ...state, ...extra };
-    const old = downloads.findIndex(
-      (d) => d.key === key && d.device === row.device && ["expired", "failed"].includes(d.state),
-    );
+    const old = downloads.findIndex((d) => d.key === key && d.device === row.device && d.state === "failed");
     if (old >= 0) downloads.splice(old, 1);
     downloads.push(row);
   };
   if (dlParam !== "empty") {
     if (tenetState) add(TENET, "1080p", tenetState, { device: tenetState.device || "here" });
-    add("show-slow-horses/5/1", "720p", { state: "on_device" }, { expires: offline ? 2 : null });
-    add("show-slow-horses/5/2", "720p", { state: "on_device" }, { expires: offline ? 6 : null });
+    add("show-slow-horses/5/1", "720p", { state: "on_device" });
+    add("show-slow-horses/5/2", "720p", { state: "on_device" });
     add("show-slow-horses/5/3", "720p", { state: "on_device" });
     add("show-slow-horses/5/4", "720p", dlParam === "room" ? { state: "room" } : { state: "collecting", pct: 35 });
     add("show-slow-horses/5/5", "720p", dlParam === "room" ? { state: "queued" } : { state: "ready" });
@@ -193,19 +201,18 @@
     // What the other devices hold, as of each one's last check-in.
     const away = here() === "iphone" ? "mac" : "iphone";
     add("film-6793590242", "720p", { state: "on_device" }, { device: away });
-    add("film-6791110621", "720p", { state: "on_device" }, { device: away, expires: 2 });
+    add("film-6791110621", "720p", { state: "on_device" }, { device: away });
     // Titles of their own, so a title's menu and a season's counts here
     // aren't another device's.
     add("film-6807575287", "1080p", { state: "on_device" }, { device: "ipad" });
     add("film-6817876384", "1080p", { state: "collecting", pct: 60 }, { device: "ipad" });
-    add("film-6801608783", "1080p", { state: "expired" }, { device: "ipad" });
+    add("film-6801608783", "1080p", { state: "on_device" }, { device: "ipad" });
     if (devices["iphone-old"]) {
       add("film-6805025142", "720p", { state: "on_device" }, { device: "iphone-old" });
-      add("film-6817052242", "720p", { state: "expired" }, { device: "iphone-old" });
+      add("film-6817052242", "720p", { state: "ready" }, { device: "iphone-old" });
     }
     add("film-344796733", "720p", { state: "ready" }, { device: "any" });
     if (dlParam === "cleared") add("film-6808034868", "720p", { state: "waiting" }, { device: "ipad" });
-    add("film-6821732138", "720p", { state: "expired" });
     add("film-6800063149", "720p", {
       state: "failed",
       reason: "The copy it was made from is no longer in the library.",
@@ -220,7 +227,7 @@
   // Still on its way: × cancels it. Otherwise × removes it from its device.
   const PENDING = ["queued", "converting", "ready", "collecting", "room", "waiting"];
   // One removed on the Downloads page (still drawn there, with Undo) is gone everywhere else.
-  const counted = (d) => !d.gone && !["expired", "failed"].includes(d.state) && (forHere(d) || !canKeep());
+  const counted = (d) => !d.gone && d.state !== "failed" && (forHere(d) || !canKeep());
   const find = (key) =>
     downloads.find((d) => !d.gone && d.key === key && forHere(d)) || downloads.find((d) => !d.gone && d.key === key);
   // What a download is: its title, its line, its picture, its length.
@@ -327,12 +334,6 @@
               done: true,
             }
           : { icon: ic("kept"), label: `On ${who}`, line: `On ${esc(longName(target(d)))} · ${d.quality}` };
-      case "expired":
-        return {
-          icon: ic("again"),
-          label: "Expired",
-          line: "This device hadn’t reached Bosh for 30 days, so it can’t play.",
-        };
       case "failed":
         return { icon: ic("alert"), label: "Download failed", line: esc(d.reason), failed: true };
     }
@@ -357,7 +358,7 @@
   window.downloadControl = (id, name) => control(id, name);
   // The offline player says the size it was downloaded at.
   window.boshDownloadQuality = (key) =>
-    downloads.find((d) => d.key === key && forHere(d) && d.state === "on_device")?.quality;
+    locked() ? undefined : downloads.find((d) => d.key === key && forHere(d) && d.state === "on_device")?.quality;
   // Account's PIN note shows where downloads can be made.
   window.boshDownloadsAllowed = () => !insecure && limitsAllow();
   // Downloads, in the sidebar under My List and in the bottom bar after it:
@@ -544,9 +545,9 @@
         `<button type="button" data-play="${s.play}" data-dl-close>${ic("play")}<span>Play</span></button>`,
         `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Remove from this device</span></button>`,
       );
-    } else if (d.state === "expired" || d.state === "failed") {
+    } else if (d.state === "failed") {
       actions.push(
-        `<button type="button" data-dl-again="${d.id}">${ic("again")}<span>${d.state === "expired" ? "Download again" : "Try again"}</span></button>`,
+        `<button type="button" data-dl-again="${d.id}">${ic("again")}<span>Try again</span></button>`,
         `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Remove</span></button>`,
       );
     } else if (d.state === "room" && mine) {
@@ -577,7 +578,7 @@
       .episodes.filter(downloadable).length;
     const mine = downloads.filter((d) => d.key.startsWith(key + "/") && counted(d));
     const done = mine.filter((d) => d.state === "on_device");
-    const coming = mine.filter((d) => d.state !== "on_device" && d.state !== "expired" && d.state !== "failed");
+    const coming = mine.filter((d) => d.state !== "on_device" && d.state !== "failed");
     const size = done.reduce((n, d) => n + sizeOf(d), 0);
     const rest = s.keys.length;
     const q = mine[0]?.quality || "720p";
@@ -656,7 +657,7 @@
     const again = e.target.closest("[data-dl-again]");
     if (again) {
       const d = byId(again.dataset.dlAgain);
-      Object.assign(d, { state: "queued", pct: null, reason: null, expires: null });
+      Object.assign(d, { state: "queued", pct: null, reason: null });
       menu().hidePopover();
       redraw(`${fullName(d)} is queued again.`, d.key);
       return;
@@ -779,21 +780,15 @@
   const row = (d, opts = {}) => {
     const s = info(d);
     const w = words(d);
-    const playable = d.state === "on_device" && forHere(d);
+    // Past a profile's offline limit, what's here waits for Bosh to play.
+    const playable = d.state === "on_device" && forHere(d) && !locked();
     const art = `<span class="dl-art${s.poster ? " is-poster" : ""}"><img src="${s.art}" alt="" loading="lazy" onerror="this.remove()">${playable ? '<i class="play-mark" aria-hidden="true"></i>' : ""}</span>`;
     // In its show's group an episode is its code and name; elsewhere it
     // names its show first, as the code alone doesn't say what it is.
     const title = s.code
       ? `<strong>${opts.withShow ? `${esc(s.show)} · ${esc(s.code)}` : `${esc(s.code)} · ${esc(s.title)}`}</strong>`
       : `<strong>${esc(s.title)}</strong>`;
-    const near = d.expires != null && d.expires <= 3;
-    const facts = [
-      opts.withShow && s.code ? esc(s.title) : "",
-      `${d.quality} · ${gb(sizeOf(d))}`,
-      near
-        ? `<span class="dl-expiry">Expires in ${d.expires} ${d.expires === 1 ? "day" : "days"}${offline ? " unless Bosh is reached" : ""}</span>`
-        : "",
-    ]
+    const facts = [opts.withShow && s.code ? esc(s.title) : "", `${d.quality} · ${gb(sizeOf(d))}`]
       .filter(Boolean)
       .join(" · ");
     const play = offline ? `${s.play.replace(/\/(resume|start)$/, "")}/resume/state-offline` : s.play;
@@ -801,7 +796,7 @@
       ? `<a class="dl-main" href="#play/${play}" aria-label="Play ${esc(s.code ? `${s.show} ${s.code}, ${s.title}` : s.title)}">${art}<span class="dl-text">${title}<small>${facts}</small></span></a>`
       : `<${opts.opens ? `button type="button" data-dl-open="${esc(d.key)}" aria-label="${esc(w.label)}: ${esc(s.code ? `${s.show} ${s.code}` : s.title)}"` : "div"} class="dl-main">${art}<span class="dl-text">${title}<small>${opts.state ? `${opts.withShow && s.code ? `${esc(s.title)} · ` : ""}<span class="dl-row-state is-${d.state}">${opts.state}</span>` : facts}</small>${w.pct != null && !offline && !d.gone ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${esc(w.label)}"></progress>` : ""}</span></${opts.opens ? "button" : "div"}>`;
     const end = opts.end ?? "";
-    return `<li class="dl-row is-${d.state}${d.gone ? " is-gone" : ""}">${lead}${end}</li>`;
+    return `<li class="dl-row is-${d.state}${d.gone ? " is-gone" : ""}${locked() && d.state === "on_device" ? " is-locked" : ""}">${lead}${end}</li>`;
   };
   const removeButton = (d, label, where = "") =>
     `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${label}: ${esc(fullName(d))}${esc(where)}" title="${label}">${ic("close")}</button>`;
@@ -872,8 +867,6 @@
         return "Cleared before it came · made again when Bosh opens there";
       case "on_device":
         return `Downloaded · ${d.quality} · ${gb(sizeOf(d))}`;
-      case "expired":
-        return "Expired: it hadn’t reached Bosh for 30 days";
       default:
         return d.reason;
     }
@@ -885,11 +878,35 @@
   // apart there.
   const rename = (id) =>
     `<button type="button" class="btn quiet small" data-dl-rename="${id}" aria-label="Rename ${esc(longName(id))}">Rename</button>`;
+  const forget = (id) =>
+    `<button type="button" class="btn quiet small danger" data-dl-forget="${id}" aria-label="Remove ${esc(longName(id))}">Remove</button>`;
+  // Removing a device forgets it and ends its downloads, asked first: they
+  // go from it the next time Bosh opens there, and it comes back as a new
+  // device then. One unseen for a year with nothing waiting goes by itself.
+  function askForget(id) {
+    const n = downloads.filter((d) => target(d) === id && !d.gone && d.state !== "failed").length;
+    window.boshAdmin.openDialog(
+      `<h2 id="adm-dialog-title">Remove ${esc(longName(id))}?</h2><div class="dialog-lede"><p>${n ? `Its ${plural(n, "download")} end, and go from it the next time Bosh opens there. ` : ""}If Bosh opens there again, it’s added as a new device.</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn danger-fill" data-dl-forget-yes="${id}">Remove device</button></div>`,
+      false,
+    );
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-dl-forget]");
+    if (b) return askForget(b.dataset.dlForget);
+    const yes = e.target.closest("[data-dl-forget-yes]");
+    if (!yes) return;
+    const id = yes.dataset.dlForgetYes;
+    const name = longName(id);
+    for (let i = downloads.length - 1; i >= 0; i--) if (target(downloads[i]) === id) downloads.splice(i, 1);
+    delete devices[id];
+    yes.closest("dialog").close();
+    setTimeout(() => redraw(`Removed ${name}.`, ""));
+  });
   function otherDevices() {
     // Offline, what other devices have is the server's to say: none of it shows.
     if (offline)
       return `<p class="dl-none">Simon’s server can’t be reached, so your devices’ downloads can’t be shown.</p>`;
-    const order = ["collecting", "room", "ready", "converting", "queued", "waiting", "on_device", "expired", "failed"];
+    const order = ["collecting", "room", "ready", "converting", "queued", "waiting", "on_device", "failed"];
     const ids = Object.keys(devices).filter((id) => !canKeep() || id !== here());
     const groups = [...ids, "any"]
       .map((id) => ({
@@ -902,7 +919,7 @@
       .map((g) => {
         const live = g.list.filter((d) => !d.gone).length;
         const any = g.id === "any";
-        const head = `<div class="dl-dev-head"><h2 id="dl-dev-${g.id}-h">${any ? "Any of your devices" : esc(longOf(g.id))}${live ? ` <span class="dl-count">${live}</span>` : ""}</h2>${any ? "" : rename(g.id)}</div>`;
+        const head = `<div class="dl-dev-head"><h2 id="dl-dev-${g.id}-h">${any ? "Any of your devices" : esc(longOf(g.id))}${live ? ` <span class="dl-count">${live}</span>` : ""}</h2>${any ? "" : `<span class="dl-dev-acts">${rename(g.id)}${forget(g.id)}</span>`}</div>`;
         const line = any
           ? "The first of your devices to open Bosh takes these."
           : `As it was when Bosh last opened there, ${devices[g.id].seen}.`;
@@ -1001,7 +1018,7 @@
     const coming = mine
       .filter((d) => stage.includes(d.state))
       .sort((a, b) => stage.indexOf(a.state) - stage.indexOf(b.state));
-    const ended = mine.filter((d) => ["expired", "failed"].includes(d.state));
+    const ended = mine.filter((d) => d.state === "failed");
     const used = onDevice.reduce((n, d) => n + sizeOf(d), 0) + (coming.find((d) => d.state === "collecting") ? 1.1 : 0);
     const free = freeHere();
 
@@ -1043,7 +1060,7 @@
             pushPossible()
               ? `<div class="dl-push switch-row"><label class="switch" for="dl-push"><input type="checkbox" role="switch" id="dl-push"${push === "on" ? " checked" : ""}${push === "blocked" ? ' aria-disabled="true"' : ""}${pushHint ? ' aria-describedby="dl-push-hint"' : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Notify me when downloads are ready</span></label>${pushHint ? `<p class="hint${push === "refused" ? " is-caution" : ""}" id="dl-push-hint">${pushHint}</p>` : ""}</div>`
               : ""
-          }</section>`;
+          }${offline ? "" : `<div class="dl-push switch-row"><label class="switch" for="dl-watched"><input type="checkbox" role="switch" id="dl-watched"${removeWatched ? " checked" : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">Remove downloads once watched</span></label></div>`}</section>`;
     const offlineLine = offline
       ? `<p class="dl-offline-line" role="status">${ic("offline")}Simon’s server can’t be reached.</p>`
       : offlineParam === "back"
@@ -1061,11 +1078,11 @@
     view.innerHTML = `<div class="adm dl-page">
       <div class="dl-head"><h1 tabindex="-1">Downloads</h1></div>
       ${offline ? "" : tabs(false)}${offlineLine}${storage}${offline ? "" : installTip()}${empty}
-      ${section("here", "On this device", onDevice.length, groupHtml)}
+      ${section("here", "On this device", onDevice.length, groupHtml && (limitShown() ? '<p class="dl-section-line">These play without Bosh until Friday, 6:40 PM.</p>' : locked() ? '<p class="dl-section-line is-locked">These play again once Bosh is reached. Without it, they play for 7 days at a time.</p>' : "") + groupHtml)}
       ${section("coming", "Coming to this device", coming.length, coming.length ? `${offline ? '<p class="dl-section-line">These go on when Bosh is reachable.</p>' : ""}<ul class="dl-list">${coming.map((d) => row(d, { withShow: true, state: comingWords(d), end: offline ? "" : removeButton(d, "Cancel") })).join("")}</ul>` : "")}
       ${section(
         "ended",
-        "Expired and failed",
+        "Failed",
         null,
         ended.length
           ? `<ul class="dl-list">${ended
@@ -1073,10 +1090,10 @@
                 row(d, {
                   withShow: true,
                   opens: !offline,
-                  state: d.state === "expired" ? "Expired: this device hadn’t reached Bosh for 30 days" : esc(d.reason),
+                  state: esc(d.reason),
                   end: offline
                     ? removeButton(d, "Remove")
-                    : `<button type="button" class="btn secondary small" data-dl-again="${d.id}">${d.state === "expired" ? "Download again" : "Try again"}</button>${removeButton(d, "Remove")}`,
+                    : `<button type="button" class="btn secondary small" data-dl-again="${d.id}">Try again</button>${removeButton(d, "Remove")}`,
                 }),
               )
               .join("")}</ul>`
@@ -1087,6 +1104,13 @@
   }
   document.addEventListener("click", (e) => {
     if (e.target.closest("[data-dl-remove-all]")) askRemove("all");
+  });
+  // Kept by the server for this device; the device acts on it when a play
+  // reaches the end (the end credits), the next one up still here.
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "dl-watched") return;
+    removeWatched = e.target.checked;
+    say(removeWatched ? "Downloads watched to the end are removed from this device." : "Downloads stay once watched.");
   });
   // Turning it on asks the browser first; blocked there, it can't be.
   document.addEventListener("change", (e) => {
@@ -1170,6 +1194,11 @@
     // and Up next (the server's queue) land here, and go to the stored copy
     // when there is one, else back to Downloads.
     renderHooks.push((parts) => {
+      // Past the offline limit, nothing here plays: back to Downloads, which says why.
+      if (parts[0] === "play" && locked()) {
+        location.replace("#downloads");
+        return;
+      }
       if (parts[0] === "play" && !parts.some((p) => p.startsWith("state-offline"))) {
         const key = parts
           .slice(1)
@@ -1199,7 +1228,6 @@
       link(`?dl=collecting${t}`, "Film: downloading"),
       link(`?dl=room${t}`, "Film: needs room"),
       link(`?dl=done${t}`, "Film: on this device"),
-      link(`?dl=expired${t}`, "Film: expired"),
       link(`?dl=failed${t}`, "Film: failed"),
       link(`?dl=safari#title/${TENET}`, "iPhone in Safari (phone width)"),
       link(`?http=1#title/${TENET}`, "At a plain http:// address"),
@@ -1230,16 +1258,27 @@
       link("?tv&dl=empty#downloads", "Can’t keep, and nothing for other devices"),
       link("?offline=1#downloads", "Opened offline"),
       link("?offline=back#downloads", "Offline, then connected again"),
+      link("?offline=1&dl=limit#downloads", "Offline, with an offline limit (as Robin)").replace(
+        "<a ",
+        '<a data-dl-as="robin" ',
+      ),
+      link("?offline=1&dl=locked#downloads", "Offline, past the offline limit (as Robin)").replace(
+        "<a ",
+        '<a data-dl-as="robin" ',
+      ),
+      link("?watched=remove#downloads", "Downloads: removing them once watched"),
+      link("?twins=1#downloads/other", "Other devices: two of one name"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline", "Playing offline"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-settings", "Playing offline: Settings"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-tracks", "Playing offline: audio and subtitles"),
-      link("?#account/profile", "Account → Profile, with a PIN (as Alex)").replace("<a ", "<a data-dl-as-alex "),
+      link("?#account/profile", "Account → Profile, with a PIN (as Alex)").replace("<a ", '<a data-dl-as="alex" '),
     ].join(""),
   );
   document.addEventListener("click", (e) => {
-    if (!e.target.closest("[data-dl-as-alex]")) return;
+    const as = e.target.closest("[data-dl-as]");
+    if (!as) return;
     try {
-      sessionStorage.setItem("bosh-profile", "alex");
+      sessionStorage.setItem("bosh-profile", as.dataset.dlAs);
     } catch {}
   });
   // ?dl=menu opens the film's Download menu once the page is drawn.
