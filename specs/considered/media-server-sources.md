@@ -16,8 +16,8 @@ layer](#how-it-fits-the-source-layer) · [Matching](#matching) ·
 [Playback](#playback) · [Watch state](#watch-state) · [The
 servers](#the-servers) · [What the household sees](#what-the-household-sees)
 · [Security](#security) · [Another Bosh](#another-bosh) · [Order to build
-them](#order-to-build-them) · [Testing](#testing) · [Open
-questions](#open-questions)
+them](#order-to-build-them) · [Testing](#testing) ·
+[Decided](#decided) · [Open questions](#open-questions)
 
 ## The direction
 
@@ -71,10 +71,12 @@ items as files:
 - **Locations**: each of their libraries the account sees is offered as a
   location, its root the library's id there. The administrator chooses
   which go where, as a paired server's shared libraries are
-  ([federation.md](../federation.md#what-is-shared)): into a Bosh library
-  of the same kind, or a new one. A library of theirs waits, hidden and
-  unmatched, until that's chosen, and one added later is offered the same
-  way.
+  ([federation.md](../federation.md#what-is-shared)), for any of these
+  servers, the household's own or a friend's: into an existing Bosh
+  library of the same kind, merged (a work in both is one work with
+  several copies), or into a library of its own. A library of theirs
+  waits, hidden and unmatched, until that's chosen, and one added later
+  is offered the same way.
 - **Entries**: one per playable part (a movie's file, an episode's file,
   each part of a movie in several files), at a path the backend makes
   from their ids, not names: `<item id>/<file id>.<container>`, the file
@@ -579,12 +581,31 @@ questions](#open-questions)).
 ## What the household sees
 
 - **Where**: their libraries' titles show in the Bosh libraries the
-  administrator put them in, mixed with the rest, as a paired server's
-  are. A work with copies in both is one work.
+  administrator put them in, merged with the rest or in libraries of
+  their own, as a paired server's are. A work with copies in both is one
+  work.
 - **Whose server**: setup asks whether the server is the household's own
-  or someone else's. For someone else's, each of their libraries is
-  offered first as a Bosh library of its own, so who sees it is chosen by
-  the libraries limit ([Open questions](#open-questions)).
+  or a friend's. For a friend's, each of their libraries comes with a
+  library of its own already chosen, and one short line under the choice
+  says what merging means: "Merged, it shows to everyone who sees
+  Movies." The administrator may merge it anyway
+  ([Who sees a friend's share](#who-sees-a-friends-share)).
+- **A library of its own** for a friend's share isn't part of "all" in
+  profiles' libraries limit ([accounts.md](../accounts.md#limits)):
+  setup asks which profiles see it, and only those named do, with
+  administrators, who see every library. Merged, it follows the library
+  it went into. Either way, for the household's own server too, the
+  choice is the administrator's.
+- **A friend's copy next to a local one**: merged or not, a work with a
+  copy on a Bosh disk and one on a friend's server is one work, and
+  playback prefers the local copy, as it prefers a local copy to any
+  remote one ([playback.md](../playback.md#choosing-a-copy)). A profile
+  sees only the copies in libraries it may see
+  ([catalog.md](../catalog.md#access)), so one that doesn't see the
+  friend's library sees the work and plays its local copy, never the
+  friend's; when the friend's library is merged, every profile that sees
+  the library may play either, and the friend's only when the local one
+  can't (offline, or not playable on the device).
 - **Labels**: a copy's details say where it is and how it plays, as for a
   paired server ("From Sam's Plex, direct", "… converted by Sam's
   Plex"), with the connection's name, which the administrator gives it.
@@ -746,6 +767,25 @@ Pley needs no step of its own: step 1 covers it.
   without the token; `PlaybackInfo` and HLS with the parameters above;
   `/embywebsocket`'s `LibraryChanged`.
 
+## Decided
+
+### Who sees a friend's share
+
+Decided by the owner (2026-12-08): it's the administrator's choice. For
+any of these servers, the household's own or a friend's, each of their
+libraries goes into an existing Bosh library of the same kind, merged, or
+into a library of its own. For a friend's share, setup suggests a library
+of its own and says in one line that merging shows it to every profile
+that sees the chosen library; with a library of its own, it isn't part of
+"all" and setup names the profiles that see it ([What the household
+sees](#what-the-household-sees)). The reason: a friend shares with one
+person, and a household knows better than a rule whether that share is
+for everyone (a family's shared Plex) or one person's (a friend's), so
+Bosh suggests the careful choice, says what the other means, and leaves
+it to the administrator. A library of its own needs the libraries limit
+to tell such a library apart ([accounts.md](../accounts.md#limits)),
+changed there when this is taken on.
+
 ## Open questions
 
 Each for the owner, with a recommendation. Decided before this is taken
@@ -761,14 +801,6 @@ on.
   setup that a friend's share uses the friend's goodwill and Plex's
   terms. Decide once PLX-2 and PLX-3 are in; if the terms seem too much,
   leave Plex out and keep moving in as the way off it.
-- **Who sees a friend's share.** A friend shares with one person; Bosh
-  could show it to every profile. Recommended: someone else's library
-  goes into a Bosh library of its own, which isn't part of "all" in
-  profiles' libraries limit: setup asks which profiles see it, and only
-  those named do. That needs the limit to tell such a library apart
-  ([accounts.md](../accounts.md#limits)), changed there when this is
-  taken on. Administrators see every library, as always. The household's
-  own server needs none of this.
 - **Where it's set up.** In Settings → Libraries, as a location on
   another server (recommended: it is a library's source, as a folder is),
   or under Servers beside pairings (people may think of "Sam's Plex" as a
