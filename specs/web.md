@@ -808,11 +808,12 @@ reports what it sees and does what the server answers.
   load; what failed, asked for again with `HEAD` requests (5 s at most,
   and given up when the player closes), tells them apart: one that
   answers counts against the codec. For a file played as it is, that's
-  the file; for a stream that hasn't played yet and copies something,
-  the segment where it starts (or was sought to) and its init section, in the first
-  rendition, which Safari loads first and which carries what's copied.
-  Once a stream has played, the segment that failed may be one read
-  ahead or another rendition's, so there it doesn't count.
+  the file; for a stream that copies something and hasn't played or
+  been sought yet, what Safari loads of its first rendition, which
+  carries what's copied: its init section, its first segment and the
+  segment where it starts. Once a stream has played or been sought, the
+  segment that failed may be one read before, read ahead, or another
+  rendition's, so there it doesn't count.
 - **A copy that can't play here**, with nothing to convert it (the server
   converts no video, or the profile isn't converted): the player says
   what the copy is and why, offers another copy that plays here as it

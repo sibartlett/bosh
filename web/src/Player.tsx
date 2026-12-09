@@ -231,10 +231,10 @@ const ANSWERS_WITHIN_MS = 5_000;
  * Whether what failed at `atMs` answers, within 5 s, unless `closed` is
  * aborted first (the player letting it go). A file played as it is is
  * asked with a HEAD request, which neither plays nor starts anything; a
- * stream, which hasn't played yet, by the segment there (and its init
- * section) of its first rendition: what Safari loads first, and what
- * carries what's copied. Asked the way the player loaded it, over the
- * network.
+ * stream that hasn't played, by what Safari loads of its first rendition,
+ * which carries what's copied: its init section, its first segment (read
+ * for the stream's length) and the segment where it starts. Asked the way
+ * the player loaded it, over the network.
  */
 export async function answers(src: string, stream: boolean, atMs: number, closed: AbortSignal): Promise<boolean> {
   const stop = new AbortController();
@@ -243,7 +243,7 @@ export async function answers(src: string, stream: boolean, atMs: number, closed
   closed.addEventListener("abort", giveUp);
   try {
     if (closed.aborted) return false;
-    const files = stream ? await segmentAt(src, atMs / 1000, stop.signal) : [src];
+    const files = stream ? await segmentsAt(src, [0, atMs / 1000], stop.signal) : [src];
     if (!files.length) return false;
     for (const file of files) {
       const request = new Request(file, { method: "HEAD", credentials: "same-origin", signal: stop.signal });
@@ -266,10 +266,11 @@ async function playlistLines(url: string, signal: AbortSignal): Promise<string[]
 }
 
 /**
- * What playing `seconds` into the HLS stream at `master` loads: its first
- * rendition's init section (fMP4) and the segment there. None past its end.
+ * What playing from each of `seconds` into the HLS stream at `master`
+ * loads: its first rendition's init section (fMP4) and the segments
+ * there, each once. None where one is past its end.
  */
-export async function segmentAt(master: string, seconds: number, signal: AbortSignal): Promise<string[]> {
+export async function segmentsAt(master: string, seconds: number[], signal: AbortSignal): Promise<string[]> {
   let url = master;
   let lines = await playlistLines(url, signal);
   const variant = lines.findIndex((line) => line.startsWith("#EXT-X-STREAM-INF:"));
@@ -280,6 +281,7 @@ export async function segmentAt(master: string, seconds: number, signal: AbortSi
     lines = await playlistLines(url, signal);
   }
   let init: string | null = null;
+  const segments = new Set<string>();
   let from = 0;
   let duration = 0;
   for (const line of lines) {
@@ -289,11 +291,13 @@ export async function segmentAt(master: string, seconds: number, signal: AbortSi
     } else if (line.startsWith("#EXTINF:")) {
       duration = Number.parseFloat(line.slice("#EXTINF:".length)) || 0;
     } else if (line && !line.startsWith("#")) {
-      if (seconds < from + duration) return [...(init ? [init] : []), new URL(line, url).href];
-      from += duration;
+      const to = from + duration;
+      if (seconds.some((at) => from <= at && at < to)) segments.add(new URL(line, url).href);
+      from = to;
     }
   }
-  return [];
+  if (seconds.some((at) => at >= from)) return [];
+  return [...(init ? [init] : []), ...segments];
 }
 
 /** How playing ended: played to the end, ended by the server, or failing too often. */
@@ -2094,8 +2098,6 @@ function Playing(props: {
     let gone = false;
     // Until it plays, the position is where it starts, not 0.
     let started = false;
-    // It has played (not only been sought).
-    let played = false;
     // Of several parts played as it is, the one in the video, whose start is added to its time.
     const parts = playsParts(decision) ? decision.parts : null;
     let current = parts ? partAt(parts, decision.start_ms).index : 0;
@@ -2274,7 +2276,6 @@ function Playing(props: {
 
     const playing = () => {
       started = true;
-      played = true;
       measurer.playing(performance.now());
       report("playing");
     };
@@ -2301,18 +2302,19 @@ function Playing(props: {
       gone = true;
       const why = decodeFailure(video.error);
       const src = video.currentSrc || video.src;
-      // A stream is asked about only before it played (once it has, the
-      // segment that failed may be one read ahead, or another rendition's),
-      // and only where something in it is copied, which alone it can count against.
+      // A stream is asked about only before it played or was sought (since,
+      // the segment that failed may be one read ahead, or another
+      // rendition's), and only where something in it is copied, which
+      // alone it can count against.
       const stream = decision.method !== "direct";
       const copied = !!(decision.output?.audio?.copied || decision.output?.video?.copied);
-      if (why.decode || !saysNothing(video.error) || !src || (stream && (played || !copied))) {
+      const moved = started || early !== null;
+      if (why.decode || !saysNothing(video.error) || !src || (stream && (moved || !copied))) {
         on.current.onFailed(position(), why);
         return;
       }
-      // Safari's silent refusal: a decoder's if what failed answers. A seek
-      // waiting for the stream to be read wasn't loaded: where it starts was.
-      const at = early === null ? position() : decision.start_ms;
+      // Safari's silent refusal: a decoder's if what failed answers.
+      const at = position();
       void answers(src, stream, at, asking.signal).then((loaded) => {
         if (!closed) on.current.onFailed(at, { decode: loaded, track: null });
       });

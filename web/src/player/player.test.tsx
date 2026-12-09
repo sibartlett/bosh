@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../App";
-import { answers, decodeFailure, segmentAt } from "../Player";
+import { answers, decodeFailure, segmentsAt } from "../Player";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { at, events, inOtherWords, me, remoteSockets, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
@@ -505,6 +505,7 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
     "GET /api/v1/streams/k3y/main.m3u8": () => ({ status: 200, raw: MASTER }),
     "GET /api/v1/streams/k3y/v0/index.m3u8": () => ({ status: 200, raw: MEDIA }),
     "HEAD /api/v1/streams/k3y/v0/init.mp4": () => ({ status: 200 }),
+    "HEAD /api/v1/streams/k3y/v0/s0.m4s": () => ({ status: 200 }),
     // 125 s in, where it starts: the 21st segment's.
     "HEAD /api/v1/streams/k3y/v0/s20.m4s": () => ({ status: segment }),
   });
@@ -534,14 +535,15 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
   expect(sent.some((s) => s.route.includes("/k3y/v1/"))).toBe(false);
 });
 
-test("a stream sought before it played is asked about where it was sought to", async () => {
+test("a stream sought before it played isn't asked about: what failed may be what it read before", async () => {
   claims([
     "application/vnd.apple.mpegurl",
     'video/mp4; codecs="avc1',
     'audio/mp4; codecs="mp4a',
     'audio/mp4; codecs="ac-3"',
   ]);
-  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => 1);
+  // Sought before its file is read: the seek waits for it.
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => 0);
   const output = {
     segments: "fmp4",
     video: { codec: "h264", copied: true, tone_mapped: false },
@@ -557,7 +559,7 @@ test("a stream sought before it played is asked about where it was sought to", a
     "GET /api/v1/streams/k3y/main.m3u8": () => ({ status: 200, raw: MASTER }),
     "GET /api/v1/streams/k3y/v0/index.m3u8": () => ({ status: 200, raw: MEDIA }),
     "HEAD /api/v1/streams/k3y/v0/init.mp4": () => ({ status: 200 }),
-    // 135 s in, 10 s on from where it starts: the 23rd segment's.
+    "HEAD /api/v1/streams/k3y/v0/s0.m4s": () => ({ status: 200 }),
     "HEAD /api/v1/streams/k3y/v0/s22.m4s": () => ({ status: 200 }),
   });
   const user = userEvent.setup();
@@ -569,8 +571,10 @@ test("a stream sought before it played is asked about where it was sought to", a
   Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
   now.dispatchEvent(new Event("error"));
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
-  expect(sent.some((s) => s.route === "HEAD /api/v1/streams/k3y/v0/s22.m4s")).toBe(true);
-  expect((plays(sent)[1] as { profile: { audio_decode: string[] } }).profile.audio_decode).not.toContain("ac3");
+  expect(sent.some((s) => s.route.includes("/streams/"))).toBe(false);
+  // It plays again from where it was sought to.
+  expect((plays(sent)[1] as { start_ms: number }).start_ms).toBe(135_000);
+  expect((plays(sent)[1] as { profile: { audio_decode: string[] } }).profile.audio_decode).toContain("ac3");
 });
 
 test("a stream's silent refusal isn't asked about once it has played, nor with nothing copied in it", async () => {
@@ -631,7 +635,7 @@ test("a stream's silent refusal isn't asked about once it has played, nor with n
   expect(profile(plays(sent)[2]).audio_decode).toContain("ac3");
 });
 
-test("what failed is asked for again in the stream's first rendition: its init section and the segment there", async () => {
+test("what failed is asked for again in the stream's first rendition: its init section and the segments there", async () => {
   serve({
     "GET /s/main.m3u8": () => ({ status: 200, raw: MASTER }),
     "GET /s/v0/index.m3u8": () => ({ status: 200, raw: MEDIA }),
@@ -639,13 +643,17 @@ test("what failed is asked for again in the stream's first rendition: its init s
   });
   const signal = new AbortController().signal;
   const base = "http://localhost/s/";
-  expect(await segmentAt(`${base}main.m3u8`, 0, signal)).toEqual([`${base}v0/init.mp4`, `${base}v0/s0.m4s`]);
-  expect(await segmentAt(`${base}main.m3u8`, 125, signal)).toEqual([`${base}v0/init.mp4`, `${base}v0/s20.m4s`]);
+  expect(await segmentsAt(`${base}main.m3u8`, [0, 0], signal)).toEqual([`${base}v0/init.mp4`, `${base}v0/s0.m4s`]);
+  expect(await segmentsAt(`${base}main.m3u8`, [0, 125], signal)).toEqual([
+    `${base}v0/init.mp4`,
+    `${base}v0/s0.m4s`,
+    `${base}v0/s20.m4s`,
+  ]);
   // A media playlist of its own, of TS segments: no init section.
-  expect(await segmentAt(`${base}ts.m3u8`, 7, signal)).toEqual([`${base}b.ts`]);
+  expect(await segmentsAt(`${base}ts.m3u8`, [7], signal)).toEqual([`${base}b.ts`]);
   // Past its end, or a playlist that doesn't answer: nothing to ask.
-  expect(await segmentAt(`${base}ts.m3u8`, 12, signal)).toEqual([]);
-  await expect(segmentAt(`${base}gone.m3u8`, 0, signal)).rejects.toThrow();
+  expect(await segmentsAt(`${base}ts.m3u8`, [0, 12], signal)).toEqual([]);
+  await expect(segmentsAt(`${base}gone.m3u8`, [0], signal)).rejects.toThrow();
 });
 
 test("what failed is waited for 5 s at most, and no longer once the player lets it go", async () => {
