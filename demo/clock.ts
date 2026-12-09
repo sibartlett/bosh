@@ -3,6 +3,7 @@ import type { components } from "../web/src/schema";
 type Birthday = Extract<components["schemas"]["AgeLimit"], { how: "birthday" }>;
 
 export const demoStorageKey = "bosh:demo:v1";
+// index.html reads it too: a browser with one saw the demo before it started dark.
 const birthdayKey = `${demoStorageKey}:birthday`;
 const startKey = `${demoStorageKey}:started-at`;
 let memoryClock: DemoClock | undefined;

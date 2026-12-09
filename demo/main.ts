@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { setApiTransport } from "../web/src/api";
 import { mount } from "../web/src/mount";
+import { dropLook } from "../web/src/shell/look";
 import { chooseTarget } from "../web/src/remote/socket";
 import { startDevices } from "./cast-controls";
 import { demoUrl, mediaUrl } from "./catalog";
@@ -15,6 +16,8 @@ import "./demo.css";
 function restartDemo() {
   reset();
   chooseTarget(null);
+  // The sample household's looks are Bosh's own: none is drawn before the page.
+  dropLook();
   location.replace(import.meta.env.BASE_URL);
 }
 

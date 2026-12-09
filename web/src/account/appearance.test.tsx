@@ -612,6 +612,23 @@ test("the theme script draws the last profile's look before the page does, but n
     });
     expect(root.dataset.theme).toBe("dark");
   }
+  // Served from the server's root, as the script says it is: the same.
+  const currentScript = vi
+    .spyOn(document, "currentScript", "get")
+    .mockReturnValue(Object.assign(document.createElement("script"), { src: `${location.origin}/theme.js` }));
+  try {
+    runScript("/profiles");
+    expect({ ...drawn(), before: root.dataset.beforeProfile }).toEqual({
+      palette: undefined,
+      fonts: undefined,
+      size: undefined,
+      before: "",
+    });
+    runScript("/libraries/l1");
+    expect(drawn().palette).toBe("plum");
+  } finally {
+    currentScript.mockRestore();
+  }
   // Account's own profiles page is a profile's.
   runScript("/account/profiles");
   expect(drawn().palette).toBe("plum");
@@ -623,6 +640,15 @@ test("the theme script draws the last profile's look before the page does, but n
   runScript("/");
   expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
   history.replaceState(null, "", "/");
+});
+
+test("with no light or dark kept, the client a server sends follows the system (the demo starts dark: demo/theme.test.ts)", () => {
+  localStorage.removeItem("bosh-theme");
+  runScript("/");
+  expect(root.dataset.theme).toBeUndefined();
+  const page = readFileSync(fileURLToPath(import.meta.url).replace(/src\/account\/[^/]*$/, "index.html"), "utf8");
+  // The demo's start in dark is an inline script of its own index.html; none runs here.
+  expect(page).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/);
 });
 
 test("each change says its place among the page's choices, later for a later choice (#346)", async () => {

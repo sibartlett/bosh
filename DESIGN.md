@@ -70,6 +70,7 @@ Three choices shape how Bosh looks, kept in two places:
   Account → Appearance and at the foot of the setup pages; sign-in shows none and follows the system, or what was
   pinned before. `theme.js` runs first in `<head>`, reads `bosh-theme` and
   sets `data-theme` on the root, which pins `color-scheme`; nothing flashes.
+- The demo runs `theme.js` too, from its own folder (`/demo/`), after a script that starts it dark once per browser; then what's chosen holds, System included ([demo/README.md](demo/README.md#media-and-live-tv)).
 - The profile's theme, font set and text size are `data-palette`,
   `data-fonts` and `data-size` on the root (absent for Bosh's own and
   Standard). `theme.js` sets them too, before the

@@ -24,6 +24,23 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Bosh Home showing the fictional movie Low Water" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // The demo starts dark, once per browser (README.md#media-and-live-tv); after that, what's
+      // kept holds, System (nothing kept) included. theme.js, next, draws it.
+      try {
+        if (!localStorage.getItem("bosh:demo:dark-first")) {
+          // A visitor from before the demo started dark (one with a sample birthday, clock.ts) keeps their choice.
+          if (!localStorage.getItem("bosh-theme") && !localStorage.getItem("bosh:demo:v1:birthday")) {
+            localStorage.setItem("bosh-theme", "dark");
+          }
+          localStorage.setItem("bosh:demo:dark-first", "1");
+        }
+      } catch {
+        // Storage refused: theme.js draws the system's, as Appearance shows it.
+      }
+    </script>
+    <!-- The web client's own (web/public/theme.js), copied here by `bun run public`. -->
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

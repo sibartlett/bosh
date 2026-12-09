@@ -12,5 +12,6 @@ export default {
   resolve: {
     alias: reactPackages.map((name) => ({ find: name, replacement: fileURLToPath(new URL(name, webModules)) })),
   },
-  server: { fs: { allow: [repository] } },
+  // A port of its own: the web client's dev server (5173) keeps its own light or dark.
+  server: { port: 5174, fs: { allow: [repository] } },
 };

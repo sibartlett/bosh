@@ -19,7 +19,12 @@
   }
   if (choice === "light" || choice === "dark") root.dataset.theme = choice;
 
-  const before = /^\/(sign-in|setup|invite|profiles)(\/|$)/.test(location.pathname);
+  // The client's own path, below where it's served from: this file's folder
+  // (`/`, or `/demo/` for the demo).
+  const src = document.currentScript && document.currentScript.src;
+  const base = src ? new URL(".", src).pathname : "/";
+  const path = location.pathname.startsWith(base) ? location.pathname.slice(base.length - 1) : location.pathname;
+  const before = /^\/(sign-in|setup|invite|profiles)(\/|$)/.test(path);
   if (before) {
     root.dataset.beforeProfile = "";
     return;
