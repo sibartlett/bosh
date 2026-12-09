@@ -2094,6 +2094,8 @@ function Playing(props: {
     let gone = false;
     // Until it plays, the position is where it starts, not 0.
     let started = false;
+    // It has played (not only been sought).
+    let played = false;
     // Of several parts played as it is, the one in the video, whose start is added to its time.
     const parts = playsParts(decision) ? decision.parts : null;
     let current = parts ? partAt(parts, decision.start_ms).index : 0;
@@ -2272,6 +2274,7 @@ function Playing(props: {
 
     const playing = () => {
       started = true;
+      played = true;
       measurer.playing(performance.now());
       report("playing");
     };
@@ -2303,12 +2306,13 @@ function Playing(props: {
       // and only where something in it is copied, which alone it can count against.
       const stream = decision.method !== "direct";
       const copied = !!(decision.output?.audio?.copied || decision.output?.video?.copied);
-      if (why.decode || !saysNothing(video.error) || !src || (stream && (started || !copied))) {
+      if (why.decode || !saysNothing(video.error) || !src || (stream && (played || !copied))) {
         on.current.onFailed(position(), why);
         return;
       }
-      // Safari's silent refusal: a decoder's if what failed answers.
-      const at = position();
+      // Safari's silent refusal: a decoder's if what failed answers. A seek
+      // waiting for the stream to be read wasn't loaded: where it starts was.
+      const at = early === null ? position() : decision.start_ms;
       void answers(src, stream, at, asking.signal).then((loaded) => {
         if (!closed) on.current.onFailed(at, { decode: loaded, track: null });
       });

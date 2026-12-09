@@ -809,7 +809,7 @@ reports what it sees and does what the server answers.
   and given up when the player closes), tells them apart: one that
   answers counts against the codec. For a file played as it is, that's
   the file; for a stream that hasn't played yet and copies something,
-  the segment where it starts and its init section, in the first
+  the segment where it starts (or was sought to) and its init section, in the first
   rendition, which Safari loads first and which carries what's copied.
   Once a stream has played, the segment that failed may be one read
   ahead or another rendition's, so there it doesn't count.

@@ -534,6 +534,45 @@ test("Safari's silent refusal of a stream counts against the codec when the segm
   expect(sent.some((s) => s.route.includes("/k3y/v1/"))).toBe(false);
 });
 
+test("a stream sought before it played is asked about where it was sought to", async () => {
+  claims([
+    "application/vnd.apple.mpegurl",
+    'video/mp4; codecs="avc1',
+    'audio/mp4; codecs="mp4a',
+    'audio/mp4; codecs="ac-3"',
+  ]);
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => 1);
+  const output = {
+    segments: "fmp4",
+    video: { codec: "h264", copied: true, tone_mapped: false },
+    audio: { codec: "ac3", copied: true, channels: 6 },
+  };
+  let n = 0;
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, session: `s${++n}`, url: "/api/v1/streams/k3y/main.m3u8", output },
+    }),
+    "GET /api/v1/streams/k3y/main.m3u8": () => ({ status: 200, raw: MASTER }),
+    "GET /api/v1/streams/k3y/v0/index.m3u8": () => ({ status: 200, raw: MEDIA }),
+    "HEAD /api/v1/streams/k3y/v0/init.mp4": () => ({ status: 200 }),
+    // 135 s in, 10 s on from where it starts: the 23rd segment's.
+    "HEAD /api/v1/streams/k3y/v0/s22.m4s": () => ({ status: 200 }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", resume: true } });
+  await streaming();
+  await user.keyboard("l");
+  expect(said()).toBe("2:15");
+  const now = video();
+  Object.defineProperty(now, "error", { configurable: true, value: { code: 4, message: "" } });
+  now.dispatchEvent(new Event("error"));
+  await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+  expect(sent.some((s) => s.route === "HEAD /api/v1/streams/k3y/v0/s22.m4s")).toBe(true);
+  expect((plays(sent)[1] as { profile: { audio_decode: string[] } }).profile.audio_decode).not.toContain("ac3");
+});
+
 test("a stream's silent refusal isn't asked about once it has played, nor with nothing copied in it", async () => {
   claims([
     "application/vnd.apple.mpegurl",
