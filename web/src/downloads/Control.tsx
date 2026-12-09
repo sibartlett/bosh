@@ -368,7 +368,8 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
   }, [props.devices, keeps, me, t]);
   const [device, setDevice] = useState<string>(targets[0]!.id);
   const copies = (detail.data?.copies ?? []).filter((c) => c.available);
-  // The copy converted: the one the server would choose (the first offered), named for a single work.
+  // The sizes and tracks offered: the first reachable copy's. The server chooses the copy
+  // itself, passing over one it can't convert (in parts, or behind an address).
   const best = copies[0] ?? null;
   const offered = sizesFor(best?.width, best?.height);
   const [smooth, setSmooth] = useState<Set<Size> | null>(null);
@@ -421,7 +422,6 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
         api.POST("/api/v1/conversions", {
           body: {
             works: subject.works,
-            ...(subject.works.length === 1 && best ? { copy: best.id } : {}),
             size: chosen,
             audio: (audio ?? usualAudio) || null,
             subtitles: (subs ?? usualSubs) ? [(subs ?? usualSubs)!] : [],

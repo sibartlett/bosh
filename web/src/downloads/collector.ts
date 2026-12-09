@@ -285,7 +285,8 @@ async function sendPlayed(profile: string) {
 export async function leaveHere<T>(account: string | undefined, signOut: () => Promise<T>): Promise<T> {
   const mine = who;
   who = null;
-  await running?.catch(() => undefined);
+  // The file coming in stops at its next chunk; signing out waits a few seconds for it at most.
+  await Promise.race([running?.catch(() => undefined), new Promise((done) => setTimeout(done, 3000))]);
   if (mine) await sendPlayed(mine.profile).catch(() => undefined);
   let out: T;
   try {
@@ -475,19 +476,25 @@ async function removedEverywhere(id: string) {
 }
 
 /**
- * Download again or Try again: asked anew as it was (its copy, size and
- * device, and the subtitles kept with it where it was here), then the
- * ended one goes.
+ * Download again or Try again: asked anew with its copy (unless that went),
+ * size and device, and the subtitles kept with it where it was here; then
+ * the ended one goes, and this device checks in.
  */
 export async function askAgain(d: components["schemas"]["DownloadView"], kept: Kept | null): Promise<void> {
   const subtitles = [...new Set((kept?.subtitles ?? []).flatMap((s) => (s.language ? [s.language] : [])))];
   await call(
     api.POST("/api/v1/conversions", {
-      body: { works: [d.work], copy: d.copy, size: d.size, device: d.device ?? "any", subtitles },
+      body: {
+        works: [d.work],
+        ...(d.error === "copy_gone" ? {} : { copy: d.copy }),
+        size: d.size,
+        device: d.device ?? "any",
+        subtitles,
+      },
     }),
   );
-  await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }).catch(() => undefined);
-  if (d.device === deviceId() || d.collector === deviceId()) void checkIn();
+  await call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
+  void checkIn();
 }
 
 /**

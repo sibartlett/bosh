@@ -330,7 +330,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   choices first.
 - **This device** says what it is (`PUT /api/v1/devices/{id}`, its name
   as "iPhone · Bosh app" or "Mac · Chrome") once the Downloads page is
-  there for it, with the playback device id it already has.
+  there for it, with the playback device id it already has. It goes on
+  checking in where the profile may no longer download but still has
+  downloads here, so the check-in removes them.
 - **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app
   opens, comes back online, is shown again, when the event stream says a
   download changed (`conversion_changed`), and when the service worker

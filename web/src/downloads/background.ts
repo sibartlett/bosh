@@ -47,7 +47,11 @@ function files(worker: ServiceWorker): Promise<boolean> {
   if (filing?.worker !== worker) {
     const answer = new Promise<boolean>((resolve) => {
       const channel = new MessageChannel();
-      const late = setTimeout(() => resolve(false), 1000);
+      // Not answered in time (a worker waking slowly): no, for now, and asked again next time.
+      const late = setTimeout(() => {
+        if (filing?.answer === answer) filing = null;
+        resolve(false);
+      }, 1000);
       channel.port1.onmessage = (event) => {
         clearTimeout(late);
         resolve(event.data === true);

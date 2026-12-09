@@ -58,6 +58,11 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
   const [fullScreen, setFullScreen] = useState(false);
   const root = useRef<HTMLElement>(null);
   const kept = found?.kept ?? null;
+  // The download playing, for the next one's subtitles.
+  const shown = useRef<Kept | null>(null);
+  useEffect(() => {
+    shown.current = kept;
+  }, [kept]);
   const back = () => navigate("/downloads");
 
   // The download, and its file as an address the video plays.
@@ -68,8 +73,13 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
       if (gone) return;
       const now = playableHere(all, props.work);
       setFound(now);
-      // Subtitles stay on into the next episode where it has the same track.
-      setSubtitles((was) => (now.kept?.subtitles.some((s) => s.track === was) ? was : null));
+      // Subtitles stay on into the next episode, in the same language where it has it.
+      setSubtitles((was) => {
+        if (was === null) return null;
+        const language = shown.current?.subtitles.find((s) => s.track === was)?.language;
+        const same = now.kept?.subtitles.find((s) => (language ? s.language === language : s.track === was));
+        return same?.track ?? null;
+      });
       if (!now.kept) return;
       const file = await wholeFile(now.kept);
       if (gone) return;
