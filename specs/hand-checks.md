@@ -803,14 +803,16 @@ backend is built: it decides whether that's worth building;
 **PLX-3 · Plex's remote playback check** (with PLX-2's test account;
 needs a second network, such as a phone's hotspot, and a second Plex
 server, in a VM, signed in to a Plex account with no Plex Pass, sharing a
-movie library with the test account, which has no pass either)
+movie library with the test account, which has no pass either; both
+servers with remote access on through a forwarded port, not Plex's relay,
+whose low speed would confuse the result)
 - Do: from the second network, as the test account, at each server's
   remote address: list the library, then ask for a part (without
   `download=1`) and for a conversion
   (`/video/:/transcode/universal/start.m3u8` at 4 Mbps), and let the
   conversion run five minutes fetching segments, with no `/:/timeline`
-  reports. First the passless server, then the owner's (whose Plex Pass
-  covers everyone it shares with).
+  reports. First the passless server, then PLX-2's (with PLX-1's Plex
+  Pass, which covers everyone it shares with).
 - Pass: this is a finding, not a pass or fail. Write down which requests
   each server refused, with their status, the line each left in
   `Plex Media Server.log` (`(WAN)` or `(LAN)`), and whether the
