@@ -139,7 +139,7 @@ pub fn stamp() -> String {
     let present = |path: &str| if Path::new(path).exists() { "1" } else { "0" };
     // The DMA heaps: the best of them, as MPP takes any it may open.
     let best = |a: &'static str, b: &'static str| {
-        let rank = |s: &str| ["0", "e", "1", "2"].iter().position(|r| *r == s);
+        let rank = |s: &str| ["0", "e", "p", "1", "2"].iter().position(|r| *r == s);
         if rank(b) > rank(a) { b } else { a }
     };
     let heaps = match std::fs::read_dir("/dev/dma_heap") {
@@ -159,28 +159,59 @@ pub fn stamp() -> String {
     )
 }
 
+/// Linux's `EPERM`: what opening a device the container wasn't given
+/// says (its device rules leave it out), where a file's permissions say
+/// `EACCES`. Both are [`ErrorKind::PermissionDenied`].
+const EPERM: i32 = 1;
+
 /// Whether a device opens: 2 where it does, 1 where this user may not open
-/// it (its group not joined), e where it fails otherwise (its driver not
-/// loaded), 0 where it isn't there. Opened and closed at once, as FFmpeg
-/// opens them, with no buffers asked for.
+/// it (its group not joined), p where the container wasn't given it (a
+/// `/dev` shared without `--device`), e where it fails otherwise (its
+/// driver not loaded), 0 where it isn't there. Opened and closed at once,
+/// as FFmpeg opens them, with no buffers asked for.
 fn opens(path: &Path) -> &'static str {
     match std::fs::OpenOptions::new().read(true).write(true).open(path) {
         Ok(_) => "2",
         Err(e) if e.kind() == ErrorKind::NotFound => "0",
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => "1",
-        Err(_) => "e",
+        Err(e) => refused(&e),
     }
 }
 
-/// Rockchip's devices that are here but that Bosh may not open: MPP's,
-/// without which nothing is decoded or encoded on the chip, and RGA's,
-/// without which nothing is decoded on it (jobs send every frame from its
-/// decoder through RGA) while MPP still encodes.
-pub fn rockchip_devices_closed() -> Vec<&'static str> {
+/// [`opens`]' word for an error other than the device not being there.
+fn refused(e: &std::io::Error) -> &'static str {
+    match e.raw_os_error() {
+        Some(EPERM) => "p",
+        _ if e.kind() == ErrorKind::PermissionDenied => "1",
+        _ => "e",
+    }
+}
+
+/// Why Bosh may not open one of Rockchip's devices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closed {
+    /// The user Bosh runs as isn't in the group that may open it.
+    Group,
+    /// The container wasn't given it: it's in `/dev`, but the container's
+    /// device rules leave it out.
+    NotPassed,
+}
+
+/// Rockchip's devices that are here but that Bosh may not open, and why:
+/// MPP's, without which nothing is decoded or encoded on the chip, and
+/// RGA's, without which nothing is decoded on it (jobs send every frame
+/// from its decoder through RGA) while MPP still encodes.
+pub fn rockchip_devices_closed() -> Vec<(&'static str, Closed)> {
     if !cfg!(target_os = "linux") {
         return Vec::new();
     }
-    ["/dev/mpp_service", "/dev/rga"].into_iter().filter(|device| opens(Path::new(device)) == "1").collect()
+    ["/dev/mpp_service", "/dev/rga"]
+        .into_iter()
+        .filter_map(|device| match opens(Path::new(device)) {
+            "1" => Some((device, Closed::Group)),
+            "p" => Some((device, Closed::NotPassed)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn pick_render_node(nodes: &[(String, Option<String>)]) -> String {
@@ -262,6 +293,14 @@ mod tests {
         // Docker's mask leaves /sys/firmware empty: the file isn't there.
         std::fs::remove_file(&tree).unwrap();
         assert_eq!(chip_hidden(&mpp, &tree), Some(ChipHidden::Masked));
+    }
+
+    #[test]
+    fn a_device_not_passed_is_told_from_one_whose_group_isnt_joined() {
+        assert_eq!(refused(&std::io::Error::from_raw_os_error(EPERM)), "p");
+        // EACCES, 13 on Linux and macOS.
+        assert_eq!(refused(&std::io::Error::from_raw_os_error(13)), "1");
+        assert_eq!(refused(&std::io::Error::other("no driver")), "e");
     }
 
     #[test]

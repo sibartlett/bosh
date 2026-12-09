@@ -156,7 +156,10 @@ converts on the processor.
   a udev rule such as `KERNEL=="rga", GROUP="video", MODE="0660"` (the
   group `stat -c %G /dev/mpp_service` names), then `sudo udevadm control
   --reload && sudo udevadm trigger` and the container recreated. A test by
-  hand as root (`docker exec -u 0`) opens devices Bosh's user can't.
+  hand as root (`docker exec -u 0`) opens devices Bosh's user can't. A
+  device that is in the container's `/dev` but wasn't passed to it (a
+  `/dev` shared from the host) can't be opened by anyone: the log says
+  "the container wasn't given it", and it needs `devices:` (`--device`).
 - **Still on the processor?** `docker exec bosh ls -l /dev/mpp_service
   /dev/rga /dev/dma_heap` should list them all (missing on the host: not
   Rockchip's kernel), each readable and writable by Bosh's user: by its

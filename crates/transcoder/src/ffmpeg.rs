@@ -239,7 +239,15 @@ fn gpu_summary(caps: &Capabilities) -> String {
             p.p010.join(", ")
         ));
     } else if caps.encoders.iter().any(|e| e.hardware && e.accel == HwAccel::Rkmpp) {
-        parts.push("Rockchip decodes nothing: no start-up test showed its decoder working".to_owned());
+        // Its decoder is tested only where FFmpeg has it and RGA's scaler.
+        let why = if !caps.hwaccels.iter().any(|h| h == "rkmpp") {
+            "FFmpeg lacks its decoder (`-hwaccel rkmpp`)"
+        } else if !caps.scale_rkrga {
+            "FFmpeg lacks RGA's scaler (`scale_rkrga`), which its decoder sends frames through"
+        } else {
+            "no start-up test showed its decoder working"
+        };
+        parts.push(format!("Rockchip decodes nothing: {why}"));
     }
     parts.iter().map(|p| format!(", {p}")).collect()
 }
@@ -268,24 +276,32 @@ fn warn_of_closed_rockchip_devices(caps: &Capabilities) {
     if !caps.hwaccels.iter().any(|h| h == "rkmpp") {
         return;
     }
-    for device in devices::rockchip_devices_closed() {
-        tracing::warn!("{}", closed_device_warning(device));
+    for (device, why) in devices::rockchip_devices_closed() {
+        tracing::warn!("{}", closed_device_warning(device, why));
     }
 }
 
 /// [`warn_of_closed_rockchip_devices`]' words for one device: what it
 /// keeps from the chip, and how Bosh gets it.
-fn closed_device_warning(device: &str) -> String {
+fn closed_device_warning(device: &str, why: devices::Closed) -> String {
     const HELP: &str = "(deploy/docker/README.md, Hardware transcoding)";
     let (engine, lost) = if device == "/dev/rga" {
         ("RGA", "the CPU decodes video for Rockchip's encoder")
     } else {
         ("MPP", "nothing is decoded or encoded on the chip")
     };
-    format!(
-        "Bosh may not open {device}, Rockchip's {engine}, so {lost}: give the user Bosh runs as its group; one in \
-         root's group needs a group of its own on the host {HELP}"
-    )
+    let fix = match why {
+        devices::Closed::Group => {
+            "give the user Bosh runs as its group; one in root's group needs a group of its own on the host"
+        }
+        // A group wouldn't help: the container's device rules refuse it
+        // whoever opens it.
+        devices::Closed::NotPassed => {
+            "the container wasn't given it: pass it to the container (`devices:` in Compose, `--device` with docker \
+             run)"
+        }
+    };
+    format!("Bosh may not open {device}, Rockchip's {engine}, so {lost}: {fix} {HELP}")
 }
 
 /// [`Capabilities::rockchip_chip_unknown`]: FFmpeg has MPP, MPP can't read
@@ -1170,6 +1186,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
             .collect();
     }
 
+    caps.scale_rkrga = filter_names.contains("scale_rkrga");
     let gpu = detect_gpu_pipelines(ffmpeg, &encoder_names, &filter_names, &caps, libplacebo && libplacebo_on_gpu).await;
     caps.vulkan_decode = gpu.vulkan_decode;
     caps.vaapi_vulkan_decode = gpu.vaapi_vulkan_decode;
@@ -1779,20 +1796,34 @@ mod tests {
 
     #[test]
     fn a_rockchip_device_bosh_may_not_open_says_what_it_keeps_from_the_chip() {
-        let rga = closed_device_warning("/dev/rga");
+        use devices::Closed;
+        let rga = closed_device_warning("/dev/rga", Closed::Group);
         assert!(rga.starts_with("Bosh may not open /dev/rga, Rockchip's RGA, so the CPU decodes video"), "{rga}");
-        let mpp = closed_device_warning("/dev/mpp_service");
+        let mpp = closed_device_warning("/dev/mpp_service", Closed::Group);
         assert!(mpp.contains("Rockchip's MPP, so nothing is decoded or encoded on the chip"), "{mpp}");
         for warning in [&rga, &mpp] {
             // deploy/docker/README.md's section is named.
             assert!(warning.contains("root's group") && warning.contains("Hardware transcoding"), "{warning}");
         }
+        // Not given to the container: a group wouldn't help.
+        let not_passed = closed_device_warning("/dev/rga", Closed::NotPassed);
+        assert!(not_passed.contains("the container wasn't given it: pass it to the container"), "{not_passed}");
+        assert!(not_passed.contains("`--device`") && !not_passed.contains("group"), "{not_passed}");
     }
 
     #[test]
     fn the_start_says_what_rockchips_decoder_takes() {
         let mut caps = Capabilities { encoders: vec![enc("h264_rkmpp", HwAccel::Rkmpp)], ..Default::default() };
+        // No test of its decoder ran: FFmpeg lacks it, or RGA's scaler.
+        assert_eq!(gpu_summary(&caps), ", Rockchip decodes nothing: FFmpeg lacks its decoder (`-hwaccel rkmpp`)");
+        caps.hwaccels = vec!["rkmpp".into()];
+        assert_eq!(
+            gpu_summary(&caps),
+            ", Rockchip decodes nothing: FFmpeg lacks RGA's scaler (`scale_rkrga`), which its decoder sends frames \
+             through"
+        );
         // Every test of its decoder failed: said, rather than left out.
+        caps.scale_rkrga = true;
         assert_eq!(gpu_summary(&caps), ", Rockchip decodes nothing: no start-up test showed its decoder working");
         caps.gpu_pipelines = vec![GpuPipeline {
             accel: HwAccel::Rkmpp,

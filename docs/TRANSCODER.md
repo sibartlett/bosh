@@ -1157,13 +1157,18 @@ the start-up test.
   for and those RGA brings to memory in 10 bits
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
   [h264, hevc, hevc10], in 10 bits for tone mapping [hevc10]`), or that it
-  decodes nothing. A Rockchip test that fails is tried again with no other
+  decodes nothing, and why: FFmpeg lacks its decoder (`-hwaccel rkmpp`)
+  or RGA's scaler (`scale_rkrga`, `Capabilities::scale_rkrga`), so no
+  test ran, or no test passed. A Rockchip test that fails is tried again with no other
   test running, and where it fails again the log quotes what FFmpeg said
   (its first line and its last two, without the test folder's path); one
   that didn't finish isn't tried again, which would hold up the start. A
   test clip that can't be made is logged too. Where MPP's or RGA's device
   is there and Bosh may not open it, the log warns at every start, naming
-  the device: a test by hand as root opens it. A job that MPP encodes and
+  the device and the fix: a group to join where opening it is refused
+  (`EACCES`; a test by hand as root opens it), or the device to pass to
+  the container where the container's device rules refuse it (`EPERM`: a
+  `/dev` shared without `--device`). A job that MPP encodes and
   the CPU decodes says why among its warnings (`decoding on the CPU: the
   video is interlaced`, or that MPP can't read the device tree); the log's
   line for a new job names the source's HDR, its decoder and the warnings.

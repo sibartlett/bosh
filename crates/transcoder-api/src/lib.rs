@@ -802,6 +802,11 @@ pub struct Capabilities {
     /// several times slower (Windows).
     #[serde(default)]
     pub amf_upload: bool,
+    /// FFmpeg has RGA's scaler (`scale_rkrga`), which Rockchip's decoder
+    /// sends every frame through: without it, MPP decodes nothing. Older
+    /// transcoders lack it (false).
+    #[serde(default)]
+    pub scale_rkrga: bool,
     /// FFmpeg has the `h264_metadata` bitstream filter, which writes the
     /// color primaries `h264_amf` leaves unsaid, and the sample aspect ratio
     /// `h264_rkmpp` does (where that encoder works, only if the filter
