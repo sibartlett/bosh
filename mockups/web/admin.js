@@ -357,6 +357,8 @@
     historyKept: () => S.server.history,
     askFirst: (...a) => askFirst(...a),
     openDialog: (...a) => openDialog(...a),
+    // Draws the administrator's indicator again, after another file changes what needs doing.
+    paintIndicator: () => paintIndicator(),
     // Draws a dialog's contents anew while it stays open, keeping where focus goes back to.
     redrawDialog: (html) => {
       dialog.innerHTML = html;
@@ -380,7 +382,7 @@
     ["connections", "Connections", "TMDB, its key, and whether it's working."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "The transcoder, its limits, video conversion and subtitles."],
-    ["network", "Network", "Casting, and places for addresses."],
+    ["network", "Network", "The proxies in front of Bosh, casting, and places for addresses."],
     ["users", "Users", "Accounts and profiles, invitations, and who lives here."],
     ["other-apps", "Other apps", "Jellyfin apps' Quick Connect, and answering apps looking for servers."],
     ["activity", "Activity", "What’s playing, what the server is doing, and what was watched."],
@@ -436,6 +438,8 @@
       });
     // A move from Plex while it runs (moving-in.js).
     items.push(...(window.boshMovingIn?.attention() || []));
+    // Forwarded requests from a proxy not on the list, for the owner (proxies.js).
+    items.push(...(window.boshProxies?.attention() || []));
     return items;
   }
 
@@ -2662,7 +2666,7 @@
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
     <a href="#settings/connections">Connections: TMDB</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
-    <a href="#settings/network">Network: casting and places for addresses</a>
+    <a href="#settings/network">Network: reverse proxies, casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-bg-first"> First build: seek previews only</label>
     <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option><option value="retrying">Being made again, after Try again</option><option value="madenow">Made, after Try again</option><option value="again">Failed again, after Try again</option><option value="off">Off for Movies</option><option value="strm">A .strm copy: none</option><option value="remote">In a bucket: none</option></select></label>

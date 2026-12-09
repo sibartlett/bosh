@@ -3458,7 +3458,8 @@ there, following.
 - **Filters**, in one row (two columns on phones, behind their summary): **Level** (Everything
   written, Info and up, Warnings and errors, Errors), **Area** (the log's
   own: the server's Requests, Sign-in, Scan, Metadata, Playback, Live TV,
-  Background work, Backups, Connections, Database; the transcoder's
+  Background work, Backups, Connections, Database, Settings (who changed
+  what, from where); the transcoder's
   Streams, Probing, Previews, Hardware, FFmpeg), **Time** (Last 15
   minutes, Last hour, the default, Today, Last 24 hours, Last 7 days,
   Between… which adds From and To) and **Find** (words in a line; a
@@ -3614,9 +3615,105 @@ says what it does and that no address leaves the server.
     a `well` field with no border, its hint naming `places_file`, and no
     **Use this file**. The facts and credit as for a file.
 - In the web client the section follows Casting's devices and AirPlay
-  pairings, the network's other sections.
+  pairings, the network's other sections, all under
+  [Reverse proxies](#reverse-proxies), which leads the page.
 - Turning it off deletes the downloaded list, and places go at once.
 - Phones: one column; the choice keeps its two segments.
+
+### Reverse proxies
+
+The proxies in front of Bosh (Caddy, nginx, cloudflared, a NAS's own
+reverse proxy) whose forwarded headers it believes
+([remote.md](specs/remote.md#named-proxies), `trusted_proxies` in
+[ops.md](specs/ops.md#configuration)). Most owners come here once, after
+putting a proxy in front of Bosh and seeing everyone as one address.
+`proxies.js` and `proxies.css`; the mock's **Reverse proxies** group picks
+the scene, and `?proxies=` opens each (`empty`, `list`, `adding`, `bad`,
+`catchall`, `wide`, `home`, `public`, `internet`, `suggest`, `file`,
+`filesuggest`, `env`, `flag`, `admin`).
+
+**Settings → Network** opens with it, as a section headed **Reverse
+proxies**: it decides every address the page's other sections, and the
+rest of Bosh, see. Its line says what it does: "Bosh sees each person's
+own address through the proxies listed here, like Caddy, nginx,
+cloudflared or your NAS's own, and through no others."
+
+- **The list**: one row per address or network, as a ruled list (the
+  facts' rules, 44rem at most). The address in mono, then a `text-sm`
+  `muted` line: what it is in [Places](#places-for-addresses)' words,
+  with **This computer** for a loopback address and the count for a
+  network ("Private network, 65,536 addresses"; an IPv6 one by its
+  size, "Private network, a /48"), and its last request
+  ("Last request just now", "No requests through it yet"). A quiet
+  **Remove** ends the row (named "Remove 127.0.0.1" for screen readers).
+  Empty: "None. Each request's address is the one it arrives from.", in
+  `text-sm` `muted`.
+- **You reach Bosh from …**: under the list, the server's view of this
+  browser's own request, "You reach Bosh from 192.168.1.20 (home
+  network), through 127.0.0.1 (this computer)." It's the check that the
+  list works, and shows the proxy's address to someone who doesn't know
+  it.
+- **Adding**: a field under the list, **Add an address or network**,
+  with **Add** beside it; its hint says what goes in ("The proxy's
+  address as Bosh sees it, or a network holding proxies alone, like a
+  Docker network's 172.18.0.0/16. Separate several with commas.").
+  It saves on its own ([Saving on its own](#saving-on-its-own)): the row
+  appears, **Saved** shows by the heading, and the live region says
+  "Trusted 192.168.1.2. Requests through it now show each person's own
+  address." Confirming for administration applies as to any change
+  ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)).
+- **Refused**, as a field error that keeps what was typed and gives the
+  reason in the owner's terms:
+  - not an address: "That isn't an address or a network. Try one like
+    192.168.1.2 or 172.18.0.0/16.";
+  - a catch-all (`0.0.0.0/0`, `::/0`): "Bosh can't trust every address:
+    anyone could then say who they are. Add the proxy's own address.";
+  - a public network wider than /12 (IPv4) or /28 (IPv6), the widest
+    being Cloudflare's own: "198.0.0.0/8 covers about 17 million
+    addresses on the internet, too many to all be your proxies.";
+  - the whole home network, or a network holding it: "everyone at home
+    would count as a proxy and seem to be away.";
+  - one already listed, however it's written (`127.0.0.1/32` is
+    `127.0.0.1`), or typed twice. With several typed, the first refused
+    one is named and nothing is added.
+  - A network counts as private only when all of it lies in one private
+    block: `10.0.0.0/1` is mostly the internet, and is refused as such.
+- **An address on the internet** asks again, in a small dialog (not
+  `danger`, Cancel focused): "Trust 203.0.113.80, an address on the
+  internet?", that proxies are almost always on this computer or the home
+  network, that one that isn't yours could pass anyone off as someone at
+  home, and to trust it only for a proxy you run there. The button names
+  it (**Trust 203.0.113.80**; "Trust 15 networks" for a pasted list).
+  Once trusted, its row keeps the warning in `caution`, with an alert
+  icon: "On the internet, confirmed by Simon on Dec 9".
+- **Removing** a row that has seen no request is immediate. One that has
+  asks first ("Stop trusting 127.0.0.1?", that everyone who reaches Bosh
+  through it then seems to be at that address).
+- **The suggestion**: when forwarded requests arrive from a nearby
+  address not on the list (the server notices it once a run, as its log
+  hint does), a notice on `tint-soft` with the proxy icon follows the
+  list: **"Requests from 127.0.0.1 (this computer) look like they come
+  through a proxy."** Trust it? and one button, **Trust 127.0.0.1**. The
+  owner's [indicator](#the-administrators-indicator) lists it too
+  ("Requests come through a proxy Bosh doesn't trust", "From 127.0.0.1,
+  so everyone seems to be on that computer"), linking here.
+- **Set by the server's configuration** (`bosh.toml`,
+  `BOSH_TRUSTED_PROXIES` or `--trusted-proxies`): the rows without
+  Remove, no field, and a `muted` line with a lock naming where it's set
+  ("Set in bosh.toml, as trusted_proxies.", "Set by
+  BOSH_TRUSTED_PROXIES in the server's environment.", "Set by
+  --trusted-proxies where Bosh is started."). The suggestion stays, and
+  says where to add it ("To trust it, add it to trusted_proxies in
+  bosh.toml."); so does the indicator's item.
+- **Another administrator** sees the list read-only, with "Only Simon,
+  the owner, changes these." in the lock's place, and the suggestion
+  without its button ("Simon, the owner, can trust it here."). The
+  indicator's item is the owner's alone.
+- **Logs**: each change is a line in the **Settings** area, "Trusted
+  proxies changed", with the account, the address it came from, what was
+  added or removed, and the list after.
+- Phones: the address over its line, Remove beside both; the field and
+  Add share a row. TV: as desktop, larger.
 
 ## Patterns
 
@@ -3820,7 +3917,8 @@ a provider, a recording rule) changes nothing until its Save
 A drawn alert icon with a count in the top bar, for administrators only,
 when something needs them: offline locations, copies waiting for a match,
 files with problems. It opens a list linking to each. Nothing shows when
-there's nothing to do.
+there's nothing to do. An item only the owner can act on (a proxy to
+trust, [Reverse proxies](#reverse-proxies)) is listed for the owner alone.
 
 ### Notices and live regions
 

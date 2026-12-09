@@ -1,0 +1,120 @@
+/* Reverse proxies (DESIGN.md#reverse-proxies): Settings → Network's list of
+   the proxies whose forwarded headers Bosh believes. */
+
+.adm .rp-list {
+  margin: 16px 0 0;
+  padding: 0;
+  max-width: 44rem;
+  list-style: none;
+  border-top: 1px solid var(--color-line);
+}
+.adm .rp-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.adm .rp-what {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  min-width: 0;
+}
+.adm .rp-addr {
+  flex: 0 0 13rem;
+  font-size: var(--text-base);
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.adm .rp-meta {
+  flex: 1 1 14rem;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.adm .rp-none {
+  margin: 16px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  text-wrap: pretty;
+}
+/* How the server sees this browser: the check that the list works. */
+.adm .rp-you {
+  margin: 12px 0 0;
+  max-width: 44rem;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  text-wrap: pretty;
+}
+.adm .rp-internet {
+  display: inline-flex;
+  gap: 4px;
+  align-items: baseline;
+  color: var(--color-caution);
+}
+.adm .rp-internet .adm-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  align-self: center;
+}
+
+/* The suggestion: a question to answer, not a fault. */
+.adm .notice.rp-suggest {
+  margin-top: 16px;
+  max-width: 44rem;
+  background: var(--color-tint-soft);
+}
+.adm .notice.rp-suggest > .adm-icon {
+  color: var(--color-primary-strong);
+}
+
+/* Set elsewhere, or not this person's to change. */
+.adm .rp-locked {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.adm .rp-locked .adm-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.adm .rp-locked .mono {
+  color: var(--color-ink-soft);
+}
+
+.adm .rp-form {
+  margin-top: 20px;
+  max-width: 36rem;
+}
+.adm .rp-add {
+  display: flex;
+  gap: 8px;
+}
+.adm .rp-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.adm .rp-add .btn {
+  flex: none;
+}
+
+/* Phones: the address over what it is. */
+@media (max-width: 680px) {
+  .adm .rp-what {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .adm .rp-addr,
+  .adm .rp-meta {
+    flex-basis: auto;
+  }
+}
