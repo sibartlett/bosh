@@ -495,6 +495,35 @@ mod tests {
     }
 
     #[test]
+    fn behind_cloudflare_tunnel_the_real_client_and_never_cf_connecting_ip() {
+        // cloudflared on this computer appends the client it saw to the
+        // client's own claim, and names it again in CF-Connecting-IP.
+        let tunnel = client(
+            "127.0.0.1",
+            "127.0.0.1",
+            &[("x-forwarded-for", "192.168.1.5, 203.0.113.9"), ("cf-connecting-ip", "203.0.113.9")],
+        );
+        assert_eq!(tunnel.address, Some(ip("203.0.113.9")), "the fake on the left is ignored");
+        // CF-Connecting-IP is never read: a different one changes nothing,
+        // and alone it names no one.
+        let other = client(
+            "127.0.0.1",
+            "127.0.0.1",
+            &[("x-forwarded-for", "192.168.1.5, 203.0.113.9"), ("cf-connecting-ip", "192.168.1.7")],
+        );
+        assert_eq!(other.address, Some(ip("203.0.113.9")));
+        let alone = client("127.0.0.1", "127.0.0.1", &[("cf-connecting-ip", "192.168.1.7")]);
+        assert_eq!(alone.address, Some(UNKNOWN_CLIENT));
+        // Caddy behind cloudflared, both named: Caddy appends cloudflared.
+        let caddy = client(
+            "127.0.0.1",
+            "127.0.0.1, 10.0.0.3",
+            &[("x-forwarded-for", "192.168.1.5, 203.0.113.9, 10.0.0.3"), ("cf-connecting-ip", "192.168.1.7")],
+        );
+        assert_eq!(caddy.address, Some(ip("203.0.113.9")));
+    }
+
+    #[test]
     fn a_named_proxy_that_gives_no_address_gives_an_outside_one() {
         let none = client("127.0.0.1", "127.0.0.1", &[]);
         assert_eq!(none.address, Some(UNKNOWN_CLIENT));
