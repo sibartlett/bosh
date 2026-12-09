@@ -114,6 +114,22 @@ outside your network, put Bosh behind a reverse proxy with HTTPS: DSM's
 own (**Control Panel → Login Portal → Advanced → Reverse Proxy**) or
 another.
 
+Then tell Bosh which proxy that is, so it sees each visitor's own address
+rather than the proxy's: at home or away, sign-in limits and the sessions
+list depend on it ([specs/remote.md](../../specs/remote.md#named-proxies)).
+Until Settings has a place for it, that's a line in the config file, made
+over SSH (the data folder is the `bosh` user's alone):
+
+```sh
+sudo -u bosh sh -c 'echo "trusted_proxies = [\"127.0.0.1\"]" >> /var/packages/bosh/var/bosh.toml'
+```
+
+then restart Bosh in Package Center. `127.0.0.1` is a proxy on the NAS
+itself, DSM's or one in a container with host networking; a proxy
+elsewhere is its own address (`["192.168.1.2"]`, say). Never the whole
+home network. When forwarded requests come from an address not on the
+list, Bosh's log says which.
+
 ## Where things are
 
 | What | Where |
