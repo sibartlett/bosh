@@ -657,8 +657,8 @@ Wave 2 settled these:
   Jellyfin app says it streams at most (`MaxStreamingBitrate`): a feed's
   lines are those of the fixed qualities whose bitrate it carries (2 Mbps
   480p, 4 Mbps 720p, 8 Mbps 1080p, 15 Mbps 2160p), 480 below all of them.
-  That bound chooses the feed only: the HLS made from it is sized to the
-  screen, as every HLS viewer of a tuner reads the same channel.
+  That bound chooses the feed only: a viewer joining a tuner already
+  running reads its HLS as made, sized to the screen of the first to ask.
 - **Failing over.** A feed the provider refuses (no connection free, a
   refused account, not there) gives way at once. One that breaks, ends or
   sends nothing for 15 s is connected again, 5 times at most with a wait

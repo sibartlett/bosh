@@ -484,7 +484,7 @@ struct Played {
 impl Played {
     fn of(tuner: &Tuner) -> Self {
         let playing = tuner.state().feed;
-        let feed = tuner.feeds.get(playing).or(tuner.feeds.first()).map(|f| (f.provider, f.feed.clone()));
+        let feed = tuner.feeds.get(playing).map(|f| (f.provider, f.feed.clone()));
         Self { channel: tuner.channel.id, feed }
     }
 }
