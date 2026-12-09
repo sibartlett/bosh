@@ -209,13 +209,8 @@ impl Catalog {
 
     /// Forgets a want: its rule no longer wants the work.
     pub async fn drop_want(&self, want: Uuid) -> Result<(), CatalogError> {
-        let mut tx = self.db.write().await?;
         // One met or missed stays, for the work's history.
-        sqlx::query!("DELETE FROM wants WHERE id = ?1 AND state IN ('wanted', 'recording')", want)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        Ok(())
+        self.undo_want(want, &[]).await
     }
 
     /// A want's state, if it's still kept.

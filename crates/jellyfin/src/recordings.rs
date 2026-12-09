@@ -813,12 +813,11 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
 /// and once a work on the page asked for is gone (the catalog merged it).
 /// Every list goes when sign-ins may have ended: a profile deleted takes
 /// its recordings with it.
-#[derive(Default)]
 pub(crate) struct Lists {
     /// By token and what was asked.
     lists: HashMap<(Uuid, String), Kept>,
-    /// Told when sign-ins may have ended, once anything was kept.
-    ended: Option<tokio::sync::watch::Receiver<()>>,
+    /// Told when sign-ins may have ended ([`accounts::Accounts::sign_ins_ended`]).
+    ended: tokio::sync::watch::Receiver<()>,
 }
 
 /// A list kept.
@@ -846,15 +845,14 @@ struct ListedFor {
 impl Lists {
     /// Forgets every list when sign-ins may have ended since the last
     /// look: a profile may have been deleted, and its recordings with it.
-    fn forget_if_ended(&mut self, accounts: &accounts::Accounts) {
-        match &mut self.ended {
-            None => self.ended = Some(accounts.sign_ins_ended()),
-            Some(ended) => {
-                if ended.has_changed().unwrap_or(true) {
-                    ended.mark_unchanged();
-                    self.lists.clear();
-                }
-            }
+    pub(crate) fn new(ended: tokio::sync::watch::Receiver<()>) -> Self {
+        Self { lists: HashMap::new(), ended }
+    }
+
+    fn forget_if_ended(&mut self) {
+        if self.ended.has_changed().unwrap_or(true) {
+            self.ended.mark_unchanged();
+            self.lists.clear();
         }
     }
 
@@ -915,7 +913,7 @@ impl Lists {
 impl Jellyfin {
     fn lists(&self) -> std::sync::MutexGuard<'_, Lists> {
         let mut lists = self.inner.recorded_lists.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        lists.forget_if_ended(&self.inner.accounts);
+        lists.forget_if_ended();
         lists
     }
 }
@@ -1133,7 +1131,7 @@ mod tests {
 
     #[test]
     fn a_list_is_kept_a_minute_for_its_token_until_what_it_lists_changes() {
-        let mut lists = Lists::default();
+        let mut lists = Lists::new(tokio::sync::watch::channel(()).1);
         let (sam, kim) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let (shown, hidden) = (Uuid::from_u128(9), Uuid::from_u128(8));
         let works = Arc::new(vec![shown]);

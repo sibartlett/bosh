@@ -142,10 +142,7 @@ impl Plays {
         let carried = self
             .max_kbps
             .map(|kbps| QualityId::ALL.iter().filter(|q| q.kbps() <= kbps).map(|q| q.lines()).max().unwrap_or(480));
-        match (self.max_height, carried) {
-            (Some(screen), Some(carried)) => Some(screen.min(carried)),
-            (screen, carried) => screen.or(carried),
-        }
+        [self.max_height, carried].into_iter().flatten().min()
     }
 }
 
@@ -433,6 +430,13 @@ struct Session {
     /// Its tuner moved to the channel's own 1080p feed for it
     /// ([`Tuning::smaller`]): asked again, it has it.
     own_smaller: bool,
+}
+
+impl Session {
+    /// It's lasted [`PLAYED_AFTER`] and isn't counted yet.
+    fn due(&self, now: Duration) -> bool {
+        !self.counted && now.saturating_sub(self.since) >= PLAYED_AFTER
+    }
 }
 
 #[derive(Default)]
@@ -1202,7 +1206,8 @@ impl Tuning {
         let now = inner.now();
         let linger = inner.timings.linger;
         let quiet: Vec<Uuid> = {
-            let state = inner.state();
+            let mut state = inner.state();
+            state.played_zaps.retain(|_, (_, at)| now.saturating_sub(*at) < ZAP_KEPT_FOR);
             state
                 .sessions
                 .values()
@@ -1213,7 +1218,6 @@ impl Tuning {
         for id in quiet {
             inner.end(id, EndReason::Gone);
         }
-        inner.state().played_zaps.retain(|_, (_, at)| now.saturating_sub(*at) < ZAP_KEPT_FOR);
         let tuners: Vec<Arc<Tuner>> = inner.state().tuners.values().cloned().collect();
         for tuner in tuners {
             if !tuner.is_live() {
@@ -1256,7 +1260,7 @@ impl Tuning {
             let mut state = inner.state();
             let mut channels = std::mem::take(&mut state.to_count);
             for session in state.sessions.values_mut() {
-                if !session.counted && now.saturating_sub(session.since) >= PLAYED_AFTER {
+                if session.due(now) {
                     session.counted = true;
                     channels.push(session.tuner.channel.id);
                 }
@@ -1714,10 +1718,7 @@ impl Inner {
             {
                 self.end_smaller(&session.tuner, lines);
             }
-            if !session.counted
-                && now.saturating_sub(session.since) >= PLAYED_AFTER
-                && state.to_count.len() < TO_COUNT_AT_MOST
-            {
+            if session.due(now) && state.to_count.len() < TO_COUNT_AT_MOST {
                 state.to_count.push(session.tuner.channel.id);
             }
             state.ended.push_back((id, session.key.clone(), session.viewer.profile, reason.clone(), now));
