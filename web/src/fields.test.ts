@@ -78,7 +78,8 @@ test("a page's stylesheet that sizes a field keeps it 16px at least on a touch s
     while (/\([^()]*\)/.test(top)) top = top.replace(/[\w-]*\([^()]*\)/g, " ");
     const px = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s|$)/.exec(top.replace(/\s*\/\s*\S+/, ""));
     const large = px && Number(px[1]) >= 16;
-    const kept = value.includes("max(var(--field-text-min),");
+    // The floor outermost: the size itself, or a `font` shorthand's size after its style and weight.
+    const kept = /^(?:[\w-]+ )*max\(var\(--field-text-min\),/.test(value);
     // `font: inherit` takes the parent's size, so a `font-size` with the floor follows it.
     const floored =
       value === "inherit" &&
@@ -99,28 +100,44 @@ const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
   .map((name) => [name, readFileSync(join(src, name), "utf8")] as const);
 /** A size utility, with any variants and line height: `[&_input]:sm:text-[32px]/6!`. */
 const sizeUtility =
-  /^((?:[^\s:]+:)*)text-(2xs|xs|sm|base|md|lg|subheading|heading|title|display|\[(?:length:[^\]]+|[\d.]+(?:px|rem|em))\])(?:\/[\w.[\]-]+)?(!?)$/;
+  /^((?:[^\s:]+:)*)text-(2xs|xs|sm|base|md|lg|subheading|heading|title|display|\[(?:length:)?([\d.]+)(px|rem|em)\])(\/[\w.[\]-]+)?(!?)$/;
 /** Each class-like word in some source text. */
 const words = (text: string) => text.split(/[\s"'`{}()]+/);
+/** Variants that size something else than the field's own text: its placeholder, file button, or a parent by what it holds. */
+const notTheText = /(?:^|:)(?:placeholder|file|has-|group-|peer-)[^:]*:/;
+/** Whether a size is 16px at least on every screen (a rem is 14px, tokens.css's --text-base). */
+function large(m: RegExpExecArray) {
+  if (m[3]) return Number(m[3]) * (m[4] === "px" ? 1 : 14) >= 16;
+  return /^(?:lg|subheading|heading|title|display)$/.test(m[2] ?? "");
+}
 
-test("a field sized by a utility the floor doesn't repeat says it's important, or the floor would win", () => {
-  // The floor is outside the layers, so it beats any layered utility; it
-  // gives back the type scale's own steps (text-sm … text-lg) alone. Any
-  // other size on a field, or on its parent for its fields
-  // (`[&_input]:text-[32px]`, Quick Connect's code), has to be important.
-  const sized: (readonly [string, string])[] = [];
+test("a field sized by a utility the floor doesn't repeat says it's important, and is 16px at least", () => {
+  // The floor (styles.css) is outside the layers, so it beats any layered
+  // utility; it gives back the type scale's own steps alone (text-2xs …
+  // text-lg, with no variant or line height). Any other size on a field, or
+  // on its parent for its fields (`[&_input]:text-[32px]`, Quick Connect's
+  // code), is important to win over it, so it has to be 16px at least
+  // itself. Raw tags only: a size kept in a constant, or passed through a
+  // component, isn't seen.
+  const sized: (readonly [string, RegExpExecArray])[] = [];
   for (const [name, text] of sources) {
     for (const word of words(text)) {
       const m = sizeUtility.exec(word);
-      if (m && /(?:input|select|textarea|^\*:|\[&>\*\]|\[&_\*\])/.test(m[1] ?? "")) sized.push([name, word]);
+      if (
+        m &&
+        !notTheText.test(m[1] ?? "") &&
+        /(?:input|select|textarea|\[type|(?:^|:)\*{1,2}:|\[&>\*\]|\[&_\*\])/.test(m[1] ?? "")
+      )
+        sized.push([name, m]);
     }
     if (!name.endsWith(".tsx")) continue;
     for (const tag of ["input", "select", "textarea"].flatMap((field) => tags(text, field)))
       for (const word of words(tag)) {
         const m = sizeUtility.exec(word);
-        if (m && (m[1] || !/^(?:2xs|xs|sm|base|md|lg)$/.test(m[2] ?? ""))) sized.push([name, word]);
+        if (!m || notTheText.test(m[1] ?? "")) continue;
+        if (m[1] || m[5] || m[3] || !/^(?:2xs|xs|sm|base|md|lg)$/.test(m[2] ?? "")) sized.push([name, m]);
       }
   }
   expect(sized.length).toBeGreaterThan(0);
-  for (const [name, word] of sized) expect(word.endsWith("!"), `${name}: ${word}`).toBe(true);
+  for (const [name, m] of sized) expect(m[6] === "!" && large(m), `${name}: ${m[0]}`).toBe(true);
 });

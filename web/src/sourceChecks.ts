@@ -50,7 +50,7 @@ export function tags(text: string, name: string) {
       const c = text[at];
       if (c === '"' || c === "'" || c === "`") at = skipString(text, at);
       // A comment in the tag may hold a quote or a `>` of its own.
-      else if (c === "/" && text[at + 1] === "/") at = text.indexOf("\n", at) >>> 0;
+      else if (c === "/" && text[at + 1] === "/" && /\s/.test(text[at - 1] ?? " ")) at = text.indexOf("\n", at) >>> 0;
       else if (c === "/" && text[at + 1] === "*") at = text.indexOf("*/", at) >>> 0;
       else if (c === "{") depth++;
       else if (c === "}") depth--;

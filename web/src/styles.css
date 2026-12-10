@@ -246,7 +246,7 @@ select[size]:not([size="1"]) {
    keep their sizes. Outside the layers, so it holds over the size
    utilities, and weightless (`:where`), so a page's own class for a field
    still wins: the per-size rules keep a utility's size where it's larger
-   (a field sized by another utility needs a rule here too), and a page's
+   (a field sized by another utility marks it important), and a page's
    stylesheet that sizes a field writes `max(var(--field-text-min), …)`
    (fields.test.ts). */
 :where(:root) {
