@@ -137,11 +137,14 @@
   const perm = params.get("perm") || "";
   // What the server refused since the menu was drawn (?dl=refuse-…).
   const refused = { device: new Set(), send: false };
-  // Worked out once per load (a profile switch reloads the page), and again
-  // only when a refusal changes them.
+  // Worked out once for each profile and device (a profile switch needn't
+  // reload the page), and again when a refusal changes them.
   let rightsNow = null;
+  let rightsFor = "";
   function rights() {
-    if (rightsNow) return rightsNow;
+    const at = me() + " " + here();
+    if (rightsNow && rightsFor === at) return rightsNow;
+    rightsFor = at;
     const r = { ...H.downloadRights(me()) };
     if (perm === "here") r.send = false;
     if (perm === "send") {
@@ -174,6 +177,8 @@
   // This device keeps this profile's downloads: it can, and the profile may
   // download to it. Where it may not, the page is as where it can't.
   const keeps = () => canKeep() && allowed(here());
+  // This device in the account's list: in Safari, the iPhone it's on.
+  const hereId = () => (here() === "iphone-safari" ? "iphone" : here());
   // A device's name: the one chosen, else its own. Short, for a sentence:
   // "iPad"; a chosen name is short already. Two devices with the same name
   // are told apart by when each last opened Bosh, until one is renamed.
@@ -186,10 +191,11 @@
     devices[id] ? shortOf(id) + (twinNote(id, shortOf) ? ` (${twinNote(id, shortOf)})` : "") : id;
   const deviceName = (id) => (id === here() ? "this device" : shortName(id));
   // The devices this profile may download to, other than this one, in a
-  // sentence: "iPad or MacBook Pro".
+  // sentence: "iPad or MacBook Pro"; where any device is allowed, the kinds.
   const elsewhere = () => {
+    if (rights().to === "any") return "your phone, tablet or computer";
     const list = Object.keys(devices)
-      .filter((id) => id !== here() && allowed(id))
+      .filter((id) => id !== hereId() && allowed(id))
       .map(shortName);
     return list.length ? H.listOf(list, "disjunction") : "";
   };
@@ -255,10 +261,12 @@
     const row = { key, quality, device: "here", profile: me(), id: String(++lastId), ...state, ...extra };
     // Where this device can't keep any, the sample's "here" rows went to a
     // device their profile downloads to: the iPhone, else the first allowed.
-    if (row.device === "here" && !canKeep())
+    if (row.device === "here" && !keeps())
       row.device =
         row.profile !== me() ? "mac" : allowed("iphone") ? "iphone" : Object.keys(devices).find(allowed) || "iphone";
-    const old = downloads.findIndex((d) => d.key === key && d.device === row.device && d.state === "failed");
+    const old = downloads.findIndex(
+      (d) => d.key === key && d.device === row.device && d.profile === row.profile && d.state === "failed",
+    );
     if (old >= 0) downloads.splice(old, 1);
     downloads.push(row);
   };
@@ -588,6 +596,8 @@
           .map((id) => [id, longName(id)])
       : []),
   ];
+  // A download can be asked for again only where one could be asked for now.
+  const askable = (d) => targets().some(([id]) => id === target(d));
   // Why this device isn't among them, in one line; where nowhere is, why not.
   function whyNotHere(none) {
     const where = elsewhere();
@@ -595,10 +605,11 @@
     if (here() === "tv")
       return `This TV’s browser can’t keep downloads.${none && !where ? " Choose Download on your phone, tablet or computer." : go}`;
     if (here() === "nokeep") return `This browser can’t keep downloads.${go}`;
-    if (here() === "iphone-safari" && allowed("iphone-safari"))
+    if (here() === "iphone-safari" && allowed(hereId()))
       return `To keep downloads on this iPhone, add Bosh to your Home Screen. <a href="#downloads" data-dl-close>How</a>`;
     // It could keep them, but not for this profile: the main profile chooses.
-    return `Downloads to this ${esc(shortOf(here()))} aren’t on for you${none ? "" : `; ${esc(mainName())} can turn them on`}.${go}`;
+    const who = none || me() === H.accountOf(account).profiles[0] ? "" : `; ${esc(mainName())} can turn them on`;
+    return `Downloads to this ${esc(shortOf(hereId()))} aren’t on for you${who}.${go}`;
   }
   // Refused by the server since the menu was drawn (a device taken off the
   // profile's list, or sending turned off): said at the menu's head, and
@@ -613,7 +624,7 @@
     // With nowhere to send it, there's nothing to cancel.
     const head = `<div class="menu-top"><h2 id="dl-menu-title">Download ${s.kind === "film" ? esc(s.title) : s.kind === "season" ? `season ${s.season}` : "episode"}</h2><button type="button" class="menu-done" data-dl-close>${list.length ? "Cancel" : "Done"}</button></div>
       ${s.kind !== "film" ? `<p class="dl-subject">${esc(s.show)}${s.kind === "episode" ? ` · ${esc(s.title)}` : ""}</p>` : ""}
-      ${refusal ? `<p class="dl-refused" role="alert">${ic("alert")}<span>${refusal}</span></p>` : ""}`;
+      ${refusal ? `<p class="dl-refused">${ic("alert")}<span>${refusal}</span></p>` : ""}`;
     // Nowhere this profile may download from here: why, and where it can.
     if (!list.length)
       return `${head}<div class="dl-nowhere">${ic(here() === "tv" ? "tv" : here() === "nokeep" ? "browser" : "phone", "dl-icon")}<p>${whyNotHere(true)}</p></div>${seeAll()}`;
@@ -676,7 +687,9 @@
       );
     } else if (d.state === "failed") {
       actions.push(
-        `<button type="button" data-dl-again="${d.id}">${ic("again")}<span>Try again</span></button>`,
+        ...(askable(d)
+          ? [`<button type="button" data-dl-again="${d.id}">${ic("again")}<span>Try again</span></button>`]
+          : []),
         `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Remove</span></button>`,
       );
     } else if (d.state === "room" && mine) {
@@ -709,7 +722,7 @@
     const done = mine.filter((d) => d.state === "on_device");
     const coming = mine.filter((d) => d.state !== "on_device" && d.state !== "failed");
     const size = done.reduce((n, d) => n + sizeOf(d), 0);
-    const rest = s.keys.length;
+    const rest = targets().length ? s.keys.length : 0;
     const q = mine[0]?.quality || "720p";
     return `<div class="menu-top"><h2 id="dl-menu-title">Season ${s.season}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       <div class="dl-state"><p class="dl-state-line">${done.length} of ${plural(total, "episode")} ${keeps() ? "on this device" : "downloaded"} · ${gb(size)}${coming.length ? `. ${coming.length} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${done.length}" aria-label="Episodes on this device"></progress></div>
@@ -739,7 +752,9 @@
     (
       m.querySelector(".dl-opt input:checked") ||
       m.querySelector(".dl-actions :is(button,a)") ||
-      m.querySelector(".dl-nowhere a, .dl-all, [data-dl-close]")
+      m.querySelector(".dl-nowhere a") ||
+      m.querySelector(".dl-all") ||
+      m.querySelector("[data-dl-close]")
     )?.focus();
   }
   document.addEventListener("click", (e) => {
@@ -791,6 +806,7 @@
     const again = e.target.closest("[data-dl-again]");
     if (again) {
       const d = byId(again.dataset.dlAgain);
+      if (!askable(d)) return;
       Object.assign(d, { state: "queued", pct: null, reason: null });
       menu().hidePopover();
       redraw(`${fullName(d)} is queued again.`, d.key);
@@ -800,7 +816,10 @@
     if (rest) {
       const key = rest.dataset.dlRest;
       const like = downloads.find((d) => d.key.startsWith(key + "/") && counted(d));
-      const device = like?.device || (keeps() ? "here" : targets()[0]?.[0]);
+      // Where the rest go: with the others, if it may still; else the first allowed.
+      const to = like && askable(like) ? target(like) : targets()[0]?.[0];
+      if (!to) return;
+      const device = to === here() ? "here" : to;
       subject(key).keys.forEach((k) => add(k, like?.quality || "720p", { state: "queued" }, { device }));
       menu().hidePopover();
       redraw(`The rest of the season is queued for ${deviceName(target({ device }))}.`, key);
@@ -850,7 +869,12 @@
       refusal += targets().length ? " Nothing was queued; choose again below." : " Nothing was queued.";
       menu().innerHTML = chooser(form.dataset.dlKey);
       place();
-      (menu().querySelector("#dl-for, .dl-opt input:checked") || menu().querySelector("[data-dl-close]"))?.focus();
+      const m = menu();
+      (
+        m.querySelector("#dl-for") ||
+        m.querySelector(".dl-opt input:checked") ||
+        m.querySelector("[data-dl-close]")
+      )?.focus();
       say(refusal);
       return;
     }
@@ -1009,7 +1033,7 @@
   function herePanel() {
     // It could keep them, but this profile may not download here: where it
     // may, and whether Download here sends there.
-    if (canKeep() || (here() === "iphone-safari" && !allowed("iphone-safari"))) {
+    if (canKeep() || (here() === "iphone-safari" && !allowed(hereId()))) {
       const where = elsewhere();
       return `<section class="dl-here is-cant" aria-labelledby="dl-here-h">${ic("phone", "dl-empty-icon")}<div class="dl-here-body"><h2 id="dl-here-h">Downloads to this device aren’t on for you</h2><p>${
         !where
@@ -1054,8 +1078,7 @@
   }
   // Other devices: each one's downloads in every state, as of its last
   // check-in (when Bosh last opened there; nothing checks in in the
-  // background on an iPhone or iPad), then those for any device. Each
-  // group's line says when that was, which tells two devices with one name
+  // background on an iPhone or iPad). Each group's line says when that was, which tells two devices with one name
   // apart there.
   const rename = (id) =>
     `<button type="button" class="btn quiet small" data-dl-rename="${id}" aria-label="Rename ${esc(longName(id))}">Rename</button>`;
@@ -1121,8 +1144,7 @@
     const order = ["collecting", "room", "ready", "converting", "queued", "waiting", "on_device", "failed"];
     const ids = Object.keys(devices).filter(
       (id) =>
-        (!canKeep() || id !== here()) &&
-        (manager() || allowed(id) || downloads.some((d) => own(d) && target(d) === id)),
+        (!keeps() || id !== here()) && (manager() || allowed(id) || downloads.some((d) => own(d) && target(d) === id)),
     );
     const groups = ids.map((id) => ({
       id,
@@ -1384,7 +1406,7 @@
                   opens: !offline && own(d),
                   state: esc(d.reason),
                   end:
-                    offline || !own(d)
+                    offline || !own(d) || !askable(d)
                       ? removeButton(d, "Remove")
                       : `<button type="button" class="btn secondary small" data-dl-again="${d.id}">Try again</button>${removeButton(d, "Remove")}`,
                 }),
@@ -1508,7 +1530,8 @@
   }
 
   /* ---------- The mockup's controls ---------- */
-  const link = (href, label, as) => `<a href="${href}"${as ? ` data-dl-as="${as}"` : ""}>${label}</a>`;
+  // Every state runs as a profile: Simon, the main profile, unless named.
+  const link = (href, label, as = "simon") => `<a href="${href}" data-dl-as="${as}">${label}</a>`;
   const t = `#title/${TENET}`;
   addMock(
     "Downloads",
@@ -1551,14 +1574,8 @@
       link("?tv&dl=empty#downloads", "Can’t keep, and nothing for other devices"),
       link("?offline=1#downloads", "Opened offline"),
       link("?offline=back#downloads", "Offline, then connected again"),
-      link("?offline=1&dl=limit#downloads", "Offline, with an offline limit (as Robin)").replace(
-        "<a ",
-        '<a data-dl-as="robin" ',
-      ),
-      link("?offline=1&dl=locked#downloads", "Offline, past the offline limit (as Robin)").replace(
-        "<a ",
-        '<a data-dl-as="robin" ',
-      ),
+      link("?offline=1&dl=limit#downloads", "Offline, with an offline limit (as Robin)", "robin"),
+      link("?offline=1&dl=locked#downloads", "Offline, past the offline limit (as Robin)", "robin"),
       link("?watched=remove#downloads", "Downloads: removing them once watched"),
       link("?twins=1#downloads/other", "Other devices: two of one name"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline", "Playing offline"),
@@ -1579,7 +1596,7 @@
       "<hr>",
       link(`?dl=menu${t}`, "Menu: every device (Simon)", "simon"),
       link(`?perm=here&dl=menu${t}`, "Menu: this device alone, said not chosen", "simon"),
-      link(`?perm=send&dl=menu${t}`, "Menu: not this device, sending on", "simon"),
+      link(`?perm=send&dl=menu${t}`, "Menu: not this device, sending on (Alex)", "alex"),
       link(`?dl=menu${t}`, "Menu: nowhere from here (Robin at phone width)", "robin"),
       link(`?tv&dl=menu${t}`, "Menu: a TV, sending off (Robin)", "robin"),
       link(`?dl=refuse-device${t}`, "Menu: refused, the device taken off (Alex)", "alex"),
@@ -1610,7 +1627,8 @@
   if (["menu", "safari", "ask", "refuse-device", "refuse-send"].includes(dlParam))
     setTimeout(() => {
       const b = document.querySelector(".sheet-actions [data-dl-open]");
-      if (b) openMenu(b, "choose");
+      if (!b) return;
+      openMenu(b, "choose");
       if (dlParam === "ask") menu().querySelector(".dl-form")?.requestSubmit();
       if (dlParam.startsWith("refuse-")) {
         const other = targets().find(([id]) => id !== here());

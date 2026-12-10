@@ -1737,7 +1737,8 @@ Downloads**, its states by `?dl=…`).
     device could keep them but the profile may not download here, and it
     may send: "Downloads to this MacBook Pro aren’t on for you; Simon can
     turn them on." (the device by its short name, so it isn't read as the
-    one chosen in For; the main profile's name; `?perm=send&dl=menu`).
+    one chosen in For; the main profile's name, left out for the main
+    profile itself; `?perm=send&dl=menu` as Alex).
   - **Nowhere from here** (`?dl=menu` as Robin at phone width; `?tv&dl=menu`
     as Robin): where the profile may not download here and may not send,
     the menu holds no form, only why and where it can, beside the phone
@@ -2378,7 +2379,9 @@ neither sends nor manages.
   choose which remove downloads once watched." Never for a profile with
   an age limit, its own or its main profile's: held off and grayed, its
   line saying why in its place, "Not with an age limit: it shows every
-  profile’s downloads, titles and all." (Robin, Kids).
+  profile’s downloads, titles and all." (Robin, Kids). Setting an age
+  limit turns it off; taking the limit off doesn't turn it back on. Held
+  off too while the first is Off, with the same line as sending.
 - **Held where it is**, a switch is grayed, its track faded, with a
   16px lock after its label ("can't be changed" for screen readers), so
   it never reads as one simply off; its line says why.
@@ -2638,7 +2641,7 @@ fails, and someone starting to play.
   History's columns: when it was asked, the 52px still, the title in
   semibold with its year or episode, size and file size under it, the
   person's picture and name, the device with its icon ("iPhone · Bosh
-  app", "Any of Jordan's devices"; two of one person's with one name add
+  app", "Pixel · Chrome"; two of one person's with one name add
   when each last opened Bosh, "iPhone · Bosh app (opened 3 weeks ago)",
   `?twins=1`), and where it is, the widest column:
   a word or two at weight 500 ("Queued", "Converting · 42 %",

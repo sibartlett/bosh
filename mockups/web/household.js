@@ -730,7 +730,7 @@
     if (!p || p.main || ["owner", "admin"].includes(p.role)) return { to: "any", send: true, manage: true };
     const l = effective(id);
     const to = dlToOf(l);
-    return { to, send: to !== "off" && l.dlSend, manage: l.dlManage && ageOf(l) === null };
+    return { to, send: to !== "off" && l.dlSend, manage: to !== "off" && l.dlManage && ageOf(l) === null };
   }
   // A device's name: the one chosen, else its own; short, for a sentence
   // ("iPad"), where a chosen name is short already.
@@ -977,7 +977,7 @@
         ${devs}
       </fieldset>
       ${lsw("lim-dl-send", "Send downloads to other devices", main || (!off && l.dlSend), main || off, "Download on one device for another, only among those above.", { why: main ? "" : "Needs downloading on at least one device.", held: main })}
-      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", main || (!hasAge && l.dlManage), main || hasAge, manageWhy, { why: manageWhy, held: main })}
+      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", main || (!hasAge && !off && l.dlManage), main || hasAge || off, manageWhy, { why: hasAge ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main })}
       ${
         !off && (hasAge || p.pin)
           ? `<div class="field lim-offline"><label for="lim-offline">Downloads play without Bosh for</label><div class="control"><select id="lim-offline" aria-describedby="lim-offline-hint">${[
@@ -1199,6 +1199,9 @@
   function redraw(key, focusSel, message) {
     const host = document.getElementById("lim-host");
     if (!host) return;
+    // An age limit set turns managing off: taking it off again doesn't bring it back.
+    const lc = profiles[current]?.limits;
+    if (lc && !profiles[current].main && ageOf(effective(current)) !== null) lc.dlManage = false;
     host.innerHTML = editor(current);
     mixed(host);
     const panel = document.getElementById("seen-panel-host");

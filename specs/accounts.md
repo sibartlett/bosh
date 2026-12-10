@@ -260,7 +260,9 @@ say what each profile may do with them:
   profile's downloads, with their titles; rename and remove the account's
   devices; and choose which remove downloads once watched. Never for a
   profile with an age limit, its own or its main profile's: refused at
-  save, and an age limit set later turns it off. Without it, a profile
+  save, and an age limit set later turns it off (taking the limit off
+  again doesn't turn it back on). Nor while downloading is off: there's
+  no Downloads page to manage from. Without it, a profile
   sees only its own downloads, and of other profiles' on a device only
   how much room they take, together.
 - **Who sets them**: the account's main profile, for its other
