@@ -1015,8 +1015,9 @@ impl Catalog {
     /// Matched shows in `library` with an episode a file brought, not yet
     /// identified, since the provider was last asked, or never asked since
     /// matching (`refreshed` cleared, as for shows matched before their
-    /// original language was kept): they're asked for again. In the order
-    /// of their ids, after `after`.
+    /// original language was kept), then only by a library of the show's
+    /// text's language: they're asked for again. In the order of their
+    /// ids, after `after`.
     pub async fn shows_to_fill(
         &self,
         library: Uuid,
@@ -1032,8 +1033,11 @@ impl Catalog {
                               WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
                                 AND e.origin = 'unidentified' AND lw.copies > 0
                                 AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
-                      OR (s.refreshed IS NULL AND s.language = (SELECT language FROM libraries WHERE id = ?1)
+                      OR (s.refreshed IS NULL
                           AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)))
+                 -- Never asked since matching: only by a library of its
+                 -- text's language, which a fill rewrites.
+                 AND (s.refreshed IS NOT NULL OR s.language = (SELECT language FROM libraries WHERE id = ?1))
                  AND (?2 IS NULL OR s.id > ?2)
                ORDER BY s.id LIMIT ?3"#,
             library,

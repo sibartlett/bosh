@@ -28779,7 +28779,7 @@
               "string",
               "null"
             ],
-            "description": "The audio track's language; left out, the profile's audio language\nas playback chooses (playback.md#audio), else the copy's default."
+            "description": "The audio track's language; left out or not in the copy, the\nprofile's audio language as playback chooses (playback.md#audio),\nelse the copy's default."
           },
           "copy": {
             "type": [

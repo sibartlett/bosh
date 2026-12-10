@@ -480,9 +480,10 @@ A work's original language (`details.original_language`, for "The
 original language" audio, [playback.md](playback.md#audio)) is written
 with its other details. Movies and shows matched before it was kept were
 marked by a migration to be asked for once more: movies by the match
-run's credits catch-up, in the language their text is in; shows as a
-show with new episodes is filled, by a library of their text's language.
-Works locked against refreshes are left as they are.
+run's credits catch-up; shows as a show with new episodes is filled,
+but only by a library of their text's language (a show none of whose
+libraries has it keeps to the profile's own language until it's matched
+again). Works locked against refreshes are left as they are.
 
 ### Where to watch
 

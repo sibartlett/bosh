@@ -1339,8 +1339,6 @@ mod tests {
         assert_eq!(chosen_for(&m, None, &["ja", "de"]), Some(1), "neither: the file's default");
         assert_eq!(chosen_for(&m, None, &[]), Some(1), "none wanted: the file's default");
         assert_eq!(chosen_for(&m, Some(1), &["en"]), Some(1), "a track asked for comes first");
-        // A code that names no language isn't looked for.
-        assert_eq!(chosen_for(&m, None, &["und", ""]), Some(1));
         // A language only a commentary has isn't the work's sound, but a
         // download that asks for it by name gets it.
         m.streams.truncate(3);
@@ -1350,6 +1348,11 @@ mod tests {
         // An undetermined track is never taken for a language.
         let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), audio(2, "aac", 2, "rus")]);
         assert_eq!(chosen_for(&unknown, None, &["en"]), Some(1), "the default, not because it may be English");
+        // Nor is a code that names no language looked for.
+        let mut russian = audio(2, "aac", 2, "rus");
+        russian.default = true;
+        let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), russian]);
+        assert_eq!(chosen_for(&unknown, None, &["und", "mul", ""]), Some(2), "the default, not the undetermined");
     }
 
     #[test]

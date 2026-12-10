@@ -47,8 +47,9 @@ pub(crate) struct DownloadAskBody {
     /// `original`, the copy's video as it is, where it can be copied (else
     /// the ladder's largest within it).
     size: DownloadSize,
-    /// The audio track's language; left out, the profile's audio language
-    /// as playback chooses (playback.md#audio), else the copy's default.
+    /// The audio track's language; left out or not in the copy, the
+    /// profile's audio language as playback chooses (playback.md#audio),
+    /// else the copy's default.
     audio: Option<String>,
     /// Subtitles' languages: a text track comes beside the file as WebVTT,
     /// a picture one is burned in (the first asked for).

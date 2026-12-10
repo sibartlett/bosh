@@ -285,8 +285,8 @@ pub struct Ask {
     /// The copy, for one work; left out, the newest the server offers.
     pub copy: Option<Uuid>,
     pub size: Size,
-    /// The audio track's language; left out, the profile's
-    /// (playback.md#audio), else the copy's default track.
+    /// The audio track's language; left out or not in the copy, the
+    /// profile's (playback.md#audio), else the copy's default track.
     pub audio: Option<String>,
     /// Subtitles' languages: a text track beside the file as WebVTT, a
     /// picture one burned in (the first asked for).
