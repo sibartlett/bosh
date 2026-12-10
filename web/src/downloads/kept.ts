@@ -167,6 +167,13 @@ export async function notePlayed(played: Played): Promise<void> {
 }
 
 /** Sent: those plays are gone, unless played again since (a later `at`); one transaction. */
+/** A play's copy, told once its download's check-in says it: where the play had none. */
+export async function tellPlayedCopy(profile: string, work: string, copy: string): Promise<void> {
+  const plays = await store(PLAYED, "readwrite");
+  const now = (await done(plays.get([profile, work]))) as Played | undefined;
+  if (now && !now.copy) await done(plays.put({ ...now, copy }));
+}
+
 export async function sentPlayed(sent: Played[]): Promise<void> {
   const plays = await store(PLAYED, "readwrite");
   for (const play of sent) {

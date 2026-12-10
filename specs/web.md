@@ -507,7 +507,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the
-  server keeps the newer of what it has and what's sent.
+  server keeps the newer of what it has and what's sent. One collected
+  from another profile's session is told its copy at that profile's
+  check-in, removed or not, and sent once it has it; a play whose
+  download is forgotten with no copy told is dropped, as the server
+  can't take it.
 - **Nudges** (web push, [notifications.md](notifications.md#downloads-by-web-push)):
   the ask after a first download to this device, and the switch on the
   Downloads page. Allow subscribes the browser with the server's key

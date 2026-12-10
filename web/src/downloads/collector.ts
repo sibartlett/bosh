@@ -28,6 +28,7 @@ import {
   removeFiles,
   SHOW_ART,
   sentPlayed,
+  tellPlayedCopy,
   subtitleName,
   writeFile,
   type Kept,
@@ -276,6 +277,9 @@ async function checkInOnce() {
     const mineHere = kept.get(id);
     // Removed here while Bosh couldn't be reached: told now.
     if (mineHere?.state === "removed") {
+      // Collected from another profile's session and played here before its copy was told: told
+      // its copy now, so the play's sent at the next check-in though the download's gone.
+      if (!mineHere.copy) await tellPlayedCopy(mine.profile, mineHere.work, entry.download.copy);
       await removedEverywhere(id);
       await forget(id);
       continue;
@@ -334,8 +338,9 @@ async function checkInOnce() {
         });
         break;
       case "keep":
-        // Removed here offline by one that manages: canceled for its profile now.
-        if (there?.state === "removed") {
+        // Removed here offline by one that manages: canceled for its profile now. One with no copy
+        // yet (played before it was told) waits for its own profile, whose check-in tells it.
+        if (there?.state === "removed" && there.copy) {
           // Forgotten once the server took it; refused (this profile doesn't manage), kept for one that does.
           const done = await api
             .DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } })

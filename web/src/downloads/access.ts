@@ -63,11 +63,14 @@ export function useCollects(access: Access): boolean {
   return read ?? keptHere === true;
 }
 
-/** The account's main profile's name, who chooses where its other profiles download; null for the main profile itself. */
+/**
+ * The account's main profile's name, who chooses where its other profiles
+ * download; null for the main profile itself, and until it's known.
+ */
 export function useMainName(): string | null {
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const other = !!me && !me.profile.main;
   const picks = useQuery({ ...picksQuery, enabled: other }).data;
-  // Until the profiles are read (or offline), the account's name: most often the main profile's.
-  return other ? (picks?.find((p) => p.main)?.name ?? me.account.name) : null;
+  // Until the profiles are read (or offline), unknown: the words that don't name it.
+  return other ? (picks?.find((p) => p.main)?.name ?? null) : null;
 }

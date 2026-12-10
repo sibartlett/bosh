@@ -1146,8 +1146,10 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const [gone, setGone] = useGone();
   const [renaming, setRenaming] = useState<DownloadDevice | null>(null);
   const [removing, setRemoving] = useState<DownloadDevice | null>(null);
-  // Who chooses devices: the main profile, this one when it's the main profile itself.
-  const mainName = useMainName() ?? props.access.me?.profile.name ?? "";
+  // Who chooses devices: the main profile, this one when it's the main profile itself. Removing
+  // is online, once the profiles are read.
+  const main = useMainName();
+  const mainName = main ?? (props.access.me?.profile.main ? props.access.me.profile.name : "");
   const me = { id: props.access.me?.profile.id ?? "", name: props.access.me?.profile.name ?? "" };
   if (server.devices === undefined) return null;
   const mine = server.list ?? [];
