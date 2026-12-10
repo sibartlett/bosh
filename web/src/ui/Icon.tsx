@@ -138,6 +138,16 @@ const paths = {
   room: "M4 5h16v6H4z M4 13h16v6H4z M7.5 8h.01 M7.5 16h.01",
   bell: "M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0",
   online: "M2 8.5a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M8.5 15.5a5 5 0 0 1 7 0 M12 19h.01",
+  // A TV's screen on two feet: where this TV's browser can't keep downloads.
+  screen:
+    "M3.5 5.5h17a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-17a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z M7 21l1.5-3.5 M17 21l-1.5-3.5",
+  // A browser's window.
+  browser:
+    "M4 4.5h16a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z M3 9h18 M6 6.8h.01 M8.5 6.8h.01",
+  // Safari's Share (a box with an arrow out of it) and Add to Home Screen (a square with a plus), as Safari draws them.
+  share:
+    "M12 3.5v11 M8.5 7L12 3.5 15.5 7 M8 10.5H6.5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-8.5a1 1 0 0 0-1-1H16",
+  addSquare: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M12 8.5v7 M8.5 12h7",
 } as const;
 
 export type IconName = keyof typeof paths;

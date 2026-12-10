@@ -1627,7 +1627,11 @@
       link("?#account/profiles/kids", "Limits: Kids (off)", "simon"),
       link("?dlapps=1#account/profiles/robin", "Limits: Robin, only Jellyfin apps", "simon"),
       link("?dlapps=1#downloads", "Downloads: Robin, only Jellyfin apps (none in Bosh)", "robin"),
-      link("?#settings/users/a/priya/priya", "Limits: Priya, a main profile (all three)", "simon"),
+      link(
+        "?#settings/users/a/priya/priya",
+        "Limits: Priya, a main profile under its own limits (not managing)",
+        "simon",
+      ),
       link("?dlaccount=off#settings/users/a/priya/priya", "Limits: Priya’s account, downloads off", "simon"),
       "<hr>",
       link(`?dl=menu${t}`, "Menu: every device (Simon)", "simon"),

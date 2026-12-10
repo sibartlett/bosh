@@ -155,7 +155,7 @@ function Pages() {
       <Route element={<InShell />}>
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
         <Route path="/my-list" element={<MyListPage />} />
-        <Route path="/downloads" element={<DownloadsPage />} />
+        <Route path="/downloads/*" element={<DownloadsPage />} />
         <Route path="/libraries/:id" element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>} />
         {/* A library's sections, its collections and playlists (DESIGN.md#collections-and-playlists). */}
         <Route

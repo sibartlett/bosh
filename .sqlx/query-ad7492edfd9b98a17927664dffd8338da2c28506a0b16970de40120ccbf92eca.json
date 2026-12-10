@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", IFNULL(w.title, '') AS \"title!: String\",\n                      d.copy_id AS \"copy!: Uuid\", d.device_id AS \"device!: Uuid\",\n                      d.size, d.state, d.error, d.remove AS \"remove!: bool\", d.asked, d.ready, d.collected,\n                      f.progress AS \"progress?: f64\", IFNULL(f.bytes, d.bytes) AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1\n               ORDER BY d.asked DESC, d.id DESC\n               LIMIT ?2",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", IFNULL(w.title, '') AS \"title!: String\",\n                      d.copy_id AS \"copy!: Uuid\", d.device_id AS \"device!: Uuid\",\n                      d.size, d.state, d.error, d.remove AS \"remove!: bool\", d.asked, d.ready, d.collected,\n                      d.fetched_to, f.progress AS \"progress?: f64\", IFNULL(f.bytes, d.bytes) AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1\n               ORDER BY d.asked DESC, d.id DESC\n               LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -131,8 +131,19 @@
         }
       },
       {
-        "name": "progress?: f64",
+        "name": "fetched_to",
         "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "fetched_to"
+          }
+        }
+      },
+      {
+        "name": "progress?: f64",
+        "ordinal": 13,
         "type_info": "Float",
         "origin": {
           "Table": {
@@ -143,7 +154,7 @@
       },
       {
         "name": "bytes?: i64",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -164,9 +175,10 @@
       false,
       true,
       true,
+      false,
       true,
       true
     ]
   },
-  "hash": "961746c9c2c9eaefd73b1b10c13a962705c1acf18b9c286164ec8538c8e4c9c3"
+  "hash": "ad7492edfd9b98a17927664dffd8338da2c28506a0b16970de40120ccbf92eca"
 }

@@ -753,3 +753,20 @@ test("an account's sign-ins say where each is, with the list's credit when a cou
   expect(line.textContent).toMatch(/^Portugal · 203\.0\.113\.42 · As Priya · last used /);
   expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
 });
+
+test("an administrator turns downloads off for a main profile's account; the main profile has all three, held", async () => {
+  const seen = new Date("2026-11-24T12:00:00Z").getTime();
+  const devices = [{ id: "d1", name: "iPhone · Bosh app", kind: "browser" as const, seen }];
+  const sent = signedIn({ ...limitsServer(PRIYA, {}, { main: true, devices }).routes });
+  start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
+  const part = await screen.findByRole("region", { name: "Downloads" });
+  expect(within(part).getByLabelText("Any device")).toHaveProperty("disabled", true);
+  const send = within(part).getByRole("switch", { name: /Start downloads from another device/ });
+  expect(send.getAttribute("aria-checked")).toBe("true");
+  expect(send).toHaveProperty("disabled", true);
+  await userEvent.click(within(part).getByRole("switch", { name: "Downloads for Priya’s account" }));
+  await waitFor(() =>
+    expect(sentTo(sent, `PUT /api/v1/profiles/${PRIYA}/limits`).at(-1)?.body).toMatchObject({ downloads: false }),
+  );
+  expect(await within(part).findByText("Off for every profile on it: no downloads of any kind.")).toBeTruthy();
+});

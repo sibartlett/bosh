@@ -9,7 +9,6 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import type { Account, Role } from "../account/data";
-import { Segmented } from "../account/parts";
 import { andList, date, when } from "../format";
 import { t as tText } from "../i18n";
 import { Labels, orList, quoted } from "../limits/Labels";
@@ -43,6 +42,7 @@ import {
   Problem,
   Skeleton,
   Switch,
+  Segmented,
 } from "../ui";
 import {
   accountsQuery,

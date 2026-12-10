@@ -1,32 +1,51 @@
 // The server's side of downloads, as the control, its menu and the
 // Downloads page read it (DESIGN.md#downloads): the profile's downloads
-// and the account's devices that keep them, each download's state as this
-// device sees it, and the ladder's sizes.
+// (and, for one that manages the account's, every profile's), the
+// account's devices that keep them, each download's state as this device
+// sees it, the devices' names, and the ladder's sizes.
 import { api, call } from "../api";
+import { ago } from "../format";
 import { t } from "../i18n";
 import { deviceId } from "../profile";
+import { deviceName } from "./device";
 import type { components } from "../schema";
 import type { Here } from "./collector";
-import { expired, type Kept, type Size } from "./kept";
+import type { Kept, Size } from "./kept";
 
 export type Download = components["schemas"]["DownloadView"];
+export type OtherDownload = components["schemas"]["OtherDownloadView"];
 export type DownloadDevice = components["schemas"]["DownloadDeviceView"];
+export type Devices = components["schemas"]["DownloadDevicesView"];
 
 export const downloadsQuery = {
   queryKey: ["downloads", "list"],
   queryFn: () => call(api.GET("/api/v1/conversions")),
   // Converting moves on its own: the stream says when, and this keeps the bar going meanwhile.
-  refetchInterval: (query: { state: { data?: { downloads: { state: string }[] } } }) =>
-    query.state.data?.downloads.some((d) => d.state === "converting") ? 15_000 : false,
+  refetchInterval: (query: {
+    state: { data?: { downloads: { state: string }[]; others: { download: { state: string } }[] } };
+  }) =>
+    query.state.data?.downloads.some((d) => d.state === "converting") ||
+    query.state.data?.others.some((o) => o.download.state === "converting")
+      ? 15_000
+      : false,
 } as const;
 
+/** The account's devices: those that keep downloads, and Jellyfin apps' (`kind: app`). */
 export const devicesQuery = {
   queryKey: ["downloads", "devices"],
   queryFn: () => call(api.GET("/api/v1/devices")),
-  // An app's device keeps its own copies: never a target here, nor among the others.
-  select: (data: { devices: DownloadDevice[] }) => ({ ...data, devices: data.devices.filter((d) => d.kind !== "app") }),
   staleTime: 60_000,
 } as const;
+
+/** The devices that keep Bosh's downloads: never an app's, which keeps its own. */
+export const keepers = (devices: DownloadDevice[] | undefined): DownloadDevice[] =>
+  (devices ?? []).filter((d) => d.kind === "browser");
+
+/** Says to the server what this device is, and that it keeps downloads: as it opens, and again where the server forgot it. */
+export const sayWhatItIs = (id = deviceId()) =>
+  call(
+    api.PUT("/api/v1/devices/{id}", { params: { path: { id } }, body: { name: deviceName(), keeps_downloads: true } }),
+  );
 
 /** The ladder, largest first. */
 export const LADDER: Size[] = ["1080p", "720p", "540p", "360p"];
@@ -122,14 +141,22 @@ export function screenHere(): number {
 export const forHere = (d: Download, device = deviceId()) => d.device === device;
 
 /** How a download shows, as this device knows it. */
-export type Shown = "queued" | "converting" | "waiting" | "collecting" | "room" | "on_device" | "expired" | "failed";
+export type Shown = "queued" | "converting" | "ready" | "waiting" | "collecting" | "room" | "on_device" | "failed";
+
+/** Whose a download is, when it's another profile's (shown to one that manages). */
+export interface Owner {
+  profile: string;
+  name: string;
+}
 
 /** A download's state as this device sees it, its own collecting and storage beside the server's. */
 export interface Seen {
   download: Download;
   shown: Shown;
-  /** Its own. */
+  /** For this device. */
   mine: boolean;
+  /** Another profile's, for one that manages; null for the profile's own. */
+  owner: Owner | null;
   /** How far, 0 to 100, where it moves. */
   pct: number | null;
   /** What's kept of it here. */
@@ -138,30 +165,94 @@ export interface Seen {
   needs: number | null;
 }
 
-export function seen(d: Download, here: Here, device = deviceId()): Seen {
+/**
+ * A download's state as this device sees it. `ready` is a file ready on
+ * the server: for this device, waiting its turn to come in; for another,
+ * waiting for that device to open Bosh. `waiting` is one whose file was
+ * cleared before its device came for it.
+ */
+export function seen(d: Download, here: Here, owner: Owner | null = null, device = deviceId()): Seen {
   const mine = forHere(d, device);
-  const kept = mine ? (here.kept.find((k) => k.id === d.id) ?? null) : null;
-  const base = { download: d, mine, kept, pct: null, needs: null };
+  const kept = mine ? (here.all.find((k) => k.id === d.id) ?? null) : null;
+  const base = { download: d, mine, owner, kept, pct: null, needs: null };
   if (d.state === "failed") return { ...base, shown: "failed" };
-  if (kept && expired(kept)) return { ...base, shown: "expired" };
   if (kept?.state === "on_device") return { ...base, shown: "on_device" };
   if (mine && here.room.has(d.id)) return { ...base, shown: "room", needs: here.room.get(d.id) ?? null };
-  if (mine && (d.state === "ready" || d.state === "collecting"))
+  const fetching = d.state === "ready" || d.state === "collecting";
+  if (mine && (here.collecting === d.id || (fetching && kept?.state === "collecting")))
     return {
       ...base,
       shown: "collecting",
       pct: kept ? Math.floor((kept.have / Math.max(1, kept.chunks.length)) * 100) : 0,
     };
   if (d.state === "on_device") return { ...base, shown: "on_device" };
-  if (d.state === "ready" || d.state === "collecting") return { ...base, shown: "waiting" };
-  if (d.state === "waiting") return { ...base, shown: mine ? "queued" : "waiting" };
+  if (d.state === "collecting" && !mine)
+    return {
+      ...base,
+      shown: "collecting",
+      pct: fetchedPct(d),
+    };
+  if (d.state === "ready" || d.state === "collecting") return { ...base, shown: "ready" };
+  if (d.state === "waiting") return { ...base, shown: "waiting" };
   if (d.state === "converting") return { ...base, shown: "converting", pct: Math.floor((d.progress ?? 0) * 100) };
   return { ...base, shown: "queued" };
 }
 
-/** A device's name, by its id, from the account's. */
-export function nameOf(device: string, devices: DownloadDevice[] | undefined): string {
-  return devices?.find((d) => d.id === device)?.name ?? t("downloads:anotherDevice");
+/** How much of a download its device has fetched, in whole percent. */
+export const fetchedPct = (d: { bytes?: number | null; fetched_bytes?: number | null }) =>
+  d.bytes ? Math.min(100, Math.floor(((d.fetched_bytes ?? 0) / d.bytes) * 100)) : 0;
+
+// ---- Devices' names ----
+
+/** A device's short name, for a sentence: "iPhone" of "iPhone · Bosh app"; an app's "Swiftfin on iPad"; one chosen as it is. */
+export function shortOf(d: { name: string; own_name?: string; kind: DownloadDevice["kind"] }): string {
+  if (d.own_name !== undefined && d.name !== d.own_name) return d.name;
+  if (d.kind === "app")
+    return t("downloads:device.appOn", { app: d.name.split(" · ")[0], device: d.name.split(" · ")[1] ?? "" });
+  return d.name.split(" · ")[0] ?? d.name;
+}
+
+/** Whether another device has the same name, so each is told apart by when it last opened Bosh. */
+export function hasTwin<D extends { id: string; name: string }>(
+  d: D,
+  devices: D[],
+  of: (d: D) => string = (x) => x.name,
+) {
+  return devices.some((o) => o.id !== d.id && of(o) === of(d));
+}
+
+/** Another of the same name, told apart by when it last opened Bosh. */
+function twinNote(d: DownloadDevice, devices: DownloadDevice[], of: (d: DownloadDevice) => string): string | null {
+  return hasTwin(d, devices, of) ? t("downloads:device.opened", { when: ago(d.seen) }) : null;
+}
+
+/** A device's name as the person knows it, by its id: "iPhone · Bosh app (opened 3 weeks ago)" beside another of its name. */
+export function longName(device: string, devices: DownloadDevice[] | undefined): string {
+  const d = devices?.find((x) => x.id === device);
+  if (!d) return t("downloads:anotherDevice");
+  const note = twinNote(d, devices ?? [], (x) => x.name);
+  return note ? `${d.name} (${note})` : d.name;
+}
+
+/** A device's short name by its id, for a sentence: "iPad", "iPhone (opened 3 weeks ago)". */
+export function shortName(device: string, devices: DownloadDevice[] | undefined): string {
+  const d = devices?.find((x) => x.id === device);
+  if (!d) return t("downloads:anotherDevice");
+  const note = twinNote(d, devices ?? [], shortOf);
+  return note ? `${shortOf(d)} (${note})` : shortOf(d);
+}
+
+/**
+ * Where else the profile downloads: whether it may on every device that
+ * keeps them, and the short names of the others it may, this one left out.
+ */
+export function whereElse(devices: DownloadDevice[] | undefined): { anyDevice: boolean; names: string[] } {
+  const all = keepers(devices);
+  const me = deviceId();
+  return {
+    anyDevice: all.every((d) => d.may_download),
+    names: all.filter((d) => d.id !== me && d.may_download).map((d) => shortName(d.id, devices)),
+  };
 }
 
 /** Why a download failed, in a sentence, from the server's reason. */
@@ -183,3 +274,6 @@ export function whyFailed(error: string | null | undefined): string {
       return t("downloads:failed.other");
   }
 }
+
+/** "Alex’s", as English says whose. */
+export const whose = (name: string) => t("downloads:whose", { name });

@@ -245,8 +245,8 @@ there:
 
 ### Downloads
 
-Decided in #492 and #567; the server's half is built (DL4b), the web
-client's is DL4d's (the screens are DESIGN.md's
+Decided in #492 and #567; built in DL4b (the server) and DL4d (the web
+client; the screens are DESIGN.md's
 [Who may download where](../DESIGN.md#who-may-download-where)). Devices
 that keep downloads are the account's, not a profile's
 ([playback.md](playback.md#converted-downloads)), and three permissions

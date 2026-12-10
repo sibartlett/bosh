@@ -752,7 +752,9 @@
   function downloadRights(id) {
     const p = profiles[id];
     if (p && accountOff(p)) return { to: "off", send: false, manage: false };
-    if (!p || p.main || ["owner", "admin"].includes(p.role)) return { to: "any", send: true, manage: true };
+    // The main profile has all three, but for managing under a limit on what it sees of its own.
+    if (!p || p.main || ["owner", "admin"].includes(p.role))
+      return { to: "any", send: true, manage: !(p?.main && p.limits && seesLess(effective(id))) };
     const l = effective(id);
     const to = dlToOf(l);
     const bosh = to !== "off" && !appsOnly(to, p.account);
@@ -1020,11 +1022,11 @@
             : ""
         }${list.length && !to.length ? `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>` : ""}${apps ? `<p class="hint is-caution" id="lim-dl-apps-only">Only Jellyfin apps: no downloads in Bosh.</p>` : ""}`
       : "";
-    // A main profile manages even with limits: its other profiles'
-    // downloads are within its own, so nothing shows past them.
-    const less = !main && seesLess(effective(id));
+    // Never managing under a limit on what it sees, the main profile's own
+    // included: managing would show other profiles' titles past it.
+    const less = seesLess(effective(id));
     // Its line only when it can't be turned on: why, in a few words.
-    const manageWhy = less ? "Not with viewing limits." : "";
+    const manageWhy = less ? (main ? "Off while its own limits narrow what it sees." : "Not with viewing limits.") : "";
     // An administrator, on a member account's main profile: the account's
     // downloads, on or off.
     const acctSwitch =
@@ -1050,7 +1052,7 @@
         ${devs}
       </fieldset>
       ${lsw("lim-dl-send", "Start downloads from another device", !acctOff && (main || (!noBosh && l.dlSend)), held || noBosh, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
-      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !noBosh && l.dlManage)), held || less || noBosh, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && !less && (main || (!noBosh && l.dlManage)), held || less || noBosh, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff && !less })}
       ${
         !noBosh && (hasAge || p.pin)
           ? `<div class="field lim-offline"><label for="lim-offline">Play offline for</label><div class="control"><select id="lim-offline">${[

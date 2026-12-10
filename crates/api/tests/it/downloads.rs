@@ -1305,3 +1305,57 @@ async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
     assert!(ids.contains(&new.to_string()) && ids.contains(&renamed.to_string()));
     assert!(!ids.contains(&Uuid::from_u128(0x1001).to_string()));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manager_is_told_who_downloads_only_on_chosen_devices() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let robins_limits = format!("/api/v1/profiles/{}/limits", SAMS_KID.profile);
+    let chosen = json!({ "download_devices": [SAMS_PHONE] });
+    let set = s.send("sam", Method::PUT, &robins_limits, Some(chosen), None).await;
+    assert_eq!(set.status(), StatusCode::OK);
+
+    // Sam manages: Robin's list, for what removing the phone leaves Robin with.
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["chosen"], json!([{ "profile": SAMS_KID.profile, "name": "Robin", "devices": [SAMS_PHONE] }]));
+    // Robin doesn't: told nothing of anyone's.
+    let devices = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["chosen"], json!([]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profiles_limits_say_whether_its_the_main_one_and_offer_the_accounts_devices() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let robins =
+        json(s.send("sam", Method::GET, &format!("/api/v1/profiles/{}/limits", SAMS_KID.profile), None, None).await)
+            .await;
+    assert_eq!((robins["main"].clone(), robins["has_pin"].clone()), (json!(false), json!(false)));
+    assert_eq!(
+        robins["devices"],
+        json!([{ "id": SAMS_PHONE, "kind": "browser", "name": "iPhone, Safari", "seen": s.context.now_ms() }])
+    );
+    let sams =
+        json(s.send("sam", Method::GET, &format!("/api/v1/profiles/{}/limits", SAM.profile), None, None).await).await;
+    assert_eq!(sams["main"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_playback_settings_say_what_converted_downloads_take_now() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let read =
+        || async { json(s.send("sams-admin", Method::GET, "/api/v1/playback/settings", None, None).await).await };
+    assert_eq!(read().await["conversions_in_use_bytes"], 0);
+    let made = s.ask_size("720p").await;
+    s.until(&made, "ready").await;
+    let bytes: i64 = sqlx::query_scalar("SELECT SUM(bytes) FROM download_files WHERE state = 'ready'")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert!(bytes > 0);
+    assert_eq!(read().await["conversions_in_use_bytes"], bytes);
+}

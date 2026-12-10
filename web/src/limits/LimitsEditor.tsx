@@ -8,11 +8,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Library } from "../api";
-import { Segmented } from "../account/parts";
 import { count, date } from "../format";
 import { aboutFields, asError, Choose, Section, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
-import { cx, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
+import { cx, Notice, NumberStepper, Problem, Skeleton, Switch, Segmented } from "../ui";
 import {
   AGE_AT_MOST,
   ageOf,
@@ -40,10 +39,12 @@ import {
 } from "./data";
 import { Labels } from "./Labels";
 import { LivePart } from "../live/LiveLimits";
+import { DownloadsPart } from "./DownloadsPart";
+import { Choice, FieldProblem } from "./parts";
 import { countryName } from "../names";
 
 /** The editor's parts, for the jump list on phones. */
-export type Part = "libraries" | "age" | "labels" | "playing" | "live";
+export type Part = "libraries" | "age" | "labels" | "playing" | "downloads" | "live";
 
 /** The id of a part's heading, for the jump list. */
 export function partId(profile: string, part: Part): string {
@@ -63,6 +64,11 @@ const partOf: Record<string, Part> = {
   conversion: "playing",
   away_quality: "playing",
   subtitles: "playing",
+  downloads: "downloads",
+  download_devices: "downloads",
+  send_downloads: "downloads",
+  manage_downloads: "downloads",
+  offline_days: "downloads",
   live_groups: "live",
   live_tv: "live",
 };
@@ -255,6 +261,19 @@ function Editor(props: {
         saved={saved === "playing"}
         error={errorIn("playing")}
         onChange={(next) => change("playing", next)}
+      />
+      <DownloadsPart
+        id={ids("downloads")}
+        info={info}
+        limits={limits}
+        top={top}
+        main={main}
+        name={name}
+        admin={props.admin}
+        hasAge={ownAge !== null || topAge !== null}
+        saved={saved === "downloads"}
+        error={errorIn("downloads")}
+        onChange={(next) => change("downloads", next)}
       />
       <LivePart
         id={ids("live")}
@@ -816,47 +835,6 @@ function PlayingPart(props: {
       {flag("subtitles", t("playing.subtitles"), t("playing.subtitlesLine"))}
       <FieldProblem error={props.error} />
     </Section>
-  );
-}
-
-function Choice(props: {
-  name: string;
-  checked: boolean;
-  disabled?: boolean;
-  label: string;
-  line?: string;
-  onChange: () => void;
-}) {
-  return (
-    <label
-      className={cx(
-        "flex min-h-11 items-start gap-3 py-1.5",
-        props.disabled ? "cursor-default opacity-60" : "cursor-pointer",
-      )}
-    >
-      <input
-        type="radio"
-        name={props.name}
-        checked={props.checked}
-        disabled={props.disabled}
-        onChange={props.onChange}
-        className="mt-1 size-4 accent-primary"
-      />
-      <span className="flex flex-col">
-        <span className="text-md text-ink">{props.label}</span>
-        {props.line && <small className="text-sm text-muted">{props.line}</small>}
-      </span>
-    </label>
-  );
-}
-
-function FieldProblem({ error }: { error?: string }) {
-  if (!error) return null;
-  return (
-    <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
-      <Icon name="alert" className="size-4" />
-      {error}
-    </p>
   );
 }
 

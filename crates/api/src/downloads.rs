@@ -151,6 +151,9 @@ pub(crate) struct DownloadView {
     error: Option<String>,
     /// Its device removes it at its next check-in.
     removing: bool,
+    /// How far its device has fetched, in bytes, while collecting: as of
+    /// its last chunk asked for.
+    fetched_bytes: Option<u64>,
     /// Milliseconds since 1970.
     asked: i64,
     ready: Option<i64>,
@@ -171,6 +174,7 @@ impl DownloadView {
             bytes: d.bytes,
             error: d.error,
             removing: d.removing,
+            fetched_bytes: d.fetched,
             asked: d.asked,
             ready: d.ready,
             collected: d.collected,
@@ -429,6 +433,13 @@ pub(crate) enum DownloadDeviceKind {
     App,
 }
 
+impl DownloadDeviceKind {
+    /// A Jellyfin app's device, or a browser's.
+    pub(crate) fn of(device: &Device) -> Self {
+        if device.app.is_some() { Self::App } else { Self::Browser }
+    }
+}
+
 /// A device of the account's.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct DownloadDeviceView {
@@ -477,7 +488,7 @@ impl DownloadDeviceView {
             .collect();
         Self {
             id: d.id,
-            kind: if d.app.is_some() { DownloadDeviceKind::App } else { DownloadDeviceKind::Browser },
+            kind: DownloadDeviceKind::of(&d),
             app: d.app,
             name: d.name,
             own_name: d.own_name,
@@ -501,6 +512,42 @@ pub(crate) struct DownloadDevicesView {
     /// sees and removes every profile's downloads, renames and removes
     /// devices, and says whether they remove downloads once watched.
     may_manage: bool,
+    /// For a manager, the account's profiles that download only on
+    /// chosen devices, with those devices: what removing one leaves each
+    /// with. Empty for anyone else.
+    chosen: Vec<ChosenDevicesView>,
+}
+
+/// A profile that downloads only on chosen devices.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ChosenDevicesView {
+    profile: Uuid,
+    /// The profile's name.
+    name: String,
+    /// The devices chosen, those of the account's still there.
+    devices: Vec<Uuid>,
+}
+
+/// The account's profiles that download only on chosen devices, by name:
+/// those a removed device is taken from. One that can't be read is left out.
+async fn chosen_lists(state: &AppState, account: Uuid, known: &[Uuid]) -> Vec<ChosenDevicesView> {
+    let profiles = match state.accounts.profile_ids(account).await {
+        Ok(profiles) => profiles,
+        Err(err) => {
+            tracing::warn!("the account's chosen devices can't be read: {err}");
+            return Vec::new();
+        }
+    };
+    let mut chosen = Vec::new();
+    for profile in profiles {
+        let Ok(limits) = state.seer.limits().of(profile).await else { continue };
+        let Some(devices) = limits.download_devices.filter(|_| limits.downloads) else { continue };
+        let Ok(Some(name)) = state.accounts.profile_name(profile).await else { continue };
+        let devices = devices.into_iter().filter(|id| known.contains(id)).collect();
+        chosen.push(ChosenDevicesView { profile, name, devices });
+    }
+    chosen.sort_by(|a, b| a.name.cmp(&b.name));
+    chosen
 }
 
 /// Whether `viewer` manages the account's downloads and devices
@@ -567,6 +614,11 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
         Ok(both) => both,
         Err(err) => return unreadable(err),
     };
+    let chosen = if may_manage {
+        chosen_lists(&state, viewer.account, &devices.iter().map(|d| d.id).collect::<Vec<_>>()).await
+    } else {
+        Vec::new()
+    };
     let devices = devices
         .into_iter()
         .map(|d| {
@@ -574,7 +626,7 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
             DownloadDeviceView::of(d, &on, may_download)
         })
         .collect();
-    Json(DownloadDevicesView { devices, may_send: effective.downloading.send, may_manage }).into_response()
+    Json(DownloadDevicesView { devices, may_send: effective.downloading.send, may_manage, chosen }).into_response()
 }
 
 /// Whether `effective` lets a profile download on `device`: converted

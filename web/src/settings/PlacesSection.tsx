@@ -7,11 +7,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
-import { Segmented } from "../account/parts";
 import { api, call } from "../api";
 import { date, timeOfDay } from "../format";
 import type { components } from "../schema";
-import { Badge, Button, Field, Notice, Problem, Spinner, Switch } from "../ui";
+import { Badge, Button, Field, Notice, Problem, Spinner, Switch, Segmented } from "../ui";
 import { asError, Section, useSay } from "./common";
 
 type Places = components["schemas"]["PlacesView"];

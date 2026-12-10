@@ -68,5 +68,8 @@
     "cancel": "Cancel",
     "close": "Close"
   },
-  "undo": "Undo"
+  "undo": "Undo",
+  "switch": {
+    "held": ", can't be changed"
+  }
 }

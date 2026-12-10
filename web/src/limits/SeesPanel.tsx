@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { count } from "../format";
 import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
 import { LiveSeesLine } from "../live/LiveLimits";
+import { DownloadsSeesLine } from "./DownloadsPart";
 import { checkQuery, limitsQuery, seesQuery, type CheckedWork, type SeesLine } from "./data";
 import { partId, type Part } from "./LimitsEditor";
 
@@ -63,7 +64,12 @@ export function SeesPanel({ profile, name }: { profile: string; name: string }) 
           <Lines
             lines={sees.data.lines}
             extra={
-              own.data?.role === "member" && <LiveSeesLine limits={own.data.limits} top={own.data.within?.limits} />
+              own.data?.role === "member" && (
+                <>
+                  <DownloadsSeesLine info={own.data} />
+                  <LiveSeesLine limits={own.data.limits} top={own.data.within?.limits} />
+                </>
+              )
             }
           />
           {sees.data.within && (
@@ -97,7 +103,7 @@ function Lines({ lines, extra }: { lines: SeesLine[]; extra?: ReactNode }) {
 /** On a phone, a line of links to the editor's parts. */
 function Jump({ profile }: { profile: string }) {
   const { t } = useTranslation("limits");
-  const parts: Part[] = ["libraries", "age", "labels", "playing", "live"];
+  const parts: Part[] = ["libraries", "age", "labels", "playing", "downloads", "live"];
   const go = (part: Part) => {
     const heading = document.getElementById(partId(profile, part));
     if (!heading) return;

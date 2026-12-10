@@ -2,17 +2,20 @@
 // itself (and, on Rockchip in a container that hides the device tree, that
 // its engines convert H.264 alone, and the fix), its limits (the
 // hardware's defaults, or numbers set here), video conversion on or off,
-// and what's done with picture subtitles a player can't draw. Each saves when it changes; none needs a restart.
+// what's done with picture subtitles a player can't draw, and the space
+// converted downloads may take. Each saves when it changes; none needs a restart.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { api, call } from "../api";
-import { count } from "../format";
+import { count, size as bytesWords } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
-import { Badge, Button, Notice, Problem, Skeleton, Switch } from "../ui";
-import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./common";
+import { Badge, Button, controlClass, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
+import { aboutFields, AreaHead, asError, fieldError, Section, useEdited, useSay } from "./common";
 import { LimitStepper as Stepper } from "./limits";
+import { playbackQuery } from "./playback";
 
 type View = components["schemas"]["PlaybackSettingsView"];
 type ChipHidden = components["schemas"]["ChipHiddenView"];
@@ -26,11 +29,6 @@ const APPARMOR = "apparmor=unconfined";
 /** SELinux's, where its label refuses the device tree. */
 const SELINUX = "label=disable";
 type Change = components["schemas"]["PlaybackSettingsChange"];
-
-export const playbackQuery = {
-  queryKey: ["settings", "playback"],
-  queryFn: () => call(api.GET("/api/v1/playback/settings")),
-};
 
 export function PlaybackArea() {
   const settings = useQuery(playbackQuery);
@@ -82,6 +80,7 @@ function PlaybackForm({ view }: { view: View }) {
   const limits = usePart();
   const conversion = usePart();
   const subtitles = usePart();
+  const downloads = usePart();
   const transcoder = view.transcoder;
   const setLimits = view.video_conversions.set != null || view.streams.set != null;
 
@@ -202,6 +201,113 @@ function PlaybackForm({ view }: { view: View }) {
         {transcoder && !transcoder.burns_pictures && <p className="text-sm text-muted">{t("playback.cantBurn")}</p>}
         <Failed error={subtitles.error} />
       </Section>
+
+      <Section id="downloads" title={t("playback.downloads")} saved={downloads.saved}>
+        <DownloadsSpace view={view} part={downloads} />
+        <Failed error={downloads.error} />
+      </Section>
+    </>
+  );
+}
+
+/** What converted downloads wait in, before their devices collect them: 50 GB until changed. */
+const BUDGET_DEFAULT_GB = 50;
+
+/**
+ * The space for converted downloads: a number and its unit, GB or TB
+ * (decimal), kept in whole gigabytes as the server keeps them, saved as
+ * it's left; what's in use now under it, a caution where it's past the
+ * space; and the default, once changed.
+ */
+function DownloadsSpace({ view, part }: { view: View; part: ReturnType<typeof usePart> }) {
+  const { t } = useTranslation("settings");
+  const gb = view.conversions_budget_gb;
+  const [unit, setUnit] = useState<"GB" | "TB">(gb >= 1000 && gb % 1000 === 0 ? "TB" : "GB");
+  const shown = (n: number, as: "GB" | "TB") => (as === "TB" ? String(Number((n / 1000).toFixed(3))) : String(n));
+  const [text, setText] = useEdited(shown(gb, unit));
+  const [wrong, setWrong] = useState<string | null>(null);
+  const most = view.conversions_budget_at_most_gb;
+  /** What's typed, in GB: NaN where it isn't a number. */
+  const typedGb = () => {
+    const n = Number(text.replace(",", "."));
+    return unit === "TB" ? n * 1000 : n;
+  };
+  const commit = () => {
+    const next = Math.round(typedGb());
+    if (!text.trim() || !Number.isFinite(next) || next < 1 || next > most) {
+      setWrong(t("playback.spaceRange", { most: bytesWords(most * 1e9) }));
+      return;
+    }
+    setWrong(null);
+    if (next !== gb) part.change({ conversions_budget_gb: next });
+  };
+  const used = view.conversions_in_use_bytes;
+  const over = used != null && used > gb * 1e9;
+  return (
+    <>
+      <div className="flex max-w-[16rem] items-end gap-2">
+        <Field
+          label={t("playback.space")}
+          className="flex-1"
+          inputMode="decimal"
+          value={text}
+          error={wrong ?? fieldError(part.error, "conversions_budget_gb")}
+          onChange={(event) => setText(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") commit();
+          }}
+        />
+        <select
+          aria-label={t("playback.spaceUnit")}
+          className={`${controlClass} w-24 shrink-0`}
+          value={unit}
+          onChange={(event) => {
+            // The same space in the other unit; nothing's saved.
+            const next = event.target.value as "GB" | "TB";
+            const inGb = Number.isFinite(typedGb()) ? typedGb() : gb;
+            setUnit(next);
+            setText(shown(Math.round(inGb), next));
+          }}
+        >
+          <option value="GB">{t("playback.gb")}</option>
+          <option value="TB">{t("playback.tb")}</option>
+        </select>
+      </div>
+      <p className="text-sm text-muted">{t("playback.spaceHint")}</p>
+      {used != null && (
+        <p className={over ? "flex items-start gap-2 text-sm text-caution" : "text-sm text-ink-soft tabular-nums"}>
+          {over ? (
+            <>
+              <Icon name="alert" className="mt-0.5 size-4 shrink-0" />
+              <span>{t("playback.inUseOver", { used: bytesWords(used) })}</span>
+            </>
+          ) : (
+            <span>
+              <strong className="text-ink">{bytesWords(used)}</strong> {t("playback.inUse")}
+            </span>
+          )}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <Link
+          to="/activity/downloads"
+          className="min-h-11 content-center text-sm font-semibold text-primary-strong underline"
+        >
+          {t("playback.seeQueue")}
+        </Link>
+        {gb !== BUDGET_DEFAULT_GB && (
+          <Button
+            kind="quiet"
+            onClick={() => {
+              setWrong(null);
+              part.change({ conversions_budget_gb: null }, t("playback.spaceDefaultSaid"));
+            }}
+          >
+            {t("playback.spaceDefault", { size: bytesWords(BUDGET_DEFAULT_GB * 1e9) })}
+          </Button>
+        )}
+      </div>
     </>
   );
 }

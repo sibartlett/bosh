@@ -150,7 +150,8 @@
       "age": "Age",
       "labels": "Labels",
       "playing": "Playing",
-      "live": "Live TV"
+      "live": "Live TV",
+      "downloads": "Downloads"
     }
   },
   "check": {
@@ -161,5 +162,43 @@
     "none": "No title by that name.",
     "sees": "{{name}} sees {{title}}",
     "hidden": "Hidden from {{name}}"
+  },
+  "downloads": {
+    "title": "Downloads",
+    "on": "Download on",
+    "off": "Off",
+    "any": "Any device",
+    "some": "Only these devices",
+    "someLine": "Not devices added later",
+    "devices": "Devices {{name}} downloads to",
+    "apps": "Apps",
+    "lastOpened": "Last opened Bosh {{when}}",
+    "opened": "Opened {{when}}",
+    "used": "Last used {{when}}",
+    "noDevices": "None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.",
+    "noneChosen": "None chosen, so {{name}} can’t download.",
+    "appsOnly": "Only Jellyfin apps: no downloads in Bosh.",
+    "send": "Start downloads from another device",
+    "manage": "Manage everyone’s downloads",
+    "needs": "Needs downloading on at least one device.",
+    "notWithLimits": "Not with viewing limits.",
+    "ownLimits": "Off while its own limits narrow what it sees.",
+    "main": "{{name}} is the account’s main profile, so has all three.",
+    "account": "Downloads for {{name}}’s account",
+    "accountOn": "On: {{name}}, its main profile, has all three, and chooses for its other profiles.",
+    "accountOffLine": "Off for every profile on it: no downloads of any kind.",
+    "accountOff": "Off for {{name}}’s account.",
+    "accountLocked": "Downloads are off for {{name}}’s account, so for all its profiles.",
+    "offline": "Play offline for",
+    "kept": "As long as they’re kept",
+    "days_one": "{{count, number}} day",
+    "days_other": "{{count, number}} days",
+    "line": {
+      "none": "No downloads.",
+      "any": "Downloads on any device",
+      "some": "Downloads on {{devices}} only",
+      "sends": "{{where}}, and starts them from another device.",
+      "manages": "Manages everyone’s downloads."
+    }
   }
 }

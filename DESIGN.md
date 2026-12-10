@@ -2420,7 +2420,8 @@ neither sends nor manages.
   set and grayed, with no line under either switch, under one line with the lock, "Priya is the account’s
   main profile, so has all three." But for managing: with any limit on
   what it sees of its own (an age limit, libraries, labels), Manage
-  everyone's downloads shows held off, its line "Off while its own limits narrow what it sees." (decided by the owner, #567). Administrators' main profiles, having no limits,
+  everyone's downloads shows held off, its line "Off while its own limits narrow what it sees." (decided by the owner, #567; Priya, rated R
+  and limited to two libraries, `#settings/users/a/priya/priya`). Administrators' main profiles, having no limits,
   have all three too.
 - **A whole member account, off**, by an administrator: on its main
   profile's limits (Settings → Users), the section opens with a switch,
@@ -3455,7 +3456,9 @@ up** (by day, each day headed with its date), **Recorded**
   tick and its size ("Recorded, with gaps" when its feed failed for a
   while), or **Missed** or **Failed** in `caution` with why ("No connection
   was free when it started"); **Play** (secondary) where it has a copy,
-  which plays that copy from its start; and **Delete**, which asks first ("Its file
+  which plays that copy from its start; **Download** (secondary) where its
+  copy is in a library and downloads are on for the profile, the same control
+  and menu as on a film's page, showing its state once asked for; and **Delete**, which asks first ("Its file
   and its copy in your library go. Its rule won't record it again").
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that

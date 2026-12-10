@@ -336,7 +336,19 @@
     "burnLine": "Converts the video while they show",
     "leaveOut": "Leave them out on those players",
     "leaveOutLine": "Text subtitles still show",
-    "cantBurn": "This transcoder can't burn picture subtitles in, so they're left out either way."
+    "cantBurn": "This transcoder can't burn picture subtitles in, so they're left out either way.",
+    "downloads": "Downloads",
+    "space": "Space for converted downloads",
+    "spaceUnit": "Unit",
+    "spaceHint": "Converted downloads wait in the data folder until their devices collect them. When it's full, the oldest are cleared and made again when asked.",
+    "gb": "GB",
+    "tb": "TB",
+    "spaceRange": "Enter from 1 GB to {{most}}.",
+    "inUse": "in use now.",
+    "inUseOver": "{{used}} is in use now, so the oldest ready downloads are cleared within the hour.",
+    "seeQueue": "See the queue in Activity",
+    "spaceDefault": "Use the default, {{size}}",
+    "spaceDefaultSaid": "Saved: the default, 50 GB."
   },
   "libraries": {
     "orderSaid": "Order saved.",

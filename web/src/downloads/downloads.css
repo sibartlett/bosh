@@ -548,7 +548,7 @@ button.dl-main {
 a.dl-main:is(:hover, :focus-visible) .play-mark {
   opacity: 1;
 }
-.dl-row.is-expired .dl-art img,
+.dl-row.is-locked .dl-art img,
 .dl-row.is-failed .dl-art img {
   filter: grayscale(1);
   opacity: 0.55;
@@ -576,10 +576,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 }
 .dl-row-state.is-failed {
   color: var(--color-danger);
-}
-.dl-expiry {
-  color: var(--color-caution);
-  font-weight: 600;
 }
 .dl-small-button {
   flex: none;
@@ -865,4 +861,348 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 .season-bar .dl-group .dl-menu {
   right: 0;
   left: auto;
+}
+
+/* ---------- Two tabs, devices, and whose downloads (DL4a, DL4c) ---------- */
+/* This device and Other devices, under the title. */
+.dl-tabs {
+  margin-bottom: 20px;
+}
+/* Mine or Everyone, for one who manages, at the title's end. */
+.dl-page .dl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dl-whose {
+  margin: 0 0 16px;
+}
+/* This device's name, at the head of its storage panel. */
+.dl-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 8px;
+}
+.dl-device p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A device's heading on Other devices: its name, then Rename and Remove. */
+.dl-dev-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dl-dev-acts {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.dl-dev-head h2 {
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dl-small-button.is-danger {
+  color: var(--color-danger);
+}
+@media (max-width: 680px) {
+  .dl-dev-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+  .dl-dev-acts {
+    margin: 2px 0 6px;
+  }
+}
+/* Past a profile's offline limit: here, but waiting for Bosh to play. */
+.dl-row.is-locked .dl-art img {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.dl-section-line.is-locked {
+  color: var(--color-ink-soft);
+}
+/* Removed from another device, until the page is left: struck, with Undo. */
+.dl-row.is-gone .dl-art img {
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.dl-row.is-gone .dl-text strong {
+  text-decoration: line-through;
+  color: var(--color-muted);
+}
+.dl-none {
+  margin: var(--space-section) 0 0;
+  color: var(--color-muted);
+}
+.dl-none.is-small {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+/* Whose a row is, in Everyone: a small face and the name, first in its line. */
+.dl-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ink-soft);
+  font-weight: 500;
+  vertical-align: middle;
+}
+/* The meter split by whose: this profile's in primary, the rest in the
+   chart's steps, a hairline of the panel between parts. */
+.dl-meter.is-split {
+  display: flex;
+  gap: 2px;
+}
+.dl-meter .dl-part.is-0,
+.dl-key.is-0 {
+  background: var(--color-primary);
+}
+.dl-meter .dl-part.is-1,
+.dl-key.is-1 {
+  background: var(--color-chart-2);
+}
+.dl-meter .dl-part.is-2,
+.dl-key.is-2 {
+  background: var(--color-chart-1);
+}
+.dl-meter.is-split .dl-part {
+  border-radius: 0;
+}
+.dl-meter.is-split .dl-part:first-child {
+  border-radius: var(--radius-full) 0 0 var(--radius-full);
+}
+.dl-meter.is-split .dl-part:last-child {
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+}
+.dl-meter.is-split .dl-part:only-child {
+  border-radius: var(--radius-full);
+}
+.dl-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.dl-split li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dl-split strong {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.dl-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* ---------- Installing, and where this device can't keep downloads ---------- */
+/* The app icon, as it will sit on the Home Screen or in the Dock. */
+.dl-app-icon {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 11px;
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+/* The tip where downloads already work: one quiet box under the storage, put away with ×. */
+.dl-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 12px 0 0;
+  padding: 14px 8px 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+}
+.dl-tip-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dl-tip h2,
+.dl-here h2 {
+  margin: 0 0 2px;
+  font: 600 var(--text-md) / 1.35 var(--font-sans);
+  letter-spacing: 0;
+}
+.dl-tip p,
+.dl-here p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.dl-tip button:not(.dl-x) {
+  margin-top: 10px;
+}
+.dl-tip-how {
+  margin-top: 8px !important;
+}
+.dl-tip-how b,
+.dl-steps b {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.dl-tip > .dl-x {
+  margin-top: -6px;
+}
+/* This device's panel, in the storage's place: how to keep downloads here, or that it can't. */
+.dl-here {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--color-sunken);
+}
+.dl-here-body {
+  flex: 1;
+  min-width: 0;
+}
+.dl-steps {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dl-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.dl-step-n {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-tint-soft);
+  color: var(--color-primary-strong);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.dl-glyph.icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  vertical-align: -3px;
+  color: var(--color-primary-strong);
+}
+.tv .dl-steps li,
+.tv .dl-here p {
+  font-size: var(--text-base);
+}
+
+/* Jellyfin apps on Other devices, last and quiet: one hairline row each. */
+.dl-app-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.dl-app-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+.dl-app-list li > .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--color-muted);
+}
+.dl-app-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.dl-app-text strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.dl-app-text small {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+/* ---------- The menu: who may download where (DL4c) ---------- */
+/* One device alone, said rather than chosen. */
+.dl-label {
+  display: block;
+  margin: 0 4px 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.dl-for-one {
+  margin: 0 4px;
+  font-size: var(--text-base);
+  color: var(--color-ink);
+}
+/* Nowhere this profile may download from here: why, and where it can. */
+.dl-nowhere {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 4px 12px;
+  color: var(--color-ink-soft);
+}
+.dl-nowhere p {
+  margin: 0;
+}
+.dl-nowhere .icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--color-muted);
+}
+.dl-why a,
+.dl-nowhere a {
+  color: var(--color-primary-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The server refused what a stale menu sent: a problem notice at its head. */
+.dl-refused {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-danger-soft);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+}
+.dl-refused .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--color-danger);
 }

@@ -1,6 +1,7 @@
 import type { components } from "../web/src/schema";
 import { allMovieIds, demoUrl, movies, seesShow, showId, shows, showTitle, showYear, visibleMovies } from "./catalog";
 import { day, hour, noItems, relativeTime, type DemoClock } from "./clock";
+import { createDownloads } from "./downloads";
 import films from "./media.json";
 import { showMetadata, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
@@ -89,12 +90,17 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
   });
   const accounts = [account(accountId, "alex", household, true), account(guestId, "sam", [guest], false)];
   const householdProfile = (id: string) => household.find((profile) => profile.id === id);
+  const downloads = createDownloads(
+    clock.startedAt,
+    household.map(({ id, name, picture }) => ({ id, name, picture: picture ?? null })),
+    { owner: ownerId, riley: "demo-riley", child: childId },
+  );
 
   function signedIn(id: string): Schema["MeInfo"] {
     return {
       account: { id: accountId, name: "alex", password_change_needed: false },
-      // The demo converts nothing, so Download and the Downloads page don't show.
-      profile: { ...(householdProfile(id) ?? household[0]!), downloads: false },
+      // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
+      profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
       server: { owner: "Alex", country: "CA" },
     };
   }
@@ -211,16 +217,16 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
           return {
             profile: found.id,
             role: found.role,
+            main: found.main,
+            has_pin: found.has_pin,
+            devices: downloads.limitsDevices(),
             rating_unknown: false,
             limits: {
               age: found.id === childId ? clock.birthday : null,
               away: true,
               away_quality: "original",
               conversion: true,
-              downloads: true,
-              download_devices: null,
-              send_downloads: false,
-              manage_downloads: false,
+              ...downloads.limitsOf(found.id),
               hidden: [],
               offline_days: null,
               libraries: null,
@@ -295,5 +301,5 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
     return view && { view, household: view.account === accountId };
   }
 
-  return { householdProfile, signedIn, householdRead, changeProfile, anyProfile };
+  return { householdProfile, signedIn, householdRead, changeProfile, anyProfile, downloads };
 }

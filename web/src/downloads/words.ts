@@ -4,14 +4,13 @@
 import { t } from "../i18n";
 import { size } from "../format";
 import type { IconName } from "../ui";
-import { whyFailed, type DownloadDevice, type Seen, nameOf } from "./data";
-import { shortName } from "./device";
+import { longName, shortName, whyFailed, type DownloadDevice, type Seen } from "./data";
 import { keptBytes } from "./kept";
 
 export interface Words {
   /** The icon, where it isn't a ring. */
   icon: IconName | null;
-  /** A ring for how far it is, with the arrow while it comes here. */
+  /** A ring for how far it is, with the arrow while it comes to a device. */
   ring: { pct: number; arrow: boolean } | null;
   /** The control's words: "Queued", "Downloaded", "On iPad". */
   label: string;
@@ -21,10 +20,15 @@ export interface Words {
   line: string;
 }
 
-export function wordsOf(s: Seen, devices: DownloadDevice[] | undefined, freeHere: number | null): Words {
+export function wordsOf(
+  s: Seen,
+  devices: DownloadDevice[] | undefined,
+  freeHere: number | null,
+  offline = false,
+): Words {
   const d = s.download;
-  const name = nameOf(d.device, devices);
-  const short = shortName(name);
+  const long = longName(d.device, devices);
+  const short = shortName(d.device, devices);
   const sized = d.bytes ?? null;
   switch (s.shown) {
     case "queued":
@@ -43,20 +47,54 @@ export function wordsOf(s: Seen, devices: DownloadDevice[] | undefined, freeHere
         pct: s.pct,
         line: t("downloads:line.converting", { pct: s.pct ?? 0 }),
       };
+    case "ready":
+      // Coming to this device one at a time: the rest wait their turn.
+      return s.mine
+        ? {
+            icon: "clock",
+            ring: null,
+            label: t("downloads:state.waiting"),
+            pct: null,
+            line: t("downloads:line.behind"),
+          }
+        : {
+            icon: "device",
+            ring: null,
+            label: t("downloads:state.waitingFor", { device: short }),
+            pct: null,
+            line: t("downloads:line.waitingFor", { device: long }),
+          };
     case "waiting":
+      // Its file was cleared before its device came for it: made again when the device opens Bosh.
+      if (s.mine)
+        return offline
+          ? {
+              icon: "clock",
+              ring: null,
+              label: t("downloads:state.cleared"),
+              pct: null,
+              line: t("downloads:line.clearedOffline"),
+            }
+          : {
+              icon: "clock",
+              ring: null,
+              label: t("downloads:state.queued"),
+              pct: null,
+              line: t("downloads:line.cleared"),
+            };
       return {
-        icon: "device",
+        icon: "clock",
         ring: null,
         label: t("downloads:state.waitingFor", { device: short }),
         pct: null,
-        line: t("downloads:line.waitingFor", { device: name }),
+        line: t("downloads:line.clearedFor", { device: long }),
       };
     case "collecting": {
-      const got = s.kept ? keptBytes(s.kept) : 0;
+      const got = s.kept ? keptBytes(s.kept) : sized !== null ? Math.round(((s.pct ?? 0) / 100) * sized) : 0;
       return {
         icon: null,
         ring: { pct: s.pct ?? 0, arrow: true },
-        label: t("downloads:state.collecting"),
+        label: s.mine ? t("downloads:state.collecting") : t("downloads:state.collectingOn", { device: short }),
         pct: s.pct,
         line:
           sized === null
@@ -89,16 +127,8 @@ export function wordsOf(s: Seen, devices: DownloadDevice[] | undefined, freeHere
             ring: null,
             label: t("downloads:state.on", { device: short }),
             pct: null,
-            line: t("downloads:line.on", { device: name, quality: d.size }),
+            line: t("downloads:line.on", { device: long, quality: d.size }),
           };
-    case "expired":
-      return {
-        icon: "again",
-        ring: null,
-        label: t("downloads:state.expired"),
-        pct: null,
-        line: t("downloads:line.expired"),
-      };
     case "failed":
       return {
         icon: "alert",
@@ -107,5 +137,28 @@ export function wordsOf(s: Seen, devices: DownloadDevice[] | undefined, freeHere
         pct: null,
         line: whyFailed(d.error),
       };
+  }
+}
+
+/** A row's words on Other devices, where its device has its own heading: "Downloading 35%", "Ready · it comes when Bosh opens there". */
+export function elsewhereWords(s: Seen): string {
+  const d = s.download;
+  switch (s.shown) {
+    case "queued":
+      return t("downloads:there.queued");
+    case "converting":
+      return t("downloads:there.converting", { pct: s.pct ?? 0 });
+    case "ready":
+      return t("downloads:there.ready");
+    case "collecting":
+      return t("downloads:there.collecting", { pct: s.pct ?? 0 });
+    case "room":
+      return t("downloads:state.room");
+    case "waiting":
+      return t("downloads:there.cleared");
+    case "on_device":
+      return t("downloads:there.here", { quality: d.size, size: size(d.bytes ?? 0) });
+    case "failed":
+      return whyFailed(d.error);
   }
 }

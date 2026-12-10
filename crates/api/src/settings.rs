@@ -359,6 +359,9 @@ pub(crate) struct PlaybackSettingsView {
     conversions_budget_gb: u32,
     /// The most it can be set to, in GB.
     conversions_budget_at_most_gb: u32,
+    /// What converted downloads' files take there now, in bytes; null
+    /// where it can't be read (downloads not started yet).
+    conversions_in_use_bytes: Option<u64>,
 }
 
 /// What changes; a field not sent stays. A limit sent as null follows its
@@ -391,7 +394,11 @@ pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
     Option::<T>::deserialize(d).map(Some)
 }
 
-fn playback_view(playback: &playback::Playback, settings: playback::Settings) -> PlaybackSettingsView {
+fn playback_view(
+    playback: &playback::Playback,
+    settings: playback::Settings,
+    in_use: Option<u64>,
+) -> PlaybackSettingsView {
     let transcoder = playback.transcoder().map(|t| {
         let info = t.info();
         TranscoderView {
@@ -424,6 +431,19 @@ fn playback_view(playback: &playback::Playback, settings: playback::Settings) ->
         picture_subtitles: settings.picture_subtitles.as_str(),
         conversions_budget_gb: settings.conversions_budget_gb,
         conversions_budget_at_most_gb: CONVERSIONS_BUDGET_AT_MOST_GB,
+        conversions_in_use_bytes: in_use,
+    }
+}
+
+/// What converted downloads' files take now, where it can be read.
+async fn in_use(state: &AppState) -> Option<u64> {
+    let downloads = state.downloads.get()?;
+    match downloads.held_bytes().await {
+        Ok(bytes) => Some(bytes),
+        Err(err) => {
+            tracing::warn!("the space converted downloads take can't be read: {err}");
+            None
+        }
     }
 }
 
@@ -451,7 +471,7 @@ pub(crate) async fn get_playback(State(state): State<AppState>, headers: HeaderM
         return *response;
     }
     match state.playback.get() {
-        Some(playback) => Json(playback_view(playback, playback.settings())).into_response(),
+        Some(playback) => Json(playback_view(playback, playback.settings(), in_use(&state).await)).into_response(),
         None => no_playback(),
     }
 }
@@ -513,7 +533,7 @@ pub(crate) async fn change_playback(
         })
         .await;
     match saved {
-        Ok(saved) => Json(playback_view(playback, saved)).into_response(),
+        Ok(saved) => Json(playback_view(playback, saved, in_use(&state).await)).into_response(),
         Err(SettingsError::Invalid { field, why, most }) => invalid(field, Text::new(why).with("most", most)),
         Err(err) => {
             tracing::error!("the playback settings can't be saved: {err}");

@@ -195,6 +195,17 @@ impl Downloads {
         Ok(self.release(file).await?.then(|| u64::try_from(bytes).unwrap_or(0)))
     }
 
+    /// What `conversions/` holds now against its budget: the bytes of its
+    /// ready files (Settings → Playback says it beside the budget).
+    pub async fn held_bytes(&self) -> Result<u64, DbError> {
+        let held = sqlx::query_scalar!(
+            r#"SELECT IFNULL(SUM(bytes), 0) AS "bytes!: i64" FROM download_files WHERE state = 'ready'"#
+        )
+        .fetch_one(self.db().read())
+        .await?;
+        Ok(u64::try_from(held).unwrap_or(0))
+    }
+
     /// Makes room in the budget for a file of about `bytes`, evicting the
     /// oldest ready files no device is fetching, the oldest by their
     /// newest ready download: whether it fits, and how many files went.

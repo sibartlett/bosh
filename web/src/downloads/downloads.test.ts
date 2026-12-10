@@ -44,6 +44,7 @@ vi.mock("./background", () => ({
 const { collectChunks, Gone, Mismatch, sha256, span } = await import("./chunks");
 const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting } = await import("./collector");
 const { estimate, forHere, seen, sizesFor, suggest } = await import("./data");
+const { locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
 const { deviceId } = await import("../profile");
 
@@ -98,6 +99,8 @@ function download(over: Partial<Download> = {}): Download {
 
 const nothingHere: Here = {
   kept: [],
+  all: [],
+  byProfile: new Map(),
   room: new Map(),
   collecting: null,
   free: null,
@@ -154,7 +157,8 @@ describe("a download as this device sees it", () => {
   });
 
   it("reads its own collecting and room beside the server's state", () => {
-    const here = { ...nothingHere, kept: [kept({ state: "collecting", have: 1, chunks: ["a", "b", "c", "d"] })] };
+    const part = kept({ state: "collecting", have: 1, chunks: ["a", "b", "c", "d"] });
+    const here = { ...nothingHere, kept: [part], all: [part] };
     expect(seen(download({ state: "converting", progress: 0.42 }), here).shown).toBe("converting");
     expect(seen(download({ state: "converting", progress: 0.42 }), here).pct).toBe(42);
     expect(seen(download({ state: "ready" }), here)).toMatchObject({ shown: "collecting", pct: 25, mine: true });
@@ -162,15 +166,33 @@ describe("a download as this device sees it", () => {
       shown: "room",
       needs: 99,
     });
-    // Another device's, ready: waiting for it.
-    expect(seen(download({ state: "ready", device: "other" }), here).shown).toBe("waiting");
+    // Another device's, ready: waiting for that device to open Bosh; downloading there, as far as the server says.
+    expect(seen(download({ state: "ready", device: "other" }), here).shown).toBe("ready");
+    expect(
+      seen(download({ state: "collecting", device: "other", bytes: 400, fetched_bytes: 100 }), here),
+    ).toMatchObject({
+      shown: "collecting",
+      pct: 25,
+      mine: false,
+    });
+    // Its file cleared before its device came for it.
+    expect(seen(download({ state: "waiting" }), here).shown).toBe("waiting");
     expect(seen(download({ state: "failed" }), here).shown).toBe("failed");
   });
 
-  it("is expired once its time here ran out, whatever the server says", () => {
-    const here = { ...nothingHere, kept: [kept({ keepUntil: Date.now() - 1 })] };
-    expect(seen(download({ state: "on_device" }), here).shown).toBe("expired");
-    expect(seen(download({ state: "on_device" }), { ...nothingHere, kept: [kept()] }).shown).toBe("on_device");
+  it("finds another profile's collected here, as the device keeps every profile's", () => {
+    const theirs = kept({ profile: "p2" });
+    const here = { ...nothingHere, all: [theirs] };
+    expect(seen(download({ state: "on_device" }), here, { profile: "p2", name: "Alex" })).toMatchObject({
+      shown: "on_device",
+      kept: theirs,
+      owner: { name: "Alex" },
+    });
+  });
+
+  it("is held once its offline limit ran out, until Bosh is reached", () => {
+    expect(locked(kept({ keepUntil: Date.now() - 1 }), Date.now())).toBe(true);
+    expect(locked(kept(), Date.now())).toBe(false);
   });
 });
 

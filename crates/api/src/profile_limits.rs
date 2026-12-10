@@ -211,6 +211,30 @@ pub(crate) struct ProfileLimitsInfo {
     /// This month as limits read it, in the server's time zone: a
     /// birthday's age goes up as it begins (accounts.md#age-limits).
     month: limits::Month,
+    /// It's its account's main profile: it has all three download
+    /// permissions, and an administrator's switch for the whole account.
+    main: bool,
+    /// It has a PIN: with one, or an age limit, it can have an offline
+    /// limit.
+    has_pin: bool,
+    /// Its account's devices, to choose those it downloads on: those that
+    /// keep downloads (`kind: browser`), then Jellyfin apps' (`kind:
+    /// app`); each the last seen first. Empty where downloads aren't
+    /// available yet.
+    devices: Vec<LimitsDeviceView>,
+}
+
+/// A device of the profile's account, as the limits editor offers it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LimitsDeviceView {
+    id: Uuid,
+    kind: crate::downloads::DownloadDeviceKind,
+    /// As the account sees it: the name chosen for it, else its own
+    /// ("iPhone · Bosh app", "Swiftfin · iPad").
+    name: String,
+    /// Its last check-in, or when it was last seen: milliseconds since
+    /// 1970. Tells two of one name apart.
+    seen: i64,
 }
 
 /// The limits a profile's own stay within.
@@ -230,7 +254,15 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
     fn read(err: impl std::fmt::Display) -> Box<Response> {
         Box::new(unreadable(err))
     }
-    let mut limits = state.seer.limits().of(asking.target.id).await.map_err(read)?;
+    // The account's devices, a profile may be allowed, read alongside.
+    let devices = async {
+        match state.downloads.get() {
+            Some(downloads) => downloads.devices(asking.target.account).await.map_err(read),
+            None => Ok(Vec::new()),
+        }
+    };
+    let (mut limits, devices) =
+        tokio::try_join!(async { state.seer.limits().of(asking.target.id).await.map_err(read) }, devices)?;
     if asking.target.main {
         limits = limits.with_main_downloads();
     }
@@ -256,6 +288,17 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
     if within.as_ref().is_some_and(|w| !w.limits.downloads) {
         (limits.downloads, limits.send_downloads, limits.manage_downloads) = (false, false, false);
     }
+    let mut devices: Vec<LimitsDeviceView> = devices
+        .into_iter()
+        .map(|d| LimitsDeviceView {
+            id: d.id,
+            kind: crate::downloads::DownloadDeviceKind::of(&d),
+            name: d.name,
+            seen: d.seen,
+        })
+        .collect();
+    // Browsers first, then apps; each still the last seen first.
+    devices.sort_by_key(|d| d.kind == crate::downloads::DownloadDeviceKind::App);
     Ok(ProfileLimitsInfo {
         profile: asking.target.id,
         role: asking.target.role.name().to_owned(),
@@ -263,6 +306,9 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
         limits,
         within,
         month: state.seer.limits().now(),
+        main: asking.target.main,
+        has_pin: asking.target.has_pin,
+        devices,
     })
 }
 

@@ -36,7 +36,7 @@ export interface KeptSubtitle {
 export interface Kept {
   /** The server's download id. */
   id: string;
-  /** Whose it is: only that profile sees it. */
+  /** Whose it is: only that profile sees it (and one that manages the account's downloads). */
   account: string;
   profile: string;
   work: string;
@@ -52,12 +52,16 @@ export interface Kept {
   state: KeptState;
   /** When it was asked for, in ms since 1970: newest first on the page. */
   asked: number;
-  /** Until when it plays with no check-in, in ms since 1970. */
+  /** Until when it plays with no check-in, in ms since 1970: its profile's offline limit, else for good. */
   keepUntil: number;
+  /** The days its profile's offline limit gives at a time, where it has one. */
+  limitDays?: number | null;
+  /** Where this device removes downloads once watched: the position, in ms, past which it's watched. */
+  watchedFrom?: number | null;
   subtitles: KeptSubtitle[];
   /** The audio's language, as asked for. */
   audio: string | null;
-  /** The work's title; an episode's own. */
+  /** The work's title; an episode's own. Empty for one collected from another profile's session, which isn't told it: filled in at its own profile's next check-in. */
   title: string;
   /** An episode's show, season and number. */
   show: { id: string; title: string; season: number | null; number: number | null } | null;
@@ -255,7 +259,15 @@ export function playable(kept: Kept, now = Date.now()): boolean {
   return kept.state === "on_device" && kept.keepUntil > now;
 }
 
-/** Whether its time here ran out: it stays listed, unplayable, until Bosh is reached. */
-export function expired(kept: Kept, now = Date.now()): boolean {
+/** Whether it's past its profile's offline limit: it stays listed, unplayable, until Bosh is reached. */
+export function locked(kept: Kept, now = Date.now()): boolean {
   return kept.state === "on_device" && kept.keepUntil <= now;
+}
+
+/** Until when what's here plays, where an offline limit holds it: the earliest of the profile's. */
+export function limitOf(kept: Kept[]): { until: number; days: number | null } | null {
+  const held = kept.filter((k) => k.state === "on_device" && k.keepUntil < Number.MAX_SAFE_INTEGER);
+  if (!held.length) return null;
+  const first = held.reduce((a, b) => (a.keepUntil <= b.keepUntil ? a : b));
+  return { until: first.keepUntil, days: first.limitDays ?? null };
 }

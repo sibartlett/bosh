@@ -1,0 +1,270 @@
+// Converted downloads, as the sample household has them: the account's
+// devices (Alex's iPhone, iPad and an older iPhone of the same name, and
+// Swiftfin on the kitchen iPad), each profile's downloads in several
+// states, and who may download where (Alex manages and sends; Riley
+// downloads anywhere; Maya only on the iPad). The demo converts nothing,
+// so nothing moves on; what's asked for waits in the queue, and this
+// browser's own check-ins collect nothing.
+import type { components } from "../web/src/schema";
+import { day, hour } from "./clock";
+import { json } from "./respond";
+import films from "./media.json";
+
+type Schema = components["schemas"];
+type Download = Schema["DownloadView"];
+type Kind = Schema["DownloadDeviceKind"];
+
+interface Device {
+  id: string;
+  kind: Kind;
+  own: string;
+  named?: string;
+  seen: number;
+  app?: string;
+  removeWatched: boolean;
+}
+
+interface Held {
+  profile: string;
+  download: Download;
+}
+
+/** Who may download where: on any device, or only these; sending; managing. */
+interface Rights {
+  to: "any" | string[];
+  send: boolean;
+  manage: boolean;
+}
+
+const IPHONE = "0193a000-0000-7000-8000-00000000d001";
+const IPAD = "0193a000-0000-7000-8000-00000000d002";
+const OLD_IPHONE = "0193a000-0000-7000-8000-00000000d003";
+const SWIFTFIN = "0193a000-0000-7000-8000-00000000d004";
+
+const titleOf = (work: string) => films.find((film) => film.id === work)?.title ?? work;
+
+export function createDownloads(
+  startedAt: number,
+  profiles: { id: string; name: string; picture: string | null }[],
+  ids: { owner: string; riley: string; child: string },
+) {
+  const devices: Device[] = [
+    { id: IPHONE, kind: "browser", own: "iPhone · Bosh app", seen: startedAt - 2 * hour, removeWatched: true },
+    { id: IPAD, kind: "browser", own: "iPad · Bosh app", seen: startedAt - day, removeWatched: false },
+    { id: OLD_IPHONE, kind: "browser", own: "iPhone · Bosh app", seen: startedAt - 21 * day, removeWatched: false },
+    {
+      id: SWIFTFIN,
+      kind: "app",
+      own: "Swiftfin · Kitchen iPad",
+      app: "Swiftfin",
+      seen: startedAt - 2 * hour,
+      removeWatched: false,
+    },
+  ];
+  const rights: Record<string, Rights> = {
+    [ids.owner]: { to: "any", send: true, manage: true },
+    [ids.riley]: { to: "any", send: false, manage: false },
+    [ids.child]: { to: [IPAD], send: false, manage: false },
+  };
+  let n = 0;
+  const made = (
+    profile: string,
+    work: string,
+    device: string,
+    state: Download["state"],
+    more: Partial<Download> = {},
+  ): Held => ({
+    profile,
+    download: {
+      id: `0193a000-0000-7000-8000-${String(++n).padStart(12, "0")}`,
+      work,
+      title: titleOf(work),
+      copy: `${work}-copy`,
+      device,
+      size: "720p",
+      state,
+      removing: false,
+      asked: startedAt - (40 - n) * hour,
+      bytes: state === "queued" || state === "converting" ? null : 180_000_000 + n * 23_000_000,
+      progress: null,
+      ready: null,
+      collected: null,
+      error: null,
+      fetched_bytes: null,
+      ...more,
+    },
+  });
+  const held: Held[] = [
+    made(ids.owner, "coffee-run", IPHONE, "on_device", { collected: startedAt - 30 * hour }),
+    made(ids.owner, "llama-drama", IPHONE, "collecting", { fetched_bytes: 72_000_000, bytes: 205_000_000 }),
+    made(ids.owner, "sprite-fright", IPHONE, "ready", { ready: startedAt - 3 * hour }),
+    made(ids.owner, "sintel", IPAD, "converting", { progress: 0.42, size: "1080p" }),
+    made(ids.owner, "tears-of-steel", IPAD, "queued", { size: "1080p" }),
+    made(ids.owner, "charge", IPAD, "failed", { error: "gave_up" }),
+    made(ids.owner, "spring", OLD_IPHONE, "waiting"),
+    made(ids.owner, "hero", OLD_IPHONE, "ready", { ready: startedAt - 5 * hour }),
+    made(ids.riley, "big-buck-bunny", IPAD, "on_device", { collected: startedAt - 2 * day }),
+    made(ids.riley, "wing-it", IPHONE, "ready", { ready: startedAt - hour }),
+    made(ids.child, "glass-half", IPAD, "queued"),
+  ];
+
+  const nameOf = (profile: string) => profiles.find((p) => p.id === profile)?.name ?? "";
+  const manages = (profile: string) => rights[profile]?.manage ?? false;
+  const mayOn = (profile: string, device: string) => {
+    const to = rights[profile]?.to ?? "any";
+    return to === "any" || to.includes(device);
+  };
+  const deviceName = (d: Device) => d.named ?? d.own;
+  const deviceView = (d: Device, viewer: string): Schema["DownloadDeviceView"] => {
+    const counted = held.filter((h) => h.download.device === d.id && (manages(viewer) || h.profile === viewer));
+    const byProfile = [...new Set(counted.map((h) => h.profile))]
+      .sort((a, b) => (a === viewer ? -1 : b === viewer ? 1 : nameOf(a).localeCompare(nameOf(b))))
+      .map((profile) => {
+        const own = counted.filter((h) => h.profile === profile && h.download.state !== "failed");
+        return {
+          profile,
+          name: nameOf(profile),
+          count: own.length,
+          bytes: own.reduce((sum, h) => sum + (h.download.bytes ?? 0), 0),
+        };
+      })
+      .filter((x) => x.count > 0);
+    return {
+      id: d.id,
+      kind: d.kind,
+      name: deviceName(d),
+      own_name: d.own,
+      app: d.app ?? null,
+      seen: d.seen,
+      may_download: mayOn(viewer, d.id),
+      remove_watched: d.removeWatched,
+      downloads: byProfile,
+    };
+  };
+  const empty = () => new Response(null, { status: 204 });
+  const refuse = (status: number, code: string, message: string) => json({ code, message }, { status });
+
+  /** What the demo answers of downloads, for the profile signed in; undefined for anything else. */
+  async function request(request: Request, url: URL, viewer: string): Promise<Response | undefined> {
+    const path = url.pathname;
+    const { method } = request;
+    if (method === "GET" && path === "/api/v1/conversions") {
+      return json({
+        downloads: held.filter((h) => h.profile === viewer).map((h) => h.download),
+        others: manages(viewer)
+          ? held
+              .filter((h) => h.profile !== viewer)
+              .map((h) => ({ profile: h.profile, profile_name: nameOf(h.profile), download: h.download }))
+          : [],
+      } satisfies Schema["DownloadListView"]);
+    }
+    if (method === "POST" && path === "/api/v1/conversions") {
+      const body = (await request.json()) as Schema["DownloadAskBody"];
+      const r = rights[viewer];
+      if (!r || !mayOn(viewer, body.device)) return refuse(403, "not_there", "Not one of your download devices.");
+      const added = body.works.map((work) => made(viewer, work, body.device, "queued", { size: body.size }));
+      for (const h of added) h.download.asked = Date.now();
+      held.push(...added);
+      return json({ downloads: added.map((h) => h.download) } satisfies Schema["DownloadsView"], { status: 201 });
+    }
+    const conversion = /^\/api\/v1\/conversions\/([^/]+)$/.exec(path);
+    if (method === "DELETE" && conversion) {
+      const at = held.findIndex((h) => h.download.id === conversion[1] && (h.profile === viewer || manages(viewer)));
+      if (at < 0) return refuse(404, "not_found", "There's nothing here.");
+      held.splice(at, 1);
+      return empty();
+    }
+    if (method === "GET" && path === "/api/v1/devices") {
+      return json({
+        devices: devices.map((d) => deviceView(d, viewer)),
+        may_send: rights[viewer]?.send ?? false,
+        may_manage: manages(viewer),
+        chosen: manages(viewer)
+          ? Object.entries(rights)
+              .filter(([, r]) => Array.isArray(r.to))
+              .map(([profile, r]) => ({ profile, name: nameOf(profile), devices: r.to as string[] }))
+          : [],
+      } satisfies Schema["DownloadDevicesView"]);
+    }
+    const device = /^\/api\/v1\/devices\/([^/]+)(\/downloads)?$/.exec(path);
+    if (device) {
+      const id = device[1]!;
+      // This browser: said what it is, and its check-ins collect nothing, as the demo converts nothing.
+      if (method === "PUT") return empty();
+      if (method === "GET" && device[2])
+        return json({
+          downloads: [],
+          others: [],
+          others_bytes: 0,
+          play_until: null,
+          remove_watched: false,
+        } satisfies Schema["CheckInView"]);
+      const d = devices.find((x) => x.id === id);
+      if (!d) return refuse(404, "not_found", "There's nothing here.");
+      if (!manages(viewer)) return refuse(403, "forbidden", "Only a profile that manages downloads can.");
+      if (method === "PATCH") {
+        const body = (await request.json()) as Schema["DownloadDeviceChangeBody"];
+        if (body.name !== undefined) {
+          const name = (body.name ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
+          d.named = name && name !== d.own ? name : undefined;
+        }
+        if (body.remove_watched != null) d.removeWatched = body.remove_watched;
+        return json(deviceView(d, viewer));
+      }
+      if (method === "DELETE") {
+        devices.splice(devices.indexOf(d), 1);
+        for (let i = held.length - 1; i >= 0; i--) if (held[i]!.download.device === id) held.splice(i, 1);
+        for (const r of Object.values(rights)) if (Array.isArray(r.to)) r.to = r.to.filter((x) => x !== id);
+        return empty();
+      }
+    }
+    if (method === "GET" && path === "/api/v1/activity/downloads") {
+      return json({
+        items: held
+          .filter((h) => ["queued", "converting", "ready", "collecting", "waiting"].includes(h.download.state))
+          .sort((a, b) => a.download.asked - b.download.asked)
+          .map((h) => {
+            const d = devices.find((x) => x.id === h.download.device);
+            const film = films.find((f) => f.id === h.download.work);
+            const profile = profiles.find((p) => p.id === h.profile);
+            return {
+              id: h.download.id,
+              work: h.download.work,
+              title: h.download.title,
+              show: film?.episode ? "Caminandes" : null,
+              size: h.download.size,
+              state: h.download.state,
+              asked: new Date(h.download.asked).toISOString(),
+              ready: h.download.ready ? new Date(h.download.ready).toISOString() : null,
+              bytes: h.download.bytes ?? null,
+              progress: h.download.progress ?? null,
+              fetched_bytes: h.download.fetched_bytes ?? null,
+              profile: { id: h.profile, name: profile?.name ?? "", picture: profile?.picture ?? null },
+              device: d ? { id: d.id, name: deviceName(d), seen: new Date(d.seen).toISOString() } : null,
+            } satisfies Schema["ActivityDownload"];
+          }),
+      } satisfies Schema["ActivityDownloads"]);
+    }
+    return undefined;
+  }
+
+  /** A profile's download permissions, as its limits hold them. */
+  function limitsOf(profile: string) {
+    const r = rights[profile] ?? { to: "any", send: false, manage: false };
+    return {
+      downloads: true,
+      download_devices: r.to === "any" ? null : [...r.to],
+      send_downloads: r.send,
+      manage_downloads: r.manage,
+    };
+  }
+
+  /** The account's devices, as the limits editor offers them: browsers first, then apps. */
+  function limitsDevices(): Schema["LimitsDeviceView"][] {
+    return [...devices]
+      .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "browser" ? -1 : 1))
+      .map((d) => ({ id: d.id, kind: d.kind, name: deviceName(d), seen: d.seen }));
+  }
+
+  return { request, limitsOf, limitsDevices };
+}

@@ -6,6 +6,7 @@
 // recording" in a conflict. Administrators see everyone's, with whose.
 // The event stream's `recording_changed` and `schedule_changed` ask it
 // all again (shell/events.tsx).
+import { RecordingDownload } from "../../downloads/Control";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { TFunction } from "i18next";
@@ -723,6 +724,14 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
             {t("rec.play")}
             <span className="sr-only">: {r.title}</span>
           </button>
+        )}
+        {r.state === "recorded" && r.work && r.copy && (
+          <RecordingDownload
+            work={r.work}
+            title={r.title}
+            durationMs={Math.max(0, r.stop - r.start)}
+            className="lv-btn secondary"
+          />
         )}
         <button type="button" className="lv-btn quiet" onClick={() => setAsking(true)}>
           {t("rec.delete")}
