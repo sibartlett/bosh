@@ -1399,7 +1399,11 @@
     const before = longName(id);
     const next = name && name !== d.name ? name : undefined;
     dialog.close();
-    if (next === d.named) return;
+    // Unchanged: back to where Rename was, as below.
+    if (next === d.named) {
+      setTimeout(() => (document.querySelector(`[popovertarget="dl-more-${id}"]`) ?? trigger)?.focus());
+      return;
+    }
     if (next) d.named = next;
     else delete d.named;
     setTimeout(() => {

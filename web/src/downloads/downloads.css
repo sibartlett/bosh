@@ -337,6 +337,7 @@
 }
 /* Above the episode row's own heading rules, inside whose text an episode's menu sits. */
 .dl-menu .dl-where .dl-where-name {
+  hyphens: manual;
   margin: 0;
   font-size: var(--text-base);
   font-weight: 600;
@@ -451,8 +452,8 @@
     margin: -12px -8px;
   }
 }
-/* Focus starts on the title, which shows no ring. */
-.dl-menu .menu-top h2:focus {
+/* Focus starts on the title: its ring only from the keyboard or a remote. */
+.dl-menu .menu-top h2:focus:not(:focus-visible) {
   outline: none;
 }
 /* Download to another device: a secondary button under a rule, apart from the rows. */

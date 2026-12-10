@@ -225,6 +225,13 @@ function useControlMenu() {
   const [choosing, setChoosing] = useState(false);
   // A device being renamed, from its row: the menu closes for the dialog.
   const [renaming, setRenaming] = useState<DownloadDevice | null>(null);
+  // Focus goes back to the menu's button once the dialog has gone: while it's open, all else is inert.
+  const back = useRef(false);
+  useEffect(() => {
+    if (renaming || !back.current) return;
+    back.current = false;
+    trigger.current?.focus();
+  }, [renaming]);
   const toAnother = useCallback(() => setChoosing(true), []);
   const shut = () => {
     setOpen(false);
@@ -242,9 +249,8 @@ function useControlMenu() {
     },
     /** The dialog shut: focus goes back to the menu's button. */
     renamed: () => {
+      back.current = true;
       setRenaming(null);
-      // Once the dialog has gone: while it's open, all else is inert.
-      setTimeout(() => trigger.current?.focus(), 0);
     },
     /** `empty`: nothing asked for yet, so it opens on the chooser. */
     toggle: (empty: boolean) => {

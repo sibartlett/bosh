@@ -328,6 +328,11 @@ describe("a film's Download menu", () => {
       await screen.findByRole("dialog", { name: "Rename Mac · Bosh app (2nd, opened 1 minute ago)" }),
     ).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "On 2 devices: Tenet" })).toBeNull();
+    // Done with it, focus is back on the Download control.
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "On 2 devices: Tenet" })),
+    );
   });
 
   test("on one other device it says that device's short name, and with every device taken there's no Download to another device", async () => {
