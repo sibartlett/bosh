@@ -220,9 +220,10 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   title to the page. While a page's name loads, its section's stands in
   ("Playlists · Bosh"), or "Bosh" alone, never the last page's or one half
   filled; leaving a page gives the title to the next. Sign-in, an
-  invitation, "Who's watching?" and a PIN name the server in place of
-  Bosh ("Sign in · Den"); setup's steps name the step ("Your server ·
-  Setup · Bosh"). Pages set it with `usePageTitle`, and sign-in and setup,
+  invitation, "Who's watching?", a PIN and the end of setup name the
+  server in place of Bosh ("Sign in · Den", "Ready · Den"); setup's steps
+  name the step ("Your server · Setup · Bosh"), and its other screens
+  their own heading ("Restore from a backup · Bosh"). Pages set it with `usePageTitle`, and sign-in and setup,
   which may send the person on before they draw, with `WindowTitle`
   (`web/src/ui/pageTitle.ts`).
 - **Phone widths**: every screen works at 360 pixels wide; navigation

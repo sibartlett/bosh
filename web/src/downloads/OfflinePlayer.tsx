@@ -272,12 +272,17 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
     return () => window.removeEventListener("keydown", down);
   });
 
-  // The window's title, over Downloads': what plays.
+  // The window's title, over Downloads', once it's found: what plays.
   const place = kept?.show;
   usePageTitle(
-    place && place.season != null && place.number != null
-      ? [place.title, episodeCode(place.season, place.number), kept?.title]
+    place
+      ? [
+          place.title,
+          place.season != null && place.number != null ? episodeCode(place.season, place.number) : null,
+          kept?.title,
+        ]
       : kept?.title,
+    !!kept,
   );
   if (!found || !kept) return <section className="player" aria-busy="true" />;
   const length = media.length ?? kept.durationMs ?? 0;

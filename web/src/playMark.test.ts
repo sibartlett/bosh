@@ -10,15 +10,40 @@ import { declarations } from "./sourceChecks";
 const here = fileURLToPath(import.meta.url).replace(/playMark\.test\.ts$/, "");
 const sheets = readdirSync(here, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".css"));
 
+/** A selector list's selectors: split at its own commas, not those inside `:is(…)`. */
+function selectors(list: string): string[] {
+  const found: string[] = [];
+  let depth = 0;
+  let run = "";
+  for (const char of list) {
+    if (char === "(") depth++;
+    else if (char === ")") depth--;
+    if (char === "," && depth === 0) {
+      found.push(run.trim());
+      run = "";
+    } else run += char;
+  }
+  return [...found, run.trim()];
+}
+
+/** Whether a border's value draws none: "0", "none", "0px 0", "0 none !important". */
+function none(value: string): boolean {
+  const parts = value
+    .replace(/!important$/, "")
+    .trim()
+    .split(/\s+/);
+  return parts.every((part) => /^(0([a-z]+)?|none)$/.test(part));
+}
+
 test("each round play mark drops the plain mark's borders", () => {
   const round = new Set<string>();
   const borderless = new Set<string>();
   for (const sheet of sheets) {
     for (const d of declarations(readFileSync(here + sheet, "utf8"))) {
-      for (const selector of (d.within.at(-1) ?? "").split(",").map((s) => s.trim())) {
+      for (const selector of selectors(d.within.at(-1) ?? "")) {
         if (!/\.play-mark$/.test(selector) || selector === ".play-mark") continue;
         if (d.property === "border-radius") round.add(`${sheet}: ${selector}`);
-        if (/^border(-width)?$/.test(d.property) && /^(0|none)$/.test(d.value)) borderless.add(`${sheet}: ${selector}`);
+        if (/^border(-width)?$/.test(d.property) && none(d.value)) borderless.add(`${sheet}: ${selector}`);
       }
     }
   }
