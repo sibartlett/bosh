@@ -112,15 +112,19 @@
 /* ---------- The menu ---------- */
 .dl-menu {
   width: min(360px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 80px);
   padding: 12px;
   overflow: auto;
 }
-/* On a phone it's the sheet from the bottom, the window's width. */
+/* On a phone it's the sheet from the bottom, the window's width, clear of
+   the home indicator. */
 @media (max-width: 680px) {
   .dl-menu {
+    left: 0;
+    right: 0;
     width: auto;
     max-height: 85dvh;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
 }
 .dl-menu .menu-top {
@@ -843,10 +847,15 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   justify-content: center;
   width: auto;
 }
-/* The menu, by its trigger on wide screens. */
+/* The menu, by its trigger on wide screens (a TV's is in the middle). */
 @media (min-width: 681px) {
-  .dl-group .dl-menu {
+  html:not(.tv) .dl-group .dl-menu {
     width: min(360px, calc(100vw - 24px));
+  }
+  /* An episode's and the season's open leftward from their button. */
+  html:not(.tv) :is(.ep-dl-group, .season-bar .dl-group) .dl-menu {
+    right: 0;
+    left: auto;
   }
 }
 .dl-group,
@@ -858,10 +867,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 }
 .ep-dl-group .ep-dl {
   float: none;
-}
-.ep-dl-group .dl-menu {
-  right: 0;
-  left: auto;
 }
 
 /* ---------- Opened offline: Downloads is the whole app ---------- */
@@ -893,11 +898,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 }
 .dl-menu.more-menu .dl-go .icon {
   color: inherit;
-}
-/* The season's menu opens leftward from the bar's end. */
-.season-bar .dl-group .dl-menu {
-  right: 0;
-  left: auto;
 }
 
 /* ---------- Two tabs, devices, and whose downloads (DL4a, DL4c) ---------- */
