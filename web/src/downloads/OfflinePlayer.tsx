@@ -77,6 +77,7 @@ export function OfflinePlayer(props: {
   // Asked to play from the start (Play's From the start), not from where it
   // got to: once, so a reload or coming back here goes on from there.
   const fromStart = useRef(opened?.fromStart === true);
+  const fromMs = useRef(opened?.fromMs);
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -158,12 +159,17 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        // This device's unsent play is the latest; else where the page said, else where it got to when kept.
-        const unsent = plays.find((p) => p.work === kept.work)?.positionMs;
-        const at = fromStart.current ? 0 : (unsent ?? opened?.fromMs ?? kept.resumeMs ?? 0);
-        if (fromStart.current) {
+        // The later of where it got to on this device (its unsent play, else
+        // where it got to when kept or last sent) and where the page said it
+        // got to, watched elsewhere since: neither says when.
+        const here = plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0;
+        const at = fromStart.current ? 0 : Math.max(here, fromMs.current ?? 0);
+        if (fromStart.current || fromMs.current !== undefined) {
+          // Once: played again (a reload, Back), it's from where it got to then.
           fromStart.current = false;
-          void navigate(location.pathname, { replace: true, state: { ...opened, fromStart: false } });
+          fromMs.current = undefined;
+          const { fromMs: _, ...rest } = opened ?? {};
+          void navigate(location.pathname, { replace: true, state: { ...rest, fromStart: false } });
         }
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;

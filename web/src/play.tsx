@@ -64,7 +64,7 @@ export interface DownloadedChoice {
   fromStart?: boolean;
   /**
    * Where the server last said it got to, as the page showed it: played
-   * from there unless this device played it since (an unsent play).
+   * from there where that's later than where it got to on this device.
    */
   fromMs?: number;
   /** Opened from a page here: leaving goes back there, else to the work's page. */

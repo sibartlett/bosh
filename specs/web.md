@@ -550,18 +550,18 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   coming back online and when the server answers again after it was
   lost, so a change of network is noticed without a reload. Then Play
   says so, "Play · downloaded" ("Resume S5 E4 · downloaded"), and plays
-  the download from where the page says it got to (watched on another
-  device since it was downloaded), unless this device played it since
-  and hasn't sent that yet, else from where it got to here (From the
-  start, from the start), even where the server last said no copy could
-  be reached. At home with Bosh reachable it streams, as before;
+  the download from the later of where it got to here and where the page
+  says it got to (watched on another device since it was downloaded;
+  neither says when, so the later wins), or from the start (From the
+  start), even where the server last said no copy could be reached. At home with Bosh reachable it streams, as before;
   where home or away isn't known (the offline app), as at home. The ▾
   offers the other: "Play the downloaded copy" (or "Resume…", with its
   size, "Downloaded · 720p") where Play streams, "Stream" where Play
   plays the download, Bosh can be reached and a copy there plays (the
   owner's choice: while Bosh can't be reached, the ▾ offers no Stream). Casting always streams: Play going
   to a device never plays the download. A TV keeps nothing, so its Play
-  is unchanged. Downloads' rows follow the same rule. The download plays at `/play/{work}/downloaded`,
+  is unchanged. Downloads' rows follow the same rule, playing from where
+  it got to here. The download plays at `/play/{work}/downloaded`,
   in the player for downloads ("Playing offline", below), which stops
   whatever streamed; leaving goes back to where it was opened from.
   While Bosh answers (`/api/v1/server`, asked every 10 seconds), its

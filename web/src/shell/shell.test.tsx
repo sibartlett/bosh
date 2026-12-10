@@ -33,6 +33,7 @@ afterEach(() => {
   forgetPageVersion();
   forgetShellShown();
   delete document.documentElement.dataset.theme;
+  vi.restoreAllMocks();
 });
 
 test("the shell leads to Home, the libraries and Settings, and the page takes focus after moving", async () => {
