@@ -252,7 +252,7 @@
         hide: ["Too sad"],
         record: true,
         // Robin downloads on the family's MacBook and Robin's own iPad only.
-        dlTo: ["mac", "ipad"],
+        dlTo: ["mac", "ipad", "swiftfin-ipad"],
         offlineDays: 7,
       }),
     },
@@ -331,6 +331,10 @@
       { id: "mac", name: "MacBook Pro · Chrome", free: 41, seen: "today" },
       { id: "iphone", name: "iPhone · Bosh app", free: 22, seen: "2 hours ago" },
       { id: "ipad", name: "iPad · Bosh app", free: 63, seen: "yesterday" },
+      // Jellyfin apps, known from their sign-ins: they keep downloads of
+      // their own, never Bosh's converted ones, but may be chosen.
+      { id: "swiftfin-ipad", name: "Swiftfin · iPad", app: "Swiftfin", seen: "yesterday" },
+      { id: "infuse-tv", name: "Infuse · Apple TV", app: "Infuse", seen: "today" },
     ],
     jordan: [{ id: "jordan-pixel", name: "Pixel · Chrome", free: 30, seen: "yesterday" }],
     priya: [
@@ -725,17 +729,38 @@
   // always has all three; managing never goes with an age limit.
   // Where a profile downloads, with a chosen list of none read as off.
   const dlToOf = (l) => (Array.isArray(l.dlTo) && !l.dlTo.length ? "off" : l.dlTo);
+  // Any limit on what a profile sees (an age, libraries, labels) bars
+  // managing: it would show every profile's downloads, titles and all.
+  const seesLess = (l) =>
+    ageOf(l) !== null ||
+    l.libraries !== "all" ||
+    l.hide.length > 0 ||
+    (l.showOnly && l.show.length > 0) ||
+    !!l.onlyShown;
+  // An administrator can turn downloads off for a whole member account
+  // (?dlaccount=off, for Priya's).
+  if (new URLSearchParams(location.search).get("dlaccount") === "off") accountOf("priya").downloads = false;
+  const accountOff = (p) => accountOf(p.account)?.downloads === false;
   function downloadRights(id) {
     const p = profiles[id];
+    if (p && accountOff(p)) return { to: "off", send: false, manage: false };
     if (!p || p.main || ["owner", "admin"].includes(p.role)) return { to: "any", send: true, manage: true };
     const l = effective(id);
     const to = dlToOf(l);
-    return { to, send: to !== "off" && l.dlSend, manage: to !== "off" && l.dlManage && ageOf(l) === null };
+    return { to, send: to !== "off" && l.dlSend, manage: to !== "off" && l.dlManage && !seesLess(l) };
+  }
+  // Removing a PIN ends the offline limit of a profile without an age limit:
+  // it's only for one with either.
+  function pinRemoved(p) {
+    p.pin = false;
+    const id = Object.keys(profiles).find((k) => profiles[k] === p);
+    if (p.limits && ageOf(effective(id)) === null) p.limits.offlineDays = 0;
   }
   // A device's name: the one chosen, else its own; short, for a sentence
   // ("iPad"), where a chosen name is short already.
   const deviceName = (d) => d.named || d.name;
-  const deviceShort = (d) => d.named || d.name.split(" · ")[0];
+  // An app's is the app and the device it's on: "Swiftfin on iPad".
+  const deviceShort = (d) => d.named || (d.app ? d.name.replace(" · ", " on ") : d.name.split(" · ")[0]);
   // The account's devices a profile may download to.
   function rightsDevices(id, r = downloadRights(id)) {
     const list = devices[profiles[id]?.account] || [];
@@ -942,13 +967,22 @@
     const name = esc(p.name);
     const list = devices[p.account] || [];
     const main = !!p.main;
-    const to = main ? "any" : l.dlTo;
+    const acctOff = accountOff(p);
+    const mainP = mainOf(accountOf(p.account));
+    const to = acctOff ? "off" : main ? "any" : l.dlTo;
+    // Held where it is: the main profile's, or a whole account's off.
+    const held = main || acctOff;
+    const acctWhy = `Off for ${esc(possessive(mainP.name))} account.`;
     const some = Array.isArray(to);
     const off = dlToOf({ dlTo: to }) === "off";
     const seenNote = (d) =>
-      list.some((o) => o !== d && deviceName(o) === deviceName(d)) ? `Opened ${d.seen}` : `Last opened Bosh ${d.seen}`;
+      d.app
+        ? `A Jellyfin app, for its own downloads · Last used ${d.seen}`
+        : list.some((o) => o !== d && deviceName(o) === deviceName(d))
+          ? `Opened ${d.seen}`
+          : `Last opened Bosh ${d.seen}`;
     const radio = (v, t, small) =>
-      `<label><input type="radio" name="lim-dl-to" value="${v}"${(v === "some" ? some : to === v) ? " checked" : ""}${main ? " disabled" : ""}><span>${t}${small ? `<small>${small}</small>` : ""}</span></label>`;
+      `<label><input type="radio" name="lim-dl-to" value="${v}"${(v === "some" ? some : to === v) ? " checked" : ""}${held ? " disabled" : ""}><span>${t}${small ? `<small>${small}</small>` : ""}</span></label>`;
     const devs = some
       ? list.length
         ? `<ul class="lim-lib-list lim-dl-devs" aria-label="Devices ${name} downloads to">${list
@@ -961,23 +995,38 @@
             )}</ul>${to.length ? "" : `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>`}`
         : `<p class="hint">None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.</p>`
       : "";
-    // A main profile manages even with an age limit: its other profiles'
-    // downloads are within its own limits, so nothing shows past them.
-    const manageWhy =
-      hasAge && !main
-        ? `Not with an age limit: it shows every profile’s downloads, titles and all.`
-        : "See and remove every profile’s downloads, rename and remove devices, and choose which remove downloads once watched.";
+    // A main profile manages even with limits: its other profiles'
+    // downloads are within its own, so nothing shows past them.
+    const less = !main && seesLess(effective(id));
+    const manageWhy = less
+      ? `Not with limits on what ${name} sees: it shows every profile’s downloads, titles and all.`
+      : "See and remove every profile’s downloads, rename and remove devices, and choose which remove downloads once watched.";
+    // An administrator, on a member account's main profile: the account's
+    // downloads, on or off.
+    const acctSwitch =
+      main && mock.admin && !["owner", "admin"].includes(p.role)
+        ? lsw(
+            "lim-dl-account",
+            `Downloads for ${esc(possessive(p.name))} account`,
+            !acctOff,
+            false,
+            acctOff
+              ? "Off for every profile on it: no downloads of any kind."
+              : `On: ${name}, its main profile, has all three, and chooses for its other profiles.`,
+          )
+        : "";
     return `<section class="pb-section lim" aria-labelledby="lim-dl-h">
       <div class="pb-head"><h2 id="lim-dl-h">Downloads</h2>${savedNote("dl")}</div>
-      ${main ? `<p class="area-sub lim-dl-main">${svg("lock")}<span>${name} is the account’s main profile, so has all three.</span></p>` : ""}
+      ${acctSwitch}
+      ${acctSwitch ? "" : acctOff ? `<p class="area-sub lim-dl-main">${svg("lock")}<span>Downloads are off for ${esc(possessive(mainP.name))} account, so for all its profiles.</span></p>` : main ? `<p class="area-sub lim-dl-main">${svg("lock")}<span>${name} is the account’s main profile, so has all three.</span></p>` : ""}
       <fieldset class="choice lim-dl-to"><legend>Download to the device in use</legend>
-        ${radio("off", "Off", "No downloads, and no Downloads page")}
+        ${radio("off", "Off", "No downloads of any kind, and no Downloads page")}
         ${radio("any", "On any device", "And devices added later")}
         ${radio("some", "Only on these devices", some ? "" : "Not devices added later")}
         ${devs}
       </fieldset>
-      ${lsw("lim-dl-send", "Send downloads to other devices", main || (!off && l.dlSend), main || off, "Download on one device for another, only among those above.", { why: main ? "" : "Needs downloading on at least one device.", held: main })}
-      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", main || (!hasAge && !off && l.dlManage), main || hasAge || off, manageWhy, { why: hasAge ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main })}
+      ${lsw("lim-dl-send", "Send downloads to other devices", !acctOff && (main || (!off && l.dlSend)), held || off, "Download on one device for another, only among those above.", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", !acctOff && (main || (!less && !off && l.dlManage)), held || less || off, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
       ${
         !off && (hasAge || p.pin)
           ? `<div class="field lim-offline"><label for="lim-offline">Downloads play without Bosh for</label><div class="control"><select id="lim-offline" aria-describedby="lim-offline-hint">${[
@@ -1177,6 +1226,7 @@
     "lim-dl-to": "dl",
     "lim-dl-send": "dl",
     "lim-dl-manage": "dl",
+    "lim-dl-account": "dl",
     "lim-offline": "dl",
   };
   // A redraw that saves nothing: the group picker opening a region, or finding.
@@ -1199,10 +1249,10 @@
   function redraw(key, focusSel, message) {
     const host = document.getElementById("lim-host");
     if (!host) return;
-    // An age limit set turns managing off, for the main profile's other
-    // profiles too: taking it off again doesn't bring it back.
+    // A limit on what it sees turns managing off, for the main profile's
+    // other profiles too: taking it off again doesn't bring it back.
     const p = profiles[current];
-    if (key === "age" && p && ageOf(effective(current)) !== null)
+    if (["age", "lib", "lbl"].includes(key) && p && seesLess(effective(current)))
       (p.main ? accountOf(p.account).profiles : [current]).forEach((id) => {
         if (profiles[id]?.limits && !profiles[id].main) profiles[id].limits.dlManage = false;
       });
@@ -1352,6 +1402,12 @@
     if (t.id === "lim-dl-send") {
       l.dlSend = t.checked;
       return redraw("dl", "#lim-dl-send");
+    }
+    if (t.id === "lim-dl-account") {
+      const a = accountOf(profiles[current].account);
+      if (t.checked) delete a.downloads;
+      else a.downloads = false;
+      return redraw("dl", "#lim-dl-account");
     }
     if (t.id === "lim-dl-manage") {
       l.dlManage = t.checked;
@@ -1553,6 +1609,7 @@
     deviceName,
     deviceShort,
     downloadRights,
+    pinRemoved,
     rightsDevices,
     listOf,
     removeDevice,

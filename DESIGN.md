@@ -2044,6 +2044,20 @@ Its section goes, and the status says "Removed iPad · Bosh app." A
 device unseen for a year with nothing waiting for it is forgotten by
 itself.
 
+**Jellyfin apps**, for a profile that manages, last on Other devices
+and quiet: a heading with the count, the line "They keep downloads of
+their own, so none show here.", then a hairline row for each app the
+account signs in to, a 20px `muted` phone or TV icon, its name
+("Swiftfin · iPad", weight 500) and "Last used yesterday", then
+**Rename** and **Remove**, as a device's heading has them. They never
+hold Bosh's converted downloads, so neither tab lists them otherwise,
+and a profile that doesn't manage never sees them here; they're there to
+be chosen in a profile's limits. Renaming is a device's. Removing signs
+the app out, as ending it in Apps and devices does: "Remove Swiftfin ·
+iPad?", "Swiftfin on iPad is signed out. If it signs in again, it’s
+added as a new device. Robin then downloads only on MacBook Pro and
+iPad." (`?whose=everyone#downloads/other`).
+
 **Two devices with one name**, until one is renamed: each adds when it
 last opened Bosh, "(opened 3 weeks ago)", in the Download menu's For,
 Activity's queue's device column and sentences on Downloads that name
@@ -2360,12 +2374,17 @@ server refuses it too). A new profile downloads on any device, and
 neither sends nor manages.
 
 - **Download to the device in use**: a radio list, as Libraries' is
-  drawn. **Off** ("No downloads, and no Downloads page"); **On any
+  drawn. **Off** ("No downloads of any kind, and no Downloads page":
+  none in Jellyfin apps either, as they are); **On any
   device** ("And devices added later"); **Only on these devices** ("Not
   devices added later"), which opens the account's devices that keep
   downloads as checkboxes, each with its name and "Last opened Bosh 2
   hours ago" ("Opened 3 weeks ago" beside another of its name), all
-  checked as it's chosen. None checked reads as Off, and says so in
+  checked as it's chosen. Jellyfin apps the account signs in to are
+  among them, after the devices, each by the app and the device it's on,
+  "Swiftfin · iPad", with "A Jellyfin app, for its own downloads · Last
+  used yesterday": ticked, the profile may download in that app there
+  too (Robin, on the iPad and in Swiftfin on it). None checked reads as Off, and says so in
   `caution`: "None chosen, so Robin can’t download." With no device yet,
   one line: "None of the account’s devices keeps downloads yet. Each one
   shows here once Bosh opens on it." Off takes the profile's Downloads
@@ -2377,9 +2396,11 @@ neither sends nor manages.
 - **Manage the account’s downloads and devices**: a switch, "See and
   remove every profile’s downloads, rename and remove devices, and
   choose which remove downloads once watched." Never for a profile with
-  an age limit, its own or its main profile's: held off and grayed, its
-  line saying why in its place, "Not with an age limit: it shows every
-  profile’s downloads, titles and all." (Robin, Kids). Setting an age
+  any limit on what it sees, its own or its main profile's (an age limit,
+  only some libraries, labels hidden or shown only): held off and
+  grayed, its line saying why in its place, "Not with limits on what
+  Robin sees: it shows every profile’s downloads, titles and all."
+  (Robin, Kids; Alex once limited to some libraries). Setting such a
   limit turns it off; taking the limit off doesn't turn it back on. Held
   off too while the first is Off, with the same line as sending.
 - **Held where it is**, a switch is grayed, its track faded, with a
@@ -2390,11 +2411,21 @@ neither sends nor manages.
   main profile, so has all three.", with an age limit too (its other
   profiles' downloads are within its own limits). Administrators, having no limits,
   have them too.
+- **A whole member account, off**, by an administrator: on its main
+  profile's limits (Settings → Users), the section opens with a switch,
+  **Downloads for Priya's account**, "On: Priya, its main profile, has
+  all three, and chooses for its other profiles." Off ("Off for every
+  profile on it: no downloads of any kind."), the main profile's three
+  show held off, each line "Off for Priya's account.", and so do every
+  other profile's, under the lock line "Downloads are off for Priya's
+  account, so for all its profiles." (`?dlaccount=off`).
 - **The offline limit** follows, unchanged, for a profile with an age
   limit or a PIN whose downloads aren't Off: **Downloads play without
   Bosh for**, "As long as they're kept" (unless set), 1, 3, 7, 14 or 30
   days, with the hint "From the device's last time with Bosh; then they
-  wait until it reaches Bosh again." (Robin, set to 7 days).
+  wait until it reaches Bosh again." (Robin, set to 7 days). Removing
+  the PIN of a profile without an age limit clears it, as there's then
+  nothing for it to hold to.
 - **What Robin sees** says them in one line, with the download icon:
   "Downloads on MacBook Pro and iPad only.", "Downloads on any device,
   and sends them from one to another. Manages the account’s downloads

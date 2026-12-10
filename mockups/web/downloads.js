@@ -128,6 +128,8 @@
     accountDevices.push({ id: "iphone-old", name: "iPhone · Bosh app", free: 4, seen: "3 weeks ago" });
   // By id, kept in step with the account's list as devices go.
   const devices = Object.fromEntries(accountDevices.map((d) => [d.id, d]));
+  // Those that keep Bosh's downloads: not Jellyfin apps, which keep their own.
+  const boshIds = () => Object.keys(devices).filter((id) => !devices[id].app);
 
   /* ---------- Who's looking, and what they may do ---------- */
   // The profile in use, and its three download permissions (accounts.md →
@@ -149,7 +151,7 @@
     const r = { ...H.downloadRights(me()) };
     if (perm === "here") r.send = false;
     if (perm === "send") {
-      r.to = Object.keys(devices).filter((id) => id !== here());
+      r.to = boshIds().filter((id) => id !== here());
       r.send = true;
     }
     if (refused.send) r.send = false;
@@ -185,7 +187,8 @@
   // "iPad"; a chosen name is short already. Two devices with the same name
   // are told apart by when each last opened Bosh, until one is renamed.
   const longOf = (id) => devices[id].named || devices[id].name;
-  const shortOf = (id) => devices[id].named || devices[id].name.split(" · ")[0];
+  const shortOf = (id) =>
+    devices[id].named || (devices[id].app ? devices[id].name.replace(" · ", " on ") : devices[id].name.split(" · ")[0]);
   const twinNote = (id, of = longOf) =>
     devices[id] && Object.keys(devices).some((o) => o !== id && of(o) === of(id)) ? `opened ${devices[id].seen}` : "";
   const longName = (id) => (devices[id] ? longOf(id) + (twinNote(id) ? ` (${twinNote(id)})` : "") : id);
@@ -196,7 +199,7 @@
   // sentence: "iPad or MacBook Pro"; where any device is allowed, the kinds.
   const elsewhere = () => {
     if (rights().to === "any") return "your phone, tablet or computer";
-    const list = Object.keys(devices)
+    const list = boshIds()
       .filter((id) => id !== here() && allowed(id))
       .map(shortName);
     return list.length ? H.listOf(list, "disjunction") : "";
@@ -271,7 +274,7 @@
           ? "mac"
           : allowed("iphone")
             ? "iphone"
-            : Object.keys(devices).find(allowed) || Object.keys(devices).find((id) => id !== here());
+            : boshIds().find(allowed) || boshIds().find((id) => id !== here());
     const old = downloads.findIndex(
       (d) => d.key === key && d.device === row.device && d.profile === row.profile && d.state === "failed",
     );
@@ -599,7 +602,7 @@
   const targets = () => [
     ...(keeps() ? [[here(), `This device (${longOf(here())})`]] : []),
     ...(rights().send
-      ? Object.keys(devices)
+      ? boshIds()
           .filter((id) => id !== here() && allowed(id))
           .map((id) => [id, longName(id)])
       : []),
@@ -1120,8 +1123,12 @@
         return `${esc(profileName(pid))} then downloads ${left.length ? `only on ${esc(H.listOf(left))}` : `nowhere, until ${esc(mainName())} chooses a device`}.`;
       })
       .join(" ");
+    // A Jellyfin app is signed out: it's known only from its sign-in.
+    const again = devices[id].app
+      ? `${esc(shortOf(id))} is signed out. If it signs in again, it’s added as a new device.`
+      : "If Bosh opens there again, it’s added as a new device.";
     window.boshAdmin.openDialog(
-      `<h2 id="adm-dialog-title">Remove ${esc(longName(id))}?</h2><div class="dialog-lede"><p>${ends}If Bosh opens there again, it’s added as a new device.${narrowed ? ` ${narrowed}` : ""}</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn danger-fill" data-dl-forget-yes="${id}">Remove device</button></div>`,
+      `<h2 id="adm-dialog-title">Remove ${esc(longName(id))}?</h2><div class="dialog-lede"><p>${ends}${again}${narrowed ? ` ${narrowed}` : ""}</p></div><div class="dialog-foot end"><button type="button" class="btn quiet" data-close>Cancel</button><button type="button" class="btn danger-fill" data-dl-forget-yes="${id}">Remove device</button></div>`,
       false,
     );
   }
@@ -1148,7 +1155,7 @@
     if (offline)
       return `<p class="dl-none">Simon’s server can’t be reached, so your devices’ downloads can’t be shown.</p>`;
     const order = ["collecting", "room", "ready", "converting", "queued", "waiting", "on_device", "failed"];
-    const ids = Object.keys(devices).filter(
+    const ids = boshIds().filter(
       (id) =>
         (!keeps() || id !== here()) && (manager() || allowed(id) || downloads.some((d) => own(d) && target(d) === id)),
     );
@@ -1159,7 +1166,7 @@
         .sort((x, y) => order.indexOf(x.state) - order.indexOf(y.state)),
     }));
     if (!groups.some((g) => g.list.length))
-      return `<p class="dl-none">${everyone() ? "None of the account’s devices has downloads yet." : "None of your devices has downloads yet."}</p>`;
+      return `<p class="dl-none">${everyone() ? "None of the account’s devices has downloads yet." : "None of your devices has downloads yet."}</p>${appsGroup()}`;
     return `${groups
       .map((g) => {
         const live = g.list.filter((d) => !d.gone).length;
@@ -1189,7 +1196,20 @@
           .join("");
         return `<section class="dl-section dl-dev" aria-labelledby="dl-dev-${g.id}-h">${head}<p class="dl-section-line">${line}</p>${rows ? `<ul class="dl-list">${rows}</ul>` : '<p class="dl-none is-small">No downloads.</p>'}</section>`;
       })
-      .join("")}`;
+      .join("")}${appsGroup()}`;
+  }
+  // Jellyfin apps the account signs in to, last and quiet, for those who
+  // manage: chosen in a profile's limits like any device, renamed and
+  // removed here, but holding none of Bosh's downloads.
+  function appsGroup() {
+    const ids = Object.keys(devices).filter((id) => devices[id].app);
+    if (!manager() || !ids.length) return "";
+    return `<section class="dl-section dl-dev dl-apps" aria-labelledby="dl-apps-h"><div class="dl-dev-head"><h2 id="dl-apps-h">Jellyfin apps <span class="dl-count">${ids.length}</span></h2></div><p class="dl-section-line">They keep downloads of their own, so none show here.</p><ul class="dl-app-list">${ids
+      .map(
+        (id) =>
+          `<li>${ic(/TV/.test(devices[id].name) ? "tv" : "phone", "dl-icon")}<span class="dl-app-text"><strong>${esc(longOf(id))}</strong><small>Last used ${esc(devices[id].seen)}</small></span><span class="dl-dev-acts">${rename(id)}${forget(id)}</span></li>`,
+      )
+      .join("")}</ul></section>`;
   }
   // Renaming a device: the name chosen is kept by the server, so the device's
   // own, sent at each check-in, doesn't replace it. Empty, it goes back to
@@ -1599,6 +1619,7 @@
       link("?#account/profiles/alex", "Limits: Alex (sends, manages)", "simon"),
       link("?#account/profiles/kids", "Limits: Kids (off)", "simon"),
       link("?#settings/users/a/priya/priya", "Limits: Priya, a main profile (all three)", "simon"),
+      link("?dlaccount=off#settings/users/a/priya/priya", "Limits: Priya’s account, downloads off", "simon"),
       "<hr>",
       link(`?dl=menu${t}`, "Menu: every device (Simon)", "simon"),
       link(`?perm=here&dl=menu${t}`, "Menu: this device alone, said not chosen", "simon"),

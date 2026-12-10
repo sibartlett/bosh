@@ -708,7 +708,7 @@
         confirm: "Remove the PIN",
         body: `<p>Anyone signed in to the account can then switch to ${esc(p.name)} without it. ${esc(p.name)}${p.main ? "" : ` or ${esc(mainOf(accountOf(p.account)).name)}`} can set a new one in Account.</p>`,
         onConfirm: () => {
-          p.pin = false;
+          window.boshHousehold.pinRemoved(p);
           U.flash = `${esc(possessive(p.name))} PIN is removed.`;
           rerender("h1");
         },

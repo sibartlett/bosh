@@ -123,7 +123,7 @@ there:
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
-| Downloads | Whether, and where, it may download copies' files, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download to the device in use, send downloads to other devices, and manage the account's downloads and devices ([Downloads](#downloads), planned, DL4c's design; was one switch, off by default for members). For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
+| Downloads | Whether, and where, it may download copies' files, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download to the device in use, send downloads to other devices, and manage the account's downloads and devices ([Downloads](#downloads), planned, DL4c's design; was one switch, off by default for members). For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set, and cleared when the PIN of a profile without an age limit is removed (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.
@@ -251,16 +251,24 @@ say what each profile may do with them:
 
 - **Download to the device in use**: off, on any device (devices added
   later too), or only on chosen devices (a list of the account's devices
-  that keep downloads; one added later isn't on it). A list with none
-  chosen is off. Off, the profile has no Download and no Downloads page.
+  that keep downloads; one added later isn't on it). Jellyfin apps the
+  account signs in to are on that list too, each known from its sign-in
+  (its app and device, "Swiftfin · iPad"), so a profile allowed only on
+  the iPad can be allowed to download in Swiftfin there as well; they
+  keep downloads of their own, never Bosh's converted ones. A list with none
+  chosen is off. Off, the profile has no Download and no Downloads page,
+  and no downloads of any kind: none in Jellyfin apps either, as they
+  are.
 - **Send downloads to other devices**: on or off. On, Download on one
   device may be for another, only one the first permission allows. There's
   no "any device": a download is always for one.
 - **Manage the account's downloads and devices**: see and remove every
   profile's downloads, with their titles; rename and remove the account's
   devices; and choose which remove downloads once watched. Never for a
-  profile with an age limit, its own or its main profile's: refused at
-  save, and an age limit set later turns it off (taking the limit off
+  profile with any limit on what it sees, its own or its main profile's
+  (an age limit, only some libraries, labels hidden or shown only), as
+  managing would show it other profiles' titles past them: refused at
+  save, and such a limit set later turns it off (taking the limit off
   again doesn't turn it back on). Nor while downloading is off: there's
   no Downloads page to manage from. Without it, a profile
   sees only its own downloads, and of other profiles' on a device only
@@ -272,6 +280,10 @@ say what each profile may do with them:
   notwithstanding (its other profiles see no more than it does); so does
   an administrator's
   profile, having no limits.
+- **A whole account, off**: an administrator can turn downloads off for
+  a member account, on its main profile's limits. Every profile on it,
+  the main profile too, then has none of the three, shown held, and no
+  downloads of any kind.
 - **A new profile** downloads on any device, and neither sends nor
   manages.
 - **A device collects every profile's downloads** for it, so no one

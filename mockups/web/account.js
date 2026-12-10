@@ -876,7 +876,7 @@
       return;
     }
     if (t.closest("[data-pin-remove]")) {
-      (profiles[t.closest("[data-pin-remove]").dataset.pinRemove] || me()).pin = false;
+      window.boshHousehold.pinRemoved(profiles[t.closest("[data-pin-remove]").dataset.pinRemove] || me());
       S.flash = "PIN removed.";
       return rerender("h1");
     }

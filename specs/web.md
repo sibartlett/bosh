@@ -351,6 +351,13 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   (the dialog says how many of whose), and go from it when it next
   checks in, where it's added again as a new device, on no profile's
   list of chosen devices.
+- **Jellyfin apps** (planned, DL4d): last on Other devices, for a
+  profile that manages, the Jellyfin apps the account signs in to (from
+  their sign-ins), each with when it was last used, Rename and Remove.
+  They hold none of Bosh's downloads, so nothing else lists them; they're
+  chosen in a profile's limits ([accounts.md](accounts.md#downloads)).
+  Removing one signs it out, as ending it in Apps and devices does, and
+  takes it off every profile's list of chosen devices.
 - **Renaming a device** (planned, DL4b): Rename on This device's name and
   on each of Other devices' headings, for a profile that manages, sends the name chosen
   (`PATCH /api/v1/devices/{id}`; the field left empty, or the device's
