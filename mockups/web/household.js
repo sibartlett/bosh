@@ -469,6 +469,9 @@
   function ageLine(l, name, age) {
     if (l.age.how === "rating") {
       const r = l.age.rating;
+      // A rating the table no longer knows: no age to say.
+      if (!systems[l.age.country]?.ratings.some(([x]) => x === r))
+        return `Works rated up to ${r} in ${systems[l.age.country]?.short ?? l.age.country}.`;
       return `Works rated up to ${r} in ${systems[l.age.country].short}${namesAge(r, age) ? "" : age ? `, about age ${age}` : ", for all ages"}.`;
     }
     const eq = ratingFor(age),
@@ -813,7 +816,7 @@
     download: "download",
     live: "tv",
   };
-  // The editor's three tabs, each at its own address: What … sees at the
+  // The editor's three tabs, each at its own address: Sees at the
   // profile's own, the others after it. Profile holds Name (or Role), PIN
   // and removing, drawn by the page; the other two are the editor's.
   const TABS = [
@@ -852,7 +855,7 @@
       .join("");
   const sees = (lines) => lines.filter(([k]) => lineHome[k][0] === "");
   const does = (lines) => lines.filter(([k]) => lineHome[k][0] === "can-do");
-  // On a phone and a TV's narrow layout the panel sits under the tabs,
+  // On a phone the panel sits under the tabs, on Sees only,
   // closed to its count; opening it is remembered for the visit.
   let seenOpen = false;
   function seenPanel(id) {
@@ -1707,8 +1710,8 @@
     defaults,
     more: big,
     // The editor and its panel, for a profile: `use(id, slug, address)`
-    // before drawing, with the tab's slug from the address ("" is What …
-    // sees) and the profile's address without it. Gives the tab drawn.
+    // before drawing, with the tab's slug from the address ("" is
+    // Sees) and the profile's address without it. Gives the tab drawn.
     use: (id, slug = "", address = "") => {
       current = id;
       tab = tabOf(slug);

@@ -2366,8 +2366,9 @@ focus stays on it). The lists are
   is set, with **Show only these works instead**. The summary row and
   What Grandad sees leave idle labels out. A new invitation follows its
   own age limit the same way.
-- **Beside it, on every tab, What Kids sees** (sticky on the desk and on a
-  TV): the count of works the profile reaches and a bar of it against the
+- **Beside it, What Kids sees**, on every tab on the desk and on a TV
+  (sticky; a TV keeps it on every tab whatever its width), and on Sees
+  only on a phone (below): the count of works the profile reaches and a bar of it against the
   whole server, the limits as plain sentences, and **Check a title**,
   which says whether one work would be shown and why. It's the editor's
   proof: change a limit and the count moves. The sentences come in the
@@ -2379,9 +2380,10 @@ focus stays on it). The lists are
   doesn't carry it: "Works rated up to 15 in the UK.", "Works rated up
   to R in the US, about age 17.", "Works rated up to U in the UK, for all
   ages.". Set by an age or a birthday, it gives the age, and the server's
-  rating for it where that's a name, not the same number: "Works rated
-  for age 9 and under (PG in the UK).", "Works rated for age 15 and
-  under."; a birthday adds when it goes up ("Goes up with Kids' birthday:
+  rating that age reaches, unless its name already carries the age:
+  "Works rated for age 9 and under (PG in the UK).", "Works rated for
+  age 17 and under (15 in the UK).", "Works rated for age 15 and
+  under.". A rating Bosh no longer knows names only the rating; a birthday adds when it goes up ("Goes up with Kids' birthday:
   10 on March 1, 2027, and the limit ends at 21."). No limit: "Every age
   rating."
 - **Each sentence links to where it's changed**: its tab, then its
@@ -2432,7 +2434,7 @@ focus stays on it). The lists are
 #### Who may download where
 
 Three permissions, part of a profile's limits, in the editor's
-**Downloads** section, on What Robin can do
+**Downloads** section, on Robin's Can do tab
 (`#account/profiles/robin/can-do`, `/alex/can-do`, `/kids/can-do`; an
 administrator's `#settings/users/a/priya/priya/can-do` for a main
 profile). Set
