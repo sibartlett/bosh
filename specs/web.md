@@ -316,7 +316,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   List) show wherever Download does.
 - **Who may download where** (planned: designed in DL4c, built in DL4d;
   [accounts.md](accounts.md#downloads)): the profile's three permissions
-  decide it. Download to the device in use off takes Download and the
+  decide it. Download on set to Off takes Download and the
   Downloads page away. Where the profile may not download to this
   device, the page is as where this device can't keep downloads (Other
   devices alone, under a panel saying where it may). Devices are the
@@ -450,8 +450,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   or a change in what the profile may see removes it at the next
   check-in.
 - **The offline limit** (planned, DL4b): for a profile whose limits set
-  one (an age limit or a PIN, and "Downloads play without Bosh for" 1 to
-  30 days), each check-in gives until when its downloads here play.
+  one (an age limit or a PIN, and "Play offline for" 1 to 30 days), each check-in gives until when its downloads here play.
   Offline, On this device says until when; past it, they stay but don't
   play, and say they play again once Bosh is reached. Reaching Bosh
   starts it again.

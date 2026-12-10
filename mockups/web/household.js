@@ -706,7 +706,7 @@
         "download",
         r.to === "off"
           ? "No downloads."
-          : `Downloads ${r.to === "any" ? "on any device" : `on ${listOf(on)} only`}${r.send ? ", and sends them from one to another" : ""}.${r.manage ? " Manages the account’s downloads and devices." : ""}`,
+          : `Downloads ${r.to === "any" ? "on any device" : `on ${listOf(on)} only`}${r.send ? ", and sends them from one to another" : ""}.${r.manage ? " Manages everyone’s downloads." : ""}`,
       ]);
     }
     const own = l;
@@ -977,30 +977,42 @@
     const off = dlToOf({ dlTo: to }) === "off";
     const seenNote = (d) =>
       d.app
-        ? `A Jellyfin app, for its own downloads · Last used ${d.seen}`
+        ? `Last used ${d.seen}`
         : list.some((o) => o !== d && deviceName(o) === deviceName(d))
           ? `Opened ${d.seen}`
           : `Last opened Bosh ${d.seen}`;
+    // The devices that keep Bosh's downloads, then, under Apps, the
+    // Jellyfin apps the account signs in to.
+    const devList = (items, label, labelledBy) =>
+      `<ul class="lim-lib-list lim-dl-devs" ${labelledBy ? `aria-labelledby="${labelledBy}"` : `aria-label="${label}"`}>${items
+        .map(
+          (d) =>
+            `<li><label><input type="checkbox" data-lim-dldev="${esc(d.id)}"${to.includes(d.id) ? " checked" : ""}><span>${esc(deviceName(d))}<small>${seenNote(d)}</small></span></label></li>`,
+        )
+        .join("")}</ul>`;
     const radio = (v, t, small) =>
       `<label><input type="radio" name="lim-dl-to" value="${v}"${(v === "some" ? some : to === v) ? " checked" : ""}${held ? " disabled" : ""}><span>${t}${small ? `<small>${small}</small>` : ""}</span></label>`;
     const devs = some
       ? list.length
-        ? `<ul class="lim-lib-list lim-dl-devs" aria-label="Devices ${name} downloads to">${list
-            .map(
-              (d) =>
-                `<li><label><input type="checkbox" data-lim-dldev="${esc(d.id)}"${to.includes(d.id) ? " checked" : ""}><span>${esc(deviceName(d))}<small>${seenNote(d)}</small></span></label></li>`,
-            )
-            .join(
-              "",
-            )}</ul>${to.length ? "" : `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>`}`
+        ? `${devList(
+            list.filter((d) => !d.app),
+            `Devices ${name} downloads to`,
+          )}${
+            list.some((d) => d.app)
+              ? `<p class="lim-dl-apps-h" id="lim-dl-apps-h">Apps</p>${devList(
+                  list.filter((d) => d.app),
+                  "",
+                  "lim-dl-apps-h",
+                )}`
+              : ""
+          }${to.length ? "" : `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>`}`
         : `<p class="hint">None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.</p>`
       : "";
     // A main profile manages even with limits: its other profiles'
     // downloads are within its own, so nothing shows past them.
     const less = !main && seesLess(effective(id));
-    const manageWhy = less
-      ? `Not with limits on what ${name} sees: it shows every profile’s downloads, titles and all.`
-      : "See and remove every profile’s downloads, rename and remove devices, and choose which remove downloads once watched.";
+    // Its line only when it can't be turned on: why, in a few words.
+    const manageWhy = less ? "Not with viewing limits." : "";
     // An administrator, on a member account's main profile: the account's
     // downloads, on or off.
     const acctSwitch =
@@ -1019,17 +1031,17 @@
       <div class="pb-head"><h2 id="lim-dl-h">Downloads</h2>${savedNote("dl")}</div>
       ${acctSwitch}
       ${acctSwitch ? "" : acctOff ? `<p class="area-sub lim-dl-main">${svg("lock")}<span>Downloads are off for ${esc(possessive(mainP.name))} account, so for all its profiles.</span></p>` : main ? `<p class="area-sub lim-dl-main">${svg("lock")}<span>${name} is the account’s main profile, so has all three.</span></p>` : ""}
-      <fieldset class="choice lim-dl-to"><legend>Download to the device in use</legend>
-        ${radio("off", "Off", "No downloads of any kind, and no Downloads page")}
-        ${radio("any", "On any device", "And devices added later")}
-        ${radio("some", "Only on these devices", some ? "" : "Not devices added later")}
+      <fieldset class="choice lim-dl-to"><legend class="adm-sr">Download on</legend>
+        ${radio("off", "Off")}
+        ${radio("any", "Any device")}
+        ${radio("some", "Only these devices", some ? "" : "Not devices added later")}
         ${devs}
       </fieldset>
-      ${lsw("lim-dl-send", "Send downloads to other devices", !acctOff && (main || (!off && l.dlSend)), held || off, "Download on one device for another, only among those above.", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
-      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", !acctOff && (main || (!less && !off && l.dlManage)), held || less || off, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-send", "Send downloads to other devices", !acctOff && (main || (!off && l.dlSend)), held || off, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !off && l.dlManage)), held || less || off, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
       ${
         !off && (hasAge || p.pin)
-          ? `<div class="field lim-offline"><label for="lim-offline">Downloads play without Bosh for</label><div class="control"><select id="lim-offline" aria-describedby="lim-offline-hint">${[
+          ? `<div class="field lim-offline"><label for="lim-offline">Play offline for</label><div class="control"><select id="lim-offline">${[
               [0, "As long as they’re kept"],
               [1, "1 day"],
               [3, "3 days"],
@@ -1042,9 +1054,7 @@
                 const past = T && T.offlineDays && (v === 0 || v > T.offlineDays);
                 return `<option value="${v}"${l.offlineDays === v ? " selected" : ""}${past ? " disabled" : ""}>${t}${past ? ` (above ${esc(owner.name)})` : ""}</option>`;
               })
-              .join(
-                "",
-              )}</select>${svg("down", "chev")}</div><p class="hint" id="lim-offline-hint">From the device’s last time with Bosh; then they wait until it reaches Bosh again.</p></div>`
+              .join("")}</select>${svg("down", "chev")}</div></div>`
           : ""
       }
     </section>`;
@@ -1060,7 +1070,7 @@
     desc,
     { why = "Off for the main profile, so off here too.", held = false } = {},
   ) =>
-    `<div class="switch-row${locked ? " is-locked" : ""}"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on && (!locked || held) ? " checked" : ""}${locked ? " disabled" : ""} aria-describedby="${id}-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span>${locked ? `${svg("lock", "lsw-lock")}<span class="adm-sr">, can't be changed</span>` : ""}</label><p class="hint" id="${id}-desc">${locked && why ? why : desc}</p></div>`;
+    `<div class="switch-row${locked ? " is-locked" : ""}"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on && (!locked || held) ? " checked" : ""}${locked ? " disabled" : ""}${(locked && why) || desc ? ` aria-describedby="${id}-desc"` : ""}><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span>${locked ? `${svg("lock", "lsw-lock")}<span class="adm-sr">, can't be changed</span>` : ""}</label>${locked && why ? `<p class="hint" id="${id}-desc">${why}</p>` : desc ? `<p class="hint" id="${id}-desc">${desc}</p>` : ""}</div>`;
   function addLabel(kind, l, T, scope) {
     const taken = new Set([...l.hide, ...l.show, ...(T ? T.hide : [])]);
     const left = labels.filter((x) => !taken.has(x));

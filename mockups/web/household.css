@@ -2837,3 +2837,10 @@ body.is-restoring {
 .qc-done p {
   text-wrap: pretty;
 }
+/* Jellyfin apps, under a small heading below the devices that keep Bosh's downloads. */
+.lim-dl-apps-h {
+  margin: 10px 0 2px 28px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-muted);
+}

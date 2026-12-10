@@ -1684,8 +1684,7 @@ queue is the server's, and the control draws its state (`downloads.js`, `downloa
 Downloads**, its states by `?dl=…`).
 
 - **Where it shows**: a film's page, a season and an episode, where the
-  profile may download (its limits' Download to the device in use isn't
-  Off; [Who may download where](#who-may-download-where)), the copy can
+  profile may download (its limits' Download on isn't Off; [Who may download where](#who-may-download-where)), the copy can
   be converted, and the address is secure. At a plain `http://` address there's no Download and no
   Downloads page at all, rather than one that explains why
   (`?http=1#title/film-1538251548`).
@@ -2373,41 +2372,43 @@ that manages without being the main profile never gives managing (the
 server refuses it too). A new profile downloads on any device, and
 neither sends nor manages.
 
-- **Download to the device in use**: a radio list, as Libraries' is
-  drawn. **Off** ("No downloads of any kind, and no Downloads page":
-  none in Jellyfin apps either, as they are); **On any
-  device** ("And devices added later"); **Only on these devices** ("Not
-  devices added later"), which opens the account's devices that keep
-  downloads as checkboxes, each with its name and "Last opened Bosh 2
-  hours ago" ("Opened 3 weeks ago" beside another of its name), all
-  checked as it's chosen. Jellyfin apps the account signs in to are
-  among them, after the devices, each by the app and the device it's on,
-  "Swiftfin · iPad", with "A Jellyfin app, for its own downloads · Last
-  used yesterday": ticked, the profile may download in that app there
-  too (Robin, on the iPad and in Swiftfin on it). None checked reads as Off, and says so in
+- **Download on**: a radio list, as Libraries' is drawn, straight under
+  the section's heading, with no visible legend ("Download on" only for
+  screen readers). **Off** (no downloads of any kind, none in Jellyfin
+  apps either, and no Downloads page); **Any device** (devices added
+  later too); **Only these devices** ("Not devices added later"), which
+  opens the account's devices that keep downloads as checkboxes, each
+  with its name and "Last opened Bosh 2 hours ago" ("Opened 3 weeks ago"
+  beside another of its name), all checked as it's chosen. Under a small
+  `muted` **Apps** subheading below them, the Jellyfin apps the account
+  signs in to, each by the app and the device it's on, "Swiftfin ·
+  iPad", with "Last used yesterday": ticked, the profile may download in
+  that app there too (Robin, on the iPad and in Swiftfin on it). None checked reads as Off, and says so in
   `caution`: "None chosen, so Robin can’t download." With no device yet,
   one line: "None of the account’s devices keeps downloads yet. Each one
   shows here once Bosh opens on it." Off takes the profile's Downloads
   entry and every Download control with it.
-- **Send downloads to other devices**: a switch, "Download on one device
-  for another, only among those above." Off, a profile downloads only to
+- **Send downloads to other devices**: a switch, with no line under it
+  while it can be changed: on, Download on one device may be for another
+  among those above. Off, a profile downloads only to
   the device it's on. Held off, and grayed, while the first is Off:
   "Needs downloading on at least one device."
-- **Manage the account’s downloads and devices**: a switch, "See and
-  remove every profile’s downloads, rename and remove devices, and
-  choose which remove downloads once watched." Never for a profile with
-  any limit on what it sees, its own or its main profile's (an age limit,
-  only some libraries, labels hidden or shown only): held off and
-  grayed, its line saying why in its place, "Not with limits on what
-  Robin sees: it shows every profile’s downloads, titles and all."
-  (Robin, Kids; Alex once limited to some libraries). Setting such a
+- **Manage everyone’s downloads**: a switch, with a line only when it
+  can't be changed: on, the profile sees and removes every profile's
+  downloads, renames and removes devices, and chooses which remove
+  downloads once watched. Never for a profile with any limit on what it
+  sees, its own or its main profile's (an age limit, only some
+  libraries, labels hidden or shown only): held off and grayed, with the
+  lock and the line "Not with viewing limits." (Robin, Kids; Alex once
+  limited to some libraries). Setting such a
   limit turns it off; taking the limit off doesn't turn it back on. Held
   off too while the first is Off, with the same line as sending.
 - **Held where it is**, a switch is grayed, its track faded, with a
   16px lock after its label ("can't be changed" for screen readers), so
-  it never reads as one simply off; its line says why.
+  it never reads as one simply off; its line, when it has one, says why
+  in a few words.
 - **The main profile** has all three, always: the section shows them
-  set and grayed, under one line with the lock, "Priya is the account’s
+  set and grayed, with no line under either switch, under one line with the lock, "Priya is the account’s
   main profile, so has all three.", with an age limit too (its other
   profiles' downloads are within its own limits). Administrators, having no limits,
   have them too.
@@ -2420,16 +2421,16 @@ neither sends nor manages.
   other profile's, under the lock line "Downloads are off for Priya's
   account, so for all its profiles." (`?dlaccount=off`).
 - **The offline limit** follows, unchanged, for a profile with an age
-  limit or a PIN whose downloads aren't Off: **Downloads play without
-  Bosh for**, "As long as they're kept" (unless set), 1, 3, 7, 14 or 30
-  days, with the hint "From the device's last time with Bosh; then they
-  wait until it reaches Bosh again." (Robin, set to 7 days). Removing
+  limit or a PIN whose downloads aren't Off: **Play offline for**, "As
+  long as they're kept" (unless set), 1, 3, 7, 14 or 30 days, with no
+  hint (Robin, set to 7 days): counted from the device's last time with
+  Bosh, after which they wait until it reaches Bosh again. Removing
   the PIN of a profile without an age limit clears it, as there's then
   nothing for it to hold to.
 - **What Robin sees** says them in one line, with the download icon:
   "Downloads on MacBook Pro and iPad only.", "Downloads on any device,
-  and sends them from one to another. Manages the account’s downloads
-  and devices." (Alex), "No downloads." (Kids).
+  and sends them from one to another. Manages everyone’s downloads."
+  (Alex), "No downloads." (Kids).
 
 What each profile then meets: the Download menu offers only the devices
 it may download to ([Downloads](#downloads), For, Nowhere from here and
