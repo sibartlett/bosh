@@ -2,10 +2,15 @@
 // offline"): the player's own controls and panels, playing the file kept
 // here, with the subtitles kept beside it. What needs the server isn't
 // there: the queue, a choice of quality, How it plays. Where it got to is
-// kept in IndexedDB and sent once Bosh answers (collector.ts).
+// kept in IndexedDB and sent once Bosh answers (collector.ts). Played in
+// the online app (Play, where Bosh can't be reached, or its ▾), it leaves
+// to where it was opened from and, while Bosh answers, offers Stream
+// instead; at an episode's end with nothing more of the show kept here,
+// the next streams while Bosh answers, else it stops and says so.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import type { DownloadedChoice } from "../play";
 import { clock } from "../format";
 import { languageName } from "../names";
 import { PIcon } from "../player/icons";
@@ -19,6 +24,7 @@ import { parseCues } from "../subtitles";
 import { usePageTitle } from "../ui";
 import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
+import type { NextPlay } from "./playHere";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
 
@@ -43,9 +49,34 @@ export function playableHere(kept: Kept[], work: string, now = Date.now()): { ke
   return { kept: found, next };
 }
 
-export function OfflinePlayer(props: { profile: string; work: string }) {
+export function OfflinePlayer(props: {
+  profile: string;
+  work: string;
+  /** Whether Bosh answers now. */
+  online?: boolean;
+  /** The address that plays another download here (the next episode's). */
+  pathOf?: (work: string) => string;
+  /** Leaves the player ("Leave the player"); else back to Downloads. */
+  leave?: () => void;
+  /** Streams it instead from `at`, in ms: offered while Bosh answers. */
+  onStream?: (at: number) => void;
+  /**
+   * What plays after `kept` while Bosh answers: its next episode's
+   * download where that's kept here (`keptNext` or before), else its
+   * stream; "unreached" when Bosh doesn't answer after all.
+   */
+  whatNext?: (kept: Kept, keptNext: Kept | null) => Promise<NextPlay | "unreached">;
+  /** Streams another work, in this one's place. */
+  onStreamNext?: (work: string) => void;
+}) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
+  const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
+  const location = useLocation();
+  const opened = location.state as DownloadedChoice | null;
   const navigate = useNavigate();
+  // Asked to play from the start (Play's From the start), not from where it
+  // got to: once, so a reload or coming back here goes on from there.
+  const fromStart = useRef(opened?.fromStart === true);
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,30 +97,44 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
   useEffect(() => {
     shown.current = kept;
   }, [kept]);
-  const back = () => navigate("/downloads");
+  const leave = props.leave ?? (() => void navigate("/downloads"));
+  const back = () => {
+    ending.current += 1;
+    leave();
+  };
+  const backLabel = props.leave ? t("player:ui.leave") : t("downloads:backToDownloads");
+  // Ended with nothing more of the show here, and Bosh out of reach: stopped, saying so,
+  // until another plays here or Bosh answers again.
+  const [stopped, setStopped] = useState(false);
+  useEffect(() => setStopped(false), [props.work]);
+  // What the end asked for, while the next is looked up: leaving or Next drops it.
+  const ending = useRef(0);
+  useEffect(() => () => void (ending.current += 1), []);
 
   // The download, and its file as an address the video plays.
   useEffect(() => {
     let gone = false;
     let made: string | null = null;
-    void keptOf(props.profile).then(async (all) => {
-      if (gone) return;
-      const now = playableHere(all, props.work);
-      setFound(now);
-      // Subtitles stay on into the next episode, in the same language where it has it.
-      setSubtitles((was) => {
-        if (was === null) return null;
-        const language = shown.current?.subtitles.find((s) => s.track === was)?.language;
-        const same = now.kept?.subtitles.find((s) => (language ? s.language === language : s.track === was));
-        return same?.track ?? null;
+    void keptOf(props.profile)
+      .catch(() => [] as Kept[])
+      .then(async (all) => {
+        if (gone) return;
+        const now = playableHere(all, props.work);
+        setFound(now);
+        // Subtitles stay on into the next episode, in the same language where it has it.
+        setSubtitles((was) => {
+          if (was === null) return null;
+          const language = shown.current?.subtitles.find((s) => s.track === was)?.language;
+          const same = now.kept?.subtitles.find((s) => (language ? s.language === language : s.track === was));
+          return same?.track ?? null;
+        });
+        if (!now.kept) return;
+        const file = await wholeFile(now.kept);
+        if (gone) return;
+        if (!file) return setFailed(true);
+        made = URL.createObjectURL(file);
+        setSrc(made);
       });
-      if (!now.kept) return;
-      const file = await wholeFile(now.kept);
-      if (gone) return;
-      if (!file) return setFailed(true);
-      made = URL.createObjectURL(file);
-      setSrc(made);
-    });
     return () => {
       gone = true;
       if (made) URL.revokeObjectURL(made);
@@ -98,9 +143,11 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
     };
   }, [props.profile, props.work]);
 
-  // Nothing here to play: back to Downloads.
+  // Nothing here to play: leaves (offline, to Downloads).
   useEffect(() => {
-    if (found && !found.kept) void navigate("/downloads", { replace: true });
+    if (!found || found.kept) return;
+    if (props.leave) props.leave();
+    else void navigate("/downloads", { replace: true });
   }, [found, navigate]);
 
   // From where it got to, once the video can say how long it is.
@@ -111,7 +158,11 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const at = plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0;
+        const at = fromStart.current ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
+        if (fromStart.current) {
+          fromStart.current = false;
+          void navigate(location.pathname, { replace: true, state: { ...opened, fromStart: false } });
+        }
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;
         v.play()?.catch(() => undefined);
@@ -210,26 +261,61 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
   const toggle = () => {
     const v = video.current;
     if (!v) return;
+    // Stopped at the end with nothing more here: nothing to play.
+    if (stopped) return;
     if (v.paused) v.play()?.catch(() => undefined);
     else v.pause();
   };
   const seekBy = (ms: number) => handle?.seek(Math.max(0, media.time + ms));
   const next = found?.next ?? null;
-  const goNext = () => next && void navigate(`/play/${next.work}`, { replace: true });
+  // The next download in place of this one, leaving to where this was opened from.
+  const goNext = () => {
+    if (!next) return;
+    ending.current += 1;
+    void navigate(pathOf(next.work), { replace: true, state: { back: opened?.back } satisfies DownloadedChoice });
+  };
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
     else void root.current?.requestFullscreen?.()?.catch(() => undefined);
   };
   const quiet = volume.muted || volume.level === 0;
 
-  // Ended: the next of the show kept here, else back to Downloads.
+  // Ended: while Bosh answers, the next episode (its download where it's
+  // kept here, else its stream); else the next of the show kept here, else
+  // an episode stops, saying nothing more is here. A film leaves, as does
+  // an episode with nothing after it.
+  const afterEnd = () => {
+    if (!kept?.show) return back();
+    const offline = () => (next ? goNext() : setStopped(true));
+    if (!props.online || !props.whatNext) return offline();
+    const asked = ++ending.current;
+    void props.whatNext(kept, next).then((plays) => {
+      // Left, or on to something else, meanwhile.
+      if (asked !== ending.current) return;
+      if (plays === "unreached") offline();
+      else if (plays === null) back();
+      else if ("download" in plays) {
+        ending.current += 1;
+        void navigate(pathOf(plays.download), {
+          replace: true,
+          state: { back: opened?.back } satisfies DownloadedChoice,
+        });
+      } else {
+        ending.current += 1;
+        props.onStreamNext?.(plays.stream);
+      }
+    });
+  };
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    const ended = () => (next ? goNext() : back());
-    v.addEventListener("ended", ended);
-    return () => v.removeEventListener("ended", ended);
+    v.addEventListener("ended", afterEnd);
+    return () => v.removeEventListener("ended", afterEnd);
   });
+  // Stopped offline at the end, then Bosh answers: what's next, after all.
+  useEffect(() => {
+    if (stopped && props.online) afterEnd();
+  }, [props.online]);
 
   // The player's keys, bar the server's (the queue, skipping the intro).
   useEffect(() => {
@@ -304,23 +390,32 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
           else toggle();
         }}
       >
-        {src && <video ref={video} src={src} autoPlay playsInline preload="auto" aria-label={t("player:ui.video")} />}
+        {src && (
+          <video
+            ref={video}
+            src={src}
+            autoPlay
+            playsInline
+            preload="auto"
+            hidden={stopped}
+            aria-label={t("player:ui.video")}
+          />
+        )}
         {failed && (
           <p className="p-noframe">
             <PIcon name="movie" />
             <span>{t("downloads:offline.missing")}</span>
           </p>
         )}
+        {/* Kept in the page, so filling it is read out. */}
+        <p className={stopped ? "p-noframe" : "sr-only"} role="status">
+          {stopped && <PIcon name="offline" />}
+          <span>{stopped ? t("downloads:offline.nothingMore", { show: kept.show?.title ?? kept.title }) : ""}</span>
+        </p>
       </div>
       <div className="p-scrim" aria-hidden="true" />
       <div className="p-top">
-        <button
-          type="button"
-          className="p-button"
-          aria-label={t("downloads:backToDownloads")}
-          title={t("downloads:backToDownloads")}
-          onClick={back}
-        >
+        <button type="button" className="p-button" aria-label={backLabel} title={backLabel} onClick={back}>
           <PIcon name="close" />
         </button>
         <div className="p-titles">
@@ -496,6 +591,14 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
           size={sizeWords(kept.size)}
           rate={rate}
           onRate={setRate}
+          onStream={
+            props.online && props.onStream
+              ? () => {
+                  ending.current += 1;
+                  props.onStream?.(Math.round(media.time));
+                }
+              : undefined
+          }
         />
       )}
     </section>

@@ -53,6 +53,7 @@ import { apple, deviceName, lastHere } from "./device";
 import { install, putTipAway, useInstallHow } from "./install";
 import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
 import { allowPush, pushBlocked, pushPossible, refusePush, usePushAnswer, usePushRefusal } from "./push";
+import { downloadedPath, useReachable } from "./playHere";
 import { elsewhereWords, wordsOf } from "./words";
 import "./downloads.css";
 
@@ -327,6 +328,8 @@ function Row(props: {
         <Link
           className="dl-main"
           to={props.play}
+          // Leaving the player comes back here.
+          state={{ back: true }}
           aria-label={t("row.play", { title: info.code ? `${info.show} ${info.code}, ${info.title}` : info.title })}
         >
           <Art info={info} plays />
@@ -420,6 +423,7 @@ function whoseCounts(rows: { profile: string; name: string; count: number }[], m
 
 /** The page itself: online in the shell, or as the whole app opened offline. */
 export function Downloads(props: { online: boolean; back?: boolean; profile?: string }) {
+  const inReach = useReachable();
   const { t } = useTranslation("downloads");
   const client = useQueryClient();
   const access = useAccess();
@@ -553,6 +557,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
                     owner={everyone ? ownerOf(k.profile) : null}
                     me={everyone ? me : null}
                     online={props.online}
+                    inReach={inReach}
                     onRemove={removing}
                   />
                 ))}
@@ -671,6 +676,8 @@ function HereRow(props: {
   owner: Owner | null;
   me: { id: string; name: string } | null;
   online: boolean;
+  /** Whether Bosh answers now: online, its play streams while it does. */
+  inReach: boolean;
   onRemove: (k: Kept, info: RowInfo) => void;
 }) {
   const { t } = useTranslation("downloads");
@@ -679,13 +686,15 @@ function HereRow(props: {
   const held = locked(k);
   // Only the profile's own play: another's may be a title it doesn't see.
   const plays = !held && !props.owner;
+  // Online, as Play does: the stream while Bosh answers, else the download (playHere.ts).
+  const path = props.online && !props.inReach ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
   return (
     <Row
       info={info}
       shown="on_device"
       locked={held}
-      play={plays ? `/play/${k.work}` : null}
+      play={plays ? path : null}
       me={props.me}
       owner={props.owner}
       line={`${sizeWords(k.size)} · ${bytesWords(k.bytes)}`}

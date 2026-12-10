@@ -58,7 +58,7 @@ import {
 } from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import { forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
+import { closePlayer, forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
 import {
   browserCodes,
   obey,
@@ -85,6 +85,9 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
+import { keptNow } from "./downloads/collector";
+import { downloadedPath, keptFor } from "./downloads/playHere";
+import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
@@ -839,8 +842,35 @@ export function PlayerPage(props: {
   const autoplay = useAutoplay();
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
+  // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
+  const asking = useRef<Entry | null>(null);
+  useEffect(() => () => void (asking.current = null), []);
+  // Small in a corner, it doesn't take the page over for a download.
+  useEffect(() => {
+    const entry = asking.current;
+    if (!mini || !entry) return;
+    asking.current = null;
+    streamEntry(entry, true);
+  }, [mini]);
   /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
   const playEntry = (entry: Entry, autoplayed = false) => {
+    if (autoplayed && asking.current?.id === entry.id) return;
+    asking.current = null;
+    // Autoplay plays a download of the next kept here when Bosh can't be reached (downloads/playHere.ts).
+    if (autoplayed && decision && !mini && keptFor(keptNow(), entry.work)) {
+      asking.current = entry;
+      void reachable().then((answers) => {
+        if (asking.current !== entry) return;
+        asking.current = null;
+        if (answers) return streamEntry(entry, true);
+        void navigate(downloadedPath(entry.work), { replace: true });
+        closePlayer();
+      });
+      return;
+    }
+    streamEntry(entry, autoplayed);
+  };
+  const streamEntry = (entry: Entry, autoplayed: boolean) => {
     if (!decision) return;
     if (!autoplayed) touched.current = true;
     navigate(`/play/${entry.work}`, {
@@ -1602,6 +1632,7 @@ export function PlayerPage(props: {
                 onPlay={() => playEntry(nextUp.entry)}
                 onStay={() => {
                   touched.current = true;
+                  asking.current = null;
                   upNext.stay();
                   if (upNext.counting) say(t("queue:upNextCard.staying"));
                   setTimeout(() => document.querySelector<HTMLElement>(".p-cornered .p-pill")?.focus(), 0);

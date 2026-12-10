@@ -141,7 +141,10 @@ export function LiveRoute() {
 
 const FILM = "/play/:work";
 const CHANNEL = "/live/watch/:channel";
-const isPlayer = (pathname: string) => !!(matchPath(FILM, pathname) ?? matchPath(CHANNEL, pathname));
+/** A download kept here, played (downloads/DownloadedRoute.tsx). */
+const DOWNLOADED = "/play/:work/downloaded";
+const isPlayer = (pathname: string) =>
+  !!(matchPath(FILM, pathname) ?? matchPath(CHANNEL, pathname) ?? matchPath(DOWNLOADED, pathname));
 
 /**
  * Whether a player's address (`pattern`) was opened from a page here, so
@@ -161,6 +164,11 @@ function useCameFrom(pattern: string): RefObject<boolean> {
     before.current = location.pathname;
     if (!matchPath(pattern, location.pathname)) return;
     if (was !== null && matchPath(pattern, was)) return;
+    // Streamed in place of a download's player: as that was opened.
+    if (pattern === FILM && how === "REPLACE" && was !== null && matchPath(DOWNLOADED, was)) {
+      cameFrom.current = (location.state as Opened | null)?.back === true;
+      return;
+    }
     cameFrom.current = how === "PUSH" && was !== null && !isPlayer(was);
   }, [location.key]);
   return cameFrom;

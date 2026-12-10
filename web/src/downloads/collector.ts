@@ -92,6 +92,9 @@ export function useHere(): Here {
   return useSyncExternalStore(watch, () => here);
 }
 
+/** This profile's downloads here now, read when needed rather than drawn. */
+export const keptNow = (): Kept[] => here.kept;
+
 /** One thing of them, drawn again only when it changes; `of` gives a value compared by identity. */
 export function useHereOf<T>(of: (here: Here) => T): T {
   return useSyncExternalStore(watch, () => of(here));
@@ -745,6 +748,11 @@ export async function watchedHere(profile: string, work: string, positionMs: num
   // Played offline: Bosh can't be reached, so it's told at the next check-in.
   await removeHere(k, false);
   return true;
+}
+
+/** For tests: this device's downloads, as reading them would show them. */
+export function seeHere(kept: Kept[]) {
+  show({ kept, all: kept, read: true });
 }
 
 /** For tests: forgets who collects and what was shown. */

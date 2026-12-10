@@ -578,6 +578,18 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   device). Choosing one plays this title there at once and
   changes nothing else. On a TV, which has no ▾, From the start is a
   quiet button of its own after Play.
+  **A download kept here** (`?state=offline#title/film-1538251548`, with
+  Heat downloaded to this device in the mockup's Downloads): while Bosh
+  can't be reached, Play plays it and says so after the verb, "Play ·
+  downloaded", "Resume S5 E4 · downloaded" (the same filled button; the
+  word, not an icon, so it reads the same on art and paper and to a
+  screen reader). Its ▾ then offers **Stream** ("From the server", the
+  online icon) after From the start, whose line reads "Here, downloaded".
+  While Bosh is reachable Play streams, and the ▾ offers **Play the
+  downloaded copy** (or Resume…, the downloaded icon, its size beneath:
+  "Downloaded · 720p") in the same place. Play going to a device always
+  streams, so says nothing of the download. A TV keeps nothing: its Play
+  is unchanged.
   **The playback line**, under the actions: one quiet button saying how
   it will play, "1080p · English 5.1 · Subtitles off ⌄" with a sliders
   icon, the copy in plain words (format names like Dolby Vision are for
@@ -2260,10 +2272,17 @@ browser.
   "Downloaded · 720p" and opens nothing; Settings keeps Playback speed
   and Chapters, and shows Quality as a fact ("720p, as downloaded") with
   no way in; How it plays and the queue's button aren't there, being the
-  server's. Audio and subtitles list only those downloaded with it, with
+  server's. Played from a work's page in the online app
+  (`#play/film-1538251548/resume/state-offline`), × reads "Leave the
+  player" and goes back there, and while Bosh answers, Settings ends
+  with **Stream instead**, a plain row, which streams from where it is. Audio and subtitles list only those downloaded with it, with
   "Only the audio and subtitles downloaded with it." under them. Skip
   intro and Next work, the next being the next download of the show on
-  the device. Casting, versions and watching together are already the
+  the device. At an episode's end with nothing more of the show kept
+  here and Bosh out of reach, it stops: the picture gives way to the
+  offline icon and "Nothing more of Slow Horses is downloaded here, and
+  Bosh can't be reached.", as the missing file's line is drawn, and the
+  controls stay. Casting, versions and watching together are already the
   shell's, which offline hasn't.
 - **A PIN offline**: offline, downloads open with no PIN asked. Account →
   Profile → PIN, for a profile with one, adds a `muted` line with the

@@ -8173,6 +8173,12 @@
  <div class="flyout more-menu where-menu" id="play-where" popover aria-label="Where to play"></div>`;
     }
     // Labels and the where menu, drawn from the connection; after every page and every change to it.
+    // A download kept on this device (downloads.js) plays while the server can't be reached
+    // (states.js, ?state=offline): Play says so, and its ▾ offers the other way.
+    const keptKey = (spec) => spec.replace(/\/(resume|start)$/, "");
+    const keptHere = (spec) => (spec ? window.boshDownloadQuality?.(keptKey(spec)) : undefined);
+    const playsDownload = (spec) => !playsOn() && !!keptHere(spec) && !!window.boshServerLost?.();
+    const downloadedSpec = (spec) => `${keptKey(spec)}/${/\/start$/.test(spec) ? "start" : "resume"}/state-offline`;
     function paintWhere() {
       const on = playsOn();
       view.querySelectorAll("[data-play][data-label]").forEach((b) => {
@@ -8183,9 +8189,15 @@
         const verb = same ? (c.paused ? "Continue" : "Pause") : b.dataset.label;
         if (same) b.dataset.castToggle = selectedDevice;
         else delete b.dataset.castToggle;
-        b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${on ? ` on ${escapeText(on)}` : ""}`;
+        const downloaded = !same && playsDownload(b.dataset.play);
+        if (downloaded) b.dataset.playDownloaded = downloadedSpec(b.dataset.play);
+        else delete b.dataset.playDownloaded;
+        b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${on ? ` on ${escapeText(on)}` : downloaded ? " · downloaded" : ""}`;
         if (b.dataset.name || same)
-          b.setAttribute("aria-label", `${verb} ${b.dataset.name || t[1]}${on ? ` on ${on}` : ""}`);
+          b.setAttribute(
+            "aria-label",
+            `${verb} ${b.dataset.name || t[1]}${on ? ` on ${on}` : downloaded ? " · downloaded" : ""}`,
+          );
         else b.removeAttribute("aria-label");
       });
       paintCastLine();
@@ -8201,9 +8213,17 @@
             ? " · Stopped"
             : ` · ${casts.get(i).paused ? "Paused" : "Playing"} ${escapeText(casts.get(i).title[1])}`;
       const startSpec = /\/resume$/.test(where.dataset.spec) ? where.dataset.spec.replace(/\/resume$/, "/start") : "";
+      const kept = keptHere(where.dataset.spec),
+        downloaded = playsDownload(where.dataset.spec);
+      // The other way to play it: the download where Play streams, the stream where Play plays the download.
+      const other = kept
+        ? downloaded
+          ? `<button type="button" data-where="here">${icon("online")}<span>Stream<small>From the server</small></span></button>`
+          : `<button type="button" data-where-downloaded="${downloadedSpec(where.dataset.spec)}">${icon("downloaded")}<span>${verb} the downloaded copy<small>Downloaded · ${escapeText(kept)}</small></span></button>`
+        : "";
       // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.
-      menu.innerHTML = `<p class="menu-head">Just this time</p>${startSpec ? `<button type="button" data-where-start="${startSpec}">${icon("restart")}<span>From the start<small>${on ? `On ${escapeText(on)}` : "Here"}</small></span></button>` : ""}
- <button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>
+      menu.innerHTML = `<p class="menu-head">Just this time</p>${startSpec ? `<button type="button" data-where-start="${startSpec}">${icon("restart")}<span>From the start<small>${on ? `On ${escapeText(on)}` : downloaded ? "Here, downloaded" : "Here"}</small></span></button>` : ""}${other}
+ ${downloaded ? "" : `<button type="button" data-where="here"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols.Computer}"/></svg><span>${verb} here<small>This browser</small></span></button>`}
  ${devices.map(([name, kind, type], i) => `<button type="button" data-where="${i}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${symbols[type]}"/></svg><span>${verb} on ${escapeText(name)}<small>${kind}${playing(i)}</small></span></button>`).join("")}
  <div class="where-default"><p>Play and Resume go to <strong>${on ? escapeText(on) : "This browser"}</strong></p><button type="button" data-where-change aria-label="Change where Play and Resume go">Change</button></div>`;
     }
@@ -8435,6 +8455,8 @@
       right: "M9.5 6l6 6-6 6",
       close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
       more: "M5 12h.01M12 12h.01M19 12h.01",
+      downloaded: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9.5 11l2 2 3.5-4 M11 18h2",
+      online: "M2 8.5a15 15 0 0 1 20 0 M5 12a10 10 0 0 1 14 0 M8.5 15.5a5 5 0 0 1 7 0 M12 19h.01",
     };
     const icon = (name) =>
       `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${iconPaths[name]}"/></svg>`;
@@ -9591,8 +9613,16 @@
       const fromStart = e.target.closest("[data-where-start]");
       if (fromStart) {
         document.getElementById("play-where").hidePopover();
-        // Where Play goes, as Play would.
-        if (!castPlay(fromStart.dataset.whereStart)) openPlayer(fromStart.dataset.whereStart);
+        // Where Play goes, as Play would: the download, while the server can't be reached.
+        const spec = fromStart.dataset.whereStart;
+        if (playsDownload(spec)) openPlayer(downloadedSpec(spec));
+        else if (!castPlay(spec)) openPlayer(spec);
+        return;
+      }
+      const downloadedItem = e.target.closest("[data-where-downloaded]");
+      if (downloadedItem) {
+        document.getElementById("play-where").hidePopover();
+        openPlayer(downloadedItem.dataset.whereDownloaded);
         return;
       }
       const where = e.target.closest("[data-where]");

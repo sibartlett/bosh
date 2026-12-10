@@ -5,8 +5,9 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
+import { forgetCollecting, seeHere } from "../downloads/collector";
 import { forgetSession, noteSession } from "../player/store";
 import { queueQuery, type Entry, type Queue } from "./data";
 import { QueueView } from "./QueueView";
@@ -343,6 +344,57 @@ test("the player's Queue says how many are next, opens with Q, and a row plays n
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(plays(sent)[1]).toMatchObject({ work: "w3", entry: "e2", replaces: "s1" });
   expect(plays(sent)[1]).not.toHaveProperty("autoplayed");
+});
+
+test("autoplay plays the next episode's download kept here when Bosh can't be reached, else streams it", async () => {
+  // Kept here: the next title's download.
+  seeHere([
+    {
+      id: "d2",
+      account: "a",
+      profile: "p",
+      work: "w2",
+      copy: "c2",
+      size: "720p",
+      bytes: 1,
+      chunkBytes: 1,
+      chunks: ["00"],
+      have: 1,
+      state: "on_device",
+      asked: 1,
+      keepUntil: Number.MAX_SAFE_INTEGER,
+      subtitles: [],
+      audio: null,
+      title: "The Thing",
+      show: null,
+      durationMs: null,
+      resumeMs: null,
+      art: false,
+      showArt: false,
+    },
+  ]);
+  const server = queueServer([thing]);
+  const next = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
+  onTestFinished(forgetCollecting);
+  for (const answers of [false, true]) {
+    const sent = signedIn({
+      ...server.routes,
+      "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
+      ...(answers ? { "GET /api/v1/server": () => ({ status: 200, body: { version: "1", name: null } }) } : {}),
+    });
+    start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+    await vi.waitFor(() => expect(video().src).not.toBe(""));
+    video().dispatchEvent(new Event("playing"));
+    await screen.findByRole("region", { name: "The Thing" });
+    video().dispatchEvent(new Event("ended"));
+    // (The download's player finds nothing in this test's storage, and goes on to Downloads.)
+    await vi.waitFor(() => expect(at.visited).toContain(answers ? "/play/w2" : "/play/w2/downloaded"));
+    if (answers) {
+      await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
+      expect(at.visited).not.toContain("/play/w2/downloaded");
+    }
+    cleanup();
+  }
 });
 
 test("Up next counts at the end and plays on by itself; Autoplay off waits; Still watching? asks", async () => {

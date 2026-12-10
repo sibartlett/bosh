@@ -519,6 +519,7 @@
         <button class="p-row" data-goto="speed">Playback speed<span class="p-value" data-value="speed"></span>${pIcon("right")}</button>
         <button class="p-row" data-goto="chapters">Chapters<span class="p-value" data-value="chapter"></span>${pIcon("right")}</button>
         ${off ? "" : `<button class="p-row" data-p="details">${pIcon("info")}How it plays<span class="p-value">Details</span></button>`}
+        ${off && !new URLSearchParams(location.search).has("offline") && !window.boshServerLost?.() ? `<button class="p-row" data-p="stream-instead">Stream instead</button>` : ""}
       </div>
     </div>
     <div class="p-view" data-view="quality" hidden>
@@ -1724,6 +1725,11 @@
         announce(P.pip ? "Playing in picture in picture" : "Back in the player");
       },
       "panel-close": () => closePanels(),
+      // A download played in the online app: its stream, from where it is.
+      "stream-instead": () => {
+        closePanels();
+        location.hash = `#play/${P.item.key}/resume`;
+      },
       "panel-tracks": () => (P.panel === "tracks" ? closePanels() : openPanel("tracks")),
       "panel-settings": () => (P.panel === "settings" ? closePanels() : openPanel("settings")),
       details: () => openDetails(),
@@ -2068,6 +2074,8 @@
         castToggle(Number(t.dataset.castToggle));
         return;
       }
+      // A download kept here, while the server can't be reached (index.html's paintWhere).
+      if (t.dataset.playDownloaded) return openPlayer(t.dataset.playDownloaded);
       // Connected to a device in the top bar: it plays there, not here.
       if (typeof castPlay === "function" && castPlay(t.dataset.play)) return;
       openPlayer(t.dataset.play);

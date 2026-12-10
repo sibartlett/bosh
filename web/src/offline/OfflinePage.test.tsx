@@ -4,7 +4,8 @@ import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { noteLastHere } from "../downloads/device";
 import { serve } from "../testing";
-import { OfflinePage, reachable } from "./OfflinePage";
+import { OfflinePage } from "./OfflinePage";
+import { reachable } from "./reach";
 
 afterEach(() => {
   cleanup();

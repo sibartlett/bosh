@@ -456,6 +456,8 @@ export function OfflineSettingsPanel(props: {
   size: string;
   rate: number;
   onRate: (rate: number) => void;
+  /** Streams it instead: offered while Bosh answers. */
+  onStream?: () => void;
 }) {
   const { t } = useTranslation("player");
   const main = (
@@ -469,6 +471,11 @@ export function OfflineSettingsPanel(props: {
         <Row value={speedLabel(props.rate)} onOpen={() => props.onView("speed")}>
           {t("panels.speed")}
         </Row>
+        {props.onStream && (
+          <button type="button" className="p-row" onClick={props.onStream}>
+            {t("panels.streamInstead")}
+          </button>
+        )}
       </div>
     </>
   );

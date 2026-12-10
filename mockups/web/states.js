@@ -820,6 +820,9 @@
   <a href="signin.html#signin/elsewhere">Signed out elsewhere</a>`,
   );
   let connection = null;
+  // Whether the server is out of reach: Play then plays a download kept here (index.html's paintWhere).
+  let lost = state === "offline";
+  window.boshServerLost = () => lost;
   group.addEventListener("click", (e) => {
     // Built when it's followed, as other pages rewrite the query meanwhile.
     const still = e.target.closest(`a[href$="#home"][href*="still=none"]`);
@@ -835,6 +838,9 @@
     if (e.target.closest("[data-back]")) {
       connection?.reconnect();
       e.target.remove();
+      // Play goes back to streaming a download kept here.
+      lost = false;
+      route();
     }
   });
   group.querySelector("[data-mock-admin]").onchange = (e) => {

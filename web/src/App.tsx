@@ -11,6 +11,7 @@ import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
 import { i18n, useLanguage, withWords, type Language } from "./i18n";
+import { DownloadedRoute } from "./downloads/DownloadedRoute";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
@@ -150,6 +151,11 @@ function Pages() {
           events of the stream held above both: who stopped it, a channel
           ended, seek previews made. */}
       <Route path="/play/:work" element={<SignedIn>{() => <PlayerRoute />}</SignedIn>} />
+      {/* A download kept here, played: Play while Bosh can't be reached, or its ▾. */}
+      <Route
+        path="/play/:work/downloaded"
+        element={<SignedIn>{(me) => <DownloadedRoute profile={me.profile.id} />}</SignedIn>}
+      />
       <Route path="/live/watch/:channel" element={<SignedIn>{() => <LiveRoute />}</SignedIn>} />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>

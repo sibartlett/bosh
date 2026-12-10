@@ -6,7 +6,7 @@
 // asked again. A version other than the one the page started with means
 // the server was updated.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { api, call, Failure } from "../api";
 import type { ServerState } from "../ui";
 
@@ -20,15 +20,36 @@ const checkEvery = 5 * 60_000;
 /** The version the page was loaded with: kept for the page's life, not the shell's. */
 let pageVersion: string | null = null;
 
-/** Forgets the page's version, as a new page would: for tests. */
+/** Forgets the page's version, and the server lost, as a new page would: for tests. */
 export function forgetPageVersion() {
   pageVersion = null;
+  lostNow = false;
+}
+
+/** Whether the shell last found the server out of reach: for Play, which plays a download then (downloads/playHere.ts). */
+let lostNow = false;
+const hearing = new Set<() => void>();
+/** Notes whether the server is out of reach: the shell as it finds out, and tests. */
+export function noteLost(lost: boolean) {
+  if (lost === lostNow) return;
+  lostNow = lost;
+  hearing.forEach((changed) => changed());
+}
+const hear = (changed: () => void) => {
+  hearing.add(changed);
+  return () => void hearing.delete(changed);
+};
+
+/** Whether the server is out of reach, as the shell's server bar last found: drawn again as it changes. */
+export function useServerLost(): boolean {
+  return useSyncExternalStore(hear, () => lostNow);
 }
 
 export function useServerReach() {
   const client = useQueryClient();
   // When it was lost, or null while it's in reach.
-  const [lostAt, setLostAt] = useState<number | null>(null);
+  // Lost already as the shell left (a player's page is outside it): still, until the server answers.
+  const [lostAt, setLostAt] = useState<number | null>(() => (lostNow ? Date.now() : null));
   const [back, setBack] = useState(false);
   const [later, setLater] = useState(false);
   const server = useQuery({
@@ -41,6 +62,7 @@ export function useServerReach() {
     networkMode: "always",
   });
   const lose = useCallback(() => setLostAt((at) => at ?? Date.now()), []);
+  useEffect(() => noteLost(lostAt !== null), [lostAt]);
 
   // Any query or change that got no answer.
   useEffect(() => {

@@ -6,18 +6,15 @@
 // the player. It asks the server again as the shell's server bar does
 // (shell/serverReach.ts), and once Bosh answers says so, with Go to Home,
 // rather than moving the person off what they're watching.
-import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
-import { api, call } from "../api";
 import { Downloads } from "../downloads/DownloadsPage";
 import { lastHere } from "../downloads/device";
 import { withWords } from "../i18n";
-import { retryEvery } from "../shell/serverReach";
 import { navItem } from "../shell/Shell";
 import { Icon, Logo, usePageTitle } from "../ui";
-import { answerWithin, within } from "./keep";
+import { useAnswers } from "./reach";
 
 // The player's words come with it, from the build the worker keeps.
 const OfflinePlayer = lazy(() =>
@@ -27,48 +24,18 @@ const OfflinePlayer = lazy(() =>
   ),
 );
 
-/**
- * Whether Bosh answers: its own `/api/v1/server`, within the worker's time
- * limit. A proxy's error or a portal's page isn't it (`call` and the JSON
- * they lack say so).
- */
-export async function reachable(): Promise<boolean> {
-  const asked = call(api.GET("/api/v1/server")).then((server) => typeof server.version === "string");
-  return (await within(asked, answerWithin)) ?? false;
-}
-
-/** Whether Bosh answers now, asked again every so often and when the browser says it's online. */
-function useBack(ask: () => Promise<boolean>): boolean {
-  const server = useQuery({
-    queryKey: ["offline", "reachable"],
-    queryFn: ask,
-    // On after it answers too, so a link that drops again says so.
-    refetchInterval: retryEvery,
-    retry: false,
-    // The browser may say it's offline: this is what finds out it isn't.
-    networkMode: "always",
-  });
-  const { refetch } = server;
-  useEffect(() => {
-    const online = () => void refetch();
-    window.addEventListener("online", online);
-    return () => window.removeEventListener("online", online);
-  }, [refetch]);
-  return server.data === true;
-}
-
-function Played({ profile }: { profile: string }) {
+function Played({ profile, online }: { profile: string; online: boolean }) {
   const { work } = useParams();
   return (
     <Suspense fallback={<section className="player" aria-busy="true" />}>
-      <OfflinePlayer profile={profile} work={work ?? ""} />
+      <OfflinePlayer profile={profile} work={work ?? ""} online={online} />
     </Suspense>
   );
 }
 
 export function OfflinePage(props: { ask?: () => Promise<boolean> }) {
   const { t } = useTranslation(["downloads", "shell"]);
-  const back = useBack(props.ask ?? reachable);
+  const back = useAnswers(props.ask);
   const last = lastHere();
   usePageTitle(t("downloads:title"));
   const page = (
@@ -97,7 +64,9 @@ export function OfflinePage(props: { ask?: () => Promise<boolean> }) {
   );
   return (
     <Routes>
-      {last && <Route path="/play/:work" element={<Played profile={last.profile} />} />}
+      {last && <Route path="/play/:work" element={<Played profile={last.profile} online={back} />} />}
+      {/* The online app's address for a download, opened again offline. */}
+      {last && <Route path="/play/:work/downloaded" element={<Played profile={last.profile} online={back} />} />}
       <Route path="/downloads" element={page} />
       <Route path="*" element={<Navigate to="/downloads" replace />} />
     </Routes>

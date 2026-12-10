@@ -28,6 +28,11 @@ export interface Opened {
   from?: { kind: "show" | "playlist" | "collection" | "box_set"; id: string; at?: number };
   /** Titles to put in Up next once it plays, in order: a list shuffled. */
   then?: string[];
+  /**
+   * Streamed in place of a download's player (downloads/DownloadedRoute.tsx):
+   * whether that was opened from a page here, so leaving goes back there.
+   */
+  back?: boolean;
 }
 
 /** The work playing, what opened it, and which opening this is: a new one starts afresh. */

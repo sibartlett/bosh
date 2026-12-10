@@ -183,7 +183,8 @@
     "originalOnly": "This server doesn't convert video, so the Original alone plays.",
     "smallerOnly": "Only the qualities that make this copy smaller are offered.",
     "asDownloaded": "{{size}}, as downloaded",
-    "onlyDownloaded": "Only the audio and subtitles downloaded with it."
+    "onlyDownloaded": "Only the audio and subtitles downloaded with it.",
+    "streamInstead": "Stream instead"
   },
   "details": {
     "methods": {
