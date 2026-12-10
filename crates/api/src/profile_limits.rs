@@ -358,8 +358,13 @@ pub(crate) async fn set_limits(
         return ApiError::invalid(invalid.field, invalid.why).into_response();
     }
     // An offline limit is for a profile held back otherwise: by an age
-    // limit, or a PIN (accounts.md#limits).
-    if limits.offline_days.is_some() && limits.age.is_none() && !asking.target.has_pin {
+    // limit, or a PIN (accounts.md#limits). One the profile kept by
+    // removing its own PIN stays until changed.
+    if limits.offline_days.is_some()
+        && limits.age.is_none()
+        && !asking.target.has_pin
+        && limits.offline_days != stored.offline_days
+    {
         return ApiError::invalid("offline_days", "limits.invalid.offlineWithoutLimit").into_response();
     }
     if !asking.admin

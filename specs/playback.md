@@ -1401,8 +1401,9 @@ the native apps. Jellyfin's apps only download files as they are
   ever. There's no "any device" download: each is for one device.
 - **The offline limit**: a profile with an age limit or
   a PIN may have one in its limits (`offline_days`: 1, 3, 7, 14 or 30;
-  none unless set, [accounts.md](accounts.md#limits); removing the PIN of a
-  profile without an age limit clears it). Each check-in then
+  none unless set, [accounts.md](accounts.md#limits); its main profile or an
+  administrator removing the PIN of a profile without an age limit
+  clears it; the profile removing its own doesn't). Each check-in then
   gives the device, for that profile's downloads, until when they play
   (`play_until`, that many days from the check-in); past it, they stay
   but don't play until the device checks in again. Without one

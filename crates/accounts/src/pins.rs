@@ -47,15 +47,19 @@ impl Accounts {
     }
 
     /// Removes a profile's PIN: by the profile itself, its account's main
-    /// profile, or an administrator. Its offline limit goes with it, unless
-    /// an age limit still holds it back.
+    /// profile, or an administrator. Removed by the main profile or an
+    /// administrator, its offline limit goes with it, unless an age limit
+    /// still holds it back; a profile removing its own keeps the limit its
+    /// main profile set (decided by the owner, #567).
     pub async fn remove_pin(&self, viewer: &SessionViewer, id: Uuid) -> Result<(), AccountsError> {
         self.reached_to_change(viewer, id).await?;
         let mut tx = self.inner.db.write().await?;
         sqlx::query!("UPDATE profiles SET pin_hash = NULL, pin_wrong = 0 WHERE id = ?1", id).execute(&mut *tx).await?;
         // An offline limit is for a profile held back: by a PIN, or an age
         // limit.
-        self.limits().pin_removed(&mut tx, id).await?;
+        if viewer.main || viewer.role.is_admin() {
+            self.limits().pin_removed(&mut tx, id).await?;
+        }
         tx.commit().await?;
         self.attempts().pins.forget(&id);
         Ok(())

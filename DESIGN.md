@@ -2418,9 +2418,10 @@ neither sends nor manages.
   in a few words.
 - **The main profile** has all three, always: the section shows them
   set and grayed, with no line under either switch, under one line with the lock, "Priya is the account’s
-  main profile, so has all three.", with an age limit too (its other
-  profiles' downloads are within its own limits). Administrators, having no limits,
-  have them too.
+  main profile, so has all three." But for managing: with any limit on
+  what it sees of its own (an age limit, libraries, labels), Manage
+  everyone's downloads shows held off, its line "Off while its own limits narrow what it sees." (decided by the owner, #567). Administrators' main profiles, having no limits,
+  have all three too.
 - **A whole member account, off**, by an administrator: on its main
   profile's limits (Settings → Users), the section opens with a switch,
   **Downloads for Priya's account**, "On: Priya, its main profile, has

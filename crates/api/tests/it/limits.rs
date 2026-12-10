@@ -878,6 +878,18 @@ async fn an_offline_limit_is_for_a_profile_held_back_by_an_age_limit_or_a_pin() 
     let (status, _) = s.limit_kid(json!({ "age": { "how": "age", "age": 8 }, "offline_days": 7 })).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(pin_removed(KID.profile).await, Some(7));
+
+    // The profile removing its own PIN keeps the limit (no `pin_removed`):
+    // it saves back unchanged, but isn't set anew without a PIN or an age.
+    let (status, _) = s.limit_kid(json!({ "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET pin_hash = NULL WHERE id = ?1").bind(KID.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, said) = s.limit_kid(json!({ "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::OK, "kept: {said}");
+    let (status, _) = s.limit_kid(json!({ "offline_days": 3 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
