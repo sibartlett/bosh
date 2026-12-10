@@ -35,8 +35,10 @@ export function useAccess(): Access {
   // Only read too: the control and the page ask for the devices.
   const devices = useQuery({ ...devicesQuery, enabled: false }).data;
   const self = devices?.devices.find((d) => d.id === deviceId());
-  // Not listed yet (it says what it is as Bosh opens): as the profile's limits will have it, any device.
-  const mayHere = self ? self.may_download : true;
+  // Not listed (it says what it is as Bosh opens, and Safari outside the Home Screen app isn't
+  // one that keeps downloads): allowed where the profile downloads on any device, as every one
+  // listed is; where it chose devices, a new one isn't among them.
+  const mayHere = self ? self.may_download : (devices?.devices ?? []).every((d) => d.kind === "app" || d.may_download);
   return { me, shows, keeps, why, mayHere, here: keeps === true && mayHere, page: shows };
 }
 

@@ -2079,9 +2079,11 @@ last opened Bosh, "(opened 3 weeks ago)", in its heading on Other
 devices, the Download menu's For, Activity's queue's device column and
 sentences on Downloads that name it ("Ready. It comes to iPhone · Bosh
 app (opened 3 weeks ago) the next time Bosh opens there."). Where that's
-the same too, each adds its place in the order they were added: "Android
-· Chrome (1st, opened this minute)", "Android · Chrome (2nd, opened this
-minute)" (`?twins=2#downloads/other`).
+the same too, each is numbered, and listed in that order, each keeping
+its number from one look to the next: "Android · Chrome (1st, opened
+this minute)", "Android · Chrome (2nd, opened this minute)"
+(`?twins=2#downloads/other`). Renaming one is what really tells them
+apart.
 
 **The space for downloads** (`index.html#settings/playback`): a
 **Downloads** section in Settings → Playback, after Video conversion,

@@ -199,7 +199,7 @@
   const longOf = (id) => devices[id].named || devices[id].name;
   const shortOf = (id) =>
     devices[id].named || (devices[id].app ? devices[id].name.replace(" · ", " on ") : devices[id].name.split(" · ")[0]);
-  // Where the times match too, by the order they were added: "2nd, opened this minute".
+  // Where the times match too, numbered (the client by id, so each keeps its number): "2nd, opened this minute".
   const nth = (n) => n + ({ 1: "st", 2: "nd", 3: "rd" }[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th");
   const twinNote = (id, of = longOf) => {
     if (!devices[id] || !Object.keys(devices).some((o) => o !== id && of(o) === of(id))) return "";
@@ -1106,8 +1106,14 @@
         return d.reason;
     }
   }
+  // In a device's ⋯ menu; This device's own Rename is a quiet button.
   const rename = (id) =>
     `<button type="button" data-dl-rename="${id}" aria-label="Rename ${esc(longName(id))}">${ic("pencil")}<span>Rename</span></button>`;
+  const renameHere = () =>
+    `<button type="button" class="btn quiet small" data-dl-rename="${here()}" aria-label="Rename ${esc(longName(here()))}">Rename</button>`;
+  // A menu's item gives focus to its ⋯ first, so the dialog it opens hands focus back there.
+  const toMore = (el) =>
+    el.closest(".dl-dev-menu") && document.querySelector(`[popovertarget="${el.closest(".dl-dev-menu").id}"]`)?.focus();
   const forget = (id) =>
     `<button type="button" class="dl-danger" data-dl-forget="${id}" aria-label="Remove ${esc(longName(id))}">${ic("trash")}<span>Remove</span></button>`;
   // Rename and Remove behind ⋯ at the end of a device's heading: lighter than its downloads.
@@ -1154,7 +1160,10 @@
   }
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-dl-forget]");
-    if (b) return askForget(b.dataset.dlForget);
+    if (b) {
+      toMore(b);
+      return askForget(b.dataset.dlForget);
+    }
     const yes = e.target.closest("[data-dl-forget-yes]");
     if (!yes) return;
     const id = yes.dataset.dlForgetYes;
@@ -1262,12 +1271,17 @@
     else delete d.named;
     setTimeout(() => {
       redraw(d.named ? `${before} is now ${d.named}.` : `${before} has its own name again.`, "");
-      document.querySelector(`[data-dl-rename="${id}"]`)?.focus();
+      (
+        document.querySelector(`[popovertarget="dl-more-${id}"]`) ?? document.querySelector(`[data-dl-rename="${id}"]`)
+      )?.focus();
     });
   };
   document.addEventListener("click", (e) => {
     const b = e.target.closest("[data-dl-rename]");
-    if (b) askRename(b.dataset.dlRename);
+    if (b) {
+      toMore(b);
+      askRename(b.dataset.dlRename);
+    }
     const def = e.target.closest("[data-dl-rename-default]");
     if (def) renamed(def.dataset.dlRenameDefault, "", def.closest("dialog"));
   });
@@ -1423,7 +1437,7 @@
     const pushHint =
       push === "blocked" ? "Blocked in this browser’s settings." : push === "refused" ? refusedWhy[refuse] || "" : "";
     const storage = `<section class="dl-storage" aria-labelledby="dl-storage-h"><h2 id="dl-storage-h" class="sr-only">Storage on this device</h2>
-          <div class="dl-device"><p><strong>${esc(longOf(here()))}</strong></p>${offline || !manager() ? "" : rename(here())}</div>
+          <div class="dl-device"><p><strong>${esc(longOf(here()))}</strong></p>${offline || !manager() ? "" : renameHere()}</div>
           <p class="dl-storage-line"><strong>${gb(used)}</strong> used by Bosh<span aria-hidden="true"> · </span><span class="dl-free-here${free < 2 ? " is-low" : ""}">${gb(free)} free</span></p>
           ${meter}
           ${dlParam === "unkept" ? `<p class="dl-unkept">This browser may remove downloads when the device is short of space.</p>` : ""}${

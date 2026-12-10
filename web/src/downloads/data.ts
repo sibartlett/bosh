@@ -228,7 +228,8 @@ export function hasTwin<D extends { id: string; name: string }>(
 
 /**
  * Another of the same name, told apart by when it last opened Bosh; where
- * that's the same too, by the order they were added (ids run in it).
+ * that's the same too, numbered: by id, so each keeps its number from one
+ * look to the next (there's no record of when a device was added).
  */
 function twinNote(d: DownloadDevice, devices: DownloadDevice[], of: (d: DownloadDevice) => string): string | null {
   if (!hasTwin(d, devices, of)) return null;

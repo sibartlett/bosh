@@ -154,7 +154,7 @@ test("in Safari on an iPhone, outside the Home Screen app, This device says how 
   }
 });
 
-test("devices whose names and last openings match are told apart by the order they were added, the time said once", async () => {
+test("devices whose names and last openings match are numbered, the same each time and listed in order, the time said once", async () => {
   const at = Date.now() - 2 * DAY;
   signedIn(alexMe, {
     "GET /api/v1/devices": () => ({
@@ -177,4 +177,34 @@ test("devices whose names and last openings match are told apart by the order th
   // Listed in that order, though the server listed the 2nd first.
   expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(first.closest("section")?.textContent).toContain("As it was when Bosh last opened there.");
+});
+
+test("in Safari on an iPhone, a profile that downloads only on chosen devices gets one list, saying where it downloads", async () => {
+  const ua =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile Safari/604.1";
+  Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => ua });
+  try {
+    signedIn(rileyMe, {
+      "GET /api/v1/devices": () => ({
+        status: 200,
+        body: {
+          devices: [
+            device(IPHONE, "iPhone · Bosh app", Date.now() - DAY, [], { may_download: false }),
+            device(IPAD, "iPad · Bosh app", Date.now() - DAY, [
+              { profile: RILEY, name: "Riley", count: 1, bytes: 1e9 },
+            ]),
+          ],
+          may_send: false,
+          may_manage: false,
+          chosen: [],
+        },
+      }),
+    });
+    start("/downloads");
+    expect(await screen.findByText("Paddington")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Keep downloads on this iPhone" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Other devices" })).toBeNull();
+  } finally {
+    Reflect.deleteProperty(navigator, "userAgent");
+  }
 });

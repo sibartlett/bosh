@@ -1183,7 +1183,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       (!props.access.here || d.id !== deviceId()) &&
       (server.mayManage || d.may_download || mine.some((x) => x.device === d.id)),
   );
-  // Twins whose names and last openings match are numbered in the order they were added: listed so.
+  // Twins whose names and last openings match are numbered (data.ts's twinNote): listed in that order.
   const at = new Map<string, number>();
   ids.forEach((d, i) => {
     const key = `${d.name}\n${ago(d.seen)}`;
@@ -1296,8 +1296,10 @@ function DeviceMenu(props: { name: string; onRename: () => void; onRemove: () =>
   const { t } = useTranslation("downloads");
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  // Focus to ⋯ first, so the dialog the item opens hands it back there as it closes.
   const pick = (then: () => void) => () => {
     setOpen(false);
+    trigger.current?.focus();
     then();
   };
   return (

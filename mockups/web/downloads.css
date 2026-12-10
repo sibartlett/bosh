@@ -1023,8 +1023,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   color: var(--color-muted);
 }
 
-/* Phones: a device's Rename and Remove go under its name, which keeps the line. */
-
 /* ---------- Who may download where (DL4c) ---------- */
 /* Mine or Everyone, for one who manages, at the title's end. */
 .dl-page .dl-head {

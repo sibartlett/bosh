@@ -371,8 +371,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: Other
   devices' headings (the line under each then leaves the time out), the
   Download menu's devices, Activity's queue, sentences that name them.
-  Where the times match too, each adds its place in the order they were
-  added (by id): "(2nd, opened this minute)".
+  Where the times match too, each is numbered by its id, so it keeps its
+  number from one look to the next, and Other devices lists them in that
+  order: "(2nd, opened this minute)". There's no record of when a device
+  was added to number them by.
 - **Who sees Rename, Remove and "remove once watched"**: only a profile that manages the account's downloads and
   devices, as the devices list says (`may_manage`); for the rest they
   aren't there, and the server refuses them anyway. Remove's question
