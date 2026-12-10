@@ -2218,7 +2218,7 @@
       "Verity",
       "2026 · 720p · 2.4 GB",
       "backdrops/6808034868.webp",
-      "Any of Jordan’s devices",
+      "Pixel · Chrome",
       "phone",
       "queued",
     ],

@@ -1334,7 +1334,8 @@ the native apps. Jellyfin's apps only download files as they are
   kept 30 days from its last check-in).
 - **The offline limit** (planned, DL4b): a profile with an age limit or
   a PIN may have one in its limits (`offline_days`, 1 to 30; none unless
-  set, [accounts.md](accounts.md#limits)). Each check-in then gives the
+  set, [accounts.md](accounts.md#limits); removing the PIN of a profile
+  without an age limit clears it). Each check-in then gives the
   device, for that profile's downloads, until when they play (that many
   days from the check-in); past it, they stay but don't play until the
   device checks in again. Without one, they play for as long as they're
@@ -1354,6 +1355,19 @@ the native apps. Jellyfin's apps only download files as they are
 - **Limits**: each profile up to 20 not yet on a device or ended at
   once; past it, a new one answers `limit_reached`. `on_device` ones
   don't count, so a season can live on a phone.
+- **Who may download where** (planned, decided in #492; DL4c's design):
+  a profile's three permissions ([accounts.md](accounts.md#downloads))
+  say which of the account's devices it may download to and whether it
+  may ask on one for another; a download for a device not allowed, or
+  for another with sending off, is refused. "Any device" goes: a
+  download is always for one device, and those already for any device
+  stay with whichever takes them. A device collects every profile's
+  downloads for it at its check-in, whichever profile is in use there.
+  Off is off for downloads of any kind: a Jellyfin app's download of a
+  file as it is is refused too. A Jellyfin app the account signs in to
+  is one of the devices a profile may be allowed (known from its
+  sign-in, "Swiftfin · iPad"), for its own downloads, never converted
+  ones.
 - **Access** is checked when it's asked for, at each check-in and when
   each chunk or subtitle is fetched: a profile that can no longer see
   the work or the copy's library, or whose limits no longer allow

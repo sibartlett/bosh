@@ -107,6 +107,15 @@
 }
 .adm .switch-row.is-locked .track {
   background: var(--color-well);
+  opacity: 0.55;
+}
+/* A switch held where it is says so beside its label, not by its color. */
+.adm .switch-row.is-locked .lsw-lock {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+  color: var(--color-muted);
 }
 .switch input:disabled:checked + .track {
   background: var(--color-tint);
@@ -568,6 +577,28 @@ a.prof-row:hover .nav-go {
   cursor: not-allowed;
   color: var(--color-ink-soft);
 }
+/* Downloads: where it downloads, then sending and managing. */
+.lim-dl-to {
+  margin: 8px 0 16px;
+}
+.lim-dl-to .hint {
+  margin: 4px 0 0 28px;
+}
+.lim .hint.is-caution {
+  color: var(--color-caution);
+}
+.lim-dl-main {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.lim-dl-main svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--color-muted);
+}
 .lim-how {
   margin-top: 16px;
 }
@@ -731,9 +762,9 @@ a.prof-row:hover .nav-go {
   max-width: 300px;
   margin-top: 12px;
 }
-/* The offline limit, under the Downloads switch it belongs to. */
+/* The offline limit, the Downloads section's last field. */
 .lim-offline {
-  margin: 16px 0 0 56px;
+  margin: 20px 0 0;
 }
 .lim-offline .control {
   max-width: 300px;
@@ -2805,4 +2836,11 @@ body.is-restoring {
 .qc-final,
 .qc-done p {
   text-wrap: pretty;
+}
+/* Jellyfin apps, under a small heading below the devices that keep Bosh's downloads. */
+.lim-dl-apps-h {
+  margin: 10px 0 2px 28px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-muted);
 }

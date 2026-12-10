@@ -1678,14 +1678,14 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
 
 Offline downloads ([web.md](specs/web.md#offline-downloads)): a
 converted copy kept inside the app, in the browser's private storage, to
-play with no server. Never a file handed to the device. Asked for on any
-device for the one that keeps it; the queue is the server's, and the
-control draws its state (`downloads.js`, `downloads.css`; **Mockup states →
+play with no server. Never a file handed to the device. Asked for on a
+device for itself or, where the profile may send them, for another; the
+queue is the server's, and the control draws its state (`downloads.js`, `downloads.css`; **Mockup states →
 Downloads**, its states by `?dl=…`).
 
 - **Where it shows**: a film's page, a season and an episode, where the
-  profile may download, the copy can be converted, and the address is
-  secure. At a plain `http://` address there's no Download and no
+  profile may download (its limits' Download on isn't Off; [Who may download where](#who-may-download-where)), the copy can
+  be converted, and the address is secure. At a plain `http://` address there's no Download and no
   Downloads page at all, rather than one that explains why
   (`?http=1#title/film-1538251548`).
 - **On a film's page** (`index.html#title/film-1538251548`): **Download**,
@@ -1716,23 +1716,54 @@ Downloads**, its states by `?dl=…`).
     bitrate and the length, tabular, at the end. The one suggested for
     this device is chosen, with a `tint` **Suggested** pill; the chosen
     row is `tint-soft` with a check.
-  - **For**: a select, this device first ("This device (MacBook Pro ·
-    Chrome)"), then the profile's other devices that can keep downloads
-    by the names they're known by, then **Any of my devices**. A device
-    that can't keep downloads isn't offered. Two with the same name
-    (`?twins=1`) each add when they last opened Bosh: "iPhone · Bosh app
-    (opened 2 hours ago)", "iPhone · Bosh app (opened 3 weeks ago)".
+  - **For**: only the devices this profile may download to. A select,
+    this device first ("This device (MacBook Pro · Chrome)") where it
+    keeps downloads and the profile may download here, then, where the
+    profile may send downloads, the account's other devices it may
+    download to, by the names they're known by, the first chosen. There's
+    no "any device": a download is always for one. One device alone is
+    said, not chosen: "For", then its name as plain text
+    (`?perm=here&dl=menu`). A device that can't keep downloads isn't
+    offered. Two with the same name (`?twins=1`) each add when they last
+    opened Bosh: "iPhone · Bosh app (opened 2 hours ago)", "iPhone · Bosh
+    app (opened 3 weeks ago)".
   - **Where this device can't**, the select starts on the first other
     device, and one line under it says why: "To keep downloads on this
     iPhone, add Bosh to your Home Screen." and **How** (to the Downloads
     page and its steps) in Safari, "This TV's browser can't keep
     downloads." on a TV, "This browser can't keep downloads." in one
-    without the storage (`?dl=safari`, at phone width).
+    without the storage (`?dl=safari`, at phone width). Where this
+    device could keep them but the profile may not download here, and it
+    may send: "Downloads to this MacBook Pro aren’t on for you; Simon can
+    turn them on." (the device by its short name, so it isn't read as the
+    one chosen in For; the main profile's name, left out for the main
+    profile itself; `?perm=send&dl=menu` as Alex).
+  - **Nowhere from here** (`?dl=menu` as Robin at phone width; `?tv&dl=menu`
+    as Robin): where the profile may not download here and may not send,
+    the menu holds no form, only why and where it can, beside the phone
+    (or TV, or browser) icon: "Downloads to this iPhone aren’t on for
+    you. Choose Download on MacBook Pro or iPad instead.", "This TV’s
+    browser can’t keep downloads. Choose Download on MacBook Pro or iPad
+    instead." (on "your phone, tablet or computer" where any device is
+    allowed), then
+    See all downloads; its head's button says **Done**. The control stays
+    on the title: the profile has downloads, just not here, and a control
+    gone on one device and there on another would look broken.
+  - **Refused** (`?dl=refuse-device`, `?dl=refuse-send`, as Alex): a menu
+    drawn before the profile's permissions changed sends a device it may
+    no longer download to, or sends at all once sending is off. The
+    server refuses it, and the menu stays open with a problem notice at
+    its head (`danger-soft`, the alert icon; announced once through the
+    status region): "iPhone · Bosh app isn’t one of your download devices
+    any more." or "Starting downloads from another device is off for you
+    now.", then what happened
+    and what's left to do, "Nothing was queued; choose again below." For
+    is redrawn with what's left, the first chosen (or Nowhere from
+    here's words, and "Nothing was queued." alone, when nothing is).
   - **Audio** and **Subtitles**, side by side, the profile's usual
     choices chosen.
-  - One `muted` line on room: "41 GB free on this device.", "iPad last had
-    63 GB free.", or for any of them, "The first of your devices to open
-    Bosh takes it."
+  - One `muted` line on room: "41 GB free on this device." or "iPad last
+    had 63 GB free."
   - **Download**, a full-width primary button. Done, the menu closes, the
     control shows Queued or Converting, and a status says "Tenet queued
     for this device."
@@ -1761,7 +1792,7 @@ Downloads**, its states by `?dl=…`).
   ("Downloaded", "Downloading 35%", "Queued").
 - **On a TV**: the same control and menu; a TV keeps nothing, so For
   starts on another device and the control says whose it is ("Queued
-  for iPhone").
+  for iPhone"). With sending off, the menu is Nowhere from here's.
 
 **The Downloads page** (`index.html#downloads`), a destination of its own:
 in the sidebar under My List and in the bottom bar after it, before Live
@@ -1776,19 +1807,40 @@ the list's measure (52rem); no lede.
 **Two tabs** under the title, the section links Activity's use: **This
 device** (`#downloads`, where the page opens) and **Other devices**
 (`#downloads/other`). Offline there's only This device, and where this
-device can't keep downloads only Other devices; neither has the tabs.
+device can't keep downloads, or the profile may not download here, only
+Other devices; neither has the tabs.
+
+**Mine or Everyone**, for a profile that manages the account's downloads
+(`?whose=everyone#downloads`): a two-part segmented control (the `seg` of
+Settings) at the title's end, on both tabs and where this device can't
+keep downloads, **Mine** unless chosen, kept for the visit. Everyone
+shows every profile's downloads, titles and all; each row's line then
+starts with whose it is, an 18px face (the profile's initial on its tone)
+and the name, "You" for the profile's own ("Alex · 1080p · 4.9 GB").
+Nobody else has the control: they see their own.
 
 **This device**:
 
 - **Its name**, at the head of the storage panel, semibold, with
-  **Rename** (quiet, small) at the end (Renaming a device, below). Offline, the name alone.
+  **Rename** (quiet, small) at the end for a profile that manages
+  (Renaming a device, below). Offline, and for anyone else, the name alone.
 
-- **Storage**: a `sunken` panel, "4.1 GB used by Bosh · 41 GB free" and an
+- **Storage**: a `sunken` panel, "18 GB used by Bosh · 41 GB free" and an
   8px meter of Bosh's part against what the browser says is free. Free
-  turns `caution` under 2 GB. Where the browser didn't promise to keep
+  turns `caution` under 2 GB. The device keeps every profile's downloads
+  for it (each sees only its own), so Bosh's part counts them all, split
+  where another profile's are here: the meter in parts, 2px of the
+  panel between them, and a key under it, each part a 10px square and
+  its figure, tabular. For a profile that manages, a part each, this
+  profile's first ("Yours 3.4 GB · Alex 12 GB · Robin 2.3 GB"); for
+  anyone else, two ("Yours 3.4 GB · Other profiles 15 GB"), whose titles
+  it never sees. Yours is `primary`; the others take the charts' steps
+  (`chart-2`, then `chart-1`; Other profiles `chart-1`). The meter's
+  name says it all for screen readers. Where the browser didn't promise to keep
   the site's storage, one line under it: "This browser may remove
   downloads when the device is short of space." (`?dl=unkept`).
-- **On this device**, with its count: films as rows; each show's season
+- **On this device**, with its count (the profile's own, or in Everyone
+  every profile's): films as rows; each show's season
   under a head (a 36px poster, the show, "Season 5 · 3 episodes · 3.0 GB"
   and **Remove season**). A row is a 96px still (a film's poster,
   centered in the same room) and the title ("S5 E1 · Bad Dates"), its
@@ -1796,7 +1848,10 @@ device can't keep downloads only Other devices; neither has the tabs.
   removed, here, from another device, or by a change in what the
   profile may see, carried out at the next check-in. The row plays it, its still showing the play mark
   on hover or focus, and the trash can at its end removes it at once
-  ("Remove S5 E1 · Bad Dates from this device"). Streaming
+  ("Remove S5 E1 · Bad Dates from this device"). Another profile's row,
+  in Everyone, doesn't play (it may be a title this profile doesn't
+  see); its trash can removes it, named whose ("Remove Alex’s Project
+  Hail Mary from this device"). Streaming
   still plays it while Bosh answers; the download is for when it
   doesn't.
 - **Installing, as a tip** (`?install=prompt`, `android`, `mac-safari`):
@@ -1829,16 +1884,24 @@ device can't keep downloads only Other devices; neither has the tabs.
   Offline it says "Cleared", "Made again when Bosh is reached." An
   episode here, outside its show's group, is named by its show and code
   ("Slow Horses · S5 E4"), its name first in the line under it ("Missiles
-  · Downloading…"). Short of room, the row says so and the free figure in
+  · Downloading…"). Another profile's download may be the one coming in,
+  unseen in Mine: the first of this profile's waiting then says
+  "Waiting · it downloads once another profile’s download is done"
+  ("…once Alex’s download is done" for one who manages; `?dl=behind`,
+  as Robin). Short of room, the row says so and the free figure in
   the storage panel turns `caution` (`?dl=room`).
 - **Failed**, kept 30 days: the still in gray, the reason in the row in
-  `danger`, then **Try again** (secondary, small) and ×. On phones the button goes and the row opens
+  `danger`, then **Try again** (secondary, small) and ×; another
+  profile's, in Everyone, × alone, as asking again is its own. On phones the button goes and the row opens
   its menu, which holds it.
 - **Remove downloads once watched**: a switch in the storage panel,
-  under Notify me, off unless turned on (`?watched=remove`). It's this
-  device's, kept by the server with the device: a download watched to
-  the end (into the end credits) here is removed from it, the next
-  episode's left alone. Not shown offline.
+  under Notify me, off unless turned on (`?watched=remove`), for a
+  profile that manages. It's this device's, kept by the server with the
+  device, for every profile's downloads here: a download watched to the
+  end (into the end credits) here is removed from it, the next episode's
+  left alone. For anyone else, where it's on, one line in its place:
+  "Downloads watched to the end are removed from this device." Not shown
+  offline.
 - **Trash can or ×** (the owner's call): a row's end button is a trash
   can (collections' `trash`, 20px in the same 44px target) where it
   deletes a download that's on a device, This device's rows and those on
@@ -1852,7 +1915,12 @@ device can't keep downloads only Other devices; neither has the tabs.
   downloads from this device?", what it frees, that they can be
   downloaded again while Bosh is reachable; Cancel and a filled danger
   **Remove 3 downloads**). One episode's dialog names its show: "Remove
-  Slow Horses S5 E1 from this device?". One row's trash can doesn't ask while Bosh is
+  Slow Horses S5 E1 from this device?". They remove what the page shows;
+  in Everyone, where that's more than one profile's, the dialog says
+  whose: "That frees 21 GB: 6 of yours, 2 of Alex’s and 1 of Robin’s."
+  In Mine, on a device holding other profiles' downloads too, the foot
+  says **Remove all of yours from this device**.
+  One row's trash can doesn't ask while Bosh is
   reachable; offline it does, since what's removed can't come back until
   then.
 - **None yet** (`?dl=empty`): the empty pattern, "Nothing downloaded yet."
@@ -1862,7 +1930,8 @@ device can't keep downloads only Other devices; neither has the tabs.
   ("Downloads are off for Kids.") and **Go to Home**.
 
 **Where this device can't keep downloads** (`?dl=safari` at phone width,
-`?tv`, `?dl=nokeep`): the same page, its entry in the same places, for
+`?tv`, `?dl=nokeep`), or the profile may not download here (as Robin at
+phone width): the same page, its entry in the same places, for
 following and removing what's on the account's other devices: Other
 devices alone, with no tabs, under a panel on this device. Nothing here
 is this device's, so there's no storage panel, no On this device, Coming
@@ -1886,33 +1955,46 @@ or Remove all, and rows don't open a menu or play.
   - **A browser without the storage, file writing, hashes or a service
     worker**: a browser icon, "This browser can't keep downloads", "Open
     Bosh in a current Chrome, Edge, Firefox or Safari to keep them here.
-    Download on a title still sends one to your other devices."
+    Download on a title still sends one to your other devices." (the
+    last sentence only where the profile may send).
+  - **A device the profile may not download to** (it could keep them):
+    the phone icon, "Downloads to this iPhone aren’t on for you", then
+    where it may: "You download on MacBook Pro or iPad. Choose Download
+    there.", or, where it may send, "Choose Download on a film or an
+    episode to send it to MacBook Pro or iPad." With no device at all
+    chosen: "Simon chooses the devices you download to." No steps, and
+    no ask: it's the main profile's to change, in the profile's limits.
+  - On a TV with sending off, the TV's line becomes "Choose Download on
+    MacBook Pro or iPad instead." (or "your phone, tablet or computer").
 **Other devices** (`#downloads/other`, `?twins=1` for two of one
-name): every one of the profile's other devices that keeps downloads,
-with all it holds, as it was at its last check-in. A device checks in
+name): the account's other devices that keep downloads (they're the
+account's, not a profile's), with what each holds of this profile's
+(every profile's, in Everyone), as it was at its last check-in. A
+profile that manages sees every one; anyone else, those it may download
+to and any holding its downloads (Robin: the iPad). A device checks in
 only when Bosh opens there (nothing does in the background on an iPhone
 or iPad), so each device's line says so.
 
 - **Each device**, a section of its own: its name ("iPhone · Bosh app",
   or the one it was given) at `subheading` with its count, and at the
-  end **Rename** and **Remove** (quiet, small; Remove in `danger`; on
-  phones, under the name), a `muted` line on when it last checked in
+  end, for a profile that manages, **Rename** and **Remove** (quiet,
+  small; Remove in `danger`; on phones, under the name), a `muted` line on when it last checked in
   ("As it was when Bosh last opened there, 2 hours ago.", "…, 3 weeks
   ago."), which also tells two of one name apart, then its rows in every state: what's moving first (coming
   in, short of room, ready, converting, queued, cleared), then what's on
-  it, then failed. A device with none says "No downloads."
-  **Any of your devices** comes last, its line "The first of your
-  devices to open Bosh takes these."
+  it, then failed. A device with none says "No downloads." There's no
+  "Any of your devices" group: a download is always for one device.
 - **A row** is the page's row, with the device left out of its words, as
   the heading says it: "Queued on the server", "Converting 42% · about
   12 min" and "Downloading 35%" with the thin bar,
-  "Ready · it comes when Bosh opens there" ("Ready" alone under Any of
-  your devices, whose line says the rest), "Cleared before it came ·
+  "Ready · it comes when Bosh opens there", "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
   a failure's reason in `danger`. Episodes name their show. × at the end cancels one under
   way or clears one ended; the trash can removes one that's there (the
   device does it when it next checks in); each named with the device
-  ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"). It doesn't ask, but the row stays until the page is left:
+  ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"), and
+  whose where it's another profile's, in Everyone ("Remove Robin’s Shrek
+  from iPad"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
   goes when Bosh opens there" for one on its device, "Removed" for one
   ended), and **Undo** (quiet, small) where the button was,
@@ -1926,13 +2008,14 @@ or iPad), so each device's line says so.
   replaces the list, "Simon's server
   can't be reached, so your devices' downloads can't be shown."
 - **None yet** (`?tv&dl=empty`): under the panel, one `muted` line, "None
-  of your devices has downloads yet." The panel already says how to send
+  of your devices has downloads yet." ("None of the account’s devices
+  has downloads yet." in Everyone). The panel already says how to send
   one.
 - **TV**: the same, at the TV's sizes, the × holding focus ringed. A TV
   icon (a screen on two feet) in the panel.
 
-**Renaming a device**: **Rename**, on This device's name or a device's
-heading, opens a small dialog, "Rename this device" (or "Rename iPad ·
+**Renaming a device**, for a profile that manages: **Rename**, on This
+device's name or a device's heading, opens a small dialog, "Rename this device" (or "Rename iPad ·
 Bosh app"), with one field, **Name**, holding the current name, its
 own as the placeholder; 40 characters at most, spaces run together.
 Save keeps it; empty, or the device's own name, goes back to the
@@ -1943,13 +2026,37 @@ device's own name, sent at each check-in, doesn't replace it. It shows
 wherever the device is named: the Download menu, these headings,
 Activity's queue.
 
-**Removing a device**: **Remove** on a device's heading asks first, in
-a dialog: "Remove iPad · Bosh app?", "Its 4 downloads end, and go from
-it the next time Bosh opens there. If Bosh opens there again, it's
-added as a new device.", Cancel and a filled danger **Remove device**.
+**Removing a device**, for a profile that manages: **Remove** on a
+device's heading asks first, in a dialog: "Remove iPad · Bosh app?",
+then what ends, every profile's, as removing it ends them all: "Its 10
+downloads end: 4 of yours and 6 of Robin’s. They go from it the next
+time Bosh opens there." (`?whose=everyone#downloads/other`, Remove on
+the iPad), "Its 4 downloads end, and go from it the next time Bosh opens
+there." when all are this profile's, "Its 6 downloads end, all Robin’s,
+and go…" when none are; then "If Bosh opens there again, it's added as
+a new device.", and, for each profile that downloads only on chosen
+devices among them this one, what it's left with: "Robin then downloads
+only on MacBook Pro." (or "…nowhere, until Simon chooses a device."),
+as the device comes back new, on nobody's list. Cancel and a filled
+danger **Remove device**. It counts every profile's whether Mine or
+Everyone is showing.
 Its section goes, and the status says "Removed iPad · Bosh app." A
 device unseen for a year with nothing waiting for it is forgotten by
 itself.
+
+**Jellyfin apps**, for a profile that manages, last on Other devices
+and quiet: a heading with the count, the line "They keep downloads of
+their own, so none show here.", then a hairline row for each app the
+account signs in to, a 20px `muted` phone or TV icon, its name
+("Swiftfin · iPad", weight 500) and "Last used yesterday", then
+**Rename** and **Remove**, as a device's heading has them. They never
+hold Bosh's converted downloads, so neither tab lists them otherwise,
+and a profile that doesn't manage never sees them here; they're there to
+be chosen in a profile's limits. Renaming is a device's. Removing signs
+the app out, as ending it in Apps and devices does: "Remove Swiftfin ·
+iPad?", "Swiftfin on iPad is signed out. If it signs in again, it’s
+added as a new device. Robin then downloads only on MacBook Pro and
+iPad." (`?whose=everyone#downloads/other`).
 
 **Two devices with one name**, until one is renamed: each adds when it
 last opened Bosh, "(opened 3 weeks ago)", in the Download menu's For,
@@ -2182,16 +2289,11 @@ and Add a profile dialogs each say the other exists.
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
 for an account's main profile (`#account/profiles/kids`): the same editor
 in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
-away from home, conversion, subtitles, downloads); Live TV. Every change
+away from home, conversion, subtitles); Downloads; Live TV. Every change
 saves on its own and says "Saved".
 
-- **Downloads**, in Playing: a switch, "Download films and episodes"
-  ("Smaller copies, kept on a phone, tablet or computer to watch without
-  Bosh."). On, for a profile with an age limit or a PIN, a select under
-  it, **Downloads play without Bosh for**: "As long as they're kept"
-  (unless set), 1, 3, 7, 14 or 30 days, with the hint "From the device's
-  last time with Bosh; then they wait until it reaches Bosh again."
-  (`#settings/users/a/simon/robin`, set to 7 days).
+- **Downloads**, a section of its own: the three permissions and the
+  offline limit ([Who may download where](#who-may-download-where)).
 
 - **Age limit**: a segmented choice (No limit, A rating, An age, A
   birthday). All three come down to an age, and a readout under it says so
@@ -2257,8 +2359,87 @@ focus stays on it). The lists are
   narrows them). The summary names three groups and counts the rest:
   "Live TV: only US Sport, UK News, Kids and 9 more groups".
 - **On a phone** (one column, What Kids sees above the editor), a line of
-  links under the panel jumps to Libraries · Age · Labels · Playing · Live
-  TV.
+  links under the panel jumps to Libraries · Age · Labels · Playing ·
+  Downloads · Live TV.
+
+#### Who may download where
+
+Three permissions, part of a profile's limits, in the editor's
+**Downloads** section (`#account/profiles/robin`, `/alex`, `/kids`; an
+administrator's `#settings/users/a/priya/priya` for a main profile). Set
+by the account's main profile for its other profiles, and by
+administrators for any account. Only they open the editor, so a profile
+that manages without being the main profile never gives managing (the
+server refuses it too). A new profile downloads on any device, and
+neither sends nor manages.
+
+- **Download on**: a radio list, as Libraries' is drawn, straight under
+  the section's heading, with no visible legend ("Download on" only for
+  screen readers). **Off** (no downloads of any kind, none in Jellyfin
+  apps either, and no Downloads page); **Any device** (devices added
+  later too); **Only these devices** ("Not devices added later"), which
+  opens the account's devices that keep downloads as checkboxes, each
+  with its name and "Last opened Bosh 2 hours ago" ("Opened 3 weeks ago"
+  beside another of its name), all checked as it's chosen. Under a small
+  `muted` **Apps** subheading below them, the Jellyfin apps the account
+  signs in to, each by the app and the device it's on, "Swiftfin ·
+  iPad", with "Last used yesterday": ticked, the profile may download in
+  that app there too (Robin, on the iPad and in Swiftfin on it). None checked reads as Off, and says so in
+  `caution`: "None chosen, so Robin can’t download." With no device yet,
+  one line: "None of the account’s devices keeps downloads yet. Each one
+  shows here once Bosh opens on it." Off takes the profile's Downloads
+  entry and every Download control with it.
+- **Start downloads from another device**: a switch, with no line under it
+  while it can be changed: on, Download on one device may be for another
+  among those above. Off, a profile downloads only to
+  the device it's on. Held off, and grayed, while the first is Off:
+  "Needs downloading on at least one device."
+- **Manage everyone’s downloads**: a switch, with a line only when it
+  can't be changed: on, the profile sees and removes every profile's
+  downloads, renames and removes devices, and chooses which remove
+  downloads once watched. Never for a profile with any limit on what it
+  sees, its own or its main profile's (an age limit, only some
+  libraries, labels hidden or shown only): held off and grayed, with the
+  lock and the line "Not with viewing limits." (Robin, Kids; Alex once
+  limited to some libraries). Setting such a
+  limit turns it off; taking the limit off doesn't turn it back on. Held
+  off too while the first is Off, with the same line as sending.
+- **Held where it is**, a switch is grayed, its track faded, with a
+  16px lock after its label ("can't be changed" for screen readers), so
+  it never reads as one simply off; its line, when it has one, says why
+  in a few words.
+- **The main profile** has all three, always: the section shows them
+  set and grayed, with no line under either switch, under one line with the lock, "Priya is the account’s
+  main profile, so has all three.", with an age limit too (its other
+  profiles' downloads are within its own limits). Administrators, having no limits,
+  have them too.
+- **A whole member account, off**, by an administrator: on its main
+  profile's limits (Settings → Users), the section opens with a switch,
+  **Downloads for Priya's account**, "On: Priya, its main profile, has
+  all three, and chooses for its other profiles." Off ("Off for every
+  profile on it: no downloads of any kind."), the main profile's three
+  show held off, each line "Off for Priya's account.", and so do every
+  other profile's, under the lock line "Downloads are off for Priya's
+  account, so for all its profiles." (`?dlaccount=off`).
+- **The offline limit** follows, unchanged, for a profile with an age
+  limit or a PIN whose downloads aren't Off: **Play offline for**, "As
+  long as they're kept" (unless set), 1, 3, 7, 14 or 30 days, with no
+  hint (Robin, set to 7 days): counted from the device's last time with
+  Bosh, after which they wait until it reaches Bosh again. Removing
+  the PIN of a profile without an age limit clears it, as there's then
+  nothing for it to hold to.
+- **What Robin sees** says them in one line, with the download icon:
+  "Downloads on MacBook Pro and iPad only.", "Downloads on any device,
+  and starts them from another device. Manages everyone’s downloads."
+  (Alex), "No downloads." (Kids).
+
+What each profile then meets: the Download menu offers only the devices
+it may download to ([Downloads](#downloads), For, Nowhere from here and
+Refused); Downloads shows its own, with Mine or Everyone, Rename, Remove
+device and Remove downloads once watched only for a profile that
+manages. The mockup's household: Simon is the main profile (all three);
+Alex was given sending and managing; Robin, rated 15, downloads on the
+MacBook and the iPad only; Kids has downloads off.
 
 ### Shown once
 
@@ -2493,7 +2674,7 @@ fails, and someone starting to play.
   History's columns: when it was asked, the 52px still, the title in
   semibold with its year or episode, size and file size under it, the
   person's picture and name, the device with its icon ("iPhone · Bosh
-  app", "Any of Jordan's devices"; two of one person's with one name add
+  app", "Pixel · Chrome"; two of one person's with one name add
   when each last opened Bosh, "iPhone · Bosh app (opened 3 weeks ago)",
   `?twins=1`), and where it is, the widest column:
   a word or two at weight 500 ("Queued", "Converting · 42 %",
