@@ -1892,7 +1892,14 @@ impl Downloads {
         }
         tx.commit().await?;
         if let Some(file) = row.file {
-            self.release(file).await?;
+            // One its device couldn't collect may be what's wrong (a chunk
+            // that never matched its hash): not kept, so asking again makes
+            // it afresh.
+            if reported == Reported::Failed && matches!(state, State::Ready | State::Collecting) {
+                self.discard(file).await?;
+            } else {
+                self.release(file).await?;
+            }
         }
         self.changed(row.profile, vec![download]);
         Ok(())
@@ -2220,8 +2227,8 @@ fn offered(copy: &CopyToPlay) -> Result<MediaInfo, &'static str> {
 }
 
 /// The file made for `plan`, or a new one queued: its id and state. One
-/// kept since its downloads were collected is taken as it is; one that
-/// failed is tried again.
+/// kept since its downloads were collected is taken as it is, unless the
+/// copy's file changed since; one that failed is tried again.
 async fn find_or_make_file(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     context: &context::Context,
@@ -2230,7 +2237,11 @@ async fn find_or_make_file(
 ) -> Result<(Uuid, State), DbError> {
     let size = plan.size.as_str();
     let found = sqlx::query!(
-        r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool" FROM download_files
+        r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool",
+                  source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                                 FROM copy_parts p JOIN files s ON s.id = p.file_id
+                                 WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS "changed!: bool"
+           FROM download_files f
            WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4"#,
         plan.copy,
         size,
@@ -2239,6 +2250,16 @@ async fn find_or_make_file(
     )
     .fetch_optional(&mut **tx)
     .await?;
+    // A kept file made from what the copy's file no longer is (replaced,
+    // or written again) isn't taken: its row goes, what was made of it
+    // with the clear-up's strays, and it's made again.
+    let found = match found {
+        Some(row) if row.kept && row.changed => {
+            sqlx::query!("DELETE FROM download_files WHERE id = ?1", row.id).execute(&mut **tx).await?;
+            None
+        }
+        found => found,
+    };
     match found {
         Some(row) if row.state == "failed" => {
             sqlx::query!(

@@ -192,8 +192,10 @@ impl Downloads {
             }
             // The data folder's disk is nearly full: it stops.
             looks = looks.wrapping_add(1);
-            if looks.is_multiple_of(ROOM_EVERY) && !self.room_for(0, Room::Low).await.map_err(retry)?.0 {
-                return self.stopped_for_room(job, &transcoder, &id, file).await;
+            if looks.is_multiple_of(ROOM_EVERY)
+                && let Some(stopped) = self.unless_room(job, &transcoder, &id, file, 0).await
+            {
+                return stopped;
             }
             let status = match transcoder.conversion(&id).await {
                 Ok(status) => {
@@ -224,8 +226,9 @@ impl Downloads {
                 ConversionState::Done => {
                     // Taking it mustn't fill the disk: the transcoder's
                     // copy is often on the same one.
-                    if !self.room_for(status.size.unwrap_or(0), Room::Low).await.map_err(retry)?.0 {
-                        return self.stopped_for_room(job, &transcoder, &id, file).await;
+                    if let Some(stopped) = self.unless_room(job, &transcoder, &id, file, status.size.unwrap_or(0)).await
+                    {
+                        return stopped;
                     }
                     break;
                 }
@@ -250,6 +253,31 @@ impl Downloads {
         job.item_done(file);
         tracing::info!(%file, bytes, "a converted download was made");
         Ok(Done::Finished)
+    }
+
+    /// While converting: unless the data folder's disk has room for
+    /// `adding` more bytes above nearly full, once kept files go, the
+    /// conversion stops (`Some`, how). One that can't tell stops too, so
+    /// it's never left running in the transcoder.
+    async fn unless_room(
+        &self,
+        job: &JobCx,
+        transcoder: &Transcoder,
+        id: &str,
+        file: Uuid,
+        adding: u64,
+    ) -> Option<Result<Done, JobError>> {
+        match self.room_for(adding, Room::Low).await {
+            Ok((true, _)) => None,
+            Ok((false, _)) => Some(self.stopped_for_room(job, transcoder, id, file).await),
+            Err(err) => {
+                let _ = transcoder.delete_conversion(id).await;
+                Some(match self.queued_again(file).await {
+                    Ok(()) => Err(retry(err)),
+                    Err(again) => Err(retry(again)),
+                })
+            }
+        }
     }
 
     /// The data folder's disk is nearly full: the conversion stops, its
@@ -499,7 +527,10 @@ impl Downloads {
         let mut tx = self.db().write().await?;
         let kept = sqlx::query!(
             "UPDATE download_files SET state = 'ready', progress = 1, bytes = ?2, chunks = ?3, subtitles = ?4,
-                 ready = ?5, error = NULL
+                 ready = ?5, error = NULL,
+                 source = (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                           FROM copy_parts p JOIN files s ON s.id = p.file_id
+                           WHERE p.copy_id = download_files.copy_id ORDER BY p.position LIMIT 1)
              WHERE id = ?1",
             file,
             bytes,

@@ -106,11 +106,14 @@ impl Downloads {
         for file in stale {
             files += usize::from(self.evict(file).await?.is_some());
         }
-        // Kept long enough, or its copy gone (and with it the copy's
-        // parts): another download can't take it.
+        // Kept long enough, its copy gone (and with it the copy's parts),
+        // or its copy's file changed since: another download can't take it.
         let done_with: Vec<Uuid> = sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM download_files f WHERE kept IS NOT NULL
-                 AND (kept < ?1 OR NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = f.copy_id))"#,
+                 AND (kept < ?1 OR source IS NOT (
+                     SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                     FROM copy_parts p JOIN files s ON s.id = p.file_id
+                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1))"#,
             now.saturating_sub(KEPT_MS)
         )
         .fetch_all(self.db().read())
@@ -244,7 +247,7 @@ impl Downloads {
         let budget = self.inner.playback.settings().conversions_budget();
         let fits = |held: u64| held == 0 || held.saturating_add(bytes) <= budget;
         let files = sqlx::query!(
-            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64",
+            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64", f.kept IS NOT NULL AS "kept!: bool",
                       EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
                           AND d.fetched >= ?1) AS "fetching!: bool"
                FROM download_files f WHERE f.state = 'ready'
@@ -265,7 +268,10 @@ impl Downloads {
         }
         let mut went = 0;
         for file in files.iter().filter(|f| !f.fetching) {
-            if let Some(freed) = self.evict(file.id).await? {
+            // A kept file a download took meanwhile is needed again, and
+            // stays: `discard` lets go only what nothing needs.
+            let freed = if file.kept { self.discard(file.id).await? } else { self.evict(file.id).await? };
+            if let Some(freed) = freed {
                 went += 1;
                 held = held.saturating_sub(freed);
                 if fits(held) {
@@ -278,21 +284,30 @@ impl Downloads {
 
     /// Whether the data folder's disk has at least `wanted` room once
     /// `adding` more bytes are written there, letting kept files go, oldest
-    /// kept first, until it does or none is left; and how many went.
+    /// kept first, until it does; and how many went. None goes unless
+    /// letting them all go would be room enough. The disk is measured once:
+    /// some file systems free what's removed only later.
     pub(super) async fn room_for(&self, adding: u64, wanted: Room) -> Result<(bool, usize), DbError> {
-        if self.room(adding).await >= wanted {
+        let space = self.space().await;
+        if room_of(space, adding, 0) >= wanted {
             return Ok((true, 0));
         }
-        let kept: Vec<Uuid> = sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM download_files WHERE kept IS NOT NULL ORDER BY kept, id"#
+        let kept = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", IFNULL(bytes, 0) AS "bytes!: i64" FROM download_files
+               WHERE kept IS NOT NULL ORDER BY kept, id"#
         )
         .fetch_all(self.db().read())
         .await?;
-        let mut went = 0;
+        let all: u64 = kept.iter().map(|k| u64::try_from(k.bytes).unwrap_or(0)).sum();
+        if room_of(space, adding, all) < wanted {
+            return Ok((false, 0));
+        }
+        let (mut freed, mut went) = (0u64, 0);
         for file in kept {
-            if self.discard(file).await?.is_some() {
+            if let Some(bytes) = self.discard(file.id).await? {
                 went += 1;
-                if self.room(adding).await >= wanted {
+                freed = freed.saturating_add(bytes);
+                if room_of(space, adding, freed) >= wanted {
                     return Ok((true, went));
                 }
             }
@@ -301,18 +316,18 @@ impl Downloads {
     }
 
     /// Room on the data folder's disk, where `conversions/` is, once
-    /// `adding` more bytes are written there: enough where it can't be read.
-    pub(super) async fn room(&self, adding: u64) -> Room {
-        self.room_after(adding, 0).await
+    /// `adding` more bytes are written there and `freeing` removed: enough
+    /// where it can't be read.
+    pub(super) async fn room_after(&self, adding: u64, freeing: u64) -> Room {
+        room_of(self.space().await, adding, freeing)
     }
 
-    /// As [`Downloads::room`], with `freeing` more bytes gone from there
-    /// first.
-    pub(super) async fn room_after(&self, adding: u64, freeing: u64) -> Room {
+    /// The free space and size of the disk `conversions/` is on, or the
+    /// data folder before its first file; `None` where it can't be read.
+    async fn space(&self) -> Option<(u64, u64)> {
         let folder = self.inner.folder.clone();
         let measure = self.inner.disk.get().cloned();
-        // Before its first file, the data folder it's in.
-        let space = tokio::task::spawn_blocking(move || {
+        tokio::task::spawn_blocking(move || {
             let path = folder.ancestors().find(|p| p.exists())?;
             match measure {
                 Some(measure) => measure(path),
@@ -321,12 +336,7 @@ impl Downloads {
         })
         .await
         .ok()
-        .flatten();
-        match space.map(|(free, total)| (free.saturating_add(freeing).saturating_sub(adding), total)) {
-            Some((free, total)) if machine::nearly_full(free, total) => Room::NearlyFull,
-            Some((free, total)) if machine::low(free, total) => Room::Low,
-            _ => Room::Enough,
-        }
+        .flatten()
     }
 
     /// Files in `conversions/` no row names: left by a crash, or by a row
@@ -391,6 +401,16 @@ fn summary(cleared: Cleared) -> String {
     .flatten()
     .collect();
     parts.join(", ")
+}
+
+/// The room a disk with `space` (free, total) has once `adding` more
+/// bytes are written and `freeing` removed: enough where it can't be read.
+fn room_of(space: Option<(u64, u64)>, adding: u64, freeing: u64) -> Room {
+    match space.map(|(free, total)| (free.saturating_add(freeing).saturating_sub(adding), total)) {
+        Some((free, total)) if machine::nearly_full(free, total) => Room::NearlyFull,
+        Some((free, total)) if machine::low(free, total) => Room::Low,
+        _ => Room::Enough,
+    }
 }
 
 /// About how big a converted file of `duration_ms` at `video_kbps` is, in

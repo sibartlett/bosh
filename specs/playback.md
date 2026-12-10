@@ -1331,7 +1331,8 @@ the native apps. Jellyfin's apps only download files as they are
   for any profile or device, takes the existing file, or waits on the
   conversion already queued for it, raised to the higher class of the
   two. Once no download needs it (each `on_device` or ended: collected,
-  canceled, removed with its device), it's kept, so the same for another
+  canceled, removed with its device; not one its device reported it
+  couldn't collect, which may be what's wrong), it's kept, so the same for another
   device (one sent to the wrong device, then to the right one) is `ready`
   at once, with no second conversion; it's kept within the budget, at
   most 30 days, and goes first when room is needed (Clearing up, below;
@@ -1478,7 +1479,10 @@ the native apps. Jellyfin's apps only download files as they are
   - **Kept files**: a file kept once no download needs it (One file per
     kind, above) goes 30 days after it was last needed, or at the next
     clear-up once its copy is gone (its work gone, or its file gone
-    missing for a day, [scanning.md](scanning.md#finding-changes)). A
+    missing for a day, [scanning.md](scanning.md#finding-changes)) or
+    its copy's file has changed since it was made (another size or time:
+    replaced, or written again), which a download asked meanwhile doesn't
+    take, having it made again. A
     download that takes it needs it again, and it's no longer kept;
     removing a download from a device, or the device, never lets it go
     sooner.
@@ -1497,8 +1501,8 @@ the native apps. Jellyfin's apps only download files as they are
     hour.
   - **Disk space**: below the data folder's first disk-space threshold,
     kept files go, the oldest kept first, until it's above it again, at
-    each clear-up and before a conversion starts; only then do new
-    conversions wait. Below 1 GB (or the first threshold, where that's
+    each clear-up and before a conversion starts, none unless letting
+    them all go would be enough; only then do new conversions wait. Below 1 GB (or the first threshold, where that's
     less), kept files go the same, then one under way stops, back to
     `queued`, and its people are told
     by `conversion_changed` ([ops.md](ops.md#disk-space)). A file a

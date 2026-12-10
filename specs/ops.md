@@ -708,9 +708,8 @@ As Pley's: after scans that removed something, once a day, and on demand
   days after it's ready, its downloads waiting for their device.
   `conversions/` keeps to its budget (Settings → Playback, 50 GB unless
   set), kept files going first, then the oldest file no device is
-  fetching; a download on a device that
-  hasn't checked in for 30 days expires, and one that ended is removed 30
-  days after. This runs every hour, apart from the rest
+  fetching; a device unseen for a year is forgotten, with what it held,
+  and a download that failed is removed 30 days after. This runs every hour, apart from the rest
   ([playback.md](playback.md#converted-downloads)).
 - Uploaded subtitles go when their file's copy goes (a day after the
   file goes missing; [scanning.md](scanning.md#finding-changes)).

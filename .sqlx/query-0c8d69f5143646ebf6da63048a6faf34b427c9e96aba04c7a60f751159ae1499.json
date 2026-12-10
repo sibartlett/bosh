@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET state = 'ready', progress = 1, bytes = ?2, chunks = ?3, subtitles = ?4,\n                 ready = ?5, error = NULL,\n                 source = (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')\n                           FROM copy_parts p JOIN files s ON s.id = p.file_id\n                           WHERE p.copy_id = download_files.copy_id ORDER BY p.position LIMIT 1)\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "0c8d69f5143646ebf6da63048a6faf34b427c9e96aba04c7a60f751159ae1499"
+}

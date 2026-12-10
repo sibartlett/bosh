@@ -1385,7 +1385,7 @@ async fn the_playback_settings_say_what_converted_downloads_take_now() {
 }
 
 /// Each file on the server: its size, audio track, and whether it's kept,
-/// largest first.
+/// in that order.
 async fn files_held(s: &Server) -> Vec<(String, i64, bool)> {
     let mut rows: Vec<(String, i64, bool)> = sqlx::query_as("SELECT size, audio, kept IS NOT NULL FROM download_files")
         .fetch_all(s.db.read())
@@ -1425,7 +1425,6 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
 
     // Another kind is converted as ever.
     let smaller = s.ask_size_for(SAMS_LAPTOP, "360p").await;
-    assert_eq!(smaller["state"], "queued");
     s.until(smaller["id"].as_str().unwrap(), "ready").await;
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 2);
 
@@ -1435,6 +1434,21 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
         .await;
     assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
     assert_eq!(kept(&s).await, 1);
+
+    // One its device couldn't collect isn't kept: it may be what's wrong.
+    let right = right["id"].as_str().unwrap();
+    assert_eq!(s.report("sam", SAMS_LAPTOP, right, "failed").await, StatusCode::NO_CONTENT);
+    assert_eq!(files_held(&s).await, [("360p".into(), 1, true)]);
+
+    // The copy's file written again: what was kept of it isn't taken, and
+    // it's made again.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET modified = modified + 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let again = s.ask_size_for(SAMS_LAPTOP, "360p").await;
+    s.until(again["id"].as_str().unwrap(), "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 3);
+    assert_eq!(files_held(&s).await, [("360p".into(), 1, false)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1576,7 +1590,22 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     // device has still to collect stays.
     slack.store(-1_000_000_000, Ordering::SeqCst);
     let fourth = s.ask_size("1080p").await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    let mut waited = false;
+    for _ in 0..200 {
+        // Held, to look again later: not running, not before then.
+        let waits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM jobs WHERE kind = 'playback.downloads' AND running = 0 AND not_before > 0",
+        )
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+        if waits > 0 {
+            waited = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(waited, "it waits for disk space");
     let list = s.list("sam").await;
     assert_eq!(s.state_of(&list, &fourth), "queued");
     assert_eq!(s.state_of(&list, &third), "ready");

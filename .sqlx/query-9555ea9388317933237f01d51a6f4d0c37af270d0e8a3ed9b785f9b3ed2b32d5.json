@@ -1,0 +1,47 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\", IFNULL(f.bytes, 0) AS \"bytes!: i64\", f.kept IS NOT NULL AS \"kept!: bool\",\n                      EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'\n                          AND d.fetched >= ?1) AS \"fetching!: bool\"\n               FROM download_files f WHERE f.state = 'ready'\n               ORDER BY f.kept IS NULL, f.kept, IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id\n                                    AND d.state IN ('ready', 'collecting')), f.ready), f.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "bytes!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "kept!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "fetching!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9555ea9388317933237f01d51a6f4d0c37af270d0e8a3ed9b785f9b3ed2b32d5"
+}
