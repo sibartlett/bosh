@@ -2385,6 +2385,10 @@ async fn the_audio_a_profile_wants_is_the_sources_default_and_what_plays() {
             tx.commit().await.unwrap();
         }
     };
+    let made_in = |language: &str| {
+        let sql = "UPDATE works SET details = json_set(details, '$.original_language', ?1) WHERE kind = 'show'";
+        set(sql, language.to_owned())
+    };
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE files SET probe = ?2 WHERE id = ?1")
         .bind(file)
@@ -2413,13 +2417,11 @@ async fn the_audio_a_profile_wants_is_the_sources_default_and_what_plays() {
     assert_eq!(played_default().await, Some(2));
     // Made in Japanese, which the file hasn't: the profile's German, which
     // it hasn't either: the file's default.
-    set("UPDATE works SET details = json_set(details, '$.original_language', ?1) WHERE kind = 'show'", "ja".into())
-        .await;
+    made_in("ja").await;
     assert_eq!(item_default().await, Some(1));
     assert_eq!(played_default().await, Some(1));
     // Made in Russian: the dub is the original.
-    set("UPDATE works SET details = json_set(details, '$.original_language', ?1) WHERE kind = 'show'", "ru".into())
-        .await;
+    made_in("ru").await;
     assert_eq!(played_default().await, Some(1));
     // A language set: that one.
     set("UPDATE profiles SET audio_language = ?1", "en".into()).await;

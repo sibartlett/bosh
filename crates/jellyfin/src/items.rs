@@ -16,9 +16,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use catalog::{
-    CopyToPlay, EpisodesOf, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorkToPlay, WorksSort,
-};
+use catalog::{CopyToPlay, EpisodesOf, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorksSort};
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -1718,6 +1716,7 @@ pub(crate) async fn build(
     fields: Fields,
 ) -> JfResult<Vec<Item>> {
     let with_sources = fields.sources;
+    let mut audio = None;
     let works = places(jellyfin, caller, works).await?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
@@ -1854,7 +1853,7 @@ pub(crate) async fn build(
                 item.series_thumb_image_tag = pictures.thumb(row.show);
                 pictures.of_show(&mut item, row.show);
                 if (with_sources || fields.trickplay) && episode.here() {
-                    sources(jellyfin, caller, work.id, fields, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut audio, &mut item).await?;
                 }
             }
             _ => {
@@ -1871,7 +1870,7 @@ pub(crate) async fn build(
                 item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
                 item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
                 if with_sources || fields.trickplay {
-                    sources(jellyfin, caller, work.id, fields, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut audio, &mut item).await?;
                 }
             }
         }
@@ -1925,7 +1924,14 @@ fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Op
 /// A movie's or an episode's copies as its media sources, the first's
 /// file and tracks as the item's, as `fields` asks; and their seek
 /// previews, by media source id.
-async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Fields, item: &mut Item) -> JfResult<()> {
+async fn sources(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    work: Uuid,
+    fields: Fields,
+    audio: &mut Option<catalog::AudioWanted>,
+    item: &mut Item,
+) -> JfResult<()> {
     let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
     if fields.trickplay {
         item.trickplay = trickplay(jellyfin, caller, &full.copies).await?;
@@ -1933,7 +1939,11 @@ async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Field
     if !fields.sources {
         return Ok(());
     }
-    let audio = audio_languages(jellyfin, caller, &full).await?;
+    // The profile's audio setting, read once for the listing's items.
+    if audio.is_none() {
+        *audio = Some(jellyfin.inner.catalog.audio_wanted(caller.token.profile).await);
+    }
+    let audio = audio.as_ref().map(|a| a.languages(full.original_language.as_deref())).unwrap_or_default();
     let sources: Vec<MediaSource> =
         full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy, &audio)).collect();
     if let Some(first) = sources.first() {
@@ -1943,13 +1953,6 @@ async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Field
     }
     item.media_sources = Some(sources);
     Ok(())
-}
-
-/// The audio's languages the caller's profile wants in `work`, most wanted
-/// first (playback.md#audio): the default audio a media source names.
-pub(crate) async fn audio_languages(jellyfin: &Jellyfin, caller: &Caller, work: &WorkToPlay) -> JfResult<Vec<String>> {
-    let wanted = jellyfin.inner.catalog.audio_wanted(caller.token.profile).await?;
-    Ok(wanted.languages(work.original_language.as_deref()))
 }
 
 /// The seek previews of `copies`, as `Trickplay` gives them: by media
@@ -2111,7 +2114,7 @@ pub(crate) fn media_source(
         // The track the server plays unless asked: apps ask for it by name.
         default_audio_stream_index: info
             .as_ref()
-            .and_then(|i| playback::decide::audio_wanted(i, audio_languages))
+            .and_then(|i| playback::decide::audio_plays(i, audio_languages))
             .map(|s| s.index),
         default_subtitle_stream_index: None,
     }

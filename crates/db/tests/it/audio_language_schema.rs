@@ -1,6 +1,8 @@
-//! Profiles (crates/db/migrations) as an older server's database meets
-//! its steps: an audio language left on "The original language", which
-//! stored none, moves to the original-language rule it promised.
+//! The audio language's steps (crates/db/migrations) as an older
+//! server's database meets them: a profile left on "The original
+//! language", which stored none, moves to the original-language rule it
+//! promised, and works matched before their original language was kept
+//! are asked for again.
 
 #![allow(clippy::unwrap_used)]
 
@@ -12,7 +14,8 @@ fn id(n: u8) -> Vec<u8> {
     id
 }
 
-/// A database migrated to just before [`STEP`], at `path`.
+/// A database migrated to just before [`STEP`] (the first of the two), at
+/// `path`.
 async fn before(path: &std::path::Path) -> sqlx::SqlitePool {
     let mut migrator =
         sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
@@ -75,4 +78,55 @@ async fn profiles_left_on_the_original_language_take_the_original_rule() {
         .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(audio(4).await, None);
+}
+
+#[tokio::test]
+async fn works_matched_without_an_original_language_are_asked_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let pool = before(&path).await;
+    // A movie and a show matched before, a movie that has one, and one
+    // never matched; each fetched once (`credits_refreshed`, `refreshed`).
+    let works = [
+        (1, "movie", "provider", "{}"),
+        (2, "show", "provider", r#"{"content_ratings":{}}"#),
+        (3, "movie", "provider", r#"{"original_language":"ja"}"#),
+        (4, "movie", "unidentified", "{}"),
+        (5, "movie", "provider", "not json"),
+    ];
+    for (n, kind, origin, details) in works {
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq, details,
+                                refreshed, credits_refreshed)
+             VALUES (?1, ?2, ?1, 'en', 't', 't', ?3, 0, ?4, 9, 9)",
+        )
+        .bind(id(n))
+        .bind(kind)
+        .bind(origin)
+        .bind(details)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    pool.close().await;
+
+    let db = db::Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let marks = |n: u8| {
+        let db = db.clone();
+        async move {
+            sqlx::query_as::<_, (Option<i64>, Option<i64>)>(
+                "SELECT refreshed, credits_refreshed FROM works WHERE id = ?1",
+            )
+            .bind(id(n))
+            .fetch_one(db.read())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(marks(1).await, (Some(9), None), "the movie: its credits' catch-up asks again");
+    assert_eq!(marks(2).await, (None, Some(9)), "the show: filled again");
+    assert_eq!(marks(3).await, (Some(9), Some(9)), "it has one");
+    assert_eq!(marks(4).await, (Some(9), Some(9)), "not matched");
+    assert_eq!(marks(5).await, (Some(9), None), "details that can't be read have none");
 }

@@ -79,7 +79,7 @@ fn bounded(text: &str) -> String {
 
 /// The stored audio language that means the work's original language
 /// (`profiles.audio_language`; accounts keeps the same word).
-pub const ORIGINAL_LANGUAGE: &str = "original";
+const ORIGINAL_LANGUAGE: &str = "original";
 
 /// A profile's audio language (playback.md#audio), as it plays: what it
 /// set, and its own language (its titles', else the server's).
@@ -137,9 +137,23 @@ impl AudioWanted {
 
 impl Catalog {
     /// `profile`'s audio language, and its own (its titles', else the
-    /// server's). A profile that isn't one wants none: the file's default
+    /// server's): read once for several works. A profile that isn't one,
+    /// or whose setting can't be read, wants none: the file's default
     /// plays.
-    pub async fn audio_wanted(&self, profile: Uuid) -> Result<AudioWanted, CatalogError> {
+    pub async fn audio_wanted(&self, profile: Uuid) -> AudioWanted {
+        self.read_audio_wanted(profile).await.unwrap_or_else(|err| {
+            tracing::warn!(%profile, "the profile's audio language can't be read: {err}");
+            AudioWanted::default()
+        })
+    }
+
+    /// The audio's languages `profile` wants in a work made in `original`,
+    /// most wanted first ([`AudioWanted::languages`]).
+    pub async fn audio_languages(&self, profile: Uuid, original: Option<&str>) -> Vec<String> {
+        self.audio_wanted(profile).await.languages(original)
+    }
+
+    async fn read_audio_wanted(&self, profile: Uuid) -> Result<AudioWanted, CatalogError> {
         let row = sqlx::query!(
             r#"SELECT p.audio_language,
                       COALESCE(p.language, (SELECT language FROM catalog_defaults WHERE id = 1)) AS "own?: String"

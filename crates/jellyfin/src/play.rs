@@ -510,7 +510,7 @@ async fn playback_info(
     };
     let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
-    let audio = crate::items::audio_languages(&jellyfin, &caller, &found).await?;
+    let audio = jellyfin.inner.catalog.audio_languages(caller.token.profile, found.original_language.as_deref()).await;
     let mut source = media_source(&jellyfin, &caller, &found.title, work, copy, &audio);
     if !play.direct {
         source.supports_direct_play = false;

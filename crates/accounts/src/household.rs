@@ -292,7 +292,7 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
 /// The audio language that stands for each work's original language
 /// (catalog keeps the same word, `catalog::ORIGINAL_LANGUAGE`): no
 /// language tag is written so.
-pub const ORIGINAL_LANGUAGE: &str = "original";
+const ORIGINAL_LANGUAGE: &str = "original";
 
 /// An audio language: [`ORIGINAL_LANGUAGE`], else a language tag as
 /// [`check_language`] takes it.

@@ -295,6 +295,30 @@ async fn a_new_episode_after_the_match_is_filled_in() {
 }
 
 #[tokio::test]
+async fn a_show_matched_before_its_original_language_was_kept_is_asked_for_once_more() {
+    let s = setup().await;
+    s.numbered("Severance", "Severance", 1, 1).await;
+    s.run().await;
+    let made_in = "SELECT json_extract(details, '$.original_language') FROM works WHERE kind = 'show'";
+    let original = || async { sqlx::query_scalar::<_, Option<String>>(made_in).fetch_one(s.db.read()).await.unwrap() };
+    assert_eq!(original().await.as_deref(), Some("en"));
+    // As an older server left it, and the migration marks it.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET details = '{}', refreshed = NULL WHERE kind = 'show'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let matched = s.run().await;
+    assert_eq!(matched.credited, 1, "{matched:?}");
+    assert_eq!(original().await.as_deref(), Some("en"));
+    // Once: not asked again.
+    let asked = s.fake.requests();
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked);
+}
+
+#[tokio::test]
 async fn a_show_the_provider_cant_tell_waits_with_its_episodes() {
     let s = setup().await;
     s.numbered("Nothing Like It", "Nothing Like It", 1, 3).await;

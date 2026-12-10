@@ -1106,7 +1106,11 @@ impl Downloads {
             return Err(DownloadError::LimitReached);
         }
         let catalog = self.inner.playback.catalog();
-        let wanted = catalog.audio_wanted(asker.profile).await?;
+        // Read once for every work, and only when no language is asked.
+        let wanted = match ask.audio {
+            Some(_) => catalog::AudioWanted::default(),
+            None => catalog.audio_wanted(asker.profile).await,
+        };
         let mut plans = Vec::with_capacity(works.len());
         for work in &works {
             let found = catalog.work_to_play(&asker.access, *work).await?.ok_or(DownloadError::NotFound)?;
@@ -2154,7 +2158,7 @@ fn plan(
     let media = offered(copy).map_err(DownloadError::NotOffered)?;
     let video = media.video();
     let (width, height) = (video.and_then(|v| v.width), video.and_then(|v| v.height));
-    let audio = crate::decide::audio_wanted(&media, audio_languages).map_or(-1, |s| s.index);
+    let audio = crate::decide::audio_plays(&media, audio_languages).map_or(-1, |s| s.index);
     let mut subtitles = Vec::new();
     let mut burned = -1;
     for wanted in ask.subtitles.iter().filter_map(|l| language::normalized(l)) {

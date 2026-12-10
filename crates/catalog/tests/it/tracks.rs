@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Catalog, SubtitleChoice, TrackLike};
+use catalog::{AudioSetting, AudioWanted, Catalog, SubtitleChoice, TrackLike};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -137,10 +137,8 @@ async fn the_audio_wanted_follows_the_profile_and_the_works_original_language() 
         assert_eq!(found.original_language.as_deref(), language, "an episode takes its show's");
     }
 
-    let sam = catalog.audio_wanted(SAM).await.unwrap();
-    assert_eq!(sam.languages(Some("ja")), ["ja", "fr"], "the original, then Sam's own");
-    assert_eq!(sam.languages(None), ["fr"], "none known: Sam's own");
-    let alex = catalog.audio_wanted(ALEX).await.unwrap();
-    assert_eq!(alex.languages(Some("ja")), ["en"], "a new profile: its own, the server's");
-    assert!(catalog.audio_wanted(Uuid::from_u128(99)).await.unwrap().languages(Some("ja")).is_empty());
+    let wanted = |setting, own: &str| AudioWanted { setting, own: Some(own.into()) };
+    assert_eq!(catalog.audio_wanted(SAM).await, wanted(AudioSetting::Original, "fr"));
+    assert_eq!(catalog.audio_wanted(ALEX).await, wanted(AudioSetting::Own, "en"), "new: its own, the server's");
+    assert_eq!(catalog.audio_wanted(Uuid::from_u128(99)).await, AudioWanted::default(), "no profile");
 }

@@ -832,7 +832,7 @@ fn choose_audio<'a>(
     if let Some(asked) = asked.and_then(|i| tracks.iter().find(|s| s.index == i)) {
         return Some(asked);
     }
-    let default = default_audio(media)?;
+    let default = media.default_audio()?;
     let candidates = wanted_tracks(&tracks, default, languages);
     let channels = |s: &MediaStream| s.channels.unwrap_or(2);
     candidates
@@ -851,9 +851,9 @@ fn choose_audio<'a>(
 /// The audio that plays unless another is asked for, whatever the device
 /// ([`choose_audio`] without one): of the profile's `languages`, else the
 /// default's, the main sound, the default, then the first.
-pub fn audio_wanted<'a>(media: &'a MediaInfo, languages: &[String]) -> Option<&'a MediaStream> {
+pub fn audio_plays<'a>(media: &'a MediaInfo, languages: &[String]) -> Option<&'a MediaStream> {
     let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
-    let default = default_audio(media)?;
+    let default = media.default_audio()?;
     wanted_tracks(&tracks, default, languages)
         .into_iter()
         .max_by_key(|(s, close)| (*close, s.index == default.index, -s.index))
@@ -884,15 +884,10 @@ fn of_language<'a>(tracks: &[&'a MediaStream], wanted: Option<&str>) -> Vec<(&'a
     tracks.iter().filter_map(|s| Some((*s, language::closeness(wanted, s.language.as_deref())?))).collect()
 }
 
-/// The track a player plays when it doesn't choose: the one marked
-/// default, else the first.
-fn default_audio(media: &MediaInfo) -> Option<&MediaStream> {
-    let mut audio = media.streams.iter().filter(|s| s.kind == StreamKind::Audio);
-    media.streams.iter().find(|s| s.kind == StreamKind::Audio && s.default).or_else(|| audio.next())
-}
-
+/// Whether `index` is the track a player plays when it doesn't choose:
+/// the one marked default, else the first.
 fn is_default_audio(media: &MediaInfo, index: i64) -> bool {
-    default_audio(media).is_some_and(|d| d.index == index)
+    media.default_audio().is_some_and(|d| d.index == index)
 }
 
 /// Commentary or audio description, by its title.
@@ -1291,14 +1286,15 @@ mod tests {
         assert_eq!(d.reasons, [Reason::AudioTrack]);
     }
 
-    /// The audio chosen for a profile wanting `languages`, on a browser.
-    fn chosen_for(m: &MediaInfo, languages: &[&str]) -> Option<i64> {
+    /// The audio chosen for a profile wanting `languages`, on a browser,
+    /// with `asked` the track asked for.
+    fn chosen_for(m: &MediaInfo, asked: Option<i64>, languages: &[&str]) -> Option<i64> {
         let languages: Vec<String> = languages.iter().map(|l| (*l).to_owned()).collect();
         let d = decide(&Input {
             media: Some(m),
             container: Some("mkv"),
             profile: &browser(),
-            audio: None,
+            audio: asked,
             audio_languages: &languages,
             asked: None,
             no_copy: NoCopy::default(),
@@ -1307,58 +1303,32 @@ mod tests {
             subtitles: &Wanted::Unchosen,
         })
         .unwrap();
-        assert_eq!(audio_wanted(m, &languages).map(|s| s.index), d.audio, "a work's page offers what plays");
+        if asked.is_none() {
+            assert_eq!(audio_plays(m, &languages).map(|s| s.index), d.audio, "a work's page offers what plays");
+        }
         d.audio
-    }
-
-    /// An English film whose file's default track is a Russian dub.
-    fn dubbed() -> MediaInfo {
-        let mut russian = audio(1, "aac", 2, "rus");
-        russian.default = true;
-        let mut commentary = audio(2, "aac", 2, "eng");
-        commentary.title = Some("Commentary".into());
-        media(vec![
-            video("h264", 1920, 1080),
-            russian,
-            commentary,
-            audio(3, "aac", 2, "eng"),
-            audio(4, "aac", 2, "und"),
-        ])
     }
 
     #[test]
     fn the_profiles_languages_choose_the_audio_in_order() {
-        let m = dubbed();
-        // The work's original language, then the profile's own.
-        assert_eq!(chosen_for(&m, &["en", "fr"]), Some(3), "the original, its main sound");
-        assert_eq!(chosen_for(&m, &["ja", "en-GB"]), Some(3), "no Japanese: the profile's English");
-        assert_eq!(chosen_for(&m, &["ja", "de"]), Some(1), "neither: the file's default");
-        assert_eq!(chosen_for(&m, &[]), Some(1), "none wanted: the file's default");
-        // An undetermined track is never taken for a language.
-        let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), audio(2, "aac", 2, "rus")]);
-        assert_eq!(chosen_for(&unknown, &["en"]), Some(1), "the default, not because it may be English");
-        // A language only a commentary has isn't the work's sound.
+        // An English film whose file's default track is a Russian dub.
         let mut russian = audio(1, "aac", 2, "rus");
         russian.default = true;
         let mut commentary = audio(2, "aac", 2, "eng");
         commentary.title = Some("Commentary".into());
-        let m = media(vec![video("h264", 1920, 1080), russian, commentary]);
-        assert_eq!(chosen_for(&m, &["en"]), Some(1));
-        // A track asked for comes first.
-        let d = decide(&Input {
-            media: Some(&dubbed()),
-            container: Some("mkv"),
-            profile: &browser(),
-            audio: Some(1),
-            audio_languages: &["en".to_owned()],
-            asked: None,
-            no_copy: NoCopy::default(),
-            converter: Converter { fmp4_segments: true, ..Converter::default() },
-            quality: None,
-            subtitles: &Wanted::Unchosen,
-        })
-        .unwrap();
-        assert_eq!(d.audio, Some(1));
+        let mut m = media(vec![video("h264", 1920, 1080), russian, commentary, audio(3, "aac", 2, "eng")]);
+        // The work's original language, then the profile's own.
+        assert_eq!(chosen_for(&m, None, &["en", "fr"]), Some(3), "the original, its main sound");
+        assert_eq!(chosen_for(&m, None, &["ja", "en-GB"]), Some(3), "no Japanese: the profile's English");
+        assert_eq!(chosen_for(&m, None, &["ja", "de"]), Some(1), "neither: the file's default");
+        assert_eq!(chosen_for(&m, None, &[]), Some(1), "none wanted: the file's default");
+        assert_eq!(chosen_for(&m, Some(1), &["en"]), Some(1), "a track asked for comes first");
+        // A language only a commentary has isn't the work's sound.
+        m.streams.truncate(3);
+        assert_eq!(chosen_for(&m, None, &["en"]), Some(1));
+        // An undetermined track is never taken for a language.
+        let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), audio(2, "aac", 2, "rus")]);
+        assert_eq!(chosen_for(&unknown, None, &["en"]), Some(1), "the default, not because it may be English");
     }
 
     #[test]

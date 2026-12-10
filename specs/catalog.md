@@ -476,6 +476,12 @@ looked up again on a wait that grows from a day to a month, from when it
 was last asked (`match_attempts`); a provider's error isn't "found
 nothing" ([scanning.md](scanning.md#needs-a-match)).
 
+A work's original language (`details.original_language`, for "The
+original language" audio, [playback.md](playback.md#audio)) is written
+with its other details. Movies and shows matched before it was kept were
+marked by a migration to be asked for once more: movies by the match
+run's credits catch-up, shows as a show with new episodes is filled.
+
 ### Where to watch
 
 From phase 1e, a movie or show's page can say where else it streams in

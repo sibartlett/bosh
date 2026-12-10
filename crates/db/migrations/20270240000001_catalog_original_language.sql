@@ -1,0 +1,14 @@
+-- The `catalog` part: a work's original language, kept in its details
+-- (`$.original_language`) from its provider, for "The original language"
+-- audio (playback.md#audio). Works matched before it was kept are asked
+-- for once more, as the match run asks for movies matched before credits
+-- (`credits_refreshed` NULL) and shows it hasn't filled (`refreshed`
+-- NULL): each is written with what the provider has, its original
+-- language among it.
+UPDATE works SET credits_refreshed = NULL
+WHERE kind = 'movie' AND origin = 'provider'
+  AND (CASE WHEN json_valid(details) THEN json_extract(details, '$.original_language') END) IS NULL;
+
+UPDATE works SET refreshed = NULL
+WHERE kind = 'show' AND origin = 'provider'
+  AND (CASE WHEN json_valid(details) THEN json_extract(details, '$.original_language') END) IS NULL;

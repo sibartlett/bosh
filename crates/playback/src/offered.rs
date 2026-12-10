@@ -65,7 +65,7 @@ pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>, audio_languages:
     };
     crate::sidecars::join(&mut media, &part.subtitles);
     let video = media.video();
-    let audio_plays = crate::decide::audio_wanted(&media, audio_languages);
+    let audio_plays = crate::decide::audio_plays(&media, audio_languages);
     let audio_language = audio_plays.and_then(subtitles::language);
     let shown = subtitles::choose(&media, &Wanted::kept(chosen), audio_language.as_deref());
     Offer {

@@ -1013,8 +1013,10 @@ impl Catalog {
     }
 
     /// Matched shows in `library` with an episode a file brought, not yet
-    /// identified, since the provider was last asked: their episodes are
-    /// asked for again. In the order of their ids, after `after`.
+    /// identified, since the provider was last asked, or never asked since
+    /// matching (`refreshed` cleared, as for shows matched before their
+    /// original language was kept): they're asked for again. In the order
+    /// of their ids, after `after`.
     pub async fn shows_to_fill(
         &self,
         library: Uuid,
@@ -1026,10 +1028,12 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id!: Uuid", s.revision FROM works s
                WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0
-                 AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
-                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
-                               AND e.origin = 'unidentified' AND lw.copies > 0
-                               AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
+                 AND (EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
+                              WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
+                                AND e.origin = 'unidentified' AND lw.copies > 0
+                                AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
+                      OR (s.refreshed IS NULL
+                          AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)))
                  AND (?2 IS NULL OR s.id > ?2)
                ORDER BY s.id LIMIT ?3"#,
             library,
