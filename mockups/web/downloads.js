@@ -870,7 +870,11 @@
             : "";
         return whereRow(x.device, x.mine, {
           line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}`,
-          bar: `<progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress>`,
+          // While some are still to come: a share all there says so in its line.
+          bar:
+            x.done >= total
+              ? ""
+              : `<progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress>`,
           end,
           under,
         });

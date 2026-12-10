@@ -1845,7 +1845,8 @@ Downloads**, its states by `?dl=…`).
   Its menu is a row for each device's share, this device's first, as a
   title's, titled the same way ("Season 5 · on 2 devices" only once each
   has all of it, else "… for 2 devices"): "3 of 6 episodes downloaded ·
-  3.1 GB. 2 more coming." in the `muted` line, a bar under it, and
+  3.1 GB. 2 more coming." in the `muted` line, a bar under it while some
+  are still to come, and
   **Download the other 3** (to that device, where it could be asked for
   now; the failed ones it replaces go) as a small `primary-strong` action
   with the download icon right under the line, "720p · about 2.1 GB"

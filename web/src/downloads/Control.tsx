@@ -1410,16 +1410,19 @@ function SeasonEntry(props: {
           </>
         }
         bar={
-          <progress
-            className="dl-bar"
-            max={total}
-            value={share.done}
-            aria-label={
-              share.mine
-                ? t("season.onThisDevice")
-                : t("season.onDevice", { device: plainName(share.device, props.devices) })
-            }
-          />
+          // While some are still to come: a share all there says so in its line.
+          share.done < total && (
+            <progress
+              className="dl-bar"
+              max={total}
+              value={share.done}
+              aria-label={
+                share.mine
+                  ? t("season.onThisDevice")
+                  : t("season.onDevice", { device: plainName(share.device, props.devices) })
+              }
+            />
+          )
         }
         end={
           canRemove && (
