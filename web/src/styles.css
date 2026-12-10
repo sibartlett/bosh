@@ -239,6 +239,63 @@ select[size]:not([size="1"]) {
   background-image: none;
 }
 
+/* A field's text is 16px at least on a touch screen
+   (DESIGN.md#form-fields-and-errors): Safari on an iPhone zooms the page in
+   when a field set smaller takes focus, and leaves it zoomed. Its own size
+   still holds where larger (Larger text, a PIN's digits); desktop and TV
+   keep their sizes. Outside the layers, so it holds over the size
+   utilities, and weightless (`:where`), so a page's own class for a field
+   still wins: the per-size rules keep a utility's size where it's larger
+   (a field sized by another utility needs a rule here too), and a page's
+   stylesheet that sizes a field writes `max(var(--field-text-min), …)`
+   (fields.test.ts). */
+:where(:root) {
+  --field-text-min: 0px;
+}
+@media (pointer: coarse) {
+  :where(html:not(.tv)) {
+    --field-text-min: 16px;
+
+    &
+      :where(
+        input:not(
+          [type="checkbox"],
+          [type="radio"],
+          [type="range"],
+          [type="color"],
+          [type="file"],
+          [type="button"],
+          [type="submit"],
+          [type="reset"],
+          [type="image"],
+          [type="hidden"]
+        ),
+        select,
+        textarea
+      ) {
+      font-size: max(var(--field-text-min), 1em);
+    }
+    & :where(input, select, textarea).text-2xs {
+      font-size: max(var(--field-text-min), var(--text-2xs));
+    }
+    & :where(input, select, textarea).text-xs {
+      font-size: max(var(--field-text-min), var(--text-xs));
+    }
+    & :where(input, select, textarea).text-sm {
+      font-size: max(var(--field-text-min), var(--text-sm));
+    }
+    & :where(input, select, textarea).text-base {
+      font-size: max(var(--field-text-min), var(--text-base));
+    }
+    & :where(input, select, textarea).text-md {
+      font-size: max(var(--field-text-min), var(--text-md));
+    }
+    & :where(input, select, textarea).text-lg {
+      font-size: max(var(--field-text-min), var(--text-lg));
+    }
+  }
+}
+
 /* A section's tabs on a phone (the mockup's .lib-tabs): one row, scrolled
    sideways if it must. With Larger text (tokens.css, "Text size") a long
    tab takes two lines instead, its count beside them. */

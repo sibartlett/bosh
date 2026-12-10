@@ -5,33 +5,9 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
+import { declarations } from "./declarations";
 
 const tokens = readFileSync(fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "tokens.css"), "utf8");
-
-/** Each declaration, with the selectors and at-rules it sits in, outermost first. */
-function declarations(css: string): { within: string[]; property: string; value: string }[] {
-  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const found: { within: string[]; property: string; value: string }[] = [];
-  const within: string[] = [];
-  let run = "";
-  for (const char of text) {
-    if (char === "{") {
-      // Long selectors wrap, one part a line: read them as one line.
-      within.push(run.trim().replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")"));
-      run = "";
-    } else if (char === ";" || char === "}") {
-      const colon = run.indexOf(":");
-      if (within.length && colon > 0 && !within.at(-1)!.startsWith("@")) {
-        found.push({ within: [...within], property: run.slice(0, colon).trim(), value: run.slice(colon + 1).trim() });
-      }
-      run = "";
-      if (char === "}") within.pop();
-    } else {
-      run += char;
-    }
-  }
-  return found;
-}
 
 test("a script's taller lines are a layered default, not over every layer (#227)", () => {
   const set = declarations(tokens).filter(
