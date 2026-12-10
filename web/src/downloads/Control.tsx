@@ -132,15 +132,18 @@ const hereFirst = <T,>(list: T[], mine: (x: T) => boolean, keeps: boolean): T[] 
 
 /**
  * The profile's downloads of `work`, as its menu lists them: one per
- * device (the one under way or done, else the failed one), this device's
+ * device (the one there, else one under way, else a failed one), this device's
  * first where it keeps them.
  */
+/** Which of one device's downloads of a work the menu shows: the one there, else one under way, else a failed one. */
+const rank = (d: Download) => (d.state === "on_device" ? 2 : d.state === "failed" ? 0 : 1);
+
 export function downloadsOf(work: string, list: Download[] | undefined, keeps: boolean): Download[] {
   const byDevice = new Map<string, Download>();
   for (const d of list ?? []) {
     if (d.work !== work) continue;
     const had = byDevice.get(d.device);
-    if (!had || (had.state === "failed" && d.state !== "failed")) byDevice.set(d.device, d);
+    if (!had || rank(d) > rank(had)) byDevice.set(d.device, d);
   }
   return hereFirst([...byDevice.values()], (d) => forHere(d), keeps);
 }
@@ -380,15 +383,16 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
  * "On iPad"), or how many; else Download season 5.
  */
 function seasonWords(shares: SeasonShare[], count: number, number: number, devices: DownloadDevice[] | undefined) {
-  const first = shares[0];
-  if (!first)
+  // This device's share wherever the server lists it, else the one other device's.
+  const first = shares.find((x) => x.mine) ?? (shares.length === 1 ? shares[0] : undefined);
+  if (!shares.length)
     return {
       text: t("downloads:season.download", { number }),
       icon: { icon: "download", ring: null },
       all: false,
       coming: 0,
     } as const;
-  if (!first.mine && shares.length > 1) {
+  if (!first) {
     const on = shares.every((x) => x.done === count);
     return {
       text: t(on ? "downloads:state.onDevices" : "downloads:state.forDevices", { count: shares.length }),
@@ -448,7 +452,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
       </button>
       <Menu label={said.text} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
-          (!menu.choosing ? (
+          (shares.length && !menu.choosing ? (
             <SeasonStatus
               subject={subject}
               eps={eps}
@@ -511,7 +515,7 @@ function ControlMenu(props: {
       </button>
       <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
-          (!menu.choosing ? (
+          (of.length && !menu.choosing ? (
             <Status
               subject={subject}
               of={of}
@@ -611,7 +615,8 @@ function Chooser(props: {
   // Refused by the server since the menu was drawn: why, said at its head, and For drawn again with what's left.
   const [refusal, setRefusal] = useState<string | null>(null);
   // For: this device where it keeps this profile's downloads, then, sending, the others it may download to. Never "any device".
-  const skip = props.skip ?? [];
+  // As it opened: downloads arriving meanwhile (its own, once sent) don't change For under it.
+  const [skip] = useState(() => props.skip ?? []);
   const targets = useTargets(props.devices, skip);
   // Opened in place of the menu's list: focus goes to the size chosen, as when a menu opens.
   const form = useRef<HTMLFormElement>(null);
