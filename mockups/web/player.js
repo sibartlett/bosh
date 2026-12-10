@@ -519,7 +519,7 @@
         <button class="p-row" data-goto="speed">Playback speed<span class="p-value" data-value="speed"></span>${pIcon("right")}</button>
         <button class="p-row" data-goto="chapters">Chapters<span class="p-value" data-value="chapter"></span>${pIcon("right")}</button>
         ${off ? "" : `<button class="p-row" data-p="details">${pIcon("info")}How it plays<span class="p-value">Details</span></button>`}
-        ${off && !new URLSearchParams(location.search).has("offline") ? `<button class="p-row" data-p="stream-instead">Stream instead</button>` : ""}
+        ${off && !new URLSearchParams(location.search).has("offline") && !window.boshServerLost?.() ? `<button class="p-row" data-p="stream-instead">Stream instead</button>` : ""}
       </div>
     </div>
     <div class="p-view" data-view="quality" hidden>

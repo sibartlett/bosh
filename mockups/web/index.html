@@ -8194,7 +8194,10 @@
         else delete b.dataset.playDownloaded;
         b.innerHTML = `<i${same && !c.paused ? ' class="pause"' : ""}></i>${verb}${on ? ` on ${escapeText(on)}` : downloaded ? " · downloaded" : ""}`;
         if (b.dataset.name || same)
-          b.setAttribute("aria-label", `${verb} ${b.dataset.name || t[1]}${on ? ` on ${on}` : ""}`);
+          b.setAttribute(
+            "aria-label",
+            `${verb} ${b.dataset.name || t[1]}${on ? ` on ${on}` : downloaded ? " · downloaded" : ""}`,
+          );
         else b.removeAttribute("aria-label");
       });
       paintCastLine();

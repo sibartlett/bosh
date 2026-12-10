@@ -2,13 +2,14 @@
 // specs/web.md#offline-downloads): Play where Bosh can't be reached, or
 // the ▾'s "Play the downloaded copy". One plays at a time, so what streams
 // stops; leaving goes back to where it was opened from. While Bosh answers
-// it offers Stream instead, and an episode's end with nothing more of the
-// show kept here streams the next.
+// it offers Stream instead, and an episode's end plays the next episode:
+// its download where that's kept here, else its stream.
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { withWords } from "../i18n";
 import { useAnswers } from "../offline/reach";
+import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
 import { playable, seasonQuery } from "../shows/progress";
 import type { Kept } from "./kept";
@@ -48,9 +49,12 @@ export function DownloadedRoute({ profile }: { profile: string }) {
     closePlayer();
     closeLive();
   }, [work]);
-  // Back where it was opened from; opened at its address, the work's page.
-  const leave = () => (location.key !== "default" ? void navigate(-1) : void navigate(`/works/${work}`));
-  const stream = (to: string, opened: Opened) => void navigate(`/play/${to}`, { replace: true, state: opened });
+  // Back where it was opened from; else (opened at its address, or after autoplay) the work's page.
+  const back = (location.state as DownloadedChoice | null)?.back === true;
+  const leave = () => (back ? void navigate(-1) : void navigate(`/works/${work}`, { replace: true }));
+  // Its stream in its place, leaving to where this was opened from; the work's own title names it.
+  const stream = (to: string, opened: Opened) =>
+    void navigate(`/play/${to}`, { replace: true, state: { ...opened, back } satisfies Opened });
   return (
     <Suspense fallback={<section className="player" aria-busy="true" />}>
       <OfflinePlayer
@@ -59,11 +63,15 @@ export function DownloadedRoute({ profile }: { profile: string }) {
         online={online}
         pathOf={downloadedPath}
         leave={leave}
-        onStream={(at, title) => stream(work, { title, start_ms: at })}
-        streamNext={async (kept) => {
+        onStream={(at) => stream(work, { start_ms: at })}
+        playNext={async (kept, keptNext) => {
           const next = await episodeAfter(client, kept);
-          if (next) stream(next, { title: kept.show?.title, resume: true });
-          return !!next;
+          if (!next) return false;
+          // The next download goes on where it's the very next episode; else the next streams.
+          if (keptNext?.work === next)
+            void navigate(downloadedPath(next), { replace: true, state: { back } satisfies DownloadedChoice });
+          else stream(next, { resume: true });
+          return true;
         }}
       />
     </Suspense>

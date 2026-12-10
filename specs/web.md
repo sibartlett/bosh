@@ -563,12 +563,17 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   whatever streamed; leaving goes back to where it was opened from.
   While Bosh answers (`/api/v1/server`, asked every 10 seconds), its
   Settings offers **Stream instead**, from where it is.
-- **Autoplay and a download**: in the player for downloads, an episode's
-  end plays the show's next download kept here; with none, while Bosh
-  answers, the next episode that plays (later in the season, else the
-  next season's first) streams; with Bosh out of reach, it stops, the
-  picture giving way to "Nothing more of Slow Horses is downloaded here,
-  and Bosh can't be reached." A film's end leaves. In the streaming
+- **Autoplay and a download**: in the player for downloads, while Bosh
+  answers, an episode's end plays the next episode that plays (later in
+  the season, else the next season's first): its download where it's
+  kept here, else its stream, so none is skipped for being missing here.
+  With Bosh out of reach, the show's next download kept here; with none,
+  it stops, the picture giving way to "Nothing more of Slow Horses is
+  downloaded here, and Bosh can't be reached." (Play then does nothing.)
+  A film's end leaves. Leaving goes back to where it was opened from
+  (a work's page, Downloads), or, opened at its address or by the
+  streaming player's autoplay, to the work's page; so does a stream
+  started from it. In the streaming
   player, autoplay's next title plays from its download where one is
   kept here and Bosh doesn't answer then; else it streams, as before.
 - **Progress offline**: where it got to and how long it played, kept in

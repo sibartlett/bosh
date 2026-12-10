@@ -22,6 +22,7 @@ import { sizeWords } from "./downloads/data";
 import type { Kept } from "./downloads/kept";
 import { downloadedPath, playsFrom, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
+import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
 import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
@@ -42,15 +43,23 @@ export interface PlayChoice {
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
   const navigate = useNavigate();
-  return (choice: PlayChoice, downloaded = false) =>
-    downloaded
-      ? navigate(downloadedPath(work), { state: { fromStart: choice.start_ms === 0 } satisfies DownloadedChoice })
+  return (choice: PlayChoice, downloaded = false) => {
+    // One plays at a time: what streams stops first, rather than drawing small over the download.
+    if (downloaded) closePlayer();
+    return downloaded
+      ? navigate(downloadedPath(work), {
+          state: { fromStart: choice.start_ms === 0, back: true } satisfies DownloadedChoice,
+        })
       : navigate(`/play/${work}`, { state: choice });
+  };
 }
 
-/** What the player of a download is asked: from the start, else from where it got to. */
+/** What the player of a download is asked. */
 export interface DownloadedChoice {
+  /** From the start, else from where it got to. */
   fromStart?: boolean;
+  /** Opened from a page here: leaving goes back there, else to the work's page. */
+  back?: boolean;
 }
 
 /**
@@ -66,6 +75,8 @@ export function usePlayWhere(props: {
   choice?: Omit<PlayChoice, "title" | "start_ms">;
   /** Says why when it can't play: for a start with no Unavailable notice beside it. */
   sayWhy?: boolean;
+  /** Plays a download kept here while Bosh can't be reached: Play on a work's page, which says so. */
+  downloads?: boolean;
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
   useTranslation("player");
@@ -79,7 +90,7 @@ export function usePlayWhere(props: {
   // A download kept here plays here when Bosh can't be reached; casting always streams.
   const kept = useKeptHere(props.work);
   const reachable = useReachable();
-  const from = playsFrom({ kept: !!kept, casting: !!where, reachable });
+  const from = props.downloads ? playsFrom({ kept: !!kept, casting: !!where, reachable }) : "stream";
   // What became of Play sent to another player, said while it's still
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
@@ -214,10 +225,11 @@ export function PlayButton(props: {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const { start, where, status, kept, from } = usePlayWhere(props);
+  const { start, where, status, kept, from } = usePlayWhere({ ...props, downloads: true });
   const downloaded = from === "downloaded";
-  // Playable: a copy on the server, or the download kept here.
-  const plays = props.available || !!kept;
+  // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.
+  const plays = props.available || downloaded;
+  const opens = plays || !!kept;
   const resume = props.resume;
   const place = share(resume);
   // Played here, the start of what Play plays is read ahead as the page
@@ -261,8 +273,8 @@ export function PlayButton(props: {
           aria-label={t("play.moreWays")}
           title={t("play.moreWays")}
           aria-expanded={open}
-          aria-disabled={!plays || undefined}
-          onClick={() => plays && setOpen(!open)}
+          aria-disabled={!opens || undefined}
+          onClick={() => opens && setOpen(!open)}
         >
           <Icon name="down" />
         </button>

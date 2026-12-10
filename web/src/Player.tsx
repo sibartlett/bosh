@@ -58,7 +58,7 @@ import {
 } from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
-import { forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
+import { closePlayer, forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
 import {
   browserCodes,
   obey,
@@ -842,13 +842,23 @@ export function PlayerPage(props: {
   const autoplay = useAutoplay();
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
+  // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
+  const asking = useRef<Entry | null>(null);
+  useEffect(() => () => void (asking.current = null), []);
   /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
   const playEntry = (entry: Entry, autoplayed = false) => {
+    if (autoplayed && asking.current?.id === entry.id) return;
+    asking.current = null;
     // Autoplay plays a download of the next kept here when Bosh can't be reached (downloads/playHere.ts).
     if (autoplayed && decision && keptFor(keptNow(), entry.work)) {
-      void reachable().then((answers) =>
-        answers ? streamEntry(entry, true) : navigate(downloadedPath(entry.work), { replace: true }),
-      );
+      asking.current = entry;
+      void reachable().then((answers) => {
+        if (asking.current !== entry) return;
+        asking.current = null;
+        if (answers) return streamEntry(entry, true);
+        void navigate(downloadedPath(entry.work), { replace: true });
+        closePlayer();
+      });
       return;
     }
     streamEntry(entry, autoplayed);
@@ -1615,6 +1625,7 @@ export function PlayerPage(props: {
                 onPlay={() => playEntry(nextUp.entry)}
                 onStay={() => {
                   touched.current = true;
+                  asking.current = null;
                   upNext.stay();
                   if (upNext.counting) say(t("queue:upNextCard.staying"));
                   setTimeout(() => document.querySelector<HTMLElement>(".p-cornered .p-pill")?.focus(), 0);

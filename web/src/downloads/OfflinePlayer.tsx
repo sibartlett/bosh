@@ -58,15 +58,21 @@ export function OfflinePlayer(props: {
   /** Leaves the player ("Leave the player"); else back to Downloads. */
   leave?: () => void;
   /** Streams it instead from `at`, in ms: offered while Bosh answers. */
-  onStream?: (at: number, title: string) => void;
-  /** Streams the episode after `kept`, where there is one: false when there's none. */
-  streamNext?: (kept: Kept) => Promise<boolean>;
+  onStream?: (at: number) => void;
+  /**
+   * Plays the episode after `kept` while Bosh answers: its download where
+   * that's `keptNext`, else its stream. False when there's none.
+   */
+  playNext?: (kept: Kept, keptNext: Kept | null) => Promise<boolean>;
 }) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
   const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
-  // Asked to play from the start (Play's From the start), not from where it got to.
-  const fromStart = (useLocation().state as DownloadedChoice | null)?.fromStart === true;
+  const location = useLocation();
+  const opened = location.state as DownloadedChoice | null;
   const navigate = useNavigate();
+  // Asked to play from the start (Play's From the start), not from where it
+  // got to: once, so a reload or coming back here goes on from there.
+  const fromStart = useRef(opened?.fromStart === true);
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -124,9 +130,11 @@ export function OfflinePlayer(props: {
     };
   }, [props.profile, props.work]);
 
-  // Nothing here to play: back to Downloads.
+  // Nothing here to play: leaves (offline, to Downloads).
   useEffect(() => {
-    if (found && !found.kept) void navigate("/downloads", { replace: true });
+    if (!found || found.kept) return;
+    if (props.leave) props.leave();
+    else void navigate("/downloads", { replace: true });
   }, [found, navigate]);
 
   // From where it got to, once the video can say how long it is.
@@ -137,7 +145,11 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const at = fromStart ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
+        const at = fromStart.current ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
+        if (fromStart.current) {
+          fromStart.current = false;
+          void navigate(location.pathname, { replace: true, state: { ...opened, fromStart: false } });
+        }
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;
         v.play()?.catch(() => undefined);
@@ -148,7 +160,7 @@ export function OfflinePlayer(props: {
       gone = true;
       v.removeEventListener("loadedmetadata", start);
     };
-  }, [src, kept, props.profile, fromStart]);
+  }, [src, kept, props.profile]);
 
   // Where it got to, kept as it plays, on pausing, and on leaving.
   useEffect(() => {
@@ -236,13 +248,17 @@ export function OfflinePlayer(props: {
   const toggle = () => {
     const v = video.current;
     if (!v) return;
-    setStopped(false);
+    // Stopped at the end with nothing more here: nothing to play.
+    if (stopped) return;
     if (v.paused) v.play()?.catch(() => undefined);
     else v.pause();
   };
   const seekBy = (ms: number) => handle?.seek(Math.max(0, media.time + ms));
   const next = found?.next ?? null;
-  const goNext = () => next && void navigate(pathOf(next.work), { replace: true });
+  // The next download in place of this one, leaving to where this was opened from.
+  const goNext = () =>
+    next &&
+    void navigate(pathOf(next.work), { replace: true, state: { back: opened?.back } satisfies DownloadedChoice });
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
     else void root.current?.requestFullscreen?.()?.catch(() => undefined);
@@ -256,11 +272,15 @@ export function OfflinePlayer(props: {
     const v = video.current;
     if (!v) return;
     const ended = () => {
-      if (next) return goNext();
       if (!kept?.show) return back();
+      // While Bosh answers, the next episode, which may not be the next download.
+      if (props.online && props.playNext) {
+        void props.playNext(kept, next).then((plays) => plays || (next ? goNext() : back()));
+        return;
+      }
+      if (next) return goNext();
       if (!props.online) return setStopped(true);
-      if (!props.streamNext) return back();
-      void props.streamNext(kept).then((streams) => streams || back());
+      back();
     };
     v.addEventListener("ended", ended);
     return () => v.removeEventListener("ended", ended);
@@ -356,12 +376,11 @@ export function OfflinePlayer(props: {
             <span>{t("downloads:offline.missing")}</span>
           </p>
         )}
-        {stopped && (
-          <p className="p-noframe" role="status">
-            <PIcon name="offline" />
-            <span>{t("downloads:offline.nothingMore", { show: kept.show?.title ?? kept.title })}</span>
-          </p>
-        )}
+        {/* Kept in the page, so filling it is read out. */}
+        <p className={stopped ? "p-noframe" : "sr-only"} role="status">
+          {stopped && <PIcon name="offline" />}
+          <span>{stopped ? t("downloads:offline.nothingMore", { show: kept.show?.title ?? kept.title }) : ""}</span>
+        </p>
       </div>
       <div className="p-scrim" aria-hidden="true" />
       <div className="p-top">
@@ -541,9 +560,7 @@ export function OfflinePlayer(props: {
           size={sizeWords(kept.size)}
           rate={rate}
           onRate={setRate}
-          onStream={
-            props.online && props.onStream ? () => props.onStream?.(Math.round(media.time), kept.title) : undefined
-          }
+          onStream={props.online && props.onStream ? () => props.onStream?.(Math.round(media.time)) : undefined}
         />
       )}
     </section>

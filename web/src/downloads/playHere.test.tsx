@@ -127,7 +127,7 @@ describe("Play on a work's page", () => {
     const other = screen.getByRole("button", { name: /Resume the downloaded copy/ });
     expect(other.textContent).toContain("Downloaded · 720p");
     await userEvent.click(other);
-    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false}');
+    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"back":true}');
   });
 
   it("offline, plays the download, saying so, and its ▾ offers the stream", async () => {
@@ -149,7 +149,7 @@ describe("Play on a work's page", () => {
     act(() => noteLost(true));
     expect(play().textContent).toBe("Play · downloaded");
     await userEvent.click(play());
-    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false}');
+    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"back":true}');
   });
 
   it("From the start plays the download from the start", async () => {
@@ -158,7 +158,7 @@ describe("Play on a work's page", () => {
     draw({ resume: { position_ms: 30_000, duration_ms: 60_000 } });
     await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
     await userEvent.click(screen.getByRole("button", { name: /From the start/ }));
-    expect(opened()).toBe('/play/w1/downloaded {"fromStart":true}');
+    expect(opened()).toBe('/play/w1/downloaded {"fromStart":true,"back":true}');
   });
 
   it("plays the download offline though the server last said no copy can be reached", async () => {
@@ -167,6 +167,16 @@ describe("Play on a work's page", () => {
     draw({ available: false });
     expect(play().getAttribute("aria-disabled")).toBeNull();
     expect(screen.queryByText("Can't play right now.")).toBeNull();
+  });
+
+  it("with Bosh answering but no copy it can reach, says why, and its ▾ still offers the download", async () => {
+    seeHere([kept("w1")]);
+    draw({ available: false });
+    expect(play().getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("Can't play right now.")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    await userEvent.click(screen.getByRole("button", { name: /Play the downloaded copy/ }));
+    expect(opened()).toContain("/play/w1/downloaded");
   });
 
   it("doesn't count a download past its offline limit", () => {
@@ -182,7 +192,7 @@ describe("Play on a work's page", () => {
     draw({ work: "e2", title: "Slow Horses S1 E2", code: "S1 E2", resume: { position_ms: 1, duration_ms: 60_000 } });
     expect(play().textContent).toBe("Resume S1 E2 · downloaded");
     await userEvent.click(play());
-    expect(opened()).toBe('/play/e2/downloaded {"fromStart":false}');
+    expect(opened()).toBe('/play/e2/downloaded {"fromStart":false,"back":true}');
   });
 });
 
@@ -190,10 +200,16 @@ describe("what plays after an episode played from its download", () => {
   beforeEach(() => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined }));
+    URL.createObjectURL ??= () => "";
+    URL.revokeObjectURL ??= () => undefined;
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
   });
 
-  async function player(list: Kept[], props: { online: boolean; streamNext?: (k: Kept) => Promise<boolean> }) {
+  async function player(
+    list: Kept[],
+    props: { online: boolean; playNext?: (k: Kept, next: Kept | null) => Promise<boolean> },
+  ) {
     keptList = list;
     const onStream = vi.fn();
     render(
@@ -209,7 +225,7 @@ describe("what plays after an episode played from its download", () => {
                 pathOf={(w) => `/next/${w}`}
                 leave={() => undefined}
                 onStream={onStream}
-                streamNext={props.streamNext}
+                playNext={props.playNext}
               />
             }
           />
@@ -241,10 +257,10 @@ describe("what plays after an episode played from its download", () => {
   });
 
   it("with nothing more kept and Bosh answering, streams the next", async () => {
-    const streamNext = vi.fn(async () => true);
-    const { video } = await player([one], { online: true, streamNext });
+    const playNext = vi.fn(async () => true);
+    const { video } = await player([one], { online: true, playNext });
     fireEvent(video, new Event("ended"));
-    await waitFor(() => expect(streamNext).toHaveBeenCalledWith(one));
+    await waitFor(() => expect(playNext).toHaveBeenCalledWith(one, null));
   });
 
   it("offers Stream instead while Bosh answers, from where it is", async () => {
@@ -252,7 +268,7 @@ describe("what plays after an episode played from its download", () => {
     await userEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByText("720p, as downloaded")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Stream instead" }));
-    expect(onStream).toHaveBeenCalledWith(0, "One");
+    expect(onStream).toHaveBeenCalledWith(0);
   });
 
   it("offers no stream while Bosh can't be reached", async () => {

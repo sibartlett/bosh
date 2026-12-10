@@ -20,9 +20,10 @@ const checkEvery = 5 * 60_000;
 /** The version the page was loaded with: kept for the page's life, not the shell's. */
 let pageVersion: string | null = null;
 
-/** Forgets the page's version, as a new page would: for tests. */
+/** Forgets the page's version, and the server lost, as a new page would: for tests. */
 export function forgetPageVersion() {
   pageVersion = null;
+  lostNow = false;
 }
 
 /** Whether the shell last found the server out of reach: for Play, which plays a download then (downloads/playHere.ts). */
@@ -47,7 +48,8 @@ export function useServerLost(): boolean {
 export function useServerReach() {
   const client = useQueryClient();
   // When it was lost, or null while it's in reach.
-  const [lostAt, setLostAt] = useState<number | null>(null);
+  // Lost already as the shell left (a player's page is outside it): still, until the server answers.
+  const [lostAt, setLostAt] = useState<number | null>(() => (lostNow ? Date.now() : null));
   const [back, setBack] = useState(false);
   const [later, setLater] = useState(false);
   const server = useQuery({

@@ -328,6 +328,8 @@ function Row(props: {
         <Link
           className="dl-main"
           to={props.play}
+          // Leaving the player comes back here.
+          state={{ back: true }}
           aria-label={t("row.play", { title: info.code ? `${info.show} ${info.code}, ${info.title}` : info.title })}
         >
           <Art info={info} plays />
