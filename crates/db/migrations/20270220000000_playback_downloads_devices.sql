@@ -37,12 +37,14 @@ WHERE remove = 1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'w
 DELETE FROM downloads WHERE device_id IS NULL;
 ALTER TABLE downloads DROP COLUMN collector;
 
--- The three download permissions (accounts.md#limits): every profile
--- downloads to any of its account's devices; the main profile also sends
--- and manages, the rest neither, until their limits say.
+-- The three download permissions (accounts.md#limits), from the one switch
+-- before, never switching anything on: a main profile has all three; any
+-- other keeps downloads as it had them (off when unset, the old default),
+-- on any device, and neither sends nor manages until its limits say.
 UPDATE profile_limits
 SET limits = json_set(limits,
-    '$.downloads', json('true'),
+    '$.downloads', json(IIF((SELECT main FROM profiles WHERE id = profile_limits.profile_id) = 1
+        OR json_extract(limits, '$.downloads') = 1, 'true', 'false')),
     '$.download_devices', json('null'),
     '$.send_downloads', json(IIF((SELECT main FROM profiles WHERE id = profile_limits.profile_id) = 1, 'true', 'false')),
     '$.manage_downloads', json(IIF((SELECT main FROM profiles WHERE id = profile_limits.profile_id) = 1, 'true', 'false')));

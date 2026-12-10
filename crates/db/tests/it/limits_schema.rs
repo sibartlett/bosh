@@ -27,7 +27,7 @@ async fn before(path: &std::path::Path) -> sqlx::SqlitePool {
 }
 
 #[tokio::test]
-async fn every_profile_downloads_anywhere_and_only_the_main_profile_sends_and_manages() {
+async fn the_old_switch_maps_to_the_safer_side_and_only_the_main_profile_sends_and_manages() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bosh.db");
     let pool = before(&path).await;
@@ -36,7 +36,15 @@ async fn every_profile_downloads_anywhere_and_only_the_main_profile_sends_and_ma
         .execute(&pool)
         .await
         .unwrap();
-    for (profile, main) in [(2, 1), (3, 0)] {
+    // The main profile and one other had downloads off, as an older
+    // server's default; another had them on; another never said.
+    let stored = [
+        (2, 1, r#"{"downloads":false,"streams":2}"#),
+        (3, 0, r#"{"downloads":false,"streams":2}"#),
+        (4, 0, r#"{"downloads":true,"streams":2}"#),
+        (5, 0, r#"{"streams":2}"#),
+    ];
+    for (profile, main, limits) in stored {
         sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'p', 3, ?3, 0)")
             .bind(id(profile))
             .bind(id(1))
@@ -44,10 +52,9 @@ async fn every_profile_downloads_anywhere_and_only_the_main_profile_sends_and_ma
             .execute(&pool)
             .await
             .unwrap();
-        // Both had downloads off, as an older server's default.
         sqlx::query("INSERT INTO profile_limits (profile_id, limits, updated) VALUES (?1, ?2, 0)")
             .bind(id(profile))
-            .bind(r#"{"downloads":false,"streams":2}"#)
+            .bind(limits)
             .execute(&pool)
             .await
             .unwrap();
@@ -74,5 +81,7 @@ async fn every_profile_downloads_anywhere_and_only_the_main_profile_sends_and_ma
         }
     };
     assert_eq!(read(2).await, (1, None, 1, 1, 2), "the main profile: all of them");
-    assert_eq!(read(3).await, (1, None, 0, 0, 2), "any other: downloads anywhere, the rest kept");
+    assert_eq!(read(3).await, (0, None, 0, 0, 2), "off stays off: nothing switches on by itself");
+    assert_eq!(read(4).await, (1, None, 0, 0, 2), "on: any device, neither sending nor managing");
+    assert_eq!(read(5).await, (0, None, 0, 0, 2), "unset: the old default, off");
 }

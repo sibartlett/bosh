@@ -301,6 +301,11 @@ say what each profile may do with them:
   downloads of any kind.
 - **A new profile** downloads on any device, and neither sends nor
   manages.
+- **From the one switch before** (the upgrade to these three), nothing
+  switches on by itself: a profile whose downloads were off, set so or
+  by the old default, is Off; one whose downloads were on downloads on
+  any device, and neither sends nor manages; a main profile has all
+  three, as ever. Only profiles made after it start at the new default.
 - **A device collects every profile's downloads** for it, so no one
   waits on a profile switch, and shows each only to its own profile (and
   to those who manage). Another profile's there may only be reported
