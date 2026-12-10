@@ -862,6 +862,7 @@ pub fn metadata(movie: &Movie, country: &str) -> Metadata {
         ids: movie.ids.iter().map(|(provider, id)| ((*provider).to_owned(), id.clone())).collect(),
         title: movie.title.clone(),
         original_title: movie.original_title.clone(),
+        original_language: movie.original_language.clone(),
         summary: movie.summary.clone(),
         tagline: movie.tagline.clone(),
         date: movie.date.clone(),

@@ -16,7 +16,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use catalog::{CopyToPlay, EpisodesOf, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorksSort};
+use catalog::{
+    CopyToPlay, EpisodesOf, Library, PeopleData, PersonDetail, ShowCounts, WorkSummary, WorkToPlay, WorksSort,
+};
 use serde::Serialize;
 use transcoder_api::{DynamicRange, MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -1931,8 +1933,9 @@ async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Field
     if !fields.sources {
         return Ok(());
     }
+    let audio = audio_languages(jellyfin, caller, &full).await?;
     let sources: Vec<MediaSource> =
-        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy)).collect();
+        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy, &audio)).collect();
     if let Some(first) = sources.first() {
         item.path = Some(first.path.clone());
         item.container = first.container.clone();
@@ -1940,6 +1943,13 @@ async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Field
     }
     item.media_sources = Some(sources);
     Ok(())
+}
+
+/// The audio's languages the caller's profile wants in `work`, most wanted
+/// first (playback.md#audio): the default audio a media source names.
+pub(crate) async fn audio_languages(jellyfin: &Jellyfin, caller: &Caller, work: &WorkToPlay) -> JfResult<Vec<String>> {
+    let wanted = jellyfin.inner.catalog.audio_wanted(caller.token.profile).await?;
+    Ok(wanted.languages(work.original_language.as_deref()))
 }
 
 /// The seek previews of `copies`, as `Trickplay` gives them: by media
@@ -2051,6 +2061,7 @@ pub(crate) fn media_source(
     title: &str,
     work: Uuid,
     copy: &CopyToPlay,
+    audio_languages: &[String],
 ) -> MediaSource {
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
     jellyfin.plays().source_given(&id, caller.token.id, work, copy.id);
@@ -2097,7 +2108,11 @@ pub(crate) fn media_source(
         transcoding_sub_protocol: "http",
         transcoding_url: None,
         transcoding_container: None,
-        default_audio_stream_index: info.as_ref().and_then(|i| i.default_audio()).map(|s| s.index),
+        // The track the server plays unless asked: apps ask for it by name.
+        default_audio_stream_index: info
+            .as_ref()
+            .and_then(|i| playback::decide::audio_wanted(i, audio_languages))
+            .map(|s| s.index),
         default_subtitle_stream_index: None,
     }
 }

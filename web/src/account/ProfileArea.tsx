@@ -19,6 +19,9 @@ import { AppearancePart } from "./AppearancePart";
 import { autoplayHint } from "../queue/Autoplay";
 import type { Appearance } from "../shell/look";
 
+/** The audio language that is each work's original (specs/playback.md#audio). */
+const ORIGINAL = "original";
+
 type Change = {
   name?: string;
   language?: string | null;
@@ -225,6 +228,7 @@ function LanguagesPart({ profile }: { profile: Profile }) {
   const sending = change.isPending ? change.variables?.change : undefined;
   const shown = { ...profile, ...sending };
   const languages = (current: string | null | undefined) => languageChoices(current ?? "en");
+  const original = shown.audio_language === ORIGINAL;
   // The server names a refused language "language", whichever it was: beside the one sent.
   const refused = (field: keyof Change) =>
     change.variables && field in change.variables.change
@@ -243,9 +247,13 @@ function LanguagesPart({ profile }: { profile: Profile }) {
         />
         <Choose
           label={t("profile.audio")}
-          hint={t("profile.audioHint")}
+          hint={t(original ? "profile.audioOriginalHint" : "profile.audioHint")}
           value={shown.audio_language ?? ""}
-          choices={[{ value: "", label: t("profile.original") }, ...languages(shown.audio_language)]}
+          choices={[
+            { value: "", label: t("profile.audioYours") },
+            { value: ORIGINAL, label: t("profile.original") },
+            ...languages(original ? null : shown.audio_language),
+          ]}
           error={refused("audio_language")}
           onChange={(value) => save({ audio_language: value || null })}
         />

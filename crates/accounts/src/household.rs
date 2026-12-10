@@ -42,7 +42,9 @@ pub struct Profile {
     pub picture: Option<i64>,
     /// Titles and summaries' language; none for the server's.
     pub language: Option<String>,
-    /// Audio's language; none for a work's original.
+    /// Audio's language (playback.md#audio): a language tag,
+    /// [`ORIGINAL_LANGUAGE`] for each work's own, or none for the
+    /// profile's (its titles').
     pub audio_language: Option<String>,
     pub subtitles: Subtitles,
     /// Subtitles' language; none for the profile's own.
@@ -284,6 +286,20 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
         Some("image/webp")
     } else {
         None
+    }
+}
+
+/// The audio language that stands for each work's original language
+/// (catalog keeps the same word, `catalog::ORIGINAL_LANGUAGE`): no
+/// language tag is written so.
+pub const ORIGINAL_LANGUAGE: &str = "original";
+
+/// An audio language: [`ORIGINAL_LANGUAGE`], else a language tag as
+/// [`check_language`] takes it.
+fn check_audio_language(tag: Option<String>) -> Result<Option<String>, AccountsError> {
+    match tag {
+        Some(tag) if tag.trim() == ORIGINAL_LANGUAGE => Ok(Some(ORIGINAL_LANGUAGE.to_owned())),
+        tag => check_language("audio_language", tag),
     }
 }
 
@@ -873,7 +889,7 @@ impl Accounts {
             checked_name("appearance.size", change.appearance.size.as_deref(), TextSize::from_name, TextSize::name)?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
         let language = change.language.map(|l| check_language("language", l)).transpose()?;
-        let audio = change.audio_language.map(|l| check_language("audio_language", l)).transpose()?;
+        let audio = change.audio_language.map(check_audio_language).transpose()?;
         let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", l)).transpose()?;
         let subtitles = change.subtitles.map(Subtitles::name);
         let mut tx = self.inner.db.write().await?;

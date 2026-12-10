@@ -591,6 +591,8 @@ struct TmdbMovie {
     #[serde(default)]
     original_title: Option<String>,
     #[serde(default)]
+    original_language: Option<String>,
+    #[serde(default)]
     overview: Option<String>,
     #[serde(default)]
     tagline: Option<String>,
@@ -937,6 +939,7 @@ impl TmdbMovie {
             // original one.
             title: title.or_else(|| original_title.clone()).unwrap_or_else(|| self.id.to_string()),
             original_title,
+            original_language: original_language(self.original_language.as_deref()),
             summary: self.overview.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
             tagline: self.tagline.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: date.as_deref().and_then(year_of),
@@ -999,6 +1002,15 @@ fn year_of(date: &str) -> Option<i32> {
     year.parse().ok().filter(|y| (1870..=2200).contains(y))
 }
 
+/// TMDB's original language, ISO 639-1 (`en`, `ja`), as playback compares
+/// tracks' languages; none for its `xx` (no language), or a code that
+/// isn't one. TMDB's `cn` is Cantonese (`yue`).
+pub(crate) fn original_language(code: Option<&str>) -> Option<String> {
+    let code = code?.trim().to_ascii_lowercase();
+    let ok = (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase()) && code != "xx";
+    ok.then(|| if code == "cn" { "yue".to_owned() } else { code })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1008,6 +1020,16 @@ mod tests {
         assert!(matches!(Key::of("0123456789abcdef0123456789abcdef"), Some(Key::Query(_))));
         assert!(matches!(Key::of("eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIxIn0.c2ln"), Some(Key::Bearer(_))));
         assert!(Key::of("a key&with=stuff").is_none());
+    }
+
+    #[test]
+    fn an_original_language_is_a_language_code() {
+        assert_eq!(original_language(Some("en")).as_deref(), Some("en"));
+        assert_eq!(original_language(Some(" JA ")).as_deref(), Some("ja"));
+        assert_eq!(original_language(Some("cn")).as_deref(), Some("yue"), "TMDB's Cantonese");
+        for none in [None, Some(""), Some("xx"), Some("english"), Some("e1")] {
+            assert_eq!(original_language(none), None, "{none:?}");
+        }
     }
 
     #[test]

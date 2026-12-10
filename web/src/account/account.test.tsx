@@ -261,16 +261,27 @@ test("languages and subtitles save as they change", async () => {
     },
   });
   start("/account/profile");
-  await userEvent.selectOptions(await screen.findByLabelText("Audio"), "fr");
+  // A new profile's audio is in its own language; a language set says what follows.
+  const audio = (await screen.findByLabelText("Audio")) as HTMLSelectElement;
+  expect(audio.selectedOptions[0]?.textContent).toBe("The same as titles");
+  expect(screen.getByText("Else the file's own.")).toBeTruthy();
+  await userEvent.selectOptions(audio, "fr");
   await waitFor(() =>
     expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ audio_language: "fr" }),
   );
+  // The original language is kept as such, and says its fallback.
+  await userEvent.selectOptions(audio, "The original language");
+  await waitFor(() =>
+    expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ audio_language: "original" }),
+  );
+  expect(await screen.findByText("Else your language, then the file's own.")).toBeTruthy();
+  expect([...audio.options].filter((o) => o.value === "original")).toHaveLength(1);
   await userEvent.click(screen.getByRole("radio", { name: "Off" }));
-  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ subtitles: "off" }));
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[2]?.body).toEqual({ subtitles: "off" }));
   // With subtitles off, there's no language to choose for them.
   await waitFor(() => expect(screen.queryByLabelText("Subtitle language")).toBeNull());
   await userEvent.selectOptions(screen.getByLabelText("Titles and summaries"), "");
-  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(2);
+  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(3);
 });
 
 test("the libraries move and hide for this profile, and the sidebar follows", async () => {

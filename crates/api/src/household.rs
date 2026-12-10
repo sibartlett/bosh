@@ -153,7 +153,9 @@ pub(crate) struct ProfileView {
     picture: Option<String>,
     /// Titles and summaries' language; none for the server's.
     language: Option<String>,
-    /// Audio's language; none for a work's original.
+    /// Audio's language (playback.md#audio): a BCP 47 tag; `original`
+    /// for each work's original language, then the profile's own; none for
+    /// the profile's own (its titles'). After it, the file's default.
     audio_language: Option<String>,
     subtitles: SubtitlesName,
     /// Subtitles' language; none for the profile's own.
@@ -567,7 +569,9 @@ pub(crate) struct ProfileChangeRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     language: Option<Option<String>>,
-    /// Audio's language; null for a work's original.
+    /// Audio's language: a BCP 47 tag; `original` for each work's
+    /// original language, then the profile's own; null for the profile's
+    /// own (its titles').
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     audio_language: Option<Option<String>>,

@@ -77,7 +77,83 @@ fn bounded(text: &str) -> String {
     text.chars().take(TEXT_AT_MOST).collect()
 }
 
+/// The stored audio language that means the work's original language
+/// (`profiles.audio_language`; accounts keeps the same word).
+pub const ORIGINAL_LANGUAGE: &str = "original";
+
+/// A profile's audio language (playback.md#audio), as it plays: what it
+/// set, and its own language (its titles', else the server's).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AudioWanted {
+    pub setting: AudioSetting,
+    /// The profile's own language: the one its titles are in.
+    pub own: Option<String>,
+}
+
+/// What a profile set its audio to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum AudioSetting {
+    /// The same as its titles: its own language.
+    #[default]
+    Own,
+    /// The work's original language.
+    Original,
+    /// This language.
+    Language(String),
+}
+
+impl AudioSetting {
+    /// As `profiles.audio_language` keeps it: `NULL` for its own,
+    /// [`ORIGINAL_LANGUAGE`], or a language tag.
+    pub fn stored(value: Option<&str>) -> Self {
+        match value.map(str::trim).filter(|v| !v.is_empty()) {
+            None => Self::Own,
+            Some(ORIGINAL_LANGUAGE) => Self::Original,
+            Some(tag) => Self::Language(tag.to_owned()),
+        }
+    }
+}
+
+impl AudioWanted {
+    /// The languages to play, most wanted first, for a work made in
+    /// `original`: the original, then the profile's own, for "The
+    /// original language"; the one set, or its own, otherwise. After
+    /// them, the file's default track plays.
+    pub fn languages(&self, original: Option<&str>) -> Vec<String> {
+        let wanted: Vec<Option<&str>> = match &self.setting {
+            AudioSetting::Own => vec![self.own.as_deref()],
+            AudioSetting::Original => vec![original, self.own.as_deref()],
+            AudioSetting::Language(tag) => vec![Some(tag)],
+        };
+        let mut languages: Vec<String> = Vec::new();
+        for language in wanted.into_iter().flatten().map(str::trim).filter(|l| !l.is_empty()) {
+            if !languages.iter().any(|l| l.eq_ignore_ascii_case(language)) {
+                languages.push(language.to_owned());
+            }
+        }
+        languages
+    }
+}
+
 impl Catalog {
+    /// `profile`'s audio language, and its own (its titles', else the
+    /// server's). A profile that isn't one wants none: the file's default
+    /// plays.
+    pub async fn audio_wanted(&self, profile: Uuid) -> Result<AudioWanted, CatalogError> {
+        let row = sqlx::query!(
+            r#"SELECT p.audio_language,
+                      COALESCE(p.language, (SELECT language FROM catalog_defaults WHERE id = 1)) AS "own?: String"
+               FROM profiles p WHERE p.id = ?1"#,
+            profile
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map_or_else(AudioWanted::default, |row| AudioWanted {
+            setting: AudioSetting::stored(row.audio_language.as_deref()),
+            own: row.own,
+        }))
+    }
+
     /// The subtitles `profile` chose for `work`: on its show for an
     /// episode, else on the work itself. `None` when it chose none yet.
     pub async fn subtitles_chosen(&self, profile: Uuid, work: Uuid) -> Result<Option<SubtitleChoice>, CatalogError> {
@@ -177,6 +253,25 @@ mod tests {
             assert_eq!(SubtitleChoice::from_json(&choice.to_json()), Some(choice));
         }
         assert_eq!(SubtitleChoice::from_json(&Value::String("eng".into())), None, "not an object");
+    }
+
+    #[test]
+    fn the_audio_setting_gives_its_languages_in_order() {
+        let wanted = |stored: Option<&str>, own: Option<&str>| AudioWanted {
+            setting: AudioSetting::stored(stored),
+            own: own.map(str::to_owned),
+        };
+        // The original language: the work's, then the profile's own.
+        assert_eq!(wanted(Some("original"), Some("en-US")).languages(Some("ja")), ["ja", "en-US"]);
+        assert_eq!(wanted(Some("original"), Some("en-US")).languages(None), ["en-US"], "none known: its own");
+        assert_eq!(wanted(Some("original"), Some("en")).languages(Some("EN")), ["EN"], "once");
+        // Its own language, as a new profile has it.
+        assert_eq!(wanted(None, Some("fr")).languages(Some("ja")), ["fr"]);
+        assert_eq!(wanted(Some(" "), Some("fr")).languages(Some("ja")), ["fr"], "empty is its own");
+        // A language set: that one alone.
+        assert_eq!(wanted(Some("de"), Some("fr")).languages(Some("ja")), ["de"]);
+        // No profile: none, so the file's default plays.
+        assert!(AudioWanted::default().languages(Some("ja")).is_empty());
     }
 
     #[test]

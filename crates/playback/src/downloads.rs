@@ -285,7 +285,8 @@ pub struct Ask {
     /// The copy, for one work; left out, the newest the server offers.
     pub copy: Option<Uuid>,
     pub size: Size,
-    /// The audio track's language; left out, the copy's default track.
+    /// The audio track's language; left out, the profile's
+    /// (playback.md#audio), else the copy's default track.
     pub audio: Option<String>,
     /// Subtitles' languages: a text track beside the file as WebVTT, a
     /// picture one burned in (the first asked for).
@@ -1105,11 +1106,17 @@ impl Downloads {
             return Err(DownloadError::LimitReached);
         }
         let catalog = self.inner.playback.catalog();
+        let wanted = catalog.audio_wanted(asker.profile).await?;
         let mut plans = Vec::with_capacity(works.len());
         for work in &works {
             let found = catalog.work_to_play(&asker.access, *work).await?.ok_or(DownloadError::NotFound)?;
             let addressed = self.at_an_address(&found).await?;
-            plans.push((found.id, plan(&found, ask.copy, &ask, &addressed)?));
+            // The audio asked for; else the profile's (playback.md#audio).
+            let audio = match &ask.audio {
+                Some(language) => vec![language.clone()],
+                None => wanted.languages(found.original_language.as_deref()),
+            };
+            plans.push((found.id, plan(&found, ask.copy, &ask, &audio, &addressed)?));
         }
         let now = self.now();
         let mut made = Vec::with_capacity(plans.len());
@@ -2122,12 +2129,14 @@ impl Downloads {
 }
 
 /// What a download of `work` would be made of, as `ask` asks: the copy,
-/// its size within the copy's, the audio track, the subtitles beside it
+/// its size within the copy's, the audio track (of the first of
+/// `audio_languages` it has, else the default), the subtitles beside it
 /// and one burned in.
 fn plan(
     work: &WorkToPlay,
     copy: Option<Uuid>,
     ask: &Ask,
+    audio_languages: &[String],
     addressed: &HashSet<Uuid>,
 ) -> Result<FilePlan, DownloadError> {
     let copy: &CopyToPlay = match copy {
@@ -2145,14 +2154,7 @@ fn plan(
     let media = offered(copy).map_err(DownloadError::NotOffered)?;
     let video = media.video();
     let (width, height) = (video.and_then(|v| v.width), video.and_then(|v| v.height));
-    let wanted_audio = ask.audio.as_deref().and_then(language::normalized);
-    let audios = || media.streams.iter().filter(|s| s.kind == StreamKind::Audio);
-    let audio = wanted_audio
-        .and_then(|wanted| {
-            audios().find(|s| s.language.as_deref().and_then(language::normalized).as_deref() == Some(&*wanted))
-        })
-        .or_else(|| media.default_audio())
-        .map_or(-1, |s| s.index);
+    let audio = crate::decide::audio_wanted(&media, audio_languages).map_or(-1, |s| s.index);
     let mut subtitles = Vec::new();
     let mut burned = -1;
     for wanted in ask.subtitles.iter().filter_map(|l| language::normalized(l)) {

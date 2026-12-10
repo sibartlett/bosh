@@ -863,6 +863,27 @@ async fn a_profiles_language_is_a_tag() {
 }
 
 #[tokio::test]
+async fn a_new_profiles_audio_is_its_own_language_and_the_original_is_kept_as_such() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    // Made in setup, by joining and in Account: none, their own language.
+    for (cookie, profile) in [(&sam, sam_profile.clone()), (&jo, id(&jo_me["profile"])), (&jo, id(&kid))] {
+        let (_, body) = call(&s, Method::GET, &format!("/api/v1/profiles/{profile}"), Some(cookie), None).await;
+        assert_eq!(body["audio_language"], Value::Null, "{body}");
+    }
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "audio_language": "original" }))).await;
+    assert_eq!((status, body["audio_language"].as_str()), (StatusCode::OK, Some("original")));
+    // Subtitles have no original language.
+    let (status, _) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "subtitle_language": "original" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "audio_language": null }))).await;
+    assert_eq!(body["audio_language"], Value::Null, "back to its own");
+}
+
+#[tokio::test]
 async fn a_profiles_library_order_is_its_own_and_its_main_profiles() {
     let s = server().await;
     let (sam, _) = owner(&s).await;

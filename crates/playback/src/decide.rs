@@ -212,6 +212,10 @@ pub struct Input<'a> {
     pub profile: &'a DeviceProfile,
     /// The audio track asked for, by stream index.
     pub audio: Option<i64>,
+    /// The audio's languages the profile wants, most wanted first
+    /// ([`catalog::AudioWanted::languages`]); after them, the default
+    /// track's.
+    pub audio_languages: &'a [String],
     pub asked: Option<Asked>,
     /// What's converted though the device plays it.
     pub no_copy: NoCopy,
@@ -308,7 +312,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         && !matches!(input.asked, Some(Asked::Stream | Asked::Convert))
         && !input.no_copy.video
         && !input.no_copy.audio;
-    let audio = choose_audio(media, profile, input.audio, as_it_is);
+    let audio = choose_audio(media, profile, input.audio, input.audio_languages, as_it_is);
     let audio_language = audio.and_then(subtitles::language);
     let subtitle = subtitles::choose(media, input.subtitles, audio_language.as_deref());
     let mut reasons = Vec::new();
@@ -806,18 +810,22 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
 }
 
 /// The audio track played (playback.md#audio): the one asked for; else of
-/// the default track's language, compared as subtitles' are (`eng` is
-/// `en`) and the closest to its tag by RFC 4647 lookup
-/// ([`language::closeness`]), the main sound (not commentary), the one the
-/// device plays as it is, at no more channels than it takes, then the most
-/// channels, then the default. With `default_plays` (the file would play
-/// as it is on a device that plays only its default track), the default
-/// where the device plays it comes before the channels: another track
-/// would convert the stream, a device mixes more channels down itself.
+/// the first of `languages` (the profile's, [`Input::audio_languages`])
+/// that a main track has, else of the default track's language. Languages
+/// are compared as subtitles' are (`eng` is `en`), the closest to the tag
+/// by RFC 4647 lookup ([`language::closeness`]); an undetermined track is
+/// never taken for a language. Of that language: the main sound (not
+/// commentary), the one the device plays as it is, at no more channels
+/// than it takes, then the most channels, then the default. With
+/// `default_plays` (the file would play as it is on a device that plays
+/// only its default track), the default where the device plays it comes
+/// before the channels: another track would convert the stream, a device
+/// mixes more channels down itself.
 fn choose_audio<'a>(
     media: &'a MediaInfo,
     profile: &DeviceProfile,
     asked: Option<i64>,
+    languages: &[String],
     default_plays: bool,
 ) -> Option<&'a MediaStream> {
     let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
@@ -825,11 +833,7 @@ fn choose_audio<'a>(
         return Some(asked);
     }
     let default = default_audio(media)?;
-    let wanted = default.language.as_deref();
-    let same: Vec<(&MediaStream, usize)> =
-        tracks.iter().filter_map(|s| Some((*s, language::closeness(wanted, s.language.as_deref())?))).collect();
-    let main: Vec<(&MediaStream, usize)> = same.iter().copied().filter(|(s, _)| !is_extra(s)).collect();
-    let candidates = if main.is_empty() { same } else { main };
+    let candidates = wanted_tracks(&tracks, default, languages);
     let channels = |s: &MediaStream| s.channels.unwrap_or(2);
     candidates
         .into_iter()
@@ -842,6 +846,42 @@ fn choose_audio<'a>(
         })
         .map(|(s, _)| s)
         .or(Some(default))
+}
+
+/// The audio that plays unless another is asked for, whatever the device
+/// ([`choose_audio`] without one): of the profile's `languages`, else the
+/// default's, the main sound, the default, then the first.
+pub fn audio_wanted<'a>(media: &'a MediaInfo, languages: &[String]) -> Option<&'a MediaStream> {
+    let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
+    let default = default_audio(media)?;
+    wanted_tracks(&tracks, default, languages)
+        .into_iter()
+        .max_by_key(|(s, close)| (*close, s.index == default.index, -s.index))
+        .map(|(s, _)| s)
+        .or(Some(default))
+}
+
+/// The tracks to choose among, with how close each is to the language:
+/// those of the first of `languages` a main track has, else of the
+/// default's language; the main sound alone where there's one.
+fn wanted_tracks<'a>(
+    tracks: &[&'a MediaStream],
+    default: &MediaStream,
+    languages: &[String],
+) -> Vec<(&'a MediaStream, usize)> {
+    let found = languages
+        .iter()
+        .map(|wanted| of_language(tracks, Some(wanted)))
+        .find(|found| found.iter().any(|(s, _)| !is_extra(s)))
+        .unwrap_or_else(|| of_language(tracks, default.language.as_deref()));
+    let main: Vec<(&MediaStream, usize)> = found.iter().copied().filter(|(s, _)| !is_extra(s)).collect();
+    if main.is_empty() { found } else { main }
+}
+
+/// The tracks of `wanted`'s language, with how close each is to it; for
+/// none, the undetermined ones.
+fn of_language<'a>(tracks: &[&'a MediaStream], wanted: Option<&str>) -> Vec<(&'a MediaStream, usize)> {
+    tracks.iter().filter_map(|s| Some((*s, language::closeness(wanted, s.language.as_deref())?))).collect()
 }
 
 /// The track a player plays when it doesn't choose: the one marked
@@ -923,6 +963,7 @@ mod tests {
             container: Some(container),
             profile,
             audio: None,
+            audio_languages: &[],
             asked: None,
             no_copy: NoCopy::default(),
             converter: Converter { hevc_hardware: false, fmp4_segments: true, hdr_hevc: false, ..Converter::default() },
@@ -982,6 +1023,7 @@ mod tests {
                 container: Some("mp4"),
                 profile: &tv,
                 audio: None,
+                audio_languages: &[],
                 asked: None,
                 no_copy,
                 converter: Converter { fmp4_segments: true, ..Converter::default() },
@@ -999,6 +1041,7 @@ mod tests {
                 container: Some("mp4"),
                 profile: &tv,
                 audio: None,
+                audio_languages: &[],
                 asked: Some(Asked::Stream),
                 no_copy,
                 converter: Converter { fmp4_segments: true, ..Converter::default() },
@@ -1025,6 +1068,7 @@ mod tests {
             container: Some("mp4"),
             profile: &tv,
             audio: None,
+            audio_languages: &[],
             asked: Some(Asked::Direct),
             no_copy: NoCopy { video: true, audio: true },
             converter: Converter::default(),
@@ -1044,6 +1088,7 @@ mod tests {
                 container: Some("mp4"),
                 profile: &hevc_tv,
                 audio: None,
+                audio_languages: &[],
                 asked: Some(Asked::Stream),
                 no_copy,
                 converter: Converter { fmp4_segments: true, hevc_hardware: true, ..Converter::default() },
@@ -1066,6 +1111,7 @@ mod tests {
                 container: Some("mp4"),
                 profile,
                 audio: None,
+                audio_languages: &[],
                 asked: Some(Asked::Stream),
                 no_copy: NoCopy { video: true, audio: false },
                 converter: Converter { fmp4_segments: true, hevc_hardware: true, ..Converter::default() },
@@ -1089,6 +1135,7 @@ mod tests {
                 container: Some("mkv"),
                 profile,
                 audio: None,
+                audio_languages: &[],
                 asked: Some(Asked::Stream),
                 no_copy: NoCopy { video: true, audio: false },
                 converter: Converter { fmp4_segments: true, hevc_hardware: true, hdr_hevc, ..Converter::default() },
@@ -1244,6 +1291,76 @@ mod tests {
         assert_eq!(d.reasons, [Reason::AudioTrack]);
     }
 
+    /// The audio chosen for a profile wanting `languages`, on a browser.
+    fn chosen_for(m: &MediaInfo, languages: &[&str]) -> Option<i64> {
+        let languages: Vec<String> = languages.iter().map(|l| (*l).to_owned()).collect();
+        let d = decide(&Input {
+            media: Some(m),
+            container: Some("mkv"),
+            profile: &browser(),
+            audio: None,
+            audio_languages: &languages,
+            asked: None,
+            no_copy: NoCopy::default(),
+            converter: Converter { fmp4_segments: true, ..Converter::default() },
+            quality: None,
+            subtitles: &Wanted::Unchosen,
+        })
+        .unwrap();
+        assert_eq!(audio_wanted(m, &languages).map(|s| s.index), d.audio, "a work's page offers what plays");
+        d.audio
+    }
+
+    /// An English film whose file's default track is a Russian dub.
+    fn dubbed() -> MediaInfo {
+        let mut russian = audio(1, "aac", 2, "rus");
+        russian.default = true;
+        let mut commentary = audio(2, "aac", 2, "eng");
+        commentary.title = Some("Commentary".into());
+        media(vec![
+            video("h264", 1920, 1080),
+            russian,
+            commentary,
+            audio(3, "aac", 2, "eng"),
+            audio(4, "aac", 2, "und"),
+        ])
+    }
+
+    #[test]
+    fn the_profiles_languages_choose_the_audio_in_order() {
+        let m = dubbed();
+        // The work's original language, then the profile's own.
+        assert_eq!(chosen_for(&m, &["en", "fr"]), Some(3), "the original, its main sound");
+        assert_eq!(chosen_for(&m, &["ja", "en-GB"]), Some(3), "no Japanese: the profile's English");
+        assert_eq!(chosen_for(&m, &["ja", "de"]), Some(1), "neither: the file's default");
+        assert_eq!(chosen_for(&m, &[]), Some(1), "none wanted: the file's default");
+        // An undetermined track is never taken for a language.
+        let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), audio(2, "aac", 2, "rus")]);
+        assert_eq!(chosen_for(&unknown, &["en"]), Some(1), "the default, not because it may be English");
+        // A language only a commentary has isn't the work's sound.
+        let mut russian = audio(1, "aac", 2, "rus");
+        russian.default = true;
+        let mut commentary = audio(2, "aac", 2, "eng");
+        commentary.title = Some("Commentary".into());
+        let m = media(vec![video("h264", 1920, 1080), russian, commentary]);
+        assert_eq!(chosen_for(&m, &["en"]), Some(1));
+        // A track asked for comes first.
+        let d = decide(&Input {
+            media: Some(&dubbed()),
+            container: Some("mkv"),
+            profile: &browser(),
+            audio: Some(1),
+            audio_languages: &["en".to_owned()],
+            asked: None,
+            no_copy: NoCopy::default(),
+            converter: Converter { fmp4_segments: true, ..Converter::default() },
+            quality: None,
+            subtitles: &Wanted::Unchosen,
+        })
+        .unwrap();
+        assert_eq!(d.audio, Some(1));
+    }
+
     #[test]
     fn a_default_track_the_device_plays_keeps_the_file_playing_as_it_is_whatever_its_channels() {
         // Safari: AC-3 and E-AC-3 decoded, stereo out (as it said before it
@@ -1270,6 +1387,7 @@ mod tests {
             container: Some("mp4"),
             profile: &safari,
             audio: None,
+            audio_languages: &[],
             asked: None,
             no_copy: NoCopy::default(),
             converter: Converter { fmp4_segments: true, ..Converter::default() },
@@ -1312,6 +1430,7 @@ mod tests {
             container: Some("mp4"),
             profile: &profile,
             audio: Some(2),
+            audio_languages: &[],
             asked: None,
             converter: Converter::default(),
             quality: None,
@@ -1331,6 +1450,7 @@ mod tests {
             container: Some("mkv"),
             profile: &profile,
             audio: None,
+            audio_languages: &[],
             asked: Some(asked),
             converter: Converter::default(),
             quality: None,
@@ -1365,6 +1485,7 @@ mod tests {
             container: None,
             profile: &profile,
             audio: None,
+            audio_languages: &[],
             asked: None,
             converter: Converter::default(),
             quality: None,
@@ -1391,6 +1512,7 @@ mod tests {
                 container: Some("mkv"),
                 profile: p,
                 audio: None,
+                audio_languages: &[],
                 asked: None,
                 converter,
                 quality: None,
@@ -1436,6 +1558,7 @@ mod tests {
             container: Some("avi"),
             profile: &p,
             audio: None,
+            audio_languages: &[],
             asked: None,
             converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() },
             quality: None,
@@ -1472,6 +1595,7 @@ mod tests {
             container: Some("mkv"),
             profile: &p,
             audio: None,
+            audio_languages: &[],
             asked: None,
             converter: Converter { hevc_hardware: true, fmp4_segments: true, hdr_hevc: true, ..Converter::default() },
             quality: None,
@@ -1494,6 +1618,7 @@ mod tests {
             container: Some("avi"),
             profile: &p,
             audio: None,
+            audio_languages: &[],
             asked: None,
             converter: without,
             quality: None,
@@ -1518,6 +1643,7 @@ mod tests {
             container: Some("mp4"),
             profile: &p,
             audio: None,
+            audio_languages: &[],
             asked: None,
             converter: Converter::default(),
             quality: Some(QualityId::M4),
@@ -1601,6 +1727,7 @@ mod tests {
             container: Some(container),
             profile,
             audio: None,
+            audio_languages: &[],
             asked,
             converter: Converter {
                 fmp4_segments: true,
@@ -1727,6 +1854,7 @@ mod tests {
             container: Some("mp4"),
             profile: &p,
             audio: None,
+            audio_languages: &[],
             asked: None,
             converter: Converter { burn_pictures: true, ..Converter::default() },
             quality: None,

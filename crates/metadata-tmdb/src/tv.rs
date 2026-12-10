@@ -70,6 +70,8 @@ pub(crate) struct TmdbShow {
     #[serde(default)]
     original_name: Option<String>,
     #[serde(default)]
+    original_language: Option<String>,
+    #[serde(default)]
     overview: Option<String>,
     #[serde(default)]
     tagline: Option<String>,
@@ -263,6 +265,7 @@ impl TmdbShow {
             ids,
             title: title.or_else(|| original_title.clone()).unwrap_or_else(|| self.id.to_string()),
             original_title,
+            original_language: crate::original_language(self.original_language.as_deref()),
             summary: self.overview.as_deref().and_then(|t| bounded(t, LONG_TEXT_AT_MOST)),
             tagline: self.tagline.as_deref().and_then(|t| bounded(t, TEXT_AT_MOST)),
             year: first.as_deref().and_then(year_of),

@@ -132,7 +132,7 @@
   const prefsOf = (id) =>
     (S.prefs[id] ||= {
       language: "The server’s (English)",
-      audio: "The original language",
+      audio: "The same as titles",
       subs: id === "kids" ? "always" : "foreign",
       subLang: "English",
       pic: false,
@@ -182,6 +182,9 @@
   const saved = (key) => `<span class="saved-note" id="saved-acc-${key}" hidden>${svg("check")}Saved</span>`;
   const select = (id, label, options, value, hint) =>
     `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"${hint ? ` aria-describedby="${id}-hint"` : ""}>${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
+  // What plays when a copy hasn't the audio's language (playback.md#audio).
+  const audioHint = (audio) =>
+    audio === "The original language" ? "Else your language, then the file’s own." : "Else the file’s own.";
   const avatarBig = (p) => `<span class="hh-avatar big tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
 
   /* ---------- Profile ---------- */
@@ -287,7 +290,7 @@
         <div class="pb-head"><h2 id="ap-lang-h">Languages</h2>${saved("lang")}</div>
         <div class="row ap-langs">
           ${select("ap-language", "Titles and summaries", ["The server’s (English)", "Deutsch", "Español", "Français", "日本語"], pr.language, "Where a work has them in this language.")}
-          ${select("ap-audio", "Audio", ["The original language", "English", "Deutsch", "Español", "Français"], pr.audio, "Picked first when a copy has it.")}
+          ${select("ap-audio", "Audio", ["The same as titles", "The original language", "English", "Deutsch", "Español", "Français"], pr.audio, audioHint(pr.audio))}
         </div>
         <fieldset class="seg ap-subs"><legend>Subtitles</legend><div class="seg-track">${[
           ["off", "Off"],
@@ -696,6 +699,7 @@
     }
     if (t.id === "ap-audio") {
       pr.audio = t.value;
+      document.getElementById("ap-audio-hint").textContent = audioHint(t.value);
       mark("lang");
       A.say("Saved.");
       return;

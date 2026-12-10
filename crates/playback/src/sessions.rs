@@ -1387,7 +1387,9 @@ impl Playback {
         let wanted = self.subtitles_wanted(who, &request).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         let can_convert = request.limits.conversion && self.settings().convert_video;
-        let candidates = candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted)?;
+        let audio_languages = self.audio_languages(who, &work).await;
+        let candidates =
+            candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted, &audio_languages)?;
         // The copy that would play: the first, as `play_counted` tries them.
         let Some(candidate) =
             candidates.iter().find(|c| request.limits.conversion || c.decision.method == Method::Direct)
@@ -1538,7 +1540,9 @@ impl Playback {
         // keeps doesn't take the Original from it.
         let can_convert =
             request.limits.conversion && self.inner.transcoders.current().is_some() && self.settings().convert_video;
-        let mut candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
+        let audio_languages = self.audio_languages(who, &work).await;
+        let mut candidates =
+            candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted, &audio_languages)?;
         if request.direct_only {
             let (direct, streamed): (Vec<_>, Vec<_>) =
                 candidates.into_iter().partition(|c| c.decision.method == Method::Direct);
@@ -1855,6 +1859,19 @@ impl Playback {
 
     /// The subtitles a request wants: those asked for, else the profile's
     /// choice for the show or movie.
+    /// The audio's languages `who` wants in `work`, most wanted first
+    /// (playback.md#audio); none, so the file's default plays, when the
+    /// profile's setting can't be read.
+    async fn audio_languages(&self, who: Who, work: &WorkToPlay) -> Vec<String> {
+        match self.inner.catalog.audio_wanted(who.profile).await {
+            Ok(wanted) => wanted.languages(work.original_language.as_deref()),
+            Err(err) => {
+                tracing::warn!("the profile's audio language can't be read: {err}");
+                Vec::new()
+            }
+        }
+    }
+
     async fn subtitles_wanted(&self, who: Who, request: &PlayRequest) -> Wanted {
         match request.subtitles {
             SubtitlesAsked::Off => Wanted::Off,
@@ -4152,6 +4169,7 @@ struct PartPlan {
 /// asked for alone; else those reachable, then those that play without
 /// converting video, then the highest the device's screen shows (not
 /// more), then the newest. A copy of several parts ranks by its first.
+#[allow(clippy::too_many_arguments, reason = "one choice's parts")]
 fn candidates<'a>(
     work: &'a WorkToPlay,
     request: &PlayRequest,
@@ -4160,6 +4178,7 @@ fn candidates<'a>(
     can_convert: bool,
     asking: &Asking,
     subtitled: &Subtitled,
+    audio_languages: &[String],
 ) -> Result<Vec<Candidate<'a>>, PlayError> {
     let mut reasons = Vec::new();
     let mut reachable = false;
@@ -4216,6 +4235,7 @@ fn candidates<'a>(
             container: part.container.as_deref(),
             profile,
             audio: request.audio,
+            audio_languages,
             asked: if joined { Some(Asked::Stream) } else { request.asked },
             no_copy: request.no_copy,
             converter,

@@ -136,6 +136,9 @@ pub struct Movie {
     pub ids: Vec<(&'static str, String)>,
     pub title: String,
     pub original_title: Option<String>,
+    /// The language it was made in, ISO 639 (`en`, `ja`): the audio a
+    /// profile on "The original language" hears (playback.md#audio).
+    pub original_language: Option<String>,
     pub summary: Option<String>,
     pub tagline: Option<String>,
     /// Its first release, `YYYY-MM-DD`.
@@ -185,6 +188,9 @@ pub struct Show {
     pub ids: Vec<(&'static str, String)>,
     pub title: String,
     pub original_title: Option<String>,
+    /// The language it was made in, ISO 639 (`en`, `ja`): the audio a
+    /// profile on "The original language" hears (playback.md#audio).
+    pub original_language: Option<String>,
     pub summary: Option<String>,
     pub tagline: Option<String>,
     /// Its first episode's air date, `YYYY-MM-DD`, and its last's.

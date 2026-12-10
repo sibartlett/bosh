@@ -36338,7 +36338,7 @@
               "string",
               "null"
             ],
-            "description": "Audio's language; null for a work's original."
+            "description": "Audio's language: a BCP 47 tag; `original` for each work's\noriginal language, then the profile's own; null for the profile's\nown (its titles')."
           },
           "language": {
             "type": [
@@ -36575,7 +36575,7 @@
               "string",
               "null"
             ],
-            "description": "Audio's language; none for a work's original."
+            "description": "Audio's language (playback.md#audio): a BCP 47 tag; `original`\nfor each work's original language, then the profile's own; none for\nthe profile's own (its titles'). After it, the file's default."
           },
           "created": {
             "type": "string"

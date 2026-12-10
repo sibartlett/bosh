@@ -1468,7 +1468,10 @@ Under the profile's picture → Account:
 - **Profile**: name, picture; **Appearance**: the theme and font set, each
   shown in itself, and the text size (Standard, or Larger: the interface
   text 15% larger, on a TV 15% above the TV's own sizes), saved as chosen
-  and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences;
+  and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences
+  (Audio: The same as titles, a new profile's; The original language;
+  or a language; its hint says what plays when a copy hasn't it,
+  [playback.md](playback.md#audio));
   **Playing**: Autoplay, on by default (the next title in the queue after
   a 10-second count; [playback.md](playback.md#the-queue)); PIN; the order of its libraries, by dragging or by each one's up and
   down buttons, and which to hide from
