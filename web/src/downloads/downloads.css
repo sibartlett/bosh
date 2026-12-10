@@ -233,6 +233,7 @@
   background: var(--color-raised);
   color: var(--color-ink);
   font: inherit;
+  font-size: max(var(--field-text-min), 1em);
   appearance: none;
 }
 .dl-select select:focus-visible {

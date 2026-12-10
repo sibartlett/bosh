@@ -227,7 +227,7 @@ export function QuickConnectArea({ me }: { me: Me }) {
           readOnly={isLocked}
           value={isLocked ? "" : spaced(code)}
           onChange={(event) => setCode(digits(event.target.value))}
-          className="[&_input]:h-16 [&_input]:w-[11ch] [&_input]:px-4 [&_input]:font-mono [&_input]:text-[32px] [&_input]:tracking-[0.12em] [&_input]:tabular-nums [&_input]:placeholder:text-muted [&_input]:read-only:bg-well"
+          className="[&_input]:h-16 [&_input]:w-[11ch] [&_input]:px-4 [&_input]:font-mono [&_input]:text-[32px]! [&_input]:tracking-[0.12em] [&_input]:tabular-nums [&_input]:placeholder:text-muted [&_input]:read-only:bg-well"
         />
         {!isLocked && (
           <Button type="submit" kind="primary" busy={lookup.isPending && t("quickConnect.lookingUp")}>

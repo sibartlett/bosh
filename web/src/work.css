@@ -136,7 +136,7 @@
   outline: 0;
   background: transparent;
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .credit-search:focus-within {
   outline: 2px solid var(--color-accent);
@@ -702,6 +702,7 @@ html.tv .adm-dialog.wide {
   background: var(--color-raised);
   color: var(--color-ink);
   font: inherit;
+  font-size: max(var(--field-text-min), 1em);
 }
 .art-link-row input[aria-invalid="true"] {
   border-color: var(--color-danger);

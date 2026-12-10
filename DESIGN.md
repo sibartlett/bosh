@@ -1471,6 +1471,13 @@ where it is and the target growing around it.
   under it; `line-control` edge on `raised`, `radius-sm`; 48px tall.
 - Selects draw a chevron in `ink-soft` at the end, not the browser's own
   arrow.
+- On a touch screen (`pointer: coarse`, not a TV) a field's text, in a
+  text box, a select or a textarea, is 16px at least, or its own size
+  where that's larger (Larger text, a PIN's digits): an iPhone zooms the
+  page in when a field set smaller takes focus, and leaves it zoomed.
+  Desktop and TV keep the sizes above. Zooming stays allowed; the viewport
+  never sets `maximum-scale` or `user-scalable`. A stylesheet that sizes a
+  field itself writes `max(var(--field-text-min), …)`.
 - Passwords have **Show**; codes are mono and formatted as they're typed.
 - An error is drawn beside its field (`danger` text with an icon, the
   field's edge `danger`), linked by `aria-describedby`, with

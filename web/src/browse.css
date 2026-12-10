@@ -1539,7 +1539,7 @@ progress.home-strip-bar {
   border-radius: var(--radius-sm);
   background-color: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .filter-chips {
   display: flex;

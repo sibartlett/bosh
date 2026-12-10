@@ -162,7 +162,7 @@
   width: 100%;
   border: 0;
   background: transparent;
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
   color: var(--color-ink);
   outline: none;
 }

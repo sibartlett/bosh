@@ -542,7 +542,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base)/1.4 var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base))/1.4 var(--font-sans);
 }
 .cl-editor select {
   appearance: none;
@@ -607,7 +607,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 /* Groups: each its own all or any, joined by its word, nested in boxes */
@@ -1093,7 +1093,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .pick-new input[aria-invalid="true"] {
   border-color: var(--color-danger);
@@ -1477,7 +1477,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .cl-sort select:focus-visible,
 .cl-tabtools select:focus-visible,
@@ -1573,7 +1573,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
 }
 .cl-find input::placeholder {
   color: var(--color-muted);
@@ -1647,7 +1647,7 @@
   border-radius: var(--radius-sm);
   background-color: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-md)/1.4 var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-md))/1.4 var(--font-sans);
 }
 .cl-editor .cl-field select {
   padding-right: 36px;
@@ -1688,7 +1688,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-raised);
   color: var(--color-ink);
-  font: 400 var(--text-base) var(--font-sans);
+  font: 400 max(var(--field-text-min), var(--text-base)) var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 .cl-pins {
