@@ -11,6 +11,7 @@ import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
 import { buttonClass, Button, EmptyState, Icon, Notice } from "../ui";
 import { Dashboard } from "./Dashboard";
+import { DownloadQueue, downloadQueueQuery } from "./DownloadQueue";
 import { sessionsQuery } from "./data";
 import { History } from "./History";
 import { NowPlaying } from "./NowPlaying";
@@ -46,6 +47,7 @@ export default function ActivityPage({ me }: { me: Me }) {
           <Route path="tasks" element={<Tasks />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="history" element={<History />} />
+          <Route path="downloads" element={<DownloadQueue />} />
           <Route path="*" element={<Navigate to="/activity" replace />} />
         </Routes>
       </div>
@@ -60,6 +62,8 @@ function Head() {
   // The count beside Now playing: what the page shows, from the same query.
   const sessions = useQuery(sessionsQuery);
   const playing = sessions.data?.items.length;
+  // The count beside Downloads: what waits on the server.
+  const queued = useQuery(downloadQueueQuery).data?.items.length;
   const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
     <>
@@ -89,6 +93,10 @@ function Head() {
         <NavLink to="/activity/tasks">{t("tabs.tasks")}</NavLink>
         <NavLink to="/activity/dashboard">{t("tabs.dashboard")}</NavLink>
         <NavLink to="/activity/history">{t("tabs.history")}</NavLink>
+        <NavLink to="/activity/downloads">
+          {t("tabs.downloads")}
+          {queued !== undefined && queued > 0 && <span className="count"> {queued}</span>}
+        </NavLink>
       </nav>
       {lostAt !== null && (
         <Notice

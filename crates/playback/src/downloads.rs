@@ -285,6 +285,8 @@ pub struct Download {
     pub error: Option<String>,
     /// Its device is to remove it at its next check-in.
     pub removing: bool,
+    /// How far its device has fetched, while collecting.
+    pub fetched: Option<u64>,
     pub asked: i64,
     pub ready: Option<i64>,
     pub collected: Option<i64>,
@@ -1155,7 +1157,7 @@ impl Downloads {
             r#"SELECT d.id AS "id!: Uuid", d.work_id AS "work!: Uuid", IFNULL(w.title, '') AS "title!: String",
                       d.copy_id AS "copy!: Uuid", d.device_id AS "device!: Uuid",
                       d.size, d.state, d.error, d.remove AS "remove!: bool", d.asked, d.ready, d.collected,
-                      f.progress AS "progress?: f64", IFNULL(f.bytes, d.bytes) AS "bytes?: i64"
+                      d.fetched_to, f.progress AS "progress?: f64", IFNULL(f.bytes, d.bytes) AS "bytes?: i64"
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
                LEFT JOIN download_files f ON f.id = d.file_id
@@ -1183,6 +1185,7 @@ impl Downloads {
                     bytes: r.bytes.and_then(|b| u64::try_from(b).ok()).filter(|_| state != State::Waiting),
                     error: r.error,
                     removing: r.remove,
+                    fetched: (state == State::Collecting).then(|| u64::try_from(r.fetched_to).unwrap_or(0)),
                     asked: r.asked,
                     ready: r.ready,
                     collected: r.collected,

@@ -16,6 +16,7 @@ import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, type Volume } fro
 import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
 import { parseCues } from "../subtitles";
+import { watchedHere } from "./collector";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
 
@@ -151,6 +152,9 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
       v.removeEventListener("pause", note);
       window.removeEventListener("pagehide", note);
       note();
+      // Watched to the end where this device removes downloads once watched: gone, once left.
+      const at = Math.round(v.currentTime * 1000);
+      void watchedHere(props.profile, kept.work, at);
     };
   }, [src, kept, props.profile]);
 

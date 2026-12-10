@@ -27175,6 +27175,33 @@
         },
         "additionalProperties": false
       },
+      "ChosenDevicesView": {
+        "type": "object",
+        "description": "A profile that downloads only on chosen devices.",
+        "required": [
+          "profile",
+          "name",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The devices chosen, those of the account's still there."
+          },
+          "name": {
+            "type": "string",
+            "description": "The profile's name."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ClassName": {
         "type": "string",
         "description": "A job's class.",
@@ -28900,9 +28927,17 @@
         "required": [
           "devices",
           "may_send",
-          "may_manage"
+          "may_manage",
+          "chosen"
         ],
         "properties": {
+          "chosen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChosenDevicesView"
+            },
+            "description": "For a manager, the account's profiles that download only on\nchosen devices, with those devices: what removing one leaves each\nwith. Empty for anyone else."
+          },
           "devices": {
             "type": "array",
             "items": {
@@ -29114,6 +29149,15 @@
               "null"
             ],
             "description": "Why it failed: `conversion`; `gave_up` (its conversion was tried\nfor about 3 days, the transcoder away, say); `no_room` (the server's\ndisk can't hold it); `copy_gone`; `not_allowed` (the profile may no\nlonger see the work, or download); `device` (its device couldn't\ncollect it, or lost it)."
+          },
+          "fetched_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How far its device has fetched, in bytes, while collecting: as of\nits last chunk asked for.",
+            "minimum": 0
           },
           "id": {
             "type": "string",
@@ -32376,6 +32420,34 @@
           }
         }
       },
+      "LimitsDeviceView": {
+        "type": "object",
+        "description": "A device of the profile's account, as the limits editor offers it.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "seen"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DownloadDeviceKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the account sees it: the name chosen for it, else its own\n(\"iPhone · Bosh app\", \"Swiftfin · iPad\")."
+          },
+          "seen": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Its last check-in, or when it was last seen: milliseconds since\n1970. Tells two of one name apart."
+          }
+        }
+      },
       "LineupCounts": {
         "type": "object",
         "description": "How many channels of each state the filter's other parts match.",
@@ -35592,6 +35664,15 @@
             "description": "What converted downloads' files may take on the server, in GB\n(1,000,000,000 bytes): past it, the oldest no device is collecting\ngoes first. 50 unless set.",
             "minimum": 0
           },
+          "conversions_in_use_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What converted downloads' files take there now, in bytes; null\nwhere it can't be read (downloads not started yet).",
+            "minimum": 0
+          },
           "convert_video": {
             "type": "boolean",
             "description": "Whether video is converted for devices that can't play it. Off,\nthey play only copies whose video they play as it is; audio is\nstill converted."
@@ -36395,12 +36476,30 @@
           "role",
           "limits",
           "rating_unknown",
-          "month"
+          "month",
+          "main",
+          "has_pin",
+          "devices"
         ],
         "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LimitsDeviceView"
+            },
+            "description": "Its account's devices, to choose those it downloads on: those that\nkeep downloads (`kind: browser`), then Jellyfin apps' (`kind:\napp`); each the last seen first. Empty where downloads aren't\navailable yet."
+          },
+          "has_pin": {
+            "type": "boolean",
+            "description": "It has a PIN: with one, or an age limit, it can have an offline\nlimit."
+          },
           "limits": {
             "$ref": "#/components/schemas/Limits",
             "description": "Its own limits, as set."
+          },
+          "main": {
+            "type": "boolean",
+            "description": "It's its account's main profile: it has all three download\npermissions, and an administrator's switch for the whole account."
           },
           "month": {
             "$ref": "#/components/schemas/Month",

@@ -9,11 +9,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { Segmented } from "../account/parts";
 import { andList, count, date, decimal, duration, size, timeOfDay } from "../format";
 import { locale, t as word } from "../i18n";
 import { PlaceLine, placeName, PlacesCredit, type Place } from "../places";
-import { Icon, Notice, Problem, Skeleton } from "../ui";
+import { Icon, Notice, Problem, Skeleton, Segmented } from "../ui";
 import { ChartCard, type Series } from "./Chart";
 import { knownZone } from "./work";
 import {

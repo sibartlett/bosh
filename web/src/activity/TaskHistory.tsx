@@ -7,13 +7,12 @@ import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } f
 import { useRef, useState, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { Segmented } from "../account/parts";
 import { api, call } from "../api";
 import { count, date, dayKey, percent, timeOfDay } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
-import { Button, controlClass, cx, Field, Icon, Problem, Skeleton, Spinner } from "../ui";
+import { Button, controlClass, cx, Field, Icon, Problem, Skeleton, Spinner, Segmented } from "../ui";
 import { jobsQuery, subjectWords } from "./data";
 import { backgroundQuery } from "./background";
 import {

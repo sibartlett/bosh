@@ -153,15 +153,16 @@ export function History() {
   );
 }
 
-function Day({ day, plays }: { day: string; plays: Play[] }) {
+/** A day's heading: "Today", "Yesterday", "Monday, November 17" (with its year when it's not this one's). */
+export function useDayName(): (day: string) => string {
   const { t } = useTranslation("activity");
-  const now = new Date();
-  const today = dayKey(now);
-  const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12));
-  const [y, m, d] = day.split("-").map(Number);
-  const noon = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, 12);
-  const name =
-    day === today
+  return (day) => {
+    const now = new Date();
+    const today = dayKey(now);
+    const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12));
+    const [y, m, d] = day.split("-").map(Number);
+    const noon = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, 12);
+    return day === today
       ? t("history.today")
       : day === yesterday
         ? t("history.yesterday")
@@ -171,6 +172,11 @@ function Day({ day, plays }: { day: string; plays: Play[] }) {
               ? { weekday: "long", month: "long", day: "numeric" }
               : { weekday: "long", month: "long", day: "numeric", year: "numeric" },
           );
+  };
+}
+
+function Day({ day, plays }: { day: string; plays: Play[] }) {
+  const name = useDayName()(day);
   return (
     <section className="hist-day" aria-labelledby={`hd-${day}`}>
       <h2 id={`hd-${day}`}>{name}</h2>

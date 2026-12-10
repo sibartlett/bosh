@@ -384,6 +384,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["downloads"] });
           window.dispatchEvent(new Event(DOWNLOADS_CHANGED));
           return;
+        case "activity_downloads":
+          // The download queue moved on: Activity's Downloads asks again.
+          void client.invalidateQueries({ queryKey: ["activity", "downloads"] });
+          return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
           void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });

@@ -220,3 +220,20 @@ export function scanLeft(seconds: number | null | undefined): string {
   if (minutes < 90) return t("scanLeft.minutes", { count: minutes });
   return t("scanLeft.hours", { count: Math.round(minutes / 60) });
 }
+
+/** How long ago a time was, as people say it: "2 hours ago", "3 weeks ago", "yesterday". */
+export function ago(at: number, now = Date.now()): string {
+  const words = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
+  const seconds = Math.round((at - now) / 1000);
+  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["year", 365 * 86_400],
+    ["month", 30 * 86_400],
+    ["week", 7 * 86_400],
+    ["day", 86_400],
+    ["hour", 3600],
+    ["minute", 60],
+  ];
+  for (const [unit, size] of steps)
+    if (Math.abs(seconds) >= size) return words.format(Math.round(seconds / size), unit);
+  return words.format(0, "minute");
+}

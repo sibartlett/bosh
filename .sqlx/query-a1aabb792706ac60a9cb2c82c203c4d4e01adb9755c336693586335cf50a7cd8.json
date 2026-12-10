@@ -1,10 +1,10 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT IFNULL(SUM(bytes), 0) AS \"held!: i64\" FROM download_files WHERE state = 'ready'",
+  "query": "SELECT IFNULL(SUM(bytes), 0) AS \"bytes!: i64\" FROM download_files WHERE state = 'ready'",
   "describe": {
     "columns": [
       {
-        "name": "held!: i64",
+        "name": "bytes!: i64",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": "Expression"
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "452ac2c457413a5ba4365642b99f3627cf635c837f61f515a4f6c4008b8e841a"
+  "hash": "a1aabb792706ac60a9cb2c82c203c4d4e01adb9755c336693586335cf50a7cd8"
 }

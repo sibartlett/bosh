@@ -276,7 +276,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       totals: { playing: 0, paused: 1, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 },
     },
     "/api/v1/activity/sending": { items: [], clients: 0, kbps: 0 },
-    "/api/v1/activity/downloads": { items: [] },
     "/api/v1/activity/server": {
       hour: [],
       transcoder: { up: true, streams: 0, video: 0, hardware: 0, software: 0 },

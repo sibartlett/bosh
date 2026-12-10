@@ -8,12 +8,11 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, call } from "../api";
-import { Segmented } from "../account/parts";
 import { count } from "../format";
 import { lookForLineup } from "../shell/liveEntry";
 import { AreaHead, asError, fieldError } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
-import { Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Spinner } from "../ui";
+import { Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Spinner, Segmented } from "../ui";
 import {
   discoverQuery,
   factsLine,

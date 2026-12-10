@@ -44,7 +44,8 @@ function keys(tree: Tree, prefix = ""): string[] {
   );
 }
 
-const plural = /_(zero|one|two|few|many|other)$/;
+// A plural, or an ordinal ("1st", "2nd": `_ordinal_one`, …), by its base key.
+const plural = /(_ordinal)?_(zero|one|two|few|many|other)$/;
 const later = new Set<string>(LATER);
 
 /** English's words: each area's built-in part (an early one, for a later area) and its later part. */
@@ -156,7 +157,7 @@ describe("the English catalog", () => {
       const all = new Set(keys(tree));
       for (const key of all) {
         if (!plural.test(key)) continue;
-        const base = key.replace(plural, "");
+        const base = key.replace(plural, "") + (key.includes("_ordinal_") ? "_ordinal" : "");
         expect(all, `${area}:${base}`).toContain(`${base}_one`);
         expect(all, `${area}:${base}`).toContain(`${base}_other`);
       }

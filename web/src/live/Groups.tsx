@@ -9,11 +9,23 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { Segmented } from "../account/parts";
 import { count } from "../format";
 import { locale } from "../i18n";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
-import { Button, cx, Dialog, DialogCancel, EmptyState, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
+import {
+  Button,
+  cx,
+  Dialog,
+  DialogCancel,
+  EmptyState,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  Switch,
+  Segmented,
+} from "../ui";
 import {
   adminGroupsQuery,
   byRegion,

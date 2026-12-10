@@ -1039,6 +1039,8 @@
       state: "recorded",
       size: "2.4 GB",
       href: "#title/show-silo/season-2/episode-6",
+      // Its library episode: a finished recording offers the same Download menu.
+      key: "show-silo/2/6",
       by: "simon",
     },
     {
@@ -2334,7 +2336,7 @@
         <span class="lv-sart">${logo(c, "is-plate")}</span>
         <span class="lv-swhat">${x.state === "recorded" && x.href ? `<a href="${x.href}">${title}</a>` : title}<small>${[esc(x.line), esc(chLabel(c)), mock.admin && x.by !== mock.profile.id ? `${esc(nameOf(x.by))}’s` : ""].filter(Boolean).join(" · ")}</small></span>
         <span class="lv-sstate">${state}</span>
-        <span class="lv-srow-acts"><button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></li>`;
+        <span class="lv-srow-acts">${x.state === "recorded" && x.key ? (window.downloadControl?.(x.key, x.title) || "").replace("sheet-secondary", "lv-btn secondary") : ""}<button type="button" class="lv-btn quiet" data-lv-delete-rec="${x.id}">Delete<span class="sr-only">: ${esc(x.title)}</span></button></span></li>`;
     };
     return `${days
       .map(

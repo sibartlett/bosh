@@ -1807,9 +1807,14 @@ the list's measure (52rem); no lede.
 
 **Two tabs** under the title, the section links Activity's use: **This
 device** (`#downloads`, where the page opens) and **Other devices**
-(`#downloads/other`). Offline there's only This device, and where this
-device can't keep downloads, or the profile may not download here, only
-Other devices; neither has the tabs.
+(`#downloads/other`). They're there too where installing would let this
+device download (Safari on an iPhone or iPad outside the Home Screen
+app, for a profile that may download on it): This device shows the
+install steps in place of its list (`?dl=safari#downloads`), and Other
+devices is as anywhere else (`?dl=safari#downloads/other`). Offline
+there's only This device; where this device can never keep downloads (a
+TV's browser, a browser without the storage), or the profile may not
+download here, only Other devices; neither has the tabs.
 
 **Mine or Everyone**, for a profile that manages the account's downloads
 (`?whose=everyone#downloads`): a two-part segmented control (the `seg` of
@@ -1932,17 +1937,19 @@ Nobody else has the control: they see their own.
   off), its address answers with the empty pattern saying why
   ("Downloads are off for Kids.") and **Go to Home**.
 
-**Where this device can't keep downloads** (`?dl=safari` at phone width,
-`?tv`, `?dl=nokeep`), or the profile may not download here (as Robin at
-phone width): the same page, its entry in the same places, for
-following and removing what's on the account's other devices: Other
-devices alone, with no tabs, under a panel on this device. Nothing here
-is this device's, so there's no storage panel, no On this device, Coming
-or Remove all, and rows don't open a menu or play.
+**Where this device can't keep downloads** (`?tv`, `?dl=nokeep`), or the
+profile may not download here (as Robin at phone width): the same page,
+its entry in the same places, for following and removing what's on the
+account's other devices: Other devices alone, with no tabs, under a
+panel on this device. Nothing here is this device's, so there's no
+storage panel, no On this device, Coming or Remove all, and rows don't
+open a menu or play. In Safari on an iPhone or iPad, where installing
+would let it download, the panel is This device's tab instead (above).
 
 - **This device's panel**, in the storage panel's place (`sunken`,
   `radius-lg`), saying what this browser can do about it:
-  - **Safari on an iPhone or iPad**, where installing is the only way:
+  - **Safari on an iPhone or iPad**, where installing is the only way
+    (This device's tab, in its list's place):
     the app icon at 48px, "Keep downloads on this iPhone" (semibold
     `text-md`), "Safari keeps them only in Bosh's Home Screen app.", then
     three numbered steps, each number in a 24px `tint-soft` circle, with
@@ -1979,11 +1986,16 @@ only when Bosh opens there (nothing does in the background on an iPhone
 or iPad), so each device's line says so.
 
 - **Each device**, a section of its own: its name ("iPhone · Bosh app",
-  or the one it was given) at `subheading` with its count, and at the
-  end, for a profile that manages, **Rename** and **Remove** (quiet,
-  small; Remove in `danger`; on phones, under the name), a `muted` line on when it last checked in
-  ("As it was when Bosh last opened there, 2 hours ago.", "…, 3 weeks
-  ago."), which also tells two of one name apart, then its rows in every state: what's moving first (coming
+  or the one it was given) at `subheading` with its count, the count
+  kept on the line of the name's last word so it never wraps alone, and
+  at the end, for a profile that manages, ⋯ (a 36px quiet icon button,
+  44px on touch, named "More for iPhone · Bosh app"), opening the
+  overflow menu (a sheet on phones) with **Rename** (pencil) and
+  **Remove** (trash, `danger`); then a `muted` line on when it last
+  checked in ("As it was when Bosh last opened there, 2 hours ago.",
+  "…, 3 weeks ago."; just "As it was when Bosh last opened there."
+  where the heading says when already, beside another of its name), then
+  its rows in every state: what's moving first (coming
   in, short of room, ready, converting, queued, cleared), then what's on
   it, then failed. A device with none says "No downloads." There's no
   "Any of your devices" group: a download is always for one device.
@@ -2052,7 +2064,7 @@ itself.
 and quiet: a heading with the count, the line "They keep downloads of
 their own, so none show here.", then a hairline row for each app the
 account signs in to, a 20px `muted` phone or TV icon, its name
-("Swiftfin · iPad", weight 500) and "Last used yesterday", then
+("Swiftfin · iPad", weight 500) and "Last used yesterday", then ⋯ with
 **Rename** and **Remove**, as a device's heading has them. They never
 hold Bosh's converted downloads, so neither tab lists them otherwise,
 and a profile that doesn't manage never sees them here; they're there to
@@ -2063,11 +2075,15 @@ added as a new device. Robin then downloads only on MacBook Pro and
 iPad." (`?whose=everyone#downloads/other`).
 
 **Two devices with one name**, until one is renamed: each adds when it
-last opened Bosh, "(opened 3 weeks ago)", in the Download menu's For,
-Activity's queue's device column and sentences on Downloads that name
-it ("Ready. It comes to iPhone · Bosh app (opened 3 weeks ago) the next
-time Bosh opens there."); on Other devices the line under each heading
-already says it, and in Activity the column beside each state.
+last opened Bosh, "(opened 3 weeks ago)", in its heading on Other
+devices, the Download menu's For, Activity's queue's device column and
+sentences on Downloads that name it ("Ready. It comes to iPhone · Bosh
+app (opened 3 weeks ago) the next time Bosh opens there."). Where that's
+the same too, each is numbered, and listed in that order, each keeping
+its number from one look to the next: "Android · Chrome (1st, opened
+this minute)", "Android · Chrome (2nd, opened this minute)"
+(`?twins=2#downloads/other`). Renaming one is what really tells them
+apart.
 
 **The space for downloads** (`index.html#settings/playback`): a
 **Downloads** section in Settings → Playback, after Video conversion,
@@ -2420,7 +2436,8 @@ neither sends nor manages.
   set and grayed, with no line under either switch, under one line with the lock, "Priya is the account’s
   main profile, so has all three." But for managing: with any limit on
   what it sees of its own (an age limit, libraries, labels), Manage
-  everyone's downloads shows held off, its line "Off while its own limits narrow what it sees." (decided by the owner, #567). Administrators' main profiles, having no limits,
+  everyone's downloads shows held off, its line "Off while its own limits narrow what it sees." (decided by the owner, #567; Priya, rated R
+  and limited to two libraries, `#settings/users/a/priya/priya`). Administrators' main profiles, having no limits,
   have all three too.
 - **A whole member account, off**, by an administrator: on its main
   profile's limits (Settings → Users), the section opens with a switch,
@@ -3455,7 +3472,9 @@ up** (by day, each day headed with its date), **Recorded**
   tick and its size ("Recorded, with gaps" when its feed failed for a
   while), or **Missed** or **Failed** in `caution` with why ("No connection
   was free when it started"); **Play** (secondary) where it has a copy,
-  which plays that copy from its start; and **Delete**, which asks first ("Its file
+  which plays that copy from its start; **Download** (secondary) where its
+  copy is in a library and downloads are on for the profile, the same control
+  and menu as on a film's page, showing its state once asked for; and **Delete**, which asks first ("Its file
   and its copy in your library go. Its rule won't record it again").
 - **A scheduled row's action**: **Don't record** for a one-off (its rule
   goes; the `done` notice's **Undo** makes it again), **Skip this one** for a series (the rule stays and skips that

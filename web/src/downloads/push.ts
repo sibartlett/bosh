@@ -9,13 +9,34 @@
 import { useSyncExternalStore } from "react";
 import { fetchApi } from "../api";
 import { deviceId } from "../profile";
-import { notePushDevice, subscribeHere, unsubscribeHere, type Subscribing } from "./nudges";
+import { sayWhatItIs } from "./data";
+import { notePushDevice, subscribeHere, unsubscribeHere, type Subscribed, type Subscribing } from "./nudges";
 
 /** The person's answer, in this browser: unasked, on or off. */
 export type PushAnswer = "unasked" | "on" | "off";
 
+/** Why the server last refused this browser's subscription, turning nudges back off; null once one is kept. */
+export type PushRefusal = "full" | "unknown";
+
 const KEY = "bosh.downloads.push";
 const watchers = new Set<() => void>();
+const watch = (changed: () => void) => {
+  watchers.add(changed);
+  return () => void watchers.delete(changed);
+};
+let refusal: PushRefusal | null = null;
+
+/** Why the server refused the subscription, this visit: said under the switch. */
+export function usePushRefusal(): PushRefusal | null {
+  return useSyncExternalStore(watch, () => refusal);
+}
+
+export const pushRefusal = () => refusal;
+
+function setRefusal(why: PushRefusal | null) {
+  refusal = why;
+  watchers.forEach((changed) => changed());
+}
 
 export function pushAnswer(): PushAnswer {
   try {
@@ -36,10 +57,7 @@ function setAnswer(answer: PushAnswer) {
 }
 
 export function usePushAnswer(): PushAnswer {
-  return useSyncExternalStore((changed) => {
-    watchers.add(changed);
-    return () => void watchers.delete(changed);
-  }, pushAnswer);
+  return useSyncExternalStore(watch, pushAnswer);
 }
 
 /** Whether this browser could show a nudge: notifications and push both (an iPhone's only in the Home Screen app). */
@@ -52,8 +70,16 @@ export function pushBlocked(): boolean {
   return typeof Notification !== "undefined" && Notification.permission === "denied";
 }
 
-/** Allow: the browser's prompt, from the tap that asked; on only if it agrees. */
-export async function allowPush(): Promise<boolean> {
+/** How long Allow waits to hear whether the server took the subscription, before saying it's on. */
+const HEARD_WITHIN = 4_000;
+
+/**
+ * Allow: the browser's prompt, from the tap that asked; on only if it
+ * agrees, and `refused` where the server refuses the subscription (said
+ * on Downloads). Sent in the background past a moment: the answer is the
+ * person's at once, while a worker may still be installing.
+ */
+export async function allowPush(): Promise<"on" | "off" | "refused"> {
   let permission: NotificationPermission = "denied";
   try {
     permission = await Notification.requestPermission();
@@ -62,14 +88,19 @@ export async function allowPush(): Promise<boolean> {
   }
   const on = permission === "granted";
   setAnswer(on ? "on" : "off");
-  // Sent in the background: the answer is the person's at once, while a worker may still be installing.
-  if (on) void subscribe();
-  return on;
+  if (!on) return "off";
+  setRefusal(null);
+  const heard = await Promise.race([
+    subscribe(true),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), HEARD_WITHIN)),
+  ]);
+  return heard === "full" || heard === "unknown" ? "refused" : "on";
 }
 
 /** Not now, or the switch turned off. */
 export async function refusePush(): Promise<void> {
   setAnswer("off");
+  setRefusal(null);
   await unsubscribe();
 }
 
@@ -90,16 +121,36 @@ async function here(): Promise<Subscribing | null> {
 
 /**
  * The browser's subscription, sent to the server for the profile on this
- * device. Where the server can't take it (no push yet, a device it
- * doesn't know), or there's no worker yet, nothing more is done.
+ * device. A device the server doesn't know (removed elsewhere) says what
+ * it is again, and the subscription goes once more. Refused (a device
+ * still unknown, or 10 others with one already), nudges turn back off,
+ * with why; where the server can't take it (no push yet), or there's no
+ * worker yet, nothing more is done. Still unknown as the app opens
+ * (`asked` false), it's this profile's alone (its limits leave this
+ * device out): the browser's answer stays, for the others.
  */
-async function subscribe(): Promise<void> {
+async function subscribe(asked: boolean): Promise<Subscribed | null> {
   const device = deviceId();
   try {
     const place = await here();
-    if (place && (await subscribeHere(place, device))) await notePushDevice(device);
+    if (!place) return null;
+    let sent = await subscribeHere(place, device);
+    if (sent === "unknown") {
+      await sayWhatItIs(device);
+      sent = await subscribeHere(place, device);
+    }
+    if (sent === "sent") {
+      await notePushDevice(device);
+      setRefusal(null);
+    } else if (sent === "full" || (sent === "unknown" && asked)) {
+      setAnswer("off");
+      setRefusal(sent);
+      await notePushDevice(null);
+    }
+    return sent;
   } catch {
     // The browser refused, or the server couldn't be reached: sent again at the next opening.
+    return null;
   }
 }
 
@@ -112,7 +163,7 @@ async function subscribe(): Promise<void> {
  */
 export function keepSubscribed(): Promise<void> {
   if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
-  return subscribe();
+  return subscribe(false).then(() => undefined);
 }
 
 /**

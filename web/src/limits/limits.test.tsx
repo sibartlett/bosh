@@ -414,3 +414,53 @@ test("a library's count follows its works as they change", async () => {
   stream.send("works_changed", { libraries: ["l1"] });
   expect(await screen.findByText("244 movies")).toBeTruthy();
 });
+
+const SEEN = new Date("2026-11-24T12:00:00Z").getTime();
+const devices = [
+  { id: "d1", name: "iPhone · Bosh app", kind: "browser" as const, seen: SEEN },
+  { id: "d2", name: "iPad · Bosh app", kind: "browser" as const, seen: SEEN },
+  { id: "d3", name: "Swiftfin · iPad", kind: "app" as const, seen: SEEN },
+];
+
+test("Downloads in a profile's limits: off, any device or only these, and the switches held where they can't be", async () => {
+  const server = limitsServer(KIDS, {}, { devices, within: { profile: SIMON, name: "Simon", limits: {} } });
+  const sent = signedIn(server.routes);
+  start(kidsPage);
+  const part = await screen.findByRole("region", { name: "Downloads" });
+  expect(within(part).getByLabelText("Any device")).toHaveProperty("checked", true);
+  // Off: neither sending nor managing can be on, and each says why.
+  await userEvent.click(within(part).getByLabelText("Off"));
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ downloads: false }));
+  const send = await within(part).findByRole("switch", { name: /Start downloads from another device/ });
+  expect(send).toHaveProperty("disabled", true);
+  expect(within(part).getAllByText("Needs downloading on at least one device.")).toHaveLength(2);
+  // Only these: every device chosen to begin with, the apps under their own heading.
+  await userEvent.click(within(part).getByLabelText(/^Only these devices/));
+  await waitFor(() =>
+    expect(puts(sent).at(-1)).toMatchObject({ downloads: true, download_devices: ["d1", "d2", "d3"] }),
+  );
+  expect(await within(part).findByText("Apps")).toBeTruthy();
+  await userEvent.click(within(part).getByRole("checkbox", { name: /iPhone · Bosh app/ }));
+  await userEvent.click(within(part).getByRole("checkbox", { name: /iPad · Bosh app/ }));
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ download_devices: ["d3"] }));
+  // Only a Jellyfin app left: no downloads in Bosh.
+  expect(await within(part).findByText("Only Jellyfin apps: no downloads in Bosh.")).toBeTruthy();
+});
+
+test("a profile under an age limit can't manage downloads, and chooses how long they play offline, never past its main profile's", async () => {
+  const server = limitsServer(
+    KIDS,
+    { age: { how: "age", age: 9 }, offline_days: 3 },
+    { devices, within: { profile: SIMON, name: "Simon", limits: { offline_days: 7 } } },
+  );
+  const sent = signedIn(server.routes);
+  start(kidsPage);
+  const part = await screen.findByRole("region", { name: "Downloads" });
+  expect(within(part).getByRole("switch", { name: /Manage everyone’s downloads/ })).toHaveProperty("disabled", true);
+  expect(within(part).getByText("Not with viewing limits.")).toBeTruthy();
+  const offline = within(part).getByLabelText("Play offline for");
+  // Simon's play for 7 days at most, so "as long as they're kept" isn't Kids' to give.
+  expect([...offline.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["1 day", "3 days", "7 days"]);
+  await userEvent.selectOptions(offline, "7");
+  await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ offline_days: 7 }));
+});

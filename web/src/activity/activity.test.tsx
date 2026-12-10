@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, start, type Handler } from "../testing";
 
 const hour = 3_600_000;
 
@@ -544,4 +544,61 @@ test("every run has a name: its kind's card, else the queue's words, else backgr
   ]) {
     expect(runKindName(kind!)).toBe(name);
   }
+});
+
+test("Downloads lists the queue by day: what converts, what waits for which device, twins told apart, and asks again when it changes", async () => {
+  const stream = events();
+  const asked = new Date();
+  asked.setHours(9, 30, 0, 0);
+  const alex = { id: "pa", name: "Alex" };
+  const iphone = (id: string, seen: string) => ({ id, name: "iPhone · Bosh app", seen });
+  let items = [
+    {
+      id: "c1",
+      work: "w1",
+      title: "Arrival",
+      profile: alex,
+      device: iphone("d1", new Date(Date.now() - 2 * 86_400_000).toISOString()),
+      size: "720p",
+      state: "converting",
+      progress: 0.42,
+      asked: asked.toISOString(),
+    },
+    {
+      id: "c2",
+      work: "w2",
+      title: "S1 E2 · Deadline",
+      show: "The Night Desk",
+      profile: alex,
+      device: iphone("d2", new Date(Date.now() - 21 * 86_400_000).toISOString()),
+      size: "540p",
+      state: "collecting",
+      bytes: 1e9,
+      fetched_bytes: 2.5e8,
+      asked: asked.toISOString(),
+    },
+  ];
+  signedIn({
+    "GET /api/v1/activity/downloads": () => ({ status: 200, body: { items } }),
+    "GET /api/v1/playback/settings": () => ({
+      status: 200,
+      body: { conversions_budget_gb: 50, conversions_in_use_bytes: 3.2e9 },
+    }),
+  });
+  start("/activity/downloads");
+  const strip = await screen.findByLabelText("Downloads now");
+  expect(within(strip).getByText("2 downloads")).toBeTruthy();
+  expect(within(strip).getByText("1 person")).toBeTruthy();
+  expect(within(strip).getByText("Arrival, for Alex")).toBeTruthy();
+  expect(await within(strip).findByText(/^of 50/)).toBeTruthy();
+  // An episode under its show; the two iPhones of one name told apart by when each opened Bosh.
+  expect(screen.getByText("The Night Desk")).toBeTruthy();
+  expect(screen.getByText("Downloading · 25 %")).toBeTruthy();
+  expect(screen.getByText("Converting · 42 %")).toBeTruthy();
+  expect(screen.getByText(/iPhone · Bosh app \(opened 3 weeks ago\)/)).toBeTruthy();
+  // The queue changes: asked again on the event.
+  items = items.slice(1);
+  stream.send("activity_downloads");
+  await waitFor(() => expect(screen.queryByText("Arrival")).toBeNull());
+  expect(screen.getByText("iPhone · Bosh app")).toBeTruthy();
 });

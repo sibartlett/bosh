@@ -11,7 +11,8 @@
     "now": "Now playing",
     "tasks": "Tasks",
     "dashboard": "Dashboard",
-    "history": "History"
+    "history": "History",
+    "downloads": "Downloads"
   },
   "methods": {
     "direct": "Direct Play",
@@ -601,5 +602,34 @@
     "mp4": "MP4",
     "mpegts": "MPEG-TS",
     "avi": "AVI"
+  },
+  "queue": {
+    "noneTitle": "No downloads waiting",
+    "noneLine": "Downloads people ask for show here while the server converts them and until their devices collect them.",
+    "stats": "Downloads now",
+    "inQueue": "In the queue",
+    "downloads_one": "{{count, number}} download",
+    "downloads_other": "{{count, number}} downloads",
+    "people_one": "{{count, number}} person",
+    "people_other": "{{count, number}} people",
+    "converting": "Converting",
+    "noneConverting": "None",
+    "convertingFor": "{{title}}, for {{name}}",
+    "space": "Space for downloads",
+    "of": "of {{budget}}",
+    "deviceGone": "A removed device",
+    "twin": "{{name}} (opened {{when}})",
+    "state": {
+      "queued": "Queued",
+      "converting": "Converting · {{pct, number}} %",
+      "ready": "Ready",
+      "collecting": "Downloading · {{pct, number}} %",
+      "waiting": "Waiting for {{device}}"
+    },
+    "since": "Since {{time}}, for {{device}} to collect",
+    "to": "To {{device}}",
+    "cleared": "Its file was cleared before {{device}} came for it. Made again when {{device}} opens Bosh.",
+    "foot": "Ready downloads no device collects are cleared after 7 days, or sooner when the space for downloads is full.",
+    "change": "Change the space in Settings → Playback"
   }
 }

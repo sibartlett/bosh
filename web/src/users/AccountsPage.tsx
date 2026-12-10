@@ -9,12 +9,24 @@ import { Fragment, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
-import { Segmented, useHeldOpen } from "../account/parts";
+import { useHeldOpen } from "../account/parts";
 import { Face } from "../signin/Face";
 import type { Account } from "../account/data";
 import { count, when } from "../format";
 import { aboutFields, AreaHead, asError, fieldError, useFlash } from "../settings/common";
-import { Button, buttonClass, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import {
+  Button,
+  buttonClass,
+  cx,
+  Dialog,
+  DialogCancel,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  Segmented,
+} from "../ui";
 import { accountsQuery, mainOf, mayManage, nameOf, seesSessions, newPassword, passes, rank, type Filter } from "./data";
 import { AddProfileDialog, DisabledPill, HomeNetwork, RolePill, TwoStepPill, UsersTabs } from "./parts";
 

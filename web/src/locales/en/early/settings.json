@@ -13,7 +13,7 @@
     },
     "playback": {
       "name": "Playback",
-      "line": "The transcoder, its limits, video conversion and subtitles."
+      "line": "How media plays on each device, and what's converted for it."
     },
     "live-tv": {
       "name": "Live TV",

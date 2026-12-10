@@ -129,19 +129,21 @@ export interface Subscribing {
  * the server takes subscriptions: with the server's key, the browser's
  * subscription made again where it was made with another (the server's
  * keys made anew); then sent, each time, as the server's `subscribed`
- * says only that it has one for the profile here, not which. True when
- * the server has it.
+ * says only that it has one for the profile here, not which. Says
+ * whether the server has it, or why it refused it: `full`, the profile's
+ * subscriptions on 10 other devices already; `unknown`, a device it
+ * doesn't know (removed, or this profile may not download to it).
  */
-export async function subscribeHere(place: Subscribing, device: string): Promise<boolean> {
+export async function subscribeHere(place: Subscribing, device: string): Promise<Subscribed> {
   const [asked, had] = await Promise.all([
     place.fetch(
       new Request(`${place.origin}${ROUTE}?device=${encodeURIComponent(device)}`, { credentials: "same-origin" }),
     ),
     place.pushManager.getSubscription(),
   ]);
-  if (!asked.ok) return false;
+  if (!asked.ok) return "no";
   const { public_key: publicKey } = (await asked.json()) as { public_key?: string };
-  if (!publicKey) return false;
+  if (!publicKey) return "no";
   const key = base64Url(publicKey);
   let subscription = had;
   const made = subscription?.options.applicationServerKey;
@@ -159,8 +161,14 @@ export async function subscribeHere(place: Subscribing, device: string): Promise
       body: JSON.stringify({ device, subscription: subscription.toJSON() }),
     }),
   );
-  return sent.ok;
+  if (sent.ok) return "sent";
+  if (sent.status === 429) return "full";
+  if (sent.status === 404) return "unknown";
+  return "no";
 }
+
+/** What became of a subscription sent: kept, refused (and why), or not taken. */
+export type Subscribed = "sent" | "full" | "unknown" | "no";
 
 /** The signed-in profile's subscription on `device` dropped on the server. */
 export async function unsubscribeHere(place: Omit<Subscribing, "pushManager">, device: string): Promise<void> {
@@ -247,5 +255,8 @@ export async function renewSubscription(
   if (!device) return false;
   const allowed = await place.pushManager.permissionState({ userVisibleOnly: true }).catch(() => "denied");
   if (allowed !== "granted") return false;
-  return subscribeHere(place, device).catch(() => false);
+  return subscribeHere(place, device).then(
+    (sent) => sent === "sent",
+    () => false,
+  );
 }

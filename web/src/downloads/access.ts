@@ -1,22 +1,29 @@
-// Where downloads show (DESIGN.md#downloads): the Download control where
-// the profile may download and the address is secure; the Downloads page,
-// and its entry in the navigation, only where this device keeps them too.
+// Where downloads show (DESIGN.md#downloads): the Download control and the
+// Downloads page where the profile may download and the address is secure,
+// the page there too where this device can't keep downloads (it follows
+// the other devices'); collecting wherever this device keeps them.
 import { useQuery } from "@tanstack/react-query";
 import type { Me } from "../api";
-import { meQuery } from "../signin/session";
+import { deviceId } from "../profile";
+import { meQuery, picksQuery } from "../signin/session";
 import { useKeeps, type CantKeep } from "./device";
 import { useHereOf } from "./collector";
+import { devicesQuery } from "./data";
 import { keptOf } from "./kept";
 
 export interface Access {
   me: Me | undefined;
-  /** Download shows: a secure address, and a profile whose limits allow it. */
+  /** Download shows, and the Downloads page: a secure address, and a profile whose limits allow downloads. */
   shows: boolean;
   /** This device keeps downloads; null while it's found out. */
   keeps: boolean | null;
   /** Why it doesn't, when it doesn't. */
   why: CantKeep | null;
-  /** The Downloads page is there: Download shows and this device keeps them. */
+  /** The profile may download to this device (its limits' devices): known once the server lists it. */
+  mayHere: boolean;
+  /** This device keeps this profile's downloads: it can, and the profile may download here. */
+  here: boolean;
+  /** The Downloads page is there: wherever Download shows. */
   page: boolean;
 }
 
@@ -25,13 +32,22 @@ export function useAccess(): Access {
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const { keeps, why } = useKeeps();
   const shows = !!globalThis.isSecureContext && me?.profile.downloads === true;
-  return { me, shows, keeps, why, page: shows && keeps === true };
+  // Only read too: the control and the page ask for the devices.
+  const devices = useQuery({ ...devicesQuery, enabled: false }).data;
+  const self = devices?.devices.find((d) => d.id === deviceId());
+  // Not listed (it says what it is as Bosh opens, and Safari outside the Home Screen app isn't
+  // one that keeps downloads): allowed where the profile downloads on any device, as every one
+  // listed is; where it chose devices, a new one isn't among them.
+  const mayHere = self ? self.may_download : (devices?.devices ?? []).every((d) => d.kind === "app" || d.may_download);
+  return { me, shows, keeps, why, mayHere, here: keeps === true && mayHere, page: shows };
 }
 
 /**
  * Whether this device collects for the profile (the shell's alone): where
- * the page is there, or where it keeps downloads of the profile's from
- * before, though it may no longer download, so its check-in removes them.
+ * it keeps downloads and the profile downloads, as it collects every
+ * profile's of the account for it, or where it keeps downloads of the
+ * profile's from before, though it may no longer download, so its
+ * check-in removes them.
  */
 export function useCollects(access: Access): boolean {
   const profile = access.me?.profile.id;
@@ -40,11 +56,23 @@ export function useCollects(access: Access): boolean {
   const keptHere = useQuery({
     queryKey: ["downloads", "kept-here", profile],
     queryFn: () => keptOf(profile!).then((kept) => kept.length > 0),
-    enabled: !!globalThis.isSecureContext && !!profile && access.keeps === true && !access.page,
+    enabled: !!globalThis.isSecureContext && !!profile && access.keeps === true && !access.shows,
     staleTime: Infinity,
   }).data;
-  if (access.page) return true;
   if (access.keeps !== true) return false;
+  if (access.shows) return true;
   // Once collecting, what it read says, so it stops once the last is removed.
   return read ?? keptHere === true;
+}
+
+/**
+ * The account's main profile's name, who chooses where its other profiles
+ * download; null for the main profile itself, and until it's known.
+ */
+export function useMainName(): string | null {
+  const me = useQuery({ ...meQuery, enabled: false }).data;
+  const other = !!me && !me.profile.main;
+  const picks = useQuery({ ...picksQuery, enabled: other }).data;
+  // Until the profiles are read (or offline), unknown: the words that don't name it.
+  return other ? (picks?.find((p) => p.main)?.name ?? null) : null;
 }

@@ -280,12 +280,7 @@ impl Downloads {
     /// even with every converted file there gone: it would leave the disk
     /// nearly full.
     async fn never_fits(&self, bytes: u64) -> Result<bool, db::DbError> {
-        let held = sqlx::query_scalar!(
-            r#"SELECT IFNULL(SUM(bytes), 0) AS "held!: i64" FROM download_files WHERE state = 'ready'"#
-        )
-        .fetch_one(self.db().read())
-        .await?;
-        let held = u64::try_from(held).unwrap_or(0);
+        let held = self.held_bytes().await?;
         Ok(self.room_after(bytes, held).await == Room::NearlyFull)
     }
 

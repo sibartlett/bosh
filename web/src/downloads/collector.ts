@@ -11,9 +11,10 @@ import { useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { deviceId } from "../profile";
 import type { components } from "../schema";
+import { sayWhatItIs, type Download } from "./data";
 import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
-import { deviceName, noteLastHere } from "./device";
+import { noteLastHere } from "./device";
 import { OPEN, pathOf } from "./nudges";
 import { keepSubscribed, leavePush } from "./push";
 import {
@@ -27,19 +28,24 @@ import {
   removeFiles,
   SHOW_ART,
   sentPlayed,
+  tellPlayedCopy,
   subtitleName,
   writeFile,
   type Kept,
 } from "./kept";
 
 type CheckIn = components["schemas"]["CheckInView"];
-type CheckedIn = components["schemas"]["CheckedInDownloadView"];
+type OtherCheckedIn = components["schemas"]["OtherCheckedInView"];
 type FileToCollect = components["schemas"]["DownloadFileView"];
 
 /** What the page shows of this device's downloads: what's kept, and how collecting goes. */
 export interface Here {
   /** The profile's kept downloads, the newest asked first. */
   kept: Kept[];
+  /** Every profile's of the account kept here: the device keeps them all, each shown only to its own (and to one that manages). */
+  all: Kept[];
+  /** What each profile's take here, in bytes, by profile. */
+  byProfile: Map<string, number>;
   /** Downloads waiting for room here, by id, with the bytes they need. */
   room: Map<string, number>;
   /** The one coming now, if any. */
@@ -58,6 +64,8 @@ export interface Here {
 
 const empty: Here = {
   kept: [],
+  all: [],
+  byProfile: new Map(),
   room: new Map(),
   collecting: null,
   free: null,
@@ -100,11 +108,15 @@ let again = false;
 /** Downloads handed to the browser to fetch in the background, this session. */
 const handedOver = new Set<string>();
 
-/** Reads the profile's kept downloads and the storage again, for the page. */
-export async function readHere(profile = who?.profile): Promise<void> {
+/** Reads the profile's kept downloads, the account's, and the storage again, for the page. */
+export async function readHere(profile = who?.profile, account = who?.account): Promise<void> {
   // No one's downloads (opened offline, with no one signed in here before): none.
   if (!profile) return show({ ...empty, read: true });
-  const kept = await keptOf(profile).catch(() => [] as Kept[]);
+  // The account's, read once; the profile's are among them.
+  const all = await (account ? keptOfAccount(account) : keptOf(profile))
+    .then((list) => list.sort((a, b) => b.asked - a.asked))
+    .catch(() => [] as Kept[]);
+  const kept = all.filter((k) => k.profile === profile);
   let free: number | null = null;
   try {
     const estimate = await navigator.storage.estimate();
@@ -119,8 +131,14 @@ export async function readHere(profile = who?.profile): Promise<void> {
   } catch {
     // Not said.
   }
-  const used = kept.reduce((sum, k) => sum + keptBytes(k), 0);
-  show({ kept, free, used, persisted, read: true, profile });
+  show({ kept, all, ...usedBy(all), free, persisted, read: true, profile });
+}
+
+/** What the account's downloads here take, all told and by profile (those removed offline hold nothing). */
+function usedBy(all: Kept[]): { used: number; byProfile: Map<string, number> } {
+  const byProfile = new Map<string, number>();
+  for (const k of all) byProfile.set(k.profile, (byProfile.get(k.profile) ?? 0) + keptBytes(k));
+  return { used: [...byProfile.values()].reduce((sum, n) => sum + n, 0), byProfile };
 }
 
 /**
@@ -141,12 +159,7 @@ export function startCollecting(me: Me): () => void {
   let registered: Promise<boolean> | null = null;
   let subscribed = false;
   const wake = () => {
-    registered ??= call(
-      api.PUT("/api/v1/devices/{id}", {
-        params: { path: { id: deviceId() } },
-        body: { name: deviceName(), keeps_downloads: true },
-      }),
-    ).then(
+    registered ??= sayWhatItIs().then(
       () => true,
       () => false,
     );
@@ -236,12 +249,7 @@ async function checkedIn(device: string): Promise<CheckIn> {
     return await ask();
   } catch (error) {
     if (!(error instanceof Failure && error.status === 404)) throw error;
-    await call(
-      api.PUT("/api/v1/devices/{id}", {
-        params: { path: { id: device } },
-        body: { name: deviceName(), keeps_downloads: true },
-      }),
-    );
+    await sayWhatItIs(device);
     return ask();
   }
 }
@@ -257,27 +265,44 @@ async function checkInOnce() {
   await sendPlayed(mine.profile);
   const answer = await checkedIn(device);
   if (who !== mine) return;
-  const kept = new Map((await keptOf(mine.profile)).map((k) => [k.id, k]));
+  // The account's kept here, read once: the profile's, and the other profiles' for this device.
+  const everyone = await keptOfAccount(mine.account);
+  const kept = new Map(everyone.filter((k) => k.profile === mine.profile).map((k) => [k.id, k]));
   const told = new Set<string>();
-  const toCollect: CheckedIn[] = [];
+  const toCollect: Collecting[] = [];
+  const limit = limitOf(answer.play_until ?? null);
   for (const entry of answer.downloads) {
     const id = entry.download.id;
     told.add(id);
     const mineHere = kept.get(id);
     // Removed here while Bosh couldn't be reached: told now.
     if (mineHere?.state === "removed") {
+      // Collected from another profile's session and played here before its copy was told: told
+      // its copy now, so the play's sent at the next check-in though the download's gone.
+      if (!mineHere.copy) await tellPlayedCopy(mine.profile, mineHere.work, entry.download.copy);
       await removedEverywhere(id);
       await forget(id);
       continue;
     }
     switch (entry.action) {
       case "collect":
-        toCollect.push(entry);
+        toCollect.push({
+          download: entry.download,
+          file: entry.file ?? null,
+          profile: mine.profile,
+          limit,
+          watchedFrom: entry.watched_from ?? null,
+          own: true,
+        });
         break;
       case "keep":
         if (mineHere?.state === "on_device") {
           // Played on, its offline limit (if it ran out) counted again from now.
-          mineHere.keepUntil = playsUntil(answer);
+          mineHere.keepUntil = limit.until;
+          mineHere.limitDays = limit.days;
+          mineHere.watchedFrom = entry.watched_from ?? null;
+          // Collected for it from another profile's session, which isn't told its title or copy: told now.
+          if (!mineHere.title || !mineHere.copy) await describeAgain(mineHere, entry.download);
           await keep(mineHere);
         } else if (!mineHere) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
@@ -295,11 +320,58 @@ async function checkInOnce() {
   }
   // Kept here, but no longer the server's (canceled, its device forgotten, or ended long ago): gone.
   for (const id of kept.keys()) if (!told.has(id)) await forget(id);
+  // The account's other profiles' downloads for this device: kept for each alone, with no title
+  // (this profile may not see it), shown to it once it's signed in here.
+  const theirs = new Map(everyone.filter((k) => k.profile !== mine.profile).map((k) => [k.id, k] as const));
+  for (const other of answer.others) {
+    const there = theirs.get(other.id);
+    const theirLimit = limitOf(other.play_until ?? null);
+    switch (other.action) {
+      case "collect":
+        toCollect.push({
+          download: otherDownload(other),
+          file: other.file ?? null,
+          profile: other.profile,
+          limit: theirLimit,
+          watchedFrom: other.watched_from ?? null,
+          own: false,
+        });
+        break;
+      case "keep":
+        // Removed here offline by one that manages: canceled for its profile now. One with no copy
+        // yet (played before it was told) waits for its own profile, whose check-in tells it.
+        if (there?.state === "removed" && there.copy) {
+          // Forgotten once the server took it; refused (this profile doesn't manage), kept for one that does.
+          const done = await api
+            .DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } })
+            .then((answer) => answer.response.ok || answer.response.status === 404)
+            .catch(() => false);
+          if (done) await forget(other.id);
+        } else if (there?.state === "on_device") {
+          there.keepUntil = theirLimit.until;
+          there.limitDays = theirLimit.days;
+          there.watchedFrom = other.watched_from ?? null;
+          await keep(there);
+        }
+        break;
+      case "remove":
+        // Its own profile tells the server, at its next check-in here.
+        if (there) await forget(other.id);
+        break;
+      default:
+        if (there && there.state !== "on_device") await forget(other.id);
+    }
+  }
+  // Theirs no longer named (canceled, or its device forgotten): gone, removed here offline too, as
+  // there's nothing left to tell.
+  const named = new Set(answer.others.map((o) => o.id));
+  for (const id of theirs.keys()) if (!named.has(id)) await forget(id);
   if (who !== mine) return;
   await readHere(mine.profile);
+  // The profile's own first, then the others', each the oldest asked first: one file at a time.
   for (const entry of toCollect) {
     if (who !== mine) return;
-    await collect(mine, entry, playsUntil(answer), kept.get(entry.download.id));
+    await collect(mine, entry, (entry.own ? kept : theirs).get(entry.download.id));
   }
   if (who !== mine) return;
   show({ collecting: null });
@@ -307,16 +379,47 @@ async function checkInOnce() {
 }
 
 /**
- * Until when what's here plays: the profile's offline limit from this
- * check-in, or, without one, as long as it's kept. (DL4c shows it.)
+ * Until when what's here plays: a profile's offline limit from this
+ * check-in, or, without one, as long as it's kept; and the days it gives
+ * at a time, to say once it's past.
  */
-function playsUntil(answer: CheckIn): number {
-  return answer.play_until ?? Number.MAX_SAFE_INTEGER;
+function limitOf(playUntil: number | null): { until: number; days: number | null } {
+  if (playUntil === null) return { until: Number.MAX_SAFE_INTEGER, days: null };
+  return { until: playUntil, days: Math.max(1, Math.round((playUntil - Date.now()) / 86_400_000)) };
+}
+
+/** A download to collect: this profile's, or another's of the account for this device. */
+interface Collecting {
+  download: Pick<Download, "id" | "work" | "copy" | "size" | "asked">;
+  file: FileToCollect | null;
+  /** Whose it is. */
+  profile: string;
+  limit: { until: number; days: number | null };
+  watchedFrom: number | null;
+  /** The profile's own, told its title; another's isn't. */
+  own: boolean;
+}
+
+/** Another profile's download, as collecting needs it: no title, which this profile isn't told. */
+function otherDownload(other: OtherCheckedIn): Collecting["download"] {
+  // The oldest asked first among them: the server lists them so; asked is unknown, so each keeps its place.
+  return { id: other.id, work: other.work, copy: "", size: other.size, asked: 0 };
 }
 
 /** Sends what `profile` played offline, the oldest 500 at a time. */
 async function sendPlayed(profile: string) {
-  const plays = (await playedOf(profile)).slice(0, 500);
+  const all = (await playedOf(profile)).slice(0, 500);
+  if (!all.length) return;
+  // One collected for this profile from another's session, played before its copy was told: its copy
+  // from what's kept, once a check-in told it; until then it waits here. With nothing kept left to
+  // tell it, the server can't take it: dropped.
+  const kept = await keptOf(profile);
+  const copies = new Map(kept.filter((k) => k.copy).map((k) => [k.work, k.copy]));
+  const waiting = new Set(kept.map((k) => k.work));
+  const told = all.map((p) => (p.copy ? p : { ...p, copy: copies.get(p.work) ?? "" }));
+  const lost = told.filter((p) => !p.copy && !waiting.has(p.work));
+  if (lost.length) await sentPlayed(lost);
+  const plays = told.filter((p) => p.copy);
   if (!plays.length) return;
   await call(
     api.POST("/api/v1/devices/{id}/played", {
@@ -408,7 +511,7 @@ async function roomFor(bytes: number): Promise<boolean> {
 }
 
 /** One download's file, subtitles and pictures, collected; reported once it's whole. */
-async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Kept | undefined) {
+async function collect(mine: Who, entry: Collecting, known: Kept | undefined) {
   const file = entry.file;
   const d = entry.download;
   if (!file) return;
@@ -434,7 +537,7 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Ke
   }
   if (!k) {
     try {
-      k = await describe(mine, d, file, keepUntil);
+      k = await describe(mine, entry, file);
     } catch {
       return;
     }
@@ -460,7 +563,8 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Ke
     await finish(k, file);
   } catch (error) {
     if (error instanceof Mismatch) {
-      await report(d.id, "failed");
+      // Another profile's is failed by its own (`not_yours` from here): made again at the next check-in.
+      if (entry.own) await report(d.id, "failed");
       await forget(d.id);
     }
     // Gone (the key ran out) or the network: what came stays, and the next check-in goes on.
@@ -469,9 +573,13 @@ async function collect(mine: Who, entry: CheckedIn, keepUntil: number, known: Ke
 
 /** A download coming in, drawn on the page as each chunk is kept. */
 function drawCollecting(now: Kept) {
-  const kept = here.kept.map((k) => (k.id === now.id ? { ...now } : k));
-  if (!kept.some((k) => k.id === now.id)) kept.unshift({ ...now });
-  show({ kept, used: kept.reduce((sum, k) => sum + keptBytes(k), 0) });
+  const swap = (list: Kept[]) => {
+    const next = list.map((k) => (k.id === now.id ? { ...now } : k));
+    if (!next.some((k) => k.id === now.id)) next.unshift({ ...now });
+    return next;
+  };
+  const all = swap(here.all);
+  show({ kept: now.profile === here.profile ? swap(here.kept) : here.kept, all, ...usedBy(all) });
 }
 
 /** Its subtitles, then the server told it's whole. */
@@ -485,22 +593,21 @@ export async function finish(k: Kept, file: FileToCollect) {
   await keep(k);
   await report(k.id, "on_device");
   // Shown, unless they signed out meanwhile.
-  if (who?.profile === k.profile) await readHere(k.profile);
+  if (who?.account === k.account) await readHere(who.profile, who.account);
 }
 
-/** The record of a download about to be collected: what the page and the player need offline. */
-async function describe(
-  mine: Who,
-  d: components["schemas"]["DownloadView"],
-  file: FileToCollect,
-  keepUntil: number,
-): Promise<Kept> {
-  const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: d.work } } }));
-  const show = work.show ?? null;
+/**
+ * The record of a download about to be collected: what the page and the
+ * player need offline. Another profile's says only what keeping it
+ * needs, this profile not being told its title; its own fills in the rest
+ * at its next check-in here (`describeAgain`).
+ */
+async function describe(mine: Who, entry: Collecting, file: FileToCollect): Promise<Kept> {
+  const d = entry.download;
   const k: Kept = {
     id: d.id,
     account: mine.account,
-    profile: mine.profile,
+    profile: entry.profile,
     work: d.work,
     copy: d.copy,
     size: d.size,
@@ -510,16 +617,38 @@ async function describe(
     have: 0,
     state: "collecting",
     asked: d.asked,
-    keepUntil,
+    keepUntil: entry.limit.until,
+    limitDays: entry.limit.days,
+    watchedFrom: entry.watchedFrom,
     subtitles: file.subtitles.map((s) => ({ track: s.track, language: s.language ?? null })),
     audio: null,
-    title: work.title,
-    show: show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null,
-    durationMs: work.duration_ms ?? null,
-    resumeMs: work.resume?.position_ms ?? null,
+    title: "",
+    show: null,
+    durationMs: null,
+    resumeMs: null,
     art: false,
     showArt: false,
   };
+  if (entry.own) await fillIn(k);
+  await keep(k);
+  return k;
+}
+
+/** One collected for this profile from another's session, told its title and pictures now. */
+async function describeAgain(k: Kept, d: Download) {
+  k.copy = d.copy;
+  k.asked = d.asked;
+  await fillIn(k).catch(() => undefined);
+}
+
+/** A kept download's title, show, length, where it got to and pictures, from the server. */
+async function fillIn(k: Kept) {
+  const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: k.work } } }));
+  const show = work.show ?? null;
+  k.title = work.title;
+  k.show = show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null;
+  k.durationMs = work.duration_ms ?? null;
+  k.resumeMs = work.resume?.position_ms ?? null;
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
   let still = show ? null : (work.poster?.address ?? null);
   let showPoster: string | null = null;
@@ -530,12 +659,10 @@ async function describe(
       ).catch(() => null),
       call(api.GET("/api/v1/works/{id}", { params: { path: { id: show.id } } })).catch(() => null),
     ]);
-    still = season?.episodes.find((e) => e.id === d.work)?.still?.address ?? work.backdrop?.address ?? null;
+    still = season?.episodes.find((e) => e.id === k.work)?.still?.address ?? work.backdrop?.address ?? null;
     showPoster = showWork?.poster?.address ?? null;
   }
   [k.art, k.showArt] = await Promise.all([keepPicture(k.id, ART, still), keepPicture(k.id, SHOW_ART, showPoster)]);
-  await keep(k);
-  return k;
 }
 
 async function keepPicture(id: string, name: string, address: string | null): Promise<boolean> {
@@ -602,7 +729,22 @@ export async function removeHere(k: Kept, reachable: boolean): Promise<void> {
     await removeFiles(k.id);
     await keep({ ...k, state: "removed", have: 0 });
   }
-  await readHere(k.profile);
+  await readHere(here.profile ?? k.profile, k.account);
+}
+
+/**
+ * Played here past where this device counts a download as watched (its
+ * `watchedFrom`, given only where it removes downloads once watched):
+ * removed, and the server told at the next check-in. The next
+ * episode's is left alone.
+ */
+export async function watchedHere(profile: string, work: string, positionMs: number): Promise<boolean> {
+  const kept = await keptOf(profile).catch(() => [] as Kept[]);
+  const k = kept.find((x) => x.work === work && x.state === "on_device");
+  if (!k || k.watchedFrom == null || positionMs < k.watchedFrom) return false;
+  // Played offline: Bosh can't be reached, so it's told at the next check-in.
+  await removeHere(k, false);
+  return true;
 }
 
 /** For tests: forgets who collects and what was shown. */

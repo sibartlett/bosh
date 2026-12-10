@@ -25,9 +25,8 @@ import {
   type TextSize,
 } from "../shell/look";
 import { applyTheme, useTheme, type Theme } from "../shell/theme";
-import { Icon, Problem } from "../ui";
+import { Icon, Problem, Segmented } from "../ui";
 import { profileQuery, type Profile } from "./data";
-import { Segmented } from "./parts";
 import { useProfileChange } from "./ProfileArea";
 import { meQuery } from "../signin/session";
 import "./look.css";

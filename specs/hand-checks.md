@@ -765,6 +765,22 @@ client's downloads are built)
 - Covers: [notifications.md: downloads by web push](notifications.md#downloads-by-web-push),
   [web.md: offline downloads](web.md#offline-downloads).
 
+**CLI-25 · A recording downloaded and played offline**
+- Set up: Bosh at an HTTPS address with a tuner whose feed is MPEG-TS
+  with MPEG-2 video (a DVB-T or ATSC channel), recording into a library;
+  an iPhone with Bosh on its Home Screen and an Android phone with it
+  installed from Chrome.
+- Do: record 10 minutes of the channel. Once it's recorded, use
+  **Download** on its row in Recordings → Recorded for each phone, at
+  720p; open Bosh on each to collect it, turn on airplane mode, and play
+  it with seeks.
+- Pass: it's converted (Activity's Downloads shows it converting, then
+  ready), collected, and plays offline on both phones with its sound in
+  step and seeks landing where asked; no "can't play" notice. Note the
+  feed's codecs, its size before and after, and the phones' systems.
+- Covers: [live.md: recordings](live.md#recordings),
+  [web.md: offline downloads](web.md#offline-downloads).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -942,6 +958,7 @@ built:
 - **Before the web client's downloads are built** (under consideration):
   CLI-22 and CLI-23.
 - **Download nudges, once a release has them**: CLI-24.
+- **Recordings downloaded**: CLI-25.
 
 ## Results
 

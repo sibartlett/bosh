@@ -34,8 +34,14 @@
   "downloadedSoFar": "Downloaded so far",
   "why": {
     "tv": "This TV’s browser can’t keep downloads.",
-    "homeScreen": "To keep downloads on this iPhone, add Bosh to your Home Screen.",
-    "browser": "This browser can’t keep downloads."
+    "browser": "This browser can’t keep downloads.",
+    "homeScreen": "To keep downloads on this {{device}}, add Bosh to your Home Screen.",
+    "how": "How",
+    "anyDevice": "your phone, tablet or computer",
+    "instead": "Choose Download on {{where}} instead.",
+    "thisOne": "device",
+    "notOn": "Downloads to this {{device}} aren’t on for you.",
+    "notOnAsk": "Downloads to this {{device}} aren’t on for you; {{main}} can turn them on."
   },
   "free": {
     "here": "{{free}} free on this device.",
@@ -76,30 +82,38 @@
     "allow": "Allow",
     "notNow": "Not now",
     "on": "Notifications on.",
-    "off": "No notifications. Turn them on in Downloads."
+    "off": "No notifications. Turn them on in Downloads.",
+    "refused": "Notifications couldn’t be turned on. Downloads says why."
   },
   "state": {
     "queued": "Queued",
     "queuedFor": "Queued for {{device}}",
     "converting": "Converting",
     "convertingFor": "Converting for {{device}}",
+    "waiting": "Waiting",
     "waitingFor": "Waiting for {{device}}",
+    "cleared": "Cleared",
     "collecting": "Downloading",
+    "collectingOn": "Downloading on {{device}}",
     "room": "Needs room",
     "here": "Downloaded",
     "on": "On {{device}}",
-    "expired": "Expired",
     "failed": "Download failed"
   },
   "line": {
-    "queued": "Waiting its turn to be converted on the server.",
+    "queued": "Queued to be converted on the server.",
     "converting": "Converting on the server · {{pct, number}}%",
+    "behind": "Waiting · it downloads once the one before it is done",
+    "behindOther": "Waiting · it downloads once another profile’s download is done",
+    "behindNamed": "Waiting · it downloads once {{name}}’s download is done",
     "waitingFor": "Ready. It comes to {{device}} the next time Bosh opens there.",
+    "cleared": "Its file was cleared, so it’s being made again.",
+    "clearedOffline": "Made again when Bosh is reached.",
+    "clearedFor": "Its file was cleared before {{device}} came for it. It’s made again the next time Bosh opens there.",
     "collecting": "Downloading · {{got}} of {{of}}",
     "room": "Needs {{needs}}, and this device has {{free}} free. Remove a download to make room.",
     "here": "On this device · {{quality}} · {{size}}",
-    "on": "On {{device}} · {{quality}}",
-    "expired": "It plays again once this device reaches Bosh."
+    "on": "On {{device}} · {{quality}}"
   },
   "failed": {
     "conversion": "The server couldn’t convert it.",
@@ -112,21 +126,22 @@
   },
   "none": {
     "insecure": "Downloads need Bosh at a secure (https://) address.",
-    "off": "Downloads are off for {{name}}.",
-    "tv": "This TV’s browser can’t keep downloads. To send one to a phone or a computer, choose Download on a film or an episode.",
-    "homeScreen": "To keep downloads on this iPhone, add Bosh to your Home Screen. To send one to another device, choose Download on a film or an episode.",
-    "browser": "This browser can’t keep downloads. To send one to another device, choose Download on a film or an episode."
+    "off": "Downloads are off for {{name}}."
   },
   "storage": {
-    "title": "Storage",
+    "title": "Storage on this device",
     "usedBy": "used by Bosh",
     "free": "{{free}} free",
-    "label": "{{used}} used by Bosh, {{free}} free",
     "used": "{{used}} used by Bosh",
     "unkept": "This browser may remove downloads when the device is short of space.",
     "notify": "Notify me when downloads are ready",
     "notifyOff": "Notifications off.",
-    "blocked": "Blocked in this browser’s settings."
+    "blocked": "Blocked in this browser’s settings.",
+    "watched": "Remove downloads once watched",
+    "watchedOn": "Downloads watched to the end are removed from this device.",
+    "watchedOff": "Downloads stay once watched.",
+    "refusedFull": "Turned off: 10 of your devices already get notifications.",
+    "refusedUnknown": "Turned off: Bosh didn’t recognize this device. Try again."
   },
   "empty": {
     "title": "Nothing downloaded yet.",
@@ -135,8 +150,7 @@
   "section": {
     "here": "On this device",
     "coming": "Coming to this device",
-    "others": "For other devices",
-    "ended": "Expired and failed"
+    "failed": "Failed"
   },
   "group": {
     "line_one": "Season {{season}} · {{count, number}} episode · {{size}}",
@@ -147,19 +161,14 @@
     "play": "Play {{title}}",
     "remove": "Remove",
     "cancel": "Cancel",
-    "expires_one": "Expires in {{count, number}} day",
-    "expires_other": "Expires in {{count, number}} days",
-    "expiresOffline_one": "Expires in {{count, number}} day unless Bosh is reached",
-    "expiresOffline_other": "Expires in {{count, number}} days unless Bosh is reached",
-    "expired": "Expired: plays again once this device reaches Bosh",
-    "stoppedAt": "Downloaded {{pct, number}}%",
-    "otherState": "{{device}} · {{state}}"
+    "clear": "Clear",
+    "stoppedAt": "Downloaded {{pct, number}}%"
   },
   "remove": {
     "title": "Remove {{what}} from this device?",
     "all": "all {{count, number}} downloads",
     "season": "season {{number}}",
-    "frees": "This frees {{size}}.",
+    "frees": "That frees {{size}}.",
     "again_one": "It can be downloaded again while Bosh is reachable.",
     "again_other": "They can be downloaded again while Bosh is reachable.",
     "againOnline_one": "Bosh can’t be reached now, so it can’t be downloaded again until it is.",
@@ -167,16 +176,19 @@
     "it": "Remove",
     "count_one": "Remove {{count, number}} download",
     "count_other": "Remove {{count, number}} downloads",
-    "removing": "Removing…"
+    "removing": "Removing…",
+    "freesSplit": "That frees {{size}}: {{whose}}."
   },
   "said": {
     "removed": "Removed {{title}}.",
     "removedCount_one": "Removed {{count, number}} download.",
     "removedCount_other": "Removed {{count, number}} downloads.",
-    "removedFrom": "{{title}} is removed from {{device}} when it next opens Bosh.",
+    "removedFrom": "{{title}} goes from {{device}} the next time Bosh opens there.",
     "canceled": "Canceled {{title}}.",
     "again": "{{title}} asked for again.",
-    "restQueued": "The rest of the season is queued."
+    "restQueued": "The rest of the season is queued.",
+    "cleared": "Cleared {{title}}.",
+    "undone": "{{title}} is back."
   },
   "offline": {
     "unreached": "The server can’t be reached.",
@@ -185,5 +197,144 @@
     "backOwner": "Connected to {{owner}}’s server again.",
     "goesOn": "These go on when Bosh is reachable.",
     "missing": "This download is no longer in this browser’s storage."
+  },
+  "removeAllYours": "Remove all of yours from this device",
+  "undo": "Undo",
+  "you": "You",
+  "whose": "{{name}}’s",
+  "refused": {
+    "device": "{{device}} isn’t one of your download devices any more.",
+    "send": "Starting downloads from another device is off for you now.",
+    "chooseAgain": "Nothing was queued; choose again below.",
+    "nothing": "Nothing was queued."
+  },
+  "device": {
+    "appOn": "{{app}} on {{device}}",
+    "opened": "opened {{when}}",
+    "openedNth_ordinal_one": "{{count}}st, opened {{when}}",
+    "openedNth_ordinal_two": "{{count}}nd, opened {{when}}",
+    "openedNth_ordinal_few": "{{count}}rd, opened {{when}}",
+    "openedNth_ordinal_other": "{{count}}th, opened {{when}}",
+    "more": "More for {{name}}",
+    "moreShort": "More",
+    "rename": "Rename",
+    "renameIt": "Rename {{name}}",
+    "renameThis": "Rename this device",
+    "renameTitle": "Rename {{name}}",
+    "name": "Name",
+    "useOwn": "Use its own name, {{own}}",
+    "save": "Save",
+    "renamed": "{{before}} is now {{name}}.",
+    "ownAgain": "{{before}} has its own name again.",
+    "remove": "Remove",
+    "removeIt": "Remove {{name}}",
+    "removeTitle": "Remove {{name}}?",
+    "removeConfirm": "Remove device",
+    "removed": "Removed {{name}}.",
+    "ends_one": "Its download ends, and goes from it the next time Bosh opens there.",
+    "ends_other": "Its {{count, number}} downloads end, and go from it the next time Bosh opens there.",
+    "endsAll_one": "Its download ends, {{whose}}, and goes from it the next time Bosh opens there.",
+    "endsAll_other": "Its {{count, number}} downloads end, all {{whose}}, and go from it the next time Bosh opens there.",
+    "endsSplit_one": "Its download ends: {{whose}}. It goes from it the next time Bosh opens there.",
+    "endsSplit_other": "Its {{count, number}} downloads end: {{whose}}. They go from it the next time Bosh opens there.",
+    "again": "If Bosh opens there again, it’s added as a new device.",
+    "appAgain": "{{name}} is signed out. If it signs in again, it’s added as a new device.",
+    "leftOn": "{{name}} then downloads only on {{where}}.",
+    "leftNowhere": "{{name}} then downloads nowhere, until {{main}} chooses a device.",
+    "saving": "Saving…"
+  },
+  "split": {
+    "yours_one": "{{count, number}} of yours",
+    "yours_other": "{{count, number}} of yours",
+    "theirs_one": "{{count, number}} of {{name}}’s",
+    "theirs_other": "{{count, number}} of {{name}}’s",
+    "you": "Yours",
+    "yoursLabel": "yours",
+    "others": "Other profiles",
+    "othersLabel": "other profiles"
+  },
+  "tabs": {
+    "here": "This device",
+    "other": "Other devices"
+  },
+  "mineEveryone": {
+    "legend": "Whose downloads",
+    "mine": "Mine",
+    "everyone": "Everyone",
+    "saidMine": "Showing your downloads.",
+    "saidEveryone": "Showing every profile’s downloads."
+  },
+  "there": {
+    "queued": "Queued on the server",
+    "converting": "Converting {{pct, number}}%",
+    "ready": "Ready · it comes when Bosh opens there",
+    "collecting": "Downloading {{pct, number}}%",
+    "cleared": "Cleared before it came · made again when Bosh opens there",
+    "here": "Downloaded · {{quality}} · {{size}}"
+  },
+  "end": {
+    "removeHere": "Remove {{title}} from this device",
+    "removeFrom": "Remove {{title}} from {{device}}",
+    "cancelHere": "Cancel {{title}} for this device",
+    "cancelFor": "Cancel {{title}} for {{device}}",
+    "clear": "Clear {{title}}",
+    "undoRemove": "Undo removing {{title}}",
+    "undoCancel": "Undo canceling {{title}}"
+  },
+  "limit": {
+    "until": "These play without Bosh until {{when}}.",
+    "locked_one": "These play again once Bosh is reached. Without it, they play for {{count, number}} day at a time.",
+    "locked_other": "These play again once Bosh is reached. Without it, they play for {{count, number}} days at a time.",
+    "lockedPlain": "These play again once Bosh is reached."
+  },
+  "tip": {
+    "prompt": "Install Bosh as an app",
+    "android": "Add Bosh to your Home screen",
+    "macSafari": "Add Bosh to your Dock",
+    "line": "Once it’s installed, this browser is less likely to clear your downloads.",
+    "macSafariLine": "Safari clears what a site keeps after a week away; the Dock app keeps its own downloads, made again there.",
+    "macSafariHow1": "In Safari’s menu bar, choose",
+    "file": "File",
+    "addToDock": "Add to Dock",
+    "install": "Install",
+    "installed": "Bosh is installed. Open it from your apps to keep downloads there.",
+    "notNow": "Not now",
+    "notNowFor": "Not now: {{title}}",
+    "putAway": "Tip put away."
+  },
+  "here": {
+    "notOn": "Downloads to this device aren’t on for you",
+    "chooses": "{{main}} chooses the devices you download to.",
+    "sendAnother": "Choose Download on a film or an episode to send it to another of your devices.",
+    "sendTo": "Choose Download on a film or an episode to send it to {{where}}.",
+    "downloadOn": "You download on {{where}}. Choose Download there.",
+    "instead": "Choose Download on {{where}} instead.",
+    "keepOn": "Keep downloads on this {{device}}",
+    "safari": "Safari keeps them only in Bosh’s Home Screen app.",
+    "step1a": "Tap",
+    "share": "Share",
+    "step1b": "in Safari’s toolbar.",
+    "step2a": "Choose",
+    "addToHome": "Add to Home Screen",
+    "step3": "Open Bosh from your Home Screen.",
+    "tv": "This TV’s browser can’t keep downloads",
+    "browser": "This browser can’t keep downloads",
+    "browserLine": "Open Bosh in a current Chrome, Edge, Firefox or Safari to keep them here.",
+    "stillSends": "Download on a title still sends one to your other devices."
+  },
+  "other": {
+    "asOf": "As it was when Bosh last opened there, {{when}}.",
+    "asOfShown": "As it was when Bosh last opened there.",
+    "none": "None of your devices has downloads yet.",
+    "noneEveryone": "None of the account’s devices has downloads yet.",
+    "noDownloads": "No downloads.",
+    "canceled": "Canceled",
+    "removed": "Removed",
+    "removedThere": "Removed · it goes when Bosh opens there"
+  },
+  "apps": {
+    "title": "Jellyfin apps",
+    "line": "They keep downloads of their own, so none show here.",
+    "used": "Last used {{when}}"
   }
 }

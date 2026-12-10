@@ -38,6 +38,11 @@ export function limitsServer(
     month?: { year: number; month: number };
     within?: { profile: string; name: string; limits: Partial<Limits> };
     labels?: string[];
+    /** The account's main profile's own limits. */
+    main?: boolean;
+    hasPin?: boolean;
+    /** The account's devices a profile may be allowed to download to. */
+    devices?: { id: string; name: string; kind: "browser" | "app"; seen: number }[];
     refuse?: (body: Limits) => { field: string; message: string } | null;
   } = {},
 ) {
@@ -50,6 +55,9 @@ export function limitsServer(
     role: options.role ?? "member",
     limits,
     month: options.month ?? { year: 2026, month: 11 },
+    main: options.main ?? false,
+    has_pin: options.hasPin ?? false,
+    devices: options.devices ?? [],
     ...(within ? { within } : {}),
   });
   const routes: Record<string, Handler> = {

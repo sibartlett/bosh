@@ -314,7 +314,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   address there's no Download and no Downloads page. The Downloads page
   and its entry in the sidebar and the phones' bottom bar (after My
   List) show wherever Download does.
-- **Who may download where** (planned: designed in DL4c, built in DL4d;
+- **Who may download where** (built, DL4d;
   [accounts.md](accounts.md#downloads)): the profile's three permissions
   decide it. Download on set to Off takes Download and the
   Downloads page away, as does a list of chosen devices that holds only
@@ -330,9 +330,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   Bosh's use by profile for one who manages, and into "Yours" and
   "Other profiles" for anyone else.
 - **Two tabs**: This device (`#downloads`, the default) and Other
-  devices (`#downloads/other`). Offline there's only This device, and
-  where this device can't keep downloads only Other devices; neither has
-  the tabs.
+  devices (`#downloads/other`), also in Safari on an iPhone or iPad
+  outside the Home Screen app where the profile may download on it, This
+  device then showing the steps to install. Offline there's only This
+  device, and where this device can never keep downloads (a TV's browser,
+  a browser without the storage), or the profile may not download here,
+  only Other devices; neither has the tabs.
 - **Other devices**: each of the account's other devices that keep
   downloads (for a profile that doesn't manage, those it may download to
   and any holding its downloads), with what it holds of the profile's
@@ -340,37 +343,39 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   (`GET /api/v1/conversions`, the devices' names and when each last
   checked in from `GET /api/v1/devices`; a device checks in only when
   Bosh opens there, so each says the view is as of then): a section per
-  device with its name, when it last checked in and Rename, then each download's state and progress
+  device with its name, when it last checked in and, behind ⋯, Rename and Remove, then each download's state and progress
   (queued, converting, ready, downloading, waiting after its file was
   cleared, on the device, failed), and × to cancel or remove
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
   left; one on the device goes at its next check-in, and the row says
   so); offline, none of it, as it's the server's.
-- **Removing a device** (the server's half built, DL4b; the page's, DL4d): Remove on each of Other devices'
+- **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's
   (the dialog says how many of whose), and go from it when it next
   checks in, where it's added again as a new device, on no profile's
   list of chosen devices.
-- **Jellyfin apps** (planned, DL4d): last on Other devices, for a
+- **Jellyfin apps** (built, DL4d): last on Other devices, for a
   profile that manages, the Jellyfin apps the account signs in to (from
   their sign-ins), each with when it was last used, Rename and Remove.
   They hold none of Bosh's downloads, so nothing else lists them; they're
   chosen in a profile's limits ([accounts.md](accounts.md#downloads)).
   Removing one signs it out, as ending it in Apps and devices does, and
   takes it off every profile's list of chosen devices.
-- **Renaming a device** (the server's half built, DL4b; the page's, DL4d): Rename on This device's name and
+- **Renaming a device** (built, DL4b and DL4d): Rename on This device's name and
   on each of Other devices' headings, for a profile that manages, sends the name chosen
   (`PATCH /api/v1/devices/{id}`; the field left empty, or the device's
   own name typed, sends `null`, which goes back to the device's own),
   which the device's own `PUT` doesn't replace. Two devices with one
   name, until one is renamed, each add when they last opened Bosh
-  ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: the
-  Download menu's devices, Activity's queue, sentences that name them;
-  Other devices' line under each heading says it already.
-- **Who sees Rename, Remove and "remove once watched"** (the server's
-  half built; the page's, DL4c; the client shows them to every profile
-  until then): only a profile that manages the account's downloads and
+  ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: Other
+  devices' headings (the line under each then leaves the time out), the
+  Download menu's devices, Activity's queue, sentences that name them.
+  Where the times match too, each is numbered by its id, so it keeps its
+  number from one look to the next, and Other devices lists them in that
+  order: "(2nd, opened this minute)". There's no record of when a device
+  was added to number them by.
+- **Who sees Rename, Remove and "remove once watched"**: only a profile that manages the account's downloads and
   devices, as the devices list says (`may_manage`); for the rest they
   aren't there, and the server refuses them anyway. Remove's question
   says what ends from the list's counts: "Its 10 downloads end: 4 of
@@ -378,12 +383,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   own), and Other devices' heading shows the total. A manager's Other
   devices also lists the other profiles' downloads, each with its
   profile's name, and cancels or removes them (the list's `others`).
-- **Every profile's, collected** (the server's half built; storing each
-  under its profile, DL4c): a check-in's `others` are kept for their own
+- **Every profile's, collected**: a check-in's `others` are kept for their own
   profiles and shown only to them; This device's space says "3.2 GB
   yours, 5.1 GB other profiles" from `others_bytes`.
-- **Where a download goes** (the server's half built; the menu's, DL4c):
-  the Download menu lists this device where the list says the profile
+- **Where a download goes**: the Download menu lists this device where the list says the profile
   downloads there (`may_download`), and the others it downloads to only
   where it sends downloads (`may_send`); each ask says the device it
   comes from (`from`).
@@ -391,8 +394,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
   file writing, hashes and a service worker. Download sends one to
-  another device, and the Downloads page is Other devices alone, nothing
-  of its own: no storage, no This device, nothing played. In this
+  another device, and the Downloads page has nothing of its own: no
+  storage, no list of this device's, nothing played; Other devices alone,
+  but in Safari where installing would let the profile download here,
+  where it's a tab beside This device's install steps. In this
   device's place, what it can do: in
   Safari on an iPhone or iPad, the steps to add Bosh to the Home Screen
   (Share, then Add to Home Screen, then open it there); on a TV, that it
@@ -418,7 +423,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   where the device has room for fewer than five such files; for another
   device, 720p for a phone and 1080p otherwise, by its name. Then the
   device, among those the profile may download to: this one, then, where
-  it may send, the account's others (planned, DL4d: no "any device",
+  it may send, the account's others (no "any device",
   `"any"` gone; one device alone is said, not chosen; with none from
   here, the menu says why and where it can). A download asked for from a
   menu drawn before the profile's permissions changed is refused, and
@@ -468,16 +473,16 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   browser to keep its storage (`navigator.storage.persist()`); where it
   won't, the page says downloads may be removed when the device is
   short of space.
-- **No expiry** (the server's half built; the web client's, DL4c): a
+- **No expiry**: a
   download stays here until it's removed, here or from another device,
   or a change in what the profile may see removes it at the next
   check-in.
-- **The offline limit** (the server's half built, DL4b; the page's, DL4d): for a profile whose limits set
+- **The offline limit** (built, DL4b and DL4d): for a profile whose limits set
   one (an age limit or a PIN, and "Play offline for" 1 to 30 days), each check-in gives until when its downloads here play.
   Offline, On this device says until when; past it, they stay but don't
   play, and say they play again once Bosh is reached. Reaching Bosh
   starts it again.
-- **Remove downloads once watched** (the server's half built, DL4b; the page's, DL4d): this device's
+- **Remove downloads once watched** (built, DL4b and DL4d): this device's
   choice, for every profile's downloads here, off unless turned on, a
   switch in the storage panel for a profile that manages (anyone else
   is told, where it's on), kept by
@@ -511,7 +516,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the
-  server keeps the newer of what it has and what's sent.
+  server keeps the newer of what it has and what's sent. One collected
+  from another profile's session is told its copy at that profile's
+  check-in, removed or not, and sent once it has it; a play whose
+  download is forgotten with no copy told is dropped, as the server
+  can't take it.
 - **Nudges** (web push, [notifications.md](notifications.md#downloads-by-web-push)):
   the ask after a first download to this device, and the switch on the
   Downloads page. Allow subscribes the browser with the server's key

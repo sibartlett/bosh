@@ -8,7 +8,7 @@ vi.mock("./nudges", async (actual) => ({
   notePushDevice: async (device: string | null) => void (noted.device = device),
 }));
 
-const { allowPush, keepSubscribed, leavePush, pushAnswer } = await import("./push");
+const { allowPush, keepSubscribed, leavePush, pushAnswer, pushRefusal: refusedNow } = await import("./push");
 const { deviceId } = await import("../profile");
 
 const key = btoa(String.fromCharCode(...Array.from({ length: 65 }, (_, i) => i + 1)))
@@ -60,7 +60,7 @@ describe("nudges, from the page", () => {
   it("Allow subscribes this browser for the profile on this device", async () => {
     const { pushManager } = browser();
     const sent = server();
-    expect(await allowPush()).toBe(true);
+    expect(await allowPush()).toBe("on");
     expect(pushAnswer()).toBe("on");
     await vi.waitFor(() => expect(noted.device).toBe(deviceId()));
     expect(pushManager.subscribe).toHaveBeenCalled();
@@ -92,6 +92,63 @@ describe("nudges, from the page", () => {
     await back();
     expect(pushAnswer()).toBe("on");
     expect(noted.device).toBe(deviceId());
+  });
+
+  it("turns back off, saying why, where the server has the profile's on 10 other devices", async () => {
+    browser();
+    serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => ({ status: 429, body: { reason: "limit_reached", message: "" } }),
+      [`DELETE ${route}`]: () => ({ status: 204 }),
+    });
+    expect(await allowPush()).toBe("refused");
+    expect(pushAnswer()).toBe("off");
+    expect(refusedNow()).toBe("full");
+    expect(noted.device).toBeNull();
+  });
+
+  it("says what this device is again where the server doesn't know it, and sends it once more", async () => {
+    browser();
+    let posts = 0;
+    const sent = serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () =>
+        ++posts === 1 ? { status: 404, body: { reason: "not_found", message: "" } } : { status: 204 },
+      [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
+    });
+    expect(await allowPush()).toBe("on");
+    expect(sent.map((s) => s.route)).toEqual([
+      `GET ${route}`,
+      `POST ${route}`,
+      `PUT /api/v1/devices/${deviceId()}`,
+      `GET ${route}`,
+      `POST ${route}`,
+    ]);
+    expect(refusedNow()).toBeNull();
+  });
+
+  it("turns back off where the server still doesn't know this device", async () => {
+    browser();
+    serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => ({ status: 404, body: { reason: "not_found", message: "" } }),
+      [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
+    });
+    expect(await allowPush()).toBe("refused");
+    expect(refusedNow()).toBe("unknown");
+    expect(pushAnswer()).toBe("off");
+  });
+
+  it("as the app opens, a profile whose limits leave this device out leaves the browser's answer on", async () => {
+    browser();
+    localStorage.setItem("bosh.downloads.push", "on");
+    serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => ({ status: 404, body: { reason: "not_found", message: "" } }),
+      [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
+    });
+    await keepSubscribed();
+    expect(pushAnswer()).toBe("on");
   });
 
   it("signing out drops it even where the answer wasn't kept", async () => {

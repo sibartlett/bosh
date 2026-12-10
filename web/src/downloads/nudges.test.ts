@@ -166,7 +166,7 @@ function place({
 describe("subscribing", () => {
   it("reads the server's key, subscribes with it, and sends the subscription for this device", async () => {
     const { here, sent, pushManager } = place();
-    expect(await subscribeHere(here, device)).toBe(true);
+    expect(await subscribeHere(here, device)).toBe("sent");
     expect(sent[0]).toMatchObject({ method: "GET", url: `${origin}/api/v1/notifications/push?device=${device}` });
     expect(pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: key });
     expect(sent[1]).toMatchObject({
@@ -203,21 +203,21 @@ describe("subscribing", () => {
 
   it("does nothing more where the server has no push", async () => {
     const { here, sent, pushManager } = place({ getStatus: 503 });
-    expect(await subscribeHere(here, device)).toBe(false);
+    expect(await subscribeHere(here, device)).toBe("no");
     expect(pushManager.subscribe).not.toHaveBeenCalled();
     expect(sent).toHaveLength(1);
   });
 
   it("sends it again where the server has one already, as it can't say which", async () => {
     const { here, sent, pushManager } = place({ had: subscription(), subscribed: true });
-    expect(await subscribeHere(here, device)).toBe(true);
+    expect(await subscribeHere(here, device)).toBe("sent");
     expect(pushManager.subscribe).not.toHaveBeenCalled();
     expect(sent.map((s) => s.method)).toEqual(["GET", "POST"]);
   });
 
   it("subscribes the browser again where it lost its own, though the server has one", async () => {
     const { here, sent, pushManager } = place({ had: null, subscribed: true });
-    expect(await subscribeHere(here, device)).toBe(true);
+    expect(await subscribeHere(here, device)).toBe("sent");
     expect(pushManager.subscribe).toHaveBeenCalled();
     expect((sent[1]?.body as { subscription: { endpoint: string } }).subscription.endpoint).toBe(
       "https://fcm.googleapis.com/fcm/send/new",

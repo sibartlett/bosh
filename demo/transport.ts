@@ -87,7 +87,10 @@ export function createTransport(
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
-  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile } = createHousehold(clock, load);
+  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads } = createHousehold(
+    clock,
+    load,
+  );
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
   const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
@@ -171,6 +174,8 @@ export function createTransport(
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
       return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
     }
+    const download = await downloads.request(request, url, profile);
+    if (download) return download;
     if (method === "GET") {
       const log = logs(url);
       if (log) return log;
