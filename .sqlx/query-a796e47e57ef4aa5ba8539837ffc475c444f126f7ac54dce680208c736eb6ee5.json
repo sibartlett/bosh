@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", file_id AS \"file?: Uuid\" FROM downloads\n               WHERE state = 'collecting' AND remove = 0 AND IFNULL(fetched, ready) < ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "file?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "a796e47e57ef4aa5ba8539837ffc475c444f126f7ac54dce680208c736eb6ee5"
+}

@@ -1,0 +1,117 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"name!: String\", d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               JOIN profiles p ON p.account_id = d.account_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1\n                          AND d.error IN ('conversion', 'copy_gone', 'gave_up', 'no_room')))\n               ORDER BY p.id, v.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "device!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "state",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "ready",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "ready"
+          }
+        }
+      },
+      {
+        "name": "fetched",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "fetched"
+          }
+        }
+      },
+      {
+        "name": "ended",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "bytes?: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e5ae6078e5857e34b03d7628078892b092b11474f357b137b11839e39f353aec"
+}

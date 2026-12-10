@@ -216,17 +216,19 @@ The message's shape is in [api.md](api.md#web-push-messages).
   for 15 minutes ("Downloads paused on iPhone. Open Bosh to finish.").
   At most one every **3 hours** a device, and only about something newer
   than the last one, so a device left alone isn't told again and again.
-- **Grouped per device**: one notification counts all of the profile's
-  ready downloads for that device. A browser two profiles use has a
-  subscription for each, and each is told of its own.
-- **Stopped by a check-in**: everything is counted from the profile's
-  last check-in on the device (or its first subscribing there), so once it
-  checks in, nothing before is told or nudged. Another profile's check-in
-  on the same browser doesn't stop this one's.
-- **The device's alone**: a download for a device tells that device. One
-  for any of the account's devices tells each of them that keeps
-  downloads and has a subscription, until one takes it; then that one
-  alone. Never another account's.
+- **Grouped per device**: one notification counts all the ready
+  downloads for that device, every profile's of the account, as a
+  device collects for them all
+  ([playback.md](playback.md#converted-downloads)); counts alone, no
+  titles. Whoever is subscribed on the device is told: a browser two
+  profiles use has a subscription for each, and each is told (decided
+  by the owner, #567).
+- **Stopped by a check-in**: everything is counted from the device's
+  last check-in by any of the account's profiles (or the profile's
+  first subscribing there), so once Bosh opens there, nothing before is
+  told or nudged: that check-in collects every profile's.
+- **The device's alone**: a download is for one device and tells only
+  that device. Never another account's.
 - **Words**: the device's name, as Downloads names it, and never a title,
   which a locked screen would show. In the profile's language, else the
   server's.
@@ -234,8 +236,9 @@ The message's shape is in [api.md](api.md#web-push-messages).
   once they're built, these are held through them like the rest.
 - **Who may subscribe**: a session alone (not a token), for one of its
   account's devices that keep downloads, for a profile whose limits
-  allow converted downloads. The limits are read again before each
-  notification: a profile that may no longer download isn't told.
+  allow converted downloads. Once subscribed it's told of the device's
+  downloads even if its limits change since, as opening Bosh there
+  collects them for every profile.
 - **The web client's side** (DL6) is [DESIGN.md](../DESIGN.md)'s Nudges
   and [web.md](web.md#offline-downloads)'s: asking, subscribing (again
   as the app opens should it have lapsed, and from the service worker

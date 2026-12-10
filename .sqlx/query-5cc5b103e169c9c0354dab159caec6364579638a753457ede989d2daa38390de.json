@@ -1,0 +1,194 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.size, d.work_id AS \"work!: Uuid\", d.state,\n                      d.remove AS \"remove!: bool\", d.file_id AS \"file?: Uuid\",\n                      d.subtitles AS \"asked_subtitles!: String\", d.collected, d.copy_id AS \"copy!: Uuid\",\n                      f.state AS \"file_state?: String\", f.bytes AS \"bytes?: i64\", f.chunks AS \"chunks?: String\",\n                      f.subtitles AS \"file_subtitles?: String\", f.copy_id AS \"file_copy?: Uuid\"\n               FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.account_id = ?1 AND d.device_id = ?2\n               ORDER BY d.asked, d.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "remove!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "remove"
+          }
+        }
+      },
+      {
+        "name": "file?: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_id"
+          }
+        }
+      },
+      {
+        "name": "asked_subtitles!: String",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "subtitles"
+          }
+        }
+      },
+      {
+        "name": "collected",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "collected"
+          }
+        }
+      },
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 9,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "file_state?: String",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "bytes?: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "name": "chunks?: String",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "chunks"
+          }
+        }
+      },
+      {
+        "name": "file_subtitles?: String",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "subtitles"
+          }
+        }
+      },
+      {
+        "name": "file_copy?: Uuid",
+        "ordinal": 14,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5cc5b103e169c9c0354dab159caec6364579638a753457ede989d2daa38390de"
+}

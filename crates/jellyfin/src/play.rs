@@ -683,7 +683,8 @@ async fn video_file(
 }
 
 /// `/Items/{id}/Download`: the file as it is, as a direct play, for a
-/// profile whose limits allow downloads (accounts.md#limits).
+/// profile whose limits allow downloads on the app's device: any device,
+/// or chosen ones that include it (jellyfin.md#downloads).
 async fn download(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
@@ -693,13 +694,13 @@ async fn download(
     headers: HeaderMap,
 ) -> JfResult<Response> {
     let downloads = match &caller.0 {
-        Some(caller) => caller.limits.playing.downloads,
+        Some(caller) => caller.downloads(),
         // Without a token, the media source given names the sign-in.
         None => {
             let given = q.get("MediaSourceId").and_then(|s| jellyfin.plays().source(s)).ok_or(JfError::Unauthorized)?;
             let token =
                 jellyfin.inner.accounts.jellyfin_token_by_id(given.token).await?.ok_or(JfError::Unauthorized)?;
-            jellyfin.limits_of(&token).await?.playing.downloads
+            crate::downloads_on(&jellyfin.limits_of(&token).await?, jellyfin.app_device(&token))
         }
     };
     if !downloads {

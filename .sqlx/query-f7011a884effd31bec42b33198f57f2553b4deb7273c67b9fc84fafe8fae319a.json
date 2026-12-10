@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.device_id AS \"device!: Uuid\", d.profile_id AS \"profile!: Uuid\", p.name AS \"name!: String\",\n                      COUNT(*) AS \"count!: i64\", IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS \"bytes!: i64\"\n               FROM downloads d JOIN profiles p ON p.id = d.profile_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.account_id = ?1 AND (?2 IS NULL OR d.profile_id = ?2) AND d.device_id IS NOT NULL\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')\n                      OR (d.state = 'failed' AND d.remove = 1))\n               GROUP BY d.device_id, d.profile_id\n               ORDER BY 1, d.profile_id = ?3 DESC, p.name, d.profile_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "device!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "bytes!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f7011a884effd31bec42b33198f57f2553b4deb7273c67b9fc84fafe8fae319a"
+}

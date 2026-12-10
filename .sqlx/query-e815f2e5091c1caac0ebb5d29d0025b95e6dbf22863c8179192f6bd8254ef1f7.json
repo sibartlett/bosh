@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET remove = 1\n               WHERE profile_id = ?1 AND device_id = ?2 AND state = 'on_device' AND remove = 0\n                 AND copy_id IN (SELECT unhex(value) FROM json_each(?3))\n                 AND EXISTS (SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id\n                     AND v.id = ?2 AND v.remove_watched = 1)\n               RETURNING id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e815f2e5091c1caac0ebb5d29d0025b95e6dbf22863c8179192f6bd8254ef1f7"
+}

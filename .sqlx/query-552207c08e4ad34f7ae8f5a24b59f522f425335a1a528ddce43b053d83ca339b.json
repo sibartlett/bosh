@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE profile_limits SET limits = json_set(limits, '$.offline_days', json('null')), updated = ?2\n             WHERE profile_id = ?1 AND json_type(limits, '$.age') IS NOT 'object'\n               AND json_type(limits, '$.offline_days') = 'integer'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "552207c08e4ad34f7ae8f5a24b59f522f425335a1a528ddce43b053d83ca339b"
+}

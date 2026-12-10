@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET no_room_since = IFNULL(no_room_since, ?2) WHERE id = ?1\n               RETURNING no_room_since AS \"since!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "since!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "no_room_since"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3650f4a696d7991936d128346914cd2461df6875cfc19c0dcbc61d28a9c39ea8"
+}

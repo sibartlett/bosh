@@ -103,7 +103,10 @@ Each profile has one role:
   main profile's to look after, whatever one's role. An administrator's
   profile that isn't its account's main one reaches its account's other
   profiles as any other profile does (`not_yours`), never as an
-  administrator; administration is for other accounts.
+  administrator; administration is for other accounts. The account's
+  downloads and devices are for the profiles that manage them, as their
+  limits say (Downloads, under [Limits](#limits)): the main profile
+  always, and the others it lets ([playback.md](playback.md#converted-downloads)).
 
 ## Limits
 
@@ -123,7 +126,7 @@ there:
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
-| Downloads | Whether, and where, it may download copies' files, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download on (the device in use), start downloads from another device, and manage everyone's downloads ([Downloads](#downloads), planned, DL4c's design; was one switch, off by default for members). For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set, and cleared when the PIN of a profile without an age limit is removed (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
+| Downloads | Whether, and where, it may download copies, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download on (`downloads`, `download_devices`), start downloads from another device (`send_downloads`) and manage everyone's downloads (`manage_downloads`), as [Downloads](#downloads) says. For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set, and cleared when its main profile or an administrator removes the PIN of a profile without an age limit (the main profile removing its own lifts the limit its other profiles are held to; a profile removing its own PIN keeps the limit, which saves back unchanged; decided by the owner, #567) (`offline_days`; another profile's may be set past its main profile's, which then applies: the tighter of the two always does; [playback.md](playback.md#converted-downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.
@@ -242,36 +245,44 @@ there:
 
 ### Downloads
 
-Planned (decided in #492; the server's half in DL4b's follow-up, the
-web client's in DL4d; the screens are DESIGN.md's
+Decided in #492 and #567; the server's half is built (DL4b), the web
+client's is DL4d's (the screens are DESIGN.md's
 [Who may download where](../DESIGN.md#who-may-download-where)). Devices
 that keep downloads are the account's, not a profile's
 ([playback.md](playback.md#converted-downloads)), and three permissions
 say what each profile may do with them:
 
-- **Download on** (the device in use): off, any device (devices added
-  later too), or only these devices (a list of the account's devices
-  that keep downloads; one added later isn't on it). Jellyfin apps the
+- **Download on** (the device in use): off (`downloads` false), any
+  device (devices added later too; `download_devices` null), or only
+  these devices (`download_devices`, up to 64 of the account's devices
+  that keep downloads; one added later isn't on it; one removed is taken
+  off every profile's list, and one forgotten after a year unseen is
+  dropped as the profile's limits are next saved). Jellyfin apps the
   account signs in to are on that list too, each known from its sign-in
   (its app and device, "Swiftfin · iPad"), so a profile allowed only on
   the iPad can be allowed to download in Swiftfin there as well; they
-  keep downloads of their own, never Bosh's converted ones. A list with none
+  keep downloads of their own, never Bosh's converted ones
+  ([jellyfin.md](jellyfin.md#downloads)). A list with none
   chosen is off. Off, the profile has no Download and no Downloads page,
   and no downloads of any kind: none in Jellyfin apps either, as they
   are. A list of only Jellyfin apps counts as off for Bosh's own
   downloads (no Download, no Downloads page, neither sending nor
   managing, no offline limit), while those apps still download; its
-  limits say so: "Only Jellyfin apps: no downloads in Bosh."
-- **Start downloads from another device**: on or off. On, Download on one
+  limits say so: "Only Jellyfin apps: no downloads in Bosh." The server
+  holds it so (decided by the owner, #567): Bosh downloads asked are
+  refused, check-ins collect nothing for it, and the sending and
+  managing it keeps stored apply again once a device that keeps
+  downloads is on its list ([playback.md](playback.md#converted-downloads)).
+- **Start downloads from another device** (`send_downloads`): on or off. On, Download on one
   device may be for another, only one the first permission allows. There's
   no "any device": a download is always for one.
-- **Manage everyone's downloads**: see and remove every
+- **Manage everyone's downloads** (`manage_downloads`): see and remove every
   profile's downloads, with their titles; rename and remove the account's
   devices; and choose which remove downloads once watched. Never for a
   profile with any limit on what it sees, its own or its main profile's
   (an age limit, only some libraries, labels hidden or shown only), as
   managing would show it other profiles' titles past them: refused at
-  save, and such a limit set later turns it off (taking the limit off
+  save, with a reason, and such a limit set later turns it off (taking the limit off
   again doesn't turn it back on). Nor while downloading is off: there's
   no Downloads page to manage from. Without it, a profile
   sees only its own downloads, and of other profiles' on a device only
@@ -279,16 +290,22 @@ say what each profile may do with them:
 - **Who sets them**: the account's main profile, for its other
   profiles; an administrator, for any account's. A profile that manages
   without being the main profile can't give managing. The main profile
-  always has all three, shown and not set, an age limit of its own
-  notwithstanding (its other profiles see no more than it does); so does
-  an administrator's
-  profile, having no limits.
+  always has all three, shown and not set, but for managing under a
+  limit on what it sees of its own, as above; so does an administrator's
+  main profile, having no limits. An administrator's profile that isn't
+  its account's main one doesn't manage, as its limits can't be set.
 - **A whole account, off**: an administrator can turn downloads off for
-  a member account, on its main profile's limits. Every profile on it,
+  a member account, on its main profile's limits (its `downloads` off).
+  Every profile on it,
   the main profile too, then has none of the three, shown held, and no
   downloads of any kind.
 - **A new profile** downloads on any device, and neither sends nor
   manages.
+- **From the one switch before** (the upgrade to these three), nothing
+  switches on by itself: a profile whose downloads were off, set so or
+  by the old default, is Off; one whose downloads were on downloads on
+  any device, and neither sends nor manages; a main profile has all
+  three, as ever. Only profiles made after it start at the new default.
 - **A device collects every profile's downloads** for it, so no one
   waits on a profile switch, and shows each only to its own profile (and
   to those who manage). Another profile's there may only be reported

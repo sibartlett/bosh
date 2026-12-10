@@ -6,7 +6,7 @@
 //!
 //! - **The queue**: each download is a row, its state one of [`State`]'s.
 //!   A device that says it keeps downloads ([`Downloads::set_device`]) is
-//!   a target; "any of my devices" is collected by the first to check in.
+//!   a target; each download is for one of them.
 //! - **Sharing**: downloads of the same copy at the same size with the
 //!   same audio track and picture subtitle burned in share one file
 //!   (`download_files`), converted once, and kept while a download that
@@ -22,13 +22,18 @@
 //!   each 8 MiB chunk, at a keyed address that lasts 24 hours and is
 //!   renewed by the next check-in. Access is checked at each check-in and
 //!   each fetch: a profile that may no longer see the work, or download,
-//!   is refused, and its device told to remove the copy.
+//!   is refused, and its device told to remove the copy. A download stays
+//!   on its device until it's removed: by the person, with its device
+//!   ([`Downloads::remove_device`]), by a change in access, or once
+//!   watched where the device says so ([`Downloads::change_device`]).
+//!   A profile's offline limit says how long they play without a check-in.
 //! - **Progress made offline** comes back with when it was watched, and is
 //!   kept only where it's newer than what the profile has
 //!   ([`Downloads::played_offline`]).
-//! - **Clearing up** ([`clear`]): a file nobody collected goes after a
-//!   grace period, `conversions/` keeps to a budget, conversions wait while
-//!   the disk is low, and ended downloads are removed after 30 days.
+//! - **Clearing up** ([`clear`]): a file nobody collected, or whose
+//!   collection stalled, goes after a grace period, `conversions/` keeps
+//!   to a budget, conversions wait while the disk is low, failed downloads
+//!   are removed after 30 days, and devices unseen for a year forgotten.
 //! - **Activity** lists the queue for administrators ([`Downloads::queue`]).
 
 mod clear;
@@ -69,12 +74,22 @@ pub const ASK_AT_MOST: usize = 100;
 pub const CHUNK_BYTES: u64 = 8 * 1024 * 1024;
 /// How long a file's keyed address lasts, renewed by each check-in.
 pub const KEY_LASTS_MS: i64 = 24 * 60 * 60 * 1000;
-/// How long a download stays playable on its device without a check-in.
-pub const KEPT_ON_DEVICE_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+/// A day, in milliseconds.
+pub(crate) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+/// How long a device unseen, with nothing waiting for it on the server, is
+/// kept: then it's forgotten, with what it held.
+pub const FORGET_DEVICE_MS: i64 = 365 * DAY_MS;
+/// How long a device unseen with no download at all is kept: browsers come
+/// and go (site data cleared, a private window), each a new device, and
+/// these mustn't fill the account's [`DEVICES_AT_MOST`]. One the person
+/// named, or set to remove downloads once watched, is kept the full year.
+pub const FORGET_EMPTY_DEVICE_MS: i64 = 30 * DAY_MS;
 /// Devices an account may name at most.
 pub const DEVICES_AT_MOST: i64 = 64;
-/// A device's name, in characters, at most.
+/// A device's name, as it says it, in characters, at most.
 pub const NAME_AT_MOST: usize = 80;
+/// A name the person gives a device, in characters, at most.
+pub const CHOSEN_NAME_AT_MOST: usize = 40;
 /// Text subtitle tracks made beside a file, at most.
 pub const SUBTITLES_AT_MOST: usize = 32;
 /// Reports of what was watched offline in one request, at most.
@@ -164,8 +179,6 @@ pub enum State {
     Collecting,
     /// Its device has the whole file, checked.
     OnDevice,
-    /// Its device let it go, or its time there ran out.
-    Expired,
     /// Its file went before its device collected it: made again when the
     /// device next checks in.
     Waiting,
@@ -181,25 +194,15 @@ impl State {
             Self::Ready => "ready",
             Self::Collecting => "collecting",
             Self::OnDevice => "on_device",
-            Self::Expired => "expired",
             Self::Waiting => "waiting",
             Self::Failed => "failed",
         }
     }
 
     pub fn of(name: &str) -> Option<Self> {
-        [
-            Self::Queued,
-            Self::Converting,
-            Self::Ready,
-            Self::Collecting,
-            Self::OnDevice,
-            Self::Expired,
-            Self::Waiting,
-            Self::Failed,
-        ]
-        .into_iter()
-        .find(|s| s.as_str() == name)
+        [Self::Queued, Self::Converting, Self::Ready, Self::Collecting, Self::OnDevice, Self::Waiting, Self::Failed]
+            .into_iter()
+            .find(|s| s.as_str() == name)
     }
 
     /// Whether it holds something on the server: counted against
@@ -217,16 +220,14 @@ pub mod why {
     pub const COPY_GONE: &str = "copy_gone";
     /// The profile may no longer see the work, or download.
     pub const NOT_ALLOWED: &str = "not_allowed";
-    /// Its device couldn't collect it.
+    /// Its device couldn't collect it, or lost it.
     pub const DEVICE: &str = "device";
-}
-
-/// The device a download is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Target {
-    Device(Uuid),
-    /// Any of the account's devices: the first to check in collects it.
-    Any,
+    /// Its conversion was tried again for about 3 days (the transcoder
+    /// away, say), then given up.
+    pub const GAVE_UP: &str = "gave_up";
+    /// The data folder's disk can't hold its file, even with every other
+    /// converted file gone: so for a day.
+    pub const NO_ROOM: &str = "no_room";
 }
 
 /// A request for downloads.
@@ -242,7 +243,12 @@ pub struct Ask {
     /// Subtitles' languages: a text track beside the file as WebVTT, a
     /// picture one burned in (the first asked for).
     pub subtitles: Vec<String>,
-    pub device: Target,
+    /// The device it's for.
+    pub device: Uuid,
+    /// The device asking, as it says: asking for itself takes only the
+    /// profile's leave to download there; for another, its leave to send
+    /// too. `None`: another device's.
+    pub from: Option<Uuid>,
 }
 
 /// Who asks, and what they may reach.
@@ -253,6 +259,11 @@ pub struct Asker {
     pub access: Access,
     /// The profile's limits allow downloads and conversion.
     pub allowed: bool,
+    /// The devices its limits let it download to; `None` for any of the
+    /// account's.
+    pub devices: Option<Vec<Uuid>>,
+    /// It sends downloads to devices other than the one asking.
+    pub send: bool,
 }
 
 /// A download, as the profile's list shows it.
@@ -262,10 +273,8 @@ pub struct Download {
     pub work: Uuid,
     pub title: String,
     pub copy: Uuid,
-    /// The device it's for; `None` for any of the account's.
-    pub device: Option<Uuid>,
-    /// For any: the device that took it.
-    pub collector: Option<Uuid>,
+    /// The device it's for.
+    pub device: Uuid,
     pub size: Size,
     pub state: State,
     /// Of its conversion, 0 to 1, while converting.
@@ -290,9 +299,9 @@ pub struct Queued {
     pub title: String,
     /// For an episode, its show's title.
     pub show: Option<String>,
-    /// The device it's for, or that took it, with its name; `None` for any
-    /// of the account's, not yet taken.
-    pub device: Option<(Uuid, String)>,
+    /// The device it's for, with its name (the one chosen for it, or its
+    /// own) and when it was last seen; `None` for one forgotten.
+    pub device: Option<(Uuid, String, i64)>,
     pub size: Size,
     pub state: State,
     /// Of its conversion, 0 to 1, while converting.
@@ -305,12 +314,44 @@ pub struct Queued {
     pub ready: Option<i64>,
 }
 
-/// A device of the account's that keeps downloads.
+/// A device of the account's that keeps downloads, or a Jellyfin app's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
     pub id: Uuid,
+    /// The app, as it names itself, for a Jellyfin app's device: one a
+    /// profile's downloads may be limited to, which never collects
+    /// converted downloads. `None` for a browser.
+    pub app: Option<String>,
+    /// As the person sees it: the name chosen for it, else its own.
     pub name: String,
+    /// As it says it: "iPhone, Safari".
+    pub own_name: String,
+    /// Its last check-in, or when it last said what it is.
     pub seen: i64,
+    /// It removes a download once it's watched there.
+    pub remove_watched: bool,
+}
+
+/// How many of one profile's downloads are on a device or coming to it:
+/// those that end when it's removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDevice {
+    pub device: Uuid,
+    pub profile: Uuid,
+    /// The profile's name, as the household knows it.
+    pub name: String,
+    pub count: u32,
+    pub bytes: u64,
+}
+
+/// A change to a device, as the person makes it: each field left out
+/// stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceChange {
+    /// A name of its own; `Some(None)` (or an empty name, or the device's
+    /// own) goes back to the device's own.
+    pub name: Option<Option<String>>,
+    pub remove_watched: Option<bool>,
 }
 
 /// What a device does with a download, as its check-in says.
@@ -320,7 +361,7 @@ pub enum Action {
     Collect,
     /// Not ready yet.
     Wait,
-    /// Keep it: renewed until [`CheckIn::keep_until`].
+    /// Keep it: it plays until [`CheckIn::play_until`], where that's set.
     Keep,
     /// Remove it from the device, and report it removed.
     Remove,
@@ -349,15 +390,56 @@ pub struct CheckedIn {
     pub download: Download,
     pub action: Action,
     pub collect: Option<Collect>,
+    /// Where it counts as watched, in milliseconds, for a device that
+    /// removes downloads once watched: past it, the device removes it.
+    pub watched_from: Option<i64>,
+}
+
+/// What applies to a profile whose downloads a check-in covers: its own
+/// limits, whoever checks in.
+#[derive(Debug, Clone)]
+pub struct Holder {
+    pub access: Access,
+    /// It may download at all.
+    pub allowed: bool,
+    /// Its offline limit, in days.
+    pub offline_days: Option<u32>,
+}
+
+/// Another profile's download for the device that checks in: what the
+/// device needs to keep it for that profile, and no more (no title).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ForAnother {
+    pub id: Uuid,
+    /// Whose it is: the device keeps it for that profile alone.
+    pub profile: Uuid,
+    pub work: Uuid,
+    pub size: Size,
+    pub action: Action,
+    pub collect: Option<Collect>,
+    pub watched_from: Option<i64>,
+    /// Its profile's offline limit, as [`CheckIn::play_until`] is the
+    /// asker's.
+    pub play_until: Option<i64>,
 }
 
 /// A device's check-in.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckIn {
     pub downloads: Vec<CheckedIn>,
-    /// What's on the device stays playable until this, unless a later
-    /// check-in renews it.
-    pub keep_until: i64,
+    /// The account's other profiles' downloads for this device: a device
+    /// collects for every profile of its account.
+    pub others: Vec<ForAnother>,
+    /// The bytes the account's other profiles' downloads take here, or
+    /// will once collected, those waiting to be removed included (those
+    /// not yet converted count as nothing).
+    pub others_bytes: u64,
+    /// For a profile with an offline limit: what's on the device plays
+    /// until this, unless a later check-in renews it. `None`: as long as
+    /// it's kept.
+    pub play_until: Option<i64>,
+    /// The device removes a download once it's watched there.
+    pub remove_watched: bool,
 }
 
 /// What a device says of a download.
@@ -367,16 +449,23 @@ pub enum Reported {
     OnDevice,
     /// It removed it, as asked or as the person did.
     Removed,
-    /// Its time on the device ran out, or the browser cleared it.
-    Expired,
-    /// It couldn't collect it.
+    /// It couldn't collect it, or lost it (the browser cleared it).
     Failed,
+}
+
+/// A device removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceRemoved {
+    /// A Jellyfin app's own `DeviceId`, for an app's device: to be signed
+    /// out there (jellyfin.md#downloads).
+    pub app_device_id: Option<String>,
 }
 
 /// A download reached by its key, for its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyed {
     pub id: Uuid,
+    pub account: Uuid,
     pub profile: Uuid,
     pub work: Uuid,
     pub copy: Uuid,
@@ -412,10 +501,12 @@ pub struct PlayedOffline {
     pub at: i64,
 }
 
-/// What one device has waiting for it of one profile's downloads
+/// What one device has waiting for it of every profile's downloads, as
+/// one of its account's profiles is told of it
 /// ([`Downloads::waiting_on_devices`]). Times are milliseconds since 1970.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiting {
+    /// The profile told: any of the account's, as any collects them.
     pub profile: Uuid,
     pub device: Uuid,
     /// As the person sees it: "iPhone, Safari".
@@ -428,7 +519,8 @@ pub struct Waiting {
     pub converting: usize,
     /// When each download being collected last had a chunk fetched.
     pub collecting: Vec<i64>,
-    /// When each failed on the server, and why (`conversion`, `copy_gone`).
+    /// When each failed on the server, and why (`conversion`, `copy_gone`,
+    /// `gave_up`, `no_room`).
     pub failed: Vec<(i64, String)>,
 }
 
@@ -453,6 +545,9 @@ pub enum DownloadError {
     /// A device's name is empty or too long.
     #[error("a device's name is 1 to {NAME_AT_MOST} characters")]
     DeviceName,
+    /// A name chosen for a device is too long.
+    #[error("a device's name is at most {CHOSEN_NAME_AT_MOST} characters")]
+    ChosenName,
     /// The work has no copy that's converted for download: why.
     #[error("no copy is offered for download: {0}")]
     NotOffered(&'static str),
@@ -465,6 +560,17 @@ pub enum DownloadError {
     /// A report out of turn: the download isn't where it would be.
     #[error("not now")]
     NotNow,
+    /// The profile's limits don't let it download to the device.
+    #[error("the profile doesn't download to this device")]
+    NotThere,
+    /// The device is another than the one asking, and the profile doesn't
+    /// send downloads.
+    #[error("the profile doesn't send downloads to other devices")]
+    NotSent,
+    /// Another profile's download, which only its own profile or a
+    /// manager may do this to.
+    #[error("another profile's download")]
+    NotYours,
     #[error(transparent)]
     Db(#[from] DbError),
     #[error(transparent)]
@@ -603,23 +709,12 @@ impl Downloads {
         }
         let now = self.now();
         let mut tx = self.db().write().await?;
-        // A device unseen past what it keeps, with nothing asked for it, is
-        // forgotten: browsers come and go (site data cleared, a private
-        // window), and each is a new device.
-        let forgotten = now.saturating_sub(KEPT_ON_DEVICE_MS);
-        sqlx::query!(
-            "DELETE FROM download_devices WHERE account_id = ?1 AND id <> ?2 AND seen < ?3
-                 AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = ?1
-                     AND (d.device_id = download_devices.id OR d.collector = download_devices.id)
-                     AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device'))",
-            account,
-            device,
-            forgotten
-        )
-        .execute(&mut *tx)
-        .await?;
+        // Browsers come and go (site data cleared, a private window), and
+        // each is a new device: those long unseen make room.
+        let (_, forgotten) = forget_devices(&mut tx, Some(account), Some(device), now).await?;
         let known = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "n!: i64" FROM download_devices WHERE account_id = ?1 AND id <> ?2"#,
+            r#"SELECT COUNT(*) AS "n!: i64" FROM download_devices
+               WHERE account_id = ?1 AND id <> ?2 AND app IS NULL"#,
             account,
             device
         )
@@ -628,10 +723,12 @@ impl Downloads {
         if known >= DEVICES_AT_MOST {
             return Err(DownloadError::TooManyDevices);
         }
-        sqlx::query!(
+        // An app's device is the app's to say: a browser never takes it.
+        let set = sqlx::query!(
             "INSERT INTO download_devices (account_id, id, name, keeps, seen) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, keeps = excluded.keeps,
-                 seen = excluded.seen",
+                 seen = excluded.seen
+             WHERE download_devices.app IS NULL",
             account,
             device,
             name,
@@ -640,22 +737,263 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
+        if set.rows_affected() == 0 {
+            return Err(DownloadError::NotFound);
+        }
+        tx.commit().await?;
+        self.tell(forgotten.into_iter());
+        Ok(())
+    }
+
+    /// Says a Jellyfin app on a device of `account` was heard from
+    /// (jellyfin.md#downloads): `device` is the app's device's id, `app`
+    /// and `name` as it names itself and the device ("Swiftfin", "iPad"),
+    /// `device_id` its own `DeviceId`, by which removing it signs it out.
+    /// Up to [`DEVICES_AT_MOST`] an account, apart from browsers'; past
+    /// it, the longest unseen not renamed makes way (an app reinstalled,
+    /// or jellyfin-web in a cleared browser, is a new device each time),
+    /// and with every one renamed a new one isn't kept.
+    pub async fn app_device(
+        &self,
+        account: Uuid,
+        device: Uuid,
+        app: &str,
+        name: &str,
+        device_id: &str,
+    ) -> Result<(), DownloadError> {
+        let clean = |s: &str| -> String { s.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect() };
+        let (app, name) = (clean(app), clean(name));
+        let app = if app.is_empty() { "App".to_owned() } else { app };
+        let shown: String = if name.is_empty() { app.clone() } else { format!("{app} · {name}") };
+        let shown: String = shown.chars().take(NAME_AT_MOST).collect();
+        let now = self.now();
+        let mut tx = self.db().write().await?;
+        let known = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM download_devices
+               WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL"#,
+            account,
+            device
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if known >= DEVICES_AT_MOST {
+            let made_way = sqlx::query!(
+                "DELETE FROM download_devices WHERE account_id = ?1 AND id = (
+                     SELECT id FROM download_devices
+                     WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL AND chosen IS NULL
+                     ORDER BY seen, id LIMIT 1)",
+                account,
+                device
+            )
+            .execute(&mut *tx)
+            .await?;
+            if made_way.rows_affected() == 0 {
+                return Err(DownloadError::TooManyDevices);
+            }
+        }
+        sqlx::query!(
+            "INSERT INTO download_devices (account_id, id, name, keeps, seen, app, app_device_id)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6)
+             ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, seen = excluded.seen,
+                 app = excluded.app, app_device_id = excluded.app_device_id
+             WHERE download_devices.app IS NOT NULL",
+            account,
+            device,
+            shown,
+            now,
+            app,
+            device_id
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
-    /// The account's devices that keep downloads, the last seen first.
-    pub async fn devices(&self, account: Uuid) -> Result<Vec<Device>, DbError> {
-        Ok(sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", name, seen FROM download_devices
-               WHERE account_id = ?1 AND keeps = 1 ORDER BY seen DESC, id"#,
+    /// The account's Jellyfin apps' devices' ids: a profile whose chosen
+    /// devices are only these makes no converted downloads
+    /// (accounts.md#downloads).
+    pub async fn app_ids(&self, account: Uuid) -> Result<HashSet<Uuid>, DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM download_devices WHERE account_id = ?1 AND app IS NOT NULL"#,
             account
         )
         .fetch_all(self.db().read())
         .await?
         .into_iter()
-        .map(|r| Device { id: r.id, name: r.name, seen: r.seen })
         .collect())
+    }
+
+    /// The account's devices that keep downloads, and its Jellyfin apps'
+    /// devices, the last seen first.
+    pub async fn devices(&self, account: Uuid) -> Result<Vec<Device>, DbError> {
+        Ok(sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS own_name, seen,
+                      remove_watched AS "remove_watched!: bool"
+               FROM download_devices
+               WHERE account_id = ?1 AND (keeps = 1 OR app IS NOT NULL) ORDER BY seen DESC, id"#,
+            account
+        )
+        .fetch_all(self.db().read())
+        .await?
+        .into_iter()
+        .map(|r| Device {
+            id: r.id,
+            app: r.app,
+            name: r.name,
+            own_name: r.own_name,
+            seen: r.seen,
+            remove_watched: r.remove_watched,
+        })
+        .collect())
+    }
+
+    /// How many downloads each of `account`'s profiles (only `profile`'s,
+    /// given one) has on each device or coming to it, and their bytes,
+    /// `first`'s first, then by name: what ends with a device removed, and
+    /// the space each takes there. Those still to be removed are there
+    /// until they are.
+    pub async fn on_devices(
+        &self,
+        account: Uuid,
+        profile: Option<Uuid>,
+        first: Uuid,
+    ) -> Result<Vec<OnDevice>, DbError> {
+        Ok(sqlx::query!(
+            r#"SELECT d.device_id AS "device!: Uuid", d.profile_id AS "profile!: Uuid", p.name AS "name!: String",
+                      COUNT(*) AS "count!: i64", IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS "bytes!: i64"
+               FROM downloads d JOIN profiles p ON p.id = d.profile_id
+               LEFT JOIN download_files f ON f.id = d.file_id
+               WHERE d.account_id = ?1 AND (?2 IS NULL OR d.profile_id = ?2) AND d.device_id IS NOT NULL
+                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')
+                      OR (d.state = 'failed' AND d.remove = 1))
+               GROUP BY d.device_id, d.profile_id
+               ORDER BY 1, d.profile_id = ?3 DESC, p.name, d.profile_id"#,
+            account,
+            profile,
+            first
+        )
+        .fetch_all(self.db().read())
+        .await?
+        .into_iter()
+        .map(|r| OnDevice {
+            device: r.device,
+            profile: r.profile,
+            name: r.name,
+            count: u32::try_from(r.count).unwrap_or(u32::MAX),
+            bytes: u64::try_from(r.bytes).unwrap_or(0),
+        })
+        .collect())
+    }
+
+    /// Renames one of `account`'s devices, or says whether it removes
+    /// downloads once watched: the person's choices, which the device's own
+    /// word ([`Downloads::set_device`]) never replaces. The device as it
+    /// is then.
+    pub async fn change_device(
+        &self,
+        account: Uuid,
+        device: Uuid,
+        change: DeviceChange,
+    ) -> Result<Device, DownloadError> {
+        let chosen = match change.name {
+            Some(Some(name)) => {
+                // Spaces run together, as the person sees them.
+                let name: String = name
+                    .chars()
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect::<String>()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if name.chars().count() > CHOSEN_NAME_AT_MOST {
+                    return Err(DownloadError::ChosenName);
+                }
+                Some((!name.is_empty()).then_some(name))
+            }
+            Some(None) => Some(None),
+            None => None,
+        };
+        let mut tx = self.db().write().await?;
+        let row = sqlx::query!(
+            r#"UPDATE download_devices SET
+                   -- The device's own name, chosen, is no name of its own.
+                   chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,
+                   remove_watched = IFNULL(?5, remove_watched)
+               WHERE account_id = ?1 AND id = ?2
+               RETURNING id AS "id!: Uuid", app, IFNULL(chosen, name) AS "name!: String", name AS "own_name!: String",
+                         seen AS "seen!: i64", remove_watched AS "remove_watched!: bool""#,
+            account,
+            device,
+            chosen.is_some(),
+            chosen.flatten(),
+            change.remove_watched
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DownloadError::NotFound)?;
+        tx.commit().await?;
+        Ok(Device {
+            id: row.id,
+            app: row.app,
+            name: row.name,
+            own_name: row.own_name,
+            seen: row.seen,
+            remove_watched: row.remove_watched,
+        })
+    }
+
+    /// Forgets one of `account`'s devices, as the person asks: its
+    /// downloads end, those under way canceled and those on it to go at
+    /// its next check-in, when it's added again as a new device (with its
+    /// own name, removing nothing once watched).
+    pub async fn remove_device(&self, account: Uuid, device: Uuid) -> Result<DeviceRemoved, DownloadError> {
+        let now = self.now();
+        let mut tx = self.db().write().await?;
+        let gone = sqlx::query!(
+            "DELETE FROM download_devices WHERE account_id = ?1 AND id = ?2 RETURNING app_device_id",
+            account,
+            device
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DownloadError::NotFound)?;
+        // What's on it is told to go when it checks in again; the rest ends
+        // now. Kept for a device that may never come back as long as an
+        // unseen device is (clear.rs).
+        let told = sqlx::query!(
+            r#"UPDATE downloads SET remove = 1, ended = ?3
+               WHERE account_id = ?1 AND device_id = ?2 AND state = 'on_device'
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            account,
+            device,
+            now
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for download in &told {
+            forget_keys(&mut tx, download.id).await?;
+        }
+        let ended = sqlx::query!(
+            r#"DELETE FROM downloads
+               WHERE account_id = ?1 AND device_id = ?2 AND state <> 'on_device'
+               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid", file_id AS "file?: Uuid""#,
+            account,
+            device
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let files: HashSet<Uuid> = ended.iter().filter_map(|d| d.file).collect();
+        for file in files {
+            self.release(file).await?;
+        }
+        let profiles: HashSet<Uuid> = ended.iter().map(|d| d.profile).chain(told.iter().map(|d| d.profile)).collect();
+        for profile in profiles {
+            self.queue_next(profile).await?;
+        }
+        self.tell(ended.into_iter().map(|d| (d.profile, d.id)).chain(told.into_iter().map(|d| (d.profile, d.id))));
+        Ok(DeviceRemoved { app_device_id: gone.app_device_id })
     }
 
     async fn device_keeps(&self, account: Uuid, device: Uuid) -> Result<Option<bool>, DbError> {
@@ -688,13 +1026,18 @@ impl Downloads {
         if ask.copy.is_some() && works.len() != 1 {
             return Err(DownloadError::CopyOfOne);
         }
-        let device = match ask.device {
-            Target::Device(device) => match self.device_keeps(asker.account, device).await? {
-                Some(true) => Some(device),
-                _ => return Err(DownloadError::NotFound),
-            },
-            Target::Any => None,
-        };
+        let device = ask.device;
+        if self.device_keeps(asker.account, device).await? != Some(true) {
+            return Err(DownloadError::NotFound);
+        }
+        // To a device its limits let it download to; another than the one
+        // asking, only with leave to send.
+        if asker.devices.as_ref().is_some_and(|devices| !devices.contains(&device)) {
+            return Err(DownloadError::NotThere);
+        }
+        if ask.from != Some(device) && !asker.send {
+            return Err(DownloadError::NotSent);
+        }
         // Checked again below, where it counts: here, before the work.
         if self.held(asker.profile).await?.saturating_add(works.len()) > PER_PROFILE {
             return Err(DownloadError::LimitReached);
@@ -784,11 +1127,33 @@ impl Downloads {
         self.listed(profile, LISTED_AT_MOST).await
     }
 
+    /// The latest downloads of `account`'s profiles but `profile`, with
+    /// each profile's id and name: what a manager sees past its own.
+    pub async fn list_others(&self, account: Uuid, profile: Uuid) -> Result<Vec<(Uuid, String, Download)>, DbError> {
+        let others = sqlx::query!(
+            r#"SELECT DISTINCT p.id AS "id!: Uuid", p.name AS "name!: String"
+               FROM downloads d JOIN profiles p ON p.id = d.profile_id
+               WHERE d.account_id = ?1 AND d.profile_id != ?2
+               ORDER BY p.name, p.id"#,
+            account,
+            profile
+        )
+        .fetch_all(self.db().read())
+        .await?;
+        let mut listed = Vec::new();
+        for other in others {
+            for download in self.listed(other.id, LISTED_AT_MOST).await? {
+                listed.push((other.id, other.name.clone(), download));
+            }
+        }
+        Ok(listed)
+    }
+
     /// `profile`'s latest `most` downloads, the latest asked first.
     async fn listed(&self, profile: Uuid, most: i64) -> Result<Vec<Download>, DbError> {
         let rows = sqlx::query!(
             r#"SELECT d.id AS "id!: Uuid", d.work_id AS "work!: Uuid", IFNULL(w.title, '') AS "title!: String",
-                      d.copy_id AS "copy!: Uuid", d.device_id AS "device?: Uuid", d.collector AS "collector?: Uuid",
+                      d.copy_id AS "copy!: Uuid", d.device_id AS "device!: Uuid",
                       d.size, d.state, d.error, d.remove AS "remove!: bool", d.asked, d.ready, d.collected,
                       f.progress AS "progress?: f64", IFNULL(f.bytes, d.bytes) AS "bytes?: i64"
                FROM downloads d
@@ -812,7 +1177,6 @@ impl Downloads {
                     title: r.title,
                     copy: r.copy,
                     device: r.device,
-                    collector: r.collector,
                     size: Size::of(&r.size)?,
                     state,
                     progress: (state == State::Converting).then_some(r.progress).flatten(),
@@ -831,20 +1195,18 @@ impl Downloads {
     /// the server (queued, converting, ready, collecting or waiting), of
     /// `profiles`, the oldest asked first, 2,000 at most.
     pub async fn queue(&self, profiles: &[Uuid]) -> Result<Vec<Queued>, DbError> {
-        let profiles = serde_json::Value::Array(
-            profiles.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
-        )
-        .to_string();
+        let profiles = ids_json(profiles);
         let rows = sqlx::query!(
             r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
                       IFNULL(w.title, '') AS "title!: String", r.title AS "show?: String",
-                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS "device?: Uuid", v.name AS "device_name?: String",
+                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS "device?: Uuid",
+                      IFNULL(v.chosen, v.name) AS "device_name?: String", v.seen AS "device_seen?: i64",
                       f.progress AS "progress?: f64", f.bytes AS "bytes?: i64"
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
                LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
                LEFT JOIN download_files f ON f.id = d.file_id
-               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)
+               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
                WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')
                  AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))
                ORDER BY d.asked, d.id
@@ -864,7 +1226,7 @@ impl Downloads {
                     work: r.work,
                     title: r.title,
                     show: r.show,
-                    device: r.device.zip(r.device_name),
+                    device: r.device.zip(r.device_name).zip(r.device_seen).map(|((id, name), seen)| (id, name, seen)),
                     size: Size::of(&r.size)?,
                     state,
                     progress: (state == State::Converting).then_some(r.progress).flatten(),
@@ -878,32 +1240,41 @@ impl Downloads {
             .collect())
     }
 
-    /// Cancels one of `profile`'s downloads; one on a device, or being
-    /// collected, is removed from it at its next check-in.
-    pub async fn cancel(&self, profile: Uuid, download: Uuid) -> Result<(), DownloadError> {
-        let forgotten = self.now().saturating_sub(KEPT_ON_DEVICE_MS);
+    /// Cancels one of `profile`'s downloads, or with `manage` any of
+    /// `account`'s; one on a device is removed from it at its next check-in.
+    pub async fn cancel(
+        &self,
+        account: Uuid,
+        profile: Uuid,
+        manage: bool,
+        download: Uuid,
+    ) -> Result<(), DownloadError> {
         let mut tx = self.db().write().await?;
         let row = sqlx::query!(
-            r#"SELECT d.state, d.file_id AS "file?: Uuid", d.remove AS "remove!: bool",
+            r#"SELECT d.profile_id AS "profile!: Uuid", d.state, d.file_id AS "file?: Uuid", d.remove AS "remove!: bool",
                       -- Its device may yet check in, and be told to remove it.
                       EXISTS (SELECT 1 FROM download_devices v
-                          WHERE v.account_id = d.account_id AND v.id = IFNULL(d.device_id, d.collector)
-                            AND v.seen >= ?3) AS "live!: bool"
-               FROM downloads d WHERE d.id = ?1 AND d.profile_id = ?2"#,
+                          WHERE v.account_id = d.account_id AND v.id = d.device_id)
+                          AS "live!: bool"
+               FROM downloads d WHERE d.id = ?1 AND d.account_id = ?2 AND (d.profile_id = ?3 OR ?4)"#,
             download,
+            account,
             profile,
-            forgotten
+            manage
         )
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(DownloadError::NotFound)?;
         match State::of(&row.state) {
-            Some(State::OnDevice | State::Collecting) if row.live => {
+            // One being collected simply goes: its device drops what it
+            // fetched of one its check-in no longer names.
+            Some(State::OnDevice) if row.live => {
                 sqlx::query!("UPDATE downloads SET remove = 1 WHERE id = ?1", download).execute(&mut *tx).await?;
                 forget_keys(&mut tx, download).await?;
             }
-            // Its device is still to be told to remove it.
-            _ if row.remove && row.live => {}
+            // Its device is still to be told to remove it: a device
+            // removed, too, until it checks in again or is forgotten.
+            _ if row.remove => {}
             _ => {
                 sqlx::query!("DELETE FROM downloads WHERE id = ?1", download).execute(&mut *tx).await?;
             }
@@ -912,7 +1283,7 @@ impl Downloads {
         if let Some(file) = row.file {
             self.release(file).await?;
         }
-        self.changed(profile, vec![download]);
+        self.changed(row.profile, vec![download]);
         Ok(())
     }
 
@@ -1003,23 +1374,41 @@ impl Downloads {
     // Collecting
     // ---------------------------------------------------------------------
 
-    /// A device's check-in for `profile`'s downloads: what to collect,
-    /// wait for, keep or remove. Downloads the profile may no longer reach
-    /// (`allowed` false: its limits allow no downloads; or a work it
-    /// doesn't see) fail, and any on the device are to be removed.
+    /// The account's other profiles with downloads meant for `device`:
+    /// whose limits a check-in there by `profile` needs.
+    pub async fn others_here(&self, account: Uuid, profile: Uuid, device: Uuid) -> Result<Vec<Uuid>, DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT profile_id AS "profile!: Uuid" FROM downloads
+               WHERE account_id = ?1 AND profile_id != ?2 AND device_id = ?3"#,
+            account,
+            profile,
+            device
+        )
+        .fetch_all(self.db().read())
+        .await?)
+    }
+
+    /// A device's check-in by `profile`: what to collect, wait for, keep or
+    /// remove of every download the account's profiles have for it, as a
+    /// device collects for each of them. Each is judged by its own
+    /// profile's limits (`holders`, which hold `profile`'s and those of
+    /// [`Downloads::others_here`]): those its profile may no longer reach
+    /// (its limits allow no downloads, or a work it doesn't see) fail, and
+    /// any on the device are to be removed. With a profile's offline
+    /// limit, what's on the device plays that long from now.
     pub async fn check_in(
         &self,
         account: Uuid,
         profile: Uuid,
         device: Uuid,
-        access: &Access,
-        allowed: bool,
+        holders: &HashMap<Uuid, Holder>,
     ) -> Result<CheckIn, DownloadError> {
+        let Some(own) = holders.get(&profile) else { return Err(DownloadError::NotFound) };
         let now = self.now();
         let mut tx = self.db().write().await?;
-        let keeps = sqlx::query_scalar!(
-            r#"UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2
-               RETURNING keeps AS "keeps!: bool""#,
+        let found = sqlx::query!(
+            r#"UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL
+               RETURNING remove_watched AS "remove_watched!: bool""#,
             account,
             device,
             now
@@ -1028,46 +1417,58 @@ impl Downloads {
         .await?
         .ok_or(DownloadError::NotFound)?;
         tx.commit().await?;
+        let remove_watched = found.remove_watched;
         let rows = sqlx::query!(
-            r#"SELECT d.id AS "id!: Uuid", d.work_id AS "work!: Uuid", d.state, d.remove AS "remove!: bool",
-                      d.collector AS "collector?: Uuid", d.device_id AS "device?: Uuid", d.file_id AS "file?: Uuid",
+            r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.size, d.work_id AS "work!: Uuid", d.state,
+                      d.remove AS "remove!: bool", d.file_id AS "file?: Uuid",
                       d.subtitles AS "asked_subtitles!: String", d.collected, d.copy_id AS "copy!: Uuid",
                       f.state AS "file_state?: String", f.bytes AS "bytes?: i64", f.chunks AS "chunks?: String",
                       f.subtitles AS "file_subtitles?: String", f.copy_id AS "file_copy?: Uuid"
                FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id
-               WHERE d.profile_id = ?1 AND d.account_id = ?2 AND d.state <> 'expired'
-                 AND (d.device_id = ?3
-                      -- For any device: only one that keeps downloads takes it.
-                      OR (d.device_id IS NULL AND (d.collector = ?3 OR (d.collector IS NULL AND ?4))))
+               WHERE d.account_id = ?1 AND d.device_id = ?2
                ORDER BY d.asked, d.id"#,
-            profile,
             account,
-            device,
-            keeps
+            device
         )
         .fetch_all(self.db().read())
         .await?;
-        let works: Vec<Uuid> = rows.iter().map(|r| r.work).collect();
-        let copies: Vec<Uuid> = rows.iter().map(|r| r.copy).collect();
+        // Each download is judged by its own profile's limits.
         let catalog = self.inner.playback.catalog();
-        let sees = catalog.sees_all(access, &works).await?;
-        let out_of_reach = catalog.copies_out_of_reach(access, &copies, false).await?;
-        let order: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+        let mut reach: HashMap<Uuid, (HashSet<Uuid>, HashSet<Uuid>)> = HashMap::new();
+        for (whose, holder) in holders {
+            let works: Vec<Uuid> = rows.iter().filter(|r| r.profile == *whose).map(|r| r.work).collect();
+            let copies: Vec<Uuid> = rows.iter().filter(|r| r.profile == *whose).map(|r| r.copy).collect();
+            let sees = catalog.sees_all(&holder.access, &works).await?;
+            let out_of_reach = catalog.copies_out_of_reach(&holder.access, &copies, false).await?;
+            reach.insert(*whose, (sees, out_of_reach));
+        }
+        let mut order: Vec<Uuid> = Vec::new();
+        let mut theirs: Vec<(Uuid, Uuid, Uuid, Uuid, Size)> = Vec::new();
         let mut actions: HashMap<Uuid, (Action, Option<Collect>)> = HashMap::new();
         let mut released = Vec::new();
-        let mut changed = Vec::new();
-        let mut requeue = false;
+        let mut changed: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        let mut requeue: HashSet<Uuid> = HashSet::new();
         let mut kept = Vec::new();
         let mut languages: HashMap<Uuid, HashMap<i64, Option<String>>> = HashMap::new();
         for row in rows {
             let Some(state) = State::of(&row.state) else { continue };
-            let lost = !allowed || !sees.contains(&row.work) || out_of_reach.contains(&row.copy);
+            let (Some(holder), Some((sees, out_of_reach))) = (holders.get(&row.profile), reach.get(&row.profile))
+            else {
+                continue;
+            };
+            if row.profile == profile {
+                order.push(row.id);
+            } else {
+                let Some(size) = Size::of(&row.size) else { continue };
+                theirs.push((row.id, row.profile, row.work, row.copy, size));
+            }
+            let lost = !holder.allowed || !sees.contains(&row.work) || out_of_reach.contains(&row.copy);
             let action = if lost && state != State::Failed {
                 // On the device, or on its way there: it's to go.
                 let remove = matches!(state, State::OnDevice | State::Collecting);
                 self.fail(row.id, why::NOT_ALLOWED, remove).await?;
                 released.extend(row.file);
-                changed.push(row.id);
+                changed.entry(row.profile).or_default().push(row.id);
                 if remove { Action::Remove } else { Action::None }
             } else if row.remove {
                 Action::Remove
@@ -1077,15 +1478,11 @@ impl Downloads {
                     State::Waiting => {
                         // Its device is back: made again.
                         self.make_again(row.id).await?;
-                        requeue = true;
-                        changed.push(row.id);
+                        requeue.insert(row.profile);
+                        changed.entry(row.profile).or_default().push(row.id);
                         Action::Wait
                     }
                     State::Ready | State::Collecting => {
-                        // Another of the account's devices took it first.
-                        if row.device.is_none() && !self.claim(row.id, device).await? {
-                            continue;
-                        }
                         let file = row.file.filter(|_| row.file_state.as_deref() == Some("ready"));
                         match (file, row.bytes.and_then(|b| u64::try_from(b).ok())) {
                             (Some(_), Some(bytes)) => {
@@ -1121,7 +1518,7 @@ impl Downloads {
                         kept.push(row.id);
                         Action::Keep
                     }
-                    State::Expired | State::Failed => Action::None,
+                    State::Failed => Action::None,
                 }
             };
             actions.insert(row.id, (action, None));
@@ -1136,22 +1533,73 @@ impl Downloads {
         for file in released {
             self.release(file).await?;
         }
-        if requeue {
-            self.queue_next(profile).await?;
+        for whose in requeue {
+            self.queue_next(whose).await?;
         }
-        self.changed(profile, changed);
+        for (whose, ids) in changed {
+            self.changed(whose, ids);
+        }
         // Every one, the oldest asked first, as they're to be collected.
         let mut listed: HashMap<Uuid, Download> =
             self.listed(profile, i64::MAX).await?.into_iter().map(|d| (d.id, d)).collect();
-        let downloads = order
-            .into_iter()
-            .filter_map(|id| {
-                let download = listed.remove(&id)?;
-                let (action, collect) = actions.remove(&id)?;
-                Some(CheckedIn { download, action, collect })
-            })
-            .collect();
-        Ok(CheckIn { downloads, keep_until: now.saturating_add(KEPT_ON_DEVICE_MS) })
+        let mut watched: HashMap<Uuid, Option<i64>> = HashMap::new();
+        let mut downloads = Vec::with_capacity(order.len());
+        for id in order {
+            let Some(download) = listed.remove(&id) else { continue };
+            let Some((action, collect)) = actions.remove(&id) else { continue };
+            // Where it counts as watched, for a device that removes it then.
+            let watched_from = match (remove_watched, action) {
+                (true, Action::Collect | Action::Keep) => match watched.entry(download.copy) {
+                    Entry::Occupied(known) => *known.get(),
+                    Entry::Vacant(new) => *new.insert(self.watched_from(download.copy).await?),
+                },
+                _ => None,
+            };
+            downloads.push(CheckedIn { download, action, collect, watched_from });
+        }
+        let until = |days: Option<u32>| days.map(|days| now.saturating_add(i64::from(days).saturating_mul(DAY_MS)));
+        let mut others = Vec::with_capacity(theirs.len());
+        for (id, whose, work, copy, size) in theirs {
+            let Some((action, collect)) = actions.remove(&id) else { continue };
+            let watched_from = match (remove_watched, action) {
+                (true, Action::Collect | Action::Keep) => match watched.entry(copy) {
+                    Entry::Occupied(known) => *known.get(),
+                    Entry::Vacant(new) => *new.insert(self.watched_from(copy).await?),
+                },
+                _ => None,
+            };
+            let play_until = until(holders.get(&whose).and_then(|h| h.offline_days));
+            others.push(ForAnother { id, profile: whose, work, size, action, collect, watched_from, play_until });
+        }
+        // What the account's other profiles keep here, or have coming, as
+        // the check-in leaves them: one total, for the device's count of its
+        // space. Those still to be removed are here until they are.
+        let others_bytes = sqlx::query_scalar!(
+            r#"SELECT IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS "bytes!: i64"
+               FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id
+               WHERE d.account_id = ?1 AND d.profile_id != ?2 AND d.device_id = ?3
+                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')
+                      OR (d.state = 'failed' AND d.remove = 1))"#,
+            account,
+            profile,
+            device
+        )
+        .fetch_one(self.db().read())
+        .await?;
+        let others_bytes = u64::try_from(others_bytes).unwrap_or(0);
+        Ok(CheckIn { downloads, others, others_bytes, play_until: until(own.offline_days), remove_watched })
+    }
+
+    /// Where a copy counts as watched, in milliseconds: its credits, or
+    /// most of its length (catalog.md#peoples-data).
+    async fn watched_from(&self, copy: Uuid) -> Result<Option<i64>, DownloadError> {
+        // The copy's whole length, as what was played is judged by.
+        let duration = sqlx::query_scalar!(r#"SELECT duration AS "duration?: i64" FROM copies WHERE id = ?1"#, copy)
+            .fetch_optional(self.db().read())
+            .await?
+            .flatten();
+        let timeline = self.inner.playback.catalog().timeline_of(copy, None).await?;
+        Ok(catalog::watched_from(duration, timeline.credits_from(duration)))
     }
 
     /// The languages of a copy's subtitle tracks, by index, from its probe.
@@ -1166,22 +1614,6 @@ impl Downloads {
         let Ok(Some(probe)) = probe else { return HashMap::new() };
         let Ok(media) = serde_json::from_str::<MediaInfo>(&probe) else { return HashMap::new() };
         crate::subtitles::tracks(&media).map(|s| (s.index, crate::subtitles::language(s))).collect()
-    }
-
-    /// Takes a download for "any of my devices" for `device`, unless
-    /// another took it first.
-    async fn claim(&self, download: Uuid, device: Uuid) -> Result<bool, DbError> {
-        let mut tx = self.db().write().await?;
-        let taken = sqlx::query!(
-            "UPDATE downloads SET collector = ?2 WHERE id = ?1 AND (collector IS NULL OR collector = ?2)",
-            download,
-            device
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        tx.commit().await?;
-        Ok(taken > 0)
     }
 
     /// A new key for a download's file, lasting [`KEY_LASTS_MS`]; the
@@ -1225,7 +1657,8 @@ impl Downloads {
         let hash = key_hash(key);
         let now = self.now();
         let row = sqlx::query!(
-            r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
+            r#"SELECT d.id AS "id!: Uuid", d.account_id AS "account!: Uuid", d.profile_id AS "profile!: Uuid",
+                      d.work_id AS "work!: Uuid",
                       IFNULL(w.title, '') AS "title!: String", d.size, d.subtitles, d.state,
                       d.copy_id AS "copy!: Uuid",
                       f.id AS "file!: Uuid", f.bytes AS "bytes!: i64", f.subtitles AS "made!: String"
@@ -1244,6 +1677,7 @@ impl Downloads {
         Ok(row.and_then(|r| {
             let made = parse_tracks(&r.made);
             Some(Keyed {
+                account: r.account,
                 id: r.id,
                 profile: r.profile,
                 work: r.work,
@@ -1328,7 +1762,7 @@ impl Downloads {
         let ready = (state == State::Ready).then_some(now);
         let state = state.as_str();
         sqlx::query!(
-            "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4, collector = NULL WHERE id = ?1",
+            "UPDATE downloads SET file_id = ?2, state = ?3, ready = ?4 WHERE id = ?1",
             download,
             file,
             state,
@@ -1343,23 +1777,32 @@ impl Downloads {
     /// What a device says of a download of `profile`'s it has or had.
     pub async fn report(
         &self,
+        account: Uuid,
         profile: Uuid,
+        manage: bool,
         device: Uuid,
         download: Uuid,
         reported: Reported,
     ) -> Result<(), DownloadError> {
         let now = self.now();
         let mut tx = self.db().write().await?;
+        // Any of the account's profiles' for this device, as its check-in
+        // covers them.
         let row = sqlx::query!(
-            r#"SELECT state, remove AS "remove!: bool", file_id AS "file?: Uuid" FROM downloads
-               WHERE id = ?1 AND profile_id = ?2 AND (device_id = ?3 OR collector = ?3)"#,
+            r#"SELECT profile_id AS "profile!: Uuid", state, remove AS "remove!: bool", file_id AS "file?: Uuid"
+               FROM downloads WHERE id = ?1 AND account_id = ?2 AND device_id = ?3"#,
             download,
-            profile,
+            account,
             device
         )
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(DownloadError::NotFound)?;
+        // Another profile's is only reported collected: removed or failed,
+        // by its own profile or a manager.
+        if row.profile != profile && !manage && reported != Reported::OnDevice {
+            return Err(DownloadError::NotYours);
+        }
         let state = State::of(&row.state).ok_or(DownloadError::NotFound)?;
         match reported {
             Reported::OnDevice => match state {
@@ -1378,24 +1821,23 @@ impl Downloads {
                 }
                 _ => return Err(DownloadError::NotNow),
             },
-            // Cancelled by the person: it goes.
-            Reported::Removed | Reported::Expired if row.remove && state != State::Failed => {
+            // A failure stays listed, for the person to see why; it's off
+            // the device now.
+            Reported::Removed if state == State::Failed => {
+                sqlx::query!("UPDATE downloads SET remove = 0 WHERE id = ?1", download).execute(&mut *tx).await?;
+            }
+            // Removed, as asked or by the person there: it goes.
+            Reported::Removed => {
                 sqlx::query!("DELETE FROM downloads WHERE id = ?1", download).execute(&mut *tx).await?;
             }
-            Reported::Removed | Reported::Expired => {
-                sqlx::query!(
-                    "UPDATE downloads SET state = CASE WHEN state = 'failed' THEN 'failed' ELSE 'expired' END,
-                         ended = IFNULL(ended, ?2), remove = 0
-                     WHERE id = ?1",
-                    download,
-                    now
-                )
-                .execute(&mut *tx)
-                .await?;
-                forget_keys(&mut tx, download).await?;
+            // Couldn't be collected, or the browser lost it on its own: a
+            // failure the person sees, and can ask for again. One being
+            // removed simply goes.
+            Reported::Failed if row.remove && state != State::Failed => {
+                sqlx::query!("DELETE FROM downloads WHERE id = ?1", download).execute(&mut *tx).await?;
             }
             Reported::Failed => {
-                if state.holds() {
+                if state.holds() || state == State::OnDevice {
                     failed(&mut tx, download, why::DEVICE, false, now).await?;
                 }
             }
@@ -1404,7 +1846,7 @@ impl Downloads {
         if let Some(file) = row.file {
             self.release(file).await?;
         }
-        self.changed(profile, vec![download]);
+        self.changed(row.profile, vec![download]);
         Ok(())
     }
 
@@ -1412,25 +1854,25 @@ impl Downloads {
     // What devices haven't collected, for nudges
     // ---------------------------------------------------------------------
 
-    /// What each device has waiting for it, by profile: ready and not
-    /// collected, still to be made, being collected, and failed on the
-    /// server since `failed_since` (notifications.md#downloads-by-web-push).
-    /// A download for any of the account's devices that none has taken is
-    /// waiting for each of them that keeps downloads; once taken, for the
-    /// one that took it alone.
+    /// What each device has waiting for it of every profile's downloads:
+    /// ready and not collected, still to be made, being collected, and
+    /// failed on the server since `failed_since`
+    /// (notifications.md#downloads-by-web-push). Given once for each of
+    /// its account's profiles, as whichever is subscribed there is told:
+    /// a device collects for every profile of its account.
     pub async fn waiting_on_devices(&self, failed_since: i64) -> Result<Vec<Waiting>, DbError> {
         let rows = sqlx::query!(
-            r#"SELECT d.profile_id AS "profile!: Uuid", v.id AS "device!: Uuid",
-                      v.name, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
+            r#"SELECT p.id AS "profile!: Uuid", v.id AS "device!: Uuid",
+                      IFNULL(v.chosen, v.name) AS "name!: String", d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS "bytes?: i64"
                FROM downloads d
-               JOIN download_devices v ON v.account_id = d.account_id
-                    AND (v.id = d.device_id
-                         OR (d.device_id IS NULL AND v.keeps = 1 AND (d.collector = v.id OR d.collector IS NULL)))
+               JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
+               JOIN profiles p ON p.account_id = d.account_id
                LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.remove = 0
                  AND (d.state IN ('queued', 'converting', 'ready', 'collecting')
-                      OR (d.state = 'failed' AND d.ended > ?1 AND d.error IN ('conversion', 'copy_gone')))
-               ORDER BY d.profile_id, v.id"#,
+                      OR (d.state = 'failed' AND d.ended > ?1
+                          AND d.error IN ('conversion', 'copy_gone', 'gave_up', 'no_room')))
+               ORDER BY p.id, v.id"#,
             failed_since
         )
         .fetch_all(self.db().read())
@@ -1474,7 +1916,9 @@ impl Downloads {
     /// report at its time, where it's newer than what the profile has
     /// (catalog.md#peoples-data), and each that passed watched as a play
     /// in History, on that device. A work the profile no longer sees, or a
-    /// copy gone, is dropped. How many were kept.
+    /// copy gone, is dropped. A device that removes downloads once watched
+    /// is told to remove one that passed it, at its next check-in. How
+    /// many were kept.
     pub async fn played_offline(
         &self,
         profile: Uuid,
@@ -1486,6 +1930,7 @@ impl Downloads {
         let catalog = playback.catalog();
         let now = self.now();
         let mut kept = 0;
+        let mut watched = Vec::new();
         for played in plays {
             let Some(work) = catalog.work_to_play(access, played.work).await? else { continue };
             let Some(copy) = work.copies.iter().find(|c| c.id == played.copy) else { continue };
@@ -1493,6 +1938,9 @@ impl Downloads {
             let at = played.at.min(now);
             let timeline = catalog.timeline_of(copy.id, None).await?;
             let credits = timeline.credits_from(copy.duration);
+            if catalog::past_watched(position, copy.duration, credits) {
+                watched.push(copy.id);
+            }
             let to = PlayedTo {
                 profile,
                 work: work.id,
@@ -1527,7 +1975,34 @@ impl Downloads {
                 playback.write_play(&row).await?;
             }
         }
+        self.remove_watched(profile, device, &watched).await?;
         Ok(kept)
+    }
+
+    /// Asks `device`, where it removes downloads once watched, to remove
+    /// `profile`'s downloads of `copies` it has: played past watched there.
+    async fn remove_watched(&self, profile: Uuid, device: Uuid, copies: &[Uuid]) -> Result<(), DbError> {
+        if copies.is_empty() {
+            return Ok(());
+        }
+        let copies = ids_json(copies);
+        let mut tx = self.db().write().await?;
+        let told = sqlx::query_scalar!(
+            r#"UPDATE downloads SET remove = 1
+               WHERE profile_id = ?1 AND device_id = ?2 AND state = 'on_device' AND remove = 0
+                 AND copy_id IN (SELECT unhex(value) FROM json_each(?3))
+                 AND EXISTS (SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id
+                     AND v.id = ?2 AND v.remove_watched = 1)
+               RETURNING id AS "id!: Uuid""#,
+            profile,
+            device,
+            copies
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.changed(profile, told);
+        Ok(())
     }
 }
 
@@ -1584,6 +2059,66 @@ fn plan(
         }
     }
     Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
+}
+
+/// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing
+/// waiting for them on the server, and those unseen for
+/// [`FORGET_EMPTY_DEVICE_MS`] with no download at all, of `account` or of
+/// every account, `keep` aside, with what they held: their downloads on
+/// them, failed, or to be removed. How many devices went, and the
+/// downloads that went with them (profile, download).
+async fn forget_devices(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    account: Option<Uuid>,
+    keep: Option<Uuid>,
+    now: i64,
+) -> Result<(usize, Vec<(Uuid, Uuid)>), DbError> {
+    let unseen = now.saturating_sub(FORGET_DEVICE_MS);
+    let empty = now.saturating_sub(FORGET_EMPTY_DEVICE_MS);
+    // What they held first, while they're there to say whose it was. A
+    // device with downloads goes only after the longer wait.
+    let held = sqlx::query!(
+        r#"DELETE FROM downloads WHERE EXISTS (SELECT 1 FROM download_devices v
+               WHERE v.account_id = downloads.account_id AND v.id = downloads.device_id
+                 AND (?1 IS NULL OR v.account_id = ?1) AND v.id IS NOT ?2 AND v.seen < ?3
+                 AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = v.account_id
+                     AND d.device_id = v.id
+                     AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')))
+           RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid""#,
+        account,
+        keep,
+        unseen
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let gone = sqlx::query!(
+        "DELETE FROM download_devices WHERE (?1 IS NULL OR account_id = ?1) AND id IS NOT ?2
+             AND seen < ?4 AND (seen < ?3 OR (chosen IS NULL AND remove_watched = 0 AND app IS NULL))
+             AND NOT EXISTS (SELECT 1 FROM downloads d
+                 WHERE d.account_id = download_devices.account_id AND d.device_id = download_devices.id
+                   AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting') OR download_devices.seen >= ?3))",
+        account,
+        keep,
+        unseen,
+        empty
+    )
+    .execute(&mut **tx)
+    .await?;
+    let devices = usize::try_from(gone.rows_affected()).unwrap_or(usize::MAX);
+    Ok((devices, held.into_iter().map(|r| (r.profile, r.id)).collect()))
+}
+
+/// A download whose file went before its device collected it: `waiting`,
+/// made again when its device next checks in, its keys gone.
+async fn waiting_again(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, download: Uuid) -> Result<(), DbError> {
+    sqlx::query!(
+        "UPDATE downloads SET state = 'waiting', file_id = NULL, ready = NULL, fetched = NULL, fetched_to = 0
+         WHERE id = ?1",
+        download
+    )
+    .execute(&mut **tx)
+    .await?;
+    forget_keys(tx, download).await
 }
 
 /// How many of `profile`'s downloads hold something on the server.
@@ -1658,7 +2193,8 @@ async fn find_or_make_file(
     match found {
         Some(row) if row.state == "failed" => {
             sqlx::query!(
-                "UPDATE download_files SET state = 'queued', error = NULL, progress = 0, turn_of = NULL
+                "UPDATE download_files SET state = 'queued', error = NULL, progress = 0, turn_of = NULL,
+                     no_room_since = NULL
                  WHERE id = ?1",
                 row.id
             )
@@ -1689,6 +2225,12 @@ async fn find_or_make_file(
 /// A key's SHA-256: what's stored of it.
 fn key_hash(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
+}
+
+/// Ids as a JSON array of hex, for `unhex(value) FROM json_each(…)`.
+fn ids_json(ids: &[Uuid]) -> String {
+    serde_json::Value::Array(ids.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect())
+        .to_string()
 }
 
 fn json(tracks: &[i64]) -> String {
@@ -1722,7 +2264,7 @@ mod tests {
         for size in Size::LADDER {
             assert_eq!(Size::of(size.as_str()), Some(size));
         }
-        for name in ["queued", "converting", "ready", "collecting", "on_device", "expired", "waiting", "failed"] {
+        for name in ["queued", "converting", "ready", "collecting", "on_device", "waiting", "failed"] {
             assert_eq!(State::of(name).map(State::as_str), Some(name));
         }
     }

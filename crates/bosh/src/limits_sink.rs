@@ -30,6 +30,10 @@ impl ProfileLimitsSink for LimitsSink {
     fn sees_more<'a>(&'a self, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(async move { Ok(self.0.sees_more(from, to).await) })
     }
+
+    fn pin_removed<'a>(&'a self, conn: &'a mut SqliteConnection, profile: Uuid) -> LimitsFuture<'a, ()> {
+        Box::pin(async move { self.0.limits().pin_removed_in(conn, profile).await.map_err(db_error) })
+    }
 }
 
 /// An invitation's limits as a profile's: the rest as a new profile's

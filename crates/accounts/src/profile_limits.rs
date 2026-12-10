@@ -50,6 +50,11 @@ pub trait ProfileLimitsSink: Send + Sync + 'static {
     /// `true` when it can't be told. It reads on its own: no connection is
     /// held while it does.
     fn sees_more<'a>(&'a self, from: Uuid, to: Uuid) -> LimitsFuture<'a, bool>;
+
+    /// `profile`'s PIN was removed, in the transaction that removes it
+    /// (`conn`): its offline limit goes unless an age limit still holds it
+    /// (accounts.md#limits).
+    fn pin_removed<'a>(&'a self, conn: &'a mut SqliteConnection, profile: Uuid) -> LimitsFuture<'a, ()>;
 }
 
 /// No limits' part: new profiles start with none, and every switch to a
@@ -73,6 +78,10 @@ impl ProfileLimitsSink for NoLimits {
 
     fn sees_more<'a>(&'a self, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(std::future::ready(Ok(true)))
+    }
+
+    fn pin_removed<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid) -> LimitsFuture<'a, ()> {
+        Box::pin(std::future::ready(Ok(())))
     }
 }
 

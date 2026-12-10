@@ -23,8 +23,8 @@ export interface Words {
 
 export function wordsOf(s: Seen, devices: DownloadDevice[] | undefined, freeHere: number | null): Words {
   const d = s.download;
-  const name = nameOf(d.device ?? d.collector ?? null, devices);
-  const short = d.device === null && !d.collector ? t("downloads:aDevice") : shortName(name);
+  const name = nameOf(d.device, devices);
+  const short = shortName(name);
   const sized = d.bytes ?? null;
   switch (s.shown) {
     case "queued":
@@ -47,9 +47,9 @@ export function wordsOf(s: Seen, devices: DownloadDevice[] | undefined, freeHere
       return {
         icon: "device",
         ring: null,
-        label: d.device === null ? t("downloads:state.waitingAny") : t("downloads:state.waitingFor", { device: short }),
+        label: t("downloads:state.waitingFor", { device: short }),
         pct: null,
-        line: d.device === null ? t("downloads:line.waitingAny") : t("downloads:line.waitingFor", { device: name }),
+        line: t("downloads:line.waitingFor", { device: name }),
       };
     case "collecting": {
       const got = s.kept ? keptBytes(s.kept) : 0;

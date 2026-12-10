@@ -1,0 +1,172 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", IFNULL(w.title, '') AS \"title!: String\",\n                      d.copy_id AS \"copy!: Uuid\", d.device_id AS \"device!: Uuid\",\n                      d.size, d.state, d.error, d.remove AS \"remove!: bool\", d.asked, d.ready, d.collected,\n                      f.progress AS \"progress?: f64\", IFNULL(f.bytes, d.bytes) AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1\n               ORDER BY d.asked DESC, d.id DESC\n               LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "device!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "remove!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "remove"
+          }
+        }
+      },
+      {
+        "name": "asked",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "asked"
+          }
+        }
+      },
+      {
+        "name": "ready",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "ready"
+          }
+        }
+      },
+      {
+        "name": "collected",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "collected"
+          }
+        }
+      },
+      {
+        "name": "progress?: f64",
+        "ordinal": 12,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "name": "bytes?: i64",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "961746c9c2c9eaefd73b1b10c13a962705c1acf18b9c286164ec8538c8e4c9c3"
+}

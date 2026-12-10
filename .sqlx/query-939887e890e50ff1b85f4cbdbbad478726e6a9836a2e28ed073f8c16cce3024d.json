@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.copy_id AS \"copy!: Uuid\", f.size, f.audio, f.burned, f.no_room_since,\n                      (SELECT d.work_id FROM downloads d WHERE d.file_id = f.id LIMIT 1) AS \"work?: Uuid\"\n               FROM download_files f WHERE f.id = ?1 AND f.state IN ('queued', 'converting')",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "audio",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "audio"
+          }
+        }
+      },
+      {
+        "name": "burned",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "burned"
+          }
+        }
+      },
+      {
+        "name": "no_room_since",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "no_room_since"
+          }
+        }
+      },
+      {
+        "name": "work?: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "939887e890e50ff1b85f4cbdbbad478726e6a9836a2e28ed073f8c16cce3024d"
+}

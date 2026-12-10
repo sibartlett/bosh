@@ -99,7 +99,7 @@ pub use people::{
 };
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
-    past_watched,
+    past_watched, watched_from,
 };
 pub use playlists::{
     ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist,

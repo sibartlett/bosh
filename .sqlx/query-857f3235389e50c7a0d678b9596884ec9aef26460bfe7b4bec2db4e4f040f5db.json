@@ -1,0 +1,184 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", r.title AS \"show?: String\",\n                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS \"device?: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"device_name?: String\", v.seen AS \"device_seen?: i64\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "show?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "asked",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "asked"
+          }
+        }
+      },
+      {
+        "name": "ready",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "ready"
+          }
+        }
+      },
+      {
+        "name": "fetched_to",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "fetched_to"
+          }
+        }
+      },
+      {
+        "name": "device?: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "device_name?: String",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "device_seen?: i64",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "progress?: f64",
+        "ordinal": 13,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "progress"
+          }
+        }
+      },
+      {
+        "name": "bytes?: i64",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "857f3235389e50c7a0d678b9596884ec9aef26460bfe7b4bec2db4e4f040f5db"
+}

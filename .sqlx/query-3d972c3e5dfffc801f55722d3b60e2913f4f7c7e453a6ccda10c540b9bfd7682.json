@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS own_name, seen,\n                      remove_watched AS \"remove_watched!: bool\"\n               FROM download_devices\n               WHERE account_id = ?1 AND (keeps = 1 OR app IS NOT NULL) ORDER BY seen DESC, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "own_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "seen",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "remove_watched!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "remove_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3d972c3e5dfffc801f55722d3b60e2913f4f7c7e453a6ccda10c540b9bfd7682"
+}

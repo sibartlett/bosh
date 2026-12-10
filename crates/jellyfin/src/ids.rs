@@ -116,6 +116,13 @@ impl Keys {
         hex(self.id(&[b"logo", channel.as_bytes(), version.as_bytes()]))
     }
 
+    /// An app's device among `account`'s devices, which a profile's
+    /// downloads may be limited to (jellyfin.md#downloads): the same for
+    /// every sign-in of the app there.
+    pub(crate) fn app_device(&self, account: Uuid, device_id: &str) -> Uuid {
+        self.id(&[b"app device", account.as_bytes(), device_id.as_bytes()])
+    }
+
     /// The device an app on `token` plays on, for playback's sessions: a
     /// device plays one session at a time.
     pub(crate) fn device(&self, token: Uuid, device_id: &str) -> Uuid {

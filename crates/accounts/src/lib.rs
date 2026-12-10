@@ -1181,6 +1181,8 @@ pub struct HouseholdProfile {
     pub role: Role,
     /// It's its account's main profile.
     pub main: bool,
+    /// It has a PIN.
+    pub has_pin: bool,
     /// Its account's main profile: id, role and name.
     pub main_profile: Option<(Uuid, Role, String)>,
 }
@@ -1191,6 +1193,7 @@ impl Accounts {
     pub async fn household_profile(&self, profile: Uuid) -> Result<Option<HouseholdProfile>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT p.id AS "id!: Uuid", p.account_id AS "account!: Uuid", p.name, p.role, p.main AS "main!: bool",
+                      p.pin_hash IS NOT NULL AS "has_pin!: bool",
                       m.id AS "main_id?: Uuid", m.role AS "main_role?: i64", m.name AS "main_name?: String"
                FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1
                WHERE p.id = ?1"#,
@@ -1204,6 +1207,7 @@ impl Accounts {
             name: r.name,
             role: Role::from_number(r.role),
             main: r.main,
+            has_pin: r.has_pin,
             main_profile: match (r.main_id, r.main_role, r.main_name) {
                 (Some(id), Some(role), Some(name)) => Some((id, Role::from_number(role), name)),
                 _ => None,

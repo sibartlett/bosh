@@ -71,6 +71,7 @@ const names: Record<EventName, true> = {
   schedule_changed: true,
   previews_ready: true,
   conversion_changed: true,
+  activity_downloads: true,
 };
 
 /** What a `playback_stopped` event says: the session an administrator stopped, who, and their message. */

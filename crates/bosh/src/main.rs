@@ -632,7 +632,7 @@ fn run_once(
         .with_recordings(recordings.clone())
         .with_previews(previews.clone())
         .with_proxies(trusted_proxies)
-        .with_downloads(downloads);
+        .with_downloads(downloads.clone());
         // Web push, for downloads' notifications alone for now
         // (notifications.md#downloads-by-web-push): its keys sealed with
         // `secret.key`'s secrets, sent over the public internet to the
@@ -669,7 +669,10 @@ fn run_once(
         .with_targets(api.targets().clone())
         // and watch Live TV (jellyfin.md#live-tv), and record it.
         .with_live(tuning.clone())
-        .with_recordings(recordings.clone());
+        .with_recordings(recordings.clone())
+        // and their devices are among the account's, which a profile's
+        // downloads may be limited to (jellyfin.md#downloads).
+        .with_downloads(downloads);
         // Jellyfin apps on the local network find the server by themselves
         // (jellyfin.md#discovery), unless Settings → Other apps turns it
         // off; a port another program has is said, never a failure.

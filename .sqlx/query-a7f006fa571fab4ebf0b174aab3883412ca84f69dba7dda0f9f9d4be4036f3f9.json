@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT duration AS \"duration?: i64\" FROM copies WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "duration?: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "duration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a7f006fa571fab4ebf0b174aab3883412ca84f69dba7dda0f9f9d4be4036f3f9"
+}

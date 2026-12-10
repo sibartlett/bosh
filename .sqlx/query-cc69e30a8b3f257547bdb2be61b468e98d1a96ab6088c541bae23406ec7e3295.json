@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT p.id AS \"id!: Uuid\", p.name AS \"name!: String\"\n               FROM downloads d JOIN profiles p ON p.id = d.profile_id\n               WHERE d.account_id = ?1 AND d.profile_id != ?2\n               ORDER BY p.name, p.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "cc69e30a8b3f257547bdb2be61b468e98d1a96ab6088c541bae23406ec7e3295"
+}

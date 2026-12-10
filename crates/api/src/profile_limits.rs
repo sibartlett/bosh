@@ -139,7 +139,7 @@ pub(crate) async fn seen(state: &AppState, viewer: &Viewer, work: Uuid) -> Resul
     }
 }
 
-fn unreadable(err: impl std::fmt::Display) -> Response {
+pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
     internal_error!("limits.unreadable", "limits or the household can't be read: {err}")
 }
 
@@ -227,8 +227,13 @@ pub(crate) struct MainLimits {
 /// the libraries it sees itself, which an administrator may have set past
 /// its own.
 async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Result<ProfileLimitsInfo, Box<Response>> {
-    let read = |err| Box::new(unreadable(err));
+    fn read(err: impl std::fmt::Display) -> Box<Response> {
+        Box::new(unreadable(err))
+    }
     let mut limits = state.seer.limits().of(asking.target.id).await.map_err(read)?;
+    if asking.target.main {
+        limits = limits.with_main_downloads();
+    }
     if !asking.admin {
         let asker = effective(state, viewer).await?;
         if let Some(ids) = limits.libraries.as_mut() {
@@ -237,11 +242,20 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
     }
     let within = match asking.ceiling() {
         Some((id, name)) => {
-            let limits = state.seer.limits().of(id).await.map_err(read)?;
+            let limits = state.seer.limits().of(id).await.map_err(read)?.with_main_downloads();
             Some(MainLimits { profile: id, name, rating_unknown: rating_unknown(&limits), limits })
         }
         None => None,
     };
+    // Managing as it applies: never under a limit on what's seen, its own or
+    // its main profile's.
+    if limits.limits_seeing() || within.as_ref().is_some_and(|w| w.limits.limits_seeing()) {
+        limits.manage_downloads = false;
+    }
+    // Downloads off for the whole account hold all three.
+    if within.as_ref().is_some_and(|w| !w.limits.downloads) {
+        (limits.downloads, limits.send_downloads, limits.manage_downloads) = (false, false, false);
+    }
     Ok(ProfileLimitsInfo {
         profile: asking.target.id,
         role: asking.target.role.name().to_owned(),
@@ -334,9 +348,24 @@ pub(crate) async fn set_limits(
     if asking.target.role.is_admin() {
         return ApiError::invalid("profile", "limits.invalid.adminHasNone").into_response();
     }
+    let stored = match state.seer.limits().of(asking.target.id).await {
+        Ok(stored) => stored,
+        Err(err) => return unreadable(err),
+    };
+    let limits = take!(downloads_saved(&state, &asking, &stored, limits).await);
     let now = state.seer.limits().now();
     if let Err(invalid) = limits.check(now) {
         return ApiError::invalid(invalid.field, invalid.why).into_response();
+    }
+    // An offline limit is for a profile held back otherwise: by an age
+    // limit, or a PIN (accounts.md#limits). One the profile kept by
+    // removing its own PIN stays until changed.
+    if limits.offline_days.is_some()
+        && limits.age.is_none()
+        && !asking.target.has_pin
+        && limits.offline_days != stored.offline_days
+    {
+        return ApiError::invalid("offline_days", "limits.invalid.offlineWithoutLimit").into_response();
     }
     if !asking.admin
         && let Some((main, _)) = asking.ceiling()
@@ -349,17 +378,13 @@ pub(crate) async fn set_limits(
             return ApiError::invalid(invalid.field, invalid.why).into_response();
         }
     }
+    let mut limits = limits;
     // A main profile isn't told of libraries an administrator set past its
     // own, so what it sends keeps them.
-    let mut limits = limits;
     if !asking.admin
         && let Some(ids) = limits.libraries.as_mut()
     {
         let asker = take!(effective(&state, &viewer).await);
-        let stored = match state.seer.limits().of(asking.target.id).await {
-            Ok(stored) => stored,
-            Err(err) => return unreadable(err),
-        };
         for id in stored.libraries.unwrap_or_default() {
             if !asker.access.sees_library(id) && !ids.contains(&id) {
                 ids.push(id);
@@ -392,6 +417,56 @@ pub(crate) async fn set_limits(
         Ok(info) => Json(info).into_response(),
         Err(response) => *response,
     }
+}
+
+/// The download permissions as they're saved (accounts.md#limits). A main
+/// profile's are all of them while the account downloads (its
+/// `downloads`, the account's setting), none while it doesn't. No profile
+/// manages under a limit on what it sees, its own or its main profile's:
+/// asked for anew, that's refused; one that managed before the limit
+/// came stops. Chosen
+/// devices are the account's that keep downloads: one asked for anew that
+/// isn't is refused, and one that went since it was chosen is dropped.
+async fn downloads_saved(
+    state: &AppState,
+    asking: &Asking,
+    stored: &Limits,
+    mut limits: Limits,
+) -> Result<Limits, Box<Response>> {
+    if asking.target.main {
+        return Ok(limits.with_main_downloads());
+    }
+    let refuse = |field: &'static str, why: &'static str| Box::new(ApiError::invalid(field, why).into_response());
+    fn read(err: impl std::fmt::Display) -> Box<Response> {
+        Box::new(unreadable(err))
+    }
+    // Too many is said before the devices are read.
+    if limits.download_devices.as_ref().is_some_and(|d| d.len() > limits::CHOSEN_DEVICES_AT_MOST) {
+        return Err(refuse("download_devices", "limits.invalid.downloadDevices"));
+    }
+    if limits.manage_downloads {
+        let main_limited = match asking.ceiling() {
+            Some((main, _)) => state.seer.limits().of(main).await.map_err(read)?.limits_seeing(),
+            None => false,
+        };
+        if limits.limits_seeing() || main_limited {
+            if !stored.manage_downloads {
+                return Err(refuse("manage_downloads", "limits.invalid.manageWithLimits"));
+            }
+            limits.manage_downloads = false;
+        }
+    }
+    if let (Some(chosen), Some(downloads)) = (limits.download_devices.as_mut(), state.downloads.get())
+        && !chosen.is_empty()
+    {
+        let devices = downloads.devices(asking.target.account).await.map_err(read)?;
+        let was_chosen = stored.download_devices.clone().unwrap_or_default();
+        chosen.retain(|id| devices.iter().any(|d| d.id == *id) || !was_chosen.contains(id));
+        if chosen.iter().any(|id| !devices.iter().any(|d| d.id == *id)) {
+            return Err(refuse("download_devices", "limits.invalid.downloadDevice"));
+        }
+    }
+    Ok(limits)
 }
 
 /// Ends the sessions playing what their profile's limits no longer let

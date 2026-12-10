@@ -747,7 +747,10 @@ pub(crate) struct CollectionChangeRequest {
     on_library_home: Option<bool>,
 }
 
-fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(field: D) -> Result<Option<Option<T>>, D::Error> {
+/// A field that's there, null or not, as `Some`; one left out stays `None`.
+pub(crate) fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    field: D,
+) -> Result<Option<Option<T>>, D::Error> {
     Option::<T>::deserialize(field).map(Some)
 }
 

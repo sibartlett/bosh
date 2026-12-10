@@ -40,17 +40,27 @@ pub(crate) const SAM: Viewer = Viewer { account: Uuid::from_u128(1), profile: Uu
 pub(crate) const ALEX: Viewer = Viewer { account: Uuid::from_u128(3), profile: Uuid::from_u128(4), admin: false };
 pub(crate) const SAMS_PHONE: Uuid = Uuid::from_u128(0xa);
 pub(crate) const ALEXS_TABLET: Uuid = Uuid::from_u128(0xb);
+const SAMS_LAPTOP: Uuid = Uuid::from_u128(0xc);
+/// Another of Sam's profiles, not the main one.
+pub(crate) const SAMS_KID: Viewer = Viewer { account: SAM.account, profile: Uuid::from_u128(5), admin: false };
+/// An administrator's profile of Sam's account, not the main one.
+const SAMS_ADMIN: Viewer = Viewer { account: SAM.account, profile: Uuid::from_u128(6), admin: true };
 const TOKEN: &str = "fake-token";
 /// The converted file: two whole chunks and a bit.
 const CONVERTED: usize = 2 * 8 * 1024 * 1024 + 1000;
 
-/// Who asks: `x-viewer: alex`, else Sam.
+/// Who asks: `x-viewer: alex`, `kid` or `sams-admin`, else Sam.
 struct ByHeader;
 
 impl Auth for ByHeader {
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
-        let alex = headers.get("x-viewer").is_some_and(|v| v == "alex");
-        Box::pin(std::future::ready(Some(if alex { ALEX } else { SAM })))
+        let viewer = match headers.get("x-viewer").and_then(|v| v.to_str().ok()) {
+            Some("alex") => ALEX,
+            Some("kid") => SAMS_KID,
+            Some("sams-admin") => SAMS_ADMIN,
+            _ => SAM,
+        };
+        Box::pin(std::future::ready(Some(viewer)))
     }
 }
 
@@ -139,7 +149,7 @@ pub(crate) struct Server {
     conversions: std::path::PathBuf,
     pub(crate) clock: Arc<ManualClock>,
     playback: playback::Playback,
-    downloads: playback::Downloads,
+    pub(crate) downloads: playback::Downloads,
 }
 
 /// A server with one film, an MKV of H.264 at 1080p with English and
@@ -280,6 +290,22 @@ impl Server {
         self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
     }
 
+    /// Robin: another of Sam's profiles, not the main one, allowed downloads.
+    pub(crate) async fn add_kid(&self) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Robin', 3, 0, 0)",
+        )
+        .bind(SAMS_KID.profile)
+        .bind(SAMS_KID.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let limits = limits::Limits { downloads: true, ..limits::Limits::default() };
+        self.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    }
+
     pub(crate) async fn device(&self, who: &str, device: Uuid, name: &str) {
         let body = json!({ "name": name, "keeps_downloads": true });
         let answer = self.send(who, Method::PUT, &format!("/api/v1/devices/{device}"), Some(body), None).await;
@@ -287,14 +313,14 @@ impl Server {
     }
 
     pub(crate) async fn ask(&self, who: &str, device: Uuid) -> Response {
-        let body =
-            json!({ "works": [self.work], "size": "1080p", "audio": "fr", "subtitles": ["en"], "device": device });
+        let body = json!({ "works": [self.work], "size": "1080p", "audio": "fr", "subtitles": ["en"], "device": device, "from": device });
         self.send(who, Method::POST, "/api/v1/conversions", Some(body), None).await
     }
 
-    /// Asks for the film at `size` for Sam's phone: the download's id.
+    /// Asks for the film at `size` for Sam's phone, from it: the
+    /// download's id.
     async fn ask_size(&self, size: &str) -> String {
-        let body = json!({ "works": [self.work], "size": size, "device": SAMS_PHONE });
+        let body = json!({ "works": [self.work], "size": size, "device": SAMS_PHONE, "from": SAMS_PHONE });
         let answer = self.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
         assert_eq!(answer.status(), StatusCode::CREATED);
         json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned()
@@ -325,6 +351,20 @@ impl Server {
         let answer = self.send(who, Method::GET, &format!("/api/v1/devices/{device}/downloads"), None, None).await;
         assert_eq!(answer.status(), StatusCode::OK);
         json(answer).await
+    }
+
+    /// Collects every download `who`'s `device` is told to, each reported
+    /// on the device.
+    async fn collect_all(&self, who: &str, device: Uuid) {
+        let check_in = self.check_in(who, device).await;
+        for entry in check_in["downloads"].as_array().unwrap() {
+            if entry["action"] != "collect" {
+                continue;
+            }
+            self.collect(&entry["file"]).await;
+            let id = entry["download"]["id"].as_str().unwrap();
+            assert_eq!(self.report(who, device, id, "on_device").await, StatusCode::NO_CONTENT);
+        }
     }
 
     async fn report(&self, who: &str, device: Uuid, download: &str, state: &str) -> StatusCode {
@@ -444,9 +484,9 @@ async fn two_profiles_share_one_conversion_and_the_file_goes_once_both_collected
     assert_eq!(s.report("alex", ALEXS_TABLET, &alexs_download, "on_device").await, StatusCode::NO_CONTENT);
     assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "the file and its subtitles go");
 
-    // Removed on Sam's phone by the person: it's listed as ended.
+    // Removed on Sam's phone by the person: it goes.
     assert_eq!(s.report("sam", SAMS_PHONE, &sams_download, "removed").await, StatusCode::NO_CONTENT);
-    assert_eq!(s.list("sam").await["downloads"][0]["state"], "expired");
+    assert!(s.list("sam").await["downloads"].as_array().unwrap().is_empty());
     // Another profile's download is never reached.
     assert_eq!(s.report("sam", SAMS_PHONE, &alexs_download, "removed").await, StatusCode::NOT_FOUND);
     let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{alexs_download}"), None, None).await;
@@ -456,29 +496,38 @@ async fn two_profiles_share_one_conversion_and_the_file_goes_once_both_collected
 #[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;
-    let me = json(s.send("sam", Method::GET, "/api/v1/me", None, None).await).await;
+    s.add_kid().await;
+    let me = json(s.send("kid", Method::GET, "/api/v1/me", None, None).await).await;
     assert_eq!(me["profile"]["downloads"], true, "who's signed in says it may download: {me}");
-    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
-    assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
-    s.ready("sam").await;
-    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    s.device("kid", SAMS_PHONE, "iPhone, Safari").await;
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.ready("kid").await;
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
     let file = check_in["downloads"][0]["file"].clone();
     let url = file["url"].as_str().unwrap();
     let first = s.send("nobody", Method::GET, url, None, Some("bytes=0-99")).await;
     assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
 
     let limits = limits::Limits { downloads: false, ..limits::Limits::default() };
-    s.api.seer().limits().set(SAM.profile, limits).await.unwrap();
-    let me = json(s.send("sam", Method::GET, "/api/v1/me", None, None).await).await;
+    s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    let me = json(s.send("kid", Method::GET, "/api/v1/me", None, None).await).await;
     assert_eq!(me["profile"]["downloads"], false, "nor, now, that it may: {me}");
     let next = s.send("nobody", Method::GET, url, None, Some("bytes=100-199")).await;
     assert_eq!(next.status(), StatusCode::NOT_FOUND, "refused at the next chunk");
-    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
     assert_eq!(check_in["downloads"][0]["action"], "remove");
     assert_eq!(check_in["downloads"][0]["download"]["state"], "failed");
     assert_eq!(check_in["downloads"][0]["download"]["error"], "not_allowed");
     assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "no one needs the file");
     // Nor can it ask for more.
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
+    // The account's main profile may, whatever its other permissions say;
+    // until downloads are off for the whole account.
+    let narrow = limits::Limits { download_devices: Some(Vec::new()), ..limits::Limits::default() };
+    s.api.seer().limits().set(SAM.profile, narrow).await.unwrap();
+    assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    let off = limits::Limits { downloads: false, ..limits::Limits::default() };
+    s.api.seer().limits().set(SAM.profile, off).await.unwrap();
     assert_eq!(s.ask("sam", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
 }
 
@@ -506,10 +555,10 @@ async fn a_profile_that_loses_the_work_is_told_to_remove_what_its_device_has() {
 async fn a_profile_has_twenty_downloads_waiting_at_most_and_one_cancelled_frees_its_place() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
-    let any = json!({ "works": [s.work], "size": "360p", "device": "any" });
+    let any = json!({ "works": [s.work], "size": "360p", "device": SAMS_PHONE });
     let mut ids = Vec::new();
     for size in ["1080p", "720p", "540p", "360p"] {
-        let body = json!({ "works": [s.work], "size": size, "device": "any" });
+        let body = json!({ "works": [s.work], "size": size, "device": SAMS_PHONE });
         let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
         assert_eq!(answer.status(), StatusCode::CREATED);
         ids.push(json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned());
@@ -528,10 +577,8 @@ async fn a_profile_has_twenty_downloads_waiting_at_most_and_one_cancelled_frees_
     // Four sizes, four files: the rest share the 360p one.
     s.ready("sam").await;
     assert!(s.fake.conversions.lock().unwrap().len() <= 4);
-    // For any of the account's devices: the first to check in takes them.
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert!(check_in["downloads"].as_array().unwrap().iter().all(|d| d["action"] == "collect"));
-    assert_eq!(s.list("sam").await["downloads"][0]["collector"], SAMS_PHONE.to_string());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -594,9 +641,9 @@ async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_wai
     assert_eq!(s.report("sam", SAMS_PHONE, &download, "on_device").await, StatusCode::NO_CONTENT);
     assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "collected: it goes");
 
-    // Ended, it's listed for 30 days, then removed.
-    assert_eq!(s.report("sam", SAMS_PHONE, &download, "removed").await, StatusCode::NO_CONTENT);
-    assert_eq!(s.list("sam").await["downloads"][0]["state"], "expired");
+    // Lost by the browser, it's listed failed for 30 days, then removed.
+    assert_eq!(s.report("sam", SAMS_PHONE, &download, "failed").await, StatusCode::NO_CONTENT);
+    assert_eq!(s.list("sam").await["downloads"][0]["state"], "failed");
     s.clock.advance(29 * DAY);
     assert_eq!(s.downloads.clear_up().await.unwrap().ended, 0);
     assert_eq!(s.list("sam").await["downloads"].as_array().unwrap().len(), 1);
@@ -654,7 +701,7 @@ async fn the_budget_evicts_the_oldest_file_no_device_is_collecting() {
     let queue = s.downloads.queue(&[SAM.profile]).await.unwrap();
     let states: Vec<&str> = queue.iter().map(|d| d.state.as_str()).collect();
     assert_eq!(states, ["collecting", "waiting", "ready", "ready"]);
-    assert_eq!(queue[0].device.as_ref().map(|(_, name)| name.as_str()), Some("iPhone, Safari"));
+    assert_eq!(queue[0].device.as_ref().map(|(_, name, _)| name.as_str()), Some("iPhone, Safari"));
     assert_eq!(queue[0].fetched, Some(100), "as far as its device asked");
     assert!(s.downloads.queue(&[ALEX.profile]).await.unwrap().is_empty(), "only the profiles the caller sees");
 }
@@ -666,8 +713,9 @@ async fn a_file_a_new_download_joined_has_its_own_grace_period() {
     let first = s.ask_size("720p").await;
     s.until(&first, "ready").await;
     s.clock.advance(6 * DAY);
-    // The same again, for any of Sam's devices: it joins the file, ready.
-    let body = json!({ "works": [s.work], "size": "720p", "device": "any" });
+    // The same again, for Sam's laptop: it joins the file, ready.
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let body = json!({ "works": [s.work], "size": "720p", "device": SAMS_LAPTOP });
     let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
     let second = json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned();
     assert_eq!(s.state_of(&s.list("sam").await, &second), "ready");
@@ -681,29 +729,579 @@ async fn a_file_a_new_download_joined_has_its_own_grace_period() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn downloads_on_a_device_that_went_quiet_expire_and_a_canceled_one_goes() {
+async fn downloads_stay_on_a_quiet_device_until_it_is_forgotten_after_a_year() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     let kept = s.ask_size("720p").await;
     let canceled = s.ask_size("360p").await;
     s.until(&kept, "ready").await;
     s.until(&canceled, "ready").await;
-    let check_in = s.check_in("sam", SAMS_PHONE).await;
-    for entry in check_in["downloads"].as_array().unwrap() {
-        s.collect(&entry["file"]).await;
-        let id = entry["download"]["id"].as_str().unwrap();
-        assert_eq!(s.report("sam", SAMS_PHONE, id, "on_device").await, StatusCode::NO_CONTENT);
-    }
+    s.collect_all("sam", SAMS_PHONE).await;
     // Cancelled on the phone, which is to be told at its next check-in.
     let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{canceled}"), None, None).await;
     assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
 
-    // The phone never checks in again.
-    s.clock.advance(29 * DAY);
-    assert_eq!(s.downloads.clear_up().await.unwrap().expired, 0);
-    s.clock.advance(2 * DAY);
-    assert_eq!(s.downloads.clear_up().await.unwrap().expired, 1);
+    // The phone stays away: nothing runs out on it.
+    s.clock.advance(300 * DAY);
+    let cleared = s.downloads.clear_up().await.unwrap();
+    assert_eq!((cleared.ended, cleared.devices), (0, 0));
     let list = s.list("sam").await;
-    assert_eq!(s.state_of(&list, &kept), "expired", "the phone let it go");
-    assert_eq!(s.state_of(&list, &canceled), "", "the canceled one goes");
+    assert_eq!(s.state_of(&list, &kept), "on_device");
+    assert_eq!(s.state_of(&list, &canceled), "on_device", "still to be told to go");
+
+    // Unseen for a year, with nothing waiting for it: forgotten, with what it held.
+    s.clock.advance(66 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().devices, 1);
+    assert!(s.list("sam").await["downloads"].as_array().unwrap().is_empty());
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert!(devices["devices"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_with_no_downloads_is_forgotten_after_30_days() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let kept = s.ask_size("720p").await;
+    s.until(&kept, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    s.clock.advance(29 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().devices, 0);
+    s.clock.advance(2 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().devices, 1, "the laptop, which never kept one");
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(devices["devices"][0]["name"], "iPhone, Safari");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_the_person_named_or_set_is_kept_a_year_with_no_downloads() {
+    let s = server().await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let change = json!({ "name": "Kids' laptop" });
+    let renamed = s.send("sam", Method::PATCH, &format!("/api/v1/devices/{SAMS_LAPTOP}"), Some(change), None).await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let change = json!({ "remove_watched": true });
+    let set = s.send("sam", Method::PATCH, &format!("/api/v1/devices/{SAMS_PHONE}"), Some(change), None).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    s.clock.advance(31 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().devices, 0, "named, or removing once watched");
+    s.clock.advance(335 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().devices, 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_the_browser_lost_is_failed_for_the_person_to_ask_again() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let download = s.ask_size("720p").await;
+    s.until(&download, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    assert_eq!(s.report("sam", SAMS_PHONE, &download, "failed").await, StatusCode::NO_CONTENT);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &download), "failed");
+    assert_eq!(list["downloads"][0]["error"], "device");
+    assert_eq!(s.report("sam", SAMS_PHONE, &download, "expired").await, StatusCode::BAD_REQUEST, "no such report");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_removed_is_told_to_remove_what_it_has_and_comes_back_as_new() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let on_it = s.ask_size("720p").await;
+    s.until(&on_it, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    let change = json!({ "name": "Old iPhone", "remove_watched": true });
+    let renamed = s.send("sam", Method::PATCH, &format!("/api/v1/devices/{SAMS_PHONE}"), Some(change), None).await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    let coming = s.ask_size("360p").await;
+    s.until(&coming, "ready").await;
+
+    // Only the account's own.
+    let theirs = s.send("alex", Method::DELETE, &format!("/api/v1/devices/{SAMS_PHONE}"), None, None).await;
+    assert_eq!(theirs.status(), StatusCode::NOT_FOUND);
+    let removed = s.send("sam", Method::DELETE, &format!("/api/v1/devices/{SAMS_PHONE}"), None, None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &coming), "", "one under way is canceled");
+    assert_eq!(s.state_of(&list, &on_it), "on_device");
+    assert!(files_in(&s.conversions).is_empty(), "its file goes with it");
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert!(devices["devices"].as_array().unwrap().is_empty());
+    // Not a device until it says what it is again.
+    let answer = s.send("sam", Method::GET, &format!("/api/v1/devices/{SAMS_PHONE}/downloads"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+
+    // It comes back: a new device, its own name, told to remove what it had.
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["devices"][0]["name"], "iPhone, Safari");
+    assert_eq!(devices["devices"][0]["remove_watched"], false);
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    assert_eq!(check_in["downloads"].as_array().unwrap().len(), 1);
+    assert_eq!(check_in["downloads"][0]["action"], "remove");
+    assert_eq!(s.report("sam", SAMS_PHONE, &on_it, "removed").await, StatusCode::NO_CONTENT);
+    assert!(s.list("sam").await["downloads"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_renamed_keeps_its_name_whatever_it_says_of_itself() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let uri = format!("/api/v1/devices/{SAMS_PHONE}");
+    let rename = |name: Value| s.send("sam", Method::PATCH, &uri, Some(json!({ "name": name })), None);
+    let renamed = json(rename(json!("  Old \t  iPhone ")).await).await;
+    assert_eq!(renamed["name"], "Old iPhone", "spaces run together: {renamed}");
+    assert_eq!(renamed["own_name"], "iPhone, Safari");
+    assert_eq!(renamed["remove_watched"], false);
+
+    // Its check-in says what it is again, and the chosen name stays.
+    s.device("sam", SAMS_PHONE, "iPhone · Bosh app").await;
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["devices"][0]["name"], "Old iPhone");
+    assert_eq!(devices["devices"][0]["own_name"], "iPhone · Bosh app");
+    // Activity's queue names it so too, with when it was last seen.
+    let download = s.ask_size("360p").await;
+    let queue = s.downloads.queue(&[SAM.profile]).await.unwrap();
+    let device = queue.iter().find(|d| d.id.to_string() == download).and_then(|d| d.device.clone()).unwrap();
+    assert_eq!(device.1, "Old iPhone");
+
+    assert_eq!(rename(json!("x".repeat(41))).await.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    for back in [json!(null), json!(" "), json!("iPhone · Bosh app")] {
+        assert_eq!(rename(json!("Old iPhone")).await.status(), StatusCode::OK);
+        let named = json(rename(back.clone()).await).await;
+        assert_eq!(named["name"], "iPhone · Bosh app", "{back} goes back to its own");
+    }
+    // A field left out stays as it was.
+    assert_eq!(rename(json!("Old iPhone")).await.status(), StatusCode::OK);
+    let watched = json!({ "remove_watched": true });
+    let changed = json(s.send("sam", Method::PATCH, &uri, Some(watched), None).await).await;
+    assert_eq!((changed["name"].as_str(), changed["remove_watched"].as_bool()), (Some("Old iPhone"), Some(true)));
+    let theirs = s.send("alex", Method::PATCH, &uri, Some(json!({ "name": "Mine" })), None).await;
+    assert_eq!(theirs.status(), StatusCode::NOT_FOUND, "another account's device");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_removes_downloads_once_watched_is_told_where_and_to() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let download = s.ask_size("720p").await;
+    s.until(&download, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    assert_eq!(check_in["remove_watched"], false);
+    assert!(check_in["downloads"][0]["watched_from"].is_null(), "only where it removes them");
+    assert!(check_in["play_until"].is_null(), "no offline limit: as long as it's kept");
+
+    let uri = format!("/api/v1/devices/{SAMS_PHONE}");
+    let on = s.send("sam", Method::PATCH, &uri, Some(json!({ "remove_watched": true })), None).await;
+    assert_eq!(on.status(), StatusCode::OK);
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    assert_eq!(check_in["remove_watched"], true);
+    // 90 % of its 10 minutes.
+    assert_eq!(check_in["downloads"][0]["watched_from"], 540_000);
+    assert_eq!(check_in["downloads"][0]["action"], "keep");
+
+    // Played offline past it: removed at the next check-in.
+    let now = s.context.now_ms();
+    let played = json!({ "plays": [{ "work": s.work, "copy": s.copy, "position_ms": 560_000, "played_ms": 560_000, "at": now }] });
+    let sent = s.send("sam", Method::POST, &format!("/api/v1/devices/{SAMS_PHONE}/played"), Some(played), None).await;
+    assert_eq!(sent.status(), StatusCode::OK);
+    assert_eq!(s.check_in("sam", SAMS_PHONE).await["downloads"][0]["action"], "remove");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profiles_offline_limit_says_until_when_its_downloads_play() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let limits = limits::Limits {
+        downloads: true,
+        age: Some(limits::AgeLimit::Age { age: 12 }),
+        offline_days: Some(7),
+        ..limits::Limits::default()
+    };
+    s.api.seer().limits().set(SAM.profile, limits).await.unwrap();
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    assert_eq!(check_in["play_until"], s.context.now_ms() + 7 * 86_400_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_manager_changes_the_accounts_devices() {
+    let s = server().await;
+    // Another of Sam's profiles, which doesn't manage by default.
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let uri = format!("/api/v1/devices/{SAMS_PHONE}");
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["may_manage"], true, "the main profile always does");
+    let devices = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["may_manage"], false, "so the client hides the controls");
+    assert_eq!(devices["devices"].as_array().unwrap().len(), 1, "it still sees them");
+
+    let changes = || {
+        [
+            (Method::PATCH, Some(json!({ "name": "Mine now" }))),
+            (Method::PATCH, Some(json!({ "remove_watched": true }))),
+            (Method::DELETE, None),
+        ]
+    };
+    for (method, body) in changes() {
+        let answer = s.send("kid", method.clone(), &uri, body, None).await;
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN, "{method}");
+        assert_eq!(json(answer).await["details"]["reason"], "not_manager");
+    }
+    // Nothing changed, and the device still says what it is of itself from any profile.
+    s.device("kid", SAMS_PHONE, "iPhone · Bosh app").await;
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["devices"][0]["name"], "iPhone · Bosh app");
+    assert_eq!(devices["devices"][0]["remove_watched"], false);
+
+    // An administrator's profile that isn't the account's main one
+    // manages no more than Robin does.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Ash', 2, 0, 0)")
+        .bind(SAMS_ADMIN.profile)
+        .bind(SAMS_ADMIN.account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let devices = json(s.send("sams-admin", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(devices["may_manage"], false, "{devices}");
+    let answer = s.send("sams-admin", Method::DELETE, &uri, None, None).await;
+    assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+
+    // Given the permission, Robin manages them too.
+    let manages = limits::Limits { manage_downloads: true, ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, manages).await.unwrap();
+    assert_eq!(json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await["may_manage"], true);
+    for (method, body) in changes() {
+        let answer = s.send("kid", method.clone(), &uri, body, None).await;
+        assert!(answer.status().is_success(), "{method}: {}", answer.status());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_manager_sees_and_cancels_every_profiles_downloads() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let on_it = s.ask_size("720p").await;
+    s.until(&on_it, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    s.ask_size("360p").await;
+    let mut robins = Vec::new();
+    for size in ["720p", "540p", "360p"] {
+        let body = json!({ "works": [s.work], "size": size, "device": SAMS_PHONE, "from": SAMS_PHONE });
+        let answer = s.send("kid", Method::POST, "/api/v1/conversions", Some(body), None).await;
+        assert_eq!(answer.status(), StatusCode::CREATED);
+        robins.push(json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned());
+    }
+    let counts = |devices: &Value, device: Uuid| -> Vec<(String, String, u64)> {
+        let found = devices["devices"].as_array().unwrap().iter().find(|d| d["id"] == device.to_string()).unwrap();
+        let rows = found["downloads"].as_array().unwrap();
+        assert!(rows.iter().all(|r| r["bytes"].is_u64()), "{found}");
+        rows.iter()
+            .map(|r| {
+                let profile = r["profile"].as_str().unwrap().to_owned();
+                (profile, r["name"].as_str().unwrap().to_owned(), r["count"].as_u64().unwrap())
+            })
+            .collect()
+    };
+
+    // The manager: each profile's count and space on each device.
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(
+        counts(&devices, SAMS_PHONE),
+        vec![(SAM.profile.to_string(), "sam".into(), 2), (SAMS_KID.profile.to_string(), "Robin".into(), 3)],
+        "on it and coming to it, the asker's first"
+    );
+    assert_eq!(counts(&devices, SAMS_LAPTOP), vec![]);
+    // Robin, who doesn't manage: only their own.
+    let devices = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(counts(&devices, SAMS_PHONE), vec![(SAMS_KID.profile.to_string(), "Robin".into(), 3)]);
+
+    // The manager's list has the others' downloads, with titles and whose.
+    let list = s.list("sam").await;
+    let others = list["others"].as_array().unwrap();
+    assert_eq!(others.len(), 3, "{list}");
+    assert!(others.iter().all(|o| o["profile"] == SAMS_KID.profile.to_string() && o["profile_name"] == "Robin"));
+    assert_eq!(others[0]["download"]["title"], "Heat");
+    assert_eq!(s.list("kid").await["others"], json!([]), "Robin sees only their own");
+    // Robin can't cancel Sam's; Sam cancels Robin's.
+    let sams = format!("/api/v1/conversions/{on_it}");
+    assert_eq!(s.send("kid", Method::DELETE, &sams, None, None).await.status(), StatusCode::NOT_FOUND);
+    let robins_first = format!("/api/v1/conversions/{}", robins[0]);
+    assert_eq!(s.send("sam", Method::DELETE, &robins_first, None, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.list("kid").await["downloads"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_collects_for_every_profile_of_its_account() {
+    let s = server().await;
+    s.add_kid().await;
+    // Robin is held back by an age limit; Sam has an offline limit of 3 days.
+    let robins =
+        limits::Limits { age: Some(limits::AgeLimit::Age { age: 7 }), unrated: true, ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, robins).await.unwrap();
+    let sams = limits::Limits { offline_days: Some(3), ..limits::Limits::default() };
+    s.api.seer().limits().set(SAM.profile, sams).await.unwrap();
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let for_phone = s.ask_size("720p").await;
+    s.until(&for_phone, "ready").await;
+
+    // Robin opens Bosh on the phone: Sam's for the phone comes too, judged by Sam's limits.
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    assert!(check_in["downloads"].as_array().unwrap().is_empty(), "Robin has none: {check_in}");
+    let in_3_days = s.context.now_ms() + 3 * 86_400_000;
+    assert_eq!(check_in["play_until"], in_3_days, "Robin's, within Sam's as its main profile");
+    let others = check_in["others"].as_array().unwrap();
+    assert_eq!(others.len(), 1, "{check_in}");
+    let other = &others[0];
+    assert_eq!(other["id"], for_phone.as_str());
+    assert_eq!(other["profile"], SAM.profile.to_string());
+    assert_eq!(other["action"], "collect");
+    assert_eq!(other["play_until"], in_3_days, "Sam's offline limit");
+    assert!(other.get("title").is_none(), "no title of another profile's: {other}");
+    let bytes = other["file"]["bytes"].clone();
+    s.collect(&other["file"]).await;
+    // Robin reports it on the device, and nothing else of Sam's.
+    assert_eq!(s.report("kid", SAMS_PHONE, &for_phone, "on_device").await, StatusCode::NO_CONTENT);
+    assert_eq!(s.state_of(&s.list("sam").await, &for_phone), "on_device");
+    assert_eq!(s.check_in("kid", SAMS_PHONE).await["others_bytes"], bytes, "the space Sam's takes here");
+    assert_eq!(s.report("kid", SAMS_PHONE, &for_phone, "failed").await, StatusCode::FORBIDDEN);
+
+    // Kept for Sam whoever checks in next; once cancelled, its removal is Sam's to report.
+    assert_eq!(s.check_in("kid", SAMS_PHONE).await["others"][0]["action"], "keep");
+    let cancel = s.send("sam", Method::DELETE, &format!("/api/v1/conversions/{for_phone}"), None, None).await;
+    assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    assert_eq!(check_in["others"][0]["action"], "remove");
+    assert_eq!(check_in["others_bytes"], bytes, "still on the device until it's removed");
+    let uri = format!("/api/v1/devices/{SAMS_PHONE}/downloads/{for_phone}");
+    let refused = s.send("kid", Method::PUT, &uri, Some(json!({ "state": "removed" })), None).await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    assert_eq!(json(refused).await["details"]["reason"], "not_yours");
+    // Another account's profile never reports one of Sam's.
+    assert_eq!(s.report("alex", SAMS_PHONE, &for_phone, "removed").await, StatusCode::NOT_FOUND);
+    assert_eq!(s.report("sam", SAMS_PHONE, &for_phone, "removed").await, StatusCode::NO_CONTENT);
+    assert_eq!(s.state_of(&s.list("sam").await, &for_phone), "");
+    assert_eq!(s.check_in("kid", SAMS_PHONE).await["others_bytes"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_downloads_and_sends_where_its_permissions_say() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let may = |devices: &Value, device: Uuid| {
+        devices["devices"].as_array().unwrap().iter().find(|d| d["id"] == device.to_string()).unwrap()["may_download"]
+            .clone()
+    };
+    let ask = |device: Uuid, from: Option<Uuid>| {
+        let body = json!({ "works": [s.work], "size": "360p", "device": device, "from": from });
+        s.send("kid", Method::POST, "/api/v1/conversions", Some(body), None)
+    };
+    let refused = |answer: Response, reason: &'static str| async move {
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+        assert_eq!(json(answer).await["details"]["reason"], reason);
+    };
+
+    // A new profile's defaults: downloads on any device, sends to none.
+    let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!((may(&robins, SAMS_PHONE), may(&robins, SAMS_LAPTOP)), (json!(true), json!(true)));
+    assert_eq!((robins["may_send"].clone(), robins["may_manage"].clone()), (json!(false), json!(false)));
+    assert_eq!(ask(SAMS_PHONE, Some(SAMS_PHONE)).await.status(), StatusCode::CREATED, "for the device it's on");
+    refused(ask(SAMS_LAPTOP, Some(SAMS_PHONE)).await, "not_sent").await;
+    refused(ask(SAMS_PHONE, None).await, "not_sent").await;
+
+    // Only the phone, and sending: to the phone from anywhere, never to the laptop.
+    // Only devices of the account's that keep downloads are chosen.
+    let robins_limits = format!("/api/v1/profiles/{}/limits", SAMS_KID.profile);
+    let chosen = |devices: Vec<Uuid>| json!({ "download_devices": devices, "send_downloads": true });
+    s.device("alex", ALEXS_TABLET, "iPad, Safari").await;
+    let set = s.send("sam", Method::PUT, &robins_limits, Some(chosen(vec![ALEXS_TABLET])), None).await;
+    assert_eq!(set.status(), StatusCode::UNPROCESSABLE_ENTITY, "Alex's tablet isn't Sam's");
+    let set = s.send("sam", Method::PUT, &robins_limits, Some(chosen(vec![SAMS_PHONE])), None).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!((may(&robins, SAMS_PHONE), may(&robins, SAMS_LAPTOP)), (json!(true), json!(false)));
+    assert_eq!(robins["may_send"], true);
+    assert_eq!(ask(SAMS_PHONE, Some(SAMS_LAPTOP)).await.status(), StatusCode::CREATED);
+    refused(ask(SAMS_LAPTOP, Some(SAMS_PHONE)).await, "not_there").await;
+    refused(ask(SAMS_LAPTOP, Some(SAMS_LAPTOP)).await, "not_there").await;
+    // A device added later isn't among those chosen.
+    let ipad = Uuid::from_u128(0xd);
+    s.device("sam", ipad, "iPad, Safari").await;
+    refused(ask(ipad, Some(ipad)).await, "not_there").await;
+
+    // Downloads off: no device at all.
+    let off = limits::Limits { downloads: false, ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, off).await.unwrap();
+    let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!((may(&robins, SAMS_PHONE), may(&robins, SAMS_LAPTOP)), (json!(false), json!(false)));
+    assert_eq!(ask(SAMS_PHONE, Some(SAMS_PHONE)).await.status(), StatusCode::NOT_FOUND);
+    // The main profile sends to every device, whatever its permissions say.
+    let narrow = limits::Limits { download_devices: Some(Vec::new()), ..limits::Limits::default() };
+    s.api.seer().limits().set(SAM.profile, narrow).await.unwrap();
+    let sams = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    assert_eq!(
+        (may(&sams, SAMS_PHONE), may(&sams, SAMS_LAPTOP), sams["may_send"].clone()),
+        (json!(true), json!(true), json!(true))
+    );
+    let body = json!({ "works": [s.work], "size": "360p", "device": SAMS_LAPTOP, "from": SAMS_PHONE });
+    assert_eq!(
+        s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await.status(),
+        StatusCode::CREATED
+    );
+
+    // A chosen device removed is taken out of Robin's chosen ones.
+    let set = s.send("sam", Method::PUT, &robins_limits, Some(chosen(vec![SAMS_PHONE])), None).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    let removed = s.send("sam", Method::DELETE, &format!("/api/v1/devices/{SAMS_PHONE}"), None, None).await;
+    assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+    let read = json(s.send("sam", Method::GET, &robins_limits, None, None).await).await;
+    assert_eq!(read["limits"]["download_devices"], json!([]), "{read}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_collection_that_stalled_for_a_week_is_made_again_when_its_device_is_back() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let download = s.ask_size("720p").await;
+    s.until(&download, "ready").await;
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    let url = check_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned();
+    let first = s.send("nobody", Method::GET, &url, None, Some("bytes=0-99")).await;
+    assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
+    // Another download joins the file later, so the file itself stays young.
+    s.clock.advance(6 * DAY);
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    let body = json!({ "works": [s.work], "size": "720p", "device": SAMS_LAPTOP });
+    assert_eq!(
+        s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await.status(),
+        StatusCode::CREATED
+    );
+
+    s.clock.advance(DAY + Duration::from_secs(60));
+    let cleared = s.downloads.clear_up().await.unwrap();
+    assert_eq!(cleared.stalled, 1);
+    assert_eq!(s.state_of(&s.list("sam").await, &download), "waiting");
+    assert_eq!(s.send("nobody", Method::GET, &url, None, None).await.status(), StatusCode::NOT_FOUND);
+    assert!(files_in(&s.conversions).iter().any(|f| f.ends_with(".mp4")), "the other download holds the file");
+
+    // Back, it takes the file kept for the other.
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    let entry = check_in["downloads"].as_array().unwrap().iter().find(|e| e["download"]["id"] == download.as_str());
+    assert_eq!(entry.unwrap()["download"]["state"], "ready");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_apps_device_is_listed_as_one_but_never_takes_a_converted_download() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let tv = Uuid::from_u128(0xe);
+    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    let kinds: Vec<(Value, Value, Value)> = devices["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["kind"].clone(), d["app"].clone(), d["name"].clone()))
+        .collect();
+    assert!(kinds.contains(&(json!("app"), json!("Infuse"), json!("Infuse · Apple TV"))), "{devices}");
+    assert!(kinds.contains(&(json!("browser"), Value::Null, json!("iPhone, Safari"))), "{devices}");
+    // Robin may download there, as an app does its own; a converted download
+    // is never for it.
+    let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    let app = robins["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap().clone();
+    assert_eq!(app["may_download"], true);
+    assert_eq!(s.ask("sam", tv).await.status(), StatusCode::NOT_FOUND);
+    // A browser saying it's the app's device never takes it over, nor
+    // checks in as it.
+    let body = json!({ "name": "Not the TV", "keeps_downloads": true });
+    let answer = s.send("sam", Method::PUT, &format!("/api/v1/devices/{tv}"), Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    let answer = s.send("sam", Method::GET, &format!("/api/v1/devices/{tv}/downloads"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    let app = devices["devices"].as_array().unwrap().iter().find(|d| d["id"] == tv.to_string()).unwrap().clone();
+    assert_eq!((app["kind"].clone(), app["name"].clone()), (json!("app"), json!("Infuse · Apple TV")));
+}
+
+#[tokio::test]
+async fn a_list_of_apps_devices_alone_makes_no_bosh_downloads() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("kid", SAMS_PHONE, "iPhone, Safari").await;
+    let tv = Uuid::from_u128(0xe);
+    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.ready("kid").await;
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    let url = check_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned();
+
+    // Robin is let download only on the TV's app: as Off, for Bosh,
+    // sending and managing included.
+    let only_tv = Some(vec![tv]);
+    let limits = limits::Limits {
+        downloads: true,
+        download_devices: only_tv,
+        send_downloads: true,
+        manage_downloads: true,
+        ..limits::Limits::default()
+    };
+    s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    let me = json(s.send("kid", Method::GET, "/api/v1/me", None, None).await).await;
+    assert_eq!(me["profile"]["downloads"], false, "{me}");
+    assert_eq!(s.send("nobody", Method::GET, &url, None, Some("bytes=0-99")).await.status(), StatusCode::NOT_FOUND);
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    assert_eq!(check_in["downloads"][0]["action"], "remove");
+    assert_eq!(check_in["downloads"][0]["download"]["error"], "not_allowed");
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND, "as a profile that doesn't download");
+    // The app's own files as they are still are.
+    let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    let app = robins["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap().clone();
+    assert_eq!(app["may_download"], true, "{robins}");
+    assert_eq!((robins["may_send"].clone(), robins["may_manage"].clone()), (json!(false), json!(false)), "{robins}");
+    let body = json!({ "name": "Den TV" });
+    let answer = s.send("kid", Method::PATCH, &format!("/api/v1/devices/{tv}"), Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+
+    // With a browser's device on the list too, Bosh's are back.
+    let limits =
+        limits::Limits { downloads: true, download_devices: Some(vec![tv, SAMS_PHONE]), ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
+    let s = server().await;
+    let account = SAM.account;
+    let most = u128::try_from(playback::downloads::DEVICES_AT_MOST).unwrap();
+    for n in 0..most {
+        s.downloads
+            .app_device(account, Uuid::from_u128(0x1000 + n), "Swiftfin", "iPad", "swiftfin-ipad")
+            .await
+            .unwrap();
+        s.clock.advance(Duration::from_secs(1));
+    }
+    // The oldest is renamed, so the next oldest makes way.
+    let renamed = Uuid::from_u128(0x1000);
+    let body = json!({ "name": "Kitchen iPad" });
+    let answer = s.send("sam", Method::PATCH, &format!("/api/v1/devices/{renamed}"), Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let new = Uuid::from_u128(0x2000);
+    s.downloads.app_device(account, new, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    let ids: Vec<String> =
+        devices["devices"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(ids.len(), usize::try_from(most).unwrap());
+    assert!(ids.contains(&new.to_string()) && ids.contains(&renamed.to_string()));
+    assert!(!ids.contains(&Uuid::from_u128(0x1001).to_string()));
 }

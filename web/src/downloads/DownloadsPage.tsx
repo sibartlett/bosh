@@ -206,11 +206,9 @@ function ServerRow(props: {
   else {
     // A state that names its device says it alone ("On iPad"); the rest lead with whose it is,
     // their words as they'd be for this device's ("Converting 42%").
-    const device = shortName(nameOf(d.device ?? d.collector ?? null, props.devices));
+    const device = shortName(nameOf(d.device, props.devices));
     const plain = `${wordsOf({ ...s, mine: true }, props.devices, null).label}${w.pct !== null ? ` ${w.pct}%` : ""}`;
-    if (d.device === null && !d.collector)
-      state = s.shown === "waiting" ? t("row.anyWaiting") : t("row.anyState", { state: plain });
-    else if (s.shown === "on_device" || s.shown === "waiting") state = w.label;
+    if (s.shown === "on_device" || s.shown === "waiting") state = w.label;
     else state = t("row.otherState", { device, state: plain });
   }
   return (
@@ -306,7 +304,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
         .map((d) => seen(d, here))
         .filter((s) => s.shown === "expired" || s.shown === "failed")
     : [];
-  // Expired here, not yet told to the server (or offline): only removed.
+  // Past its offline limit here (Bosh not yet reached): only removed.
   const keptEnded = here.kept.filter((k) => expired(k, now) && !endedOnServer.some((s) => s.download.id === k.id));
   const removing = (k: Kept) => {
     // One row's × doesn't ask while Bosh is reachable; offline it does.
@@ -449,9 +447,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
                         s.shown === "on_device"
                           ? t("said.removedFrom", {
                               title: info.title,
-                              device: shortName(
-                                nameOf(s.download.device ?? s.download.collector ?? null, server.devices),
-                              ),
+                              device: shortName(nameOf(s.download.device, server.devices)),
                             })
                           : t("said.canceled", { title: info.title }),
                       )
@@ -475,9 +471,11 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
                 kind="ended"
                 end={(info) => (
                   <>
-                    <button type="button" className="dl-small-button is-secondary" onClick={() => again(s)}>
-                      {s.shown === "expired" ? t("downloadAgain") : t("tryAgain")}
-                    </button>
+                    {s.shown === "failed" && (
+                      <button type="button" className="dl-small-button is-secondary" onClick={() => again(s)}>
+                        {t("tryAgain")}
+                      </button>
+                    )}
                     <RemoveButton
                       label={t("row.remove")}
                       info={info}
@@ -520,7 +518,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
   );
 }
 
-/** Expired here: it can't play, and goes once Bosh is reached, or now if removed. */
+/** Past its offline limit here: it plays again once Bosh is reached, or goes now if removed. */
 function ExpiredRow({ kept, onRemove }: { kept: Kept; onRemove: () => void }) {
   const { t } = useTranslation("downloads");
   const info = useKeptInfo(kept);

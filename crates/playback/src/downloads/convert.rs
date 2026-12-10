@@ -47,6 +47,9 @@ const ROOM_EVERY: u32 = 15;
 /// How long a conversion waits for room (the budget, or the disk) before
 /// it looks again.
 const WAIT_FOR_ROOM: Duration = Duration::from_secs(10 * 60);
+/// How long a file the disk can never hold waits before it fails: the
+/// disk may yet be cleared, or grow.
+const NO_ROOM_FAILS_MS: i64 = super::DAY_MS;
 
 /// The [`DOWNLOADS`] jobs' handler.
 pub(super) struct Converter(pub(super) Downloads);
@@ -74,12 +77,12 @@ impl Handler for Converter {
         })
     }
 
-    /// Retried as long as it may be: its file fails, and the person's
-    /// turn goes to their next.
+    /// Retried as long as it may be (about 3 days): its file fails, and
+    /// the person's turn goes to their next.
     fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let Ok(file) = Uuid::parse_str(subject) else { return };
-            if let Err(err) = self.0.failed(file, why::CONVERSION, Some(error)).await {
+            if let Err(err) = self.0.failed(file, why::GAVE_UP, Some(error)).await {
                 tracing::warn!(%file, "a converted download that can't be made can't be marked so: {err}");
             }
             if let Err(err) = self.0.after(file).await {
@@ -96,6 +99,8 @@ struct FileRow {
     size: Size,
     audio: i64,
     burned: i64,
+    /// Since when it has waited for a disk that can't hold it.
+    no_room_since: Option<i64>,
 }
 
 impl Downloads {
@@ -134,6 +139,19 @@ impl Downloads {
         let mut estimated = estimate(row.size.kbps(), media.duration_ms);
         if source_bytes > 0 {
             estimated = estimated.min(source_bytes);
+        }
+        // One the disk can't hold even with every other converted file
+        // gone would wait for good, holding its person's turn: it fails
+        // once that has lasted a day.
+        if self.never_fits(estimated).await.map_err(retry)? {
+            if self.no_room_since(file).await.map_err(retry)? <= self.now().saturating_sub(NO_ROOM_FAILS_MS) {
+                self.failed(file, why::NO_ROOM, Some("the data folder's disk can't hold it")).await.map_err(retry)?;
+                return Ok(Done::Finished);
+            }
+            return Ok(self.waits(job, file, "disk_space"));
+        }
+        if row.no_room_since.is_some() {
+            self.room_again(file).await.map_err(retry)?;
         }
         if self.room(0).await != Room::Enough {
             return Ok(self.waits(job, file, "disk_space"));
@@ -258,10 +276,54 @@ impl Downloads {
         Done::Held(WAIT_FOR_ROOM)
     }
 
+    /// Whether the data folder's disk can't hold a file of about `bytes`
+    /// even with every converted file there gone: it would leave the disk
+    /// nearly full.
+    async fn never_fits(&self, bytes: u64) -> Result<bool, db::DbError> {
+        let held = sqlx::query_scalar!(
+            r#"SELECT IFNULL(SUM(bytes), 0) AS "held!: i64" FROM download_files WHERE state = 'ready'"#
+        )
+        .fetch_one(self.db().read())
+        .await?;
+        let held = u64::try_from(held).unwrap_or(0);
+        Ok(self.room_after(bytes, held).await == Room::NearlyFull)
+    }
+
+    /// Since when `file` has waited for a disk that can't hold it: now, if
+    /// it only starts to.
+    async fn no_room_since(&self, file: Uuid) -> Result<i64, db::DbError> {
+        let now = self.now();
+        let mut tx = self.db().write().await?;
+        let since = sqlx::query_scalar!(
+            r#"UPDATE download_files SET no_room_since = IFNULL(no_room_since, ?2) WHERE id = ?1
+               RETURNING no_room_since AS "since!: i64""#,
+            file,
+            now
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(since.unwrap_or(now))
+    }
+
+    /// The disk could hold `file` after all: its wait for a day starts
+    /// again, should it come back.
+    async fn room_again(&self, file: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE download_files SET no_room_since = NULL WHERE id = ?1 AND no_room_since IS NOT NULL",
+            file
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// A file to make: one queued or converting.
     async fn file_to_make(&self, file: Uuid) -> Result<Option<FileRow>, db::DbError> {
         let row = sqlx::query!(
-            r#"SELECT f.copy_id AS "copy!: Uuid", f.size, f.audio, f.burned,
+            r#"SELECT f.copy_id AS "copy!: Uuid", f.size, f.audio, f.burned, f.no_room_since,
                       (SELECT d.work_id FROM downloads d WHERE d.file_id = f.id LIMIT 1) AS "work?: Uuid"
                FROM download_files f WHERE f.id = ?1 AND f.state IN ('queued', 'converting')"#,
             file
@@ -269,7 +331,14 @@ impl Downloads {
         .fetch_optional(self.db().read())
         .await?;
         Ok(row.and_then(|r| {
-            Some(FileRow { copy: r.copy, work: r.work?, size: Size::of(&r.size)?, audio: r.audio, burned: r.burned })
+            Some(FileRow {
+                copy: r.copy,
+                work: r.work?,
+                size: Size::of(&r.size)?,
+                audio: r.audio,
+                burned: r.burned,
+                no_room_since: r.no_room_since,
+            })
         }))
     }
 
@@ -633,7 +702,14 @@ mod tests {
 
     #[test]
     fn a_download_is_an_sdr_h264_mp4_with_stereo_aac() {
-        let row = FileRow { copy: Uuid::nil(), work: Uuid::nil(), size: Size::P720, audio: 2, burned: -1 };
+        let row = FileRow {
+            copy: Uuid::nil(),
+            work: Uuid::nil(),
+            size: Size::P720,
+            audio: 2,
+            burned: -1,
+            no_room_since: None,
+        };
         let made = request(&row, "/m/a.mkv", &MediaInfo::default());
         let video = made.video.unwrap();
         assert_eq!((video.codec, video.dynamic_range), (VideoCodec::H264, OutputRange::Sdr));

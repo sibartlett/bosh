@@ -23,6 +23,8 @@ const PASSWORD: &str = "correct horse battery";
 enum Asked {
     Invitation(Uuid, InvitationLimits),
     Copy(Uuid, Uuid),
+    /// A PIN removed such that the profile's offline limit goes with it.
+    PinRemoved(Uuid),
 }
 
 #[derive(Default)]
@@ -50,6 +52,11 @@ impl ProfileLimitsSink for Recorder {
 
     fn sees_more<'a>(&'a self, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(std::future::ready(Ok(*self.more.lock().unwrap())))
+    }
+
+    fn pin_removed<'a>(&'a self, _: &'a mut SqliteConnection, profile: Uuid) -> LimitsFuture<'a, ()> {
+        self.asked.lock().unwrap().push(Asked::PinRemoved(profile));
+        Box::pin(std::future::ready(Ok(())))
     }
 }
 
@@ -159,6 +166,31 @@ async fn a_pin_is_asked_only_when_the_profile_sees_more() {
     s.accounts.set_pin(&sam, sam.profile, "1234").await.unwrap();
     let refused = s.accounts.switch_profile(&as_kid, sam.profile, None).await;
     assert!(matches!(refused, Err(AccountsError::PinNeeded)), "{refused:?}");
+}
+
+#[tokio::test]
+async fn only_the_main_profile_or_an_administrator_removing_a_pin_lifts_the_offline_limit() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    s.limits.asked.lock().unwrap().clear();
+    let removed = || {
+        s.limits.asked.lock().unwrap().iter().filter(|a| matches!(a, Asked::PinRemoved(_))).cloned().collect::<Vec<_>>()
+    };
+
+    // The kid removing its own keeps the limit its main profile set.
+    s.accounts.set_pin(&sam, kid.id, "5678").await.unwrap();
+    s.accounts.switch_profile(&sam, kid.id, Some("5678")).await.unwrap();
+    let as_kid = SessionViewer { profile: kid.id, role: Role::Member, main: false, confirmed: false, ..sam };
+    s.accounts.remove_pin(&as_kid, kid.id).await.unwrap();
+    assert_eq!(removed(), []);
+
+    // The main profile removing it lifts it, as removing its own does.
+    s.accounts.set_pin(&sam, kid.id, "5678").await.unwrap();
+    s.accounts.remove_pin(&sam, kid.id).await.unwrap();
+    s.accounts.set_pin(&sam, sam.profile, "1234").await.unwrap();
+    s.accounts.remove_pin(&sam, sam.profile).await.unwrap();
+    assert_eq!(removed(), [Asked::PinRemoved(kid.id), Asked::PinRemoved(sam.profile)]);
 }
 
 #[tokio::test]

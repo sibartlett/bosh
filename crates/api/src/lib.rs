@@ -526,7 +526,8 @@ impl Api {
     }
 
     /// Tells each profile of its downloads that changed
-    /// (`conversion_changed`), until the server stops.
+    /// (`conversion_changed`), and the administrators who see it in
+    /// Activity (`activity_downloads`), until the server stops.
     pub async fn send_download_changes(self) {
         let Some(downloads) = self.state.downloads.get().cloned() else { return };
         let mut changes = downloads.changes();
@@ -534,6 +535,9 @@ impl Api {
             match changes.recv().await {
                 Ok(changed) => {
                     self.state.hub.publish(events::Event::conversion_changed(&changed));
+                    if let Some(audience) = activity::audience_of(&self.state.accounts, changed.profile).await {
+                        self.state.hub.publish(events::Event::activity_downloads(&changed, audience));
+                    }
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
@@ -944,7 +948,7 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::ask, downloads::list))
         .routes(routes!(downloads::cancel))
         .routes(routes!(downloads::devices))
-        .routes(routes!(downloads::set_device))
+        .routes(routes!(downloads::set_device, downloads::change_device, downloads::remove_device))
         .routes(routes!(downloads::check_in))
         .routes(routes!(downloads::report))
         .routes(routes!(downloads::played))

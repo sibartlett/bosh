@@ -276,6 +276,8 @@
       "integrations_health": "Checking connections",
       "moving_in_plex": "Moving in from Plex",
       "playback_prune_history": "Clearing old play history",
+      "playback_downloads": "Converting downloads",
+      "playback_downloads_clear_up": "Clearing up downloads",
       "db_statistics": "Tuning the database",
       "live_due": "Checking Live TV for updates",
       "live_refresh": "Updating a Live TV lineup",

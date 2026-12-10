@@ -419,7 +419,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
 - Administrators with administration confirmed get Activity's events
   ([web.md](web.md#activity)): `activity_session` as a session starts,
   changes (a pause, a seek, a new decision) or ends, only for the sessions
-  they may see, and `activity_server` every 10 seconds with the server's
+  they may see; `activity_downloads` with the `downloads` that changed in
+  the download queue, only for the profiles they may see there; and
+  `activity_server` every 10 seconds with the server's
   numbers. When confirmation lapses, they stop.
 - A file's seek previews made while a session plays it give that
   session's client `previews_ready` with its `session` and `previews`
@@ -907,7 +909,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
-| Converted downloads | `/conversions/…`, `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (planned, DL4b); a profile's offline limit, `offline_days` in its limits (planned, DL4b); the queue in Activity, `/activity/downloads`; the space for them, `conversions_budget_gb` in `/playback/settings` | [playback.md](playback.md#converted-downloads) |
+| Converted downloads | `/conversions/…` (an ask names its `device` and the one it comes from, `from`: 403 `not_there` where the profile doesn't download, `not_sent` for another device when it may not start downloads from another device; the list adds every other profile's, `others`, with titles, for a profile that may manage everyone's downloads, which also cancels them), `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (a profile that may manage everyone's downloads, 403 `not_manager` for the rest; `GET /devices` says `may_manage`, `may_send`, and each device's `kind`, `browser` or `app` (a Jellyfin app's, with its `app` named, never a target), `may_download` and `downloads` by profile); a check-in covers the account's other profiles' downloads for the device too (`others`, `others_bytes`), which it reports only `on_device` (403 `not_yours`); a profile's download permissions and offline limit, `downloads`, `download_devices`, `send_downloads`, `manage_downloads` and `offline_days` in its limits (managing refused, `limits.invalid.manageWithLimits`, under any limit on what the profile sees; the main profile's `downloads` off turns downloads off for the whole account); the queue in Activity, `/activity/downloads` (`activity_downloads` on the event stream); the space for them, `conversions_budget_gb` in `/playback/settings` | [playback.md](playback.md#converted-downloads) |
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Live TV | `/live/…` | [live.md](live.md) |

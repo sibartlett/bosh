@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_devices SET\n                   -- The device's own name, chosen, is no name of its own.\n                   chosen = CASE WHEN ?3 THEN NULLIF(?4, name) ELSE chosen END,\n                   remove_watched = IFNULL(?5, remove_watched)\n               WHERE account_id = ?1 AND id = ?2\n               RETURNING id AS \"id!: Uuid\", app, IFNULL(chosen, name) AS \"name!: String\", name AS \"own_name!: String\",\n                         seen AS \"seen!: i64\", remove_watched AS \"remove_watched!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "app",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "app"
+          }
+        }
+      },
+      {
+        "name": "name!: String",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "own_name!: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "seen!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "seen"
+          }
+        }
+      },
+      {
+        "name": "remove_watched!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "remove_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f3159ced10cfdcb3d9590b6fcc2cf8c4314682439bd1a2408f743b0888e150b3"
+}

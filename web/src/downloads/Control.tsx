@@ -67,7 +67,7 @@ export function DownloadIcon({ words, className }: { words: Pick<Words, "icon" |
 /** The download of `work` the control shows: this device's first, else another's; ended ones last. */
 export function downloadOf(work: string, list: Download[] | undefined, keeps: boolean): Download | null {
   const of = (list ?? []).filter((d) => d.work === work);
-  const live = (d: Download) => d.state !== "expired" && d.state !== "failed";
+  const live = (d: Download) => d.state !== "failed";
   return (
     of.find((d) => keeps && forHere(d) && live(d)) ??
     of.find(live) ??
@@ -164,7 +164,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
   if (!access.shows || props.season === 0 || !eps.length) return null;
   const keeps = access.keeps === true;
   // What a season counts: this device's downloads, or, where this device keeps none (a TV), every device's.
-  const counted = (d: Download) => d.state !== "expired" && d.state !== "failed" && (keeps ? forHere(d) : true);
+  const counted = (d: Download) => d.state !== "failed" && (keeps ? forHere(d) : true);
   const mine = eps.map((e) => (list ?? []).find((d) => d.work === e.id && counted(d)) ?? null);
   const done = mine.filter((d) => d && seen(d, here).shown === "on_device").length;
   const coming = mine.filter((d) => d && seen(d, here).shown !== "on_device").length;
@@ -357,16 +357,15 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
   const detail = useQuery({ ...workQuery(subject.detail) });
   const keeps = access.keeps === true;
   const me = deviceId();
-  // For: this device when it keeps downloads, then the others that do, then any of them.
+  // For: this device when it keeps downloads, then the others that do.
   const targets = useMemo(() => {
     const others = (props.devices ?? []).filter((d) => d.id !== me);
     return [
       ...(keeps ? [{ id: me, name: t("thisDevice", { name: deviceName() }) }] : []),
       ...others.map((d) => ({ id: d.id, name: d.name })),
-      { id: "any", name: t("anyOfMine") },
     ];
   }, [props.devices, keeps, me, t]);
-  const [device, setDevice] = useState<string>(targets[0]!.id);
+  const [device, setDevice] = useState<string>(targets[0]?.id ?? me);
   const copies = (detail.data?.copies ?? []).filter((c) => c.available);
   // The sizes and tracks offered: the first reachable copy's. The server chooses the copy
   // itself, passing over one it can't convert (in parts, or behind an address).
@@ -404,13 +403,11 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const free =
-    device === "any"
-      ? t("free.any")
-      : device === me
-        ? props.here.free !== null
-          ? t("free.here", { free: bytesWords(props.here.free) })
-          : null
-        : t("free.other", { device: shortName(otherName ?? "") });
+    device === me
+      ? props.here.free !== null
+        ? t("free.here", { free: bytesWords(props.here.free) })
+        : null
+      : t("free.other", { device: shortName(otherName ?? "") });
   const why = keeps ? null : whyNot(access.why, t);
   const count = subject.works.length;
 
@@ -426,13 +423,13 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
             audio: (audio ?? usualAudio) || null,
             subtitles: (subs ?? usualSubs) ? [(subs ?? usualSubs)!] : [],
             device,
+            from: me,
           },
         }),
       );
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
-      const whom =
-        device === me ? t("forThis") : device === "any" ? t("forAny") : shortName(otherName ?? t("anotherDevice"));
+      const whom = device === me ? t("forThis") : shortName(otherName ?? t("anotherDevice"));
       const done =
         subject.kind === "season"
           ? t("queued.episodes", { count, device: whom })
@@ -649,14 +646,8 @@ function Status(props: {
   const cancel = () => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
   const again = () => askAgain(d, s.kept);
   const name = props.subject.kind === "episode" ? props.subject.title.split(" · ").pop()! : props.subject.title;
-  const otherName =
-    (d.device ?? d.collector) ? (props.devices?.find((x) => x.id === (d.device ?? d.collector))?.name ?? null) : null;
-  const where =
-    d.device === null
-      ? t("forAnyOfYours")
-      : s.mine
-        ? null
-        : t("forDevice", { device: otherName ?? t("anotherDevice") });
+  const otherName = props.devices?.find((x) => x.id === d.device)?.name ?? null;
+  const where = s.mine ? null : t("forDevice", { device: otherName ?? t("anotherDevice") });
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
   const actions: ReactNode[] = [];
   if (s.shown === "on_device" && s.mine && s.kept) {
@@ -677,17 +668,21 @@ function Status(props: {
       </button>,
     );
   } else if (s.shown === "expired" || s.shown === "failed") {
+    // One past its offline limit plays again at the next check-in: nothing to ask again.
+    if (s.shown === "failed")
+      actions.push(
+        <button
+          key="again"
+          type="button"
+          className="dl-action"
+          disabled={busy}
+          onClick={() => void act(again, t("said.again", { title: name }))}
+        >
+          <Icon name="again" />
+          <span>{t("tryAgain")}</span>
+        </button>,
+      );
     actions.push(
-      <button
-        key="again"
-        type="button"
-        className="dl-action"
-        disabled={busy}
-        onClick={() => void act(again, t("said.again", { title: name }))}
-      >
-        <Icon name="again" />
-        <span>{s.shown === "expired" ? t("downloadAgain") : t("tryAgain")}</span>
-      </button>,
       <button
         key="remove"
         type="button"
@@ -794,14 +789,18 @@ function SeasonStatus(props: {
   const here = props.mine.map((d) => seen(d, props.here)).filter((s) => s.shown === "on_device" && s.mine && s.kept);
   const bytes = here.reduce((sum, s) => sum + (s.kept?.bytes ?? 0), 0);
   const size = props.like?.size ?? "720p";
-  // As the season's others were asked for: a device, or any of them.
-  const device = props.like ? (props.like.device ?? "any") : props.keeps ? deviceId() : "any";
+  // As the season's others were asked for, else this device.
+  const device = props.like?.device ?? deviceId();
   const rest = subject.works.length;
   const downloadRest = async () => {
     setBusy(true);
     setProblem(null);
     try {
-      await call(api.POST("/api/v1/conversions", { body: { works: subject.works, size, device, subtitles: [] } }));
+      await call(
+        api.POST("/api/v1/conversions", {
+          body: { works: subject.works, size, device, from: deviceId(), subtitles: [] },
+        }),
+      );
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === deviceId()) void checkIn();
       props.onClose();

@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.account_id AS \"account!: Uuid\",\n                      EXISTS (SELECT 1 FROM profiles a WHERE a.account_id = p.account_id AND a.role IN (1, 2))\n                          AS \"guarded!: bool\",\n                      (SELECT o.id FROM profiles o WHERE o.role = 1 LIMIT 1) AS \"owner?: Uuid\"\n               FROM profiles p WHERE p.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "account!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "guarded!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "owner?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1054e173ba0f46ca894dfd3e29a1bd834a30941e2d341f2f67019f69e0565cbb"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT profile_id AS \"profile!: Uuid\" FROM downloads\n               WHERE account_id = ?1 AND profile_id != ?2 AND device_id = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f438d1d7f78b514c7739c39f7ad02a85d594b61ff140f3af746eb16d0bcacb9e"
+}

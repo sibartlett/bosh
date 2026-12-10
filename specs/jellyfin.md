@@ -538,8 +538,8 @@ slow on an Apple TV.
   its base layer or is converted, as Pley does.
 - Files play with ranges at `/Videos/{id}/stream`, `/Audio/{id}/stream` and
   `/Audio/{id}/universal`; `/Items/{id}/Download` hands over a file as it
-  is, where the profile's limits allow downloads
-  ([playback.md](playback.md#downloads)).
+  is, where the profile may download on the app's device
+  ([Downloads](#downloads)).
 - **Subtitles** are the session's ([playback.md](playback.md#subtitles)):
   the track `SubtitleStreamIndex` names (`-1`, none; left out, the
   server's choice, given back as `DefaultSubtitleStreamIndex`) shows as
@@ -610,6 +610,38 @@ slow on an Apple TV.
   `PartCount`, so every app plays one item and one timeline. An app that
   sends no profile, taken to play files as they are, can't play one yet.
 
+
+### Downloads
+
+Decided by the owner (#567).
+
+- **An app's device is one of the account's devices.** The device a
+  Jellyfin-compatible app signs in from (its `DeviceId` and `Device`
+  from the `Authorization` header) is recorded among the account's
+  devices, named for the app and the device ("Infuse · Apple TV"), when
+  it's first seen and at most hourly after. It is marked as an app's:
+  it never checks in, collects a converted download or is sent one, and
+  isn't pushed to. Its id is the app's `DeviceId` hashed with the
+  account, so two accounts' apps never share one.
+- **A download is allowed** for a profile whose "download to this
+  device" is on any device, or on chosen ones that include the app's
+  device; else `/Items/{id}/Download` answers 404 and `CanDownload` is
+  false. Off, or with downloads off for the whole account, a profile gets
+  no copies of any kind
+  ([accounts.md](accounts.md#limits)).
+- **It is forgotten** as other devices are: unseen for a year, or removed
+  by a profile that may manage everyone's downloads, which takes it out of every
+  profile's chosen list and signs the app out there, as ending it in
+  Apps and devices does: every Jellyfin sign-in of the account from that
+  `DeviceId` ends, its sessions and socket closed (decided in #568). The
+  `DeviceId` is kept with the device for that alone. Managers rename it
+  like any other. An account
+  holds at most as many apps' devices as it does devices that keep
+  downloads; past that, the longest unseen not renamed makes way (an app
+  reinstalled, or jellyfin-web in a cleared browser, is a new device
+  each time), and with every one renamed a new one isn't recorded, so
+  downloads there go only to profiles allowed any device. A browser never
+  takes an app's device over or checks in as it.
 
 ### Trickplay
 
@@ -1385,7 +1417,8 @@ join the other's.
   ([casting.md](casting.md)).
 - Lyrics, instant mixes, theme songs and videos, intros before a title.
 - Downloads converted for a device: `/Items/{id}/Download` hands over the
-  file as it is. Converted downloads are the native apps', from phase 6
+  file as it is ([Downloads](#downloads)). Converted downloads are the
+  native apps', from phase 6
   ([playback.md](playback.md#converted-downloads)).
 - Taking over a Live TV connection from a Jellyfin app.
 - Jellyfin's grouping of libraries into views.

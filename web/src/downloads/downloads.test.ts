@@ -83,7 +83,6 @@ function download(over: Partial<Download> = {}): Download {
     title: "Tenet",
     copy: "c1",
     device: deviceId(),
-    collector: null,
     size: "720p",
     state: "queued",
     progress: null,
@@ -149,10 +148,8 @@ describe("sizes", () => {
 });
 
 describe("a download as this device sees it", () => {
-  it("is this device's when it's for it, or for any and taken by it", () => {
+  it("is this device's when it's for it", () => {
     expect(forHere(download({ device: "me" }), "me")).toBe(true);
-    expect(forHere(download({ device: null, collector: "me" }), "me")).toBe(true);
-    expect(forHere(download({ device: null, collector: "other" }), "me")).toBe(false);
     expect(forHere(download({ device: "other" }), "me")).toBe(false);
   });
 
@@ -279,7 +276,8 @@ describe("checking in", () => {
             { download: download({ id: "d1", state: "on_device" }), action: "keep" },
             { download: download({ id: "d2", state: "on_device" }), action: "remove" },
           ],
-          keep_until: until,
+          play_until: until,
+          remove_watched: false,
         },
       }),
       ["PUT /api/v1/devices/" + deviceId() + "/downloads/d2"]: () => ({ status: 204 }),
@@ -309,7 +307,11 @@ describe("checking in", () => {
       ["PUT /api/v1/devices/" + deviceId()]: () => ({ status: 200, body: {} }),
       ["GET /api/v1/devices/" + deviceId() + "/downloads"]: () => ({
         status: 200,
-        body: { downloads: [{ download: download({ state: "on_device" }), action: "keep" }], keep_until: 0 },
+        body: {
+          downloads: [{ download: download({ state: "on_device" }), action: "keep" }],
+          play_until: 0,
+          remove_watched: false,
+        },
       }),
       "DELETE /api/v1/conversions/d1": () => ({ status: 204 }),
       ["PUT /api/v1/devices/" + deviceId() + "/downloads/d1"]: () => ({ status: 204 }),

@@ -841,3 +841,117 @@ async fn only_administrators_change_a_box_set_and_see_it_hidden() {
     let (_, found) = s.get("owner", "/api/v1/search?q=collection").await;
     assert!(found["box_sets"].as_array().unwrap().is_empty(), "{found}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offline_limit_is_for_a_profile_held_back_by_an_age_limit_or_a_pin() {
+    let s = server().await;
+    let (status, said) = s.limit_kid(json!({ "downloads": true, "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{said}");
+    assert!(said["details"]["fields"]["offline_days"].is_string(), "{said}");
+    let (status, said) = s.limit_kid(json!({ "age": { "how": "age", "age": 8 }, "offline_days": 2 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "1, 3, 7, 14 or 30 days: {said}");
+    let (status, said) = s.limit_kid(json!({ "age": { "how": "age", "age": 8 }, "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    assert_eq!(said["limits"]["offline_days"], 7);
+    // A PIN is enough.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET pin_hash = 'x' WHERE id = ?1").bind(KID.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, said) = s.limit_kid(json!({ "offline_days": 3 })).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    // Its PIN removed, with no age limit, the offline limit goes with it.
+    let pin_removed = |who| {
+        let s = &s;
+        async move {
+            let mut tx = s.db.write().await.unwrap();
+            sqlx::query("UPDATE profiles SET pin_hash = NULL WHERE id = ?1").bind(who).execute(&mut *tx).await.unwrap();
+            s.api.seer().limits().pin_removed_in(&mut tx, who).await.unwrap();
+            tx.commit().await.unwrap();
+            s.api.seer().limits().of(who).await.unwrap().offline_days
+        }
+    };
+    assert_eq!(pin_removed(KID.profile).await, None);
+    // Held by an age limit too, it stays.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET pin_hash = 'x' WHERE id = ?1").bind(KID.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, _) = s.limit_kid(json!({ "age": { "how": "age", "age": 8 }, "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(pin_removed(KID.profile).await, Some(7));
+
+    // The profile removing its own PIN keeps the limit (no `pin_removed`):
+    // it saves back unchanged, but isn't set anew without a PIN or an age.
+    let (status, _) = s.limit_kid(json!({ "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::OK);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET pin_hash = NULL WHERE id = ?1").bind(KID.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (status, said) = s.limit_kid(json!({ "offline_days": 7 })).await;
+    assert_eq!(status, StatusCode::OK, "kept: {said}");
+    let (status, _) = s.limit_kid(json!({ "offline_days": 3 })).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn download_permissions_are_saved_as_the_rules_say() {
+    let s = server().await;
+    let kids = format!("/api/v1/profiles/{}/limits", KID.profile);
+    let refused = |answer: (StatusCode, Value), field: &str| {
+        assert_eq!(answer.0, StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.1);
+        assert!(answer.1["details"]["fields"][field].is_string(), "{}", answer.1);
+    };
+    // A new profile's defaults.
+    let (_, read) = s.get("sam", &kids).await;
+    let permissions = |limits: &Value| {
+        let l = &limits["limits"];
+        (
+            l["downloads"].clone(),
+            l["download_devices"].clone(),
+            l["send_downloads"].clone(),
+            l["manage_downloads"].clone(),
+        )
+    };
+    assert_eq!(permissions(&read), (json!(true), Value::Null, json!(false), json!(false)));
+    // The main profile grants managing, but never with an age limit.
+    let aged = json!({ "manage_downloads": true, "age": { "how": "age", "age": 12 } });
+    refused(s.limit_kid(aged.clone()).await, "manage_downloads");
+    // Nor with any other limit on what it sees: libraries or labels.
+    refused(s.limit_kid(json!({ "manage_downloads": true, "libraries": [s.kids] })).await, "manage_downloads");
+    refused(s.limit_kid(json!({ "manage_downloads": true, "hidden": ["Scary"] })).await, "manage_downloads");
+    assert_eq!(s.limit_kid(json!({ "manage_downloads": true })).await.0, StatusCode::OK);
+    // Managing already, an age limit ends it, as the form sends back what it read.
+    let (status, set) = s.limit_kid(aged).await;
+    assert_eq!((status, permissions(&set).3), (StatusCode::OK, json!(false)), "{set}");
+    assert_eq!(s.limit_kid(json!({ "download_devices": [] })).await.0, StatusCode::OK, "none: downloads on none");
+    assert_eq!(s.limit_kid(json!({ "send_downloads": true })).await.0, StatusCode::OK);
+
+    // The main profile's are all of them, whatever is sent, while the
+    // account downloads.
+    let sams = format!("/api/v1/profiles/{}/limits", SAM.profile);
+    let narrow = json!({ "download_devices": [], "send_downloads": false, "manage_downloads": false });
+    let set = s.send("owner", Method::PUT, &sams, Some(narrow)).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    assert_eq!(permissions(&json(set).await), (json!(true), Value::Null, json!(true), json!(true)));
+    // An administrator turns downloads off for the whole account: the main
+    // profile's read as held, and its others' are within it.
+    let set = s.send("owner", Method::PUT, &sams, Some(json!({ "downloads": false }))).await;
+    assert_eq!(set.status(), StatusCode::OK);
+    assert_eq!(permissions(&json(set).await), (json!(false), Value::Null, json!(false), json!(false)));
+    let (_, read) = s.get("sam", &kids).await;
+    assert_eq!(read["within"]["limits"]["downloads"], false, "{read}");
+    let held = (read["limits"]["downloads"].clone(), read["limits"]["send_downloads"].clone());
+    assert_eq!(held, (json!(false), json!(false)), "held as they apply: {read}");
+    // With an age limit, the main profile doesn't manage, nor may its
+    // others; the form sends back the managing it read.
+    let aged = json!({ "age": { "how": "age", "age": 12 }, "manage_downloads": true });
+    let aged = s.send("owner", Method::PUT, &sams, Some(aged)).await;
+    assert_eq!(aged.status(), StatusCode::OK);
+    assert_eq!(permissions(&json(aged).await).3, json!(false));
+    refused(s.limit_kid(json!({ "manage_downloads": true })).await, "manage_downloads");
+    let (_, read) = s.get("sam", &kids).await;
+    assert_eq!(read["within"]["limits"]["manage_downloads"], false, "{read}");
+    assert_eq!(read["limits"]["manage_downloads"], false, "as it applies: {read}");
+    // Too many devices is said as such.
+    let many: Vec<Uuid> = (0..65u128).map(Uuid::from_u128).collect();
+    refused(s.limit_kid(json!({ "download_devices": many })).await, "download_devices");
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL\n               RETURNING remove_watched AS \"remove_watched!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "remove_watched!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "remove_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1f7b2c8f23a6f43e357d8ee87f12c839be366921e74f608e4156ef1df60195cf"
+}

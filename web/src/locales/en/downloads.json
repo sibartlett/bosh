@@ -8,7 +8,6 @@
   "downloadEpisodes_other": "Download {{count, number}} episodes",
   "episodes_one": "{{count, number}} episode",
   "episodes_other": "{{count, number}} episodes",
-  "downloadAgain": "Download again",
   "tryAgain": "Try again",
   "play": "Play",
   "removeIt": "Remove",
@@ -28,14 +27,9 @@
   "off": "Off",
   "usualAudio": "The usual audio",
   "thisDevice": "This device ({{name}})",
-  "anyOfMine": "Any of my devices",
-  "anyDevice": "Any of your devices",
-  "aDevice": "a device",
   "anotherDevice": "another device",
-  "forAnyOfYours": "For any of your devices",
   "forDevice": "For {{device}}",
   "forThis": "this device",
-  "forAny": "the first of your devices to open Bosh",
   "convertedSoFar": "Converted so far",
   "downloadedSoFar": "Downloaded so far",
   "why": {
@@ -45,8 +39,7 @@
   },
   "free": {
     "here": "{{free}} free on this device.",
-    "other": "{{device}} keeps them where it has room.",
-    "any": "The first of your devices to open Bosh takes it."
+    "other": "{{device}} keeps them where it has room."
   },
   "menu": {
     "film": "Download {{title}}",
@@ -90,7 +83,6 @@
     "queuedFor": "Queued for {{device}}",
     "converting": "Converting",
     "convertingFor": "Converting for {{device}}",
-    "waitingAny": "Waiting for a device",
     "waitingFor": "Waiting for {{device}}",
     "collecting": "Downloading",
     "room": "Needs room",
@@ -102,16 +94,17 @@
   "line": {
     "queued": "Waiting its turn to be converted on the server.",
     "converting": "Converting on the server · {{pct, number}}%",
-    "waitingAny": "Ready. The first of your devices to open Bosh takes it.",
     "waitingFor": "Ready. It comes to {{device}} the next time Bosh opens there.",
     "collecting": "Downloading · {{got}} of {{of}}",
     "room": "Needs {{needs}}, and this device has {{free}} free. Remove a download to make room.",
     "here": "On this device · {{quality}} · {{size}}",
     "on": "On {{device}} · {{quality}}",
-    "expired": "This device hadn’t reached Bosh for 30 days, so it can’t play."
+    "expired": "It plays again once this device reaches Bosh."
   },
   "failed": {
     "conversion": "The server couldn’t convert it.",
+    "gaveUp": "The server tried to convert it for about 3 days, then gave up.",
+    "noRoom": "The server’s disk doesn’t have room for it.",
     "copyGone": "The copy it was made from is no longer in the library.",
     "notAllowed": "Downloads aren’t allowed for this profile any more.",
     "device": "The device couldn’t keep it.",
@@ -158,10 +151,8 @@
     "expires_other": "Expires in {{count, number}} days",
     "expiresOffline_one": "Expires in {{count, number}} day unless Bosh is reached",
     "expiresOffline_other": "Expires in {{count, number}} days unless Bosh is reached",
-    "expired": "Expired: this device hadn’t reached Bosh for 30 days",
+    "expired": "Expired: plays again once this device reaches Bosh",
     "stoppedAt": "Downloaded {{pct, number}}%",
-    "anyWaiting": "Any of your devices · Waiting for one to open Bosh",
-    "anyState": "Any of your devices · {{state}}",
     "otherState": "{{device}} · {{state}}"
   },
   "remove": {

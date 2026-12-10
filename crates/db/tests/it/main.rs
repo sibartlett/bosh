@@ -2,5 +2,6 @@
 //! each module is an area (specs/practices.md#testing).
 
 mod catalog_schema;
+mod limits_schema;
 mod live_schema;
 mod playback_schema;

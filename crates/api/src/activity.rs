@@ -400,8 +400,11 @@ pub(crate) struct ActivityDownload {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ActivityDownloadDevice {
     id: Uuid,
-    /// As the person sees it: "iPhone, Safari".
+    /// As the person sees it: the name chosen for it, else its own
+    /// ("iPhone · Bosh app").
     name: String,
+    /// When it was last seen (RFC 3339): tells two of one name apart.
+    seen: String,
 }
 
 /// The queue of converted downloads (playback.md#converted-downloads):
@@ -443,7 +446,7 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
                 work: d.work,
                 title: d.title,
                 show: d.show,
-                device: d.device.map(|(id, name)| ActivityDownloadDevice { id, name }),
+                device: d.device.map(|(id, name, seen)| ActivityDownloadDevice { id, name, seen: rfc3339(seen) }),
                 size: DownloadSize::of(d.size),
                 state: DownloadState::of(d.state),
                 progress: d.progress,
@@ -784,6 +787,20 @@ async fn used(state: &AppState, viewer: &accounts::SessionViewer) {
     }
 }
 
+/// The administrators who see `profile` in Activity, as an event's
+/// audience; `None` for a profile deleted meanwhile, or one that can't be
+/// read, which no one is told of.
+pub(crate) async fn audience_of(accounts: &accounts::Accounts, profile: Uuid) -> Option<Audience> {
+    match accounts.activity_audience(profile).await {
+        Ok(audience) => Some(Audience::Activity { account: audience.account, guarded: audience.guarded }),
+        Err(accounts::AccountsError::NotFound) => None,
+        Err(err) => {
+            tracing::warn!("Activity can't tell who sees a profile: {err}");
+            None
+        }
+    }
+}
+
 /// Publishes playback's changes as Activity's events, until they end: each
 /// to the administrators who see the session, as it's made; and a stop to
 /// the profile whose session it was, so its player says so.
@@ -808,15 +825,7 @@ pub(crate) async fn send_changes(
             // Its Ended follows, which Activity hears.
             continue;
         }
-        let audience = match accounts.activity_audience(change.profile()).await {
-            Ok(audience) => Audience::Activity { account: audience.account, guarded: audience.guarded },
-            // A profile deleted meanwhile: no one is told.
-            Err(accounts::AccountsError::NotFound) => continue,
-            Err(err) => {
-                tracing::warn!("Activity can't tell who sees a session: {err}");
-                continue;
-            }
-        };
+        let Some(audience) = audience_of(&accounts, change.profile()).await else { continue };
         let kind = match change {
             LiveChange::Started { .. } => "started",
             LiveChange::Changed { .. } => "changed",

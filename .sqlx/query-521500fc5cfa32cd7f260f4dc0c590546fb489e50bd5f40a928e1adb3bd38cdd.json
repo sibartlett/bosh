@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"profile!: Uuid\", state, remove AS \"remove!: bool\", file_id AS \"file?: Uuid\"\n               FROM downloads WHERE id = ?1 AND account_id = ?2 AND device_id = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "remove!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "remove"
+          }
+        }
+      },
+      {
+        "name": "file?: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "521500fc5cfa32cd7f260f4dc0c590546fb489e50bd5f40a928e1adb3bd38cdd"
+}
