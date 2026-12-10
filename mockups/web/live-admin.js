@@ -1490,14 +1490,14 @@
     <a href="#settings/live-tv/guides/sd/match">Schedules Direct: match stations</a>
     <a href="#settings/live-tv/channels">Channels (the lineup)</a>
     <a href="#settings/live-tv/groups">Groups</a>
-    <a href="#settings/users/a/simon/kids">Kids’ limits: Live TV groups</a>
+    <a href="#settings/users/a/simon/kids/can-do">Kids’ limits: Live TV groups</a>
     <p class="mock-note">A large lineup: Globe IPTV, 25,312 channels in 2,048 groups from 80 regions. These turn it on.</p>
     <a href="#settings/live-tv/providers/new/xtream/large">Add a large Xtream lineup</a>
     <a href="#settings/live-tv/providers/new/xtream/choose">Its import: choose what to bring in</a>
     <a href="#settings/live-tv/providers/globe/choose" data-lva-big>Globe IPTV: choose groups</a>
     <a href="#settings/live-tv/channels" data-lva-big>The lineup at 25,000</a>
     <a href="#settings/live-tv/groups" data-lva-big>Groups at 2,048</a>
-    <a href="#settings/users/a/priya/priya" data-lva-big data-lva-priya>Priya’s limits: groups from a large lineup</a>
+    <a href="#settings/users/a/priya/priya/can-do" data-lva-big data-lva-priya>Priya’s limits: groups from a large lineup</a>
     <label><input type="checkbox" id="mock-lva-lapsed"> Schedules Direct lapsed</label>`,
   );
   lvaMock.querySelector("#mock-lva-lapsed").onchange = (e) => {

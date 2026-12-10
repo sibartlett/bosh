@@ -330,10 +330,10 @@
 
   /* ---------- Profiles of the account (main profile) ---------- */
 
-  function profilesPage(sub) {
+  function profilesPage(sub, slug) {
     const a = myAccount(),
       mine = me();
-    if (sub) return profileEdit(sub);
+    if (sub) return profileEdit(sub, slug);
     const others = a.profiles.filter((id) => id !== mock.profile.id);
     return `${head("Profiles", `Everyone watching on ${mine.role === "owner" ? "your" : "this"} account. Each has its own progress, lists and limits.`)}
       <ul class="prof-list">${a.profiles
@@ -348,23 +348,25 @@
       <button type="button" class="btn secondary" data-add-own>${svg("plus")}Add a profile</button>
       <p class="hint ap-room">${others.length + 1} of 50. ${mine.role === "member" ? `Each one's limits stay within yours.` : "Limits you set here narrow what each one sees."}</p>`;
   }
-  function profileEdit(id) {
+  function profileEdit(id, slug) {
     const p = profiles[id];
     if (!p || p.account !== me().account || p.main)
       return `${head("Nobody by that name", "", ["#account/profiles", "Profiles"])}<p class="area-sub">That profile isn't on your account.</p>`;
-    H.use(id);
-    return `${head(p.name, "", ["#account/profiles", "Profiles"])}
-      <div class="limits-page">
-        <div class="limits-main">
-          <section class="pb-section" aria-labelledby="pe-h"><div class="pb-head"><h2 id="pe-h">Name</h2></div><div class="field ap-pname"><label for="pe-name">Profile name</label><input id="pe-name" value="${esc(p.name)}"></div>
-            <p class="hint">${esc(p.name)} sets a picture and languages in their own Account.</p></section>
-          <section class="pb-section" aria-labelledby="pe-pin-h"><div class="pb-head"><h2 id="pe-pin-h">PIN</h2></div>
+    const nameBlock = `<section class="pb-section" aria-labelledby="pe-h"><div class="pb-head"><h2 id="pe-h">Name</h2></div><div class="field ap-pname"><label for="pe-name">Profile name</label><input id="pe-name" value="${esc(p.name)}"></div>
+            <p class="hint">${esc(p.name)} sets a picture and languages in their own Account.</p></section>`;
+    const pinBlock = `<section class="pb-section" aria-labelledby="pe-pin-h"><div class="pb-head"><h2 id="pe-pin-h">PIN</h2></div>
             <p class="area-sub">${p.pin ? `${esc(p.name)} has a PIN, asked when someone switches to ${esc(p.name)} from a profile that sees less. You're never asked for it.` : `No PIN. ${esc(p.name)} or you can set one; you're never asked for it.`}</p>
-            <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set="${id}">Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove="${id}">Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set="${id}">Set a PIN…</button>`}</div></section>
-          ${p.role === "admin" ? `<div class="notice trouble">${svg("alert")}<p>${esc(p.name)} is an administrator, so limits don't apply. Only the owner changes that, in Settings → Users.</p></div>` : `<div id="lim-host">${H.editor(id)}</div>`}
-          <section class="danger-zone" aria-labelledby="pez-h"><h2 id="pez-h">Removing</h2><p>Removing ${esc(p.name)} deletes its progress, ratings, My List, history and playlists.</p><button type="button" class="btn danger" data-remove-own="${id}">Remove ${esc(p.name)}…</button></section>
-        </div>
-        ${p.role === "admin" ? "" : `<div class="limits-side" id="seen-panel-host">${H.seenPanel(id)}</div>`}
+            <div class="row-actions">${p.pin ? `<button type="button" class="btn secondary" data-pin-set="${id}">Change the PIN…</button><button type="button" class="btn quiet" data-pin-remove="${id}">Remove it</button>` : `<button type="button" class="btn secondary" data-pin-set="${id}">Set a PIN…</button>`}</div></section>`;
+    const removing = `<section class="danger-zone" aria-labelledby="pez-h"><h2 id="pez-h">Removing</h2><p>Removing ${esc(p.name)} deletes its progress, ratings, My List, history and playlists.</p><button type="button" class="btn danger" data-remove-own="${id}">Remove ${esc(p.name)}…</button></section>`;
+    // An administrator has no limits, so one page and no tabs.
+    if (p.role === "admin")
+      return `${head(p.name, "", ["#account/profiles", "Profiles"])}${nameBlock}${pinBlock}<div class="notice trouble">${svg("alert")}<p>${esc(p.name)} is an administrator, so limits don't apply. Only the owner changes that, in Settings → Users.</p></div>${removing}`;
+    const tab = H.use(id, slug, `#account/profiles/${id}`);
+    return `${head(p.name, "", ["#account/profiles", "Profiles"])}
+      ${H.tabsNav(id)}
+      <div class="limits-page" data-tab="${tab || "sees"}">
+        <div class="limits-main">${tab === "profile" ? `${nameBlock}${pinBlock}${removing}` : `<div id="lim-host">${H.editor(id)}</div>`}</div>
+        <div class="limits-side" id="seen-panel-host">${H.seenPanel(id)}</div>
       </div>`;
   }
 
@@ -606,7 +608,7 @@
     else
       body = {
         profile: profilePage,
-        profiles: () => profilesPage(sub),
+        profiles: () => profilesPage(sub, parts[3]),
         "sign-in": signInPage,
         sessions: sessionsPage,
         apps: appsPage,
@@ -1147,7 +1149,9 @@
     <a href="#account/profile">Profile</a>
     <a href="#account/profile/appearance">Profile: Appearance (theme and fonts)</a>
     <a href="#account/profiles">Profiles of the account</a>
-    <a href="#account/profiles/kids">A profile's limits, as the main profile</a>
+    <a href="#account/profiles/kids">A profile's limits, as the main profile: Sees</a>
+    <a href="#account/profiles/robin/can-do">A profile's limits: Can do (Robin)</a>
+    <a href="#account/profiles/robin/profile">A profile's limits: Profile (name, PIN, removing)</a>
     <a href="#account/sign-in">Sign-in: password and two-step</a>
     <a href="#account/sessions">Sessions</a>
     <a href="#account/apps">Apps and devices</a>

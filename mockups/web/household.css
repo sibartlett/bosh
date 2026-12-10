@@ -55,7 +55,7 @@
 }
 .adm .notice.ceiling {
   background: var(--color-well);
-  margin-bottom: 8px;
+  margin-bottom: 24px;
 }
 .adm .notice.ceiling > .adm-icon {
   color: var(--color-ink-soft);
@@ -822,18 +822,97 @@ a.prof-row:hover .nav-go {
   display: grid;
   gap: 10px;
 }
-.seen-lines li {
+/* Each line links to where it's changed: its tab, then its section */
+.seen-line {
   display: flex;
   gap: 10px;
   align-items: flex-start;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-base);
   line-height: 1.45;
+  color: var(--color-ink);
+  text-decoration: none;
+}
+.seen-line > span {
+  flex: 1;
 }
 .seen-lines .adm-icon {
   width: 16px;
   height: 16px;
   margin-top: 3px;
+  flex: none;
   color: var(--color-ink-soft);
+}
+.seen-lines .seen-go {
+  opacity: 0;
+  color: var(--color-primary-strong);
+  transition: opacity 0.15s;
+}
+.seen-line:hover {
+  background: var(--color-well);
+}
+.seen-line:hover .seen-go,
+.seen-line:focus-visible .seen-go {
+  opacity: 1;
+}
+/* Without hover, the chevron always shows that a line leads somewhere */
+@media (hover: none) {
+  .seen-lines .seen-go {
+    opacity: 1;
+  }
+}
+.seen-line:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .seen-lines .seen-go {
+    transition: none;
+  }
+}
+/* What … can do: the second group, under a rule */
+.seen-sub {
+  margin: 4px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+  font: 600 var(--text-sm) / 1.4 var(--font-body);
+  color: var(--color-ink);
+}
+.seen-more {
+  display: grid;
+  gap: 16px;
+}
+.seen-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+/* Open and closed only where the panel sits above the editor */
+.seen-panel .seen-toggle {
+  display: none;
+}
+.adm .seen-toggle .seen-chev {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.2s;
+}
+.seen-panel.is-open .seen-chev {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .seen-toggle .seen-chev {
+    transition: none;
+  }
+}
+/* The editor's tabs, under the title */
+.lim-tabs {
+  margin-bottom: 24px;
+}
+.lim-tabs.section-links a {
+  white-space: nowrap;
 }
 .seen-check {
   display: grid;
@@ -2560,28 +2639,29 @@ body.is-restoring {
   margin: 0;
   min-width: 12rem;
 }
-/* Jumping through a long limits editor, where the panel sits above it */
-.seen-jump {
-  display: none;
-}
+/* A section a panel's line jumps to clears the sticky top bar */
 .limits-main h2 {
   scroll-margin-top: 84px;
 }
+/* Where the panel sits above the editor, it's closed to its count, so the
+   tab's controls stay near the top; More opens its lines and Check a title */
 @media (max-width: 900px) {
-  .seen-jump {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 6px;
-    margin-top: 16px;
-    padding-top: 12px;
-    border-top: 1px solid var(--color-line);
-    font-size: var(--text-sm);
-    color: var(--color-muted);
+  .seen-panel {
+    gap: 12px;
+    padding: 16px;
   }
-  .seen-jump .link-btn {
-    min-height: 44px;
-    padding: 0 4px;
+  .seen-panel .seen-toggle {
+    display: inline-flex;
+  }
+  .seen-panel:not(.is-open) .seen-more {
+    display: none;
+  }
+  /* Only on Sees: elsewhere the count isn't about the tab */
+  html:not(.tv) .limits-page:not([data-tab="sees"]) .limits-side {
+    display: none;
+  }
+  .seen-line .seen-go {
+    opacity: 1;
   }
 }
 /* A switch's hint sits right under its label */

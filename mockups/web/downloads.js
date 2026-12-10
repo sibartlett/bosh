@@ -1670,17 +1670,17 @@
   addMock(
     "Download permissions",
     [
-      link("?#account/profiles/robin", "Limits: Robin (chosen devices, age limit)", "simon"),
-      link("?#account/profiles/alex", "Limits: Alex (sends, manages)", "simon"),
-      link("?#account/profiles/kids", "Limits: Kids (off)", "simon"),
-      link("?dlapps=1#account/profiles/robin", "Limits: Robin, only Jellyfin apps", "simon"),
+      link("?#account/profiles/robin/can-do", "Limits: Robin (chosen devices, age limit)", "simon"),
+      link("?#account/profiles/alex/can-do", "Limits: Alex (sends, manages)", "simon"),
+      link("?#account/profiles/kids/can-do", "Limits: Kids (off)", "simon"),
+      link("?dlapps=1#account/profiles/robin/can-do", "Limits: Robin, only Jellyfin apps", "simon"),
       link("?dlapps=1#downloads", "Downloads: Robin, only Jellyfin apps (none in Bosh)", "robin"),
       link(
-        "?#settings/users/a/priya/priya",
+        "?#settings/users/a/priya/priya/can-do",
         "Limits: Priya, a main profile under its own limits (not managing)",
         "simon",
       ),
-      link("?dlaccount=off#settings/users/a/priya/priya", "Limits: Priya’s account, downloads off", "simon"),
+      link("?dlaccount=off#settings/users/a/priya/priya/can-do", "Limits: Priya’s account, downloads off", "simon"),
       "<hr>",
       link(`?dl=menu${t}`, "Menu: every device (Simon)", "simon"),
       link(`?perm=here&dl=menu${t}`, "Menu: this device alone, said not chosen", "simon"),
