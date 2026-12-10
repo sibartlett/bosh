@@ -1014,3 +1014,140 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
     margin: -6px 0 2px -12px;
   }
 }
+
+/* ---------- Who may download where (DL4c) ---------- */
+/* Mine or Everyone, for one who manages, at the title's end. */
+.dl-page .dl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dl-page .dl-head .seg {
+  margin: 0 0 16px;
+}
+/* Whose a row is, in Everyone: a small face and the name, first in its line. */
+.dl-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-ink-soft);
+  font-weight: 500;
+}
+.dl-who .hh-avatar {
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
+  box-shadow: none;
+}
+/* The meter split by whose: this profile's in primary, the rest in the
+   chart's steps, a hairline of the panel between parts. */
+.dl-meter.is-split {
+  display: flex;
+  gap: 2px;
+}
+.dl-meter .dl-part.is-0,
+.dl-key.is-0 {
+  background: var(--color-primary);
+}
+.dl-meter .dl-part.is-1,
+.dl-key.is-1 {
+  background: var(--color-chart-2);
+}
+.dl-meter .dl-part.is-2,
+.dl-key.is-2 {
+  background: var(--color-chart-1);
+}
+.dl-meter.is-split .dl-part {
+  border-radius: 0;
+}
+.dl-meter.is-split .dl-part:first-child {
+  border-radius: var(--radius-full) 0 0 var(--radius-full);
+}
+.dl-meter.is-split .dl-part:last-child {
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+}
+.dl-meter.is-split .dl-part:only-child {
+  border-radius: var(--radius-full);
+}
+.dl-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.dl-split li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dl-split strong {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.dl-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+/* The menu: one device alone, said rather than chosen. */
+.dl-label {
+  display: block;
+  margin: 0 4px 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.dl-for-one {
+  margin: 0 4px;
+  font-size: var(--text-base);
+  color: var(--color-ink);
+}
+/* Nowhere this profile may download from here: why, and where it can. */
+.dl-nowhere {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 4px 12px;
+  color: var(--color-ink-soft);
+}
+.dl-nowhere p {
+  margin: 0;
+}
+.dl-nowhere .dl-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--color-muted);
+}
+.dl-nowhere a {
+  color: var(--color-primary-strong);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The server refused what a stale menu sent: a problem notice at its head. */
+.dl-refused {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-danger-soft);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+}
+.dl-refused .dl-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--color-danger);
+}

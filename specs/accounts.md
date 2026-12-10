@@ -123,7 +123,7 @@ there:
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
-| Downloads | Whether it may download copies' files, as they are or converted smaller (off by default for members; [playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too. For a profile with an age limit or a PIN, an offline limit: how many days (1 to 30) its downloads play without the device checking in; none unless set (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
+| Downloads | Whether, and where, it may download copies' files, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download to the device in use, send downloads to other devices, and manage the account's downloads and devices ([Downloads](#downloads), planned, DL4c's design; was one switch, off by default for members). For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.
@@ -239,6 +239,49 @@ there:
   administrator or its main profile stops their rules.
 - In "What … sees": "Live TV: Kids only, without recording".
 - An administrator's profile always has all of Live TV.
+
+### Downloads
+
+Planned (decided in #492; the server's half in DL4b's follow-up, the
+web client's in DL4d; the screens are DESIGN.md's
+[Who may download where](../DESIGN.md#who-may-download-where)). Devices
+that keep downloads are the account's, not a profile's
+([playback.md](playback.md#converted-downloads)), and three permissions
+say what each profile may do with them:
+
+- **Download to the device in use**: off, on any device (devices added
+  later too), or only on chosen devices (a list of the account's devices
+  that keep downloads; one added later isn't on it). A list with none
+  chosen is off. Off, the profile has no Download and no Downloads page.
+- **Send downloads to other devices**: on or off. On, Download on one
+  device may be for another, only one the first permission allows. There's
+  no "any device": a download is always for one.
+- **Manage the account's downloads and devices**: see and remove every
+  profile's downloads, with their titles; rename and remove the account's
+  devices; and choose which remove downloads once watched. Never for a
+  profile with an age limit, its own or its main profile's: refused at
+  save, and an age limit set later turns it off. Without it, a profile
+  sees only its own downloads, and of other profiles' on a device only
+  how much room they take, together.
+- **Who sets them**: the account's main profile, for its other
+  profiles; an administrator, for any account's. A profile that manages
+  without being the main profile can't give managing. The main profile
+  always has all three, shown and not set, an age limit of its own
+  notwithstanding (its other profiles see no more than it does); so does
+  an administrator's
+  profile, having no limits.
+- **A new profile** downloads on any device, and neither sends nor
+  manages.
+- **A device collects every profile's downloads** for it, so no one
+  waits on a profile switch, and shows each only to its own profile (and
+  to those who manage). Another profile's there may only be reported
+  collected or under way by it.
+- **Changes apply at once**, as other limits do: a device taken off a
+  profile's list, or sending turned off, refuses a download asked for it
+  after (a menu drawn before says so); downloads already made stay until
+  removed.
+- In "What … sees": "Downloads on MacBook Pro and iPad only.", "No
+  downloads.".
 
 ### Age limits
 

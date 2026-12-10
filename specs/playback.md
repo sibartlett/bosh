@@ -1354,6 +1354,14 @@ the native apps. Jellyfin's apps only download files as they are
 - **Limits**: each profile up to 20 not yet on a device or ended at
   once; past it, a new one answers `limit_reached`. `on_device` ones
   don't count, so a season can live on a phone.
+- **Who may download where** (planned, decided in #492; DL4c's design):
+  a profile's three permissions ([accounts.md](accounts.md#downloads))
+  say which of the account's devices it may download to and whether it
+  may ask on one for another; a download for a device not allowed, or
+  for another with sending off, is refused. "Any device" goes: a
+  download is always for one device, and those already for any device
+  stay with whichever takes them. A device collects every profile's
+  downloads for it at its check-in, whichever profile is in use there.
 - **Access** is checked when it's asked for, at each check-in and when
   each chunk or subtitle is fetched: a profile that can no longer see
   the work or the copy's library, or whose limits no longer allow
