@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", state FROM download_files\n           WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4",
+  "query": "SELECT id AS \"id!: Uuid\", state, kept IS NOT NULL AS \"kept!: bool\" FROM download_files\n           WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,12 @@
             "name": "state"
           }
         }
+      },
+      {
+        "name": "kept!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -31,8 +37,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "4d3e9fd28d4517e29a3a517b73525d1d6b9a70e4467859c7932d025475f1a81b"
+  "hash": "b9f408d0ffa1d0906a7bacd9386ed5048a9471e702a8ead61e12f14b3674fe66"
 }

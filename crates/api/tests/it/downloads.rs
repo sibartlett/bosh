@@ -322,10 +322,16 @@ impl Server {
     /// Asks for the film at `size` for Sam's phone, from it: the
     /// download's id.
     async fn ask_size(&self, size: &str) -> String {
-        let body = json!({ "works": [self.work], "size": size, "device": SAMS_PHONE, "from": SAMS_PHONE });
+        self.ask_size_for(SAMS_PHONE, size).await["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Asks for the film at `size` for one of Sam's devices, from his
+    /// phone: the download as listed.
+    async fn ask_size_for(&self, device: Uuid, size: &str) -> Value {
+        let body = json!({ "works": [self.work], "size": size, "device": device, "from": SAMS_PHONE });
         let answer = self.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
         assert_eq!(answer.status(), StatusCode::CREATED);
-        json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned()
+        json(answer).await["downloads"][0].clone()
     }
 
     /// Waits for one of Sam's downloads to be in `state`: the list.
@@ -424,6 +430,13 @@ async fn kept(s: &Server) -> i64 {
         .fetch_one(s.db.read())
         .await
         .unwrap()
+}
+
+/// The bytes the files in `folder` take.
+fn bytes_in(folder: &std::path::Path) -> u64 {
+    std::fs::read_dir(folder)
+        .map(|entries| entries.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+        .unwrap_or(0)
 }
 
 fn files_in(folder: &std::path::Path) -> Vec<String> {
@@ -1382,20 +1395,11 @@ async fn files_held(s: &Server) -> Vec<(String, i64, bool)> {
     rows
 }
 
-/// Asks for the film at `size` for Sam's laptop, from his phone: the
-/// download as listed.
-async fn ask_for_laptop(s: &Server, size: &str) -> Value {
-    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
-    let body = json!({ "works": [s.work], "size": size, "device": SAMS_LAPTOP, "from": SAMS_PHONE });
-    let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
-    assert_eq!(answer.status(), StatusCode::CREATED);
-    json(answer).await["downloads"][0].clone()
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conversion() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
     // Sent to the wrong device first, collected there, then removed.
     let wrong = s.ask_size("720p").await;
     s.until(&wrong, "ready").await;
@@ -1411,7 +1415,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
     assert!(files_in(&s.conversions).iter().any(|f| f.ends_with(".mp4")));
 
     // The right device: the same kind is ready at once, no conversion made.
-    let right = ask_for_laptop(&s, "720p").await;
+    let right = s.ask_size_for(SAMS_LAPTOP, "720p").await;
     assert_eq!(right["state"], "ready");
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 1, "converted once");
     assert_eq!(kept(&s).await, 0, "needed again");
@@ -1420,7 +1424,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
     assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, converted());
 
     // Another kind is converted as ever.
-    let smaller = ask_for_laptop(&s, "360p").await;
+    let smaller = s.ask_size_for(SAMS_LAPTOP, "360p").await;
     assert_eq!(smaller["state"], "queued");
     s.until(smaller["id"].as_str().unwrap(), "ready").await;
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 2);
@@ -1437,8 +1441,9 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
 async fn kept_files_go_first_to_keep_to_the_budget_oldest_kept_first_and_never_one_being_fetched() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
     // The oldest: ready for the laptop, not collected.
-    let waiting_for_laptop = ask_for_laptop(&s, "540p").await;
+    let waiting_for_laptop = s.ask_size_for(SAMS_LAPTOP, "540p").await;
     let waiting_for_laptop = waiting_for_laptop["id"].as_str().unwrap().to_owned();
     s.until(&waiting_for_laptop, "ready").await;
     s.clock.advance(Duration::from_secs(60));
@@ -1541,10 +1546,7 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     let measure: playback::downloads::DiskSpace = {
         let (slack, folder) = (slack.clone(), s.conversions.clone());
         Arc::new(move |_: &std::path::Path| {
-            let held: u64 = std::fs::read_dir(&folder)
-                .map(|entries| entries.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
-                .unwrap_or(0);
-            let free = 5_000_000_000 + slack.load(Ordering::SeqCst) - i64::try_from(held).unwrap();
+            let free = 5_000_000_000 + slack.load(Ordering::SeqCst) - i64::try_from(bytes_in(&folder)).unwrap();
             Some((u64::try_from(free.max(0)).unwrap(), 100_000_000_000))
         })
     };
@@ -1553,8 +1555,7 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     let first = s.ask_size("720p").await;
     s.until(&first, "ready").await;
     s.collect_all("sam", SAMS_PHONE).await;
-    let held: i64 =
-        std::fs::read_dir(&s.conversions).unwrap().flatten().map(|e| e.metadata().unwrap().len() as i64).sum();
+    let held = i64::try_from(bytes_in(&s.conversions)).unwrap();
 
     // Low on space with it, enough without: the clear-up lets it go.
     slack.store(held / 2, Ordering::SeqCst);

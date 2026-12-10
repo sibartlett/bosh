@@ -116,7 +116,7 @@ impl Downloads {
         .fetch_all(self.db().read())
         .await?;
         for file in done_with {
-            files += usize::from(self.drop_kept(file).await?.is_some());
+            files += usize::from(self.discard(file).await?.is_some());
         }
         files += self.make_room(0).await?.1;
         files += self.room_for(0, Room::Enough).await?.1;
@@ -194,8 +194,8 @@ impl Downloads {
     pub(super) async fn evict(&self, file: Uuid) -> Result<Option<u64>, DbError> {
         let now = self.now();
         let mut tx = self.db().write().await?;
-        let bytes = sqlx::query_scalar!(
-            r#"SELECT IFNULL(bytes, 0) AS "bytes!: i64" FROM download_files f WHERE id = ?1 AND state = 'ready'
+        let evictable = sqlx::query_scalar!(
+            r#"SELECT 1 AS "x!: i64" FROM download_files f WHERE id = ?1 AND state = 'ready'
                  AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
                      AND d.fetched >= ?2)"#,
             file,
@@ -203,7 +203,9 @@ impl Downloads {
         )
         .fetch_optional(&mut *tx)
         .await?;
-        let Some(bytes) = bytes else { return Ok(None) };
+        if evictable.is_none() {
+            return Ok(None);
+        }
         let moved = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid" FROM downloads
                WHERE file_id = ?1 AND state IN ('ready', 'collecting')"#,
@@ -217,26 +219,7 @@ impl Downloads {
         tx.commit().await?;
         self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
         // Another download may have taken it meanwhile: then it stays.
-        Ok(self.discard(file).await?.then(|| u64::try_from(bytes).unwrap_or(0)))
-    }
-
-    /// Lets a kept file go, unless a download took it meanwhile: the bytes
-    /// it freed, if it went.
-    async fn drop_kept(&self, file: Uuid) -> Result<Option<u64>, DbError> {
-        let mut tx = self.db().write().await?;
-        let gone = sqlx::query!(
-            r#"DELETE FROM download_files WHERE id = ?1 AND kept IS NOT NULL AND NOT EXISTS (
-                   SELECT 1 FROM downloads WHERE file_id = ?1
-                       AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
-               RETURNING subtitles, IFNULL(bytes, 0) AS "bytes!: i64""#,
-            file
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        let Some(gone) = gone else { return Ok(None) };
-        self.remove_files(file, &super::parse_tracks(&gone.subtitles)).await;
-        Ok(Some(u64::try_from(gone.bytes).unwrap_or(0)))
+        self.discard(file).await
     }
 
     /// What `conversions/` holds now against its budget: the bytes of its
@@ -261,7 +244,7 @@ impl Downloads {
         let budget = self.inner.playback.settings().conversions_budget();
         let fits = |held: u64| held == 0 || held.saturating_add(bytes) <= budget;
         let files = sqlx::query!(
-            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64", f.kept IS NOT NULL AS "kept!: bool",
+            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64",
                       EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
                           AND d.fetched >= ?1) AS "fetching!: bool"
                FROM download_files f WHERE f.state = 'ready'
@@ -282,8 +265,7 @@ impl Downloads {
         }
         let mut went = 0;
         for file in files.iter().filter(|f| !f.fetching) {
-            let freed = if file.kept { self.drop_kept(file.id).await? } else { self.evict(file.id).await? };
-            if let Some(freed) = freed {
+            if let Some(freed) = self.evict(file.id).await? {
                 went += 1;
                 held = held.saturating_sub(freed);
                 if fits(held) {
@@ -308,9 +290,11 @@ impl Downloads {
         .await?;
         let mut went = 0;
         for file in kept {
-            went += usize::from(self.drop_kept(file).await?.is_some());
-            if self.room(adding).await >= wanted {
-                return Ok((true, went));
+            if self.discard(file).await?.is_some() {
+                went += 1;
+                if self.room(adding).await >= wanted {
+                    return Ok((true, went));
+                }
             }
         }
         Ok((false, went))

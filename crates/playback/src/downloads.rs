@@ -1355,48 +1355,55 @@ impl Downloads {
 
     /// Lets `file` go once no download needs it. A ready one is kept, for
     /// another download of the same to take, until the clear-up lets it go
-    /// (clear.rs); one not yet made goes, its row and what's in
-    /// `conversions/`, and a conversion under way sees it gone, and stops.
+    /// (clear.rs); one not yet made goes, as [`Downloads::discard`] has it.
     async fn release(&self, file: Uuid) -> Result<(), DbError> {
-        let mut tx = self.db().write().await?;
-        let kept = sqlx::query!(
-            "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (
-                 SELECT 1 FROM downloads WHERE file_id = ?1
-                     AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
-            file,
-            self.now()
-        )
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        tx.commit().await?;
-        if kept == 0 {
-            self.discard(file).await?;
-        }
-        Ok(())
+        self.let_go(file, true).await.map(drop)
     }
 
     /// Removes `file` unless a download needs it, kept or not: its row,
-    /// and what's in `conversions/`. Whether it went.
-    async fn discard(&self, file: Uuid) -> Result<bool, DbError> {
+    /// and what's in `conversions/`, and a conversion under way sees it
+    /// gone, and stops. The bytes it freed, if it went.
+    async fn discard(&self, file: Uuid) -> Result<Option<u64>, DbError> {
+        self.let_go(file, false).await
+    }
+
+    /// [`Downloads::release`] where `keep`, else [`Downloads::discard`]:
+    /// the bytes freed, if it went.
+    async fn let_go(&self, file: Uuid, keep: bool) -> Result<Option<u64>, DbError> {
         let mut tx = self.db().write().await?;
-        let gone = sqlx::query!(
-            r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
-                   SELECT 1 FROM downloads WHERE file_id = ?1
-                       AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
-               RETURNING subtitles, turn_of AS "turn_of?: Uuid""#,
-            file
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
+        let kept = keep
+            && sqlx::query!(
+                "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (
+                     SELECT 1 FROM downloads WHERE file_id = ?1
+                         AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+                file,
+                self.now()
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+        let gone = if kept {
+            None
+        } else {
+            sqlx::query!(
+                r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
+                       SELECT 1 FROM downloads WHERE file_id = ?1
+                           AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
+                   RETURNING subtitles, turn_of AS "turn_of?: Uuid", IFNULL(bytes, 0) AS "bytes!: i64""#,
+                file
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+        };
         tx.commit().await?;
-        let Some(gone) = gone else { return Ok(false) };
+        let Some(gone) = gone else { return Ok(None) };
         self.remove_files(file, &parse_tracks(&gone.subtitles)).await;
         // It held its person's turn: their next is queued.
         if let Some(profile) = gone.turn_of {
             self.queue_next(profile).await?;
         }
-        Ok(true)
+        Ok(Some(u64::try_from(gone.bytes).unwrap_or(0)))
     }
 
     async fn remove_files(&self, file: Uuid, subtitles: &[i64]) {
@@ -2223,7 +2230,7 @@ async fn find_or_make_file(
 ) -> Result<(Uuid, State), DbError> {
     let size = plan.size.as_str();
     let found = sqlx::query!(
-        r#"SELECT id AS "id!: Uuid", state FROM download_files
+        r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool" FROM download_files
            WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4"#,
         plan.copy,
         size,
@@ -2246,9 +2253,9 @@ async fn find_or_make_file(
         }
         Some(row) => {
             // A kept file is needed again: no longer the first to go.
-            sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1 AND kept IS NOT NULL", row.id)
-                .execute(&mut **tx)
-                .await?;
+            if row.kept {
+                sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1", row.id).execute(&mut **tx).await?;
+            }
             Ok((row.id, State::of(&row.state).unwrap_or(State::Queued)))
         }
         None => {
