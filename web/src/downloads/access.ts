@@ -5,7 +5,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Me } from "../api";
 import { deviceId } from "../profile";
-import { meQuery } from "../signin/session";
+import { meQuery, picksQuery } from "../signin/session";
 import { useKeeps, type CantKeep } from "./device";
 import { useHereOf } from "./collector";
 import { devicesQuery } from "./data";
@@ -61,4 +61,12 @@ export function useCollects(access: Access): boolean {
   if (access.shows) return true;
   // Once collecting, what it read says, so it stops once the last is removed.
   return read ?? keptHere === true;
+}
+
+/** The account's main profile's name, who chooses where its other profiles download; null for the main profile itself. */
+export function useMainName(): string | null {
+  const me = useQuery({ ...meQuery, enabled: false }).data;
+  const other = !!me && !me.profile.main;
+  const picks = useQuery({ ...picksQuery, enabled: other }).data;
+  return other ? (picks?.find((p) => p.main)?.name ?? null) : null;
 }

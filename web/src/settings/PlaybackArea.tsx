@@ -10,7 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
 import { count, size as bytesWords } from "../format";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import type { components } from "../schema";
 import { Badge, Button, controlClass, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import { aboutFields, AreaHead, asError, fieldError, Section, useEdited, useSay } from "./common";
@@ -219,6 +219,15 @@ const BUDGET_DEFAULT_GB = 50;
  * it's left; what's in use now under it, a caution where it's past the
  * space; and the default, once changed.
  */
+/** A number as typed in the reader's own way: "1,000" is a thousand in English, "1,5" one and a half in German. NaN where it isn't one. */
+export function typedNumber(text: string): number {
+  const parts = new Intl.NumberFormat(locale()).formatToParts(12345.6);
+  const group = parts.find((p) => p.type === "group")?.value ?? ",";
+  const decimal = parts.find((p) => p.type === "decimal")?.value ?? ".";
+  const plain = text.replace(/\s/g, "").replaceAll(group, "").replace(decimal, ".");
+  return plain ? Number(plain) : Number.NaN;
+}
+
 function DownloadsSpace({ view, part }: { view: View; part: ReturnType<typeof usePart> }) {
   const { t } = useTranslation("settings");
   const gb = view.conversions_budget_gb;
@@ -229,7 +238,7 @@ function DownloadsSpace({ view, part }: { view: View; part: ReturnType<typeof us
   const most = view.conversions_budget_at_most_gb;
   /** What's typed, in GB: NaN where it isn't a number. */
   const typedGb = () => {
-    const n = Number(text.replace(",", "."));
+    const n = typedNumber(text);
     return unit === "TB" ? n * 1000 : n;
   };
   const commit = () => {

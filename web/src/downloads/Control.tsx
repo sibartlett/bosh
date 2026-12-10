@@ -13,8 +13,8 @@ import { t } from "../i18n";
 import { languageName } from "../names";
 import { deviceId } from "../profile";
 import type { EpisodeInfo } from "../shows/episodes";
-import { announce, AskFirst, Icon, Menu, Problem } from "../ui";
-import { useAccess } from "./access";
+import { announce, AskFirst, cx, Icon, Menu, Problem } from "../ui";
+import { useAccess, useMainName } from "./access";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
   devicesQuery,
@@ -36,7 +36,6 @@ import {
 } from "./data";
 import { deviceName, apple, type CantKeep } from "./device";
 import { orList } from "../format";
-import { meQuery } from "../signin/session";
 import type { Size } from "./kept";
 import { allowPush, pushAnswer, pushPossible, refusePush } from "./push";
 import { wordsOf, type Words } from "./words";
@@ -285,7 +284,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
       <button
         ref={trigger}
         type="button"
-        className={`sheet-secondary dl-control dl-season${all ? "is-on_device" : ""}`}
+        className={cx("sheet-secondary dl-control dl-season", all && "is-on_device")}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={
@@ -456,8 +455,7 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
   const [pickedDevice, setDevice] = useState<string | null>(null);
   const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
   const keeps = access.here;
-  const self = useQuery({ ...meQuery, enabled: false }).data;
-  const mainName = self?.profile.main ? null : (self?.account.name ?? null);
+  const mainName = useMainName();
   const copies = (detail.data?.copies ?? []).filter((c) => c.available);
   // The sizes and tracks offered: the first reachable copy's. The server chooses the copy
   // itself, passing over one it can't convert (in parts, or behind an address).
@@ -548,7 +546,12 @@ function Chooser(props: { subject: Subject; devices: DownloadDevice[] | undefine
       ) {
         const left = await client
           .fetchQuery({ ...devicesQuery, staleTime: 0 })
-          .then((answer) => targetsOf(answer.devices, access.here, answer.may_send))
+          .then((answer) => {
+            // This device too may have been left out since: as the answer has it, not as drawn.
+            const self = answer.devices.find((d) => d.id === deviceId());
+            const here = access.keeps === true && (self ? self.may_download : true);
+            return targetsOf(answer.devices, here, answer.may_send);
+          })
           .catch(() => targets.filter((d) => d.id !== device));
         const words = `${
           error.reason === "not_there"

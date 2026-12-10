@@ -17,15 +17,19 @@ export type OtherDownload = components["schemas"]["OtherDownloadView"];
 export type DownloadDevice = components["schemas"]["DownloadDeviceView"];
 export type Devices = components["schemas"]["DownloadDevicesView"];
 
+/** A state whose progress moves without anyone asking. */
+export const moving = (state: string) => state === "converting" || state === "collecting";
+
 export const downloadsQuery = {
   queryKey: ["downloads", "list"],
   queryFn: () => call(api.GET("/api/v1/conversions")),
-  // Converting moves on its own: the stream says when, and this keeps the bar going meanwhile.
+  // Converting and collecting move on their own: the stream says when a conversion
+  // ends, and this keeps the bars going meanwhile.
   refetchInterval: (query: {
     state: { data?: { downloads: { state: string }[]; others: { download: { state: string } }[] } };
   }) =>
-    query.state.data?.downloads.some((d) => d.state === "converting") ||
-    query.state.data?.others.some((o) => o.download.state === "converting")
+    query.state.data?.downloads.some((d) => moving(d.state)) ||
+    query.state.data?.others.some((o) => moving(o.download.state))
       ? 15_000
       : false,
 } as const;
@@ -207,9 +211,10 @@ export const fetchedPct = (d: { bytes?: number | null; fetched_bytes?: number | 
 /** A device's short name, for a sentence: "iPhone" of "iPhone · Bosh app"; an app's "Swiftfin on iPad"; one chosen as it is. */
 export function shortOf(d: { name: string; own_name?: string; kind: DownloadDevice["kind"] }): string {
   if (d.own_name !== undefined && d.name !== d.own_name) return d.name;
-  if (d.kind === "app")
-    return t("downloads:device.appOn", { app: d.name.split(" · ")[0], device: d.name.split(" · ")[1] ?? "" });
-  return d.name.split(" · ")[0] ?? d.name;
+  const [first, second] = d.name.split(" · ");
+  // A name with no " · " in it was given by someone: as it is.
+  if (second === undefined) return d.name;
+  return d.kind === "app" ? t("downloads:device.appOn", { app: first, device: second }) : (first ?? d.name);
 }
 
 /** Whether another device has the same name, so each is told apart by when it last opened Bosh. */

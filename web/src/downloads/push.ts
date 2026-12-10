@@ -91,7 +91,7 @@ export async function allowPush(): Promise<"on" | "off" | "refused"> {
   if (!on) return "off";
   setRefusal(null);
   const heard = await Promise.race([
-    subscribe(),
+    subscribe(true),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), HEARD_WITHIN)),
   ]);
   return heard === "full" || heard === "unknown" ? "refused" : "on";
@@ -125,9 +125,11 @@ async function here(): Promise<Subscribing | null> {
  * it is again, and the subscription goes once more. Refused (a device
  * still unknown, or 10 others with one already), nudges turn back off,
  * with why; where the server can't take it (no push yet), or there's no
- * worker yet, nothing more is done.
+ * worker yet, nothing more is done. Still unknown as the app opens
+ * (`asked` false), it's this profile's alone (its limits leave this
+ * device out): the browser's answer stays, for the others.
  */
-async function subscribe(): Promise<Subscribed | null> {
+async function subscribe(asked: boolean): Promise<Subscribed | null> {
   const device = deviceId();
   try {
     const place = await here();
@@ -140,7 +142,7 @@ async function subscribe(): Promise<Subscribed | null> {
     if (sent === "sent") {
       await notePushDevice(device);
       setRefusal(null);
-    } else if (sent === "full" || sent === "unknown") {
+    } else if (sent === "full" || (sent === "unknown" && asked)) {
       setAnswer("off");
       setRefusal(sent);
       await notePushDevice(null);
@@ -161,7 +163,7 @@ async function subscribe(): Promise<Subscribed | null> {
  */
 export function keepSubscribed(): Promise<void> {
   if (!pushPossible() || pushAnswer() !== "on" || Notification.permission !== "granted") return Promise.resolve();
-  return subscribe().then(() => undefined);
+  return subscribe(false).then(() => undefined);
 }
 
 /**

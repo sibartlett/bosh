@@ -15,7 +15,7 @@ import { playbackQuery } from "../settings/playback";
 import { sized } from "../pictures";
 import { EmptyState, Icon, Problem, Skeleton } from "../ui";
 import type { components } from "../schema";
-import { fetchedPct } from "../downloads/data";
+import { fetchedPct, moving } from "../downloads/data";
 import { shortName } from "../downloads/device";
 import { useDayName } from "./History";
 
@@ -24,6 +24,8 @@ type Queued = components["schemas"]["ActivityDownload"];
 export const downloadQueueQuery = {
   queryKey: ["activity", "downloads"],
   queryFn: () => call(api.GET("/api/v1/activity/downloads")),
+  refetchInterval: (query: { state: { data?: { items: { state: string }[] } } }) =>
+    query.state.data?.items.some((d) => moving(d.state)) ? 15_000 : false,
 } as const;
 
 export function DownloadQueue() {

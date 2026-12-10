@@ -297,8 +297,8 @@ async function checkInOnce() {
           mineHere.keepUntil = limit.until;
           mineHere.limitDays = limit.days;
           mineHere.watchedFrom = entry.watched_from ?? null;
-          // Collected for it from another profile's session, which isn't told its title: told now.
-          if (!mineHere.title) await describeAgain(mineHere, entry.download);
+          // Collected for it from another profile's session, which isn't told its title or copy: told now.
+          if (!mineHere.title || !mineHere.copy) await describeAgain(mineHere, entry.download);
           await keep(mineHere);
         } else if (!mineHere) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
@@ -336,8 +336,12 @@ async function checkInOnce() {
       case "keep":
         // Removed here offline by one that manages: canceled for its profile now.
         if (there?.state === "removed") {
-          await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } }).catch(() => undefined);
-          await forget(other.id);
+          // Forgotten once the server took it; refused (this profile doesn't manage), kept for one that does.
+          const done = await api
+            .DELETE("/api/v1/conversions/{id}", { params: { path: { id: other.id } } })
+            .then((answer) => answer.response.ok || answer.response.status === 404)
+            .catch(() => false);
+          if (done) await forget(other.id);
         } else if (there?.state === "on_device") {
           there.keepUntil = theirLimit.until;
           there.limitDays = theirLimit.days;
@@ -353,6 +357,9 @@ async function checkInOnce() {
         if (there && there.state !== "on_device") await forget(other.id);
     }
   }
+  // Theirs no longer named (canceled, or its device forgotten): gone, but for one removed here offline.
+  const named = new Set(answer.others.map((o) => o.id));
+  for (const [id, k] of theirs) if (!named.has(id) && k.state !== "removed") await forget(id);
   if (who !== mine) return;
   await readHere(mine.profile);
   // The profile's own first, then the others', each the oldest asked first: one file at a time.
@@ -395,7 +402,12 @@ function otherDownload(other: OtherCheckedIn): Collecting["download"] {
 
 /** Sends what `profile` played offline, the oldest 500 at a time. */
 async function sendPlayed(profile: string) {
-  const plays = (await playedOf(profile)).slice(0, 500);
+  const all = (await playedOf(profile)).slice(0, 500);
+  if (!all.length) return;
+  // One collected for this profile from another's session, played before its copy was told: its copy
+  // from what's kept, once a check-in told it; until then it waits here.
+  const copies = new Map((await keptOf(profile)).map((k) => [k.work, k.copy]));
+  const plays = all.map((p) => (p.copy ? p : { ...p, copy: copies.get(p.work) ?? "" })).filter((p) => p.copy);
   if (!plays.length) return;
   await call(
     api.POST("/api/v1/devices/{id}/played", {
@@ -718,7 +730,8 @@ export async function watchedHere(profile: string, work: string, positionMs: num
   const kept = await keptOf(profile).catch(() => [] as Kept[]);
   const k = kept.find((x) => x.work === work && x.state === "on_device");
   if (!k || k.watchedFrom == null || positionMs < k.watchedFrom) return false;
-  await removeHere(k, globalThis.navigator?.onLine !== false);
+  // Played offline: Bosh can't be reached, so it's told at the next check-in.
+  await removeHere(k, false);
   return true;
 }
 

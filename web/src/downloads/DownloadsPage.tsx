@@ -20,6 +20,7 @@ import {
   announce,
   AskFirst,
   Button,
+  cx,
   Dialog,
   DialogCancel,
   EmptyState,
@@ -30,7 +31,7 @@ import {
   type IconName,
   Segmented,
 } from "../ui";
-import { useAccess, type Access } from "./access";
+import { useAccess, useMainName, type Access } from "./access";
 import { RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
@@ -240,7 +241,7 @@ function named(info: RowInfo, owner: Owner | null): string {
 
 function Art({ info, plays }: { info: RowInfo; plays: boolean }) {
   return (
-    <span className={`dl-art${info.poster ? "is-poster" : ""}`}>
+    <span className={cx("dl-art", info.poster && "is-poster")}>
       {info.picture && <img src={info.picture} alt="" loading="lazy" />}
       {plays && <i className="play-mark" aria-hidden="true" />}
     </span>
@@ -314,7 +315,7 @@ function Row(props: {
     </span>
   );
   return (
-    <li className={`dl-row is-${props.shown}${props.gone ? "is-gone" : ""}${props.locked ? "is-locked" : ""}`}>
+    <li className={cx("dl-row", `is-${props.shown}`, props.gone && "is-gone", props.locked && "is-locked")}>
       {props.play ? (
         <Link
           className="dl-main"
@@ -499,7 +500,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
       <PageHead manages={manages} whose={whose} onWhose={setWhose} />
       {props.online && <Tabs />}
       {!props.online && (
-        <p className={`dl-offline-line${props.back ? "is-back" : ""}`} role="status">
+        <p className={cx("dl-offline-line", props.back && "is-back")} role="status">
           <Icon name={props.back ? "online" : "offline"} />
           {props.back ? (
             <>
@@ -886,13 +887,11 @@ function Storage(props: {
         {free !== null && (
           <>
             <span aria-hidden="true"> · </span>
-            <span className={`dl-free-here${low ? "is-low" : ""}`}>
-              {t("storage.free", { free: bytesWords(free) })}
-            </span>
+            <span className={cx("dl-free-here", low && "is-low")}>{t("storage.free", { free: bytesWords(free) })}</span>
           </>
         )}
       </p>
-      <div className={`dl-meter${split ? "is-split" : ""}`} role="img" aria-label={words}>
+      <div className={cx("dl-meter", split && "is-split")} role="img" aria-label={words}>
         {parts
           .filter((x) => x.n > 0 || !split)
           .map((x) => (
@@ -1005,7 +1004,7 @@ function HerePanel({ access, server }: { access: Access; server: Server }) {
   const { anyDevice, names } = whereElse(server.devices);
   const listed = names.length ? orList(names) : null;
   const where = anyDevice ? t("why.anyDevice") : listed;
-  const main = access.me?.profile.main ? null : (access.me?.account.name ?? null);
+  const main = useMainName();
   const send = server.maySend;
   const icon = (name: IconName) => (
     <span className="dl-empty-icon">
@@ -1147,6 +1146,8 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const [gone, setGone] = useGone();
   const [renaming, setRenaming] = useState<DownloadDevice | null>(null);
   const [removing, setRemoving] = useState<DownloadDevice | null>(null);
+  // Who chooses devices: the main profile, this one when it's the main profile itself.
+  const mainName = useMainName() ?? props.access.me?.profile.name ?? "";
   const me = { id: props.access.me?.profile.id ?? "", name: props.access.me?.profile.name ?? "" };
   if (server.devices === undefined) return null;
   const mine = server.list ?? [];
@@ -1251,13 +1252,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       )}
       {renaming && <RenameDevice device={renaming} devices={server.devices} onDone={() => setRenaming(null)} />}
       {removing && (
-        <RemoveDevice
-          device={removing}
-          server={server}
-          me={me.id}
-          main={props.access.me?.account.name ?? ""}
-          onDone={() => setRemoving(null)}
-        />
+        <RemoveDevice device={removing} server={server} me={me.id} main={mainName} onDone={() => setRemoving(null)} />
       )}
     </>
   );

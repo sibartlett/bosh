@@ -139,6 +139,18 @@ describe("nudges, from the page", () => {
     expect(pushAnswer()).toBe("off");
   });
 
+  it("as the app opens, a profile whose limits leave this device out leaves the browser's answer on", async () => {
+    browser();
+    localStorage.setItem("bosh.downloads.push", "on");
+    serve({
+      [`GET ${route}`]: () => ({ status: 200, body: { public_key: key, subscribed: false } }),
+      [`POST ${route}`]: () => ({ status: 404, body: { reason: "not_found", message: "" } }),
+      [`PUT /api/v1/devices/${deviceId()}`]: () => ({ status: 200, body: {} }),
+    });
+    await keepSubscribed();
+    expect(pushAnswer()).toBe("on");
+  });
+
   it("signing out drops it even where the answer wasn't kept", async () => {
     browser();
     const sent = server();
