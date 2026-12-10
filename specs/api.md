@@ -180,7 +180,12 @@ questions](#open-questions)
   whenever they do ([web.md](web.md#kept-screens)), and whether it may
   keep converted downloads (`profile.downloads`: its limits allow
   downloads and conversion, and the server makes them;
-  [web.md](web.md#offline-downloads)).
+  [web.md](web.md#offline-downloads)), and whether the request came from
+  the home network (`server.home`), told as playing tells it
+  ([playback.md](playback.md#automatic): a private, link-local,
+  unique-local or this computer's address, the client's own behind a
+  named proxy and never a forwarded header from anyone else), so the web
+  client plays a download kept on the device away from home.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
   their lifetimes are specified in [accounts.md](accounts.md).
 

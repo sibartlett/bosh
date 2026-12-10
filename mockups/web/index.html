@@ -8177,7 +8177,8 @@
     // (states.js, ?state=offline): Play says so, and its ▾ offers the other way.
     const keptKey = (spec) => spec.replace(/\/(resume|start)$/, "");
     const keptHere = (spec) => (spec ? window.boshDownloadQuality?.(keptKey(spec)) : undefined);
-    const playsDownload = (spec) => !playsOn() && !!keptHere(spec) && !!window.boshServerLost?.();
+    const playsDownload = (spec) =>
+      !playsOn() && !!keptHere(spec) && (!!window.boshServerLost?.() || !!window.boshAway?.());
     const downloadedSpec = (spec) => `${keptKey(spec)}/${/\/start$/.test(spec) ? "start" : "resume"}/state-offline`;
     function paintWhere() {
       const on = playsOn();
@@ -8215,10 +8216,13 @@
       const startSpec = /\/resume$/.test(where.dataset.spec) ? where.dataset.spec.replace(/\/resume$/, "/start") : "";
       const kept = keptHere(where.dataset.spec),
         downloaded = playsDownload(where.dataset.spec);
-      // The other way to play it: the download where Play streams, the stream where Play plays the download.
+      // The other way to play it: the download where Play streams, the stream where Play plays the
+      // download and the server can be reached.
       const other = kept
         ? downloaded
-          ? `<button type="button" data-where="here">${icon("online")}<span>Stream<small>From the server</small></span></button>`
+          ? window.boshServerLost?.()
+            ? ""
+            : `<button type="button" data-where="here">${icon("online")}<span>Stream<small>From the server</small></span></button>`
           : `<button type="button" data-where-downloaded="${downloadedSpec(where.dataset.spec)}">${icon("downloaded")}<span>${verb} the downloaded copy<small>Downloaded · ${escapeText(kept)}</small></span></button>`
         : "";
       // All of it is just this time: from the start, or somewhere else; Change, at its foot, is for good.

@@ -66,19 +66,21 @@ afterEach(() => {
 });
 
 describe("which way Play plays", () => {
-  // Away from home with Bosh answering streams too: the client can't tell
-  // home from away, so the ▾ offers the download there.
+  const here = { kept: true, casting: false, reachable: true, away: false };
   it("streams at home, with Bosh answering, though a download is kept", () => {
-    expect(playsFrom({ kept: true, casting: false, reachable: true })).toBe("stream");
+    expect(playsFrom(here)).toBe("stream");
   });
   it("plays the download offline, or with the server out of reach", () => {
-    expect(playsFrom({ kept: true, casting: false, reachable: false })).toBe("downloaded");
+    expect(playsFrom({ ...here, reachable: false })).toBe("downloaded");
+  });
+  it("plays the download away from home, with Bosh answering", () => {
+    expect(playsFrom({ ...here, away: true })).toBe("downloaded");
   });
   it("streams with no download kept here", () => {
-    expect(playsFrom({ kept: false, casting: false, reachable: false })).toBe("stream");
+    expect(playsFrom({ ...here, kept: false, reachable: false, away: true })).toBe("stream");
   });
   it("streams when it casts, always", () => {
-    expect(playsFrom({ kept: true, casting: true, reachable: false })).toBe("stream");
+    expect(playsFrom({ ...here, casting: true, reachable: false, away: true })).toBe("stream");
   });
 });
 
@@ -92,9 +94,12 @@ function Opened() {
   );
 }
 
-function draw(props: Partial<Parameters<typeof PlayButton>[0]> = {}) {
+function draw(props: Partial<Parameters<typeof PlayButton>[0]> = {}, home?: boolean) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Who's signed in, as `/me` says: at home or away.
+  if (home !== undefined) client.setQueryData(["me"], { server: { home } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/works/w1"]}>
         <Routes>
           <Route path="/works/:id" element={<PlayButton work="w1" title="Heat" available {...props} />} />
@@ -130,7 +135,7 @@ describe("Play on a work's page", () => {
     expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"back":true}');
   });
 
-  it("offline, plays the download, saying so, and its ▾ offers the stream", async () => {
+  it("offline, plays the download, saying so, and its ▾ offers no stream", async () => {
     onLine = false;
     seeHere([kept("w1")]);
     draw({ resume: { position_ms: 30_000, duration_ms: 60_000 } });
@@ -139,8 +144,32 @@ describe("Play on a work's page", () => {
     expect(screen.queryByRole("button", { name: /downloaded copy/ })).toBeNull();
     // From the start plays the download from the start.
     expect(screen.getByRole("button", { name: /From the start/ }).textContent).toContain("Here, downloaded");
+    expect(screen.queryByRole("button", { name: /^Stream/ })).toBeNull();
+  });
+
+  it("away from home, plays the download, and its ▾ offers the stream", async () => {
+    seeHere([kept("w1")]);
+    draw({ resume: { position_ms: 30_000, duration_ms: 60_000 } }, false);
+    expect(play().textContent).toBe("Resume · downloaded");
+    await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    expect(screen.queryByRole("button", { name: /downloaded copy/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^Stream/ }));
     expect(opened()).toBe('/play/w1 {"title":"Heat","resume":true}');
+  });
+
+  it("at home as the server says, streams", () => {
+    seeHere([kept("w1")]);
+    draw({}, true);
+    expect(play().textContent).toBe("Play");
+  });
+
+  it("away from home and then out of reach, its ▾ drops the stream", async () => {
+    seeHere([kept("w1")]);
+    draw({}, false);
+    await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    expect(screen.getByRole("button", { name: /^Stream/ })).toBeTruthy();
+    act(() => noteLost(true));
+    expect(screen.queryByRole("button", { name: /^Stream/ })).toBeNull();
   });
 
   it("with the server out of reach, plays the download from where it got to", async () => {

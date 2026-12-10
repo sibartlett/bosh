@@ -8,8 +8,8 @@
 // been removed, with Try again (mockups/web/states.js, the unavailable
 // notice): trouble, not a problem, with the offline icon, and who can
 // bring it back. Where this device keeps a download of it, Play plays
-// that when Bosh can't be reached, and says so ("Play · downloaded"); the
-// ▾ offers the other (downloads/playHere.ts).
+// that when Bosh can't be reached or away from home, and says so ("Play ·
+// downloaded"); the ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -20,7 +20,7 @@ import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { sizeWords } from "./downloads/data";
 import type { Kept } from "./downloads/kept";
-import { downloadedPath, playsFrom, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
+import { downloadedPath, playsFrom, useAway, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
 import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
@@ -87,10 +87,13 @@ export function usePlayWhere(props: {
   const missing = awayName(remote);
   const why = away(remote);
   const where = on?.name ?? missing;
-  // A download kept here plays here when Bosh can't be reached; casting always streams.
+  // A download kept here plays here when Bosh can't be reached or away from home; casting always streams.
   const kept = useKeptHere(props.work);
   const reachable = useReachable();
-  const from = props.downloads ? playsFrom({ kept: !!kept, casting: !!where, reachable }) : "stream";
+  const awayFromHome = useAway();
+  const from = props.downloads
+    ? playsFrom({ kept: !!kept, casting: !!where, reachable, away: awayFromHome })
+    : "stream";
   // What became of Play sent to another player, said while it's still
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
@@ -186,7 +189,7 @@ export function usePlayWhere(props: {
       )}
     </>
   );
-  return { start, where, status, kept, from };
+  return { start, where, status, kept, from, reachable };
 }
 
 /**
@@ -225,7 +228,7 @@ export function PlayButton(props: {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const { start, where, status, kept, from } = usePlayWhere({ ...props, downloads: true });
+  const { start, where, status, kept, from, reachable } = usePlayWhere({ ...props, downloads: true });
   const downloaded = from === "downloaded";
   // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.
   const plays = props.available || downloaded;
@@ -308,7 +311,8 @@ export function PlayButton(props: {
             </span>
           </button>
         )}
-        {kept && (
+        {/* Stream only while Bosh can be reached. */}
+        {kept && (reachable || !downloaded) && (
           <OtherWay
             kept={kept}
             downloaded={downloaded}

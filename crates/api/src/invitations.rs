@@ -397,7 +397,7 @@ pub(crate) async fn accept(
         .accept_invitation(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
         .await;
     match result {
-        Ok(done) => signed_in(&state, &headers, done).await,
+        Ok(done) => signed_in(&state, &headers, device.address, done).await,
         Err(err) => invitation_error(err),
     }
 }

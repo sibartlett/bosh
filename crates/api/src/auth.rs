@@ -327,6 +327,10 @@ pub(crate) struct MeServer {
     /// ratings' countries start. Left out while it can't be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     country: Option<String>,
+    /// Whether this request came from the home network, as playing tells
+    /// home from away (playback.md#automatic): away from home, the web
+    /// client plays a download kept on the device (web.md#offline-downloads).
+    home: bool,
 }
 
 /// Who is signed in: the account, and the profile watching.
@@ -343,8 +347,8 @@ pub(crate) struct MeInfo {
 const SERVER_FACTS_WAIT: Duration = Duration::from_secs(2);
 
 /// Who is signed in, as an answer says it, with the server as they see
-/// it.
-pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
+/// it from `address`, the request's.
+pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -> MeInfo {
     // Left out when they can't be read in time: who is signed in still
     // answers, and a sign-in, switch or invitation already done says so.
     let owner = async {
@@ -418,7 +422,8 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             limits,
             downloads,
         },
-        server: MeServer { owner, country },
+        // No address known (no connection's peer): at home, as traffic counts it.
+        server: MeServer { owner, country, home: address.is_none_or(playback::network::home) },
     }
 }
 
@@ -590,9 +595,14 @@ pub(crate) async fn session(state: &AppState, headers: &HeaderMap) -> Result<Ses
 }
 
 /// A sign-in's answer: who, with the session's cookie.
-pub(crate) async fn signed_in(state: &AppState, headers: &HeaderMap, signed_in: SignedIn) -> Response {
+pub(crate) async fn signed_in(
+    state: &AppState,
+    headers: &HeaderMap,
+    address: Option<IpAddr>,
+    signed_in: SignedIn,
+) -> Response {
     let cookie = session_cookie(headers, signed_in.token.expose(), COOKIE_MAX_AGE.as_secs());
-    let mut response = Json(me_info(state, signed_in.me).await).into_response();
+    let mut response = Json(me_info(state, signed_in.me, address).await).into_response();
     response.headers_mut().insert(header::SET_COOKIE, cookie);
     response
 }
@@ -667,7 +677,7 @@ pub(crate) async fn setup(
         .setup(&request.code, &request.name, &request.password, request.profile_name.as_deref(), &device)
         .await;
     match result {
-        Ok(done) => signed_in(&state, &headers, done).await,
+        Ok(done) => signed_in(&state, &headers, device.address, done).await,
         Err(err) => error(err),
     }
 }
@@ -701,7 +711,7 @@ pub(crate) async fn sign_in(
 ) -> Response {
     let device = device(&headers, address);
     match state.accounts.sign_in(&request.name, &request.password, &device).await {
-        Ok(done) => signed_in(&state, &headers, done).await,
+        Ok(done) => signed_in(&state, &headers, device.address, done).await,
         Err(err) => error(err),
     }
 }
@@ -754,12 +764,12 @@ pub(crate) async fn sign_out(State(state): State<AppState>, headers: HeaderMap, 
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn me(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn me(State(state): State<AppState>, address: PeerAddress, headers: HeaderMap) -> Response {
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
     match state.accounts.me(viewer.account, viewer.profile).await {
-        Ok(Some(me)) => Json(me_info(&state, me).await).into_response(),
+        Ok(Some(me)) => Json(me_info(&state, me, address.0).await).into_response(),
         Ok(None) => ApiError::unauthorized().into_response(),
         Err(err) => error(err),
     }
@@ -843,6 +853,7 @@ pub(crate) struct SwitchRequest {
 )]
 pub(crate) async fn switch(
     State(state): State<AppState>,
+    address: PeerAddress,
     headers: HeaderMap,
     Json(request): Json<SwitchRequest>,
 ) -> Response {
@@ -853,7 +864,7 @@ pub(crate) async fn switch(
             if let (Some(device), Some(tuning)) = (request.device, state.tuning.get()) {
                 tuning.leave_device(viewer.profile, device);
             }
-            Json(me_info(&state, me).await).into_response()
+            Json(me_info(&state, me, address.0).await).into_response()
         }
         Err(err) => error(err),
     }

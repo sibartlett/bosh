@@ -814,15 +814,19 @@
     "States",
     `${state === "empty" || state === "filling" || state === "loading" ? "" : links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
   <label><input type="checkbox" data-mock-admin${mock.admin ? " checked" : ""}> Signed in as an administrator</label>
+  <label><input type="checkbox" data-mock-away> Away from home</label>
   ${scan ? '<button type="button" class="mock-button" data-skip>Skip ahead a minute</button><button type="button" class="mock-button" data-finish>Finish the scan</button>' : ""}
   ${state === "loading" ? '<button type="button" class="mock-button" data-loaded>Finish loading</button>' : ""}
   ${state === "offline" ? '<button type="button" class="mock-button" data-back>The server answers again</button>' : ""}
   <a href="signin.html#signin/elsewhere">Signed out elsewhere</a>`,
   );
   let connection = null;
-  // Whether the server is out of reach: Play then plays a download kept here (index.html's paintWhere).
+  // Whether the server is out of reach, or the device away from home: Play
+  // then plays a download kept here (index.html's paintWhere).
   let lost = state === "offline";
+  let away = false;
   window.boshServerLost = () => lost;
+  window.boshAway = () => away;
   group.addEventListener("click", (e) => {
     // Built when it's followed, as other pages rewrite the query meanwhile.
     const still = e.target.closest(`a[href$="#home"][href*="still=none"]`);
@@ -843,6 +847,10 @@
       route();
     }
   });
+  group.querySelector("[data-mock-away]").onchange = (e) => {
+    away = e.target.checked;
+    route();
+  };
   group.querySelector("[data-mock-admin]").onchange = (e) => {
     mock.admin = e.target.checked;
     if (state === "empty") emptyNav();

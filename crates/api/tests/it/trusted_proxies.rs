@@ -176,3 +176,39 @@ async fn wrong_passwords_from_one_client_dont_lock_out_another() {
     let escape = sign_in(&api, PROXY, Some("198.51.100.21, 203.0.113.66"), PASSWORD).await;
     assert_eq!(escape.status(), StatusCode::TOO_MANY_REQUESTS);
 }
+
+/// Whether `/me`, asked from `peer` (forwarding `forwarded`), says home.
+async fn home(api: &Api, cookie: &str, peer: &str, forwarded: Option<&str>) -> bool {
+    let me = json(send(api, peer, forwarded, Method::GET, "/api/v1/me", Some(cookie), None).await).await;
+    me["server"]["home"].as_bool().unwrap()
+}
+
+#[tokio::test]
+async fn who_is_signed_in_says_whether_they_ask_from_home_as_playing_tells_it() {
+    let (_dir, api, accounts) = api().await;
+    let sam = set_up(&api, &accounts).await;
+    // Straight to the server: at home on the local network, away from outside.
+    assert!(home(&api, &sam, "192.168.1.20", None).await);
+    assert!(home(&api, &sam, "fd12::5", None).await, "unique-local is home");
+    assert!(!home(&api, &sam, "203.0.113.9", None).await);
+    // A sign-in's answer says so too, as the address it came from.
+    let away = json(sign_in(&api, "203.0.113.9", None, PASSWORD).await).await;
+    assert_eq!(away["server"]["home"], json!(false));
+    let at_home = json(sign_in(&api, "192.168.1.20", None, PASSWORD).await).await;
+    assert_eq!(at_home["server"]["home"], json!(true));
+}
+
+#[tokio::test]
+async fn home_or_away_is_the_clients_behind_a_named_proxy_and_never_a_header_from_anyone_else() {
+    let (_dir, api, accounts) = api().await;
+    let sam = set_up(&api, &accounts).await;
+    // Through the named proxy: the address it forwarded decides.
+    assert!(!home(&api, &sam, PROXY, Some("203.0.113.9")).await, "a phone on mobile data");
+    assert!(home(&api, &sam, PROXY, Some("192.168.1.5")).await, "a laptop on the local network");
+    assert!(!home(&api, &sam, PROXY, None).await, "a proxy that gives no address: an outside client");
+    // From a computer the owner hasn't named, its header isn't believed:
+    // from outside, claiming home, it's away; on the local network,
+    // claiming outside, it's home.
+    assert!(!home(&api, &sam, "203.0.113.50", Some("192.168.1.5")).await);
+    assert!(home(&api, &sam, "192.168.1.30", Some("203.0.113.9")).await);
+}
