@@ -8174,7 +8174,8 @@
     }
     // Labels and the where menu, drawn from the connection; after every page and every change to it.
     // A download kept on this device (downloads.js) plays while the server can't be reached
-    // (states.js, ?state=offline): Play says so, and its ▾ offers the other way.
+    // (states.js, ?state=offline) or away from home (States → Away from home): Play says so, and
+    // its ▾ offers the other way.
     const keptKey = (spec) => spec.replace(/\/(resume|start)$/, "");
     const keptHere = (spec) => (spec ? window.boshDownloadQuality?.(keptKey(spec)) : undefined);
     const playsDownload = (spec) =>

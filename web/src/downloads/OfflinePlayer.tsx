@@ -158,7 +158,9 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const at = fromStart.current ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
+        // This device's unsent play is the latest; else where the page said, else where it got to when kept.
+        const unsent = plays.find((p) => p.work === kept.work)?.positionMs;
+        const at = fromStart.current ? 0 : (unsent ?? opened?.fromMs ?? kept.resumeMs ?? 0);
         if (fromStart.current) {
           fromStart.current = false;
           void navigate(location.pathname, { replace: true, state: { ...opened, fromStart: false } });

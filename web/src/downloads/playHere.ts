@@ -55,8 +55,9 @@ export function useReachable(): boolean {
 
 /**
  * Whether the server last said this device is away from home (`/me`'s
- * `server.home`). Who's signed in is asked again on a return to the window
- * and on coming back online, so a change of network is noticed then.
+ * `server.home`). Who's signed in is asked again on a return to the window,
+ * on coming back online and when the server answers again after it was
+ * lost, so a change of network is noticed then.
  * Not known (not signed in, or the offline app): at home.
  */
 export function useAway(): boolean {

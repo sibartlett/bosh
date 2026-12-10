@@ -1,6 +1,6 @@
 // A download kept here, played in the online app (`/play/:work/downloaded`,
-// specs/web.md#offline-downloads): Play where Bosh can't be reached, or
-// the ▾'s "Play the downloaded copy". One plays at a time, so what streams
+// specs/web.md#offline-downloads): Play where Bosh can't be reached or
+// away from home, or the ▾'s "Play the downloaded copy". One plays at a time, so what streams
 // stops; leaving goes back to where it was opened from. While Bosh answers
 // it offers Stream instead, and an episode's end plays the next episode:
 // its download where that's kept here, else its stream.
