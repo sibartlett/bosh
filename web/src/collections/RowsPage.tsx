@@ -48,7 +48,12 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   const root = useRef<HTMLOListElement>(null);
   const libraryInfo = libraries.data?.items.find((l) => l.id === library);
   const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
-  usePageTitle(title);
+  // The library's name in the title once it's known.
+  usePageTitle(place === "home" || libraryInfo ? title : undefined);
+  // Each change shows at once and is sent in turn: one at a time, in
+  // order, the newest answer kept; one refused reads the rows again.
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const latest = useRef(0);
   if (library && libraries.data && !libraryInfo) return <NothingHere />;
   const order = rows.data?.items ?? [];
   const every = lists.flatMap((q) => q.data?.items ?? []);
@@ -56,10 +61,6 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   const libraryName = (c: Collection) => libraries.data?.items.find((l) => l.id === c.library)?.name ?? "";
   const libraryKind = (c: Collection) => libraries.data?.items.find((l) => l.id === c.library)?.kind;
 
-  // Each change shows at once and is sent in turn: one at a time, in
-  // order, the newest answer kept; one refused reads the rows again.
-  const sending = useRef<Promise<unknown>>(Promise.resolve());
-  const latest = useRef(0);
   const save = (next: Collection[], focus?: string, words?: string) => {
     const ticket = ++latest.current;
     setStatus("saving");

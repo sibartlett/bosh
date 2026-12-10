@@ -369,7 +369,8 @@ function Editor(props: {
     : target.kind === "collection"
       ? t("editor.newCollection", { name: library?.name ?? "" })
       : t("editor.newPlaylist");
-  usePageTitle(heading);
+  // A new collection's library named in the title once it's known.
+  usePageTitle(target.kind === "collection" && !target.id && !library ? undefined : heading);
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
   const back =
     target.kind === "collection"

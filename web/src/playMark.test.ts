@@ -15,11 +15,11 @@ test("each round play mark drops the plain mark's borders", () => {
   const borderless = new Set<string>();
   for (const sheet of sheets) {
     for (const d of declarations(readFileSync(here + sheet, "utf8"))) {
-      const selector = d.within.at(-1) ?? "";
-      if (!/\.play-mark$/.test(selector) || selector === ".play-mark") continue;
-      if (d.property === "border-radius") round.add(`${sheet}: ${selector}`);
-      if ((d.property === "border" && /^(0|none)$/.test(d.value)) || d.property === "border-width")
-        borderless.add(`${sheet}: ${selector}`);
+      for (const selector of (d.within.at(-1) ?? "").split(",").map((s) => s.trim())) {
+        if (!/\.play-mark$/.test(selector) || selector === ".play-mark") continue;
+        if (d.property === "border-radius") round.add(`${sheet}: ${selector}`);
+        if (/^border(-width)?$/.test(d.property) && /^(0|none)$/.test(d.value)) borderless.add(`${sheet}: ${selector}`);
+      }
     }
   }
   expect(round.size).toBeGreaterThan(1);

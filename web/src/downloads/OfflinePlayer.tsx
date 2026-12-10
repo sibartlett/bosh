@@ -16,6 +16,7 @@ import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, type Volume } fro
 import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
 import { parseCues } from "../subtitles";
+import { usePageTitle } from "../ui";
 import { watchedHere } from "./collector";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
@@ -271,6 +272,13 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
     return () => window.removeEventListener("keydown", down);
   });
 
+  // The window's title, over Downloads': what plays.
+  const place = kept?.show;
+  usePageTitle(
+    place && place.season != null && place.number != null
+      ? [place.title, episodeCode(place.season, place.number), kept?.title]
+      : kept?.title,
+  );
   if (!found || !kept) return <section className="player" aria-busy="true" />;
   const length = media.length ?? kept.durationMs ?? 0;
   const episode =

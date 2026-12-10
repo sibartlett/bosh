@@ -30,7 +30,8 @@ const TABS = {
 
 export default function ActivityPage({ me }: { me: Me }) {
   const { t } = useTranslation("activity");
-  const tab = TABS[useLocation().pathname.split("/")[2] as keyof typeof TABS];
+  const segment = useLocation().pathname.split("/")[2] ?? "";
+  const tab = Object.hasOwn(TABS, segment) ? TABS[segment as keyof typeof TABS] : undefined;
   usePageTitle(isAdmin(me) && tab ? t("window", { tab: t(tab) }) : t("title"));
   if (!isAdmin(me)) {
     return (
