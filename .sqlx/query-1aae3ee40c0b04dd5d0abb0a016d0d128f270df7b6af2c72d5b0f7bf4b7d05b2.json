@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\" FROM download_files f WHERE state = 'ready'\n                 AND IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id\n                                 AND d.state IN ('ready', 'collecting')), f.ready) < ?1",
+  "query": "SELECT id AS \"id!: Uuid\" FROM download_files WHERE kept IS NOT NULL ORDER BY kept, id",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 0
     },
     "nullable": [
       false
     ]
   },
-  "hash": "49cf3b90edd52242d0eb9bc10a865a20b1b92c9930b5930f1f5b2054411b4fa7"
+  "hash": "1aae3ee40c0b04dd5d0abb0a016d0d128f270df7b6af2c72d5b0f7bf4b7d05b2"
 }

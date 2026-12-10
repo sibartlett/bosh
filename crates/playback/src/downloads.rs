@@ -9,9 +9,11 @@
 //!   a target; each download is for one of them.
 //! - **Sharing**: downloads of the same copy at the same size with the
 //!   same audio track and picture subtitle burned in share one file
-//!   (`download_files`), converted once, and kept while a download that
-//!   uses it isn't yet on its device or ended. Text subtitles are WebVTT
-//!   files beside it, so they make no second conversion.
+//!   (`download_files`), converted once. Once no download needs it (each
+//!   on its device or ended) it's kept, within the budget, for another
+//!   download of the same to take without a second conversion. Text
+//!   subtitles are WebVTT files beside it, so they make no second
+//!   conversion.
 //! - **Converting** ([`convert`]): a [`DOWNLOADS`] job per file, holding the
 //!   one slot for download conversions. The first of what a person asks at
 //!   once is Waiting; the rest are Upkeep, queued one per person at a time
@@ -31,8 +33,9 @@
 //!   kept only where it's newer than what the profile has
 //!   ([`Downloads::played_offline`]).
 //! - **Clearing up** ([`clear`]): a file nobody collected, or whose
-//!   collection stalled, goes after a grace period, `conversions/` keeps
-//!   to a budget, conversions wait while the disk is low, failed downloads
+//!   collection stalled, goes after a grace period, one kept after 30
+//!   days, `conversions/` keeps to a budget (kept files first), kept files
+//!   go and then conversions wait while the disk is low, failed downloads
 //!   are removed after 30 days, and devices unseen for a year forgotten.
 //! - **Activity** lists the queue for administrators ([`Downloads::queue`]).
 
@@ -596,8 +599,14 @@ struct Inner {
     /// `conversions/` in the data folder.
     folder: PathBuf,
     jobs: OnceLock<Jobs>,
+    /// How the disk `folder` is on is measured, where not by looking.
+    disk: OnceLock<DiskSpace>,
     changes: broadcast::Sender<Changed>,
 }
+
+/// A disk's free space and size, in bytes, for a path on it; `None` where
+/// it can't be read. It may block.
+pub type DiskSpace = Arc<dyn Fn(&std::path::Path) -> Option<(u64, u64)> + Send + Sync>;
 
 /// A file's row, as finding one for a download needs it.
 struct FilePlan {
@@ -617,6 +626,7 @@ impl Downloads {
                 playback,
                 folder,
                 jobs: OnceLock::new(),
+                disk: OnceLock::new(),
                 changes: broadcast::channel(CHANGES_KEPT).0,
             }),
         }
@@ -626,6 +636,12 @@ impl Downloads {
     /// but none is converted.
     pub fn set_jobs(&self, jobs: Jobs) {
         let _ = self.inner.jobs.set(jobs);
+    }
+
+    /// Measures the data folder's disk with `measure` rather than by
+    /// looking at it: for tests, which can't fill a real disk.
+    pub fn set_disk_space(&self, measure: DiskSpace) {
+        let _ = self.inner.disk.set(measure);
     }
 
     /// The handler of [`DOWNLOADS`] jobs.
@@ -1337,10 +1353,32 @@ impl Downloads {
         .is_some())
     }
 
-    /// Lets `file` go once no download needs it: its row, and what's in
-    /// `conversions/`. A conversion under way sees it gone, and stops.
-    /// Whether it went.
-    async fn release(&self, file: Uuid) -> Result<bool, DbError> {
+    /// Lets `file` go once no download needs it. A ready one is kept, for
+    /// another download of the same to take, until the clear-up lets it go
+    /// (clear.rs); one not yet made goes, its row and what's in
+    /// `conversions/`, and a conversion under way sees it gone, and stops.
+    async fn release(&self, file: Uuid) -> Result<(), DbError> {
+        let mut tx = self.db().write().await?;
+        let kept = sqlx::query!(
+            "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (
+                 SELECT 1 FROM downloads WHERE file_id = ?1
+                     AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+            file,
+            self.now()
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if kept == 0 {
+            self.discard(file).await?;
+        }
+        Ok(())
+    }
+
+    /// Removes `file` unless a download needs it, kept or not: its row,
+    /// and what's in `conversions/`. Whether it went.
+    async fn discard(&self, file: Uuid) -> Result<bool, DbError> {
         let mut tx = self.db().write().await?;
         let gone = sqlx::query!(
             r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
@@ -2175,7 +2213,8 @@ fn offered(copy: &CopyToPlay) -> Result<MediaInfo, &'static str> {
 }
 
 /// The file made for `plan`, or a new one queued: its id and state. One
-/// that failed is tried again.
+/// kept since its downloads were collected is taken as it is; one that
+/// failed is tried again.
 async fn find_or_make_file(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     context: &context::Context,
@@ -2205,7 +2244,13 @@ async fn find_or_make_file(
             .await?;
             Ok((row.id, State::Queued))
         }
-        Some(row) => Ok((row.id, State::of(&row.state).unwrap_or(State::Queued))),
+        Some(row) => {
+            // A kept file is needed again: no longer the first to go.
+            sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1 AND kept IS NOT NULL", row.id)
+                .execute(&mut **tx)
+                .await?;
+            Ok((row.id, State::of(&row.state).unwrap_or(State::Queued)))
+        }
         None => {
             let id = context.new_id();
             sqlx::query!(

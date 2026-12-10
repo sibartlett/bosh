@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM download_files f WHERE state = 'ready' AND kept IS NULL\n                 AND IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id\n                                 AND d.state IN ('ready', 'collecting')), f.ready) < ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b829efb80ab610663901b3cf1d0e35df1c12e9b618f92e56a1b00259ae776e33"
+}

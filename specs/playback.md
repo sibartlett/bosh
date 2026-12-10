@@ -1330,9 +1330,12 @@ the native apps. Jellyfin's apps only download files as they are
   audio track and any subtitle burned in. A second download of the same,
   for any profile or device, takes the existing file, or waits on the
   conversion already queued for it, raised to the higher class of the
-  two. A file is kept while some download that uses it isn't yet
-  `on_device` or ended; then it goes, unless the grace period or the
-  budget lets it go sooner (Clearing up, below). Access isn't shared: a file is
+  two. Once no download needs it (each `on_device` or ended: collected,
+  canceled, removed with its device), it's kept, so the same for another
+  device (one sent to the wrong device, then to the right one) is `ready`
+  at once, with no second conversion; it's kept within the budget, at
+  most 30 days, and goes first when room is needed (Clearing up, below;
+  decided by the owner, #492). Access isn't shared: a file is
   only ever reached through a download the asker's profile may see.
 - **How it's converted**: each file is a job holding the transcoder's
   download slot. The first a person asks for, of what they asked for at
@@ -1460,8 +1463,8 @@ the native apps. Jellyfin's apps only download files as they are
 - **Not in backups**, being made again on request.
 - **Clearing up**, by a `playback.downloads_clear_up` job every hour
   (ops.md#clean-up). A file is being fetched while its device asked for
-  a chunk in the last 24 hours (as long as a key lasts); neither of the
-  first two lets such a file go.
+  a chunk in the last 24 hours (as long as a key lasts); none of the
+  first four lets such a file go.
   - **The grace period**: a `ready` file nobody has collected goes 7 days
     after it's ready, and its downloads become `waiting`, made again only
     when their device next checks in. So a phone left in a drawer doesn't
@@ -1472,22 +1475,34 @@ the native apps. Jellyfin's apps only download files as they are
     goes (unless another download holds it) and it becomes `waiting`,
     made again when the device next checks in, so a file never waits on
     a device that may not come back.
+  - **Kept files**: a file kept once no download needs it (One file per
+    kind, above) goes 30 days after it was last needed, or at the next
+    clear-up once its copy is gone (its work gone, or its file gone
+    missing for a day, [scanning.md](scanning.md#finding-changes)). A
+    download that takes it needs it again, and it's no longer kept;
+    removing a download from a device, or the device, never lets it go
+    sooner.
   - **The budget** for `conversions/` (Settings → Playback: 1 GB to
     100 TB, 50 GB unless set or set back with null). Before a conversion starts, it's measured
     at its size's bitrate and stereo AAC's 192 kbit/s for the copy's
-    length; past the budget, the oldest `ready` file no device is
-    fetching (by its newest ready download) is evicted first, its
-    downloads `waiting` as above, until it fits. None is evicted unless
+    length; past the budget, kept files go first, the oldest kept first,
+    then the oldest `ready` file no device is fetching (by its newest
+    ready download) is evicted, its downloads `waiting` as above, until
+    it fits. None is evicted unless
     that makes room enough: one that can't fit even then waits, and looks
     again every 10 minutes; one bigger than the whole budget goes once nothing else is
     kept. A `waiting` download is made again only when its device checks
     in, so two devices don't evict each other's files in turn. The hourly
     job keeps to the budget too, so lowering it frees space within the
     hour.
-  - **Disk space**: below the data folder's first disk-space threshold, new
-    conversions wait; below 1 GB (or the first threshold, where that's
-    less), one under way stops, back to `queued`, and its people are told
-    by `conversion_changed` ([ops.md](ops.md#disk-space)). A conversion
+  - **Disk space**: below the data folder's first disk-space threshold,
+    kept files go, the oldest kept first, until it's above it again, at
+    each clear-up and before a conversion starts; only then do new
+    conversions wait. Below 1 GB (or the first threshold, where that's
+    less), kept files go the same, then one under way stops, back to
+    `queued`, and its people are told
+    by `conversion_changed` ([ops.md](ops.md#disk-space)). A file a
+    device has still to collect is never let go for the disk. A conversion
     starts only if its file (guessed as above, never more than the copy's
     own size) would leave the disk above that, and a finished one is taken
     only if it does. While it waits, Activity → Tasks says what for

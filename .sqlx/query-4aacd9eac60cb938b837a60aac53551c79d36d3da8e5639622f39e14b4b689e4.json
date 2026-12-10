@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM download_files f WHERE kept IS NOT NULL\n                 AND (kept < ?1 OR NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = f.copy_id))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4aacd9eac60cb938b837a60aac53551c79d36d3da8e5639622f39e14b4b689e4"
+}

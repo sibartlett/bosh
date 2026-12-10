@@ -6,13 +6,18 @@
 //!   device, which has it made again when it next checks in. A collection
 //!   that stalled as long is the same: its download `waiting`, its file
 //!   gone unless another download holds it.
+//! - **Kept files**: a ready file no download needs any more (each on its
+//!   device or ended) is kept, for another download of the same to take
+//!   without a second conversion, for [`KEPT_MS`] at most; sooner where
+//!   the budget or the disk needs the room, or once its copy is gone.
 //! - **The budget**: `conversions/` holds at most what Settings → Playback
 //!   says (50 GB unless set). A conversion that would go past it first
-//!   evicts the oldest file no device is collecting, its downloads
-//!   `waiting` as above; one that can't fit even then waits.
-//! - **Disk space**: below the data folder's first threshold, new
-//!   conversions wait; below the second, one under way stops
-//!   (ops.md#disk-space).
+//!   lets kept files go, oldest kept first, then evicts the oldest file no
+//!   device is collecting, its downloads `waiting` as above; one that
+//!   can't fit even then waits.
+//! - **Disk space**: below the data folder's first threshold, kept files
+//!   go, oldest kept first, then new conversions wait; below the second,
+//!   one under way stops (ops.md#disk-space).
 //! - **Ended records**: a download `failed` is removed [`ENDED_KEPT_MS`]
 //!   after it ended. One on a device stays as long as the device is known:
 //!   a device unseen for a year with nothing waiting for it is forgotten,
@@ -40,6 +45,8 @@ pub const CLEAR_UP: &str = "playback.downloads_clear_up";
 const CLEAR_UP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long a file nobody has collected is kept after it's ready.
 pub const GRACE_MS: i64 = 7 * super::DAY_MS;
+/// How long a file no download needs any more is kept at most.
+pub const KEPT_MS: i64 = 30 * super::DAY_MS;
 /// How long a download that failed is listed.
 pub const ENDED_KEPT_MS: i64 = 30 * super::DAY_MS;
 /// A collection is under way while its device asked for a chunk this
@@ -51,7 +58,8 @@ const AUDIO_KBPS: u64 = 192;
 /// What a clear-up did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cleared {
-    /// Files gone after the grace period, or to keep to the budget.
+    /// Files gone after the grace period, kept long enough, their copy
+    /// gone, or to keep to the budget or for disk space.
     pub files: usize,
     /// Ended downloads removed.
     pub ended: usize,
@@ -63,28 +71,31 @@ pub struct Cleared {
 }
 
 /// Room on the data folder's disk for converted downloads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Least room first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Room {
-    Enough,
-    /// Below the first threshold: new conversions wait.
-    Low,
-    /// Below the second: conversions under way stop.
+    /// Below the second threshold: conversions under way stop.
     NearlyFull,
+    /// Below the first: new conversions wait.
+    Low,
+    Enough,
 }
 
 impl Downloads {
     /// Clears up: collections stalled past the grace period, files past
-    /// it, `conversions/` kept to its budget (lowered since the last
-    /// conversion), devices long unseen, failed downloads past
-    /// [`ENDED_KEPT_MS`], rows no download needs, and files in
-    /// `conversions/` no row names.
+    /// it, kept files past [`KEPT_MS`] or whose copy is gone,
+    /// `conversions/` kept to its budget (lowered since the last
+    /// conversion), kept files while the disk is low, devices long unseen,
+    /// failed downloads past [`ENDED_KEPT_MS`], rows no download needs
+    /// (kept, where they're made), and files in `conversions/` no row
+    /// names.
     pub async fn clear_up(&self) -> Result<Cleared, DbError> {
         let now = self.now();
         let stalled = self.stalled(now).await?;
         // A file's age is its newest ready download's: one that joined it
         // since has its own seven days.
         let stale: Vec<Uuid> = sqlx::query_scalar!(
-            r#"SELECT id AS "id!: Uuid" FROM download_files f WHERE state = 'ready'
+            r#"SELECT id AS "id!: Uuid" FROM download_files f WHERE state = 'ready' AND kept IS NULL
                  AND IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id
                                  AND d.state IN ('ready', 'collecting')), f.ready) < ?1"#,
             now.saturating_sub(GRACE_MS)
@@ -95,7 +106,20 @@ impl Downloads {
         for file in stale {
             files += usize::from(self.evict(file).await?.is_some());
         }
+        // Kept long enough, or its copy gone (and with it the copy's
+        // parts): another download can't take it.
+        let done_with: Vec<Uuid> = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM download_files f WHERE kept IS NOT NULL
+                 AND (kept < ?1 OR NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.copy_id = f.copy_id))"#,
+            now.saturating_sub(KEPT_MS)
+        )
+        .fetch_all(self.db().read())
+        .await?;
+        for file in done_with {
+            files += usize::from(self.drop_kept(file).await?.is_some());
+        }
         files += self.make_room(0).await?.1;
+        files += self.room_for(0, Room::Enough).await?.1;
         let mut tx = self.db().write().await?;
         let (devices, forgotten) = super::forget_devices(&mut tx, None, None, now).await?;
         // A removed device's downloads, still to be told to go, go once it
@@ -118,10 +142,10 @@ impl Downloads {
         .await?;
         tx.commit().await?;
         self.tell(canceled.into_iter().map(|r| (r.profile, r.id)).chain(forgotten));
-        // Rows no download needs any more: those pruned, and any a failure
-        // left.
+        // Rows no download needs any more: those pruned, those of devices
+        // forgotten, and any a failure left. Those made are kept.
         let unneeded: Vec<Uuid> = sqlx::query_scalar!(
-            r#"SELECT f.id AS "id!: Uuid" FROM download_files f WHERE NOT EXISTS (
+            r#"SELECT f.id AS "id!: Uuid" FROM download_files f WHERE f.kept IS NULL AND NOT EXISTS (
                    SELECT 1 FROM downloads d WHERE d.file_id = f.id
                        AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))"#
         )
@@ -157,8 +181,9 @@ impl Downloads {
         let files: HashSet<Uuid> = moved.iter().filter_map(|d| d.file).collect();
         let stalled = moved.len();
         self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        // Its file goes as one nobody collected does: not kept.
         for file in files {
-            self.release(file).await?;
+            self.discard(file).await?;
         }
         Ok(stalled)
     }
@@ -192,11 +217,31 @@ impl Downloads {
         tx.commit().await?;
         self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
         // Another download may have taken it meanwhile: then it stays.
-        Ok(self.release(file).await?.then(|| u64::try_from(bytes).unwrap_or(0)))
+        Ok(self.discard(file).await?.then(|| u64::try_from(bytes).unwrap_or(0)))
+    }
+
+    /// Lets a kept file go, unless a download took it meanwhile: the bytes
+    /// it freed, if it went.
+    async fn drop_kept(&self, file: Uuid) -> Result<Option<u64>, DbError> {
+        let mut tx = self.db().write().await?;
+        let gone = sqlx::query!(
+            r#"DELETE FROM download_files WHERE id = ?1 AND kept IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM downloads WHERE file_id = ?1
+                       AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
+               RETURNING subtitles, IFNULL(bytes, 0) AS "bytes!: i64""#,
+            file
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        let Some(gone) = gone else { return Ok(None) };
+        self.remove_files(file, &super::parse_tracks(&gone.subtitles)).await;
+        Ok(Some(u64::try_from(gone.bytes).unwrap_or(0)))
     }
 
     /// What `conversions/` holds now against its budget: the bytes of its
-    /// ready files (Settings → Playback says it beside the budget).
+    /// ready files, kept ones included (Settings → Playback says it beside
+    /// the budget).
     pub async fn held_bytes(&self) -> Result<u64, DbError> {
         let held = sqlx::query_scalar!(
             r#"SELECT IFNULL(SUM(bytes), 0) AS "bytes!: i64" FROM download_files WHERE state = 'ready'"#
@@ -206,20 +251,21 @@ impl Downloads {
         Ok(u64::try_from(held).unwrap_or(0))
     }
 
-    /// Makes room in the budget for a file of about `bytes`, evicting the
-    /// oldest ready files no device is fetching, the oldest by their
-    /// newest ready download: whether it fits, and how many files went.
-    /// None goes unless that's room enough. A file bigger than the whole
-    /// budget fits once `conversions/` holds nothing else.
+    /// Makes room in the budget for a file of about `bytes`, letting kept
+    /// files go first, oldest kept first, then evicting the oldest ready
+    /// files no device is fetching, the oldest by their newest ready
+    /// download: whether it fits, and how many files went. None goes unless
+    /// that's room enough. A file bigger than the whole budget fits once
+    /// `conversions/` holds nothing else.
     pub(super) async fn make_room(&self, bytes: u64) -> Result<(bool, usize), DbError> {
         let budget = self.inner.playback.settings().conversions_budget();
         let fits = |held: u64| held == 0 || held.saturating_add(bytes) <= budget;
         let files = sqlx::query!(
-            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64",
+            r#"SELECT f.id AS "id!: Uuid", IFNULL(f.bytes, 0) AS "bytes!: i64", f.kept IS NOT NULL AS "kept!: bool",
                       EXISTS (SELECT 1 FROM downloads d WHERE d.file_id = f.id AND d.state = 'collecting'
                           AND d.fetched >= ?1) AS "fetching!: bool"
                FROM download_files f WHERE f.state = 'ready'
-               ORDER BY IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id
+               ORDER BY f.kept IS NULL, f.kept, IFNULL((SELECT MAX(d.ready) FROM downloads d WHERE d.file_id = f.id
                                     AND d.state IN ('ready', 'collecting')), f.ready), f.id"#,
             self.now().saturating_sub(FETCHING_MS)
         )
@@ -236,12 +282,35 @@ impl Downloads {
         }
         let mut went = 0;
         for file in files.iter().filter(|f| !f.fetching) {
-            if let Some(freed) = self.evict(file.id).await? {
+            let freed = if file.kept { self.drop_kept(file.id).await? } else { self.evict(file.id).await? };
+            if let Some(freed) = freed {
                 went += 1;
                 held = held.saturating_sub(freed);
                 if fits(held) {
                     return Ok((true, went));
                 }
+            }
+        }
+        Ok((false, went))
+    }
+
+    /// Whether the data folder's disk has at least `wanted` room once
+    /// `adding` more bytes are written there, letting kept files go, oldest
+    /// kept first, until it does or none is left; and how many went.
+    pub(super) async fn room_for(&self, adding: u64, wanted: Room) -> Result<(bool, usize), DbError> {
+        if self.room(adding).await >= wanted {
+            return Ok((true, 0));
+        }
+        let kept: Vec<Uuid> = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM download_files WHERE kept IS NOT NULL ORDER BY kept, id"#
+        )
+        .fetch_all(self.db().read())
+        .await?;
+        let mut went = 0;
+        for file in kept {
+            went += usize::from(self.drop_kept(file).await?.is_some());
+            if self.room(adding).await >= wanted {
+                return Ok((true, went));
             }
         }
         Ok((false, went))
@@ -257,9 +326,14 @@ impl Downloads {
     /// first.
     pub(super) async fn room_after(&self, adding: u64, freeing: u64) -> Room {
         let folder = self.inner.folder.clone();
+        let measure = self.inner.disk.get().cloned();
         // Before its first file, the data folder it's in.
         let space = tokio::task::spawn_blocking(move || {
-            folder.ancestors().find(|p| p.exists()).and_then(machine::free_and_total)
+            let path = folder.ancestors().find(|p| p.exists())?;
+            match measure {
+                Some(measure) => measure(path),
+                None => machine::free_and_total(path),
+            }
         })
         .await
         .ok()
