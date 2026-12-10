@@ -16,7 +16,19 @@ import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
 import { episodeCode } from "../shows/episodes";
 import { Face } from "../signin/Face";
-import { announce, AskFirst, Button, cx, EmptyState, Icon, MenuButton, Switch, type IconName, Segmented, usePageTitle } from "../ui";
+import {
+  announce,
+  AskFirst,
+  Button,
+  cx,
+  EmptyState,
+  Icon,
+  MenuButton,
+  Switch,
+  type IconName,
+  Segmented,
+  usePageTitle,
+} from "../ui";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";

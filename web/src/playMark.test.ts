@@ -26,27 +26,41 @@ function selectors(list: string): string[] {
   return [...found, run.trim()];
 }
 
-/** Whether a border's value draws none: "0", "none", "0px 0", "0 none !important". */
+/** Whether a border's value draws none: a width of 0 or a style of none ("0", "0 solid transparent", "none"). */
 function none(value: string): boolean {
-  const parts = value
+  return value
     .replace(/!important$/, "")
     .trim()
-    .split(/\s+/);
-  return parts.every((part) => /^(0([a-z]+)?|none)$/.test(part));
+    .split(/\s+/)
+    .some((part) => /^(0([a-z]+)?|none)$/.test(part));
 }
 
 test("each round play mark drops the plain mark's borders", () => {
   const round = new Set<string>();
-  const borderless = new Set<string>();
+  // Each mark's borders, in the order they're declared: the plain mark's
+  // (`border-block`, `border-left`) dropped by `border` at once or side by side.
+  const sides = new Map<string, Map<string, boolean>>();
   for (const sheet of sheets) {
     for (const d of declarations(readFileSync(here + sheet, "utf8"))) {
       for (const selector of selectors(d.within.at(-1) ?? "")) {
         if (!/\.play-mark$/.test(selector) || selector === ".play-mark") continue;
         if (d.property === "border-radius") round.add(`${sheet}: ${selector}`);
-        if (/^border(-width)?$/.test(d.property) && none(d.value)) borderless.add(`${sheet}: ${selector}`);
+        const mark = `${sheet}: ${selector}`;
+        const side = /^border(-(block|inline|top|bottom|left|right))?(-width)?$/.exec(d.property);
+        if (!side) continue;
+        const kept = sides.get(mark) ?? new Map<string, boolean>();
+        sides.set(mark, kept);
+        const off = none(d.value);
+        if (side[2] === undefined) for (const s of ["block", "left", "right", "inline"]) kept.set(s, off);
+        else kept.set(side[2], off);
       }
     }
   }
   expect(round.size).toBeGreaterThan(1);
-  for (const mark of round) expect(borderless.has(mark), mark).toBe(true);
+  for (const mark of round) {
+    const kept = sides.get(mark);
+    // The plain mark's borders: top and bottom, and left.
+    expect(kept?.get("block") && kept.get("left"), mark).toBe(true);
+    expect([...(kept?.values() ?? [])].every(Boolean), mark).toBe(true);
+  }
 });
