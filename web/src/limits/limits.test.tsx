@@ -306,7 +306,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   expect(age.textContent).toContain("Change it in Age limit");
   // On its own tab, a line goes to its section, which takes focus.
   await userEvent.click(age);
-  expect(document.activeElement?.textContent).toBe("Age limit");
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Age limit"));
   // What Kids can do: its lines lead to the Can do tab, and their section.
   const can = within(panel).getByRole("list", { name: "What Kids can do" });
   await userEvent.click(within(can).getByRole("link", { name: /^Downloads on any device\./ }));
@@ -486,7 +486,7 @@ test("a profile under an age limit can't manage downloads, and chooses how long 
 /** A phone's width, as the page asks for it. */
 function onPhone() {
   vi.stubGlobal("matchMedia", (query: string) => ({
-    matches: query.includes("max-width: 680px"),
+    matches: query.includes("max-width: 899px") || query.includes("max-width: 680px"),
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},

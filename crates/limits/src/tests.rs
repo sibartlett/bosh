@@ -472,6 +472,8 @@ fn the_age_line_says_the_age_once_however_the_limit_is_set() {
         said(Some(AgeLimit::Birthday { month: 3, year: 2017 })),
         "Works rated for age 9 and under (PG in the UK). Goes up with Robin's birthday: 10 on March 1, 2027, and the limit ends at 21."
     );
+    // Of ratings for the same age, the plain one.
+    assert_eq!(age(20), "Works rated for age 20 and under (18 in the UK).");
     // Without the server's country, the age alone.
     assert_eq!(age_line(Some(AgeLimit::Age { age: 9 }), None).render("en"), "Works rated for age 9 and under.");
 }

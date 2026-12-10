@@ -13,12 +13,7 @@ import { count } from "../format";
 import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
 import { useLiveSeesLine } from "../live/LiveLimits";
 import { useDownloadsSeesLine } from "./DownloadsPart";
-import {
-  checkQuery,
-  limitsQuery,
-  seesQuery,
-  type CheckedWork,
-} from "./data";
+import { checkQuery, limitsQuery, seesQuery, type CheckedWork } from "./data";
 import { partId, type Part } from "./LimitsEditor";
 import { goOnArrival, tabHref, toSection, useStacked, type LimitsTab } from "./tabs";
 
@@ -160,18 +155,14 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
         {sees.data && (
           <>
             <Lines lines={ours} where={where} onGo={going} />
-            {within && (
-              <div className="flex flex-col gap-2 border-t border-line pt-3">
-                <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main: within.name })}</p>
-                <Lines lines={within.lines} />
-              </div>
-            )}
+            {within && <Within main={within.name} lines={within.lines.filter((line) => !canDo(line))} />}
             {does.length > 0 && (
               <div className="flex flex-col gap-2 border-t border-line pt-4">
                 <h3 id={`${id}-can`} className="text-sm font-semibold text-ink">
                   {t("sees.canDo", { name })}
                 </h3>
                 <Lines lines={does} where={where} onGo={going} labelledBy={`${id}-can`} />
+                {within && <Within main={within.name} lines={within.lines.filter(canDo)} />}
               </div>
             )}
           </>
@@ -179,6 +170,18 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
         <Check profile={profile} name={name} />
       </div>
     </aside>
+  );
+}
+
+/** The main profile's lines in one of the groups, which come first; not changed here. */
+function Within({ main, lines }: { main: string; lines: PanelLine[] }) {
+  const { t } = useTranslation("limits");
+  if (lines.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3">
+      <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main })}</p>
+      <Lines lines={lines} />
+    </div>
   );
 }
 
@@ -222,7 +225,8 @@ function Lines({
                 onGo?.();
                 if (here) {
                   event.preventDefault();
-                  toSection(section);
+                  // Once a phone's panel has closed above it, so the section stays in view.
+                  requestAnimationFrame(() => toSection(section));
                 } else goOnArrival(to, section);
               }}
               className="group -mx-2 flex items-start gap-2.5 rounded-sm px-2 py-1 text-sm text-ink no-underline hover:bg-well"

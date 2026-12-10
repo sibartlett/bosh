@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { NavLink, useLocation } from "react-router";
-import { useMediaQuery, PHONE } from "../ui";
+import { useMediaQuery } from "../ui";
 import { useTvMode } from "../shell/tv";
 
 export type LimitsTab = "sees" | "can-do" | "profile";
@@ -40,9 +40,12 @@ export function LimitsTabs({ base, name }: { base: string; name: string }) {
   );
 }
 
+/** Where the editor and its panel take one column (DESIGN.md#the-limits-editor): below 900px. */
+const NARROW = "(max-width: 899px)";
+
 /** One column, the panel over the editor: a phone, but never a TV, which keeps the desk's layout. */
 export function useStacked(): boolean {
-  const phone = useMediaQuery(PHONE);
+  const phone = useMediaQuery(NARROW);
   const tv = useTvMode();
   return phone && !tv;
 }

@@ -6,7 +6,7 @@
 // Narrow, never widen: under a main profile with limits, the editor opens
 // saying so, and choices past them are grayed out, not hidden.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure, type Library } from "../api";
 import { count, date } from "../format";
@@ -78,6 +78,10 @@ const partOf: Record<string, Part> = {
   live_tv: "live",
 };
 
+/** A part's refused change, for each profile, answered once its tab had gone (each tab is a page of its own). */
+const refusedAway = new Map<string, { part: Part | null; error: unknown }>();
+const sees: Part[] = ["libraries", "age", "labels"];
+
 /** The editor's tab, given its profile's id and name; `admin` says who's setting them. */
 export function LimitsEditor(props: { profile: string; name: string; admin: boolean; tab: EditorTab }) {
   const { t } = useTranslation(["limits", "common"]);
@@ -138,7 +142,21 @@ function Editor(props: {
   // What's shown: what was last changed here, ahead of the server's answer.
   const [draft, setDraft] = useState<Limits | null>(null);
   const [saved, setSaved] = useState<Part | null>(null);
-  const [failedAt, setFailedAt] = useState<{ part: Part | null; error: unknown } | null>(null);
+  // A change refused after its tab had gone says so here: beside its part, or above them on the other tab.
+  const [failedAt, setFailedAt] = useState<{ part: Part | null; error: unknown } | null>(() => {
+    const away = refusedAway.get(props.profile);
+    refusedAway.delete(props.profile);
+    if (!away) return null;
+    const here = away.part !== null && sees.includes(away.part) === (props.tab === "sees");
+    return { part: here ? away.part : null, error: away.error };
+  });
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   // Saves not yet answered: the draft stands until the last is.
   const waiting = useRef(0);
   const top = info.within?.limits ?? null;
@@ -173,7 +191,9 @@ function Editor(props: {
       setDraft(null);
       setSaved(null);
       const field = error instanceof Failure ? Object.keys(error.fields)[0] : undefined;
-      setFailedAt({ part: (field && partOf[field]) || (aboutFields(error) ? part : null), error });
+      const at = { part: (field && partOf[field]) || (aboutFields(error) ? part : null), error };
+      if (shown.current) setFailedAt(at);
+      else refusedAway.set(props.profile, at);
     },
     onSettled: () => {
       waiting.current -= 1;

@@ -3,7 +3,7 @@
 //! or not ("Check a title"). The words are keys of the server's catalogs,
 //! written in the request's language by the API.
 
-use catalog::ratings::{AGE_AT_MOST, limit_age, rating_for};
+use catalog::ratings::{AGE_AT_MOST, limit_age, ratings_of};
 use catalog::{AGE_EXEMPT, Library, WorkChecked};
 use i18n::Text;
 use uuid::Uuid;
@@ -128,7 +128,7 @@ fn age_words(age: Option<&AgeLimit>, now: Month, name: &str, server: Option<&str
                 .with("age", years),
         };
     }
-    let said = server.and_then(|c| rating_for(c, years).map(|r| (c, r))).filter(|(_, r)| !names_age(r, years));
+    let said = server.and_then(|c| plain_rating(c, years).map(|r| (c, r))).filter(|(_, r)| !names_age(r, years));
     let text = match (years, said) {
         (0, None) => Text::new("limits.sees.allAges"),
         (0, Some((country, rating))) => {
@@ -155,6 +155,15 @@ fn age_words(age: Option<&AgeLimit>, now: Month, name: &str, server: Option<&str
             .with("most", AGE_AT_MOST),
         None => text,
     }
+}
+
+/// `country`'s rating for `age`: the first listed of the oldest at or under
+/// it, so the plain one ("18", not "R18"), as the table lists the plain
+/// first.
+fn plain_rating(country: &str, age: u8) -> Option<String> {
+    let fits: Vec<_> = ratings_of(country).into_iter().filter(|o| o.age <= age).collect();
+    let oldest = fits.iter().map(|o| o.age).max()?;
+    fits.into_iter().find(|o| o.age == oldest).map(|o| o.rating)
 }
 
 /// Whether a rating's name carries `age` as a number of its own ("15",
