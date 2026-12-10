@@ -4,7 +4,7 @@
 // its menu: the size, who it's for, audio and subtitles, then Download; or,
 // once asked for, where it is and what can be done.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type WorkDetail } from "../api";
@@ -20,7 +20,6 @@ import {
   devicesQuery,
   downloadsQuery,
   estimate,
-  forHere,
   keepers,
   longName,
   plainName,
@@ -131,21 +130,42 @@ const hereFirst = <T,>(list: T[], mine: (x: T) => boolean, keeps: boolean): T[] 
   keeps ? [...list.filter(mine), ...list.filter((x) => !mine(x))] : list;
 
 /**
- * The profile's downloads of `work`, as its menu lists them: one per
- * device (the one there, else one under way, else a failed one), this device's
- * first where it keeps them.
+ * Which of one device's downloads of a work shows, as this device sees
+ * them (a copy kept here before the server hears of it counts as there):
+ * the one there, else one under way, else a failed one.
  */
-/** Which of one device's downloads of a work the menu shows: the one there, else one under way, else a failed one. */
-const rank = (d: Download) => (d.state === "on_device" ? 2 : d.state === "failed" ? 0 : 1);
+const rank = (s: Seen) => (s.shown === "on_device" ? 2 : s.shown === "failed" ? 0 : 1);
 
-export function downloadsOf(work: string, list: Download[] | undefined, keeps: boolean): Download[] {
-  const byDevice = new Map<string, Download>();
-  for (const d of list ?? []) {
-    if (d.work !== work) continue;
-    const had = byDevice.get(d.device);
-    if (!had || rank(d) > rank(had)) byDevice.set(d.device, d);
+/**
+ * The best of each device's downloads, as this device sees them, by
+ * `key` (a device, or a device and a work): first listed where two rank
+ * the same.
+ */
+function bestOf(list: Download[], here: Here, key: (d: Download) => string): Seen[] {
+  const best = new Map<string, Seen>();
+  for (const d of list) {
+    const s = seen(d, here);
+    const had = best.get(key(d));
+    if (!had || rank(s) > rank(had)) best.set(key(d), s);
   }
-  return hereFirst([...byDevice.values()], (d) => forHere(d), keeps);
+  return [...best.values()];
+}
+
+/**
+ * The profile's downloads of `work`, as its menu lists them: one per
+ * device (the one there, else one under way, else a failed one), this
+ * device's first where it keeps them.
+ */
+export function downloadsOf(work: string, list: Download[] | undefined, here: Here, keeps: boolean): Seen[] {
+  return hereFirst(
+    bestOf(
+      (list ?? []).filter((d) => d.work === work),
+      here,
+      (d) => d.device,
+    ),
+    (s) => s.mine,
+    keeps,
+  );
 }
 
 /**
@@ -201,6 +221,7 @@ function useControlMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const toAnother = useCallback(() => setChoosing(true), []);
   const shut = () => {
     setOpen(false);
     setChoosing(false);
@@ -216,7 +237,7 @@ function useControlMenu() {
       setOpen(true);
       setChoosing(empty);
     },
-    toAnother: () => setChoosing(true),
+    toAnother,
     /** Closed from inside it: focus goes back to its button. */
     close: () => {
       shut();
@@ -244,7 +265,7 @@ export function FilmDownload({ work }: { work: WorkDetail }) {
   const access = useAccess();
   const { list, devices, here } = useDownloads(access.shows);
   if (!access.shows || !work.copies.some((c) => c.available)) return null;
-  const of = downloadsOf(work.id, list, access.here).map((d) => seen(d, here));
+  const of = downloadsOf(work.id, list, here, access.here);
   const subject: Subject = {
     kind: "film",
     title: work.title,
@@ -268,7 +289,7 @@ export function RecordingDownload(props: { work: string; title: string; duration
   const access = useAccess();
   const { list, devices, here } = useDownloads(access.shows);
   if (!access.shows) return null;
-  const of = downloadsOf(props.work, list, access.here).map((d) => seen(d, here));
+  const of = downloadsOf(props.work, list, here, access.here);
   const subject: Subject = {
     kind: "film",
     title: props.title,
@@ -295,7 +316,7 @@ export function EpisodeDownload(props: { show: string; season: number; episode: 
   const { list, devices, here } = useDownloads(access.shows);
   const { episode } = props;
   if (!access.shows || !episode.available || episode.state === "missing" || episode.state === "to_air") return null;
-  const of = downloadsOf(episode.id, list, access.here).map((d) => seen(d, here));
+  const of = downloadsOf(episode.id, list, here, access.here);
   const subject: Subject = {
     kind: "episode",
     title: `${props.code} · ${episode.title}`,
@@ -316,11 +337,7 @@ export function useEpisodeDownloadWords(episode: string): { text: string; shown:
   const access = useAccess();
   const { list, devices, here } = useDownloads(access.shows);
   if (!access.shows) return null;
-  const said = controlWords(
-    downloadsOf(episode, list, access.here).map((d) => seen(d, here)),
-    devices,
-    here.free,
-  );
+  const said = controlWords(downloadsOf(episode, list, here, access.here), devices, here.free);
   if (!said) return null;
   const w = said.words;
   return { text: w.pct !== null ? `${w.label} ${w.pct}%` : w.label, shown: said.shown };
@@ -348,32 +365,31 @@ export interface SeasonShare {
 /** Each device's share of a season, this device's first where it keeps them, then as the server lists them. */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
   const works = new Set(eps.map((e) => e.id));
+  // Each episode's best on each device, as a title's menu has it.
+  const best = bestOf(
+    (list ?? []).filter((d) => works.has(d.work)),
+    here,
+    (d) => `${d.device} ${d.work}`,
+  );
   const shares = new Map<string, SeasonShare>();
-  const failed: Download[] = [];
-  for (const d of list ?? []) {
-    if (!works.has(d.work)) continue;
+  for (const s of best) {
+    const d = s.download;
+    if (s.shown === "failed") continue;
     const share = shares.get(d.device) ?? {
       device: d.device,
-      mine: forHere(d),
+      mine: s.mine,
       downloads: [],
       failed: [],
       done: 0,
       coming: 0,
     };
-    if (d.state === "failed") {
-      failed.push(d);
-      continue;
-    }
-    if (share.downloads.some((x) => x.work === d.work)) continue;
     share.downloads.push(d);
-    if (seen(d, here).shown === "on_device") share.done++;
+    if (s.shown === "on_device") share.done++;
     else share.coming++;
     shares.set(d.device, share);
   }
-  for (const d of failed) {
-    const share = shares.get(d.device);
-    if (share && !share.downloads.some((x) => x.work === d.work)) share.failed.push(d);
-  }
+  // A failed one with none better on its device goes when the rest are asked for there.
+  for (const s of best) if (s.shown === "failed") shares.get(s.download.device)?.failed.push(s.download);
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
 
@@ -382,7 +398,12 @@ export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, h
  * share ("3 of 6 downloaded"); else one other device's ("3 of 6 on iPad",
  * "On iPad"), or how many; else Download season 5.
  */
-function seasonWords(shares: SeasonShare[], count: number, number: number, devices: DownloadDevice[] | undefined) {
+export function seasonWords(
+  shares: SeasonShare[],
+  count: number,
+  number: number,
+  devices: DownloadDevice[] | undefined,
+) {
   // This device's share wherever the server lists it, else the one other device's.
   const first = shares.find((x) => x.mine) ?? (shares.length === 1 ? shares[0] : undefined);
   if (!shares.length)
@@ -468,6 +489,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               devices={devices}
               here={here}
               skip={shares.map((x) => x.device)}
+              onShown={menu.toAnother}
               onClose={menu.close}
             />
           ))}
@@ -530,6 +552,7 @@ function ControlMenu(props: {
               devices={props.devices}
               here={props.here}
               skip={of.map((s) => s.download.device)}
+              onShown={menu.toAnother}
               onClose={menu.close}
             />
           ))}
@@ -603,11 +626,15 @@ function Chooser(props: {
   here: Here;
   /** The devices it's on or coming to already, left out of For; with any, it was opened from the menu's list. */
   skip?: string[];
+  /** Shown: the menu keeps it, as what it sends comes into the list (for the ask that may follow). */
+  onShown?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation("downloads");
   const { subject } = props;
   const access = useAccess();
+  const shown = props.onShown;
+  useEffect(() => shown?.(), [shown]);
   const client = useQueryClient();
   const heading = useId();
   const detail = useQuery({ ...workQuery(subject.detail) });
@@ -616,11 +643,13 @@ function Chooser(props: {
   const [refusal, setRefusal] = useState<string | null>(null);
   // For: this device where it keeps this profile's downloads, then, sending, the others it may download to. Never "any device".
   // As it opened: downloads arriving meanwhile (its own, once sent) don't change For under it.
-  const [skip] = useState(() => props.skip ?? []);
+  // Where it's on or coming to, as now: but not the device it has just sent one to, so For holds still under the ask.
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const skip = (props.skip ?? []).filter((x) => x !== sentTo);
   const targets = useTargets(props.devices, skip);
   // Opened in place of the menu's list: focus goes to the size chosen, as when a menu opens.
   const form = useRef<HTMLFormElement>(null);
-  const fromList = skip.length > 0;
+  const [fromList] = useState(() => (props.skip ?? []).length > 0);
   // Once the copy's sizes are known, so the size focused isn't one that then goes.
   const loaded = !detail.isPending;
   useEffect(() => {
@@ -693,6 +722,7 @@ function Chooser(props: {
           },
         }),
       );
+      setSentTo(device);
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (device === me) void checkIn();
       const whom = device === me ? t("forThis") : shortName(device, props.devices);
@@ -1026,9 +1056,10 @@ function Entry(props: {
     setProblem(null);
     try {
       await what();
-      await client.invalidateQueries({ queryKey: ["downloads"] });
+      // Closed first: the list refreshed under an open menu would draw the chooser for a moment.
       props.onClose();
       announce(said);
+      await client.invalidateQueries({ queryKey: ["downloads"] });
     } catch (error) {
       setProblem(error as Error);
     } finally {

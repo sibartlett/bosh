@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler } from "../testing";
 import type { Here } from "./collector";
-import { controlWords, downloadsOf, seasonShares } from "./Control";
+import { controlWords, downloadsOf, seasonShares, seasonWords } from "./Control";
 import { seen, type Download, type DownloadDevice } from "./data";
 import { deviceId } from "../profile";
 
@@ -80,8 +80,9 @@ describe("the control's words", () => {
     const of = downloadsOf(
       "w1",
       [download("x1", MAC, "on_device"), download("x2", deviceId(), "converting", { progress: 0.4 })],
+      nothingHere,
       true,
-    ).map((d) => seen(d, nothingHere));
+    );
     expect(of.map((s) => s.download.id)).toEqual(["x2", "x1"]);
     const said = controlWords(of, twins, null);
     expect(said?.words.label).toBe("Converting");
@@ -96,8 +97,11 @@ describe("the control's words", () => {
   });
 
   it("say another device's download over this device's failed one", () => {
-    const of = downloadsOf("w1", [download("x1", deviceId(), "failed"), download("x2", IPAD, "on_device")], true).map(
-      (d) => seen(d, nothingHere),
+    const of = downloadsOf(
+      "w1",
+      [download("x1", deviceId(), "failed"), download("x2", IPAD, "on_device")],
+      nothingHere,
+      true,
     );
     expect(controlWords(of, twins, null)?.words.label).toBe("On iPad");
     expect(controlWords(of.slice(0, 1), twins, null)?.words.label).toBe("Download failed");
@@ -109,9 +113,53 @@ describe("a work's downloads in its menu", () => {
     const of = downloadsOf(
       "w1",
       [download("x1", IPAD, "failed"), download("x2", IPAD, "queued"), download("x3", MAC, "failed")],
+      nothingHere,
       false,
     );
-    expect(of.map((d) => d.id)).toEqual(["x2", "x3"]);
+    expect(of.map((s) => s.download.id)).toEqual(["x2", "x3"]);
+  });
+
+  it("show the copy that's there over a newer one asked for, as this device sees it", () => {
+    // Collected here before the server heard: there, though the server still says collecting.
+    const here = { ...nothingHere, all: [{ id: "x2", state: "on_device", bytes: 1 } as never] };
+    const of = downloadsOf(
+      "w1",
+      [download("x1", deviceId(), "queued"), download("x2", deviceId(), "collecting")],
+      here,
+      true,
+    );
+    expect(of.map((s) => [s.download.id, s.shown])).toEqual([["x2", "on_device"]]);
+  });
+});
+
+describe("a season's words", () => {
+  const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
+  it("take this device's share wherever it's listed", () => {
+    const shares = seasonShares(
+      [ep("e1"), ep("e2")],
+      [download("x1", IPAD, "on_device", { work: "e1" }), download("x2", deviceId(), "queued", { work: "e1" })],
+      nothingHere,
+      false,
+    );
+    expect(shares[1]!.mine).toBe(true);
+    expect(seasonWords(shares, 2, 5, twins).text).toBe("0 of 2 downloaded");
+  });
+
+  it("say On 2 devices only once each device has all of it", () => {
+    const of = (e2: Download["state"]) =>
+      seasonShares(
+        [ep("e1"), ep("e2")],
+        [
+          download("x1", IPAD, "on_device", { work: "e1" }),
+          download("x2", IPAD, "on_device", { work: "e2" }),
+          download("x3", MAC, "on_device", { work: "e1" }),
+          ...(e2 === "on_device" ? [download("x4", MAC, "on_device", { work: "e2" })] : []),
+        ],
+        nothingHere,
+        false,
+      );
+    expect(seasonWords(of("on_device"), 2, 5, twins).text).toBe("On 2 devices");
+    expect(seasonWords(of("queued"), 2, 5, twins).text).toBe("For 2 devices");
   });
 });
 
