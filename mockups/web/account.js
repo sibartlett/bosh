@@ -364,7 +364,7 @@
     const tab = H.use(id, slug, `#account/profiles/${id}`);
     return `${head(p.name, "", ["#account/profiles", "Profiles"])}
       ${H.tabsNav(id)}
-      <div class="limits-page">
+      <div class="limits-page" data-tab="${tab || "sees"}">
         <div class="limits-main">${tab === "profile" ? `${nameBlock}${pinBlock}${removing}` : `<div id="lim-host">${H.editor(id)}</div>`}</div>
         <div class="limits-side" id="seen-panel-host">${H.seenPanel(id)}</div>
       </div>`;
@@ -1149,8 +1149,8 @@
     <a href="#account/profile">Profile</a>
     <a href="#account/profile/appearance">Profile: Appearance (theme and fonts)</a>
     <a href="#account/profiles">Profiles of the account</a>
-    <a href="#account/profiles/kids">A profile's limits, as the main profile: What Kids sees</a>
-    <a href="#account/profiles/robin/can-do">A profile's limits: What Robin can do</a>
+    <a href="#account/profiles/kids">A profile's limits, as the main profile: Sees</a>
+    <a href="#account/profiles/robin/can-do">A profile's limits: Can do (Robin)</a>
     <a href="#account/profiles/robin/profile">A profile's limits: Profile (name, PIN, removing)</a>
     <a href="#account/sign-in">Sign-in: password and two-step</a>
     <a href="#account/sessions">Sessions</a>

@@ -2656,17 +2656,12 @@ body.is-restoring {
   .seen-panel:not(.is-open) .seen-more {
     display: none;
   }
+  /* Only on Sees: elsewhere the count isn't about the tab */
+  html:not(.tv) .limits-page:not([data-tab="sees"]) .limits-side {
+    display: none;
+  }
   .seen-line .seen-go {
     opacity: 1;
-  }
-}
-@media (max-width: 680px) {
-  .lim-tabs.section-links a {
-    white-space: normal;
-    text-wrap: balance;
-    text-align: center;
-    line-height: 1.25;
-    padding-block: 6px;
   }
 }
 /* A switch's hint sits right under its label */

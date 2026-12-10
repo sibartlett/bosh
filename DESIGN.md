@@ -2311,18 +2311,19 @@ for an account's main profile (`#account/profiles/kids`): the same editor
 in both. Every change saves on its own and says "Saved".
 
 - **Three tabs** under the title (and under an administrator's role line),
-  in the section-links style of Downloads and Activity,
-  named with the profile's name:
-  - **What Kids sees** (the profile's own address): Libraries, Age limit
-    and Labels. The page opens here, a new profile's too.
-  - **What Kids can do** (`/can-do`): Playing (streams, away from home,
+  in the section-links style of Downloads and Activity. Their names are
+  short, as the title names the profile; the tab list's label carries
+  the name for screen readers ("Kids' limits"):
+  - **Sees** (the profile's own address): Libraries, Age limit and
+    Labels. The page opens here, a new profile's too.
+  - **Can do** (`/can-do`): Playing (streams, away from home,
     conversion, subtitles), Downloads and Live TV.
   - **Profile** (`/profile`): Name, PIN and Removing on Account →
     Profiles; Role, PIN and Deleting for an administrator.
 
   Each tab is its own address, so it can be linked to and Back steps
   between them; arriving on one goes to the top. On a phone the three share
-  the width, each label wrapping to two balanced lines where it must. The
+  the width, each on one line. The
   notice of a main profile's limits ("Priya's own limits are as far as Mila
   can go") heads both limit tabs.
 - **One page, no tabs**, where there are no limits: an administrator's
@@ -2373,6 +2374,16 @@ focus stays on it). The lists are
   tabs' two groups: what it sees under the count, then, under a `line`
   rule and a small **What Kids can do** heading, playing, downloads and
   Live TV.
+- **The age line says the age once.** Set by a rating, it names the
+  rating and its country, and the age only where the rating's name
+  doesn't carry it: "Works rated up to 15 in the UK.", "Works rated up
+  to R in the US, about age 17.", "Works rated up to U in the UK, for all
+  ages.". Set by an age or a birthday, it gives the age, and the server's
+  rating for it where that's a name, not the same number: "Works rated
+  for age 9 and under (PG in the UK).", "Works rated for age 15 and
+  under."; a birthday adds when it goes up ("Goes up with Kids' birthday:
+  10 on March 1, 2027, and the limit ends at 21."). No limit: "Every age
+  rating."
 - **Each sentence links to where it's changed**: its tab, then its
   section, which takes focus (the age and unrated lines go to Age limit,
   the label lines to Labels, and so on). On its own tab it only moves to
@@ -2410,8 +2421,9 @@ focus stays on it). The lists are
   counts and a disclosure that opens its groups (up to 200 shown; find
   narrows them). The summary names three groups and counts the rest:
   "Live TV: only US Sport, UK News, Kids and 9 more groups".
-- **On a phone** (one column, below 900px), What Kids sees sits between
-  the tabs and the tab's sections, closed to its heading, the count and
+- **On a phone** (one column, below 900px), What Kids sees shows on Sees
+  only (on Can do and Profile its count isn't about the tab), between the
+  tabs and the sections, closed to its heading, the count and
   the bar, with **More** (a disclosure button, quiet, a chevron) at the
   heading's end. More opens the sentences and Check a title in place;
   open or closed is remembered for the visit. A sentence's link closes
@@ -4620,10 +4632,10 @@ What the mockup uses, and the rules for the client:
   danger stays for real failures.
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
-- **The limits editor in three tabs** (What … sees, What … can do,
-  Profile), each line of What … sees linking to its tab and section, and
-  on phones the panel closed to its count with More (LE1, in place of the
-  jump list).
+- **The limits editor in three tabs** (Sees, Can do, Profile), each line
+  of What … sees linking to its tab and section, and on phones the panel
+  closed to its count with More, on Sees only (LE1, in place of the jump
+  list).
 - **Backups** has no second "Backups" heading, and a row doesn't repeat
   its group's name (Daily, Weekly).
 - **More like this in a library**, on unavailable and Nothing here, is a

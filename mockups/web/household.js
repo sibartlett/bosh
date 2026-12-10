@@ -460,6 +460,22 @@
     const r = [...systems[country].ratings].reverse().find((x) => x[1] <= age);
     return r ? `${r[0]} in ${systems[country].short}` : "";
   }
+  // The age limit in one line, saying the age once. A rating says the rating
+  // it was set by, and the age only where the rating's name doesn't carry it
+  // ("up to R in the US, about age 17"; "up to 15 in the UK"). An age or a
+  // birthday says the age, and the server's rating for it where that's a
+  // name, not the same number ("age 9 and under (PG in the UK)").
+  const namesAge = (rating, age) => new RegExp(`(^|\\D)${age}(\\D|$)`).test(rating);
+  function ageLine(l, name, age) {
+    if (l.age.how === "rating") {
+      const r = l.age.rating;
+      return `Works rated up to ${r} in ${systems[l.age.country].short}${namesAge(r, age) ? "" : age ? `, about age ${age}` : ", for all ages"}.`;
+    }
+    const eq = ratingFor(age),
+      said = age ? `Works rated for age ${age} and under` : "Works rated for all ages only";
+    const line = `${said}${eq && !namesAge(eq.split(" in ")[0], age) ? ` (${eq})` : ""}.`;
+    return l.age.how === "birthday" ? `${line} Goes up with ${possessive(name)} birthday: ${birthdayNext(l)}` : line;
+  }
   // The most a profile may have: its account's main profile's limits, or none.
   function ceilingOf(id) {
     const p = profiles[id];
@@ -665,16 +681,7 @@
     ]);
     if (age === null) lines.push(["age", "Every age rating."]);
     else {
-      const how =
-        l.age.how === "birthday"
-          ? ` Goes up with ${possessive(name)} birthday: ${birthdayNext(l)}`
-          : l.age.how === "rating"
-            ? ` That's ${l.age.rating} in ${systems[l.age.country].short}.`
-            : "";
-      lines.push([
-        "age",
-        `Works rated for ${age ? `age ${age} and under` : "all ages only"} (${ratingFor(age)}).${how}`,
-      ]);
+      lines.push(["age", ageLine(l, name, age)]);
       lines.push([
         "unrated",
         l.unrated
@@ -810,9 +817,9 @@
   // profile's own, the others after it. Profile holds Name (or Role), PIN
   // and removing, drawn by the page; the other two are the editor's.
   const TABS = [
-    ["", (n) => `What ${n} sees`],
-    ["can-do", (n) => `What ${n} can do`],
-    ["profile", () => "Profile"],
+    ["", "Sees"],
+    ["can-do", "Can do"],
+    ["profile", "Profile"],
   ];
   const tabOf = (slug) => (TABS.some(([t]) => t === slug) ? slug : "");
   let current = null, // the profile being edited
@@ -822,7 +829,7 @@
   function tabsNav(id) {
     const name = profiles[id].name;
     return `<nav class="section-links lim-tabs" aria-label="${esc(possessive(name))} limits">${TABS.map(
-      ([t, label]) => `<a href="${tabHref(t)}"${t === tab ? ' aria-current="page"' : ""}>${esc(label(name))}</a>`,
+      ([t, label]) => `<a href="${tabHref(t)}"${t === tab ? ' aria-current="page"' : ""}>${label}</a>`,
     ).join("")}</nav>`;
   }
   // Where each line of the panel is changed: its tab and its section.

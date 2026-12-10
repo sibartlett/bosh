@@ -308,7 +308,7 @@
       return `${head}${flash()}${sub}${roleBlock}${p.role === "admin" ? `<div class="notice trouble">${svg("alert")}<p>Administrators see every library and every rating: limits don't apply. Make ${esc(p.name)} a member to set them.</p></div>` : ""}${pinBlock}${danger}`;
     return `${head}${flash()}${sub}
       ${H.tabsNav(pid)}
-      <div class="limits-page">
+      <div class="limits-page" data-tab="${tab || "sees"}">
         <div class="limits-main">${tab === "profile" ? `${roleBlock}${pinBlock}${danger}` : `<div id="lim-host">${H.editor(pid)}</div>`}</div>
         <div class="limits-side" id="seen-panel-host">${H.seenPanel(pid)}</div>
       </div>`;
@@ -887,7 +887,7 @@
     <a href="#settings/users/a/simon/kids">A profile's limits: Kids (birthday, labels)</a>
     <a href="#settings/users/a/simon/robin">A profile's limits: Robin (a rating)</a>
     <a href="#settings/users/a/priya/mila">Within the main profile's limits: Mila</a>
-    <a href="#settings/users/a/priya/priya/can-do">A main profile: What Priya can do</a>
+    <a href="#settings/users/a/priya/priya/can-do">A main profile: Can do (Priya)</a>
     <a href="#settings/users/a/simon/robin/profile">A profile's limits: Profile (role, PIN, deleting)</a>
     <a href="#settings/users/a/jordan/jordan">An administrator: Jordan (hand over ownership)</a>
     <a href="#settings/users/a/marcus">A disabled account</a>
