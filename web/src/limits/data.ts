@@ -110,7 +110,7 @@ export function nextBirthday(month: number, year: number, now: Month): { at: Dat
 /**
  * The highest rating of a system at or under an age, else its youngest. Of
  * several for the same age, the one whose name carries it ("MA15+" over
- * "M"), else the first listed ("18" over "R18"), as the server picks.
+ * "M"), else the first listed ("C" over "D" in Mexico), as the server picks.
  */
 export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
   if (!system?.ratings.length) return null;

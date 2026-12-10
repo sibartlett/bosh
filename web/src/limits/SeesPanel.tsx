@@ -193,17 +193,15 @@ function Lines({
   lines,
   where,
   onGo,
-  labelledBy,
 }: {
   lines: PanelLine[];
   /** Where each line leads; without it, lines are plain (the main profile's, not changed here). */
   where?: (part: Part) => Where;
   onGo?: () => void;
-  labelledBy?: string;
 }) {
   const { t } = useTranslation("limits");
   return (
-    <ul className="flex flex-col gap-1" aria-labelledby={labelledBy}>
+    <ul className="flex flex-col gap-1">
       {lines.map((line, n) => {
         const part = lineHome[line.kind];
         const icon = <Icon name={lineIcons[line.kind] ?? "info"} className="mt-0.5 size-4 shrink-0 text-ink-soft" />;

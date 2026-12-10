@@ -242,7 +242,7 @@ pub fn limit_age(country: &str, rating: &str) -> Option<u8> {
 /// The highest of `country`'s movie ratings for `age` or younger: a plain
 /// age said as a rating, where the system has one for it. Of several for
 /// the same age, the one whose name carries it ("MA15+" over "M", "18A"
-/// over "R"), else the first listed ("18" over "R18").
+/// over "R"), else the first listed ("C" over "D" in Mexico).
 pub fn rating_for(country: &str, age: u8) -> Option<String> {
     let fits: Vec<RatingOption> = ratings_of(country).into_iter().filter(|o| o.age <= age).collect();
     let oldest = fits.iter().map(|o| o.age).max()?;

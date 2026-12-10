@@ -233,9 +233,7 @@ function Editor(props: {
   };
   const errorIn = (part: Part): string | undefined => {
     if (failedAt?.part !== part || !onThisTab(part)) return undefined;
-    const error = failedAt.error;
-    if (error instanceof Failure) return Object.values(error.fields)[0] ?? error.message;
-    return asError(error).message;
+    return refusal(failedAt.error).message;
   };
   const main = info.within?.name ?? null;
   const topAge = top ? ageOf(top.age, systems, now) : null;
