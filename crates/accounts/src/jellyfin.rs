@@ -383,6 +383,26 @@ impl Accounts {
         Ok(ended)
     }
 
+    /// Ends every Jellyfin token of `account` signed in from the app's
+    /// device `device_id` (as the app names it): its device removed from
+    /// the account's (jellyfin.md#downloads). How many ended.
+    pub async fn end_jellyfin_device(&self, account: Uuid, device_id: &str) -> Result<u64, AccountsError> {
+        let mut tx = self.inner.db.write().await?;
+        let ended = sqlx::query!(
+            "DELETE FROM jellyfin_tokens WHERE account_id = ?1 AND device_id = ?2 COLLATE NOCASE",
+            account,
+            device_id
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        if ended > 0 {
+            self.sign_ins_may_have_ended();
+        }
+        Ok(ended)
+    }
+
     /// Ends the Jellyfin token with id `id`, if there is one.
     pub async fn end_jellyfin_token(&self, id: Uuid) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;

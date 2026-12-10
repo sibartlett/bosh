@@ -1283,7 +1283,8 @@ the native apps. Jellyfin's apps only download files as they are
   as they are, so it's never a target, never checks in or collects a
   converted download and isn't pushed to; it's recorded as the app is
   heard from, can be chosen for a profile's downloads, renamed and
-  removed like the rest, and forgotten only after a year unseen
+  removed like the rest (removing it signs the app out there), and
+  forgotten only after a year unseen
   ([jellyfin.md](jellyfin.md#downloads)).
   - **Removing one**: the person forgets one of their
     devices (`DELETE /api/v1/devices/{id}`). Its downloads end, those

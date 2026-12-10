@@ -13,6 +13,9 @@ ALTER TABLE download_devices ADD COLUMN remove_watched INTEGER NOT NULL DEFAULT 
 -- itself ("Swiftfin"); NULL for a browser. One a profile's downloads may be
 -- limited to, which never collects converted downloads (`keeps` is 0).
 ALTER TABLE download_devices ADD COLUMN app TEXT;
+-- The app's own `DeviceId`, as it signs in with it: removing the device
+-- signs the app out there (jellyfin.md#downloads). NULL for a browser.
+ALTER TABLE download_devices ADD COLUMN app_device_id TEXT;
 
 -- Since when a conversion waits for a disk that can't hold its file even
 -- with every other converted file gone; it fails after a day of it.

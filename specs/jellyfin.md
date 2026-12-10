@@ -631,7 +631,11 @@ Decided by the owner (#567).
   ([accounts.md](accounts.md#limits)).
 - **It is forgotten** as other devices are: unseen for a year, or removed
   by a profile that may manage everyone's downloads, which takes it out of every
-  profile's chosen list. Managers rename it like any other. An account
+  profile's chosen list and signs the app out there, as ending it in
+  Apps and devices does: every Jellyfin sign-in of the account from that
+  `DeviceId` ends, its sessions and socket closed (decided in #568). The
+  `DeviceId` is kept with the device for that alone. Managers rename it
+  like any other. An account
   holds at most as many apps' devices as it does devices that keep
   downloads; past that, the longest unseen not renamed makes way (an app
   reinstalled, or jellyfin-web in a cleared browser, is a new device

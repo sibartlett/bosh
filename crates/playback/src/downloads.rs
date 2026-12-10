@@ -453,6 +453,14 @@ pub enum Reported {
     Failed,
 }
 
+/// A device removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceRemoved {
+    /// A Jellyfin app's own `DeviceId`, for an app's device: to be signed
+    /// out there (jellyfin.md#downloads).
+    pub app_device_id: Option<String>,
+}
+
 /// A download reached by its key, for its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyed {
@@ -739,12 +747,20 @@ impl Downloads {
 
     /// Says a Jellyfin app on a device of `account` was heard from
     /// (jellyfin.md#downloads): `device` is the app's device's id, `app`
-    /// and `name` as it names itself and the device ("Swiftfin", "iPad").
+    /// and `name` as it names itself and the device ("Swiftfin", "iPad"),
+    /// `device_id` its own `DeviceId`, by which removing it signs it out.
     /// Up to [`DEVICES_AT_MOST`] an account, apart from browsers'; past
     /// it, the longest unseen not renamed makes way (an app reinstalled,
     /// or jellyfin-web in a cleared browser, is a new device each time),
     /// and with every one renamed a new one isn't kept.
-    pub async fn app_device(&self, account: Uuid, device: Uuid, app: &str, name: &str) -> Result<(), DownloadError> {
+    pub async fn app_device(
+        &self,
+        account: Uuid,
+        device: Uuid,
+        app: &str,
+        name: &str,
+        device_id: &str,
+    ) -> Result<(), DownloadError> {
         let clean = |s: &str| -> String { s.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect() };
         let (app, name) = (clean(app), clean(name));
         let app = if app.is_empty() { "App".to_owned() } else { app };
@@ -776,15 +792,17 @@ impl Downloads {
             }
         }
         sqlx::query!(
-            "INSERT INTO download_devices (account_id, id, name, keeps, seen, app) VALUES (?1, ?2, ?3, 0, ?4, ?5)
+            "INSERT INTO download_devices (account_id, id, name, keeps, seen, app, app_device_id)
+             VALUES (?1, ?2, ?3, 0, ?4, ?5, ?6)
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, seen = excluded.seen,
-                 app = excluded.app
+                 app = excluded.app, app_device_id = excluded.app_device_id
              WHERE download_devices.app IS NOT NULL",
             account,
             device,
             shown,
             now,
-            app
+            app,
+            device_id
         )
         .execute(&mut *tx)
         .await?;
@@ -929,16 +947,17 @@ impl Downloads {
     /// downloads end, those under way canceled and those on it to go at
     /// its next check-in, when it's added again as a new device (with its
     /// own name, removing nothing once watched).
-    pub async fn remove_device(&self, account: Uuid, device: Uuid) -> Result<(), DownloadError> {
+    pub async fn remove_device(&self, account: Uuid, device: Uuid) -> Result<DeviceRemoved, DownloadError> {
         let now = self.now();
         let mut tx = self.db().write().await?;
-        let gone = sqlx::query!("DELETE FROM download_devices WHERE account_id = ?1 AND id = ?2", account, device)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        if gone == 0 {
-            return Err(DownloadError::NotFound);
-        }
+        let gone = sqlx::query!(
+            "DELETE FROM download_devices WHERE account_id = ?1 AND id = ?2 RETURNING app_device_id",
+            account,
+            device
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(DownloadError::NotFound)?;
         // What's on it is told to go when it checks in again; the rest ends
         // now. Kept for a device that may never come back as long as an
         // unseen device is (clear.rs).
@@ -974,7 +993,7 @@ impl Downloads {
             self.queue_next(profile).await?;
         }
         self.tell(ended.into_iter().map(|d| (d.profile, d.id)).chain(told.into_iter().map(|d| (d.profile, d.id))));
-        Ok(())
+        Ok(DeviceRemoved { app_device_id: gone.app_device_id })
     }
 
     async fn device_keeps(&self, account: Uuid, device: Uuid) -> Result<Option<bool>, DbError> {

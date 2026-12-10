@@ -304,7 +304,7 @@ async fn only_the_accounts_own_devices_take_a_subscription_and_only_push_service
     };
     // An app's device is told by no browser.
     let tv = Uuid::from_u128(0xe);
-    s.downloads.app_device(crate::downloads::SAM.account, tv, "Infuse", "Apple TV").await.unwrap();
+    s.downloads.app_device(crate::downloads::SAM.account, tv, "Infuse", "Apple TV", "infuse-tv").await.unwrap();
     let body = json!({ "device": tv, "subscription": fake.subscription(PHONE, 1) });
     assert_eq!(post("sam", body).await, StatusCode::NOT_FOUND);
     // Alex's tablet isn't Sam's.

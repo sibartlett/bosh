@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_devices WHERE account_id = ?1 AND id = ?2 RETURNING app_device_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "app_device_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_devices",
+            "name": "app_device_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ca350ad253c1bc278e137b4f3000be290489ab892ac356dbd5ee7921366defc3"
+}

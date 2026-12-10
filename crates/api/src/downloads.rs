@@ -723,10 +723,18 @@ pub(crate) async fn remove_device(
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
     take!(may_manage(&state, &viewer).await);
-    if let Err(err) = downloads.remove_device(viewer.account, id).await {
-        return failed(&err);
-    }
+    let removed = match downloads.remove_device(viewer.account, id).await {
+        Ok(removed) => removed,
+        Err(err) => return failed(&err),
+    };
     unchoose(&state, viewer.account, id).await;
+    // An app's device signs the app out there, as ending it in Apps and
+    // devices does (jellyfin.md#downloads).
+    if let Some(device_id) = removed.app_device_id
+        && let Err(err) = state.accounts.end_jellyfin_device(viewer.account, &device_id).await
+    {
+        tracing::warn!("a removed app's device can't be signed out: {err}");
+    }
     StatusCode::NO_CONTENT.into_response()
 }
 

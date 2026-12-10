@@ -556,7 +556,7 @@ impl Jellyfin {
             seen.retain(|_, at| now - *at < every);
             seen.insert(device, now);
         }
-        match downloads.app_device(token.account, device, &token.app, &token.device).await {
+        match downloads.app_device(token.account, device, &token.app, &token.device, &token.device_id).await {
             Ok(()) | Err(playback::downloads::DownloadError::TooManyDevices) => {}
             Err(err) => {
                 // Tried again at its next request, not an hour on.

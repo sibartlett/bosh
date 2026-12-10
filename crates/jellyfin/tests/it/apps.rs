@@ -1102,7 +1102,8 @@ async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_i
     let off = limits::Limits { downloads: false, ..chosen(vec![tv]) };
     assert_eq!(downloads(off).await, StatusCode::NOT_FOUND, "off: no copy of any kind");
 
-    // A manager renames and removes it as any device; removed, it's none of Robin's chosen.
+    // A manager renames and removes it as any device; removed, it's none of
+    // Robin's chosen, and the app is signed out there.
     s.limits.set(robin, chosen(vec![tv])).await.unwrap();
     let uri = format!("/api/v1/devices/{tv}");
     let renamed = s.web(Method::PATCH, &uri, Some(json!({ "name": "Living room" }))).await;
@@ -1110,4 +1111,7 @@ async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_i
     assert_eq!(json(renamed).await["name"], "Living room");
     assert_eq!(s.web(Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.limits.of(robin).await.unwrap().download_devices, Some(Vec::new()));
+    assert_eq!(s.app(Method::GET, "/System/Info", None, &token).await.status(), StatusCode::UNAUTHORIZED);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(left, 0, "signed out on that device");
 }
