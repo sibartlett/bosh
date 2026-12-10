@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM download_files f WHERE kept IS NOT NULL\n                 AND (kept < ?1 OR source IS NULL OR source IS NOT (\n                     SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')\n                     FROM copy_parts p JOIN files s ON s.id = p.file_id\n                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5d0ae214cd4d0b8d01bd653f96530dd0708ee5be49c2b4cdb0c93a5e8023902d"
+}

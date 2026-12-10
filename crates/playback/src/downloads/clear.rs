@@ -110,7 +110,7 @@ impl Downloads {
         // or its copy's file changed since: another download can't take it.
         let done_with: Vec<Uuid> = sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM download_files f WHERE kept IS NOT NULL
-                 AND (kept < ?1 OR source IS NOT (
+                 AND (kept < ?1 OR source IS NULL OR source IS NOT (
                      SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
                      FROM copy_parts p JOIN files s ON s.id = p.file_id
                      WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1))"#,
@@ -302,14 +302,18 @@ impl Downloads {
         if room_of(space, adding, all) < wanted {
             return Ok((false, 0));
         }
-        let (mut freed, mut went) = (0u64, 0);
+        let (mut freed, mut left, mut went) = (0u64, all, 0);
         for file in kept {
+            left = left.saturating_sub(u64::try_from(file.bytes).unwrap_or(0));
             if let Some(bytes) = self.discard(file.id).await? {
                 went += 1;
                 freed = freed.saturating_add(bytes);
                 if room_of(space, adding, freed) >= wanted {
                     return Ok((true, went));
                 }
+            } else if room_of(space, adding, freed.saturating_add(left)) < wanted {
+                // A download took it meanwhile: the rest are no longer enough.
+                break;
             }
         }
         Ok((false, went))

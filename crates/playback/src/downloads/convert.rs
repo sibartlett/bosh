@@ -164,6 +164,7 @@ impl Downloads {
         if !self.room_for(estimated, Room::Low).await.map_err(retry)?.0 {
             return Ok(self.waits(job, file, "disk_space"));
         }
+        self.made_from(file).await.map_err(retry)?;
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,
@@ -518,6 +519,25 @@ impl Downloads {
         Ok(())
     }
 
+    /// Records what the copy's file is as its conversion starts, so a
+    /// kept file made from what it no longer is isn't taken
+    /// (find_or_make_file).
+    async fn made_from(&self, file: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE download_files
+             SET source = (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                           FROM copy_parts p JOIN files s ON s.id = p.file_id
+                           WHERE p.copy_id = download_files.copy_id ORDER BY p.position LIMIT 1)
+             WHERE id = ?1",
+            file
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// The file is made: its downloads are ready for their devices.
     async fn ready(&self, file: Uuid, bytes: u64, chunks: &[String], subtitles: &[i64]) -> Result<(), db::DbError> {
         let now = self.now();
@@ -527,10 +547,7 @@ impl Downloads {
         let mut tx = self.db().write().await?;
         let kept = sqlx::query!(
             "UPDATE download_files SET state = 'ready', progress = 1, bytes = ?2, chunks = ?3, subtitles = ?4,
-                 ready = ?5, error = NULL,
-                 source = (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
-                           FROM copy_parts p JOIN files s ON s.id = p.file_id
-                           WHERE p.copy_id = download_files.copy_id ORDER BY p.position LIMIT 1)
+                 ready = ?5, error = NULL
              WHERE id = ?1",
             file,
             bytes,

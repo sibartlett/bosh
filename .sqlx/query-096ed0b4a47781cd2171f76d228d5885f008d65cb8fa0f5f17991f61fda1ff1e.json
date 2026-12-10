@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", state, kept IS NOT NULL AS \"kept!: bool\",\n                  source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')\n                                 FROM copy_parts p JOIN files s ON s.id = p.file_id\n                                 WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS \"changed!: bool\"\n           FROM download_files f\n           WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4",
+  "query": "SELECT id AS \"id!: Uuid\", state, kept IS NOT NULL AS \"kept!: bool\",\n                  source IS NULL OR source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')\n                                 FROM copy_parts p JOIN files s ON s.id = p.file_id\n                                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS \"changed!: bool\"\n           FROM download_files f\n           WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "e5fd871a37266f2e031ffd288921e9bb5c019f42e82bf1b776ba35b4e96699ac"
+  "hash": "096ed0b4a47781cd2171f76d228d5885f008d65cb8fa0f5f17991f61fda1ff1e"
 }

@@ -1590,12 +1590,20 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     // device has still to collect stays.
     slack.store(-1_000_000_000, Ordering::SeqCst);
     let fourth = s.ask_size("1080p").await;
+    let file: Uuid = sqlx::query_scalar("SELECT file_id FROM downloads WHERE id = ?1")
+        .bind(Uuid::parse_str(&fourth).unwrap())
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
     let mut waited = false;
     for _ in 0..200 {
-        // Held, to look again later: not running, not before then.
+        // Its conversion held, to look again later: not running, not before
+        // then.
         let waits: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM jobs WHERE kind = 'playback.downloads' AND running = 0 AND not_before > 0",
+            "SELECT COUNT(*) FROM jobs WHERE kind = 'playback.downloads' AND subject = ?1 AND running = 0
+                 AND not_before > 0",
         )
+        .bind(file.to_string())
         .fetch_one(s.db.read())
         .await
         .unwrap();

@@ -1331,7 +1331,7 @@ the native apps. Jellyfin's apps only download files as they are
   for any profile or device, takes the existing file, or waits on the
   conversion already queued for it, raised to the higher class of the
   two. Once no download needs it (each `on_device` or ended: collected,
-  canceled, removed with its device; not one its device reported it
+  canceled, removed with its device; never one a device reported it
   couldn't collect, which may be what's wrong), it's kept, so the same for another
   device (one sent to the wrong device, then to the right one) is `ready`
   at once, with no second conversion; it's kept within the budget, at
@@ -1480,7 +1480,7 @@ the native apps. Jellyfin's apps only download files as they are
     kind, above) goes 30 days after it was last needed, or at the next
     clear-up once its copy is gone (its work gone, or its file gone
     missing for a day, [scanning.md](scanning.md#finding-changes)) or
-    its copy's file has changed since it was made (another size or time:
+    its copy's file has changed since its conversion began (another size or time:
     replaced, or written again), which a download asked meanwhile doesn't
     take, having it made again. A
     download that takes it needs it again, and it's no longer kept;

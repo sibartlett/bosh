@@ -1070,13 +1070,15 @@ impl Downloads {
         let now = self.now();
         let mut made = Vec::with_capacity(plans.len());
         let mut first_file = None;
+        let mut stale = Vec::new();
         let mut tx = self.db().write().await?;
         // Two asks at once each counted before the other's were made.
         if held_in(&mut tx, asker.profile).await?.saturating_add(works.len()) > PER_PROFILE {
             return Err(DownloadError::LimitReached);
         }
         for (n, (work, plan)) in plans.iter().enumerate() {
-            let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), plan, now).await?;
+            let (file, state) =
+                find_or_make_file(&mut tx, self.inner.playback.context(), plan, now, &mut stale).await?;
             let id = self.inner.playback.context().new_id();
             let (size, state_name, subtitles) = (plan.size.as_str(), state.as_str(), json(&plan.subtitles));
             let ready = (state == State::Ready).then_some(now);
@@ -1107,6 +1109,7 @@ impl Downloads {
             made.push(id);
         }
         tx.commit().await?;
+        self.remove_stale(stale).await;
         if let (Some(file), Some(jobs)) = (first_file, self.inner.jobs.get()) {
             jobs.queue(DOWNLOADS, &file.to_string(), Class::Waiting, true).await?;
         }
@@ -1404,6 +1407,23 @@ impl Downloads {
             self.queue_next(profile).await?;
         }
         Ok(Some(u64::try_from(gone.bytes).unwrap_or(0)))
+    }
+
+    /// Marks `file` as one not to be taken once kept: what it was made
+    /// from forgotten, it's let go at the next clear-up, and isn't taken
+    /// meanwhile (find_or_make_file).
+    async fn not_to_keep(&self, file: Uuid) -> Result<(), DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!("UPDATE download_files SET source = NULL WHERE id = ?1", file).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// What was made of kept files [`find_or_make_file`] let go.
+    async fn remove_stale(&self, stale: Vec<(Uuid, String)>) {
+        for (file, subtitles) in stale {
+            self.remove_files(file, &parse_tracks(&subtitles)).await;
+        }
     }
 
     async fn remove_files(&self, file: Uuid, subtitles: &[i64]) {
@@ -1806,7 +1826,8 @@ impl Downloads {
             burned: row.burned,
             subtitles: parse_tracks(&row.subtitles),
         };
-        let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now).await?;
+        let mut stale = Vec::new();
+        let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now, &mut stale).await?;
         let ready = (state == State::Ready).then_some(now);
         let state = state.as_str();
         sqlx::query!(
@@ -1819,6 +1840,7 @@ impl Downloads {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        self.remove_stale(stale).await;
         Ok(())
     }
 
@@ -1895,7 +1917,10 @@ impl Downloads {
             // One its device couldn't collect may be what's wrong (a chunk
             // that never matched its hash): not kept, so asking again makes
             // it afresh.
-            if reported == Reported::Failed && matches!(state, State::Ready | State::Collecting) {
+            // Marked never to be taken again, should another download hold it
+            // now.
+            if reported == Reported::Failed && !row.remove && matches!(state, State::Ready | State::Collecting) {
+                self.not_to_keep(file).await?;
                 self.discard(file).await?;
             } else {
                 self.release(file).await?;
@@ -2234,13 +2259,14 @@ async fn find_or_make_file(
     context: &context::Context,
     plan: &FilePlan,
     now: i64,
+    stale: &mut Vec<(Uuid, String)>,
 ) -> Result<(Uuid, State), DbError> {
     let size = plan.size.as_str();
     let found = sqlx::query!(
         r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool",
-                  source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                  source IS NULL OR source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
                                  FROM copy_parts p JOIN files s ON s.id = p.file_id
-                                 WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS "changed!: bool"
+                                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS "changed!: bool"
            FROM download_files f
            WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4"#,
         plan.copy,
@@ -2251,11 +2277,15 @@ async fn find_or_make_file(
     .fetch_optional(&mut **tx)
     .await?;
     // A kept file made from what the copy's file no longer is (replaced,
-    // or written again) isn't taken: its row goes, what was made of it
-    // with the clear-up's strays, and it's made again.
+    // or written again), or never known, isn't taken: it goes (what was
+    // made of it once the caller commits, into `stale`), and it's made
+    // again.
     let found = match found {
         Some(row) if row.kept && row.changed => {
-            sqlx::query!("DELETE FROM download_files WHERE id = ?1", row.id).execute(&mut **tx).await?;
+            let subtitles = sqlx::query_scalar!("DELETE FROM download_files WHERE id = ?1 RETURNING subtitles", row.id)
+                .fetch_one(&mut **tx)
+                .await?;
+            stale.push((row.id, subtitles));
             None
         }
         found => found,
