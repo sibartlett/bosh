@@ -453,7 +453,7 @@
 /* ⋯ at the heading's end: Rename and Remove in its menu. */
 .dl-dev-acts {
   flex: none;
-  margin: -4px -8px 0 0;
+  margin: -4px 0 0 0;
 }
 /* The heading flows as text, its count kept on the last word's line. */
 .dl-dev-head h2 {
@@ -478,7 +478,7 @@
   color: var(--color-ink);
 }
 .dl-app-list .dl-dev-acts {
-  margin: 0 -8px 0 0;
+  margin: 0;
 }
 .dl-count {
   font-size: var(--text-sm);

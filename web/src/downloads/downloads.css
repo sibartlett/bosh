@@ -912,10 +912,11 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   margin-left: 4px;
 }
 /* ⋯ at the heading's end, its menu below it on the right. */
+/* Its centre on the rows' × column. */
 .dl-dev-acts {
   position: relative;
   flex: none;
-  margin: -4px -8px 0 0;
+  margin: -4px 0 0 0;
 }
 @media (min-width: 681px) {
   .more-menu.dl-dev-menu {
@@ -937,7 +938,7 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   color: var(--color-ink);
 }
 .dl-app-list .dl-dev-acts {
-  margin: 0 -8px 0 0;
+  margin: 0;
 }
 /* Past a profile's offline limit: here, but waiting for Bosh to play. */
 .dl-row.is-locked .dl-art img {

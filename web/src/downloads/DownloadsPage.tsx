@@ -1183,6 +1183,14 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
       (!props.access.here || d.id !== deviceId()) &&
       (server.mayManage || d.may_download || mine.some((x) => x.device === d.id)),
   );
+  // Twins whose names and last openings match are numbered in the order they were added: listed so.
+  const at = new Map<string, number>();
+  ids.forEach((d, i) => {
+    const key = `${d.name}\n${ago(d.seen)}`;
+    if (!at.has(key)) at.set(key, i);
+  });
+  const place = (d: DownloadDevice) => at.get(`${d.name}\n${ago(d.seen)}`) ?? 0;
+  ids.sort((a, b) => place(a) - place(b) || (a.id < b.id ? -1 : 1));
   const groups = ids.map((device) => ({
     device,
     list: all

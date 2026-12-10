@@ -173,6 +173,8 @@ test("devices whose names and last openings match are told apart by the order th
   start("/downloads");
   await screen.findByText("Arrival");
   const first = await screen.findByRole("heading", { name: "Android · Chrome (1st, opened 2 days ago) 1" });
-  expect(screen.getByRole("heading", { name: "Android · Chrome (2nd, opened 2 days ago)" })).toBeTruthy();
+  const second = screen.getByRole("heading", { name: "Android · Chrome (2nd, opened 2 days ago)" });
+  // Listed in that order, though the server listed the 2nd first.
+  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(first.closest("section")?.textContent).toContain("As it was when Bosh last opened there.");
 });
