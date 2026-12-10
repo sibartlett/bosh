@@ -1709,6 +1709,18 @@ Downloads**, its states by `?dl=…`).
 
   Never a plain check: that's Watched's. The control's name says it whole
   ("Converting, 42%: Tenet").
+- **With downloads on several devices** the words put this device first:
+  its own state where it has one under way or done; else the one other
+  device's ("On Mac", "Queued for iPad"), or how many: **On 2 devices**
+  (phone with a check, `primary-strong`) once each is there, **For 2
+  devices** (phone) while any is still coming. A failed one is said only
+  where there's nothing else.
+- **A device's name in the words** is its short name alone ("On Mac"),
+  never the long name nor what tells two of one name apart ("2nd, opened
+  33 minutes ago"): the menu says which. Where the quiet actions share one
+  row under Play (phones), each label is one line; a longer one ("Converting
+  for MacBook Pro") is cut with an ellipsis inside its slot, as the row's
+  others would be, and never runs over My List or Rate.
 - **Choosing Download** opens its menu under the button (a sheet from the
   bottom on phones, with Cancel), headed "Download Tenet"
   (`?dl=menu#title/film-1538251548`):
@@ -1768,15 +1780,34 @@ Downloads**, its states by `?dl=…`).
   - **Download**, a full-width primary button. Done, the menu closes, the
     control shows Queued or Converting, and a status says "Tenet queued
     for this device."
-- **A download under way or done** opens the same menu with its state:
-  the state in a sentence ("Converting on the server · 42% · about 12
-  min", "Downloading · 1.2 GB of 3.4 GB", "Ready. It comes to iPhone · Bosh
-  app the next time Bosh opens there.", "Needs 3.4 GB, and this device
-  has 1.1 GB free. Remove a download to make room."), a thin bar where
-  it moves, who it's for when it isn't this device, then its actions as
-  menu rows: **Play** and **Remove from this device** once it's here;
-  **Try again** (failed) and **Remove**;
-  **Cancel the download** before then.
+- **A download under way or done** opens the same menu, listing each of
+  the work's downloads the profile has, one per device (the one under
+  way or done over a failed one), **this device's
+  first** (`?dl=several#title/film-1538251548`). Each is headed by the
+  device it's for, `text-sm` semibold: "This device", or the device's name
+  as the Downloads page heads it (two of one name told apart: "Mac · Bosh
+  app (opened 3 weeks ago)"). Under it, its state in a sentence: this
+  device's in full ("Converting on the server · 42%", "Downloading · 1.2 GB
+  of 3.4 GB", "Needs 3.4 GB, and this device has 1.1 GB free. Remove a
+  download to make room.", "Downloaded · 720p · 3.1 GB"), another's as
+  Other devices says it ("Converting 42%", "Ready · it comes when Bosh opens
+  there"), with its size and quality in `muted` under it while it's on its
+  way; a thin bar where it moves. Then its own actions as menu rows:
+  **Play** and **Remove from this device** once it's here; **Remove from
+  iPad** once it's on another, by its short name alone (the heading above
+  says which of two Macs; its accessible name goes on in full, "Remove
+  from Mac · Bosh app (opened 3 weeks ago)"); **Try again** (failed, where
+  it could be asked for now) and **Remove**; **Cancel the download** before
+  then. As on the Downloads page, removing one that's on a device is the
+  trash can; canceling one not there yet, or removing a failed one, is ×.
+  A rule goes between one device's and the next's.
+- **Download to another device**, a menu row with the download icon under
+  the list, opens the usual chooser in the menu's place, its For limited
+  to the devices the profile may download to that don't have the work or
+  have it on the way (a failed one's device is left out too: it has Try
+  again). Where no such device is left, the row isn't there. Permissions
+  are as for Download: this device only where it keeps the profile's
+  downloads, others only with sending on.
 - **See all downloads**, a `primary-strong` link under a rule at the foot
   of every Download menu (a film's, a season's, an episode's, choosing or
   under way), opens the Downloads page, wherever there is one (a TV and
@@ -1784,9 +1815,17 @@ Downloads**, its states by `?dl=…`).
 - **A season** (`#show/show-slow-horses/season-5`): **Download season 5**
   beside Mark season 5 as watched. With some of it here it says "3 of 6
   downloaded" with a ring for the share, and "Season 5 downloaded" with
-  the phone and check once all are. Its menu says how many are here and
-  their size, with **Download the other 3** and **Remove season 5 from
-  this device**. Asked for at once, a season is one download per episode.
+  the phone and check once all are. With none of it here but some on one
+  other device, "3 of 6 on iPad" with the ring, "On iPad" with the phone
+  and check once all are; on several, "On 2 devices" (the phone and
+  check) only once each has all of it, else "For 2 devices" (the phone).
+  Its menu lists each device's share, this device's first, headed as a
+  title's: "3 of 6 episodes downloaded · 3.1 GB", how many more are
+  coming, a bar; **Download the other 3** (to that device, where it could
+  be asked for now; the failed ones it replaces go) and, for this device,
+  **Remove season 5 from this device** (the trash can). Then **Download to another device**, as a title's,
+  for the whole season. Asked for at once, a season is one download per
+  episode.
 - **An episode**: a 36px round icon button at its heading's end (44px to a
   finger), beside the queue's ⋯ when there is one, drawing its state as
   the icon; once it has one, the state in words joins the episode's line

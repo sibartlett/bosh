@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 import { size } from "../format";
 import type { IconName } from "../ui";
-import { longName, shortName, whyFailed, type DownloadDevice, type Seen } from "./data";
+import { longName, plainName, whyFailed, type DownloadDevice, type Seen } from "./data";
 import { keptBytes } from "./kept";
 
 export interface Words {
@@ -28,7 +28,8 @@ export function wordsOf(
 ): Words {
   const d = s.download;
   const long = longName(d.device, devices);
-  const short = shortName(d.device, devices);
+  // The control's words are few: the device's name alone, its twins told apart in the menu.
+  const short = plainName(d.device, devices);
   const sized = d.bytes ?? null;
   switch (s.shown) {
     case "queued":

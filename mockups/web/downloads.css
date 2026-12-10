@@ -40,6 +40,16 @@
     display: none;
   }
 }
+/* Where the quiet actions share one row under Play, each label is one line
+   in its slot: a longer one ("Converting for MacBook Pro") is cut short,
+   never running over My List or Rate. */
+@container actions (max-width: 600px) {
+  .sheet-actions .dl-control > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 
 /* A season's, beside Mark as watched. */
 .season-bar .dl-season {
@@ -316,6 +326,24 @@
   padding-top: 6px;
   border-top: 1px solid var(--color-line);
 }
+/* Each download in the menu, under the device it's for: this device's
+   first, a rule between one device's and the next's. */
+.dl-entry + .dl-entry {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-line);
+}
+.dl-entry-name {
+  margin: 0 0 2px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.dl-entry + .dl-another {
+  margin-top: 4px;
+}
 .more-menu .dl-actions :is(button, a) {
   align-items: center;
 }
@@ -334,10 +362,12 @@
 /* On a TV the menu is a panel in the middle of the screen, as a dialog is,
    so the remote's arrows stay inside it. */
 .tv .dl-menu {
+  position: fixed;
   inset: 0;
   margin: auto;
   width: min(440px, calc(100vw - 48px));
   height: fit-content;
+  max-height: calc(100dvh - 48px);
 }
 
 /* ---------- The Downloads page ---------- */

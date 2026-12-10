@@ -248,6 +248,16 @@ export function longName(device: string, devices: DownloadDevice[] | undefined):
   return note ? `${d.name} (${note})` : d.name;
 }
 
+/**
+ * A device's short name by its id, with nothing to tell it from another of
+ * its name: for the control's few words ("On Mac"), where the menu under
+ * it says which.
+ */
+export function plainName(device: string, devices: DownloadDevice[] | undefined): string {
+  const d = devices?.find((x) => x.id === device);
+  return d ? shortOf(d) : t("downloads:anotherDevice");
+}
+
 /** A device's short name by its id, for a sentence: "iPad", "iPhone (opened 3 weeks ago)". */
 export function shortName(device: string, devices: DownloadDevice[] | undefined): string {
   const d = devices?.find((x) => x.id === device);

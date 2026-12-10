@@ -370,7 +370,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   name, until one is renamed, each add when they last opened Bosh
   ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: Other
   devices' headings (the line under each then leaves the time out), the
-  Download menu's devices, Activity's queue, sentences that name them.
+  Download menu's devices, Activity's queue, sentences that name them;
+  not the Download control's few words ("On Mac"), where the menu under it
+  says which.
   Where the times match too, each is numbered by its id, so it keeps its
   number from one look to the next, and Other devices lists them in that
   order: "(2nd, opened this minute)". There's no record of when a device

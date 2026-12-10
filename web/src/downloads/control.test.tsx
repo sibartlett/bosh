@@ -1,0 +1,380 @@
+import { cleanup, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { me, serve, start, type Handler } from "../testing";
+import type { Here } from "./collector";
+import { controlWords, downloadsOf, seasonShares, seasonWords } from "./Control";
+import { seen, type Download, type DownloadDevice } from "./data";
+import { deviceId } from "../profile";
+
+// The player isn't tested here.
+vi.mock("hls.js", () => ({ default: class {} }));
+
+const MAC = "d-mac";
+const OLD_MAC = "d-mac-old";
+const IPAD = "d-ipad";
+const IPHONE = "d-iphone";
+const DAY = 86_400_000;
+
+const nothingHere: Here = {
+  kept: [],
+  all: [],
+  byProfile: new Map(),
+  room: new Map(),
+  collecting: null,
+  free: null,
+  used: 0,
+  persisted: null,
+  read: true,
+  profile: "p",
+};
+
+const download = (id: string, device: string, state: Download["state"], more: Partial<Download> = {}): Download => ({
+  id,
+  work: "w1",
+  title: "Tenet",
+  copy: "c1",
+  device,
+  size: "720p",
+  state,
+  progress: null,
+  bytes: 3e9,
+  error: null,
+  removing: false,
+  asked: 1,
+  ready: null,
+  collected: null,
+  ...more,
+});
+
+const device = (id: string, name: string, more: Partial<DownloadDevice> = {}): DownloadDevice => ({
+  id,
+  name,
+  own_name: name,
+  kind: "browser",
+  seen: Date.now() - DAY,
+  may_download: true,
+  remove_watched: false,
+  downloads: [],
+  ...more,
+});
+
+// Two Macs of one name, last opened at the same time: the Downloads page numbers them.
+const twins = [
+  device(MAC, "Mac · Bosh app", { seen: Date.now() - 60_000 }),
+  device(OLD_MAC, "Mac · Bosh app", { seen: Date.now() - 60_000 }),
+  device(IPAD, "iPad · Bosh app"),
+  device(IPHONE, "iPhone · Bosh app"),
+];
+
+beforeEach(() => localStorage.clear());
+
+describe("the control's words", () => {
+  it("name another device by its short name alone, its twins told apart only in the menu", () => {
+    const said = controlWords([seen(download("x1", MAC, "on_device"), nothingHere)], twins, null);
+    expect(said?.words.label).toBe("On Mac");
+  });
+
+  it("put this device first: its own download, though another device has one", () => {
+    const of = downloadsOf(
+      "w1",
+      [download("x1", MAC, "on_device"), download("x2", deviceId(), "converting", { progress: 0.4 })],
+      nothingHere,
+      true,
+    );
+    expect(of.map((s) => s.download.id)).toEqual(["x2", "x1"]);
+    const said = controlWords(of, twins, null);
+    expect(said?.words.label).toBe("Converting");
+    expect(said?.words.pct).toBe(40);
+  });
+
+  it("count the devices it's on, or for while some are still coming", () => {
+    const on = [download("x1", MAC, "on_device"), download("x2", IPAD, "on_device")].map((d) => seen(d, nothingHere));
+    expect(controlWords(on, twins, null)?.words.label).toBe("On 2 devices");
+    const coming = [download("x1", MAC, "on_device"), download("x2", IPAD, "queued")].map((d) => seen(d, nothingHere));
+    expect(controlWords(coming, twins, null)?.words.label).toBe("For 2 devices");
+  });
+
+  it("say another device's download over this device's failed one", () => {
+    const of = downloadsOf(
+      "w1",
+      [download("x1", deviceId(), "failed"), download("x2", IPAD, "on_device")],
+      nothingHere,
+      true,
+    );
+    expect(controlWords(of, twins, null)?.words.label).toBe("On iPad");
+    expect(controlWords(of.slice(0, 1), twins, null)?.words.label).toBe("Download failed");
+  });
+});
+
+describe("a work's downloads in its menu", () => {
+  it("are one per device: the one under way or done over a failed one", () => {
+    const of = downloadsOf(
+      "w1",
+      [download("x1", IPAD, "failed"), download("x2", IPAD, "queued"), download("x3", MAC, "failed")],
+      nothingHere,
+      false,
+    );
+    expect(of.map((s) => s.download.id)).toEqual(["x2", "x3"]);
+  });
+
+  it("show the copy that's there over a newer one asked for, as this device sees it", () => {
+    // Collected here before the server heard: there, though the server still says collecting.
+    const here = { ...nothingHere, all: [{ id: "x2", state: "on_device", bytes: 1 } as never] };
+    const of = downloadsOf(
+      "w1",
+      [download("x1", deviceId(), "queued"), download("x2", deviceId(), "collecting")],
+      here,
+      true,
+    );
+    expect(of.map((s) => [s.download.id, s.shown])).toEqual([["x2", "on_device"]]);
+  });
+});
+
+describe("a season's words", () => {
+  const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
+  it("take this device's share wherever it's listed", () => {
+    const shares = seasonShares(
+      [ep("e1"), ep("e2")],
+      [download("x1", IPAD, "on_device", { work: "e1" }), download("x2", deviceId(), "queued", { work: "e1" })],
+      nothingHere,
+      false,
+    );
+    expect(shares[1]!.mine).toBe(true);
+    expect(seasonWords(shares, 2, 5, twins).text).toBe("0 of 2 downloaded");
+  });
+
+  it("say On 2 devices only once each device has all of it", () => {
+    const of = (e2: Download["state"]) =>
+      seasonShares(
+        [ep("e1"), ep("e2")],
+        [
+          download("x1", IPAD, "on_device", { work: "e1" }),
+          download("x2", IPAD, "on_device", { work: "e2" }),
+          download("x3", MAC, "on_device", { work: "e1" }),
+          ...(e2 === "on_device" ? [download("x4", MAC, "on_device", { work: "e2" })] : []),
+        ],
+        nothingHere,
+        false,
+      );
+    expect(seasonWords(of("on_device"), 2, 5, twins).text).toBe("On 2 devices");
+    expect(seasonWords(of("queued"), 2, 5, twins).text).toBe("For 2 devices");
+  });
+});
+
+describe("a season's shares", () => {
+  const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
+  it("are one per device, this device's first, failed ones left out", () => {
+    const shares = seasonShares(
+      [ep("e1"), ep("e2")],
+      [
+        download("x1", IPAD, "on_device", { work: "e1" }),
+        download("x2", deviceId(), "queued", { work: "e1" }),
+        download("x3", IPAD, "failed", { work: "e2" }),
+        download("x4", IPAD, "converting", { work: "e2" }),
+      ],
+      nothingHere,
+      true,
+    );
+    expect(shares.map((s) => [s.device === deviceId() ? "here" : s.device, s.done, s.coming])).toEqual([
+      ["here", 0, 1],
+      [IPAD, 1, 1],
+    ]);
+    // The failed one is replaced by the converting one: none left to go with Download the other N.
+    expect(shares[1]!.failed).toEqual([]);
+  });
+});
+
+// ---- A film's page ----
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const tenet = {
+  id: "w1",
+  kind: "movie",
+  title: "Tenet",
+  year: 2020,
+  genres: [],
+  origin: "provider",
+  available: true,
+  watched: false,
+  library: movies,
+  duration_ms: 9_000_000,
+  ids: [],
+  credits: [],
+  copies: [
+    {
+      id: "c1",
+      available: true,
+      width: 1920,
+      height: 1080,
+      audio_tracks: [{ id: 1, codec: "aac", language: "en", channels: 2, title: null, default: true }],
+      subtitle_tracks: [],
+      subtitles: null,
+      files: [],
+    },
+  ],
+};
+
+function signedIn(downloads: Download[], more: Record<string, Handler> = {}, devices = twins) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, downloads: true } } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: tenet }),
+    "GET /api/v1/conversions": () => ({ status: 200, body: { downloads, others: [] } }),
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: { devices, may_send: true, may_manage: false, chosen: [] },
+    }),
+    ...more,
+  });
+}
+
+describe("a film's Download menu", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", true));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  test("lists each device's download with its own actions, then Download to another device, its chooser leaving them out", async () => {
+    signedIn([download("x1", MAC, "on_device"), download("x2", IPAD, "converting", { progress: 0.5 })]);
+    const user = userEvent.setup();
+    start("/works/w1");
+    // Two devices: the control counts them, one still coming.
+    const control = await screen.findByRole("button", { name: "For 2 devices: Tenet" });
+    await user.click(control);
+    const menu = await screen.findByRole("dialog", { name: "For 2 devices: Tenet" });
+    // Each by the device it's for, its twin told apart here.
+    expect(within(menu).getByRole("heading", { name: "Mac · Bosh app (1st, opened 1 minute ago)" })).toBeTruthy();
+    expect(within(menu).getByRole("heading", { name: "iPad · Bosh app" })).toBeTruthy();
+    expect(within(menu).getByText("Converting 50%")).toBeTruthy();
+    // Its row says the short name alone, under the heading; its accessible name goes on to say which Mac.
+    const remove = within(menu).getByRole("button", {
+      name: "Remove from Mac · Bosh app (1st, opened 1 minute ago)",
+    });
+    expect(remove.textContent).toBe("Remove from Mac");
+    expect(within(menu).getByRole("button", { name: "Cancel the download" })).toBeTruthy();
+    await user.click(within(menu).getByRole("button", { name: "Download to another device" }));
+    // For: the other Mac and the iPhone, not the two it's on or coming to.
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    const options = within(choose)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options).toContain("iPhone · Bosh app");
+    expect(options).toContain("Mac · Bosh app (2nd, opened 1 minute ago)");
+    expect(options).not.toContain("iPad · Bosh app");
+    expect(options).not.toContain("Mac · Bosh app (1st, opened 1 minute ago)");
+  });
+
+  test("on one other device it says that device's short name, and with every device taken there's no Download to another device", async () => {
+    const devices = [twins[0]!, twins[2]!];
+    signedIn([download("x1", MAC, "on_device"), download("x2", IPAD, "on_device")], {}, devices);
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On 2 devices: Tenet" }));
+    const menu = await screen.findByRole("dialog", { name: "On 2 devices: Tenet" });
+    expect(within(menu).queryByRole("button", { name: "Download to another device" })).toBeNull();
+    cleanup();
+    signedIn([download("x1", MAC, "on_device")], {}, twins);
+    start("/works/w1");
+    expect(await screen.findByRole("button", { name: "On Mac: Tenet" })).toBeTruthy();
+  });
+
+  test("sends the chosen device's download from the chooser opened from the menu", async () => {
+    const sent = signedIn([download("x1", MAC, "on_device")], {
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await user.selectOptions(within(choose).getByLabelText("For"), IPHONE);
+    await user.click(within(choose).getByRole("button", { name: "Download" }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ device: IPHONE }),
+    );
+  });
+});
+
+// ---- A season ----
+
+const shows = { id: "l2", name: "TV Shows", kind: "shows" };
+const ep = (id: string, number: number) => ({
+  id,
+  number,
+  title: `Episode ${number}`,
+  state: "here",
+  date: "2022-04-01",
+  runtime_ms: 2_700_000,
+  copies: 1,
+  available: true,
+  watched: false,
+  still: null,
+});
+const seasonRoutes: Record<string, Handler> = {
+  "GET /api/v1/libraries": () => ({ status: 200, body: { items: [shows] } }),
+  "GET /api/v1/works/s1": () => ({
+    status: 200,
+    body: { ...tenet, id: "s1", kind: "show", title: "Slow Horses", library: shows, copies: [] },
+  }),
+  "GET /api/v1/shows/s1": () => ({
+    status: 200,
+    body: {
+      id: "s1",
+      title: "Slow Horses",
+      genres: [],
+      origin: "provider",
+      status: "continuing",
+      episode_order: "aired",
+      episode_orders: ["aired"],
+      available: true,
+      library: shows,
+      ids: [],
+      credits: [],
+      seasons: [
+        {
+          id: "season-1",
+          number: 1,
+          title: "Season 1",
+          episodes: 2,
+          aired: 2,
+          copied: 2,
+          available: 2,
+          missing: 0,
+          watched: 0,
+          left: 2,
+        },
+      ],
+      episodes: 2,
+      watched_episodes: 0,
+    },
+  }),
+  "GET /api/v1/shows/s1/seasons/1": () => ({
+    status: 200,
+    body: { id: "season-1", show: "s1", number: 1, title: "Season 1", episodes: [ep("e1", 1), ep("e2", 2)] },
+  }),
+};
+
+describe("a season's Download menu", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", true));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  test("each device's Download the other N says which device, after the words it shows", async () => {
+    signedIn([download("x1", IPAD, "on_device", { work: "e1", title: "Episode 1" })], seasonRoutes);
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
+    const ipad = await screen.findByRole("group", { name: "iPad · Bosh app" });
+    expect(
+      within(ipad).getByRole("button", { name: /^Download the other 1, 720p · about .+, to iPad · Bosh app$/ }),
+    ).toBeTruthy();
+  });
+});
