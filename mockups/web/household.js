@@ -743,13 +743,20 @@
   // (?dlaccount=off, for Priya's).
   if (new URLSearchParams(location.search).get("dlaccount") === "off") accountOf("priya").downloads = false;
   const accountOff = (p) => accountOf(p.account)?.downloads === false;
+  // Chosen devices that are only Jellyfin apps: they download as they are,
+  // but Bosh has no device for its own, so the web client reads it as Off.
+  // (?dlapps=1: Robin's list is Swiftfin on the iPad alone.)
+  const appsOnly = (to, account) =>
+    Array.isArray(to) && to.length > 0 && to.every((x) => (devices[account] || []).find((d) => d.id === x)?.app);
+  if (new URLSearchParams(location.search).get("dlapps") === "1") profiles.robin.limits.dlTo = ["swiftfin-ipad"];
   function downloadRights(id) {
     const p = profiles[id];
     if (p && accountOff(p)) return { to: "off", send: false, manage: false };
     if (!p || p.main || ["owner", "admin"].includes(p.role)) return { to: "any", send: true, manage: true };
     const l = effective(id);
     const to = dlToOf(l);
-    return { to, send: to !== "off" && l.dlSend, manage: to !== "off" && l.dlManage && !seesLess(l) };
+    const bosh = to !== "off" && !appsOnly(to, p.account);
+    return { to, send: bosh && l.dlSend, manage: bosh && l.dlManage && !seesLess(l) };
   }
   // Removing a PIN ends the offline limit of a profile without an age limit:
   // it's only for one with either.
@@ -977,6 +984,10 @@
     const acctWhy = `Off for ${esc(possessive(mainP.name))} account.`;
     const some = Array.isArray(to);
     const off = dlToOf({ dlTo: to }) === "off";
+    // Only apps chosen: no downloads in Bosh, so the switches and the
+    // offline limit go as at Off.
+    const apps = appsOnly(to, p.account);
+    const noBosh = off || apps;
     const seenNote = (d) =>
       d.app
         ? `Last used ${d.seen}`
@@ -1007,7 +1018,7 @@
           appList.length
             ? `<p class="lim-dl-apps-h" id="lim-dl-apps-h">Apps</p>${devList(appList, "", "lim-dl-apps-h")}`
             : ""
-        }${list.length && !to.length ? `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>` : ""}`
+        }${list.length && !to.length ? `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>` : ""}${apps ? `<p class="hint is-caution" id="lim-dl-apps-only">Only Jellyfin apps: no downloads in Bosh.</p>` : ""}`
       : "";
     // A main profile manages even with limits: its other profiles'
     // downloads are within its own, so nothing shows past them.
@@ -1038,10 +1049,10 @@
         ${radio("some", "Only these devices", some ? "" : "Not devices added later")}
         ${devs}
       </fieldset>
-      ${lsw("lim-dl-send", "Start downloads from another device", !acctOff && (main || (!off && l.dlSend)), held || off, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
-      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !off && l.dlManage)), held || less || off, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-send", "Start downloads from another device", !acctOff && (main || (!noBosh && l.dlSend)), held || noBosh, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !noBosh && l.dlManage)), held || less || noBosh, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
       ${
-        !off && (hasAge || p.pin)
+        !noBosh && (hasAge || p.pin)
           ? `<div class="field lim-offline"><label for="lim-offline">Play offline for</label><div class="control"><select id="lim-offline">${[
               [0, "As long as they’re kept"],
               [1, "1 day"],
@@ -1620,6 +1631,7 @@
     deviceName,
     deviceShort,
     downloadRights,
+    appsOnly,
     pinRemoved,
     rightsDevices,
     listOf,

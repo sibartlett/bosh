@@ -1684,7 +1684,8 @@ queue is the server's, and the control draws its state (`downloads.js`, `downloa
 Downloads**, its states by `?dl=…`).
 
 - **Where it shows**: a film's page, a season and an episode, where the
-  profile may download (its limits' Download on isn't Off; [Who may download where](#who-may-download-where)), the copy can
+  profile may download (its limits' Download on isn't Off, nor only
+  Jellyfin apps; [Who may download where](#who-may-download-where)), the copy can
   be converted, and the address is secure. At a plain `http://` address there's no Download and no
   Downloads page at all, rather than one that explains why
   (`?http=1#title/film-1538251548`).
@@ -1908,7 +1909,9 @@ Nobody else has the control: they see their own.
   another device in Other devices; × where it cancels one not there yet
   (queued, converting, ready, coming in, cleared) or clears a failed
   row. Its name says which, in full: "Remove Heat from this device",
-  "Cancel Heat for iPad". Remove season and Remove all stay words.
+  "Cancel Heat for iPad", "Cancel Heat for this device" (Coming to this
+  device), "Clear Heat" (a failed row, on either tab). Remove season and
+  Remove all stay words.
   Everywhere else in the app × stays.
 - **Remove all from this device**: a quiet `danger` text button at the
   foot. It and Remove season ask first, in a dialog ("Remove all 3
@@ -1990,14 +1993,15 @@ or iPad), so each device's line says so.
   "Ready · it comes when Bosh opens there", "Cleared before it came ·
   made again when Bosh opens there", "Downloaded · 720p · 1.0 GB",
   a failure's reason in `danger`. Episodes name their show. × at the end cancels one under
-  way or clears one ended; the trash can removes one that's there (the
+  way or clears one failed ("Clear Heat"); the trash can removes one that's there (the
   device does it when it next checks in); each named with the device
   ("Cancel Slow Horses S5 E6 for iPhone", "Remove Heat from iPad"), and
   whose where it's another profile's, in Everyone ("Remove Robin’s Shrek
   from iPad"). It doesn't ask, but the row stays until the page is left:
   its still gray, its title struck through, "Canceled" (or "Removed · it
   goes when Bosh opens there" for one on its device, "Removed" for one
-  ended), and **Undo** (quiet, small) where the button was,
+  ended), and **Undo** (quiet, small) where the button was, named
+  "Undo removing Heat" ("Undo canceling Heat" for one canceled),
   which takes focus. The heading's count leaves it out (and goes, at
   none). A TV's remote presses OK easily, and a download
   canceled can only be asked for again. Elsewhere (a title's Download
@@ -2388,7 +2392,11 @@ neither sends nor manages.
   `caution`: "None chosen, so Robin can’t download." With no device yet,
   one line: "None of the account’s devices keeps downloads yet. Each one
   shows here once Bosh opens on it." Off takes the profile's Downloads
-  entry and every Download control with it.
+  entry and every Download control with it. Only apps ticked counts as
+  Off in Bosh (no Download, no Downloads page; sending and managing held
+  off, as at Off, and no offline limit) while the apps still download,
+  and says so in `caution`: "Only Jellyfin apps: no downloads in Bosh."
+  (`?dlapps=1#account/profiles/robin`).
 - **Start downloads from another device**: a switch, with no line under it
   while it can be changed: on, Download on one device may be for another
   among those above. Off, a profile downloads only to
