@@ -126,10 +126,17 @@ export function DownloadIcon({ words, className }: { words: Pick<Words, "icon" |
   return <Icon name={words.icon ?? "download"} className={className} />;
 }
 
+/** This device's first, where it keeps downloads; the rest as they come. */
+const hereFirst = <T,>(list: T[], mine: (x: T) => boolean, keeps: boolean): T[] =>
+  keeps ? [...list.filter(mine), ...list.filter((x) => !mine(x))] : list;
+
 /** The profile's downloads of `work`, as its menu lists them: this device's first, where it keeps them. */
 export function downloadsOf(work: string, list: Download[] | undefined, keeps: boolean): Download[] {
-  const of = (list ?? []).filter((d) => d.work === work);
-  return keeps ? [...of.filter((d) => forHere(d)), ...of.filter((d) => !forHere(d))] : of;
+  return hereFirst(
+    (list ?? []).filter((d) => d.work === work),
+    (d) => forHere(d),
+    keeps,
+  );
 }
 
 /**
@@ -161,15 +168,42 @@ export function controlWords(
   };
 }
 
-/** Where a download of `work` may go that it isn't on or coming to already. */
-const elsewhereOf = (targets: { id: string; name: string }[], of: Download[]) =>
-  targets.filter((x) => !of.some((d) => d.device === x.id));
-
-/** Where this profile may have a download go from here, as the menu has it. */
-function useTargets(devices: DownloadDevice[] | undefined) {
+/**
+ * Where this profile may have a download go from here, as the menu has it;
+ * `skip`'s devices (those it's on or coming to already) left out.
+ */
+function useTargets(devices: DownloadDevice[] | undefined, skip: string[] = []) {
   const access = useAccess();
-  const info = useQuery({ ...devicesQuery, enabled: false }).data;
-  return targetsOf(devices, access.here, info?.may_send ?? false);
+  const maySend = useQuery({ ...devicesQuery, enabled: false }).data?.may_send ?? false;
+  const skipped = skip.join(" ");
+  return useMemo(
+    () => targetsOf(devices, access.here, maySend).filter((d) => !skipped.split(" ").includes(d.id)),
+    [devices, access.here, maySend, skipped],
+  );
+}
+
+/** A control's menu: open or not, and whether Download to another device's chooser stands in for its list. */
+function useControlMenu() {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [another, setAnother] = useState(false);
+  const shut = () => {
+    setOpen(false);
+    setAnother(false);
+  };
+  return {
+    trigger,
+    open,
+    another,
+    shut,
+    toggle: () => (open ? shut() : setOpen(true)),
+    toAnother: () => setAnother(true),
+    /** Closed from inside it: focus goes back to its button. */
+    close: () => {
+      shut();
+      trigger.current?.focus();
+    },
+  };
 }
 
 /** What a menu is about: a film, an episode, or a season's episodes still to download. */
@@ -290,21 +324,61 @@ export interface SeasonShare {
   coming: number;
 }
 
-/** Each device's share of a season, this device's first where it keeps them, then as the server lists them. */
+/** Each device's share of a season, this device's first where it keeps them (only then `mine`), then as the server lists them. */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
   const works = new Set(eps.map((e) => e.id));
   const shares = new Map<string, SeasonShare>();
   for (const d of list ?? []) {
     if (!works.has(d.work) || d.state === "failed") continue;
-    const share = shares.get(d.device) ?? { device: d.device, mine: forHere(d), downloads: [], done: 0, coming: 0 };
+    const share = shares.get(d.device) ?? {
+      device: d.device,
+      mine: keeps && forHere(d),
+      downloads: [],
+      done: 0,
+      coming: 0,
+    };
     if (share.downloads.some((x) => x.work === d.work)) continue;
     share.downloads.push(d);
     if (seen(d, here).shown === "on_device") share.done++;
     else share.coming++;
     shares.set(d.device, share);
   }
-  const all = [...shares.values()];
-  return keeps ? [...all.filter((x) => x.mine), ...all.filter((x) => !x.mine)] : all;
+  return hereFirst([...shares.values()], (x) => x.mine, keeps);
+}
+
+/**
+ * What a season's control says, this device first, as a title's: its own
+ * share ("3 of 6 downloaded"); else one other device's ("3 of 6 on iPad",
+ * "On iPad"), or how many; else Download season 5.
+ */
+function seasonWords(shares: SeasonShare[], count: number, number: number, devices: DownloadDevice[] | undefined) {
+  const first = shares[0];
+  if (!first)
+    return {
+      text: t("downloads:season.download", { number }),
+      icon: { icon: "download", ring: null },
+      all: false,
+      coming: 0,
+    } as const;
+  if (!first.mine && shares.length > 1) {
+    const on = shares.every((x) => !x.coming);
+    return {
+      text: t(on ? "downloads:state.onDevices" : "downloads:state.forDevices", { count: shares.length }),
+      icon: { icon: on ? "downloaded" : "device", ring: null },
+      all: on,
+      coming: 0,
+    } as const;
+  }
+  const all = first.done === count;
+  const device = first.mine ? null : plainName(first.device, devices);
+  let text: string;
+  if (all) text = device ? t("downloads:state.on", { device }) : t("downloads:season.allHere", { number });
+  else if (device) text = t("downloads:season.someOn", { done: first.done, of: count, device });
+  else text = t("downloads:season.someHere", { done: first.done, of: count });
+  const icon: Pick<Words, "icon" | "ring"> = all
+    ? { icon: "downloaded", ring: null }
+    : { icon: null, ring: { pct: Math.round((first.done / count) * 100), arrow: true } };
+  return { text, icon, all, coming: first.coming };
 }
 
 /** A season's: beside Mark as watched, saying how much of it is here. */
@@ -312,30 +386,11 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
   const { t } = useTranslation("downloads");
   const access = useAccess();
   const { list, devices, here } = useDownloads(access.shows);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const [another, setAnother] = useState(false);
+  const menu = useControlMenu();
   const eps = downloadable(props.episodes);
   if (!access.shows || props.season === 0 || !eps.length) return null;
-  const keeps = access.here;
-  const shares = seasonShares(eps, list, here, keeps);
-  // What the control says: this device's share where it has one; else one other device's, or how many.
-  const first = shares[0];
-  const own = first && (first.mine || shares.length === 1) ? first : null;
-  const all = !!own && own.done === eps.length;
-  const named = own && !own.mine ? plainName(own.device, devices) : null;
-  const text = !shares.length
-    ? t("season.download", { number: props.season })
-    : own
-      ? all
-        ? named
-          ? t("state.on", { device: named })
-          : t("season.allHere", { number: props.season })
-        : named
-          ? t("season.someOn", { done: own.done, of: eps.length, device: named })
-          : t("season.someHere", { done: own.done, of: eps.length })
-      : t(shares.every((x) => !x.coming) ? "state.onDevices" : "state.forDevices", { count: shares.length });
-  const pct = own ? Math.round((own.done / eps.length) * 100) : 0;
+  const shares = seasonShares(eps, list, here, access.here);
+  const said = seasonWords(shares, eps.length, props.season, devices);
   const subject: Subject = {
     kind: "season",
     title: t("season.title", { number: props.season }),
@@ -345,56 +400,35 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
     durationMs: eps.reduce((sum, e) => sum + (e.duration_ms ?? e.runtime_ms ?? 0), 0),
     detail: eps[0]!.id,
   };
-  const shut = () => {
-    setOpen(false);
-    setAnother(false);
-  };
-  const close = () => {
-    shut();
-    trigger.current?.focus();
-  };
   return (
     <div className="dl-group">
       <button
-        ref={trigger}
+        ref={menu.trigger}
         type="button"
-        className={cx("sheet-secondary dl-control dl-season", all && "is-on_device")}
+        className={cx("sheet-secondary dl-control dl-season", said.all && "is-on_device")}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={menu.open}
         aria-label={
-          own
-            ? `${text}${own.coming ? t("season.comingToo", { count: own.coming }) : ""}: ${t("season.name", { number: props.season })}`
-            : shares.length
-              ? `${text}: ${t("season.name", { number: props.season })}`
-              : text
+          shares.length
+            ? `${said.text}${said.coming ? t("season.comingToo", { count: said.coming }) : ""}: ${t("season.name", { number: props.season })}`
+            : said.text
         }
-        onClick={() => (open ? shut() : setOpen(true))}
+        onClick={menu.toggle}
       >
-        <DownloadIcon
-          words={
-            !shares.length
-              ? { icon: "download", ring: null }
-              : own
-                ? all
-                  ? { icon: "downloaded", ring: null }
-                  : { icon: null, ring: { pct, arrow: true } }
-                : { icon: "device", ring: null }
-          }
-        />
-        <span>{text}</span>
+        <DownloadIcon words={said.icon} />
+        <span>{said.text}</span>
       </button>
-      <Menu label={text} open={open} onClose={shut} trigger={trigger} className="more-menu dl-menu">
-        {open &&
-          (shares.length && !another ? (
+      <Menu label={said.text} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
+        {menu.open &&
+          (shares.length && !menu.another ? (
             <SeasonStatus
               subject={subject}
               eps={eps}
               shares={shares}
               devices={devices}
               here={here}
-              keeps={keeps}
-              onClose={close}
-              onAnother={() => setAnother(true)}
+              onClose={menu.close}
+              onAnother={menu.toAnother}
             />
           ) : (
             <Chooser
@@ -402,8 +436,7 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
               devices={devices}
               here={here}
               skip={shares.map((x) => x.device)}
-              focus={shares.length > 0}
-              onClose={close}
+              onClose={menu.close}
             />
           ))}
       </Menu>
@@ -423,33 +456,22 @@ function ControlMenu(props: {
 }) {
   const { t } = useTranslation("downloads");
   const { subject, of } = props;
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  // Download to another device, chosen in the menu: its chooser in place of the list.
-  const [another, setAnother] = useState(false);
+  const menu = useControlMenu();
   const said = controlWords(of, props.devices, props.here.free);
   const w = said?.words ?? null;
   const named = subject.kind === "episode" ? `${subject.show} ${subject.title}` : subject.title;
   const label = w ? `${w.label}${w.pct !== null ? `, ${w.pct}%` : ""}: ${named}` : t("downloadThe", { title: named });
-  const shut = () => {
-    setOpen(false);
-    setAnother(false);
-  };
-  const close = () => {
-    shut();
-    trigger.current?.focus();
-  };
   return (
     <>
       <button
-        ref={trigger}
+        ref={menu.trigger}
         type="button"
         className={`${props.className}${said ? ` is-${said.shown}` : ""}`}
         aria-haspopup="dialog"
-        aria-expanded={open}
+        aria-expanded={menu.open}
         aria-label={label}
         title={props.round ? (w?.label ?? t("download")) : undefined}
-        onClick={() => (open ? shut() : setOpen(true))}
+        onClick={menu.toggle}
       >
         <DownloadIcon words={w ?? { icon: "download", ring: null }} />
         {!props.round && (
@@ -459,16 +481,16 @@ function ControlMenu(props: {
           </span>
         )}
       </button>
-      <Menu label={label} open={open} onClose={shut} trigger={trigger} className="more-menu dl-menu">
-        {open &&
-          (of.length && !another ? (
+      <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
+        {menu.open &&
+          (of.length && !menu.another ? (
             <Status
               subject={subject}
               of={of}
               devices={props.devices}
               here={props.here}
-              onClose={close}
-              onAnother={() => setAnother(true)}
+              onClose={menu.close}
+              onAnother={menu.toAnother}
             />
           ) : (
             <Chooser
@@ -476,8 +498,7 @@ function ControlMenu(props: {
               devices={props.devices}
               here={props.here}
               skip={of.map((s) => s.download.device)}
-              focus={of.length > 0}
-              onClose={close}
+              onClose={menu.close}
             />
           ))}
       </Menu>
@@ -548,10 +569,8 @@ function Chooser(props: {
   subject: Subject;
   devices: DownloadDevice[] | undefined;
   here: Here;
-  /** The devices it's on or coming to already, left out of For. */
+  /** The devices it's on or coming to already, left out of For; with any, it was opened from the menu's list. */
   skip?: string[];
-  /** Opened from the menu's list: focus goes to the size chosen. */
-  focus?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation("downloads");
@@ -560,20 +579,18 @@ function Chooser(props: {
   const client = useQueryClient();
   const heading = useId();
   const detail = useQuery({ ...workQuery(subject.detail) });
-  const devicesInfo = useQuery({ ...devicesQuery, enabled: false }).data;
   const me = deviceId();
   // Refused by the server since the menu was drawn: why, said at its head, and For drawn again with what's left.
   const [refusal, setRefusal] = useState<string | null>(null);
   // For: this device where it keeps this profile's downloads, then, sending, the others it may download to. Never "any device".
-  const skip = props.skip;
-  const targets = useMemo(
-    () => targetsOf(props.devices, access.here, devicesInfo?.may_send ?? false).filter((d) => !skip?.includes(d.id)),
-    [props.devices, access.here, devicesInfo?.may_send, skip],
-  );
+  const skip = props.skip ?? [];
+  const targets = useTargets(props.devices, skip);
+  // Opened in place of the menu's list: focus goes to the size chosen, as when a menu opens.
   const form = useRef<HTMLFormElement>(null);
+  const fromList = skip.length > 0;
   useEffect(() => {
-    if (props.focus) form.current?.querySelector<HTMLElement>("input:checked")?.focus();
-  }, [props.focus]);
+    if (fromList) form.current?.querySelector<HTMLElement>("input:checked")?.focus();
+  }, [fromList]);
   const [pickedDevice, setDevice] = useState<string | null>(null);
   const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
   const keeps = access.here;
@@ -672,7 +689,7 @@ function Chooser(props: {
             // This device too may have been left out since: as the answer has it, not as drawn.
             const self = answer.devices.find((d) => d.id === deviceId());
             const here = access.keeps === true && (self ? self.may_download : true);
-            return targetsOf(answer.devices, here, answer.may_send).filter((d) => !skip?.includes(d.id));
+            return targetsOf(answer.devices, here, answer.may_send).filter((d) => !skip.includes(d.id));
           })
           .catch(() => targets.filter((d) => d.id !== device));
         const words = `${
@@ -912,9 +929,9 @@ function Status(props: {
 }) {
   const heading = useId();
   const targets = useTargets(props.devices);
-  const left = elsewhereOf(
-    targets,
-    props.of.map((s) => s.download),
+  const left = useTargets(
+    props.devices,
+    props.of.map((s) => s.download.device),
   );
   return (
     <div role="group" aria-labelledby={heading}>
@@ -988,11 +1005,9 @@ function Entry(props: {
   const name = props.subject.kind === "episode" ? props.subject.title.split(" · ").pop()! : props.subject.title;
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
   // Under its device's name, its state as the Downloads page's Other devices says it; this device's in full.
-  const line = s.mine
-    ? s.shown === "on_device"
-      ? t("there.here", { quality: d.size, size: bytesWords(bytes ?? 0) })
-      : w.line
-    : elsewhereWords(s);
+  let line = w.line;
+  if (!s.mine) line = elsewhereWords(s);
+  else if (s.shown === "on_device") line = t("there.here", { quality: d.size, size: bytesWords(bytes ?? 0) });
   const sized = !s.mine && s.shown !== "on_device" && s.shown !== "failed";
   const actions: ReactNode[] = [];
   if (s.shown === "on_device" && s.mine && s.kept) {
@@ -1117,13 +1132,15 @@ function SeasonStatus(props: {
   shares: SeasonShare[];
   devices: DownloadDevice[] | undefined;
   here: Here;
-  keeps: boolean;
   onClose: () => void;
   onAnother: () => void;
 }) {
   const heading = useId();
   const targets = useTargets(props.devices);
-  const left = targets.filter((x) => !props.shares.some((s) => s.device === x.id));
+  const left = useTargets(
+    props.devices,
+    props.shares.map((x) => x.device),
+  );
   return (
     <div role="group" aria-labelledby={heading}>
       <MenuTop id={heading} onClose={props.onClose} done>
@@ -1145,7 +1162,6 @@ function SeasonEntry(props: {
   share: SeasonShare;
   devices: DownloadDevice[] | undefined;
   here: Here;
-  keeps: boolean;
   askable: boolean;
   onClose: () => void;
 }) {
@@ -1165,6 +1181,8 @@ function SeasonEntry(props: {
   const size = share.downloads[0]?.size ?? "720p";
   // The episodes not on this device nor coming to it.
   const rest = props.eps.filter((e) => !share.downloads.some((d) => d.work === e.id));
+  const canRest = rest.length > 0 && props.askable;
+  const canRemove = here.length > 0 && share.mine;
   const restMs = rest.reduce((sum, e) => sum + (e.duration_ms ?? e.runtime_ms ?? 0), 0);
   const downloadRest = async () => {
     setBusy(true);
@@ -1190,7 +1208,7 @@ function SeasonEntry(props: {
       <div className="dl-state">
         <EntryName device={share.device} mine={share.mine} devices={props.devices} />
         <p className="dl-state-line">
-          {share.mine && props.keeps
+          {share.mine
             ? t("season.hereLine", { done: share.done, count: total, size: bytesWords(bytes) })
             : t("season.downloadedLine", { done: share.done, count: total })}
           {share.coming > 0 && `. ${t("season.moreComing", { count: share.coming })}`}
@@ -1207,9 +1225,9 @@ function SeasonEntry(props: {
         />
       </div>
       {problem && <Problem error={problem} />}
-      {(rest.length > 0 && props.askable) || (here.length > 0 && share.mine && props.keeps) ? (
+      {canRest || canRemove ? (
         <div className="dl-actions">
-          {rest.length > 0 && props.askable && (
+          {canRest && (
             <button type="button" className="dl-action" disabled={busy} onClick={() => void downloadRest()}>
               <Icon name="download" />
               <span>
@@ -1218,7 +1236,7 @@ function SeasonEntry(props: {
               </span>
             </button>
           )}
-          {here.length > 0 && share.mine && props.keeps && (
+          {canRemove && (
             <button type="button" className="dl-action dl-remove" onClick={() => setAsking(true)}>
               <Icon name="close" />
               <span>{t("season.remove", { number: subject.season })}</span>
