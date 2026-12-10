@@ -249,6 +249,17 @@ export function longName(device: string, devices: DownloadDevice[] | undefined):
 }
 
 /**
+ * What tells a device from another of its name, as a line of its own:
+ * "Opened 23 minutes ago", "2nd, opened this minute"; null where no other
+ * has its name.
+ */
+export function twinLine(device: string, devices: DownloadDevice[] | undefined): string | null {
+  const d = devices?.find((x) => x.id === device);
+  const note = d ? twinNote(d, devices ?? [], (x) => x.name) : null;
+  return note ? note.charAt(0).toLocaleUpperCase() + note.slice(1) : null;
+}
+
+/**
  * A device's short name by its id, with nothing to tell it from another of
  * its name: for the control's few words ("On Mac"), where the menu under
  * it says which.

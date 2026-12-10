@@ -10,15 +10,11 @@
   "episodes_other": "{{count, number}} episodes",
   "tryAgain": "Try again",
   "play": "Play",
-  "removeIt": "Remove",
-  "removeHere": "Remove from this device",
   "removeFrom": "Remove from {{device}}",
   "removeAll": "Remove all from this device",
   "cancel": "Cancel",
   "done": "Done",
-  "cancelDownload": "Cancel the download",
   "seeAll": "See all downloads",
-  "seeWhatsHere": "See what's here",
   "size": "Size",
   "suggested": "Suggested",
   "for": "For",
@@ -53,7 +49,13 @@
   "menu": {
     "film": "Download {{title}}",
     "season": "Download season {{number}}",
-    "episode": "Download this episode"
+    "episode": "Download this episode",
+    "on": "{{title}} · on {{where}}",
+    "for": "{{title}} · for {{where}}",
+    "thisDevice": "this device",
+    "devices_one": "{{count, number}} device",
+    "devices_other": "{{count, number}} devices",
+    "rename": "Rename {{device}}"
   },
   "season": {
     "title": "Season {{number}}",
@@ -289,7 +291,11 @@
     "cancelFor": "Cancel {{title}} for {{device}}",
     "clear": "Clear {{title}}",
     "undoRemove": "Undo removing {{title}}",
-    "undoCancel": "Undo canceling {{title}}"
+    "undoCancel": "Undo canceling {{title}}",
+    "clearFor": "Clear {{title}} for {{device}}",
+    "againFor": "Try again: {{title}} for {{device}}",
+    "againHere": "Try again: {{title}} for this device",
+    "clearHere": "Clear {{title}} for this device"
   },
   "limit": {
     "until": "These play without Bosh until {{when}}.",

@@ -36,6 +36,8 @@
 //   ?dl=behind      another profile's download comes in first here
 //   ?dl=several     Tenet coming to this device and on the iPad
 //   ?dl=away        Tenet on another device only (the Mac; the iPhone on the Mac)
+//   ?dl=rows        Tenet here, on two devices of one name, coming to one
+//                   more and failed on another: the menu's rows
 (() => {
   const esc = escapeText;
   const H = window.boshHousehold;
@@ -128,7 +130,7 @@
   // and shows each only to its own profile, and to those who manage.
   const account = H.profiles[mock.profile.id]?.account || "simon";
   const accountDevices = (H.devices[account] ||= []);
-  if (params.get("twins") === "1")
+  if (params.get("twins") === "1" || params.get("dl") === "rows")
     accountDevices.push({ id: "iphone-old", name: "iPhone · Bosh app", free: 4, seen: "3 weeks ago" });
   // ?twins=2: two more of one name that last opened Bosh at the same time.
   if (params.get("twins") === "2")
@@ -316,6 +318,20 @@
     if (dlParam === "several") {
       add(TENET, "720p", { state: "collecting", pct: 35 });
       add(TENET, "1080p", { state: "on_device" }, { device: "ipad" });
+    }
+    // ?dl=rows: Tenet here and on two devices of one name (the old iPhone
+    // added), coming to one more, failed on another.
+    if (dlParam === "rows") {
+      const two = here() === "mac" ? ["iphone", "iphone-old"] : ["iphone-old", "mac"];
+      add(TENET, "720p", { state: "on_device" });
+      add(TENET, "720p", { state: "on_device" }, { device: two[0] });
+      add(TENET, "1080p", { state: "converting", pct: 42, left: "about 12 min" }, { device: two[1] });
+      add(
+        TENET,
+        "720p",
+        { state: "failed", reason: "The copy it was made from is no longer in the library." },
+        { device: "ipad" },
+      );
     }
     if (dlParam === "away")
       add(TENET, "1080p", { state: "on_device" }, { device: here() === "mac" ? "iphone" : "mac" });
@@ -756,79 +772,87 @@
         <button class="dl-go">${ic("download")}Download${s.kind === "season" ? ` ${plural(s.keys.length, "episode")}` : ""}</button>
       </form>${seeAll()}`;
   }
-  // Download to another device, under a title's or a season's list, where a device is left.
+  // Download to another device, a secondary button under a rule, apart from
+  // the devices' rows, where a device is left.
   const another = (taken) =>
     allTargets().some(([id]) => !taken.includes(id))
-      ? `<div class="dl-actions dl-another"><button type="button" data-dl-another>${ic("download")}<span>Download to another device</span></button></div>`
+      ? `<div class="dl-another"><button type="button" class="dl-later" data-dl-another>${ic("download")}Download to another device</button></div>`
       : "";
-  // The device a download in the menu is for: this device, or its name as the Downloads page heads it.
-  // Each entry a group named by its heading.
-  let named = 0;
-  const entryOpen = (device, mine, state = "") => {
-    const id = `dl-entry-${++named}`;
-    return `<div class="dl-entry" role="group" aria-labelledby="${id}"><div class="dl-state${state ? ` is-${state}` : ""}"><h3 class="dl-entry-name" id="${id}">${mine ? "This device" : esc(longName(device))}</h3>`;
+  // A menu's title, as the control words it: "Tenet · on 3 devices", "… for
+  // 2 devices" while some are still coming; the title alone where all failed.
+  const menuTitle = (title, live) => {
+    if (!live.length) return title;
+    const where = live.length > 1 ? `${live.length} devices` : live[0].mine ? "this device" : plainOf(live[0].device);
+    return `${title} · ${live.every((x) => x.done) ? "on" : "for"} ${where}`;
   };
-  // One download in a title's menu: its device, where it is, and what can be done.
+  // One device's row in a menu: the device in bold, its state in the muted
+  // line under it, its actions as icon buttons at its end. Where another has
+  // its name, a line of its own says when it last opened Bosh, with Rename
+  // for one who manages. Each row a group named by its device.
+  let named = 0;
+  const whereRow = (device, mine, { state = "", line, bar = "", end = "", under = "" }) => {
+    const id = `dl-where-${++named}`;
+    const twin = !mine && twinNote(device);
+    const told = twin ? ` ${id}-t` : "";
+    const rename =
+      twin && manager()
+        ? `<button type="button" class="dl-rename-link" data-dl-rename="${device}" aria-label="Rename ${esc(longName(device))}">Rename</button>`
+        : "";
+    const note = twin
+      ? `<p class="dl-where-twin"><span id="${id}-t">${esc(twin[0].toUpperCase() + twin.slice(1))}</span>${rename}</p>`
+      : "";
+    return `<div class="dl-where${state ? ` is-${state}` : ""}" role="group" aria-labelledby="${id}${told}"><div class="dl-where-main"><div class="dl-where-text"><h3 class="dl-where-name" id="${id}">${mine ? "This device" : esc(longOf(device))}</h3><p class="dl-where-line">${line}</p>${note}</div>${end ? `<div class="dl-where-end">${end}</div>` : ""}</div>${bar}${under}</div>`;
+  };
+  // A row's end button: the trash can where it removes a copy that's on a
+  // device, × where it cancels or clears one, named in full.
+  const endButton = (d, icon, label, title) =>
+    `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${esc(label)}" title="${title}">${ic(icon)}</button>`;
+  // One download in a title's menu: its device's row, where it is, and what can be done.
   function entry(d) {
     const w = words(d);
     const mine = forHere(d);
-    const play = info(d).play;
+    const name = fullName(d);
+    const where = mine ? "this device" : longName(target(d));
     const bar =
       w.pct != null
         ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${d.state === "converting" ? "Converted so far" : "Downloaded so far"}"></progress>`
         : "";
-    const actions = [];
-    if (d.state === "on_device" && mine) {
-      actions.push(
-        `<button type="button" data-play="${play}" data-dl-close>${ic("play")}<span>Play</span></button>`,
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("trash")}<span>Remove from this device</span></button>`,
-      );
-    } else if (d.state === "failed") {
-      actions.push(
-        ...(askable(d)
-          ? [`<button type="button" data-dl-again="${d.id}">${ic("again")}<span>Try again</span></button>`]
-          : []),
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Remove</span></button>`,
-      );
-    } else if (d.state === "room" && mine) {
-      actions.push(
-        `<a href="#downloads" data-dl-close>${ic("room")}<span>See what’s on this device</span></a>`,
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Cancel the download</span></button>`,
-      );
-    } else if (d.state === "on_device") {
-      actions.push(
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}" aria-label="Remove from ${esc(longName(target(d)))}">${ic("trash")}<span>Remove from ${esc(plainOf(target(d)))}</span></button>`,
-      );
-    } else {
-      actions.push(
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Cancel the download</span></button>`,
-      );
-    }
-    // This device's in full; another's as Other devices says it, its device heading it.
-    const line = mine
-      ? d.state === "on_device"
+    const end = [];
+    if (d.state === "on_device") end.push(endButton(d, "trash", `Remove ${name} from ${where}`, "Remove"));
+    else if (d.state === "failed") {
+      if (askable(d))
+        end.push(
+          `<button type="button" class="dl-again" data-dl-again="${d.id}" aria-label="Try again: ${esc(name)} for ${esc(where)}">Try again</button>`,
+        );
+      end.push(endButton(d, "close", `Clear ${name} for ${where}`, "Clear"));
+    } else end.push(endButton(d, "close", `Cancel ${name} for ${where}`, "Cancel"));
+    // This device's in full; another's as Other devices says it, with its quality while it's on its way.
+    const line =
+      d.state === "on_device"
         ? `Downloaded · ${d.quality} · ${gb(sizeOf(d))}`
-        : w.line
-      : esc(elsewhereWords(d));
-    const sized =
-      !mine && d.state !== "on_device" && d.state !== "failed"
-        ? `<p class="dl-state-for">${d.quality} · ${gb(sizeOf(d))}</p>`
-        : "";
-    return `${entryOpen(target(d), mine, d.state)}<p class="dl-state-line">${line}</p>${bar}${sized}</div>
-      <div class="dl-actions">${actions.join("")}</div></div>`;
+        : mine
+          ? w.line
+          : d.state === "failed"
+            ? esc(elsewhereWords(d))
+            : `${esc(elsewhereWords(d))} · ${d.quality}`;
+    return whereRow(target(d), mine, { state: d.state, line, bar, end: end.join("") });
   }
-  // A title's menu once it has downloads: each, this device's first, then Download to another device.
+  // A title's menu once it has downloads: a row for each, this device's first, then Download to another device.
   function status(key, label) {
     const list = entries(key);
-    return `<div class="menu-top"><h2 id="dl-menu-title">${esc(label)}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
+    const live = list
+      .filter((d) => d.state !== "failed")
+      .map((d) => ({ device: target(d), mine: forHere(d), done: d.state === "on_device" }));
+    return `<div class="menu-top"><h2 id="dl-menu-title">${esc(menuTitle(label, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       ${list.map(entry).join("")}${another(list.map(target))}${seeAll()}`;
   }
-  // A season with some of it asked for: each device's share, this device's first.
+  // A season with some of it asked for: each device's row, this device's
+  // first, its Download the other N right under its line.
   function seasonStatus(key) {
     const s = subject(key);
     const total = s.keys.length;
     const list = shares(key);
-    const entriesHtml = list
+    const rows = list
       .map((x) => {
         const size = x.ds.filter((d) => d.state === "on_device").reduce((n, d) => n + sizeOf(d), 0);
         const rest = s.keys.filter((k) => !x.ds.some((d) => d.key === k));
@@ -838,12 +862,26 @@
         );
         const q = x.ds[0]?.quality || "720p";
         const here_ = x.mine && keeps();
-        const actions = `${rest.length && askableTo(x.device) ? `<button type="button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length}, ${q} · about ${gb(sizeAt(restMinutes, q))}, to ${x.device === here() ? "this device" : esc(longName(x.device))}">${ic("download")}<span>Download the other ${rest.length}<small>${q} · about ${gb(sizeAt(restMinutes, q))}</small></span></button>` : ""}${x.done && here_ ? `<button type="button" class="dl-remove" data-dl-remove-season="${esc(key)}">${ic("trash")}<span>Remove season ${s.season} from this device</span></button>` : ""}`;
-        return `${entryOpen(x.device, x.mine)}<p class="dl-state-line">${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress></div>${actions ? `<div class="dl-actions">${actions}</div>` : ""}</div>`;
+        const restSize = `${q} · about ${gb(sizeAt(restMinutes, q))}`;
+        const under =
+          rest.length && askableTo(x.device)
+            ? `<p class="dl-rest"><button type="button" class="dl-rest-button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length}, ${restSize}, to ${x.device === here() ? "this device" : esc(longName(x.device))}">${ic("download")}Download the other ${rest.length}</button><span class="dl-rest-size">${restSize}</span></p>`
+            : "";
+        const end =
+          x.done && here_
+            ? `<button type="button" class="dl-x" data-dl-remove-season="${esc(key)}" aria-label="Remove season ${s.season} from this device" title="Remove">${ic("trash")}</button>`
+            : "";
+        return whereRow(x.device, x.mine, {
+          line: `${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}`,
+          bar: `<progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress>`,
+          end,
+          under,
+        });
       })
       .join("");
-    return `<div class="menu-top"><h2 id="dl-menu-title">Season ${s.season}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
-      ${entriesHtml}${another(list.map((x) => x.device))}${seeAll()}`;
+    const live = list.map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
+    return `<div class="menu-top"><h2 id="dl-menu-title">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
+      ${rows}${another(list.map((x) => x.device))}${seeAll()}`;
   }
   function openMenu(btn, mode) {
     const key = btn.dataset.dlOpen;
@@ -863,7 +901,7 @@
     place();
     (
       m.querySelector(".dl-opt input:checked") ||
-      m.querySelector(".dl-actions :is(button,a)") ||
+      m.querySelector(".dl-where :is(button,a)") ||
       m.querySelector(".dl-nowhere a") ||
       m.querySelector(".dl-all") ||
       m.querySelector("[data-dl-close]")
@@ -1368,8 +1406,11 @@
     else delete d.named;
     setTimeout(() => {
       redraw(d.named ? `${before} is now ${d.named}.` : `${before} has its own name again.`, "");
+      // Back to where Rename was: ⋯, the page's Rename, or the Download menu's button (the menu closed for the dialog).
       (
-        document.querySelector(`[popovertarget="dl-more-${id}"]`) ?? document.querySelector(`[data-dl-rename="${id}"]`)
+        document.querySelector(`[popovertarget="dl-more-${id}"]`) ??
+        [...document.querySelectorAll(`[data-dl-rename="${id}"]`)].find((el) => el.checkVisibility()) ??
+        trigger
       )?.focus();
     });
   };
@@ -1377,6 +1418,8 @@
     const b = e.target.closest("[data-dl-rename]");
     if (b) {
       toMore(b);
+      // From a Download menu's row: the menu closes for the dialog.
+      if (b.closest("#dl-menu")) menu().hidePopover();
       askRename(b.dataset.dlRename);
     }
     const def = e.target.closest("[data-dl-rename-default]");
@@ -1723,6 +1766,7 @@
       link(`?dl=failed${t}`, "Film: failed"),
       link(`?dl=several${t}`, "Film: here and on the iPad"),
       link(`?dl=away${t}`, "Film: on another device only"),
+      link(`?dl=rows${t}`, "Film: here, on two of one name, coming, failed"),
       link(`?dl=away&twins=3${t}`, "Film: on one of two Macs of one name"),
       link(`?dl=safari#title/${TENET}`, "iPhone in Safari (phone width)"),
       link(`?http=1#title/${TENET}`, "At a plain http:// address"),

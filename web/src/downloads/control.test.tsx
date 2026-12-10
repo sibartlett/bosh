@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler } from "../testing";
 import type { Here } from "./collector";
-import { controlWords, downloadsOf, seasonShares, seasonWords } from "./Control";
+import { controlWords, downloadsOf, menuTitle, seasonShares, seasonWords } from "./Control";
 import { seen, type Download, type DownloadDevice } from "./data";
 import { deviceId } from "../profile";
 
@@ -132,6 +132,22 @@ describe("a work's downloads in its menu", () => {
   });
 });
 
+describe("a menu's title", () => {
+  const at = (device: string, done: boolean, mine = false) => ({ device, mine, done });
+  test("counts the devices, as the control does: on them all, for them while some are coming", () => {
+    expect(menuTitle("Tenet", [at(MAC, true, true), at(IPAD, true), at(IPHONE, true)], twins)).toBe(
+      "Tenet · on 3 devices",
+    );
+    expect(menuTitle("Tenet", [at(MAC, true), at(IPAD, false)], twins)).toBe("Tenet · for 2 devices");
+  });
+  test("names one device by its short name, this device as such, and is the title alone with none", () => {
+    expect(menuTitle("Tenet", [at(IPAD, true)], twins)).toBe("Tenet · on iPad");
+    expect(menuTitle("Tenet", [at(IPAD, false)], twins)).toBe("Tenet · for iPad");
+    expect(menuTitle("Tenet", [at(MAC, true, true)], twins)).toBe("Tenet · on this device");
+    expect(menuTitle("Tenet", [], twins)).toBe("Tenet");
+  });
+});
+
 describe("a season's words", () => {
   const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
   it("take this device's share wherever it's listed", () => {
@@ -239,7 +255,7 @@ describe("a film's Download menu", () => {
     forgetShellShown();
   });
 
-  test("lists each device's download with its own actions, then Download to another device, its chooser leaving them out", async () => {
+  test("a row per device: its name, its state under it, its actions as icon buttons named in full, then Download to another device", async () => {
     signedIn([download("x1", MAC, "on_device"), download("x2", IPAD, "converting", { progress: 0.5 })]);
     const user = userEvent.setup();
     start("/works/w1");
@@ -247,16 +263,24 @@ describe("a film's Download menu", () => {
     const control = await screen.findByRole("button", { name: "For 2 devices: Tenet" });
     await user.click(control);
     const menu = await screen.findByRole("dialog", { name: "For 2 devices: Tenet" });
-    // Each by the device it's for, its twin told apart here.
-    expect(within(menu).getByRole("heading", { name: "Mac · Bosh app (1st, opened 1 minute ago)" })).toBeTruthy();
-    expect(within(menu).getByRole("heading", { name: "iPad · Bosh app" })).toBeTruthy();
-    expect(within(menu).getByText("Converting 50%")).toBeTruthy();
-    // Its row says the short name alone, under the heading; its accessible name goes on to say which Mac.
-    const remove = within(menu).getByRole("button", {
-      name: "Remove from Mac · Bosh app (1st, opened 1 minute ago)",
-    });
-    expect(remove.textContent).toBe("Remove from Mac");
-    expect(within(menu).getByRole("button", { name: "Cancel the download" })).toBeTruthy();
+    // The title says it too, as the control does.
+    expect(within(menu).getByRole("heading", { name: "Tenet · for 2 devices" })).toBeTruthy();
+    // Each row headed by its device's name alone; a twin's note is a line of its own, naming its group.
+    expect(within(menu).getByRole("heading", { name: "Mac · Bosh app" })).toBeTruthy();
+    const mac = within(menu).getByRole("group", { name: "Mac · Bosh app 1st, opened 1 minute ago" });
+    expect(within(mac).getByText(/^Downloaded · 720p · [0-9.]+ GB$/)).toBeTruthy();
+    expect(within(mac).getByText("1st, opened 1 minute ago")).toBeTruthy();
+    // Renaming is for one who manages.
+    expect(within(mac).queryByRole("button", { name: /^Rename/ })).toBeNull();
+    // The trash can removes the copy that's there; × cancels the one coming.
+    expect(
+      within(mac).getByRole("button", { name: "Remove Tenet from Mac · Bosh app (1st, opened 1 minute ago)" }),
+    ).toBeTruthy();
+    const ipad = within(menu).getByRole("group", { name: "iPad · Bosh app" });
+    expect(within(ipad).getByText("Converting 50% · 720p")).toBeTruthy();
+    expect(within(ipad).getByRole("button", { name: "Cancel Tenet for iPad · Bosh app" })).toBeTruthy();
+    // No Play: the page's own Play plays it as well.
+    expect(within(menu).queryByRole("link", { name: /Play/ })).toBeNull();
     await user.click(within(menu).getByRole("button", { name: "Download to another device" }));
     // For: the other Mac and the iPhone, not the two it's on or coming to.
     const choose = await screen.findByRole("group", { name: "Download Tenet" });
@@ -267,6 +291,42 @@ describe("a film's Download menu", () => {
     expect(options).toContain("Mac · Bosh app (2nd, opened 1 minute ago)");
     expect(options).not.toContain("iPad · Bosh app");
     expect(options).not.toContain("Mac · Bosh app (1st, opened 1 minute ago)");
+  });
+
+  test("a failed one keeps Try again and clears with ×; with no twin there's no note", async () => {
+    const devices = [twins[0]!, twins[2]!];
+    signedIn([download("x1", IPAD, "failed", { error: "conversion_failed" })], {}, devices);
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: /^Download failed: Tenet/ }));
+    const menu = await screen.findByRole("dialog");
+    // Every one failed: the title alone.
+    expect(within(menu).getByRole("heading", { name: "Tenet" })).toBeTruthy();
+    const ipad = within(menu).getByRole("group", { name: "iPad · Bosh app" });
+    expect(within(ipad).getByRole("button", { name: "Try again: Tenet for iPad · Bosh app" }).textContent).toBe(
+      "Try again",
+    );
+    expect(within(ipad).getByRole("button", { name: "Clear Tenet for iPad · Bosh app" })).toBeTruthy();
+    expect(within(ipad).queryByText(/opened/)).toBeNull();
+  });
+
+  test("two devices of one name: the one who manages renames one from its row, the menu closing for the dialog", async () => {
+    signedIn([download("x1", MAC, "on_device"), download("x2", OLD_MAC, "on_device")], {
+      "GET /api/v1/devices": () => ({
+        status: 200,
+        body: { devices: twins, may_send: true, may_manage: true, chosen: [] },
+      }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On 2 devices: Tenet" }));
+    const menu = await screen.findByRole("dialog", { name: "On 2 devices: Tenet" });
+    expect(within(menu).getByRole("heading", { name: "Tenet · on 2 devices" })).toBeTruthy();
+    await user.click(within(menu).getByRole("button", { name: "Rename Mac · Bosh app (2nd, opened 1 minute ago)" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Rename Mac · Bosh app (2nd, opened 1 minute ago)" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "On 2 devices: Tenet" })).toBeNull();
   });
 
   test("on one other device it says that device's short name, and with every device taken there's no Download to another device", async () => {
@@ -373,8 +433,13 @@ describe("a season's Download menu", () => {
     start("/works/s1/season-1");
     await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
     const ipad = await screen.findByRole("group", { name: "iPad · Bosh app" });
-    expect(
-      within(ipad).getByRole("button", { name: /^Download the other 1, 720p · about .+, to iPad · Bosh app$/ }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Season 1 · for iPad" })).toBeTruthy();
+    expect(within(ipad).getByText(/^1 of 2 episodes downloaded · [0-9.]+ GB$/)).toBeTruthy();
+    const rest = within(ipad).getByRole("button", {
+      name: /^Download the other 1, 720p · about .+, to iPad · Bosh app$/,
+    });
+    expect(rest.textContent).toBe("Download the other 1");
+    // Another device's share has no trash can: removing a season is this device's.
+    expect(within(ipad).queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });

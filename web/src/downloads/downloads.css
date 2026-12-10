@@ -3,8 +3,7 @@
    downloads.css. */
 
 .dl-control .icon,
-.ep-dl .icon,
-.dl-action .icon {
+.ep-dl .icon {
   width: 20px;
   height: 20px;
   stroke-width: 2;
@@ -299,23 +298,6 @@
   outline-offset: 2px;
 }
 
-/* A download under way or done: where it is, then what can be done. */
-.dl-state {
-  margin: 4px 4px 10px;
-}
-.dl-state-line {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-}
-.dl-state.is-failed .dl-state-line {
-  color: var(--color-danger);
-}
-.dl-state-for {
-  margin: 4px 0 0;
-  font-size: var(--text-xs);
-  color: var(--color-muted);
-}
 .dl-bar {
   display: block;
   width: 100%;
@@ -338,34 +320,160 @@
   background: var(--color-primary);
   border-radius: var(--radius-full);
 }
-.dl-actions {
-  display: grid;
-  padding-top: 6px;
-  border-top: 1px solid var(--color-line);
+/* A download under way or done: a row for each device it's on or coming
+   to, this device's first. The device in bold, its state in the muted line
+   under it, its actions as icon buttons at its end. */
+.dl-where {
+  padding: 8px 4px;
 }
-/* Each download in the menu, under the device it's for: this device's
-   first, a rule between one device's and the next's. */
-.dl-entry + .dl-entry {
-  margin-top: 4px;
-  padding-top: 10px;
-  border-top: 1px solid var(--color-line);
+.dl-where-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.dl-entry-name {
-  margin: 0 0 2px;
-  font-size: var(--text-sm);
+.dl-where-text {
+  flex: 1;
+  min-width: 0;
+}
+.dl-where-name {
+  margin: 0;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 1.3;
   color: var(--color-ink);
   overflow-wrap: anywhere;
 }
-.dl-entry + .dl-another {
-  margin-top: 4px;
+.dl-where-line,
+.dl-where-twin {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  color: var(--color-muted);
 }
-.dl-menu.more-menu .dl-actions :is(button, a) {
+.dl-where.is-failed .dl-where-line {
+  color: var(--color-danger);
+}
+/* Where two devices share a name: when this one last opened Bosh, and Rename. */
+.dl-where-twin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+}
+.dl-menu.more-menu .dl-rename-link {
+  display: inline;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-primary-strong);
+  font: 600 var(--text-sm) / 1.35 var(--font-sans);
+  cursor: pointer;
+}
+.dl-menu.more-menu .dl-rename-link:hover {
+  background: transparent;
+  text-decoration: underline;
+}
+.dl-where-end {
+  flex: none;
+  display: flex;
   align-items: center;
+  gap: 4px;
+  margin-right: -4px;
 }
-.dl-actions .dl-remove {
+.dl-menu.more-menu .dl-where-end .dl-x {
+  display: grid;
+  width: 36px;
+  min-height: 0;
+  padding: 0;
+  border-radius: var(--radius-full);
   color: var(--color-ink-soft);
+}
+.dl-menu.more-menu .dl-where-end .dl-x:hover {
+  color: var(--color-ink);
+}
+.dl-menu.more-menu .dl-where-end .icon {
+  margin: 0;
+  color: inherit;
+}
+.dl-menu.more-menu .dl-where-end .dl-small-button {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+  font: 600 var(--text-sm) / 1.2 var(--font-sans);
+  white-space: nowrap;
+}
+.dl-menu.more-menu .dl-where :is(button, a):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.dl-where .dl-bar {
+  margin-top: 6px;
+}
+/* A season's Download the other N, right under its device's line. */
+.dl-rest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  margin: 4px 0 0;
+}
+.dl-menu.more-menu .dl-rest-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  min-height: 32px;
+  padding: 0 8px 0 4px;
+  margin-left: -4px;
+  border-radius: var(--radius-sm);
+  color: var(--color-primary-strong);
+  font: 600 var(--text-sm) / 1.2 var(--font-sans);
+}
+.dl-menu.more-menu .dl-rest-button .icon {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  color: inherit;
+}
+.dl-rest-size {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+@media (pointer: coarse) {
+  .dl-menu.more-menu .dl-where-end .dl-x {
+    width: 44px;
+    height: 44px;
+  }
+  .dl-menu.more-menu .dl-where-end .dl-small-button,
+  .dl-menu.more-menu .dl-rest-button {
+    min-height: 44px;
+  }
+  /* Rename keeps its line's height and reaches 44px past it. */
+  .dl-menu.more-menu .dl-rename-link {
+    padding: 12px 8px;
+    margin: -12px -8px;
+  }
+}
+/* Download to another device: a secondary button under a rule, apart from the rows. */
+.dl-another {
+  margin-top: 4px;
+  padding: 12px 4px 4px;
+  border-top: 1px solid var(--color-line);
+}
+.dl-menu.more-menu .dl-another .dl-later {
+  gap: 8px;
+  width: 100%;
+}
+.dl-menu.more-menu .dl-another .icon {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  color: inherit;
 }
 .dl-menu.more-menu .dl-all {
   display: block;
@@ -806,37 +914,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 }
 
 /* ---------- Pieces the mockup draws with its own classes ---------- */
-/* A menu row that acts: Play, Remove, Download again. */
-.dl-menu.more-menu .dl-action,
-.dl-action {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  font: 400 var(--text-base) var(--font-sans);
-  text-align: left;
-  text-decoration: none;
-  cursor: pointer;
-}
-.dl-action:hover {
-  background: var(--color-well);
-}
-.dl-action:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: -1px;
-}
-.dl-menu.more-menu .dl-action .icon {
-  margin-top: 0;
-}
-.dl-actions .dl-remove .icon {
-  color: var(--color-ink-soft);
-}
 .dl-menu.more-menu .dl-go {
   padding: 0 16px;
   align-items: center;
