@@ -24,7 +24,10 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::Instant;
-use transcoder_api::{ConversionState, ConversionStatus, FileContainer, JobRequest, MediaInfo, VideoMode};
+use transcoder_api::{
+    AudioPlan, ConversionState, ConversionStatus, EncoderInfo, FileContainer, JobRequest, MediaInfo, VideoMode,
+    VideoPlan,
+};
 
 use crate::adaptive::AUTO;
 use crate::error::{ApiError, ApiResult};
@@ -163,8 +166,8 @@ impl Conversions {
             }
             let stopped = *conversion.stop.borrow();
             conversion.update(|s| match result {
-                Ok(size) => {
-                    tracing::info!(conversion = %s.id, size, "conversion done");
+                Ok((size, speed)) => {
+                    tracing::info!(conversion = %s.id, size, "conversion done at {speed:.1}× real time");
                     s.state = ConversionState::Done;
                     s.progress = 1.0;
                     s.size = Some(size);
@@ -278,8 +281,9 @@ impl Conversions {
         })
     }
 
-    /// Makes the file: its turn, then a slot, then FFmpeg. The file's size.
-    async fn convert(&self, conversion: &Arc<Conversion>, mut req: JobRequest) -> anyhow::Result<u64> {
+    /// Makes the file: its turn, then a slot, then FFmpeg. The file's size,
+    /// and how fast FFmpeg made it, as a multiple of real time.
+    async fn convert(&self, conversion: &Arc<Conversion>, mut req: JobRequest) -> anyhow::Result<(u64, f64)> {
         let _turn = tokio::select! {
             turn = self.turn.clone().acquire_owned() => turn?,
             () = conversion.stopped() => bail!("removed"),
@@ -354,6 +358,17 @@ impl Conversions {
         let container = req.container.unwrap_or_default();
         let path = self.dir.join(format!("{id}.{}", container.extension()));
         let part = part_of(&path);
+        // What makes the video, the processor standing in where no hardware
+        // session is free.
+        let video_plan = plan.video_plan(&media, fallback);
+        let audio_plan = conversion.status.lock().audio.clone();
+        tracing::info!(
+            conversion = %id,
+            "conversion started: {}",
+            started(video_plan.as_ref(), audio_plan.as_ref(), fallback.or(plan.encoder()), preset.as_deref())
+        );
+        conversion.update(|s| s.video = video_plan);
+        let mut began = Instant::now();
         let ctx = ArgsContext {
             input: &input,
             encoder: fallback,
@@ -398,10 +413,17 @@ impl Conversions {
                 plan = plan.without_rkmpp_decoding();
                 // Made again from the start: the first try's progress
                 // would pass for the second's.
+                let video_plan = plan.video_plan(&media, fallback);
+                tracing::info!(
+                    conversion = %id,
+                    "conversion started again: {}",
+                    started(video_plan.as_ref(), audio_plan.as_ref(), fallback.or(plan.encoder()), preset.as_deref())
+                );
                 conversion.update(|s| {
-                    s.video = plan.video_plan(&media, None);
+                    s.video = video_plan;
                     s.progress = 0.0;
                 });
+                began = Instant::now();
                 continue;
             }
             if lines.is_empty() {
@@ -423,8 +445,39 @@ impl Conversions {
             bail!("the file stopped at {:.0} % of the media", reached * 100.0);
         }
         tokio::fs::rename(&part, &path).await.context("couldn't keep the file")?;
-        Ok(tokio::fs::metadata(&path).await?.len())
+        let size = tokio::fs::metadata(&path).await?.len();
+        Ok((size, speed(duration_ms, began.elapsed())))
     }
+}
+
+/// What a conversion makes and with what, for its log line: a job's
+/// words for its streams (`video copy h264→h264 1920x1080→1920x1080,
+/// audio truehd→aac 2ch`), then, where the video is made anew, whether
+/// hardware makes it, and which kind, or the processor, at which preset.
+fn started(
+    video: Option<&VideoPlan>,
+    audio: Option<&AudioPlan>,
+    encoder: Option<&EncoderInfo>,
+    preset: Option<&str>,
+) -> String {
+    let made = encoder.filter(|_| video.is_some_and(|v| v.mode != VideoMode::Copy)).map(|e| {
+        if e.hardware {
+            format!("on hardware ({:?})", e.accel).to_lowercase()
+        } else {
+            let preset = preset.map(|p| format!(", preset {p}")).unwrap_or_default();
+            format!("on the processor{preset}")
+        }
+    });
+    let [video, audio] = crate::job::describe_streams(video, audio);
+    let said: Vec<String> = [video, audio, made].into_iter().flatten().collect();
+    if said.is_empty() { "nothing to convert".to_owned() } else { said.join(", ") }
+}
+
+/// How fast `duration_ms` of media was made in `took`, as a multiple of
+/// real time.
+fn speed(duration_ms: i64, took: Duration) -> f64 {
+    let ms = took.as_secs_f64() * 1000.0;
+    if ms <= 0.0 { 0.0 } else { duration_ms as f64 / ms }
 }
 
 /// Why a conversion wasn't made: nobody asked about it while it waited.
@@ -545,6 +598,65 @@ mod tests {
             start_ms: Some(60_000),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_conversions_line_says_its_encoder_and_its_speed() {
+        let video = VideoPlan {
+            mode: VideoMode::Copy,
+            codec_in: "h264".into(),
+            codec_out: "h264".into(),
+            width_in: Some(1920),
+            height_in: Some(1080),
+            width_out: Some(1920),
+            height_out: Some(1080),
+            ..Default::default()
+        };
+        let audio = AudioPlan {
+            codec_in: "truehd".into(),
+            codec_out: "aac".into(),
+            channels_out: Some(2),
+            ..Default::default()
+        };
+        let x264 = EncoderInfo {
+            name: "libx264".into(),
+            codec: transcoder_api::VideoCodec::H264,
+            hardware: false,
+            accel: transcoder_api::HwAccel::None,
+            main10: false,
+            low_power: false,
+            max_sizes: Vec::new(),
+            reorder_frames: None,
+        };
+        assert_eq!(
+            started(Some(&video), Some(&audio), Some(&x264), Some("fast")),
+            "video copy h264→h264 1920x1080→1920x1080, audio truehd→aac 2ch",
+            "a copy names no encoder"
+        );
+        let made = VideoPlan {
+            mode: VideoMode::Transcode,
+            height_out: Some(720),
+            width_out: Some(1280),
+            encoder: Some("libx264".into()),
+            ..video.clone()
+        };
+        assert_eq!(
+            started(Some(&made), None, Some(&x264), Some("fast")),
+            "video transcode h264→h264 1920x1080→1280x720 via libx264, on the processor, preset fast"
+        );
+        let toolbox = EncoderInfo {
+            name: "h264_videotoolbox".into(),
+            hardware: true,
+            accel: transcoder_api::HwAccel::Videotoolbox,
+            ..x264.clone()
+        };
+        let on_toolbox = VideoPlan { encoder: Some("h264_videotoolbox".into()), ..made };
+        assert!(
+            started(Some(&on_toolbox), None, Some(&toolbox), None)
+                .ends_with("via h264_videotoolbox, on hardware (videotoolbox)")
+        );
+        assert!((speed(60_000, Duration::from_secs(20)) - 3.0).abs() < 1e-9);
+        assert!(speed(60_000, Duration::ZERO).abs() < f64::EPSILON);
     }
 
     #[test]

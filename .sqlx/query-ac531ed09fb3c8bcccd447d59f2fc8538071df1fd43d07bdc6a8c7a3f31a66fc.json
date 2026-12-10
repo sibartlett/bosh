@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT o.id AS \"id!: Uuid\", o.state FROM download_files f JOIN download_files o\n                   ON o.copy_id = f.copy_id AND o.audio = f.audio AND o.burned = f.burned AND o.size = ?2\n               WHERE f.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ac531ed09fb3c8bcccd447d59f2fc8538071df1fd43d07bdc6a8c7a3f31a66fc"
+}

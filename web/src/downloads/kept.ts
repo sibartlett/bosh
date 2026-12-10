@@ -14,7 +14,9 @@
 // brought, and the tests can stand fakes in.
 
 /** A size from the ladder. */
-export type Size = "1080p" | "720p" | "540p" | "360p";
+export type Rung = "1080p" | "720p" | "540p" | "360p";
+/** A download's size: from the ladder, or the copy's own video as it is. */
+export type Size = Rung | "original";
 
 /** Where a kept download is, on this device. */
 export type KeptState =

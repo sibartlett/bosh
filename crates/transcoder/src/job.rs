@@ -25,8 +25,8 @@ use tokio::process::ChildStdout;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use transcoder_api::{
-    EncoderInfo, JobCreated, JobRequest, JobState, JobStatus, Limits, Load, MediaInfo, MediaStream, ProcessStatus,
-    SegmentFormat, TonemapQuality, VideoCodec, VideoMode,
+    AudioPlan, EncoderInfo, JobCreated, JobRequest, JobState, JobStatus, Limits, Load, MediaInfo, MediaStream,
+    ProcessStatus, SegmentFormat, TonemapQuality, VideoCodec, VideoMode, VideoPlan,
 };
 
 use crate::adaptive;
@@ -4139,7 +4139,21 @@ pub(crate) fn parse_list_line(line: &str) -> Option<u32> {
 }
 
 fn describe(created: &JobCreated) -> String {
-    let video = created.video.as_ref().map(|v| {
+    let [video, audio] = describe_streams(created.video.as_ref(), created.audio.as_ref());
+    let format = if created.segment_format == SegmentFormat::Fmp4 { " fMP4" } else { "" };
+    let warnings = (!created.warnings.is_empty()).then(|| format!("[{}]", created.warnings.join("; ")));
+    [video, audio, Some(format!("{}{format} segments", created.segment_count)), warnings]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What a plan makes of the video and the audio, in a job's or a
+/// conversion's log line: `video copy h264→h264 1920x1080→1920x1080`,
+/// `audio truehd→aac 2ch`.
+pub(crate) fn describe_streams(video: Option<&VideoPlan>, audio: Option<&AudioPlan>) -> [Option<String>; 2] {
+    let video = video.map(|v| {
         format!(
             "video {} {}→{} {}x{}→{}x{}{}{}{}{}{}{}",
             if v.mode == VideoMode::Copy { "copy" } else { "transcode" },
@@ -4172,17 +4186,8 @@ fn describe(created: &JobCreated) -> String {
             if v.hdr10plus_stripped { " without hdr10+" } else { "" },
         )
     });
-    let audio = created
-        .audio
-        .as_ref()
-        .map(|a| format!("audio {}→{} {}ch", a.codec_in, a.codec_out, a.channels_out.unwrap_or(0)));
-    let format = if created.segment_format == SegmentFormat::Fmp4 { " fMP4" } else { "" };
-    let warnings = (!created.warnings.is_empty()).then(|| format!("[{}]", created.warnings.join("; ")));
-    [video, audio, Some(format!("{}{format} segments", created.segment_count)), warnings]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(", ")
+    let audio = audio.map(|a| format!("audio {}→{} {}ch", a.codec_in, a.codec_out, a.channels_out.unwrap_or(0)));
+    [video, audio]
 }
 
 /// The folder of a job being made, removed with what's in it (a burn-in

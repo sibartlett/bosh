@@ -43,7 +43,9 @@ pub(crate) struct DownloadAskBody {
     works: Vec<Uuid>,
     /// The copy, for one work; left out, the newest offered.
     copy: Option<Uuid>,
-    /// The size, from the ladder; never bigger than the copy.
+    /// The size, from the ladder, never bigger than the copy; or
+    /// `original`, the copy's video as it is, where it can be copied (else
+    /// the ladder's largest within it).
     size: DownloadSize,
     /// The audio track's language; left out, the copy's default.
     audio: Option<String>,
@@ -60,9 +62,12 @@ pub(crate) struct DownloadAskBody {
     from: Option<Uuid>,
 }
 
-/// A size from the ladder.
+/// A size from the ladder, or `original`: the copy's video as it is,
+/// only its audio converted.
 #[derive(Serialize, Deserialize, ToSchema, Clone, Copy)]
 pub(crate) enum DownloadSize {
+    #[serde(rename = "original")]
+    Original,
     #[serde(rename = "1080p")]
     P1080,
     #[serde(rename = "720p")]
@@ -76,6 +81,7 @@ pub(crate) enum DownloadSize {
 impl DownloadSize {
     fn size(self) -> Size {
         match self {
+            Self::Original => Size::Original,
             Self::P1080 => Size::P1080,
             Self::P720 => Size::P720,
             Self::P540 => Size::P540,
@@ -85,6 +91,7 @@ impl DownloadSize {
 
     pub(crate) fn of(size: Size) -> Self {
         match size {
+            Size::Original => Self::Original,
             Size::P1080 => Self::P1080,
             Size::P720 => Self::P720,
             Size::P540 => Self::P540,

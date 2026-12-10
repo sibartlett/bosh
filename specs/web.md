@@ -435,7 +435,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   storage).
 - **Choosing**: the size from the ladder (1080p, 720p, 540p, 360p; never
   bigger than the copy), each with its size estimated from its bitrate
-  and the length. The one suggested is the largest that fits this
+  and the length; first, where the copy offers it, the original
+  ([playback.md](playback.md#converted-downloads)), "Original · 1080p",
+  sized from the copy's `original_kbps`, never suggested, and gone while
+  a picture subtitle is chosen. A season's rest is asked for at the
+  original where any of its downloads is one (the rest may have fallen
+  back to the ladder), sized from the originals made so far. The one suggested is the largest that fits this
   screen's long side in real pixels and decodes smoothly (the Media
   Capabilities API, `decodingInfo` with type `file`), one step smaller
   where the device has room for fewer than five such files; for another

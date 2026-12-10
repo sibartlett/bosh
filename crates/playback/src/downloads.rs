@@ -109,9 +109,13 @@ const KEY_LENGTH: usize = 64;
 /// Changes told before a slow listener misses some.
 const CHANGES_KEPT: usize = 256;
 
-/// A size from the ladder (playback.md#several-sizes).
+/// A size from the ladder (playback.md#several-sizes), or the copy's own
+/// video as it is ([`Size::Original`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Size {
+    /// The copy's video copied as it is, only its audio converted: where
+    /// it can be ([`original_kbps`]).
+    Original,
     P1080,
     P720,
     P540,
@@ -121,9 +125,12 @@ pub enum Size {
 impl Size {
     /// Largest first.
     pub const LADDER: [Size; 4] = [Size::P1080, Size::P720, Size::P540, Size::P360];
+    /// Every size: the original, then the ladder.
+    pub const ALL: [Size; 5] = [Size::Original, Size::P1080, Size::P720, Size::P540, Size::P360];
 
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Original => "original",
             Self::P1080 => "1080p",
             Self::P720 => "720p",
             Self::P540 => "540p",
@@ -132,41 +139,78 @@ impl Size {
     }
 
     pub fn of(name: &str) -> Option<Self> {
-        Self::LADDER.into_iter().find(|s| s.as_str() == name)
+        Self::ALL.into_iter().find(|s| s.as_str() == name)
     }
 
-    /// Its lines, as a 16:9 picture's.
-    pub fn lines(self) -> u32 {
+    /// Its lines, as a 16:9 picture's; `None` for the copy's own.
+    pub fn lines(self) -> Option<u32> {
         match self {
-            Self::P1080 => 1080,
-            Self::P720 => 720,
-            Self::P540 => 540,
-            Self::P360 => 360,
+            Self::Original => None,
+            Self::P1080 => Some(1080),
+            Self::P720 => Some(720),
+            Self::P540 => Some(540),
+            Self::P360 => Some(360),
         }
     }
 
-    pub fn width(self) -> u32 {
-        u32::try_from(crate::quality::box_width(i64::from(self.lines()))).unwrap_or(u32::MAX)
+    pub fn width(self) -> Option<u32> {
+        self.lines().map(|lines| u32::try_from(crate::quality::box_width(i64::from(lines))).unwrap_or(u32::MAX))
     }
 
-    /// The video's bitrate, in kbit/s: the ladder's for its size.
-    pub fn kbps(self) -> u32 {
-        transcoder_api::default_video_kbps(i64::from(self.width()), i64::from(self.lines()))
+    /// The video's bitrate, in kbit/s: the ladder's for its size; `None`
+    /// for the copy's own.
+    pub fn kbps(self) -> Option<u32> {
+        Some(transcoder_api::default_video_kbps(i64::from(self.width()?), i64::from(self.lines()?)))
     }
 
     /// This size, or the largest smaller one that isn't bigger than a
     /// video `width`×`height` (its lines counted as a 16:9 picture's): a
     /// download is never bigger than its copy. The smallest when none
-    /// fits.
+    /// fits. The copy's own stays.
     pub fn within(self, width: Option<i64>, height: Option<i64>) -> Self {
+        let Some(most) = self.lines() else { return self };
         let (Some(width), Some(height)) = (width, height) else { return self };
         let lines = height.max(width * 9 / 16);
         Self::LADDER
             .into_iter()
-            .filter(|s| s.lines() <= self.lines())
-            .find(|s| i64::from(s.lines()) <= lines)
+            .filter(|s| s.lines().is_some_and(|l| l <= most))
+            .find(|s| s.lines().is_some_and(|l| i64::from(l) <= lines))
             .unwrap_or(Self::P360)
     }
+}
+
+/// The video's bitrate, in kbit/s, of a copy whose video a download can
+/// copy as it is (playback.md#converted-downloads): one file of `bytes`
+/// (0 where unknown), its video H.264 in 8 bits, SDR, with no picture
+/// subtitle to burn in (the caller's to check). `None` where it can't.
+pub fn original_kbps(media: &MediaInfo, bytes: u64) -> Option<u32> {
+    let video = media.video()?;
+    let eight_bits = video.bit_depth.is_none_or(|d| d == 8)
+        && video.pix_fmt.as_deref().is_none_or(|f| matches!(f, "yuv420p" | "yuvj420p"));
+    // A woven or turned picture is made anew (deinterlaced, turned), never
+    // copied.
+    let as_it_is = video.interlaced != Some(true) && video.rotation_degrees() == 0;
+    if video.codec != "h264" || !eight_bits || video.dynamic_range().is_hdr() || !as_it_is {
+        return None;
+    }
+    let bps = video.bitrate.filter(|b| *b > 0).or_else(|| {
+        // Matroska seldom says a stream's bitrate: the file's, less the
+        // other streams' that are said.
+        let whole = media.bitrate.filter(|b| *b > 0).or_else(|| {
+            let ms = media.duration_ms.filter(|d| *d > 0)?;
+            i64::try_from(bytes).ok().filter(|b| *b > 0).map(|b| b.saturating_mul(8_000) / ms)
+        })?;
+        let others: i64 = media.streams.iter().filter(|s| s.index != video.index).filter_map(|s| s.bitrate).sum();
+        Some(whole.saturating_sub(others).max(whole / 2))
+    })?;
+    // At least 1: a copy offered is never one of no size.
+    u32::try_from(bps / 1000).ok().map(|kbps| kbps.max(1))
+}
+
+/// [`original_kbps`] for a copy of one file, its probe read as `media`.
+pub fn copy_original_kbps(copy: &CopyToPlay, media: &MediaInfo) -> Option<u32> {
+    let [part] = copy.parts.as_slice() else { return None };
+    original_kbps(media, u64::try_from(part.size).unwrap_or(0))
 }
 
 /// Where a download is.
@@ -2100,7 +2144,7 @@ fn plan(
     }
     let media = offered(copy).map_err(DownloadError::NotOffered)?;
     let video = media.video();
-    let size = ask.size.within(video.and_then(|v| v.width), video.and_then(|v| v.height));
+    let (width, height) = (video.and_then(|v| v.width), video.and_then(|v| v.height));
     let wanted_audio = ask.audio.as_deref().and_then(language::normalized);
     let audios = || media.streams.iter().filter(|s| s.kind == StreamKind::Audio);
     let audio = wanted_audio
@@ -2129,6 +2173,13 @@ fn plan(
             burned = picture.index;
         }
     }
+    // The copy's own video only where it can be copied: else (a season's
+    // HEVC or HDR episode, say) the ladder's largest within it.
+    let size = match ask.size {
+        Size::Original if burned < 0 && copy_original_kbps(copy, &media).is_some() => Size::Original,
+        Size::Original => Size::P1080.within(width, height),
+        size => size.within(width, height),
+    };
     Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
 }
 
@@ -2344,6 +2395,8 @@ fn parse_hashes(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use transcoder_api::MediaStream;
+
     use super::*;
 
     #[test]
@@ -2357,8 +2410,55 @@ mod tests {
     }
 
     #[test]
+    fn only_an_sdr_h264_video_in_8_bits_is_copied_as_it_is() {
+        let video = MediaStream {
+            index: 0,
+            kind: StreamKind::Video,
+            codec: "h264".into(),
+            width: Some(1920),
+            height: Some(1080),
+            bitrate: Some(9_500_000),
+            pix_fmt: Some("yuv420p".into()),
+            ..MediaStream::default()
+        };
+        let audio = MediaStream { index: 1, kind: StreamKind::Audio, codec: "truehd".into(), ..MediaStream::default() };
+        let media = |video: MediaStream| MediaInfo {
+            duration_ms: Some(5_340_000),
+            streams: vec![video, audio.clone()],
+            ..MediaInfo::default()
+        };
+        assert_eq!(original_kbps(&media(video.clone()), 0), Some(9_500), "the video's own bitrate");
+        let hevc = MediaStream { codec: "hevc".into(), ..video.clone() };
+        assert_eq!(original_kbps(&media(hevc), 0), None);
+        let ten_bits = MediaStream { pix_fmt: Some("yuv420p10le".into()), bit_depth: Some(10), ..video.clone() };
+        assert_eq!(original_kbps(&media(ten_bits), 0), None, "browsers don't play High 10");
+        let hdr = MediaStream { dynamic_range: Some(transcoder_api::DynamicRange::Hdr10), ..video.clone() };
+        assert_eq!(original_kbps(&media(hdr), 0), None);
+        let woven = MediaStream { interlaced: Some(true), ..video.clone() };
+        assert_eq!(original_kbps(&media(woven), 0), None, "deinterlaced, never copied");
+        let turned = MediaStream { rotation: Some(90), ..video.clone() };
+        assert_eq!(original_kbps(&media(turned), 0), None, "turned, never copied");
+        // Matroska saying no stream's bitrate: the file's, less the others'.
+        let unsaid = MediaStream { bitrate: None, ..video.clone() };
+        let mut film = media(unsaid.clone());
+        film.bitrate = Some(10_000_000);
+        film.streams[1].bitrate = Some(640_000);
+        assert_eq!(original_kbps(&film, 0), Some(9_360));
+        // Nor the file's: its size over its length.
+        let bytes = 6_675_000_000_u64;
+        assert_eq!(original_kbps(&media(unsaid), bytes), Some(10_000));
+    }
+
+    #[test]
+    fn an_original_stays_as_it_is_whatever_the_copys_size() {
+        assert_eq!(Size::Original.within(Some(1280), Some(720)), Size::Original);
+        assert_eq!((Size::Original.lines(), Size::Original.kbps()), (None, None));
+        assert_eq!(Size::P720.kbps(), Some(4_000));
+    }
+
+    #[test]
     fn sizes_and_states_read_back_as_they_are_written() {
-        for size in Size::LADDER {
+        for size in Size::ALL {
             assert_eq!(Size::of(size.as_str()), Some(size));
         }
         for name in ["queued", "converting", "ready", "collecting", "on_device", "waiting", "failed"] {

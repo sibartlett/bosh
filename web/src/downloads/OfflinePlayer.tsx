@@ -18,6 +18,7 @@ import { episodeCode } from "../shows/episodes";
 import { parseCues } from "../subtitles";
 import { usePageTitle } from "../ui";
 import { watchedHere } from "./collector";
+import { sizeWords } from "./data";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
 
@@ -429,7 +430,7 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
           </div>
           <div className="p-group">
             <span className="p-mode is-fact">
-              <span>{t("player:mode.downloaded", { size: kept.size })}</span>
+              <span>{t("player:mode.downloaded", { size: sizeWords(kept.size) })}</span>
             </span>
             <button
               type="button"
@@ -492,7 +493,7 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
           view={panel.view}
           onView={(view) => setPanel({ name: "settings", view })}
           onClose={() => setPanel(null)}
-          size={kept.size}
+          size={sizeWords(kept.size)}
           rate={rate}
           onRate={setRate}
         />

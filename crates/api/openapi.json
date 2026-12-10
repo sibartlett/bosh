@@ -28116,6 +28116,15 @@
             "format": "uuid",
             "description": "What a play request's `copy` names."
           },
+          "original_kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its video's bitrate, in kbit/s, where a download can copy the video\nas it is (the `original` size): one file, H.264 in 8 bits, SDR. Not\nwith a picture subtitle, which would be burned in.",
+            "minimum": 0
+          },
           "subtitle_tracks": {
             "type": "array",
             "items": {
@@ -28795,7 +28804,7 @@
           },
           "size": {
             "$ref": "#/components/schemas/DownloadSize",
-            "description": "The size, from the ladder; never bigger than the copy."
+            "description": "The size, from the ladder, never bigger than the copy; or\n`original`, the copy's video as it is, where it can be copied (else\nthe ladder's largest within it)."
           },
           "subtitles": {
             "type": "array",
@@ -29051,8 +29060,9 @@
       },
       "DownloadSize": {
         "type": "string",
-        "description": "A size from the ladder.",
+        "description": "A size from the ladder, or `original`: the copy's video as it is,\nonly its audio converted.",
         "enum": [
+          "original",
           "1080p",
           "720p",
           "540p",

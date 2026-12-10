@@ -139,7 +139,19 @@ impl Downloads {
         // budget, kept files go first, then the oldest file no device is
         // collecting, else this waits. The file's size is
         // guessed from its bitrates, never more than the copy's own.
-        let mut estimated = estimate(row.size.kbps(), media.duration_ms);
+        let asked = row.size;
+        let (row, original) = as_made(row, &media, source_bytes);
+        if row.size != asked {
+            // Recorded as what it's made at, so it's said so, and said once;
+            // where that kind is made already, its downloads take that file.
+            if !self.made_at(file, row.size).await.map_err(retry)? {
+                job.nothing_to_do();
+                return Ok(Done::Finished);
+            }
+            tracing::info!(%file, size = row.size.as_str(), "a converted download's copy can no longer be copied as it is");
+        }
+        let video_kbps = row.size.kbps().or(original).unwrap_or(0);
+        let mut estimated = estimate(video_kbps, media.duration_ms);
         if source_bytes > 0 {
             estimated = estimated.min(source_bytes);
         }
@@ -344,6 +356,77 @@ impl Downloads {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Records `file`, and its downloads, as made at `size`, as an original
+    /// whose copy can no longer be copied is. Where a file of that kind is
+    /// there already, its downloads take that one instead (a failed one
+    /// gives way), as a download asked for now would: false then, and
+    /// `file` is gone.
+    async fn made_at(&self, file: Uuid, size: Size) -> Result<bool, db::DbError> {
+        let size = size.as_str();
+        let now = self.now();
+        let mut tx = self.db().write().await?;
+        let other = sqlx::query!(
+            r#"SELECT o.id AS "id!: Uuid", o.state FROM download_files f JOIN download_files o
+                   ON o.copy_id = f.copy_id AND o.audio = f.audio AND o.burned = f.burned AND o.size = ?2
+               WHERE f.id = ?1"#,
+            file,
+            size
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let mut stale = None;
+        let moved = match other {
+            Some(other) if other.state != "failed" => {
+                // Needed again: no longer the first to go.
+                sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1", other.id).execute(&mut *tx).await?;
+                let ready = other.state == "ready";
+                let moved = sqlx::query!(
+                    r#"UPDATE downloads SET file_id = ?2, size = ?3,
+                           state = CASE WHEN ?4 THEN 'ready' ELSE 'queued' END,
+                           ready = CASE WHEN ?4 THEN ?5 ELSE ready END
+                       WHERE file_id = ?1
+                       RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+                    file,
+                    other.id,
+                    size,
+                    ready,
+                    now
+                )
+                .fetch_all(&mut *tx)
+                .await?;
+                sqlx::query!("DELETE FROM download_files WHERE id = ?1", file).execute(&mut *tx).await?;
+                tx.commit().await?;
+                self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+                return Ok(false);
+            }
+            other => {
+                // A failed one, whose downloads failed with it, gives way.
+                if let Some(other) = other {
+                    let subtitles =
+                        sqlx::query_scalar!("DELETE FROM download_files WHERE id = ?1 RETURNING subtitles", other.id)
+                            .fetch_one(&mut *tx)
+                            .await?;
+                    stale = Some((other.id, subtitles));
+                }
+                sqlx::query!("UPDATE download_files SET size = ?2 WHERE id = ?1", file, size).execute(&mut *tx).await?;
+                sqlx::query!(
+                    r#"UPDATE downloads SET size = ?2 WHERE file_id = ?1
+                       RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+                    file,
+                    size
+                )
+                .fetch_all(&mut *tx)
+                .await?
+            }
+        };
+        tx.commit().await?;
+        if let Some((gone, subtitles)) = stale {
+            self.remove_files(gone, &super::parse_tracks(&subtitles)).await;
+        }
+        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        Ok(true)
     }
 
     /// A file to make: one queued or converting.
@@ -650,22 +733,49 @@ fn retry(err: impl std::fmt::Display) -> JobError {
     JobError::retry(err.to_string())
 }
 
+/// What a file is made as, now its copy is read again, and the original's
+/// video bitrate: the copy's file may have changed since it was asked for
+/// (replaced by an HEVC or HDR one, say), and an original whose video can
+/// no longer be copied is made at the ladder's largest within it instead.
+fn as_made(row: FileRow, media: &MediaInfo, bytes: u64) -> (FileRow, Option<u32>) {
+    if row.size != Size::Original {
+        return (row, None);
+    }
+    match super::original_kbps(media, bytes).filter(|_| row.burned < 0) {
+        Some(kbps) => (row, Some(kbps)),
+        None => {
+            let video = media.video();
+            let size = Size::P1080.within(video.and_then(|v| v.width), video.and_then(|v| v.height));
+            (FileRow { size, ..row }, None)
+        }
+    }
+}
+
 /// The transcoder's request for a file: H.264 at its size and the ladder's
 /// bitrate, SDR, stereo AAC, a picture subtitle burned in, in an MP4, made
-/// at full speed.
+/// at full speed. At [`Size::Original`], the video is copied as it is.
 fn request(row: &FileRow, input: &str, media: &MediaInfo) -> JobRequest {
+    let video = match row.size {
+        Size::Original => VideoRequest {
+            mode: VideoMode::Copy,
+            codec: VideoCodec::H264,
+            dynamic_range: OutputRange::Sdr,
+            ..VideoRequest::default()
+        },
+        rung => VideoRequest {
+            mode: VideoMode::Transcode,
+            codec: VideoCodec::H264,
+            max_width: rung.width(),
+            max_height: rung.lines(),
+            max_bitrate_kbps: rung.kbps(),
+            dynamic_range: OutputRange::Sdr,
+            ..VideoRequest::default()
+        },
+    };
     JobRequest {
         input: input.to_owned(),
         media: Some(sidecars::without(media)),
-        video: Some(VideoRequest {
-            mode: VideoMode::Transcode,
-            codec: VideoCodec::H264,
-            max_width: Some(row.size.width()),
-            max_height: Some(row.size.lines()),
-            max_bitrate_kbps: Some(row.size.kbps()),
-            dynamic_range: OutputRange::Sdr,
-            ..VideoRequest::default()
-        }),
+        video: Some(video),
         audio: (row.audio >= 0).then(|| AudioRequest {
             stream_index: Some(row.audio),
             mode: AudioMode::Transcode,
@@ -765,5 +875,55 @@ mod tests {
         assert!(made.subtitle.is_none() && !made.options.throttle);
         let burned = request(&FileRow { burned: 4, ..row }, "/m/a.mkv", &MediaInfo::default());
         assert_eq!(burned.subtitle.and_then(|s| s.stream_index), Some(4));
+    }
+
+    #[test]
+    fn an_original_whose_copy_changed_is_made_at_the_largest_size_within_it() {
+        let row = || FileRow {
+            copy: Uuid::nil(),
+            work: Uuid::nil(),
+            size: Size::Original,
+            audio: 1,
+            burned: -1,
+            no_room_since: None,
+        };
+        let film = |codec: &str| MediaInfo {
+            duration_ms: Some(60_000),
+            streams: vec![transcoder_api::MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: codec.into(),
+                width: Some(1280),
+                height: Some(720),
+                bitrate: Some(5_000_000),
+                ..transcoder_api::MediaStream::default()
+            }],
+            ..MediaInfo::default()
+        };
+        let (kept, kbps) = as_made(row(), &film("h264"), 0);
+        assert_eq!((kept.size, kbps), (Size::Original, Some(5_000)));
+        let (made, kbps) = as_made(row(), &film("hevc"), 0);
+        assert_eq!((made.size, kbps), (Size::P720, None));
+        assert_eq!(request(&made, "/m/a.mkv", &film("hevc")).video.unwrap().mode, VideoMode::Transcode);
+    }
+
+    #[test]
+    fn an_original_copies_the_video_and_converts_the_audio() {
+        let row = FileRow {
+            copy: Uuid::nil(),
+            work: Uuid::nil(),
+            size: Size::Original,
+            audio: 1,
+            burned: -1,
+            no_room_since: None,
+        };
+        let made = request(&row, "/m/a.mkv", &MediaInfo::default());
+        let video = made.video.unwrap();
+        assert_eq!(video.mode, VideoMode::Copy);
+        assert_eq!((video.max_width, video.max_height, video.max_bitrate_kbps), (None, None, None));
+        let audio = made.audio.unwrap();
+        assert_eq!((audio.mode, audio.codec, audio.channels), (AudioMode::Transcode, AudioCodec::Aac, Some(2)));
+        assert_eq!(made.container, Some(FileContainer::Mp4));
+        assert!(made.subtitle.is_none());
     }
 }

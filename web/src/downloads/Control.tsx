@@ -8,7 +8,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, Failure, workQuery, type WorkDetail } from "../api";
-import { size as bytesWords } from "../format";
+import { size as bytesWords, resolution } from "../format";
 import { t } from "../i18n";
 import { languageName } from "../names";
 import { deviceId } from "../profile";
@@ -21,12 +21,15 @@ import {
   downloadsQuery,
   estimate,
   keepers,
+  likeMade,
   longName,
   plainName,
   screenHere,
   seen,
   shortName,
+  originalOffered,
   sizesFor,
+  sizeWords,
   smoothHere,
   suggest,
   twinLine,
@@ -37,7 +40,7 @@ import {
 } from "./data";
 import { deviceName, apple, type CantKeep } from "./device";
 import { orList } from "../format";
-import type { Size } from "./kept";
+import type { Rung, Size } from "./kept";
 import { allowPush, pushAnswer, pushPossible, refusePush } from "./push";
 import { RenameDevice } from "./rename";
 import { elsewhereWords, wordsOf, type Words } from "./words";
@@ -280,6 +283,9 @@ interface Subject {
   /** The work whose copies offer the sizes and tracks. */
   detail: string;
 }
+
+/** An episode's length, in ms; 0 where it isn't known. */
+const msOf = (e: EpisodeInfo | undefined) => e?.duration_ms ?? e?.runtime_ms ?? 0;
 
 /** Download, on a film's page: a quiet action between My List and Rate. */
 export function FilmDownload({ work }: { work: WorkDetail }) {
@@ -693,22 +699,20 @@ function Chooser(props: {
   // The sizes and tracks offered: the first reachable copy's. The server chooses the copy
   // itself, passing over one it can't convert (in parts, or behind an address).
   const best = copies[0] ?? null;
-  const offered = sizesFor(best?.width, best?.height);
-  const [smooth, setSmooth] = useState<Set<Size> | null>(null);
+  const rungs = sizesFor(best?.width, best?.height);
+  const [smooth, setSmooth] = useState<Set<Rung> | null>(null);
   useEffect(() => {
     if (keeps && typeof navigator.mediaCapabilities?.decodingInfo === "function") void smoothHere().then(setSmooth);
   }, [keeps]);
   const otherName = props.devices?.find((d) => d.id === device)?.name;
   const suggested = suggest({
-    offered,
+    offered: rungs,
     screen: device === me ? screenHere() : null,
     smooth: device === me ? smooth : null,
     free: device === me ? props.here.free : null,
     durationMs: subject.durationMs,
     name: otherName,
   });
-  const [pickedSize, setPicked] = useState<Size | null>(null);
-  const chosen = pickedSize && offered.includes(pickedSize) ? pickedSize : suggested;
   // The usual audio and subtitles: the copy's default audio's language, and the subtitles that show unless others are asked for.
   const audios = [
     ...new Map((best?.audio_tracks ?? []).filter((a) => a.language).map((a) => [a.language!, a])).values(),
@@ -722,6 +726,10 @@ function Chooser(props: {
   const usualSubs = best?.subtitle_tracks.find((s) => s.id === best.subtitles)?.language ?? "";
   const [audio, setAudio] = useState<string | null>(null);
   const [subs, setSubs] = useState<string | null>(null);
+  // The copy's own video first, where it can be copied as it is: never suggested.
+  const offered: Size[] = originalOffered(best, subs ?? usualSubs) ? ["original", ...rungs] : rungs;
+  const [pickedSize, setPicked] = useState<Size | null>(null);
+  const chosen = pickedSize && offered.includes(pickedSize) ? pickedSize : suggested;
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
@@ -897,11 +905,11 @@ function Chooser(props: {
                 <Icon name="check" />
               </span>
               <span className="dl-opt-name">
-                {size}
+                {sizeWords(size, resolution(best?.width, best?.height))}
                 {size === suggested && <span className="dl-suggest">{t("suggested")}</span>}
               </span>
               <span className="dl-opt-size">
-                {subject.durationMs > 0 ? bytesWords(estimate(size, subject.durationMs)) : ""}
+                {subject.durationMs > 0 ? bytesWords(estimate(size, subject.durationMs, best?.original_kbps)) : ""}
               </span>
             </label>
           ))}
@@ -1238,8 +1246,8 @@ function Entry(props: {
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
   // This device's state in full; another's as Other devices says it, with its quality while it's on its way.
   let line = w.line;
-  if (s.shown === "on_device") line = t("there.here", { quality: d.size, size: bytesWords(bytes ?? 0) });
-  else if (!s.mine) line = s.shown === "failed" ? elsewhereWords(s) : `${elsewhereWords(s)} · ${d.size}`;
+  if (s.shown === "on_device") line = t("there.here", { quality: sizeWords(d.size), size: bytesWords(bytes ?? 0) });
+  else if (!s.mine) line = s.shown === "failed" ? elsewhereWords(s) : `${elsewhereWords(s)} · ${sizeWords(d.size)}`;
   const end: ReactNode[] = [];
   if (s.shown === "on_device")
     end.push(
@@ -1374,13 +1382,29 @@ function SeasonEntry(props: {
   const bytes = share.mine
     ? here.reduce((sum, s) => sum + (s.kept?.bytes ?? 0), 0)
     : share.downloads.reduce((sum, d) => sum + (d.state === "on_device" ? (d.bytes ?? 0) : 0), 0);
-  const size = share.downloads[0]?.size ?? "720p";
+  // An original season, some of whose episodes fell back to the ladder, keeps asking for the original.
+  const size = share.downloads.some((d) => d.size === "original") ? "original" : (share.downloads[0]?.size ?? "720p");
   // The episodes not on this device nor coming to it.
   const rest = props.eps.filter((e) => !share.downloads.some((d) => d.work === e.id));
   const canRest = rest.length > 0 && props.askable;
   const canRemove = here.length > 0 && share.mine;
-  const restMs = rest.reduce((sum, e) => sum + (e.duration_ms ?? e.runtime_ms ?? 0), 0);
-  const restSize = t("season.atSize", { size: bytesWords(estimate(size, restMs)), quality: size });
+  const restMs = rest.reduce((sum, e) => sum + msOf(e), 0);
+  // At the original, the rest is as large, a millisecond, as those made so far; before any is made, it isn't said.
+  const made = share.downloads.filter(
+    (d) => d.size === "original" && d.bytes && msOf(props.eps.find((e) => e.id === d.work)) > 0,
+  );
+  const restBytes =
+    size === "original"
+      ? likeMade(
+          made.reduce((sum, d) => sum + d.bytes!, 0),
+          made.reduce((sum, d) => sum + msOf(props.eps.find((e) => e.id === d.work)), 0),
+          restMs,
+        )
+      : estimate(size, restMs);
+  const restSize =
+    restBytes === null
+      ? sizeWords(size)
+      : t("season.atSize", { size: bytesWords(restBytes), quality: sizeWords(size) });
   const downloadRest = async () => {
     await call(
       api.POST("/api/v1/conversions", {

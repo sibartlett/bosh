@@ -1740,6 +1740,17 @@ Downloads**, its states by `?dl=…`).
     bitrate and the length, tabular, at the end. The one suggested for
     this device is chosen, with a `tint` **Suggested** pill; the chosen
     row is `tint-soft` with a check.
+  - **Original** heads the list where the copy's video can be copied as
+    it is (H.264, SDR, one file, and no picture subtitle chosen, which
+    would be burned in): "Original · 1080p", the copy's picture in the
+    words people use, its size from the copy's own bitrate, often well
+    above 1080p's. It's ready in a minute or two, as only the audio is
+    converted. Never suggested, never chosen for the person. Choosing a
+    picture subtitle takes it out of the list, and back once another is
+    chosen (in the mockup, Español is pictures); a copy whose video can't
+    be copied (`?copy=hevc`) has none. A download made so says
+    "Original" wherever its size is said ("Downloaded · Original ·
+    9.6 GB"; `?dl=original` shows one converting).
   - **For**: only the devices this profile may download to. A select,
     this device first ("This device (MacBook Pro · Chrome)") where it
     keeps downloads and the profile may download here, then, where the

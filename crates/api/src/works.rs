@@ -526,6 +526,11 @@ pub(crate) struct CopyInfo {
     /// player that fails to decode it as it is asks again without it.
     #[serde(skip_serializing_if = "Option::is_none")]
     video_codec: Option<String>,
+    /// Its video's bitrate, in kbit/s, where a download can copy the video
+    /// as it is (the `original` size): one file, H.264 in 8 bits, SDR. Not
+    /// with a picture subtitle, which would be burned in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    original_kbps: Option<u32>,
     /// Its audio tracks; none until it's read.
     audio_tracks: Vec<AudioTrackInfo>,
     /// Its subtitle tracks, in the file and beside it.
@@ -660,6 +665,7 @@ async fn detail(
                 height: offer.height,
                 dynamic_range: offer.dynamic_range,
                 video_codec: offer.video_codec,
+                original_kbps: offer.original_kbps,
                 audio_tracks: offer
                     .audio
                     .into_iter()

@@ -15,7 +15,7 @@ import { playbackQuery } from "../settings/playback";
 import { sized } from "../pictures";
 import { EmptyState, Icon, Problem, Skeleton } from "../ui";
 import type { components } from "../schema";
-import { fetchedPct, moving } from "../downloads/data";
+import { fetchedPct, moving, sizeWords } from "../downloads/data";
 import { shortName } from "../downloads/device";
 import { useDayName } from "./History";
 
@@ -159,7 +159,7 @@ function Row({ item: d, device }: { item: Queued; device: string }) {
   const work = useQuery({ ...workQuery(d.work), retry: false, staleTime: 5 * 60_000 });
   const picture = work.data?.backdrop ?? work.data?.poster ?? null;
   const short = d.device ? shortName(d.device.name) : t("queue.deviceGone");
-  const about = [d.show ? d.title : null, d.size, d.bytes != null ? bytesWords(d.bytes) : null]
+  const about = [d.show ? d.title : null, sizeWords(d.size), d.bytes != null ? bytesWords(d.bytes) : null]
     .filter(Boolean)
     .join(" · ");
   const pct =

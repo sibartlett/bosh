@@ -4,7 +4,7 @@
 import { t } from "../i18n";
 import { size } from "../format";
 import type { IconName } from "../ui";
-import { longName, plainName, whyFailed, type DownloadDevice, type Seen } from "./data";
+import { longName, plainName, sizeWords, whyFailed, type DownloadDevice, type Seen } from "./data";
 import { keptBytes } from "./kept";
 
 export interface Words {
@@ -121,14 +121,14 @@ export function wordsOf(
             ring: null,
             label: t("downloads:state.here"),
             pct: null,
-            line: t("downloads:line.here", { quality: d.size, size: size(s.kept?.bytes ?? sized ?? 0) }),
+            line: t("downloads:line.here", { quality: sizeWords(d.size), size: size(s.kept?.bytes ?? sized ?? 0) }),
           }
         : {
             icon: "downloaded",
             ring: null,
             label: t("downloads:state.on", { device: short }),
             pct: null,
-            line: t("downloads:line.on", { device: long, quality: d.size }),
+            line: t("downloads:line.on", { device: long, quality: sizeWords(d.size) }),
           };
     case "failed":
       return {
@@ -158,7 +158,7 @@ export function elsewhereWords(s: Seen): string {
     case "waiting":
       return t("downloads:there.cleared");
     case "on_device":
-      return t("downloads:there.here", { quality: d.size, size: size(d.bytes ?? 0) });
+      return t("downloads:there.here", { quality: sizeWords(d.size), size: size(d.bytes ?? 0) });
     case "failed":
       return whyFailed(d.error);
   }
