@@ -24,9 +24,13 @@ export function playsFrom(here: { kept: boolean; casting: boolean; reachable: bo
 /** The address that plays `work`'s download in the online app. */
 export const downloadedPath = (work: string) => `/play/${work}/downloaded`;
 
+/** The download of `work` among `kept` that plays here now. */
+export const keptFor = (kept: readonly Kept[], work: string, now = Date.now()): Kept | null =>
+  kept.find((k) => k.work === work && playable(k, now)) ?? null;
+
 /** The download of `work` this profile keeps here and can play, drawn again as downloads change. */
 export function useKeptHere(work: string): Kept | null {
-  return useHereOf((here) => here.kept.find((k) => k.work === work && playable(k)) ?? null);
+  return useHereOf((here) => keptFor(here.kept, work));
 }
 
 const hearOnline = (changed: () => void) => {

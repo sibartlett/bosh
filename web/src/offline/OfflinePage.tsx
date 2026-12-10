@@ -8,11 +8,10 @@
 // rather than moving the person off what they're watching.
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
-import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router";
+import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import { Downloads } from "../downloads/DownloadsPage";
 import { lastHere } from "../downloads/device";
 import { withWords } from "../i18n";
-import type { DownloadedChoice } from "../play";
 import { navItem } from "../shell/Shell";
 import { Icon, Logo, usePageTitle } from "../ui";
 import { useAnswers } from "./reach";
@@ -27,11 +26,9 @@ const OfflinePlayer = lazy(() =>
 
 function Played({ profile, online }: { profile: string; online: boolean }) {
   const { work } = useParams();
-  const location = useLocation();
-  const fromStart = (location.state as DownloadedChoice | null)?.fromStart === true;
   return (
     <Suspense fallback={<section className="player" aria-busy="true" />}>
-      <OfflinePlayer profile={profile} work={work ?? ""} fromStart={fromStart} online={online} />
+      <OfflinePlayer profile={profile} work={work ?? ""} online={online} />
     </Suspense>
   );
 }

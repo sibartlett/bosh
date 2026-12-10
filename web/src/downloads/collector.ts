@@ -92,6 +92,9 @@ export function useHere(): Here {
   return useSyncExternalStore(watch, () => here);
 }
 
+/** This profile's downloads here now, read when needed rather than drawn. */
+export const keptNow = (): Kept[] => here.kept;
+
 /** One thing of them, drawn again only when it changes; `of` gives a value compared by identity. */
 export function useHereOf<T>(of: (here: Here) => T): T {
   return useSyncExternalStore(watch, () => of(here));

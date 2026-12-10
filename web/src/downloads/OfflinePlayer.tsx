@@ -9,7 +9,8 @@
 // the next streams while Bosh answers, else it stops and says so.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import type { DownloadedChoice } from "../play";
 import { clock } from "../format";
 import { languageName } from "../names";
 import { PIcon } from "../player/icons";
@@ -50,8 +51,6 @@ export function playableHere(kept: Kept[], work: string, now = Date.now()): { ke
 export function OfflinePlayer(props: {
   profile: string;
   work: string;
-  /** From the start, not from where it got to. */
-  fromStart?: boolean;
   /** Whether Bosh answers now. */
   online?: boolean;
   /** The address that plays another download here (the next episode's). */
@@ -65,6 +64,8 @@ export function OfflinePlayer(props: {
 }) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
   const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
+  // Asked to play from the start (Play's From the start), not from where it got to.
+  const fromStart = (useLocation().state as DownloadedChoice | null)?.fromStart === true;
   const navigate = useNavigate();
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -136,7 +137,7 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const at = props.fromStart ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
+        const at = fromStart ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;
         v.play()?.catch(() => undefined);
@@ -147,7 +148,7 @@ export function OfflinePlayer(props: {
       gone = true;
       v.removeEventListener("loadedmetadata", start);
     };
-  }, [src, kept, props.profile, props.fromStart]);
+  }, [src, kept, props.profile, fromStart]);
 
   // Where it got to, kept as it plays, on pausing, and on leaving.
   useEffect(() => {

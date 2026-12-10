@@ -20,7 +20,7 @@ import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { sizeWords } from "./downloads/data";
 import type { Kept } from "./downloads/kept";
-import { downloadedPath, playsFrom, useKeptHere, useReachable } from "./downloads/playHere";
+import { downloadedPath, playsFrom, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
@@ -95,17 +95,16 @@ export function usePlayWhere(props: {
   } | null>(null);
   /**
    * Plays from `start_ms` (left out: the place) where Play goes, or `here`;
-   * `other` plays the other way to Play's: the download where Play
-   * streams, the stream where Play plays the download.
+   * `way` plays the stream or the download kept here, whichever Play
+   * doesn't (the stream then here).
    */
-  const start = (start_ms?: number, here = false, other = false) => {
-    const downloaded = !!kept && (from === "downloaded") !== other;
-    if (downloaded) {
+  const start = (start_ms?: number, here = false, way: PlaysFrom = from) => {
+    if (way === "downloaded" && kept) {
       setSaid(null);
       play({ title: props.title, ...(start_ms === 0 ? { start_ms } : {}) }, true);
       return;
     }
-    if (other) here = true;
+    if (way !== from) here = true;
     if (!props.available) {
       if (props.sayWhy) {
         // Said afresh each press, so it's read out again.
@@ -302,7 +301,7 @@ export function PlayButton(props: {
             onChoose={() => {
               setOpen(false);
               // The download from where it got to here; the stream as Play would.
-              start(downloaded && !resume ? 0 : undefined, false, true);
+              start(downloaded && !resume ? 0 : undefined, false, downloaded ? "stream" : "downloaded");
             }}
           />
         )}

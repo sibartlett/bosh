@@ -85,9 +85,8 @@ import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } fr
 import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import type { components } from "./schema";
-import { useHereOf } from "./downloads/collector";
-import { playable } from "./downloads/kept";
-import { downloadedPath } from "./downloads/playHere";
+import { keptNow } from "./downloads/collector";
+import { downloadedPath, keptFor } from "./downloads/playHere";
 import { reachable } from "./offline/reach";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
@@ -843,12 +842,10 @@ export function PlayerPage(props: {
   const autoplay = useAutoplay();
   const showing = queue.data?.now?.kind === "episode" ? (queue.data.now.show ?? null) : null;
   const coming = nextUp ? { entry: nextUp.entry, fromSource: nextUp.from_source } : upcoming(queue.data);
-  // This device's downloads: autoplay plays the next one's when Bosh can't be reached (downloads/playHere.ts).
-  const keptHere = useHereOf((here) => here.kept);
   /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
   const playEntry = (entry: Entry, autoplayed = false) => {
-    if (!decision) return;
-    if (autoplayed && keptHere.some((k) => k.work === entry.work && playable(k))) {
+    // Autoplay plays a download of the next kept here when Bosh can't be reached (downloads/playHere.ts).
+    if (autoplayed && decision && keptFor(keptNow(), entry.work)) {
       void reachable().then((answers) =>
         answers ? streamEntry(entry, true) : navigate(downloadedPath(entry.work), { replace: true }),
       );

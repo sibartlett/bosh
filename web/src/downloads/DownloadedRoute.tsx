@@ -6,12 +6,11 @@
 // show kept here streams the next.
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import { api, call } from "../api";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { withWords } from "../i18n";
 import { useAnswers } from "../offline/reach";
-import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
-import { playable } from "../shows/progress";
+import { playable, seasonQuery } from "../shows/progress";
 import type { Kept } from "./kept";
 import { downloadedPath } from "./playHere";
 
@@ -23,13 +22,10 @@ const OfflinePlayer = lazy(() =>
 );
 
 /** The episode after `kept`'s that can be played: later in its season, else the next season's first. */
-export async function episodeAfter(kept: Kept): Promise<string | null> {
+export async function episodeAfter(client: QueryClient, kept: Kept): Promise<string | null> {
   const show = kept.show;
   if (!show || show.season == null || show.number == null) return null;
-  const season = (number: number) =>
-    call(api.GET("/api/v1/shows/{id}/seasons/{number}", { params: { path: { id: show.id, number } } })).catch(
-      () => null,
-    );
+  const season = (number: number) => client.fetchQuery(seasonQuery(show.id, number)).catch(() => null);
   const now = await season(show.season);
   const later = (now?.episodes ?? [])
     .filter((e) => (e.number ?? 0) > (show.number ?? 0) && playable(e))
@@ -46,7 +42,7 @@ export function DownloadedRoute({ profile }: { profile: string }) {
   const location = useLocation();
   const navigate = useNavigate();
   const online = useAnswers();
-  const fromStart = (location.state as DownloadedChoice | null)?.fromStart === true;
+  const client = useQueryClient();
   // One plays at a time: what streamed, a film or a channel, stops.
   useEffect(() => {
     closePlayer();
@@ -60,13 +56,12 @@ export function DownloadedRoute({ profile }: { profile: string }) {
       <OfflinePlayer
         profile={profile}
         work={work}
-        fromStart={fromStart}
         online={online}
         pathOf={downloadedPath}
         leave={leave}
         onStream={(at, title) => stream(work, { title, start_ms: at })}
         streamNext={async (kept) => {
-          const next = await episodeAfter(kept);
+          const next = await episodeAfter(client, kept);
           if (next) stream(next, { title: kept.show?.title, resume: true });
           return !!next;
         }}

@@ -66,6 +66,8 @@ afterEach(() => {
 });
 
 describe("which way Play plays", () => {
+  // Away from home with Bosh answering streams too: the client can't tell
+  // home from away, so the ▾ offers the download there.
   it("streams at home, with Bosh answering, though a download is kept", () => {
     expect(playsFrom({ kept: true, casting: false, reachable: true })).toBe("stream");
   });
@@ -77,9 +79,6 @@ describe("which way Play plays", () => {
   });
   it("streams when it casts, always", () => {
     expect(playsFrom({ kept: true, casting: true, reachable: false })).toBe("stream");
-  });
-  it("away from home with Bosh answering, streams: the client can't tell away from home, so the ▾ offers the download", () => {
-    expect(playsFrom({ kept: true, casting: false, reachable: true })).toBe("stream");
   });
 });
 
@@ -282,7 +281,7 @@ describe("the episode after a download", () => {
           { id: "e3", number: 3 },
         ]),
     });
-    expect(await episodeAfter(kept("e1", { show: slowHorses(1, 1) }))).toBe("e3");
+    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toBe("e3");
   });
 
   it("is the next season's first, after a season's last", async () => {
@@ -290,11 +289,11 @@ describe("the episode after a download", () => {
       "GET /api/v1/shows/show/seasons/1": () => season(1, [{ id: "e1", number: 1 }]),
       "GET /api/v1/shows/show/seasons/2": () => season(2, [{ id: "f1", number: 1 }]),
     });
-    expect(await episodeAfter(kept("e1", { show: slowHorses(1, 1) }))).toBe("f1");
+    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toBe("f1");
   });
 
   it("is none after the last", async () => {
     serve({ "GET /api/v1/shows/show/seasons/1": () => season(1, [{ id: "e1", number: 1 }]) });
-    expect(await episodeAfter(kept("e1", { show: slowHorses(1, 1) }))).toBeNull();
+    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toBeNull();
   });
 });
