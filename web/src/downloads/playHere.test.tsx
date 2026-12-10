@@ -1,4 +1,4 @@
-// Play and a download kept here (specs/web.md#play-and-a-download): which
+// Play and a download kept here (specs/web.md#offline-downloads): which
 // way Play plays, what it says, what its ▾ offers, and what plays after an
 // episode played from the download.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

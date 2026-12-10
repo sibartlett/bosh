@@ -1,4 +1,4 @@
-// Play and a download kept here (specs/web.md#play-and-a-download): where
+// Play and a download kept here (specs/web.md#offline-downloads): where
 // this device keeps a download of what Play plays, Play plays it when Bosh
 // can't be reached (the browser offline, or the server not answering), and
 // streams otherwise; the ▾ beside Play offers the other. Casting always

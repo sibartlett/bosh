@@ -533,9 +533,44 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   subtitles kept beside it as its text tracks, styled as streaming's
   are. Its play-mode badge reads "Downloaded · 720p" and opens nothing;
   Settings has Playback speed and Quality as a fact, with no How it
-  plays; there's no queue. Audio and subtitles list only those
+  plays, and Stream instead while Bosh answers (in the online app);
+  there's no queue. Audio and subtitles list only those
   downloaded with it. Next is the next download of the show on the
-  device; at the end, that, else back to Downloads.
+  device; at the end, that, else as [Autoplay and a
+  download](#offline-downloads) says (opened offline, a film's end goes
+  back to Downloads).
+- **Play and a download** (built, DL11; the owner's decision in #492):
+  where this device keeps a download of what Play plays (a film, or the
+  episode a show's or a season's Play starts), and it plays (not past its
+  offline limit), Play on the work's page plays it while Bosh can't be
+  reached: the browser offline, or the server bar saying the server is
+  out of reach. Then Play says so, "Play · downloaded" ("Resume S5 E4 ·
+  downloaded"), and plays the download from where it got to here (From
+  the start, from the start), even where the server last said no copy
+  could be reached. With Bosh reachable it streams, as before. The ▾
+  offers the other: "Play the downloaded copy" (or "Resume…", with its
+  size, "Downloaded · 720p") where Play streams, "Stream" where Play
+  plays the download. Casting always streams: Play going to a device
+  never plays the download. A TV keeps nothing, so its Play is
+  unchanged. **Away from home** would choose the download too, but the
+  client can't tell home from away: nothing the server sends a
+  signed-in profile says whether its request came from the home network
+  (a session's `home_network` is the address it signed in from, and
+  Activity's `home` is administrators'), so away from home with Bosh
+  reachable, Play streams and the ▾ offers the download. Downloads' rows
+  follow the same rule. The download plays at `/play/{work}/downloaded`,
+  in the player for downloads ("Playing offline", below), which stops
+  whatever streamed; leaving goes back to where it was opened from.
+  While Bosh answers (`/api/v1/server`, asked every 10 seconds), its
+  Settings offers **Stream instead**, from where it is.
+- **Autoplay and a download**: in the player for downloads, an episode's
+  end plays the show's next download kept here; with none, while Bosh
+  answers, the next episode that plays (later in the season, else the
+  next season's first) streams; with Bosh out of reach, it stops, the
+  picture giving way to "Nothing more of Slow Horses is downloaded here,
+  and Bosh can't be reached." A film's end leaves. In the streaming
+  player, autoplay's next title plays from its download where one is
+  kept here and Bosh doesn't answer then; else it streams, as before.
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the
@@ -810,7 +845,9 @@ What it shows and in what order comes with the work from the server:
   show, the next episode, named by its number (Resume S5 E4) with its
   title and time left beneath. Once the profile is caught up, the button
   plays from the start and the line beneath says when the next episode
-  arrives.
+  arrives. Where this device keeps a download of what Play plays, Play
+  plays it while Bosh can't be reached, and its ▾ offers the other way
+  ([Play and a download](#offline-downloads)).
 - **Play next** and **Add to queue**, first in the page's More, while
   something plays where Play goes (this browser, or the device chosen in
   the cast menu), each saying where ("After Slow Horses here", "After 3 more on
