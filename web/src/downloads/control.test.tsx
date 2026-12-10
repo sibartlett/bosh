@@ -104,6 +104,17 @@ describe("the control's words", () => {
   });
 });
 
+describe("a work's downloads in its menu", () => {
+  it("are one per device: the one under way or done over a failed one", () => {
+    const of = downloadsOf(
+      "w1",
+      [download("x1", IPAD, "failed"), download("x2", IPAD, "queued"), download("x3", MAC, "failed")],
+      false,
+    );
+    expect(of.map((d) => d.id)).toEqual(["x2", "x3"]);
+  });
+});
+
 describe("a season's shares", () => {
   const ep = (id: string) => ({ id, available: true, state: "available" }) as never;
   it("are one per device, this device's first, failed ones left out", () => {
@@ -122,6 +133,8 @@ describe("a season's shares", () => {
       ["here", 0, 1],
       [IPAD, 1, 1],
     ]);
+    // The failed one is replaced by the converting one: none left to go with Download the other N.
+    expect(shares[1]!.failed).toEqual([]);
   });
 });
 
@@ -182,7 +195,7 @@ describe("a film's Download menu", () => {
     signedIn([download("x1", MAC, "on_device"), download("x2", IPAD, "converting", { progress: 0.5 })]);
     const user = userEvent.setup();
     start("/works/w1");
-    // The control names the one device by its short name, nothing more.
+    // Two devices: the control counts them, one still coming.
     const control = await screen.findByRole("button", { name: "For 2 devices: Tenet" });
     await user.click(control);
     const menu = await screen.findByRole("dialog", { name: "For 2 devices: Tenet" });

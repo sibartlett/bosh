@@ -1781,7 +1781,8 @@ Downloads**, its states by `?dl=…`).
     control shows Queued or Converting, and a status says "Tenet queued
     for this device."
 - **A download under way or done** opens the same menu, listing each of
-  the work's downloads the profile has, one per device, **this device's
+  the work's downloads the profile has, one per device (the one under
+  way or done over a failed one), **this device's
   first** (`?dl=several#title/film-1538251548`). Each is headed by the
   device it's for, `text-sm` semibold: "This device", or the device's name
   as the Downloads page heads it (two of one name told apart: "Mac · Bosh
@@ -1812,12 +1813,13 @@ Downloads**, its states by `?dl=…`).
   downloaded" with a ring for the share, and "Season 5 downloaded" with
   the phone and check once all are. With none of it here but some on one
   other device, "3 of 6 on iPad" with the ring, "On iPad" with the phone
-  and check once all are; on several, "On 2 devices" or "For 2 devices"
-  as a title's. Its menu lists each device's share, this device's first,
-  headed as a title's: how many are there (and their size, here), how
-  many more are coming, a bar; **Download the other 3** (to that device,
-  where it could be asked for now) and, for this device, **Remove season 5
-  from this device**. Then **Download to another device**, as a title's,
+  and check once all are; on several, "On 2 devices" (the phone and
+  check) only once each has all of it, else "For 2 devices" (the phone).
+  Its menu lists each device's share, this device's first, headed as a
+  title's: "3 of 6 episodes downloaded · 3.1 GB", how many more are
+  coming, a bar; **Download the other 3** (to that device, where it could
+  be asked for now; the failed ones it replaces go) and, for this device,
+  **Remove season 5 from this device**. Then **Download to another device**, as a title's,
   for the whole season. Asked for at once, a season is one download per
   episode.
 - **An episode**: a 36px round icon button at its heading's end (44px to a

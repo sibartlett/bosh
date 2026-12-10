@@ -130,13 +130,19 @@ export function DownloadIcon({ words, className }: { words: Pick<Words, "icon" |
 const hereFirst = <T,>(list: T[], mine: (x: T) => boolean, keeps: boolean): T[] =>
   keeps ? [...list.filter(mine), ...list.filter((x) => !mine(x))] : list;
 
-/** The profile's downloads of `work`, as its menu lists them: this device's first, where it keeps them. */
+/**
+ * The profile's downloads of `work`, as its menu lists them: one per
+ * device (the one under way or done, else the failed one), this device's
+ * first where it keeps them.
+ */
 export function downloadsOf(work: string, list: Download[] | undefined, keeps: boolean): Download[] {
-  return hereFirst(
-    (list ?? []).filter((d) => d.work === work),
-    (d) => forHere(d),
-    keeps,
-  );
+  const byDevice = new Map<string, Download>();
+  for (const d of list ?? []) {
+    if (d.work !== work) continue;
+    const had = byDevice.get(d.device);
+    if (!had || (had.state === "failed" && d.state !== "failed")) byDevice.set(d.device, d);
+  }
+  return hereFirst([...byDevice.values()], (d) => forHere(d), keeps);
 }
 
 /**
@@ -182,22 +188,32 @@ function useTargets(devices: DownloadDevice[] | undefined, skip: string[] = []) 
   );
 }
 
-/** A control's menu: open or not, and whether Download to another device's chooser stands in for its list. */
+/**
+ * A control's menu: open or not, and whether the chooser stands in for its
+ * list: opened with nothing asked for yet, or Download to another device
+ * chosen. It stays while the download it sends comes into the list, for
+ * the ask that may follow.
+ */
 function useControlMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [another, setAnother] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const shut = () => {
     setOpen(false);
-    setAnother(false);
+    setChoosing(false);
   };
   return {
     trigger,
     open,
-    another,
+    choosing,
     shut,
-    toggle: () => (open ? shut() : setOpen(true)),
-    toAnother: () => setAnother(true),
+    /** `empty`: nothing asked for yet, so it opens on the chooser. */
+    toggle: (empty: boolean) => {
+      if (open) return shut();
+      setOpen(true);
+      setChoosing(empty);
+    },
+    toAnother: () => setChoosing(true),
     /** Closed from inside it: focus goes back to its button. */
     close: () => {
       shut();
@@ -206,7 +222,7 @@ function useControlMenu() {
   };
 }
 
-/** What a menu is about: a film, an episode, or a season's episodes still to download. */
+/** What a menu is about: a film, an episode, or a season (every episode it can download; each device's entry offers its own rest). */
 interface Subject {
   kind: "film" | "episode" | "season";
   /** "Tenet", "S5 E1 · Bad Dates", "Season 5". */
@@ -319,29 +335,41 @@ export interface SeasonShare {
   /** For this device. */
   mine: boolean;
   downloads: Download[];
+  /** Its failed ones, of episodes with none under way or done there: replaced by Download the other N. */
+  failed: Download[];
   /** How many are on the device, and how many still coming. */
   done: number;
   coming: number;
 }
 
-/** Each device's share of a season, this device's first where it keeps them (only then `mine`), then as the server lists them. */
+/** Each device's share of a season, this device's first where it keeps them, then as the server lists them. */
 export function seasonShares(eps: EpisodeInfo[], list: Download[] | undefined, here: Here, keeps: boolean) {
   const works = new Set(eps.map((e) => e.id));
   const shares = new Map<string, SeasonShare>();
+  const failed: Download[] = [];
   for (const d of list ?? []) {
-    if (!works.has(d.work) || d.state === "failed") continue;
+    if (!works.has(d.work)) continue;
     const share = shares.get(d.device) ?? {
       device: d.device,
-      mine: keeps && forHere(d),
+      mine: forHere(d),
       downloads: [],
+      failed: [],
       done: 0,
       coming: 0,
     };
+    if (d.state === "failed") {
+      failed.push(d);
+      continue;
+    }
     if (share.downloads.some((x) => x.work === d.work)) continue;
     share.downloads.push(d);
     if (seen(d, here).shown === "on_device") share.done++;
     else share.coming++;
     shares.set(d.device, share);
+  }
+  for (const d of failed) {
+    const share = shares.get(d.device);
+    if (share && !share.downloads.some((x) => x.work === d.work)) share.failed.push(d);
   }
   return hereFirst([...shares.values()], (x) => x.mine, keeps);
 }
@@ -361,7 +389,7 @@ function seasonWords(shares: SeasonShare[], count: number, number: number, devic
       coming: 0,
     } as const;
   if (!first.mine && shares.length > 1) {
-    const on = shares.every((x) => !x.coming);
+    const on = shares.every((x) => x.done === count);
     return {
       text: t(on ? "downloads:state.onDevices" : "downloads:state.forDevices", { count: shares.length }),
       icon: { icon: on ? "downloaded" : "device", ring: null },
@@ -413,14 +441,14 @@ export function SeasonDownload(props: { show: string; showId: string; season: nu
             ? `${said.text}${said.coming ? t("season.comingToo", { count: said.coming }) : ""}: ${t("season.name", { number: props.season })}`
             : said.text
         }
-        onClick={menu.toggle}
+        onClick={() => menu.toggle(!shares.length)}
       >
         <DownloadIcon words={said.icon} />
         <span>{said.text}</span>
       </button>
       <Menu label={said.text} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
-          (shares.length && !menu.another ? (
+          (!menu.choosing ? (
             <SeasonStatus
               subject={subject}
               eps={eps}
@@ -471,7 +499,7 @@ function ControlMenu(props: {
         aria-expanded={menu.open}
         aria-label={label}
         title={props.round ? (w?.label ?? t("download")) : undefined}
-        onClick={menu.toggle}
+        onClick={() => menu.toggle(!of.length)}
       >
         <DownloadIcon words={w ?? { icon: "download", ring: null }} />
         {!props.round && (
@@ -483,7 +511,7 @@ function ControlMenu(props: {
       </button>
       <Menu label={label} open={menu.open} onClose={menu.shut} trigger={menu.trigger} className="more-menu dl-menu">
         {menu.open &&
-          (of.length && !menu.another ? (
+          (!menu.choosing ? (
             <Status
               subject={subject}
               of={of}
@@ -588,9 +616,11 @@ function Chooser(props: {
   // Opened in place of the menu's list: focus goes to the size chosen, as when a menu opens.
   const form = useRef<HTMLFormElement>(null);
   const fromList = skip.length > 0;
+  // Once the copy's sizes are known, so the size focused isn't one that then goes.
+  const loaded = !detail.isPending;
   useEffect(() => {
-    if (fromList) form.current?.querySelector<HTMLElement>("input:checked")?.focus();
-  }, [fromList]);
+    if (fromList && loaded) form.current?.querySelector<HTMLElement>("input:checked")?.focus();
+  }, [fromList, loaded]);
   const [pickedDevice, setDevice] = useState<string | null>(null);
   const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
   const keeps = access.here;
@@ -1193,6 +1223,12 @@ function SeasonEntry(props: {
           body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId(), subtitles: [] },
         }),
       );
+      // The failed ones they replace go, as Try again's do.
+      await Promise.all(
+        share.failed.map((d) =>
+          call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).catch(() => undefined),
+        ),
+      );
       await client.invalidateQueries({ queryKey: ["downloads"] });
       if (share.device === deviceId()) void checkIn();
       props.onClose();
@@ -1208,8 +1244,8 @@ function SeasonEntry(props: {
       <div className="dl-state">
         <EntryName device={share.device} mine={share.mine} devices={props.devices} />
         <p className="dl-state-line">
-          {share.mine
-            ? t("season.hereLine", { done: share.done, count: total, size: bytesWords(bytes) })
+          {bytes > 0
+            ? t("season.doneLine", { done: share.done, count: total, size: bytesWords(bytes) })
             : t("season.downloadedLine", { done: share.done, count: total })}
           {share.coming > 0 && `. ${t("season.moreComing", { count: share.coming })}`}
         </p>

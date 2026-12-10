@@ -578,7 +578,7 @@
     // This device's share where it has one; else one other device's, or how many.
     const one = all_[0].mine || all_.length === 1 ? all_[0] : null;
     if (!one) {
-      const on = all_.every((x) => !x.coming);
+      const on = all_.every((x) => x.done === keys.length);
       const text = `${on ? "On" : "For"} ${all_.length} devices`;
       return `<button type="button" class="sheet-secondary dl-control dl-season${on ? " is-on_device" : ""}" data-dl-open="${key}" aria-haspopup="dialog" aria-label="${text}: ${name}">${ic(on ? "kept" : "phone")}<span>${text}</span></button>`;
     }
@@ -833,7 +833,7 @@
         const q = x.ds[0]?.quality || "720p";
         const here_ = x.mine && keeps();
         const actions = `${rest.length && askableTo(x.device) ? `<button type="button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}">${ic("download")}<span>Download the other ${rest.length}<small>${q} · about ${gb(sizeAt(restMinutes, q))}</small></span></button>` : ""}${x.done && here_ ? `<button type="button" class="dl-remove" data-dl-remove-season="${esc(key)}">${ic("close")}<span>Remove season ${s.season} from this device</span></button>` : ""}`;
-        return `<section class="dl-entry"><div class="dl-state">${entryName(x.device, x.mine)}<p class="dl-state-line">${x.done} of ${plural(total, "episode")} ${here_ ? `on this device · ${gb(size)}` : "downloaded"}${x.coming ? `. ${x.coming} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress></div>${actions ? `<div class="dl-actions">${actions}</div>` : ""}</section>`;
+        return `<section class="dl-entry"><div class="dl-state">${entryName(x.device, x.mine)}<p class="dl-state-line">${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress></div>${actions ? `<div class="dl-actions">${actions}</div>` : ""}</section>`;
       })
       .join("");
     return `<div class="menu-top"><h2 id="dl-menu-title">Season ${s.season}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
