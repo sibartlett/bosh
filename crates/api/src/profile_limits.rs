@@ -252,6 +252,10 @@ async fn limits_info(state: &AppState, viewer: &Viewer, asking: &Asking) -> Resu
     if limits.limits_seeing() || within.as_ref().is_some_and(|w| w.limits.limits_seeing()) {
         limits.manage_downloads = false;
     }
+    // Downloads off for the whole account hold all three.
+    if within.as_ref().is_some_and(|w| !w.limits.downloads) {
+        (limits.downloads, limits.send_downloads, limits.manage_downloads) = (false, false, false);
+    }
     Ok(ProfileLimitsInfo {
         profile: asking.target.id,
         role: asking.target.role.name().to_owned(),

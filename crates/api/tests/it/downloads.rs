@@ -1221,9 +1221,38 @@ async fn an_apps_device_is_listed_as_one_but_never_takes_a_converted_download() 
     let app = robins["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap().clone();
     assert_eq!(app["may_download"], true);
     assert_eq!(s.ask("sam", tv).await.status(), StatusCode::NOT_FOUND);
-    // A browser saying it's the app's device never takes it over.
-    s.device("sam", tv, "Not the TV").await;
+    // A browser saying it's the app's device never takes it over, nor
+    // checks in as it.
+    let body = json!({ "name": "Not the TV", "keeps_downloads": true });
+    let answer = s.send("sam", Method::PUT, &format!("/api/v1/devices/{tv}"), Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    let answer = s.send("sam", Method::GET, &format!("/api/v1/devices/{tv}/downloads"), None, None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
     let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
     let app = devices["devices"].as_array().unwrap().iter().find(|d| d["id"] == tv.to_string()).unwrap().clone();
     assert_eq!((app["kind"].clone(), app["name"].clone()), (json!("app"), json!("Infuse · Apple TV")));
+}
+
+#[tokio::test]
+async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
+    let s = server().await;
+    let account = SAM.account;
+    let most = u128::try_from(playback::downloads::DEVICES_AT_MOST).unwrap();
+    for n in 0..most {
+        s.downloads.app_device(account, Uuid::from_u128(0x1000 + n), "Swiftfin", "iPad").await.unwrap();
+        s.clock.advance(Duration::from_secs(1));
+    }
+    // The oldest is renamed, so the next oldest makes way.
+    let renamed = Uuid::from_u128(0x1000);
+    let body = json!({ "name": "Kitchen iPad" });
+    let answer = s.send("sam", Method::PATCH, &format!("/api/v1/devices/{renamed}"), Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let new = Uuid::from_u128(0x2000);
+    s.downloads.app_device(account, new, "Infuse", "Apple TV").await.unwrap();
+    let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
+    let ids: Vec<String> =
+        devices["devices"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(ids.len(), usize::try_from(most).unwrap());
+    assert!(ids.contains(&new.to_string()) && ids.contains(&renamed.to_string()));
+    assert!(!ids.contains(&Uuid::from_u128(0x1001).to_string()));
 }

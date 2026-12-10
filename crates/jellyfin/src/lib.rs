@@ -558,7 +558,11 @@ impl Jellyfin {
         }
         match downloads.app_device(token.account, device, &token.app, &token.device).await {
             Ok(()) | Err(playback::downloads::DownloadError::TooManyDevices) => {}
-            Err(err) => tracing::warn!("an app's device can't be kept: {err}"),
+            Err(err) => {
+                // Tried again at its next request, not an hour on.
+                self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner).remove(&device);
+                tracing::warn!("an app's device can't be kept: {err}");
+            }
         }
     }
 

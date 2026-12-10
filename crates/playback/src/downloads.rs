@@ -715,7 +715,7 @@ impl Downloads {
             return Err(DownloadError::TooManyDevices);
         }
         // An app's device is the app's to say: a browser never takes it.
-        sqlx::query!(
+        let set = sqlx::query!(
             "INSERT INTO download_devices (account_id, id, name, keeps, seen) VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (account_id, id) DO UPDATE SET name = excluded.name, keeps = excluded.keeps,
                  seen = excluded.seen
@@ -728,6 +728,9 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
+        if set.rows_affected() == 0 {
+            return Err(DownloadError::NotFound);
+        }
         tx.commit().await?;
         self.tell(forgotten.into_iter());
         Ok(())
@@ -737,7 +740,9 @@ impl Downloads {
     /// (jellyfin.md#downloads): `device` is the app's device's id, `app`
     /// and `name` as it names itself and the device ("Swiftfin", "iPad").
     /// Up to [`DEVICES_AT_MOST`] an account, apart from browsers'; past
-    /// it, a new one isn't kept.
+    /// it, the longest unseen not renamed makes way (an app reinstalled,
+    /// or jellyfin-web in a cleared browser, is a new device each time),
+    /// and with every one renamed a new one isn't kept.
     pub async fn app_device(&self, account: Uuid, device: Uuid, app: &str, name: &str) -> Result<(), DownloadError> {
         let clean = |s: &str| -> String { s.trim().chars().filter(|c| !c.is_control()).take(NAME_AT_MOST).collect() };
         let (app, name) = (clean(app), clean(name));
@@ -755,7 +760,19 @@ impl Downloads {
         .fetch_one(&mut *tx)
         .await?;
         if known >= DEVICES_AT_MOST {
-            return Err(DownloadError::TooManyDevices);
+            let made_way = sqlx::query!(
+                "DELETE FROM download_devices WHERE account_id = ?1 AND id = (
+                     SELECT id FROM download_devices
+                     WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL AND chosen IS NULL
+                     ORDER BY seen, id LIMIT 1)",
+                account,
+                device
+            )
+            .execute(&mut *tx)
+            .await?;
+            if made_way.rows_affected() == 0 {
+                return Err(DownloadError::TooManyDevices);
+            }
         }
         sqlx::query!(
             "INSERT INTO download_devices (account_id, id, name, keeps, seen, app) VALUES (?1, ?2, ?3, 0, ?4, ?5)
@@ -1356,7 +1373,7 @@ impl Downloads {
         let now = self.now();
         let mut tx = self.db().write().await?;
         let found = sqlx::query!(
-            r#"UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2
+            r#"UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL
                RETURNING remove_watched AS "remove_watched!: bool""#,
             account,
             device,

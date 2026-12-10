@@ -5635,7 +5635,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "The account's devices that keep downloads: the targets a download can\nbe asked for.",
+        "summary": "The account's devices: those that keep downloads (`kind: browser`),\nthe targets a download can be asked for, and Jellyfin apps' (`kind:\napp`), which keep their own and are never targets.",
         "operationId": "list_download_devices",
         "responses": {
           "200": {

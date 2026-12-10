@@ -911,6 +911,7 @@ async fn download_permissions_are_saved_as_the_rules_say() {
     let (status, set) = s.limit_kid(aged).await;
     assert_eq!((status, permissions(&set).3), (StatusCode::OK, json!(false)), "{set}");
     assert_eq!(s.limit_kid(json!({ "download_devices": [] })).await.0, StatusCode::OK, "none: downloads on none");
+    assert_eq!(s.limit_kid(json!({ "send_downloads": true })).await.0, StatusCode::OK);
 
     // The main profile's are all of them, whatever is sent, while the
     // account downloads.
@@ -926,6 +927,8 @@ async fn download_permissions_are_saved_as_the_rules_say() {
     assert_eq!(permissions(&json(set).await), (json!(false), Value::Null, json!(false), json!(false)));
     let (_, read) = s.get("sam", &kids).await;
     assert_eq!(read["within"]["limits"]["downloads"], false, "{read}");
+    let held = (read["limits"]["downloads"].clone(), read["limits"]["send_downloads"].clone());
+    assert_eq!(held, (json!(false), json!(false)), "held as they apply: {read}");
     // With an age limit, the main profile doesn't manage, nor may its
     // others; the form sends back the managing it read.
     let aged = json!({ "age": { "how": "age", "age": 12 }, "manage_downloads": true });

@@ -633,8 +633,11 @@ Decided by the owner (#567).
   by a profile that may manage everyone's downloads, which takes it out of every
   profile's chosen list. Managers rename it like any other. An account
   holds at most as many apps' devices as it does devices that keep
-  downloads; past that, a new app's device isn't recorded, and downloads
-  there go only to profiles allowed any device.
+  downloads; past that, the longest unseen not renamed makes way (an app
+  reinstalled, or jellyfin-web in a cleared browser, is a new device
+  each time), and with every one renamed a new one isn't recorded, so
+  downloads there go only to profiles allowed any device. A browser never
+  takes an app's device over or checks in as it.
 
 ### Trickplay
 

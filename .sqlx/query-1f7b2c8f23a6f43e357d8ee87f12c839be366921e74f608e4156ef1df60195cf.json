@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2\n               RETURNING remove_watched AS \"remove_watched!: bool\"",
+  "query": "UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2 AND app IS NULL\n               RETURNING remove_watched AS \"remove_watched!: bool\"",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "8da45ca9c863289489ad9498ba40a8741293d05584143a8f76fafbdaf87b04be"
+  "hash": "1f7b2c8f23a6f43e357d8ee87f12c839be366921e74f608e4156ef1df60195cf"
 }

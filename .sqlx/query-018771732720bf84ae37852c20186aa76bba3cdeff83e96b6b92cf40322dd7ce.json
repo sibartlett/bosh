@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_devices WHERE account_id = ?1 AND id = (\n                     SELECT id FROM download_devices\n                     WHERE account_id = ?1 AND id <> ?2 AND app IS NOT NULL AND chosen IS NULL\n                     ORDER BY seen, id LIMIT 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "018771732720bf84ae37852c20186aa76bba3cdeff83e96b6b92cf40322dd7ce"
+}

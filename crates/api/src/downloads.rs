@@ -506,8 +506,9 @@ async fn may_manage(state: &AppState, viewer: &Viewer) -> Result<(), Box<Respons
     Err(Box::new(forbidden("downloads.notManager", "not_manager")))
 }
 
-/// The account's devices that keep downloads: the targets a download can
-/// be asked for.
+/// The account's devices: those that keep downloads (`kind: browser`),
+/// the targets a download can be asked for, and Jellyfin apps' (`kind:
+/// app`), which keep their own and are never targets.
 #[utoipa::path(
     get,
     path = "/devices",
