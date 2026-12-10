@@ -840,7 +840,7 @@
     const live = list
       .filter((d) => d.state !== "failed")
       .map((d) => ({ device: target(d), mine: forHere(d), done: d.state === "on_device" }));
-    return `<div class="menu-top"><h2 id="dl-menu-title">${esc(menuTitle(label, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
+    return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(label, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       ${list.map(entry).join("")}${another(list.map(target))}${seeAll()}`;
   }
   // A season with some of it asked for: each device's row, this device's
@@ -877,7 +877,7 @@
       })
       .join("");
     const live = list.map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
-    return `<div class="menu-top"><h2 id="dl-menu-title">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
+    return `<div class="menu-top"><h2 id="dl-menu-title" tabindex="-1">${esc(menuTitle(`Season ${s.season}`, live))}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>
       ${rows}${another(list.map((x) => x.device))}${seeAll()}`;
   }
   function openMenu(btn, mode) {
@@ -898,7 +898,8 @@
     place();
     (
       m.querySelector(".dl-opt input:checked") ||
-      m.querySelector(".dl-where :is(button,a)") ||
+      // A menu with rows starts on its title, not on a trash can a second press would act on.
+      m.querySelector("h2[tabindex]") ||
       m.querySelector(".dl-nowhere a") ||
       m.querySelector(".dl-all") ||
       m.querySelector("[data-dl-close]")

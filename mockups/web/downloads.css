@@ -319,7 +319,8 @@
   flex: 1;
   min-width: 0;
 }
-.dl-where-name {
+/* Above the episode row's own heading rules, inside whose text an episode's menu sits. */
+.dl-menu .dl-where .dl-where-name {
   margin: 0;
   font-size: var(--text-base);
   font-weight: 600;
@@ -367,6 +368,7 @@
 }
 .more-menu .dl-where-end .dl-x {
   display: grid;
+  place-items: center;
   width: 36px;
   min-height: 0;
   padding: 0;
@@ -432,6 +434,10 @@
     padding: 12px 8px;
     margin: -12px -8px;
   }
+}
+/* Focus starts on the title, which shows no ring. */
+.dl-menu .menu-top h2:focus {
+  outline: none;
 }
 /* Download to another device: a secondary button under a rule, apart from the rows. */
 .dl-another {

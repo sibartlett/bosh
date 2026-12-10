@@ -243,7 +243,8 @@ function useControlMenu() {
     /** The dialog shut: focus goes back to the menu's button. */
     renamed: () => {
       setRenaming(null);
-      trigger.current?.focus();
+      // Once the dialog has gone: while it's open, all else is inert.
+      setTimeout(() => trigger.current?.focus(), 0);
     },
     /** `empty`: nothing asked for yet, so it opens on the chooser. */
     toggle: (empty: boolean) => {
@@ -598,16 +599,21 @@ function MenuTop({
   children,
   onClose,
   done,
+  first,
 }: {
   id: string;
   children: ReactNode;
   onClose?: () => void;
   done?: boolean;
+  /** Focus starts on the heading, not on a row's trash can a second press would act on. */
+  first?: boolean;
 }) {
   const { t } = useTranslation("downloads");
   return (
     <div className="menu-top">
-      <h2 id={id}>{children}</h2>
+      <h2 id={id} {...(first && { tabIndex: -1, "data-autofocus": true })}>
+        {children}
+      </h2>
       {onClose && (
         <button type="button" className="menu-done" onClick={onClose}>
           {done ? t("done") : t("cancel")}
@@ -1047,7 +1053,7 @@ function StatusFrame(props: {
   const onRename = useRenaming(props.onRename);
   return (
     <div role="group" aria-labelledby={heading}>
-      <MenuTop id={heading} onClose={props.onClose} done>
+      <MenuTop id={heading} onClose={props.onClose} done first>
         {menuTitle(props.title, props.live, props.devices)}
       </MenuTop>
       {props.children({ askable: (device) => targets.some((x) => x.id === device), onRename })}
@@ -1131,7 +1137,7 @@ function Row(props: {
       <div className="dl-where-main">
         <div className="dl-where-text">
           <h3 id={named} className="dl-where-name">
-            {props.mine ? t("entry.here") : (d?.name ?? t("anotherDevice"))}
+            {props.mine ? t("entry.here") : (d?.name ?? t("entry.another"))}
           </h3>
           <p className="dl-where-line">{props.line}</p>
           {twin && (

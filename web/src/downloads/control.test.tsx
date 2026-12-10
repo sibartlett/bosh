@@ -263,8 +263,9 @@ describe("a film's Download menu", () => {
     const control = await screen.findByRole("button", { name: "For 2 devices: Tenet" });
     await user.click(control);
     const menu = await screen.findByRole("dialog", { name: "For 2 devices: Tenet" });
-    // The title says it too, as the control does.
-    expect(within(menu).getByRole("heading", { name: "Tenet · for 2 devices" })).toBeTruthy();
+    // The title says it too, as the control does; focus starts there, not on a row's trash can.
+    const title = within(menu).getByRole("heading", { name: "Tenet · for 2 devices" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(title));
     // Each row headed by its device's name alone; a twin's note is a line of its own, naming its group.
     expect(within(menu).getByRole("heading", { name: "Mac · Bosh app" })).toBeTruthy();
     const mac = within(menu).getByRole("group", { name: "Mac · Bosh app 1st, opened 1 minute ago" });

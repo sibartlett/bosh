@@ -24,7 +24,8 @@
   "anotherDevice": "another device",
   "another": "Download to another device",
   "entry": {
-    "here": "This device"
+    "here": "This device",
+    "another": "Another device"
   },
   "forThis": "this device",
   "convertedSoFar": "Converted so far",
