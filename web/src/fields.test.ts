@@ -66,24 +66,50 @@ test("on a touch screen a field's text is 16px at least, at its own size where l
 test("a page's stylesheet that sizes a field keeps it 16px at least on a touch screen", () => {
   const sized = [...sheets].flatMap(([file, found]) =>
     found
+      .map((d, at) => ({ file, found, at, ...d }))
       .filter((d) => (d.property === "font" || d.property === "font-size") && aField(d.within.at(-1) ?? ""))
-      .filter((d) => !d.within.includes("@media (pointer: coarse)"))
-      .map((d) => ({ file, found, ...d })),
+      // styles.css's own floor, which the test above checks.
+      .filter((d) => !(file === "styles.css" && d.within[0] === "@media (pointer: coarse)")),
   );
   expect(sized.length).toBeGreaterThan(5);
-  for (const { file, found, within, property, value } of sized) {
-    const px = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\/|\s|$)/.exec(value);
+  for (const { file, found, at, within, property, value } of sized) {
+    // The size alone: a `font` shorthand's line height, after its slash, isn't one.
+    const size = value.replace(/\s*\/\s*\S+/, "");
+    const px = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s|$)/.exec(size);
     const large = px && Number(px[1]) >= 16;
-    const kept = value.includes("max(var(--field-text-min),");
+    const kept = size.includes("max(var(--field-text-min),");
     // `font: inherit` takes the parent's size, so a `font-size` with the floor follows it.
     const floored =
       value === "inherit" &&
       found.some(
-        (o) =>
+        (o, after) =>
+          after > at &&
           o.property === "font-size" &&
           o.within.join(" > ") === within.join(" > ") &&
           o.value === "max(var(--field-text-min), 1em)",
       );
     expect(large || kept || floored, `${file}: ${within.join(" > ")} { ${property}: ${value} }`).toBe(true);
   }
+});
+
+test("a field sized from its parent's classes says it's important, or the floor would win", () => {
+  // The floor is outside the layers, so it beats a utility such as
+  // `[&_input]:text-[32px]` (Quick Connect's code); an important one still wins.
+  const sources = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
+    (name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"),
+  );
+  const sizedFromParent = sources.flatMap((name) =>
+    [
+      ...readFileSync(join(src, name), "utf8").matchAll(
+        /\[&[^\]\s"]*(?:input|select|textarea)[^\]\s"]*\]:text-[^\s"`]+/g,
+      ),
+    ]
+      .map((m) => [name, m[0]] as const)
+      // A colour, not a size.
+      .filter(([, cls]) =>
+        /:text-(?:\[[\d.]+(?:px|rem|em)\]|2xs|xs|sm|base|md|lg|subheading|heading|title|display)!?$/.test(cls),
+      ),
+  );
+  expect(sizedFromParent.length).toBeGreaterThan(0);
+  for (const [name, cls] of sizedFromParent) expect(cls.endsWith("!"), `${name}: ${cls}`).toBe(true);
 });
