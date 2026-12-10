@@ -47,6 +47,16 @@
     display: none;
   }
 }
+/* Where the quiet actions share one row under Play, each its icon over one
+   line, a longer label ("Converting for MacBook Pro") is cut short, as the
+   others would be, rather than running over its neighbours'. */
+@container (max-width: 600px) {
+  .sheet-actions .dl-control > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
 
 /* A season's, beside Mark as watched. */
 .season-bar .dl-season {
@@ -320,6 +330,24 @@
   display: grid;
   padding-top: 6px;
   border-top: 1px solid var(--color-line);
+}
+/* Each download in the menu, under the device it's for: this device's
+   first, a rule between one device's and the next's. */
+.dl-entry + .dl-entry {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-line);
+}
+.dl-entry-name {
+  margin: 0 0 2px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+}
+.dl-entry + .dl-another {
+  margin-top: 4px;
 }
 .dl-menu.more-menu .dl-actions :is(button, a) {
   align-items: center;

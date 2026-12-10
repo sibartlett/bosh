@@ -28,7 +28,10 @@
   "usualAudio": "The usual audio",
   "thisDevice": "This device ({{name}})",
   "anotherDevice": "another device",
-  "forDevice": "For {{device}}",
+  "another": "Download to another device",
+  "entry": {
+    "here": "This device"
+  },
   "forThis": "this device",
   "convertedSoFar": "Converted so far",
   "downloadedSoFar": "Downloaded so far",
@@ -58,6 +61,7 @@
     "download": "Download season {{number}}",
     "allHere": "Season {{number}} downloaded",
     "someHere": "{{done, number}} of {{of, number}} downloaded",
+    "someOn": "{{done, number}} of {{of, number}} on {{device}}",
     "comingToo_one": ", {{count, number}} more coming",
     "comingToo_other": ", {{count, number}} more coming",
     "atSize": "{{quality}} · about {{size}}",
@@ -70,6 +74,7 @@
     "moreComing_one": "{{count, number}} more coming.",
     "moreComing_other": "{{count, number}} more coming.",
     "onThisDevice": "Episodes on this device",
+    "onDevice": "Episodes on {{device}}",
     "remove": "Remove season {{number}} from this device"
   },
   "queued": {
@@ -98,6 +103,10 @@
     "room": "Needs room",
     "here": "Downloaded",
     "on": "On {{device}}",
+    "onDevices_one": "On {{count, number}} device",
+    "onDevices_other": "On {{count, number}} devices",
+    "forDevices_one": "For {{count, number}} device",
+    "forDevices_other": "For {{count, number}} devices",
     "failed": "Download failed"
   },
   "line": {
