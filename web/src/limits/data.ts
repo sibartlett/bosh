@@ -6,6 +6,7 @@
 // or a birthday.
 import { useQuery } from "@tanstack/react-query";
 import { api, call } from "../api";
+import { date } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 
@@ -106,11 +107,33 @@ export function nextBirthday(month: number, year: number, now: Month): { at: Dat
   return { at: new Date(Date.UTC(nextYear, month - 1, 1)), to: age + 1 < AGE_AT_MOST ? age + 1 : null };
 }
 
-/** The highest rating of a system at or under an age; else its youngest. */
+/**
+ * The highest rating of a system at or under an age, else its youngest. Of
+ * several for the same age, the one whose name carries it ("MA15+" over
+ * "M"), else the first listed ("C" over "D" in Mexico), as the server picks.
+ */
 export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
   if (!system?.ratings.length) return null;
   const under = system.ratings.filter((r) => r.age <= age);
-  return (under.at(-1) ?? system.ratings[0])?.rating ?? null;
+  const oldest = under.at(-1)?.age;
+  if (oldest === undefined) return system.ratings[0]?.rating ?? null;
+  const at = under.filter((r) => r.age === oldest);
+  return (at.find((r) => namesAge(r.rating, oldest)) ?? at[0])?.rating ?? null;
+}
+
+/** Whether a rating's name carries `age` as a number of its own ("12A", "FSK 16"; not "R"). */
+function namesAge(rating: string, age: number): boolean {
+  return rating.split(/\D+/).includes(String(age));
+}
+
+/** When a birthday's limit next goes up, in words: "10 on March 1, 2027, and the limit ends at 21." */
+export function birthdayWords(month: number, year: number, now: Month): string {
+  const next = nextBirthday(month, year, now);
+  if (!next) return "";
+  const on = date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return next.to === null
+    ? t("limits:age.endsOn", { date: on, most: AGE_AT_MOST })
+    : t("limits:age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
 }
 
 /** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */

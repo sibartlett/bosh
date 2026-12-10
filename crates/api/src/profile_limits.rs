@@ -704,6 +704,15 @@ pub(crate) async fn sees(
         Err(err) => return unreadable(err),
     };
     let now = state.seer.limits().now();
+    // The server's country, whose rating an age is said as; without it, the age alone.
+    let country = match state.catalog.defaults().await {
+        Ok(defaults) => Some(defaults.country),
+        Err(err) => {
+            tracing::warn!("the server's country can't be read: {err}");
+            None
+        }
+    };
+    let country = country.as_deref();
     let own = if target_admin {
         Limits::default()
     } else {
@@ -714,7 +723,10 @@ pub(crate) async fn sees(
     };
     let within = match asking.ceiling() {
         Some((main, name)) => match state.seer.limits().of(main).await {
-            Ok(top) => Some(SeesWithin { name, lines: lines(limits::summary(&top, &libraries, now), language) }),
+            Ok(top) => {
+                let lines = lines(limits::summary(&top, &libraries, now, &name, country), language);
+                Some(SeesWithin { name, lines })
+            }
             Err(err) => return unreadable(err),
         },
         None => None,
@@ -724,7 +736,7 @@ pub(crate) async fn sees(
         name: asking.target.name.clone(),
         works,
         of,
-        lines: lines(limits::summary(&own, &libraries, now), language),
+        lines: lines(limits::summary(&own, &libraries, now, &asking.target.name, country), language),
         within,
     })
     .into_response()

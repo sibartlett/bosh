@@ -1,17 +1,20 @@
 // One profile, for administrators: its role (making an administrator is
 // the owner's alone, and a profile can't be one while its main profile is
 // a member), handing over ownership (with the password), its PIN, its
-// limits beside What … sees, and deleting it.
+// limits beside What … sees, and deleting it. A member's page is in the
+// limits editor's three tabs (Sees, Can do, Profile, where the role, PIN
+// and deleting are); one without limits is a single page.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { Navigate, useNavigate } from "react-router";
 import { andList } from "../format";
 import { api, call, Failure, type Me } from "../api";
 import type { Account, Profile, Role } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { LimitsEditor } from "../limits/LimitsEditor";
 import { LimitsLayout, SeesPanel } from "../limits/SeesPanel";
+import { LimitsTabs, tabOf, type LimitsTab } from "../limits/tabs";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
 import { AskFirst, Button, Dialog, Field, Notice, Problem, Skeleton, Segmented } from "../ui";
 import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, ownerName } from "./data";
@@ -22,10 +25,13 @@ export function ProfilePage({
   me,
   account: accountId,
   profile: profileId,
+  tab: slug,
 }: {
   me: Me;
   account: string;
   profile: string;
+  /** The tab's part of the address, none for Sees. */
+  tab?: string;
 }) {
   const { t } = useTranslation(["users", "common"]);
   const account = useQuery(oneAccountQuery(accountId));
@@ -47,10 +53,28 @@ export function ProfilePage({
   // Just added, and the account not fetched again yet: wait for it.
   if (!profile && account.isFetching) return <Skeleton className="h-96 w-full" />;
   if (!profile) return <Nobody />;
-  return <Page me={me} account={account.data} profile={profile} flash={flash} />;
+  const base = `/settings/users/a/${accountId}/${profileId}`;
+  const tab = tabOf(slug);
+  // An unknown tab, or one of a profile without limits: its own address.
+  if (!tab || (tab !== "sees" && profile.role !== "member")) return <Navigate to={base} replace />;
+  return <Page me={me} account={account.data} profile={profile} flash={flash} tab={tab} base={base} />;
 }
 
-function Page({ me, account, profile, flash }: { me: Me; account: Account; profile: Profile; flash: string | null }) {
+function Page({
+  me,
+  account,
+  profile,
+  flash,
+  tab,
+  base,
+}: {
+  me: Me;
+  account: Account;
+  profile: Profile;
+  flash: string | null;
+  tab: LimitsTab;
+  base: string;
+}) {
   const { t } = useTranslation(["users", "common"]);
   const main = mainOf(account);
   const holder = nameOf(account);
@@ -102,17 +126,24 @@ function Page({ me, account, profile, flash }: { me: Me; account: Account; profi
   }
   return (
     <div className="flex flex-col gap-section">
-      {head}
+      <div className="flex flex-col gap-6">
+        {head}
+        <LimitsTabs base={base} name={profile.name} />
+      </div>
       {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
       <LimitsLayout
+        tab={tab}
         main={
-          <>
-            {parts}
-            <LimitsEditor profile={profile.id} name={profile.name} admin />
-            {danger}
-          </>
+          tab === "profile" ? (
+            <>
+              {parts}
+              {danger}
+            </>
+          ) : (
+            <LimitsEditor profile={profile.id} name={profile.name} admin tab={tab} />
+          )
         }
-        panel={<SeesPanel profile={profile.id} name={profile.name} />}
+        panel={<SeesPanel profile={profile.id} name={profile.name} base={base} tab={tab} />}
       />
     </div>
   );

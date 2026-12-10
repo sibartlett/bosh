@@ -95,15 +95,8 @@ export function Labels(props: {
     if (list === "shown" && next.shown.length === 0) next.show = "as_well";
     props.onChange(next);
   };
-  const intro = [
-    props.admin ? t("labels.introAdmin") : t("labels.introMain"),
-    hasAge ? t("labels.useAge", { who }) : t("labels.useNoAge", { who }),
-    subject
-      ? props.admin
-        ? t("labels.neverReads", { name: subject })
-        : t("labels.neverReadsMain", { name: subject })
-      : t("labels.neverReadsThey"),
-  ].join(" ");
+  // Whose tags they are; what they do is the lists' headings.
+  const intro = props.admin ? t("labels.introAdmin") : t("labels.introMain");
   return (
     <Section id={props.headingId ?? `${id}-h`} title={t("labels.title")} saved={props.saved}>
       <p className="text-base text-ink-soft">{intro}</p>
@@ -126,11 +119,7 @@ export function Labels(props: {
         </p>
       )}
       <div id={`${id}-body`} hidden={!open} className="flex flex-col gap-5">
-        <Group
-          icon="hidden"
-          heading={t("labels.hideTitle")}
-          hint={subject ? t("labels.hideHint", { name: subject }) : t("labels.hideHintThey")}
-        >
+        <Group icon="hidden" heading={t("labels.hideTitle")}>
           <Chips
             kind="hide"
             labels={[...locked, ...value.hidden.filter((l) => !hasLabel(locked, l))]}

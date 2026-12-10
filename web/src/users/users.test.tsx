@@ -318,7 +318,7 @@ test("the owner makes an administrator after asking; another administrator can't
     ...limitsServer(PRIYA).routes,
     [`PUT /api/v1/profiles/${PRIYA}/role`]: () => ({ status: 204 }),
   });
-  start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
+  start(`/settings/users/a/${PRIYA_A}/${PRIYA}/profile`);
   const role = await screen.findByRole("group", { name: "Priya is" });
   await userEvent.click(within(role).getByLabelText("Administrator"));
   const dialog = await screen.findByRole("dialog", { name: "Make Priya an administrator?" });
@@ -328,7 +328,7 @@ test("the owner makes an administrator after asking; another administrator can't
   );
   cleanup();
   signedIn({ ...limitsServer(PRIYA).routes }, jordanMe);
-  start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
+  start(`/settings/users/a/${PRIYA_A}/${PRIYA}/profile`);
   const theirs = await screen.findByRole("group", { name: "Priya is" });
   expect((within(theirs).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
   expect(await screen.findByText("Only Simon, the owner, makes or unmakes administrators.")).toBeTruthy();
@@ -336,7 +336,7 @@ test("the owner makes an administrator after asking; another administrator can't
 
 test("a profile can't be an administrator while its main profile is a member", async () => {
   signedIn({ ...limitsServer(MILA, {}, { within: { profile: PRIYA, name: "Priya", limits: {} } }).routes });
-  start(`/settings/users/a/${PRIYA_A}/${MILA}`);
+  start(`/settings/users/a/${PRIYA_A}/${MILA}/profile`);
   const role = await screen.findByRole("group", { name: "Mila is" });
   expect((within(role).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
   expect((within(role).getByLabelText("Member") as HTMLInputElement).disabled).toBe(false);
@@ -344,6 +344,7 @@ test("a profile can't be an administrator while its main profile is a member", a
     screen.getByText(/can't be an administrator while Priya, the account's main profile, is a member/),
   ).toBeTruthy();
   // An administrator's saves aren't narrowed, so the main profile's line isn't theirs.
+  await userEvent.click(screen.getByRole("link", { name: "Sees" }));
   expect(await screen.findByText(/own limits are as far as Mila can go/)).toBeTruthy();
   expect(screen.queryByText(/Saving also brings/)).toBeNull();
 });
@@ -379,7 +380,7 @@ test("handing over ownership asks for the password, and says when it's wrong", a
 
 test("a profile is deleted after asking, its account staying", async () => {
   const sent = signedIn({ ...limitsServer(MILA).routes, [`DELETE /api/v1/profiles/${MILA}`]: () => ({ status: 204 }) });
-  start(`/settings/users/a/${PRIYA_A}/${MILA}`);
+  start(`/settings/users/a/${PRIYA_A}/${MILA}/profile`);
   await userEvent.click(await screen.findByRole("button", { name: "Delete Mila…" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Mila?" });
   expect(within(dialog).getByText(/Priya's account and its other profiles stay/)).toBeTruthy();
@@ -758,7 +759,7 @@ test("an administrator turns downloads off for a main profile's account; the mai
   const seen = new Date("2026-11-24T12:00:00Z").getTime();
   const devices = [{ id: "d1", name: "iPhone · Bosh app", kind: "browser" as const, seen }];
   const sent = signedIn({ ...limitsServer(PRIYA, {}, { main: true, devices }).routes });
-  start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
+  start(`/settings/users/a/${PRIYA_A}/${PRIYA}/can-do`);
   const part = await screen.findByRole("region", { name: "Downloads" });
   expect(within(part).getByLabelText("Any device")).toHaveProperty("disabled", true);
   const send = within(part).getByRole("switch", { name: /Start downloads from another device/ });
@@ -769,4 +770,57 @@ test("an administrator turns downloads off for a main profile's account; the mai
     expect(sentTo(sent, `PUT /api/v1/profiles/${PRIYA}/limits`).at(-1)?.body).toMatchObject({ downloads: false }),
   );
   expect(await within(part).findByText("Off for every profile on it: no downloads of any kind.")).toBeTruthy();
+});
+
+test("a member's profile is in three tabs, each its own address, and Back steps between them", async () => {
+  signedIn({ ...limitsServer(MILA).routes });
+  const base = `/settings/users/a/${PRIYA_A}/${MILA}`;
+  start(base);
+  const tabs = await screen.findByRole("navigation", { name: "Mila's limits" });
+  expect(within(tabs).getByRole("link", { name: "Sees" }).getAttribute("aria-current")).toBe("page");
+  expect(await screen.findByRole("heading", { name: "Libraries" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Playing" })).toBeNull();
+  await userEvent.click(within(tabs).getByRole("link", { name: "Can do" }));
+  expect(screen.getByRole("link", { name: "Can do" }).getAttribute("aria-current")).toBe("page");
+  expect(at.current).toBe(`${base}/can-do`);
+  expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "Profile" }));
+  expect(at.current).toBe(`${base}/profile`);
+  expect(await screen.findByRole("group", { name: "Mila is" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Delete Mila…" })).toBeTruthy();
+  act(() => at.go(-1));
+  expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
+  // An address naming no tab is the profile's own.
+  cleanup();
+  signedIn({ ...limitsServer(MILA).routes });
+  start(`${base}/elsewhere`);
+  await waitFor(() => expect(at.current).toBe(base));
+});
+
+test("an administrator's profile is one page, its tabs' addresses leading to it; made a member, it opens on Sees", async () => {
+  const mila = profile(MILA, PRIYA_A, "Mila", { role: "administrator" });
+  const theirs = account(PRIYA_A, "priya.n", [profile(PRIYA, PRIYA_A, "Priya", { main: true }), mila]);
+  const options: { role: string } = { role: "administrator" };
+  signedIn(
+    {
+      ...limitsServer(MILA, {}, options).routes,
+      [`PUT /api/v1/profiles/${MILA}/role`]: (body) => {
+        mila.role = (body as { role: string }).role;
+        options.role = mila.role;
+        return { status: 204 };
+      },
+    },
+    ownerMe,
+    [simonA, theirs],
+  );
+  const base = `/settings/users/a/${PRIYA_A}/${MILA}`;
+  start(`${base}/can-do`);
+  expect(await screen.findByText(/Administrators see every library and every rating/)).toBeTruthy();
+  await waitFor(() => expect(at.current).toBe(base));
+  expect(screen.queryByRole("navigation", { name: "Mila's limits" })).toBeNull();
+  await userEvent.click(within(screen.getByRole("group", { name: "Mila is" })).getByLabelText("Member"));
+  const tabs = await screen.findByRole("navigation", { name: "Mila's limits" });
+  expect(within(tabs).getByRole("link", { name: "Sees" }).getAttribute("aria-current")).toBe("page");
+  expect(await screen.findByRole("heading", { name: "Libraries" })).toBeTruthy();
 });

@@ -384,9 +384,9 @@ test("the main profile sets another's PIN without being asked for it, and remove
     [`DELETE /api/v1/profiles/${KIDS}/pin`]: () => ({ status: 204 }),
     [`DELETE /api/v1/profiles/${KIDS}`]: () => ({ status: 204 }),
   });
-  start(`/account/profiles/${KIDS}`);
+  start(`/account/profiles/${KIDS}/profile`);
   expect(await screen.findByRole("heading", { level: 1, name: "Kids" })).toBeTruthy();
-  expect(screen.getByText(/You're never asked for it\./)).toBeTruthy();
+  expect(await screen.findByText(/You're never asked for it\./)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Change the PIN…" }));
   expect(await screen.findByText("4 to 6 digits. Tell Kids; you won't be asked for it.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));

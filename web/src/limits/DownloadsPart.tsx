@@ -228,8 +228,9 @@ export function DownloadsPart(props: {
 }
 
 /** The Downloads line of What … sees, worded here (the server words the others). */
-export function DownloadsSeesLine({ info }: { info: LimitsInfo }) {
+export function useDownloadsSeesLine(info: LimitsInfo | undefined): string | null {
   const { t } = useTranslation("limits");
+  if (!info) return null;
   const top = info.within?.limits ?? null;
   const r = downloadRights(info, info.limits, top);
   let text: string;
@@ -244,10 +245,5 @@ export function DownloadsSeesLine({ info }: { info: LimitsInfo }) {
       .filter(Boolean)
       .join(" ");
   }
-  return (
-    <li className="flex items-start gap-2.5 text-sm text-ink">
-      <Icon name="download" className="mt-0.5 size-4 text-ink-soft" />
-      <span>{text}</span>
-    </li>
-  );
+  return text;
 }

@@ -3,6 +3,7 @@
 //! or not ("Check a title"). The words are keys of the server's catalogs,
 //! written in the request's language by the API.
 
+use catalog::ratings::{AGE_AT_MOST, limit_age, names_age, rating_for};
 use catalog::{AGE_EXEMPT, Library, WorkChecked};
 use i18n::Text;
 use uuid::Uuid;
@@ -50,10 +51,11 @@ fn line(kind: LineKind, text: Text) -> Line {
     Line { kind, text }
 }
 
-/// `limits` as lines: libraries, age, unrated works, labels hidden and
-/// shown, and playing. `libraries` names the server's libraries; one gone
-/// since isn't named.
-pub fn summary(limits: &Limits, libraries: &[Library], now: Month) -> Vec<Line> {
+/// `limits`, a profile `name`'s, as lines: libraries, age, unrated works,
+/// labels hidden and shown, and playing. `libraries` names the server's
+/// libraries; one gone since isn't named. `country` is the server's, whose
+/// rating an age limit set as an age is said as.
+pub fn summary(limits: &Limits, libraries: &[Library], now: Month, name: &str, country: Option<&str>) -> Vec<Line> {
     let mut lines = Vec::new();
     lines.push(match &limits.libraries {
         None => line(LineKind::Libraries, Text::new("limits.sees.everyLibrary")),
@@ -67,7 +69,7 @@ pub fn summary(limits: &Limits, libraries: &[Library], now: Month) -> Vec<Line> 
         }
     });
     let age = limits.age_in(now);
-    lines.push(line(LineKind::Age, age_words(limits.age.as_ref(), now)));
+    lines.push(line(LineKind::Age, age_words(limits.age.as_ref(), now, name, country)));
     if age.is_some() {
         let unrated = if limits.unrated {
             Text::new("limits.sees.unrated")
@@ -101,28 +103,98 @@ fn names_of(ids: &[Uuid], libraries: &[Library]) -> Vec<String> {
     libraries.iter().filter(|l| ids.contains(&l.id)).map(|l| l.name.clone()).collect()
 }
 
-/// An age limit in words.
-fn age_words(age: Option<&AgeLimit>, now: Month) -> Text {
-    match age {
-        None => Text::new("limits.sees.anyRating"),
-        // A rating the table no longer has holds to all ages, and says so.
-        Some(limit @ AgeLimit::Rating { country, rating }) if limit.is_unknown_rating() => {
-            Text::new("limits.sees.ratingUnknown").with("rating", rating).with("country", country)
-        }
-        Some(AgeLimit::Rating { country, rating }) => {
-            Text::new("limits.sees.upToRating").with("rating", rating).with("country", country)
-        }
-        Some(AgeLimit::Age { age }) => Text::new("limits.sees.upToAge").with("age", age),
-        Some(limit @ AgeLimit::Birthday { .. }) => match (limit.age_in(now), limit.next_birthday(now)) {
-            (Some(age), Some((on, Some(next)))) => Text::new("limits.sees.upToBirthday")
-                .with("age", age)
-                .with("next", next)
-                .with_words("date", first_of(on)),
-            (Some(age), Some((on, None))) => {
-                Text::new("limits.sees.birthdayEnds").with("age", age).with_words("date", first_of(on))
+/// An age limit in one line, saying the age once (DESIGN.md's limits
+/// editor). Set by a rating, it names the rating and its country, and the
+/// age only where the rating's name doesn't carry it ("up to R in the US,
+/// about age 17"). Set by an age or a birthday, it gives the age, and the
+/// server's rating for it unless that rating's name carries the age ("age 9
+/// and under (PG in the UK)"); a birthday adds when it goes up.
+fn age_words(age: Option<&AgeLimit>, now: Month, name: &str, server: Option<&str>) -> Text {
+    let Some(limit) = age else { return Text::new("limits.sees.anyRating") };
+    let Some(years) = limit.age_in(now) else { return Text::new("limits.sees.anyRating") };
+    if let AgeLimit::Rating { country, rating } = limit {
+        let known = limit_age(country, rating);
+        let country = country_words(country);
+        return match known {
+            // A rating the table no longer has: no age to say.
+            None => Text::new("limits.sees.upToRating").with("rating", rating).with_words("country", country),
+            Some(_) if names_age(rating, years) => {
+                Text::new("limits.sees.upToRating").with("rating", rating).with_words("country", country)
             }
-            _ => Text::new("limits.sees.birthdayEnded"),
-        },
+            Some(0) => Text::new("limits.sees.upToRatingAllAges").with("rating", rating).with_words("country", country),
+            Some(_) => Text::new("limits.sees.upToRatingAbout")
+                .with("rating", rating)
+                .with_words("country", country)
+                .with("age", years),
+        };
+    }
+    let said = server.and_then(|c| rating_for(c, years).map(|r| (c, r))).filter(|(_, r)| !names_age(r, years));
+    let text = match (years, said) {
+        (0, None) => Text::new("limits.sees.allAges"),
+        (0, Some((country, rating))) => {
+            Text::new("limits.sees.allAgesAs").with("rating", rating).with_words("country", country_words(country))
+        }
+        (_, None) => Text::new("limits.sees.upToAge").with("age", years),
+        (_, Some((country, rating))) => Text::new("limits.sees.upToAgeAs")
+            .with("age", years)
+            .with("rating", rating)
+            .with_words("country", country_words(country)),
+    };
+    match limit.next_birthday(now) {
+        Some((on, Some(next))) => {
+            let next = Text::new("limits.sees.birthdayNext")
+                .with("age", next)
+                .with_words("date", first_of(on))
+                .with("most", AGE_AT_MOST);
+            Text::new("limits.sees.birthday").with_words("line", text).with("name", name).with_words("next", next)
+        }
+        // Its last year: the day it ends.
+        Some((on, None)) => Text::new("limits.sees.birthdayEnds")
+            .with_words("line", text)
+            .with_words("date", first_of(on))
+            .with("most", AGE_AT_MOST),
+        None => text,
+    }
+}
+
+/// The countries a rating comes from, as a line names them ("the UK").
+const COUNTRIES: [(&str, &str); 29] = [
+    ("AR", "limits.sees.in.AR"),
+    ("AT", "limits.sees.in.AT"),
+    ("AU", "limits.sees.in.AU"),
+    ("BE", "limits.sees.in.BE"),
+    ("BR", "limits.sees.in.BR"),
+    ("CA", "limits.sees.in.CA"),
+    ("CH", "limits.sees.in.CH"),
+    ("DE", "limits.sees.in.DE"),
+    ("DK", "limits.sees.in.DK"),
+    ("ES", "limits.sees.in.ES"),
+    ("FI", "limits.sees.in.FI"),
+    ("FR", "limits.sees.in.FR"),
+    ("GB", "limits.sees.in.GB"),
+    ("HK", "limits.sees.in.HK"),
+    ("IE", "limits.sees.in.IE"),
+    ("IN", "limits.sees.in.IN"),
+    ("IT", "limits.sees.in.IT"),
+    ("JP", "limits.sees.in.JP"),
+    ("KR", "limits.sees.in.KR"),
+    ("MX", "limits.sees.in.MX"),
+    ("NL", "limits.sees.in.NL"),
+    ("NO", "limits.sees.in.NO"),
+    ("NZ", "limits.sees.in.NZ"),
+    ("PL", "limits.sees.in.PL"),
+    ("PT", "limits.sees.in.PT"),
+    ("RU", "limits.sees.in.RU"),
+    ("SE", "limits.sees.in.SE"),
+    ("US", "limits.sees.in.US"),
+    ("ZA", "limits.sees.in.ZA"),
+];
+
+/// `country` as a line names it: its name, or its code where it has none.
+fn country_words(country: &str) -> Text {
+    match COUNTRIES.iter().find(|(code, _)| code.eq_ignore_ascii_case(country)) {
+        Some((_, key)) => Text::new(key),
+        None => Text::new("limits.sees.countryCode").with("code", country),
     }
 }
 

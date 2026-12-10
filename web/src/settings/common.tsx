@@ -97,7 +97,7 @@ export function Section(props: { title: string; saved?: boolean; badge?: ReactNo
   return (
     <section aria-labelledby={props.id} className="flex max-w-[44rem] flex-col gap-4 border-t border-line pt-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 id={props.id} className="font-display text-subheading">
+        <h2 id={props.id} className="scroll-mt-24 font-display text-subheading">
           {props.title}
         </h2>
         {props.badge}
