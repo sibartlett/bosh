@@ -169,7 +169,8 @@
     // of the account's devices chosen (those added later aren't). Send:
     // Download on one device for another, only those the first allows.
     // Manage: every profile's downloads and the account's devices; never
-    // with an age limit. A new profile downloads on any device, no more.
+    // with a limit on what it sees. A new profile downloads on any device,
+    // no more.
     dlTo: "any",
     dlSend: false,
     dlManage: false,
@@ -251,7 +252,8 @@
         age: { how: "rating", country: "United Kingdom", rating: "15" },
         hide: ["Too sad"],
         record: true,
-        // Robin downloads on the family's MacBook and Robin's own iPad only.
+        // Robin downloads on the family's MacBook and Robin's own iPad only,
+        // and in Swiftfin on the iPad.
         dlTo: ["mac", "ipad", "swiftfin-ipad"],
         offlineDays: 7,
       }),
@@ -726,7 +728,7 @@
   // What a profile may do with downloads (accounts.md → Downloads): the
   // device in use ("off", "any", or the chosen devices' ids), sending to
   // another, managing everyone's. The main profile, and an administrator,
-  // always has all three; managing never goes with an age limit.
+  // always has all three; managing never goes with a viewing limit.
   // Where a profile downloads, with a chosen list of none read as off.
   const dlToOf = (l) => (Array.isArray(l.dlTo) && !l.dlTo.length ? "off" : l.dlTo);
   // Any limit on what a profile sees (an age, libraries, labels) bars
@@ -741,13 +743,20 @@
   // (?dlaccount=off, for Priya's).
   if (new URLSearchParams(location.search).get("dlaccount") === "off") accountOf("priya").downloads = false;
   const accountOff = (p) => accountOf(p.account)?.downloads === false;
+  // Chosen devices that are only Jellyfin apps: they download as they are,
+  // but Bosh has no device for its own, so the web client reads it as Off.
+  // (?dlapps=1: Robin's list is Swiftfin on the iPad alone.)
+  const appsOnly = (to, account) =>
+    Array.isArray(to) && to.length > 0 && to.every((x) => (devices[account] || []).find((d) => d.id === x)?.app);
+  if (new URLSearchParams(location.search).get("dlapps") === "1") profiles.robin.limits.dlTo = ["swiftfin-ipad"];
   function downloadRights(id) {
     const p = profiles[id];
     if (p && accountOff(p)) return { to: "off", send: false, manage: false };
     if (!p || p.main || ["owner", "admin"].includes(p.role)) return { to: "any", send: true, manage: true };
     const l = effective(id);
     const to = dlToOf(l);
-    return { to, send: to !== "off" && l.dlSend, manage: to !== "off" && l.dlManage && !seesLess(l) };
+    const bosh = to !== "off" && !appsOnly(to, p.account);
+    return { to, send: bosh && l.dlSend, manage: bosh && l.dlManage && !seesLess(l) };
   }
   // Removing a PIN ends the offline limit of a profile without an age limit:
   // it's only for one with either.
@@ -975,6 +984,10 @@
     const acctWhy = `Off for ${esc(possessive(mainP.name))} account.`;
     const some = Array.isArray(to);
     const off = dlToOf({ dlTo: to }) === "off";
+    // Only apps chosen: no downloads in Bosh, so the switches and the
+    // offline limit go as at Off.
+    const apps = appsOnly(to, p.account);
+    const noBosh = off || apps;
     const seenNote = (d) =>
       d.app
         ? `Last used ${d.seen}`
@@ -992,21 +1005,20 @@
         .join("")}</ul>`;
     const radio = (v, t, small) =>
       `<label><input type="radio" name="lim-dl-to" value="${v}"${(v === "some" ? some : to === v) ? " checked" : ""}${held ? " disabled" : ""}><span>${t}${small ? `<small>${small}</small>` : ""}</span></label>`;
+    // With no device that keeps downloads yet, a line says so in the
+    // list's place; the apps still follow it.
+    const boshList = list.filter((d) => !d.app);
+    const appList = list.filter((d) => d.app);
     const devs = some
-      ? list.length
-        ? `${devList(
-            list.filter((d) => !d.app),
-            `Devices ${name} downloads to`,
-          )}${
-            list.some((d) => d.app)
-              ? `<p class="lim-dl-apps-h" id="lim-dl-apps-h">Apps</p>${devList(
-                  list.filter((d) => d.app),
-                  "",
-                  "lim-dl-apps-h",
-                )}`
-              : ""
-          }${to.length ? "" : `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>`}`
-        : `<p class="hint">None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.</p>`
+      ? `${
+          boshList.length
+            ? devList(boshList, `Devices ${name} downloads to`)
+            : `<p class="hint">None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.</p>`
+        }${
+          appList.length
+            ? `<p class="lim-dl-apps-h" id="lim-dl-apps-h">Apps</p>${devList(appList, "", "lim-dl-apps-h")}`
+            : ""
+        }${list.length && !to.length ? `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>` : ""}${apps ? `<p class="hint is-caution" id="lim-dl-apps-only">Only Jellyfin apps: no downloads in Bosh.</p>` : ""}`
       : "";
     // A main profile manages even with limits: its other profiles'
     // downloads are within its own, so nothing shows past them.
@@ -1037,10 +1049,10 @@
         ${radio("some", "Only these devices", some ? "" : "Not devices added later")}
         ${devs}
       </fieldset>
-      ${lsw("lim-dl-send", "Start downloads from another device", !acctOff && (main || (!off && l.dlSend)), held || off, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
-      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !off && l.dlManage)), held || less || off, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-send", "Start downloads from another device", !acctOff && (main || (!noBosh && l.dlSend)), held || noBosh, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !noBosh && l.dlManage)), held || less || noBosh, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
       ${
-        !off && (hasAge || p.pin)
+        !noBosh && (hasAge || p.pin)
           ? `<div class="field lim-offline"><label for="lim-offline">Play offline for</label><div class="control"><select id="lim-offline">${[
               [0, "As long as they’re kept"],
               [1, "1 day"],
@@ -1619,6 +1631,7 @@
     deviceName,
     deviceShort,
     downloadRights,
+    appsOnly,
     pinRemoved,
     rightsDevices,
     listOf,

@@ -258,7 +258,10 @@ say what each profile may do with them:
   keep downloads of their own, never Bosh's converted ones. A list with none
   chosen is off. Off, the profile has no Download and no Downloads page,
   and no downloads of any kind: none in Jellyfin apps either, as they
-  are.
+  are. A list of only Jellyfin apps counts as off for Bosh's own
+  downloads (no Download, no Downloads page, neither sending nor
+  managing, no offline limit), while those apps still download; its
+  limits say so: "Only Jellyfin apps: no downloads in Bosh."
 - **Start downloads from another device**: on or off. On, Download on one
   device may be for another, only one the first permission allows. There's
   no "any device": a download is always for one.
@@ -294,7 +297,8 @@ say what each profile may do with them:
   profile's list, or sending turned off, refuses a download asked for it
   after (a menu drawn before says so); downloads already made stay until
   removed.
-- In "What … sees": "Downloads on MacBook Pro and iPad only.", "No
+- In "What … sees": "Downloads on MacBook Pro, iPad and Swiftfin on iPad
+  only.", "No
   downloads.".
 
 ### Age limits

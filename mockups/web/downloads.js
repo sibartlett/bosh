@@ -149,6 +149,8 @@
     if (rightsNow && rightsFor === at) return rightsNow;
     rightsFor = at;
     const r = { ...H.downloadRights(me()) };
+    // Only Jellyfin apps chosen: none of Bosh's downloads, as at Off.
+    if (H.appsOnly(r.to, account)) r.to = "off";
     if (perm === "here") r.send = false;
     if (perm === "send") {
       r.to = boshIds().filter((id) => id !== here());
@@ -283,7 +285,9 @@
   };
   // The account's other profiles with downloads of their own: Alex and Robin
   // when Simon looks (Simon and Robin for Alex, and so on).
-  const [o1, o2] = H.accountOf(account).profiles.filter((id) => id !== me() && H.downloadRights(id).to !== "off");
+  const [o1, o2] = H.accountOf(account).profiles.filter(
+    (id) => id !== me() && H.downloadRights(id).to !== "off" && !H.appsOnly(H.downloadRights(id).to, account),
+  );
   // One of this profile's on a device it may not download to is the first
   // other profile's, in the sample.
   const ownerOn = (device) => (device === "here" || allowed(device) ? me() : o1);
@@ -1185,12 +1189,15 @@
                     : d.state === "on_device"
                       ? "Removed · it goes when Bosh opens there"
                       : "Removed",
-                  end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo: ${esc(whoseName(d))}">Undo</button>`,
+                  end: `<button type="button" class="btn quiet small" data-dl-undo="${d.id}" aria-label="Undo ${under ? "canceling" : "removing"} ${esc(whoseName(d))}">Undo</button>`,
                 })
               : row(d, {
                   withShow: true,
                   state: esc(elsewhereWords(d)),
-                  end: removeButton(d, under ? "Cancel" : "Remove", where(d)),
+                  end:
+                    d.state === "failed"
+                      ? removeButton(d, "Clear")
+                      : removeButton(d, under ? "Cancel" : "Remove", where(d)),
                 });
           })
           .join("");
@@ -1418,7 +1425,7 @@
       ${pageHead()}
       ${offline ? "" : tabs(false)}${offlineLine}${storage}${offline ? "" : installTip()}${empty}
       ${section("here", "On this device", onDevice.length, groupHtml && (limitShown() ? '<p class="dl-section-line">These play without Bosh until Friday, 6:40 PM.</p>' : locked() ? '<p class="dl-section-line is-locked">These play again once Bosh is reached. Without it, they play for 7 days at a time.</p>' : "") + groupHtml)}
-      ${section("coming", "Coming to this device", coming.length, coming.length ? `${offline ? '<p class="dl-section-line">These go on when Bosh is reachable.</p>' : ""}<ul class="dl-list">${coming.map((d) => row(d, { withShow: true, state: comingWords(d), end: offline ? "" : removeButton(d, "Cancel") })).join("")}</ul>` : "")}
+      ${section("coming", "Coming to this device", coming.length, coming.length ? `${offline ? '<p class="dl-section-line">These go on when Bosh is reachable.</p>' : ""}<ul class="dl-list">${coming.map((d) => row(d, { withShow: true, state: comingWords(d), end: offline ? "" : removeButton(d, "Cancel", " for this device") })).join("")}</ul>` : "")}
       ${section(
         "ended",
         "Failed",
@@ -1433,8 +1440,8 @@
                   state: esc(d.reason),
                   end:
                     offline || !own(d) || !askable(d)
-                      ? removeButton(d, "Remove")
-                      : `<button type="button" class="btn secondary small" data-dl-again="${d.id}">Try again</button>${removeButton(d, "Remove")}`,
+                      ? removeButton(d, "Clear")
+                      : `<button type="button" class="btn secondary small" data-dl-again="${d.id}">Try again</button>${removeButton(d, "Clear")}`,
                 }),
               )
               .join("")}</ul>`
@@ -1618,6 +1625,8 @@
       link("?#account/profiles/robin", "Limits: Robin (chosen devices, age limit)", "simon"),
       link("?#account/profiles/alex", "Limits: Alex (sends, manages)", "simon"),
       link("?#account/profiles/kids", "Limits: Kids (off)", "simon"),
+      link("?dlapps=1#account/profiles/robin", "Limits: Robin, only Jellyfin apps", "simon"),
+      link("?dlapps=1#downloads", "Downloads: Robin, only Jellyfin apps (none in Bosh)", "robin"),
       link("?#settings/users/a/priya/priya", "Limits: Priya, a main profile (all three)", "simon"),
       link("?dlaccount=off#settings/users/a/priya/priya", "Limits: Priya’s account, downloads off", "simon"),
       "<hr>",

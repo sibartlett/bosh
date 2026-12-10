@@ -317,7 +317,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
 - **Who may download where** (planned: designed in DL4c, built in DL4d;
   [accounts.md](accounts.md#downloads)): the profile's three permissions
   decide it. Download on set to Off takes Download and the
-  Downloads page away. Where the profile may not download to this
+  Downloads page away, as does a list of chosen devices that holds only
+  Jellyfin apps (they download for themselves, never in Bosh). Where the profile may not download to this
   device, the page is as where this device can't keep downloads (Other
   devices alone, under a panel saying where it may). Devices are the
   account's: this device collects every profile's downloads for it, so

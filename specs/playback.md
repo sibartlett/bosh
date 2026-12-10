@@ -1367,7 +1367,9 @@ the native apps. Jellyfin's apps only download files as they are
   file as it is is refused too. A Jellyfin app the account signs in to
   is one of the devices a profile may be allowed (known from its
   sign-in, "Swiftfin · iPad"), for its own downloads, never converted
-  ones.
+  ones. A list of only Jellyfin apps leaves a profile no device for
+  converted downloads: the server refuses any, as for a device not on
+  its list, and the web client (DL4d) treats it as off.
 - **Access** is checked when it's asked for, at each check-in and when
   each chunk or subtitle is fetched: a profile that can no longer see
   the work or the copy's library, or whose limits no longer allow
