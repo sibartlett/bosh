@@ -67,6 +67,8 @@
     "atSize": "{{quality}} · about {{size}}",
     "downloadOther_one": "Download the other {{count, number}}",
     "downloadOther_other": "Download the other {{count, number}}",
+    "downloadOtherTo_one": "Download the other {{count, number}} to {{device}}",
+    "downloadOtherTo_other": "Download the other {{count, number}} to {{device}}",
     "downloadedLine_one": "{{done, number}} of {{count, number}} episode downloaded",
     "downloadedLine_other": "{{done, number}} of {{count, number}} episodes downloaded",
     "doneLine_one": "{{done, number}} of {{count, number}} episode downloaded · {{size}}",

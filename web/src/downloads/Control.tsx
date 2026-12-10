@@ -1022,16 +1022,22 @@ function Status(props: {
 
 /** The device a download in the menu is for: "This device", else its name as the Downloads page heads it. */
 function EntryName({
+  id,
   device,
   mine,
   devices,
 }: {
+  id: string;
   device: string;
   mine: boolean;
   devices: DownloadDevice[] | undefined;
 }) {
   const { t } = useTranslation("downloads");
-  return <h3 className="dl-entry-name">{mine ? t("entry.here") : longName(device, devices)}</h3>;
+  return (
+    <h3 id={id} className="dl-entry-name">
+      {mine ? t("entry.here") : longName(device, devices)}
+    </h3>
+  );
 }
 
 /** One download in the menu: the device, where it is, then what can be done. */
@@ -1075,6 +1081,7 @@ function Entry(props: {
   if (!s.mine) line = elsewhereWords(s);
   else if (s.shown === "on_device") line = t("there.here", { quality: d.size, size: bytesWords(bytes ?? 0) });
   const sized = !s.mine && s.shown !== "on_device" && s.shown !== "failed";
+  const named = useId();
   const actions: ReactNode[] = [];
   if (s.shown === "on_device" && s.mine && s.kept) {
     actions.push(
@@ -1089,7 +1096,7 @@ function Entry(props: {
         disabled={busy}
         onClick={() => void act(() => removeHere(s.kept!, true), t("said.removed", { title: name }))}
       >
-        <Icon name="close" />
+        <Icon name="trash" />
         <span>{t("removeHere")}</span>
       </button>,
     );
@@ -1142,13 +1149,14 @@ function Entry(props: {
         key="remove"
         type="button"
         className="dl-action dl-remove"
+        aria-label={t("end.removeFrom", { title: name, device: longName(d.device, props.devices) })}
         disabled={busy}
         onClick={() =>
           void act(cancel, t("said.removedFrom", { title: name, device: shortName(d.device, props.devices) }))
         }
       >
-        <Icon name="close" />
-        <span>{t("removeFrom", { device: shortName(d.device, props.devices) })}</span>
+        <Icon name="trash" />
+        <span>{t("removeFrom", { device: plainName(d.device, props.devices) })}</span>
       </button>,
     );
   } else {
@@ -1166,9 +1174,9 @@ function Entry(props: {
     );
   }
   return (
-    <section className="dl-entry">
+    <section className="dl-entry" aria-labelledby={named}>
       <div className={`dl-state is-${s.shown}`}>
-        <EntryName device={d.device} mine={s.mine} devices={props.devices} />
+        <EntryName id={named} device={d.device} mine={s.mine} devices={props.devices} />
         <p className="dl-state-line">{line}</p>
         {w.pct !== null && (
           <progress
@@ -1233,6 +1241,7 @@ function SeasonEntry(props: {
 }) {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
+  const named = useId();
   const client = useQueryClient();
   const [problem, setProblem] = useState<Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1276,9 +1285,9 @@ function SeasonEntry(props: {
     }
   };
   return (
-    <section className="dl-entry">
+    <section className="dl-entry" aria-labelledby={named}>
       <div className="dl-state">
-        <EntryName device={share.device} mine={share.mine} devices={props.devices} />
+        <EntryName id={named} device={share.device} mine={share.mine} devices={props.devices} />
         <p className="dl-state-line">
           {bytes > 0
             ? t("season.doneLine", { done: share.done, count: total, size: bytesWords(bytes) })
@@ -1300,7 +1309,16 @@ function SeasonEntry(props: {
       {canRest || canRemove ? (
         <div className="dl-actions">
           {canRest && (
-            <button type="button" className="dl-action" disabled={busy} onClick={() => void downloadRest()}>
+            <button
+              type="button"
+              className="dl-action"
+              aria-label={`${t("season.downloadOtherTo", {
+                count: rest.length,
+                device: share.mine ? t("forThis") : longName(share.device, props.devices),
+              })}, ${t("season.atSize", { size: bytesWords(estimate(size, restMs)), quality: size })}`}
+              disabled={busy}
+              onClick={() => void downloadRest()}
+            >
               <Icon name="download" />
               <span>
                 {t("season.downloadOther", { count: rest.length })}
@@ -1310,7 +1328,7 @@ function SeasonEntry(props: {
           )}
           {canRemove && (
             <button type="button" className="dl-action dl-remove" onClick={() => setAsking(true)}>
-              <Icon name="close" />
+              <Icon name="trash" />
               <span>{t("season.remove", { number: subject.season })}</span>
             </button>
           )}

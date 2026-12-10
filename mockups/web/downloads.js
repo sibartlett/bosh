@@ -214,6 +214,7 @@
   const longName = (id) => (devices[id] ? longOf(id) + (twinNote(id) ? ` (${twinNote(id)})` : "") : id);
   const shortName = (id) =>
     devices[id] ? shortOf(id) + (twinNote(id, shortOf) ? ` (${twinNote(id, shortOf)})` : "") : id;
+  const plainOf = (id) => (devices[id] ? shortOf(id) : id);
   const deviceName = (id) => (id === here() ? "this device" : shortName(id));
   // The devices this profile may download to, other than this one, in a
   // sentence: "iPad or MacBook Pro"; where any device is allowed, the kinds.
@@ -775,7 +776,7 @@
     if (d.state === "on_device" && mine) {
       actions.push(
         `<button type="button" data-play="${play}" data-dl-close>${ic("play")}<span>Play</span></button>`,
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Remove from this device</span></button>`,
+        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("trash")}<span>Remove from this device</span></button>`,
       );
     } else if (d.state === "failed") {
       actions.push(
@@ -791,7 +792,7 @@
       );
     } else if (d.state === "on_device") {
       actions.push(
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}">${ic("close")}<span>Remove from ${esc(shortName(target(d)))}</span></button>`,
+        `<button type="button" class="dl-remove" data-dl-remove="${d.id}" aria-label="Remove ${esc(info(d).title)} from ${esc(longName(target(d)))}">${ic("trash")}<span>Remove from ${esc(plainOf(target(d)))}</span></button>`,
       );
     } else {
       actions.push(
@@ -832,7 +833,7 @@
         );
         const q = x.ds[0]?.quality || "720p";
         const here_ = x.mine && keeps();
-        const actions = `${rest.length && askableTo(x.device) ? `<button type="button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}">${ic("download")}<span>Download the other ${rest.length}<small>${q} · about ${gb(sizeAt(restMinutes, q))}</small></span></button>` : ""}${x.done && here_ ? `<button type="button" class="dl-remove" data-dl-remove-season="${esc(key)}">${ic("close")}<span>Remove season ${s.season} from this device</span></button>` : ""}`;
+        const actions = `${rest.length && askableTo(x.device) ? `<button type="button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length} to ${x.device === here() ? "this device" : esc(longName(x.device))}, ${q} · about ${gb(sizeAt(restMinutes, q))}">${ic("download")}<span>Download the other ${rest.length}<small>${q} · about ${gb(sizeAt(restMinutes, q))}</small></span></button>` : ""}${x.done && here_ ? `<button type="button" class="dl-remove" data-dl-remove-season="${esc(key)}">${ic("trash")}<span>Remove season ${s.season} from this device</span></button>` : ""}`;
         return `<section class="dl-entry"><div class="dl-state">${entryName(x.device, x.mine)}<p class="dl-state-line">${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress></div>${actions ? `<div class="dl-actions">${actions}</div>` : ""}</section>`;
       })
       .join("");

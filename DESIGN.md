@@ -1794,9 +1794,13 @@ Downloads**, its states by `?dl=…`).
   there"), with its size and quality in `muted` under it while it's on its
   way; a thin bar where it moves. Then its own actions as menu rows:
   **Play** and **Remove from this device** once it's here; **Remove from
-  iPad** once it's on another; **Try again** (failed, where it could be
-  asked for now) and **Remove**; **Cancel the download** before then. A
-  rule goes between one device's and the next's.
+  iPad** once it's on another, by its short name alone (the heading above
+  says which of two Macs; its accessible name is in full, "Remove Tenet
+  from Mac · Bosh app (opened 3 weeks ago)"); **Try again** (failed, where
+  it could be asked for now) and **Remove**; **Cancel the download** before
+  then. As on the Downloads page, removing one that's on a device is the
+  trash can; canceling one not there yet, or removing a failed one, is ×.
+  A rule goes between one device's and the next's.
 - **Download to another device**, a menu row with the download icon under
   the list, opens the usual chooser in the menu's place, its For limited
   to the devices the profile may download to that don't have the work or
@@ -1819,7 +1823,7 @@ Downloads**, its states by `?dl=…`).
   title's: "3 of 6 episodes downloaded · 3.1 GB", how many more are
   coming, a bar; **Download the other 3** (to that device, where it could
   be asked for now; the failed ones it replaces go) and, for this device,
-  **Remove season 5 from this device**. Then **Download to another device**, as a title's,
+  **Remove season 5 from this device** (the trash can). Then **Download to another device**, as a title's,
   for the whole season. Asked for at once, a season is one download per
   episode.
 - **An episode**: a 36px round icon button at its heading's end (44px to a

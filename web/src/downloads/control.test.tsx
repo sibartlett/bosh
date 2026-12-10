@@ -251,7 +251,11 @@ describe("a film's Download menu", () => {
     expect(within(menu).getByRole("heading", { name: "Mac · Bosh app (1st, opened 1 minute ago)" })).toBeTruthy();
     expect(within(menu).getByRole("heading", { name: "iPad · Bosh app" })).toBeTruthy();
     expect(within(menu).getByText("Converting 50%")).toBeTruthy();
-    expect(within(menu).getByRole("button", { name: /^Remove from Mac/ })).toBeTruthy();
+    // Its row says the short name alone, under the heading; its accessible name says which Mac in full.
+    const remove = within(menu).getByRole("button", {
+      name: "Remove Tenet from Mac · Bosh app (1st, opened 1 minute ago)",
+    });
+    expect(remove.textContent).toBe("Remove from Mac");
     expect(within(menu).getByRole("button", { name: "Cancel the download" })).toBeTruthy();
     await user.click(within(menu).getByRole("button", { name: "Download to another device" }));
     // For: the other Mac and the iPhone, not the two it's on or coming to.
