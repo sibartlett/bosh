@@ -1032,7 +1032,7 @@ impl Catalog {
                               WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
                                 AND e.origin = 'unidentified' AND lw.copies > 0
                                 AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
-                      OR (s.refreshed IS NULL
+                      OR (s.refreshed IS NULL AND s.language = (SELECT language FROM libraries WHERE id = ?1)
                           AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)))
                  AND (?2 IS NULL OR s.id > ?2)
                ORDER BY s.id LIMIT ?3"#,

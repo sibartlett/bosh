@@ -1106,20 +1106,13 @@ impl Downloads {
             return Err(DownloadError::LimitReached);
         }
         let catalog = self.inner.playback.catalog();
-        // Read once for every work, and only when no language is asked.
-        let wanted = match ask.audio {
-            Some(_) => catalog::AudioWanted::default(),
-            None => catalog.audio_wanted(asker.profile).await,
-        };
+        // Read once for every work.
+        let wanted = catalog.audio_wanted(asker.profile).await;
         let mut plans = Vec::with_capacity(works.len());
         for work in &works {
             let found = catalog.work_to_play(&asker.access, *work).await?.ok_or(DownloadError::NotFound)?;
             let addressed = self.at_an_address(&found).await?;
-            // The audio asked for; else the profile's (playback.md#audio).
-            let audio = match &ask.audio {
-                Some(language) => vec![language.clone()],
-                None => wanted.languages(found.original_language.as_deref()),
-            };
+            let audio = wanted.languages(found.original_language.as_deref());
             plans.push((found.id, plan(&found, ask.copy, &ask, &audio, &addressed)?));
         }
         let now = self.now();
@@ -2133,9 +2126,9 @@ impl Downloads {
 }
 
 /// What a download of `work` would be made of, as `ask` asks: the copy,
-/// its size within the copy's, the audio track (of the first of
-/// `audio_languages` it has, else the default), the subtitles beside it
-/// and one burned in.
+/// its size within the copy's, the audio track (of the language asked
+/// for, else of the profile's `audio_languages` as playback chooses, else
+/// the default), the subtitles beside it and one burned in.
 fn plan(
     work: &WorkToPlay,
     copy: Option<Uuid>,
@@ -2158,7 +2151,12 @@ fn plan(
     let media = offered(copy).map_err(DownloadError::NotOffered)?;
     let video = media.video();
     let (width, height) = (video.and_then(|v| v.width), video.and_then(|v| v.height));
-    let audio = crate::decide::audio_plays(&media, audio_languages).map_or(-1, |s| s.index);
+    let audio = ask
+        .audio
+        .as_deref()
+        .and_then(|asked| crate::decide::audio_of_language(&media, asked))
+        .or_else(|| crate::decide::audio_plays(&media, audio_languages))
+        .map_or(-1, |s| s.index);
     let mut subtitles = Vec::new();
     let mut burned = -1;
     for wanted in ask.subtitles.iter().filter_map(|l| language::normalized(l)) {

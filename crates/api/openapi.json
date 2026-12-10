@@ -28063,7 +28063,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The file's default audio, by stream index: what plays unless\nanother is asked for, where the device plays it (one that can't\nmay get another as it plays)."
+            "description": "The audio that plays unless another is asked for, by stream index:\nof the profile's audio language (playback.md#audio), else the\nfile's default; where the device plays it (one that can't may get\nanother of its language as it plays)."
           },
           "audio_tracks": {
             "type": "array",
@@ -28779,7 +28779,7 @@
               "string",
               "null"
             ],
-            "description": "The audio track's language; left out, the copy's default."
+            "description": "The audio track's language; left out, the profile's audio language\nas playback chooses (playback.md#audio), else the copy's default."
           },
           "copy": {
             "type": [

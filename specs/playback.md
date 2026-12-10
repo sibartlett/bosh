@@ -325,7 +325,8 @@ Without a track asked for, the server chooses, as Pley does:
     language. A work whose original language isn't known goes straight to
     the profile's own; one matched before Bosh kept it is asked of its
     provider once more by the next match run, as movies matched before
-    credits are ([catalog.md](catalog.md#refreshing)). Profiles left on the old empty value, which
+    credits are, unless it's locked against refreshes
+    ([catalog.md](catalog.md#refreshing)). Profiles left on the old empty value, which
     played the file's default, moved to this.
   - **A language**: that one.
 
@@ -1265,7 +1266,8 @@ the native apps. Jellyfin's apps only download files as they are
   plays, at a size from the ladder in [Several sizes](#several-sizes)
   (1080p, 720p, 540p, 360p; never bigger than the copy), with HDR tone
   mapped to SDR. The audio track and subtitles are the person's choice,
-  by language (else the profile's audio language, as
+  by language (its commentary where that's all the language has; else
+  the profile's audio language, as
   [Audio](#audio) chooses, else the copy's default audio): a text subtitle comes
   as WebVTT beside the file, made from the copy's embedded track as
   streaming makes it; a picture subtitle is burned in, one at most. A

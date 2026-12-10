@@ -861,6 +861,19 @@ pub fn audio_plays<'a>(media: &'a MediaInfo, languages: &[String]) -> Option<&'a
         .or(Some(default))
 }
 
+/// The track of `wanted`'s language (a download's asked for), the main
+/// sound first, then the closest, the default, the first; an extra
+/// (commentary) only where it's all the language has. None for a code
+/// that names no language.
+pub fn audio_of_language<'a>(media: &'a MediaInfo, wanted: &str) -> Option<&'a MediaStream> {
+    language::tag(wanted)?;
+    let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
+    of_language(&tracks, Some(wanted))
+        .into_iter()
+        .max_by_key(|(s, close)| (!is_extra(s), *close, s.default, -s.index))
+        .map(|(s, _)| s)
+}
+
 /// The tracks to choose among, with how close each is to the language:
 /// those of the first of `languages` a main track has, else of the
 /// default's language; the main sound alone where there's one.
@@ -869,8 +882,11 @@ fn wanted_tracks<'a>(
     default: &MediaStream,
     languages: &[String],
 ) -> Vec<(&'a MediaStream, usize)> {
+    // A code that names no language (`und`, `mul`, empty) isn't one to
+    // look for: it would take the undetermined tracks for it.
     let found = languages
         .iter()
+        .filter(|wanted| language::tag(wanted).is_some())
         .map(|wanted| of_language(tracks, Some(wanted)))
         .find(|found| found.iter().any(|(s, _)| !is_extra(s)))
         .unwrap_or_else(|| of_language(tracks, default.language.as_deref()));
@@ -1323,9 +1339,14 @@ mod tests {
         assert_eq!(chosen_for(&m, None, &["ja", "de"]), Some(1), "neither: the file's default");
         assert_eq!(chosen_for(&m, None, &[]), Some(1), "none wanted: the file's default");
         assert_eq!(chosen_for(&m, Some(1), &["en"]), Some(1), "a track asked for comes first");
-        // A language only a commentary has isn't the work's sound.
+        // A code that names no language isn't looked for.
+        assert_eq!(chosen_for(&m, None, &["und", ""]), Some(1));
+        // A language only a commentary has isn't the work's sound, but a
+        // download that asks for it by name gets it.
         m.streams.truncate(3);
         assert_eq!(chosen_for(&m, None, &["en"]), Some(1));
+        assert_eq!(audio_of_language(&m, "eng").map(|s| s.index), Some(2));
+        assert_eq!(audio_of_language(&m, "und"), None);
         // An undetermined track is never taken for a language.
         let unknown = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "und"), audio(2, "aac", 2, "rus")]);
         assert_eq!(chosen_for(&unknown, None, &["en"]), Some(1), "the default, not because it may be English");

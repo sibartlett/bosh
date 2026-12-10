@@ -93,17 +93,19 @@ async fn works_matched_without_an_original_language_are_asked_for_again() {
         (3, "movie", "provider", r#"{"original_language":"ja"}"#),
         (4, "movie", "unidentified", "{}"),
         (5, "movie", "provider", "not json"),
+        (6, "show", "provider", "{}"),
     ];
     for (n, kind, origin, details) in works {
         sqlx::query(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq, details,
-                                refreshed, credits_refreshed)
-             VALUES (?1, ?2, ?1, 'en', 't', 't', ?3, 0, ?4, 9, 9)",
+                                refreshed, credits_refreshed, refresh_locked)
+             VALUES (?1, ?2, ?1, 'en', 't', 't', ?3, 0, ?4, 9, 9, ?5)",
         )
         .bind(id(n))
         .bind(kind)
         .bind(origin)
         .bind(details)
+        .bind(n == 6)
         .execute(&pool)
         .await
         .unwrap();
@@ -129,4 +131,5 @@ async fn works_matched_without_an_original_language_are_asked_for_again() {
     assert_eq!(marks(3).await, (Some(9), Some(9)), "it has one");
     assert_eq!(marks(4).await, (Some(9), Some(9)), "not matched");
     assert_eq!(marks(5).await, (Some(9), None), "details that can't be read have none");
+    assert_eq!(marks(6).await, (Some(9), Some(9)), "locked against refreshes: left as it is");
 }

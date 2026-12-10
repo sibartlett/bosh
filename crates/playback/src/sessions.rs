@@ -1387,7 +1387,8 @@ impl Playback {
         let wanted = self.subtitles_wanted(who, &request).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         let can_convert = request.limits.conversion && self.settings().convert_video;
-        let audio_languages = self.audio_languages(who, &request, &work).await;
+        // Read even with a track asked for: a copy without it goes by them.
+        let audio_languages = self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await;
         let candidates =
             candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted, &audio_languages)?;
         // The copy that would play: the first, as `play_counted` tries them.
@@ -1540,7 +1541,8 @@ impl Playback {
         // keeps doesn't take the Original from it.
         let can_convert =
             request.limits.conversion && self.inner.transcoders.current().is_some() && self.settings().convert_video;
-        let audio_languages = self.audio_languages(who, &request, &work).await;
+        // Read even with a track asked for: a copy without it goes by them.
+        let audio_languages = self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await;
         let mut candidates =
             candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted, &audio_languages)?;
         if request.direct_only {
@@ -1855,16 +1857,6 @@ impl Playback {
             _ => (None, None),
         };
         Asking { chosen, save, carried, remembered, forget }
-    }
-
-    /// The audio's languages `who` wants in `work`, most wanted first
-    /// (playback.md#audio): none read when a track is asked for, which
-    /// comes first.
-    async fn audio_languages(&self, who: Who, request: &PlayRequest, work: &WorkToPlay) -> Vec<String> {
-        if request.audio.is_some() {
-            return Vec::new();
-        }
-        self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await
     }
 
     /// The subtitles a request wants: those asked for, else the profile's
