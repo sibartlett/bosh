@@ -697,12 +697,12 @@
     ]);
     {
       const r = downloadRights(id),
-        on = rightsDevices(id).map((d) => deviceName(d).split(" · ")[0]);
+        on = rightsDevices(id, r).map(deviceShort);
       lines.push([
         "download",
         r.to === "off"
           ? "No downloads."
-          : `Downloads ${r.to === "any" ? "on any device" : `on ${on.length > 1 ? `${on.slice(0, -1).join(", ")} and ${on.at(-1)}` : on[0]} only`}${r.send ? ", and sends them from one to another" : ""}.${r.manage ? " Manages the account’s downloads and devices." : ""}`,
+          : `Downloads ${r.to === "any" ? "on any device" : `on ${listOf(on)} only`}${r.send ? ", and sends them from one to another" : ""}.${r.manage ? " Manages the account’s downloads and devices." : ""}`,
       ]);
     }
     const own = l;
@@ -723,20 +723,35 @@
   // device in use ("off", "any", or the chosen devices' ids), sending to
   // another, managing everyone's. The main profile, and an administrator,
   // always has all three; managing never goes with an age limit.
+  // Where a profile downloads, with a chosen list of none read as off.
+  const dlToOf = (l) => (Array.isArray(l.dlTo) && !l.dlTo.length ? "off" : l.dlTo);
   function downloadRights(id) {
     const p = profiles[id];
     if (!p || p.main || ["owner", "admin"].includes(p.role)) return { to: "any", send: true, manage: true };
     const l = effective(id);
-    const to = Array.isArray(l.dlTo) && !l.dlTo.length ? "off" : l.dlTo;
+    const to = dlToOf(l);
     return { to, send: to !== "off" && l.dlSend, manage: l.dlManage && ageOf(l) === null };
   }
+  // A device's name: the one chosen, else its own; short, for a sentence
+  // ("iPad"), where a chosen name is short already.
   const deviceName = (d) => d.named || d.name;
-  // The account's devices a profile may download to, by name: "iPad · Bosh
-  // app and MacBook Pro · Chrome".
-  function rightsDevices(id) {
-    const r = downloadRights(id),
-      list = devices[profiles[id]?.account] || [];
+  const deviceShort = (d) => d.named || d.name.split(" · ")[0];
+  // The account's devices a profile may download to.
+  function rightsDevices(id, r = downloadRights(id)) {
+    const list = devices[profiles[id]?.account] || [];
     return r.to === "any" ? list : list.filter((d) => r.to.includes(d.id));
+  }
+  // "A, B and C" (or "A, B or C").
+  const listOf = (items, type = "conjunction") => new Intl.ListFormat("en", { style: "long", type }).format(items);
+  // Removing a device takes it off the account and off every profile's
+  // list of chosen devices: if it comes back, it's new, on nobody's list.
+  function removeDevice(account, id) {
+    const list = devices[account] || [];
+    const at = list.findIndex((d) => d.id === id);
+    if (at >= 0) list.splice(at, 1);
+    Object.values(profiles).forEach((p) => {
+      if (p.account === account && Array.isArray(p.limits?.dlTo)) p.limits.dlTo = p.limits.dlTo.filter((x) => x !== id);
+    });
   }
   // A line for lists: libraries and the age limit, in a few words.
   function short(id) {
@@ -929,7 +944,7 @@
     const main = !!p.main;
     const to = main ? "any" : l.dlTo;
     const some = Array.isArray(to);
-    const off = to === "off" || (some && !to.length);
+    const off = dlToOf({ dlTo: to }) === "off";
     const seenNote = (d) =>
       list.some((o) => o !== d && deviceName(o) === deviceName(d)) ? `Opened ${d.seen}` : `Last opened Bosh ${d.seen}`;
     const radio = (v, t, small) =>
@@ -961,8 +976,8 @@
         ${radio("some", "Only on these devices", some ? "" : "Not devices added later")}
         ${devs}
       </fieldset>
-      ${lsw("lim-dl-send", "Send downloads to other devices", main || (!off && l.dlSend), main || off, off ? "Needs downloading on at least one device." : "Download on one device for another, only among those above.", main)}
-      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", main || (!hasAge && l.dlManage), main || hasAge, manageWhy, main)}
+      ${lsw("lim-dl-send", "Send downloads to other devices", main || (!off && l.dlSend), main || off, "Download on one device for another, only among those above.", { why: main ? "" : "Needs downloading on at least one device.", held: main })}
+      ${lsw("lim-dl-manage", "Manage the account’s downloads and devices", main || (!hasAge && l.dlManage), main || hasAge, manageWhy, { why: manageWhy, held: main })}
       ${
         !off && (hasAge || p.pin)
           ? `<div class="field lim-offline"><label for="lim-offline">Downloads play without Bosh for</label><div class="control"><select id="lim-offline" aria-describedby="lim-offline-hint">${[
@@ -985,10 +1000,18 @@
       }
     </section>`;
   }
-  // A switch; locked, it's off for the main profile, or (with `why` true)
-  // held where it is for the reason `desc` gives; `held` keeps it on.
-  const lsw = (id, label, on, locked, desc, held = false) =>
-    `<div class="switch-row${locked ? " is-locked" : ""}"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on && (!locked || held) ? " checked" : ""}${locked ? " disabled" : ""} aria-describedby="${id}-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span>${locked ? `${svg("lock", "lsw-lock")}<span class="adm-sr">, can't be changed</span>` : ""}</label><p class="hint" id="${id}-desc">${locked && !id.startsWith("lim-dl-") ? "Off for the main profile, so off here too." : desc}</p></div>`;
+  // A switch. Locked, it's held where it is, saying why: by default, off
+  // for the main profile; `why` gives another reason (empty keeps `desc`),
+  // and `held` keeps it on.
+  const lsw = (
+    id,
+    label,
+    on,
+    locked,
+    desc,
+    { why = "Off for the main profile, so off here too.", held = false } = {},
+  ) =>
+    `<div class="switch-row${locked ? " is-locked" : ""}"><label class="switch" for="${id}"><input type="checkbox" role="switch" id="${id}"${on && (!locked || held) ? " checked" : ""}${locked ? " disabled" : ""} aria-describedby="${id}-desc"><span class="track" aria-hidden="true"></span><span class="switch-label">${label}</span>${locked ? `${svg("lock", "lsw-lock")}<span class="adm-sr">, can't be changed</span>` : ""}</label><p class="hint" id="${id}-desc">${locked && why ? why : desc}</p></div>`;
   function addLabel(kind, l, T, scope) {
     const taken = new Set([...l.hide, ...l.show, ...(T ? T.hide : [])]);
     const left = labels.filter((x) => !taken.has(x));
@@ -1194,6 +1217,7 @@
     A.say(message || "Saved.");
     if (focusSel) host.querySelector(focusSel)?.focus();
   }
+  const accountDeviceIds = () => (devices[profiles[current].account] || []).map((d) => d.id);
   function onChange(e) {
     const t = e.target,
       l = profiles[current]?.limits;
@@ -1304,7 +1328,7 @@
     }
     if (t.name === "lim-dl-to") {
       // Only these starts with every device the account has now.
-      l.dlTo = t.value === "some" ? (devices[profiles[current].account] || []).map((d) => d.id) : t.value;
+      l.dlTo = t.value === "some" ? accountDeviceIds() : t.value;
       return redraw(
         "dl",
         `[name=lim-dl-to][value=${t.value}]`,
@@ -1315,7 +1339,7 @@
       const on = new Set(Array.isArray(l.dlTo) ? l.dlTo : []);
       if (t.checked) on.add(t.dataset.limDldev);
       else on.delete(t.dataset.limDldev);
-      l.dlTo = (devices[profiles[current].account] || []).map((d) => d.id).filter((x) => on.has(x));
+      l.dlTo = accountDeviceIds().filter((x) => on.has(x));
       return redraw("dl", `[data-lim-dldev="${t.dataset.limDldev}"]`);
     }
     if (t.id === "lim-dl-send") {
@@ -1520,8 +1544,11 @@
     seenPanel,
     devices,
     deviceName,
+    deviceShort,
     downloadRights,
     rightsDevices,
+    listOf,
+    removeDevice,
     ceilingOf,
     effective,
     labelsBlock,

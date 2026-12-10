@@ -107,7 +107,7 @@
     const parts = [...counts]
       .sort(([a], [b]) => (b === me()) - (a === me()))
       .map(([id, n]) => `${n} of ${id === me() ? "yours" : esc(poss(profileName(id)))}`);
-    return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+    return H.listOf(parts);
   }
   const gb = (n) => (n >= 10 ? `${Math.round(n)} GB` : `${n.toFixed(1)} GB`);
 
@@ -122,9 +122,11 @@
   // They're the account's (household.js), not a profile's: a device collects
   // every profile's downloads for it, so no one waits on a profile switch,
   // and shows each only to its own profile, and to those who manage.
-  const accountDevices = H.devices.simon;
+  const account = H.profiles[mock.profile.id]?.account || "simon";
+  const accountDevices = (H.devices[account] ||= []);
   if (params.get("twins") === "1")
     accountDevices.push({ id: "iphone-old", name: "iPhone · Bosh app", free: 4, seen: "3 weeks ago" });
+  // By id, kept in step with the account's list as devices go.
   const devices = Object.fromEntries(accountDevices.map((d) => [d.id, d]));
 
   /* ---------- Who's looking, and what they may do ---------- */
@@ -135,7 +137,11 @@
   const perm = params.get("perm") || "";
   // What the server refused since the menu was drawn (?dl=refuse-…).
   const refused = { device: new Set(), send: false };
+  // Worked out once per load (a profile switch reloads the page), and again
+  // only when a refusal changes them.
+  let rightsNow = null;
   function rights() {
+    if (rightsNow) return rightsNow;
     const r = { ...H.downloadRights(me()) };
     if (perm === "here") r.send = false;
     if (perm === "send") {
@@ -143,7 +149,7 @@
       r.send = true;
     }
     if (refused.send) r.send = false;
-    return r;
+    return (rightsNow = r);
   }
   const allowed = (id) => {
     const r = rights();
@@ -156,7 +162,7 @@
   const own = (d) => d.profile === me();
   const visible = (d) => own(d) || everyone();
   const profileName = (id) => H.profiles[id]?.name || id;
-  const mainName = () => H.mainOf(H.accountOf(H.profiles[me()]?.account || "simon")).name;
+  const mainName = () => H.mainOf(H.accountOf(account)).name;
   const safari = dlParam === "safari";
   const noKeep = dlParam === "nokeep";
   // Not installed in this browser (?install=…): how it's installed here.
@@ -185,7 +191,7 @@
     const list = Object.keys(devices)
       .filter((id) => id !== here() && allowed(id))
       .map(shortName);
-    return list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list.at(-1)}` : list[0] || "";
+    return list.length ? H.listOf(list, "disjunction") : "";
   };
   // A nudge can reach this device: a browser that keeps downloads can take
   // web push (on iPhone and iPad, only the Home Screen app, iOS 16.4 on).
@@ -247,13 +253,18 @@
   // A new download of a key replaces its failed one for the same device.
   const add = (key, quality, state, extra = {}) => {
     const row = { key, quality, device: "here", profile: me(), id: String(++lastId), ...state, ...extra };
+    // Where this device can't keep any, the sample's "here" rows went to a
+    // device their profile downloads to: the iPhone, else the first allowed.
+    if (row.device === "here" && !canKeep())
+      row.device =
+        row.profile !== me() ? "mac" : allowed("iphone") ? "iphone" : Object.keys(devices).find(allowed) || "iphone";
     const old = downloads.findIndex((d) => d.key === key && d.device === row.device && d.state === "failed");
     if (old >= 0) downloads.splice(old, 1);
     downloads.push(row);
   };
   // The account's other profiles with downloads of their own: Alex and Robin
   // when Simon looks (Simon and Robin for Alex, and so on).
-  const [o1, o2] = ["simon", "alex", "robin"].filter((id) => id !== me());
+  const [o1, o2] = H.accountOf(account).profiles.filter((id) => id !== me() && H.downloadRights(id).to !== "off");
   // One of this profile's on a device it may not download to is the first
   // other profile's, in the sample.
   const ownerOn = (device) => (device === "here" || allowed(device) ? me() : o1);
@@ -313,20 +324,8 @@
       reason: "The copy it was made from is no longer in the library.",
     });
   }
-  // "here" in the sample is this device; where this device can't keep
-  // downloads (a TV, Safari on an iPhone), they were asked for the iPhone.
-  // Where this device can't keep any, the sample's "here" rows went to a
-  // device their profile downloads to: the iPhone, else the first allowed.
-  const target = (d) =>
-    d.device !== "here"
-      ? d.device
-      : canKeep()
-        ? here()
-        : !own(d)
-          ? "mac"
-          : allowed("iphone")
-            ? "iphone"
-            : Object.keys(devices).find(allowed) || "iphone";
+  // "here" in the sample is this device.
+  const target = (d) => (d.device === "here" ? here() : d.device);
   const forHere = (d) => canKeep() && target(d) === here();
   // This profile's on this device: what a title's control and its season
   // count, and what plays offline.
@@ -847,11 +846,12 @@
         refusal = "Sending downloads to other devices is off for you now.";
       }
       // What happened, and what's left to do.
+      rightsNow = null;
       refusal += targets().length ? " Nothing was queued; choose again below." : " Nothing was queued.";
       menu().innerHTML = chooser(form.dataset.dlKey);
       place();
       (menu().querySelector("#dl-for, .dl-opt input:checked") || menu().querySelector("[data-dl-close]"))?.focus();
-      say(refusal.replace(/<[^>]+>/g, ""));
+      say(refusal);
       return;
     }
     const device = choice.device === here() ? "here" : choice.device;
@@ -1079,13 +1079,16 @@
           : `Its ${plural(n, "download")} end, all ${esc(poss(profileName(list[0].profile)))}, and go from it the next time Bosh opens there. `;
     // A profile that downloads only on chosen devices loses this one from
     // its list, and it comes back as a new device, not on it.
-    const narrowed = H.accountOf("simon")
-      .profiles.filter(
-        (pid) => Array.isArray(H.profiles[pid]?.limits?.dlTo) && H.profiles[pid].limits.dlTo.includes(id),
-      )
+    const narrowed = H.accountOf(account)
+      .profiles.filter((pid) => {
+        const to = H.downloadRights(pid).to;
+        return Array.isArray(to) && to.includes(id);
+      })
       .map((pid) => {
-        const left = H.profiles[pid].limits.dlTo.filter((x) => x !== id && devices[x]).map(shortName);
-        return `${esc(profileName(pid))} then downloads ${left.length ? `only on ${esc(left.join(" and "))}` : `nowhere, until ${esc(mainName())} chooses a device`}.`;
+        const left = H.rightsDevices(pid)
+          .filter((x) => x.id !== id)
+          .map((x) => shortName(x.id));
+        return `${esc(profileName(pid))} then downloads ${left.length ? `only on ${esc(H.listOf(left))}` : `nowhere, until ${esc(mainName())} chooses a device`}.`;
       })
       .join(" ");
     window.boshAdmin.openDialog(
@@ -1102,14 +1105,7 @@
     const name = longName(id);
     for (let i = downloads.length - 1; i >= 0; i--) if (target(downloads[i]) === id) downloads.splice(i, 1);
     delete devices[id];
-    // Off every profile's list of chosen devices too.
-    Object.values(H.profiles).forEach((p) => {
-      if (Array.isArray(p.limits?.dlTo)) p.limits.dlTo = p.limits.dlTo.filter((x) => x !== id);
-    });
-    accountDevices.splice(
-      accountDevices.findIndex((d) => d.id === id),
-      1,
-    );
+    H.removeDevice(account, id);
     yes.closest("dialog").close();
     setTimeout(() => redraw(`Removed ${name}.`, ""));
   });
@@ -1242,10 +1238,16 @@
         const n = d.state === "on_device" ? sizeOf(d) : d.state === "collecting" ? (sizeOf(d) * d.pct) / 100 : 0;
         if (n) by.set(d.profile, (by.get(d.profile) || 0) + n);
       });
-    const parts = [{ who: "Yours", n: by.get(me()) }];
+    // Each part's tone: this profile's 0, the others' the chart steps after
+    // it; other profiles together, the lightest.
+    const parts = [{ who: "Yours", label: "yours", n: by.get(me()), tone: 0 }];
     const rest = [...by].filter(([id]) => id !== me());
-    if (manager()) rest.forEach(([id, n]) => parts.push({ who: profileName(id), n }));
-    else if (rest.length) parts.push({ who: "Other profiles", n: rest.reduce((a, [, n]) => a + n, 0), rest: true });
+    if (manager())
+      rest.forEach(([id, n], i) =>
+        parts.push({ who: profileName(id), label: profileName(id), n, tone: Math.min(2, i + 1) }),
+      );
+    else if (rest.length)
+      parts.push({ who: "Other profiles", label: "other profiles", n: rest.reduce((a, [, n]) => a + n, 0), tone: 2 });
     return parts;
   }
 
@@ -1283,16 +1285,15 @@
     const used = parts.reduce((n, x) => n + x.n, 0);
     const free = freeHere();
     const split = parts.length > 1;
-    const meter = `<div class="dl-meter${split ? " is-split" : ""}" role="img" aria-label="${gb(used)} used by Bosh${split ? ` (${parts.map((x) => `${x.who === "Yours" ? "yours" : x.who} ${gb(x.n)}`).join(", ")})` : ""}, ${gb(free)} free">${parts
-      .map((x, i) => ({ ...x, i: x.rest ? 2 : i }))
+    const meter = `<div class="dl-meter${split ? " is-split" : ""}" role="img" aria-label="${gb(used)} used by Bosh${split ? ` (${parts.map((x) => `${x.label} ${gb(x.n)}`).join(", ")})` : ""}, ${gb(free)} free">${parts
       .filter((x) => x.n)
       .map(
         (x) =>
-          `<span class="dl-part is-${x.i}" style="width:${Math.max(split ? 1 : 2, (x.n / (used + free)) * 100)}%"></span>`,
+          `<span class="dl-part is-${x.tone}" style="width:${Math.max(split ? 1 : 2, (x.n / (used + free)) * 100)}%"></span>`,
       )
       .join("")}</div>${
       split
-        ? `<ul class="dl-split" aria-hidden="true">${parts.map((x, i) => `<li><i class="dl-key is-${x.rest ? 2 : i}"></i>${esc(x.who)} <strong>${gb(x.n)}</strong></li>`).join("")}</ul>`
+        ? `<ul class="dl-split" aria-hidden="true">${parts.map((x) => `<li><i class="dl-key is-${x.tone}"></i>${esc(x.who)} <strong>${gb(x.n)}</strong></li>`).join("")}</ul>`
         : ""
     }`;
     // Waiting behind another profile's download, which this one doesn't see.
@@ -1563,7 +1564,7 @@
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline", "Playing offline"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-settings", "Playing offline: Settings"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-tracks", "Playing offline: audio and subtitles"),
-      link("?#account/profile", "Account → Profile, with a PIN (as Alex)").replace("<a ", '<a data-dl-as="alex" '),
+      link("?#account/profile", "Account → Profile, with a PIN (as Alex)", "alex"),
     ].join(""),
   );
   // Who may download where (accounts.md → Downloads): the three permissions
