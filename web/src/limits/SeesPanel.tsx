@@ -61,18 +61,18 @@ const tabOfPart = (part: Part): LimitsTab => (canDoParts.includes(part) ? "can-d
  */
 export function LimitsLayout({ tab, main, panel }: { tab: LimitsTab; main: ReactNode; panel: ReactNode }) {
   const stacked = useStacked();
-  if (stacked) {
-    return (
-      <div className="flex flex-col gap-6">
-        {tab === "sees" && panel}
-        <div className="flex min-w-0 flex-col gap-6">{main}</div>
-      </div>
-    );
-  }
+  // One tree either way, so crossing the width keeps what's being edited.
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_minmax(17.5rem,21.25rem)] items-start gap-section">
-      <div className="flex min-w-0 flex-col gap-6">{main}</div>
-      <div className="sticky top-24">{panel}</div>
+    <div
+      className={cx(
+        "items-start",
+        stacked ? "flex flex-col gap-6" : "grid grid-cols-[minmax(0,1fr)_minmax(17.5rem,21.25rem)] gap-section",
+      )}
+    >
+      <div className={cx("flex min-w-0 flex-col gap-6", stacked && "order-2 w-full")}>{main}</div>
+      <div className={stacked ? "order-1 w-full" : "sticky top-24"} hidden={stacked && tab !== "sees"}>
+        {panel}
+      </div>
     </div>
   );
 }
@@ -111,9 +111,10 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
     return lines.map((line) => (line.kind === "age" ? { ...line, text } : line));
   };
   const lines = sees.data ? age(sees.data.lines, info?.limits, name) : [];
-  const ours = lines.filter((l) => tabOfPart(lineHome[l.kind] ?? "libraries") === "sees");
+  const canDo = (line: PanelLine) => canDoParts.includes(lineHome[line.kind] ?? "libraries");
+  const ours = lines.filter((line) => !canDo(line));
   const does: PanelLine[] = [
-    ...lines.filter((l) => tabOfPart(lineHome[l.kind] ?? "libraries") === "can-do"),
+    ...lines.filter(canDo),
     ...(downloads ? [{ kind: "downloads", text: downloads }] : []),
     ...(live ? [{ kind: "live", text: live }] : []),
   ];
@@ -175,14 +176,7 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
             {within && (
               <div className="flex flex-col gap-2 border-t border-line pt-3">
                 <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main: within.name })}</p>
-                <ul className="flex flex-col gap-2">
-                  {age(within.lines, info?.within?.limits, within.name).map((line, n) => (
-                    <li key={`${line.kind}-${n}`} className="flex items-start gap-2.5 text-sm text-ink">
-                      <Icon name={lineIcons[line.kind] ?? "info"} className="mt-0.5 size-4 shrink-0 text-ink-soft" />
-                      <span>{line.text}</span>
-                    </li>
-                  ))}
-                </ul>
+                <Lines lines={age(within.lines, info?.within?.limits, within.name)} />
               </div>
             )}
             {does.length > 0 && (
@@ -212,8 +206,9 @@ function Lines({
   labelledBy,
 }: {
   lines: PanelLine[];
-  where: (part: Part) => Where;
-  onGo: () => void;
+  /** Where each line leads; without it, lines are plain (the main profile's, not changed here). */
+  where?: (part: Part) => Where;
+  onGo?: () => void;
   labelledBy?: string;
 }) {
   const { t } = useTranslation("limits");
@@ -222,7 +217,7 @@ function Lines({
       {lines.map((line, n) => {
         const part = lineHome[line.kind];
         const icon = <Icon name={lineIcons[line.kind] ?? "info"} className="mt-0.5 size-4 shrink-0 text-ink-soft" />;
-        if (!part) {
+        if (!part || !where) {
           return (
             <li key={`${line.kind}-${n}`} className="flex items-start gap-2.5 px-2 py-1 text-sm text-ink">
               {icon}
@@ -237,7 +232,7 @@ function Lines({
               to={to}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                onGo();
+                onGo?.();
                 if (here) {
                   event.preventDefault();
                   toSection(section);

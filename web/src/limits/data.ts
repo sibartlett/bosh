@@ -126,7 +126,10 @@ function namesAge(rating: string, age: number): boolean {
   return new RegExp(`(^|\\D)${age}(\\D|$)`).test(rating);
 }
 
-/** The highest rating of a system at or under an age; none where its youngest is above it. */
+/**
+ * The highest rating of a system at or under an age; unlike `ratingFor`,
+ * none where its youngest is above it, as the panel then names no rating.
+ */
 function ratingUnder(system: RatingSystem | undefined, age: number): string | null {
   return system?.ratings.filter((r) => r.age <= age).at(-1)?.rating ?? null;
 }
@@ -163,26 +166,20 @@ export function ageLine(
     age,
   );
   const as = rating !== null && !namesAge(rating, age);
-  const at = { age, rating, country: countryIn(code) };
-  const line = age
-    ? as
-      ? t("limits:sees.age.ageAs", at)
-      : t("limits:sees.age.age", at)
-    : as
-      ? t("limits:sees.age.allAgesAs", at)
-      : t("limits:sees.age.allAges", at);
-  if (limit.how !== "birthday") return line;
-  const next = nextBirthday(limit.month, limit.year, now);
-  if (!next) return line;
+  const key = `limits:sees.age.${age ? "age" : "allAges"}${as ? "As" : ""}` as "limits:sees.age.age";
+  const line = t(key, { age, rating, country: countryIn(code) });
+  const next = limit.how === "birthday" ? birthdayWords(limit.month, limit.year, now) : "";
+  return next ? t("limits:sees.age.birthday", { line, name, next }) : line;
+}
+
+/** When a birthday's limit next goes up, in words: "10 on March 1, 2027, and the limit ends at 21." */
+export function birthdayWords(month: number, year: number, now: Month): string {
+  const next = nextBirthday(month, year, now);
+  if (!next) return "";
   const on = date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
-  return t("limits:sees.age.birthday", {
-    line,
-    name,
-    next:
-      next.to === null
-        ? t("limits:age.endsOn", { date: on, most: AGE_AT_MOST })
-        : t("limits:age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST }),
-  });
+  return next.to === null
+    ? t("limits:age.endsOn", { date: on, most: AGE_AT_MOST })
+    : t("limits:age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
 }
 
 /** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */

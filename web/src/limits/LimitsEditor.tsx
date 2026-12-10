@@ -16,6 +16,7 @@ import { cx, Notice, NumberStepper, Problem, Skeleton, Switch, Segmented } from 
 import {
   AGE_AT_MOST,
   ageOf,
+  birthdayWords,
   awayQualities,
   BORN_SINCE,
   hasLabel,
@@ -23,7 +24,6 @@ import {
   clampTo,
   labelsQuery,
   limitsQuery,
-  nextBirthday,
   qualityRank,
   ratingChoice,
   ratingFor,
@@ -42,7 +42,10 @@ import { Labels } from "./Labels";
 import { LivePart } from "../live/LiveLimits";
 import { DownloadsPart } from "./DownloadsPart";
 import { Choice, FieldProblem } from "./parts";
-import { useArrival } from "./tabs";
+import { useArrival, type LimitsTab } from "./tabs";
+
+/** The tabs the editor draws; Profile is the page's. */
+type EditorTab = Exclude<LimitsTab, "profile">;
 import { countryName } from "../names";
 
 /** The editor's parts, which What … sees leads to. */
@@ -76,7 +79,7 @@ const partOf: Record<string, Part> = {
 };
 
 /** The editor's tab, given its profile's id and name; `admin` says who's setting them. */
-export function LimitsEditor(props: { profile: string; name: string; admin: boolean; tab: "sees" | "can-do" }) {
+export function LimitsEditor(props: { profile: string; name: string; admin: boolean; tab: EditorTab }) {
   const { t } = useTranslation(["limits", "common"]);
   const info = useQuery(limitsQuery(props.profile));
   const ratings = useQuery(ratingsQuery);
@@ -122,7 +125,7 @@ function Editor(props: {
   profile: string;
   name: string;
   admin: boolean;
-  tab: "sees" | "can-do";
+  tab: EditorTab;
   info: LimitsInfo;
   systems: RatingSystem[];
   labels: string[];
@@ -715,13 +718,7 @@ function Held(props: { age: number | null; limit: AgeLimit; name: string; system
   const server = useServerCountry();
   let more = "";
   if (limit.how === "birthday") {
-    const next = nextBirthday(limit.month, limit.year, props.now);
-    const on = next ? date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
-    more = !next
-      ? ""
-      : next.to === null
-        ? t("age.endsOn", { date: on, most: AGE_AT_MOST })
-        : t("age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
+    more = birthdayWords(limit.month, limit.year, props.now);
   } else if (limit.how === "rating") {
     more = t("age.heldRating", { rating: limit.rating });
   } else if (age !== null) {
