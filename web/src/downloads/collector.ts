@@ -357,9 +357,10 @@ async function checkInOnce() {
         if (there && there.state !== "on_device") await forget(other.id);
     }
   }
-  // Theirs no longer named (canceled, or its device forgotten): gone, but for one removed here offline.
+  // Theirs no longer named (canceled, or its device forgotten): gone, removed here offline too, as
+  // there's nothing left to tell.
   const named = new Set(answer.others.map((o) => o.id));
-  for (const [id, k] of theirs) if (!named.has(id) && k.state !== "removed") await forget(id);
+  for (const id of theirs.keys()) if (!named.has(id)) await forget(id);
   if (who !== mine) return;
   await readHere(mine.profile);
   // The profile's own first, then the others', each the oldest asked first: one file at a time.
@@ -405,9 +406,15 @@ async function sendPlayed(profile: string) {
   const all = (await playedOf(profile)).slice(0, 500);
   if (!all.length) return;
   // One collected for this profile from another's session, played before its copy was told: its copy
-  // from what's kept, once a check-in told it; until then it waits here.
-  const copies = new Map((await keptOf(profile)).map((k) => [k.work, k.copy]));
-  const plays = all.map((p) => (p.copy ? p : { ...p, copy: copies.get(p.work) ?? "" })).filter((p) => p.copy);
+  // from what's kept, once a check-in told it; until then it waits here. With nothing kept left to
+  // tell it, the server can't take it: dropped.
+  const kept = await keptOf(profile);
+  const copies = new Map(kept.filter((k) => k.copy).map((k) => [k.work, k.copy]));
+  const waiting = new Set(kept.map((k) => k.work));
+  const told = all.map((p) => (p.copy ? p : { ...p, copy: copies.get(p.work) ?? "" }));
+  const lost = told.filter((p) => !p.copy && !waiting.has(p.work));
+  if (lost.length) await sentPlayed(lost);
+  const plays = told.filter((p) => p.copy);
   if (!plays.length) return;
   await call(
     api.POST("/api/v1/devices/{id}/played", {
@@ -723,7 +730,7 @@ export async function removeHere(k: Kept, reachable: boolean): Promise<void> {
 /**
  * Played here past where this device counts a download as watched (its
  * `watchedFrom`, given only where it removes downloads once watched):
- * removed, and the server told, now or at the next check-in. The next
+ * removed, and the server told at the next check-in. The next
  * episode's is left alone.
  */
 export async function watchedHere(profile: string, work: string, positionMs: number): Promise<boolean> {

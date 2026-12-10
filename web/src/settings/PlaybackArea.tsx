@@ -213,12 +213,6 @@ function PlaybackForm({ view }: { view: View }) {
 /** What converted downloads wait in, before their devices collect them: 50 GB until changed. */
 const BUDGET_DEFAULT_GB = 50;
 
-/**
- * The space for converted downloads: a number and its unit, GB or TB
- * (decimal), kept in whole gigabytes as the server keeps them, saved as
- * it's left; what's in use now under it, a caution where it's past the
- * space; and the default, once changed.
- */
 /** A number as typed in the reader's own way: "1,000" is a thousand in English, "1,5" one and a half in German. NaN where it isn't one. */
 export function typedNumber(text: string): number {
   const parts = new Intl.NumberFormat(locale()).formatToParts(12345.6);
@@ -228,11 +222,21 @@ export function typedNumber(text: string): number {
   return plain ? Number(plain) : Number.NaN;
 }
 
+/** A number as the reader writes it, with no grouping, so `typedNumber` reads it back the same. */
+export const writtenNumber = (n: number) =>
+  new Intl.NumberFormat(locale(), { useGrouping: false, maximumFractionDigits: 3 }).format(n);
+
+/**
+ * The space for converted downloads: a number and its unit, GB or TB
+ * (decimal), kept in whole gigabytes as the server keeps them, saved as
+ * it's left; what's in use now under it, a caution where it's past the
+ * space; and the default, once changed.
+ */
 function DownloadsSpace({ view, part }: { view: View; part: ReturnType<typeof usePart> }) {
   const { t } = useTranslation("settings");
   const gb = view.conversions_budget_gb;
   const [unit, setUnit] = useState<"GB" | "TB">(gb >= 1000 && gb % 1000 === 0 ? "TB" : "GB");
-  const shown = (n: number, as: "GB" | "TB") => (as === "TB" ? String(Number((n / 1000).toFixed(3))) : String(n));
+  const shown = (n: number, as: "GB" | "TB") => writtenNumber(as === "TB" ? n / 1000 : n);
   const [text, setText] = useEdited(shown(gb, unit));
   const [wrong, setWrong] = useState<string | null>(null);
   const most = view.conversions_budget_at_most_gb;

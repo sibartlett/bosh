@@ -68,5 +68,6 @@ export function useMainName(): string | null {
   const me = useQuery({ ...meQuery, enabled: false }).data;
   const other = !!me && !me.profile.main;
   const picks = useQuery({ ...picksQuery, enabled: other }).data;
-  return other ? (picks?.find((p) => p.main)?.name ?? null) : null;
+  // Until the profiles are read (or offline), the account's name: most often the main profile's.
+  return other ? (picks?.find((p) => p.main)?.name ?? me.account.name) : null;
 }
