@@ -163,9 +163,10 @@ impl Catalog {
         let mut read = self.db.read().begin().await?;
         let Some(row) = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year,
-                      COALESCE(CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.original_language') END,
-                               (SELECT CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.original_language') END
-                                FROM works r WHERE r.id = w.root_id)) AS "original_language?: String"
+                      COALESCE(
+                          NULLIF(CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.original_language') END, ''),
+                          (SELECT NULLIF(CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.original_language') END, '')
+                           FROM works r WHERE r.id = w.root_id)) AS "original_language?: String"
                FROM works w
                WHERE w.id = ?1
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id

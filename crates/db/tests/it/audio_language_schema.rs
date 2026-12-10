@@ -127,7 +127,7 @@ async fn works_matched_without_an_original_language_are_asked_for_again() {
         }
     };
     assert_eq!(marks(1).await, (Some(9), None), "the movie: its credits' catch-up asks again");
-    assert_eq!(marks(2).await, (None, Some(9)), "the show: filled again");
+    assert_eq!(marks(2).await, (Some(9), Some(9)), "a show is asked as shows are filled: no mark");
     assert_eq!(marks(3).await, (Some(9), Some(9)), "it has one");
     assert_eq!(marks(4).await, (Some(9), Some(9)), "not matched");
     assert_eq!(marks(5).await, (Some(9), None), "details that can't be read have none");

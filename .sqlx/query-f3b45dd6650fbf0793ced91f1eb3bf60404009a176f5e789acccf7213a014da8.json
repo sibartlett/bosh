@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET refreshed = ?2,\n                 details = CASE WHEN json_valid(details) AND json_extract(details, '$.original_language') IS NULL\n                           THEN json_set(details, '$.original_language', '') ELSE details END\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f3b45dd6650fbf0793ced91f1eb3bf60404009a176f5e789acccf7213a014da8"
+}

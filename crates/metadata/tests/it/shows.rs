@@ -302,13 +302,17 @@ async fn a_show_matched_before_its_original_language_was_kept_is_asked_for_once_
     let made_in = "SELECT json_extract(details, '$.original_language') FROM works WHERE kind = 'show'";
     let original = || async { sqlx::query_scalar::<_, Option<String>>(made_in).fetch_one(s.db.read()).await.unwrap() };
     assert_eq!(original().await.as_deref(), Some("en"));
-    // As an older server left it, and the migration marks it.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE works SET details = '{}', refreshed = NULL WHERE kind = 'show'")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    let db = s.db.clone();
+    let sql = |sql: &'static str| {
+        let db = db.clone();
+        async move {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    // As an older server left it: asked for once more.
+    sql("UPDATE works SET details = '{}' WHERE kind = 'show'").await;
     let matched = s.run().await;
     assert_eq!(matched.credited, 1, "{matched:?}");
     assert_eq!(original().await.as_deref(), Some("en"));
@@ -316,6 +320,18 @@ async fn a_show_matched_before_its_original_language_was_kept_is_asked_for_once_
     let asked = s.fake.requests();
     s.run().await;
     assert_eq!(s.fake.requests(), asked);
+    // Not by a library of another language, which would rewrite its text.
+    sql("UPDATE works SET details = '{}' WHERE kind = 'show'").await;
+    sql("UPDATE libraries SET language = 'de'").await;
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked);
+    assert_eq!(original().await, None);
+    // A new episode is filled all the same.
+    let mut show = severance();
+    show.seasons.push(FakeSeason { number: 3, episodes: vec![FakeEpisode::new(1, "Season Three", "2027-01-01")] });
+    s.fake.add_show(show);
+    s.numbered("Severance", "Severance", 3, 1).await;
+    assert_eq!(s.run().await.credited, 1);
 }
 
 #[tokio::test]
