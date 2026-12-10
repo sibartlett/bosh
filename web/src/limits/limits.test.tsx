@@ -2,9 +2,11 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
+import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
+import { ageLine, ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
+import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
 
 const ACCOUNT = "a0000000-0000-4000-8000-000000000001";
@@ -73,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forgetLabelsOpened();
+  forgetSeesOpened();
   vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
@@ -149,7 +152,9 @@ test("each age kind saves on its own, and the readout says the age", async () =>
   await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "birthday", month: 3, year: 2017 }));
   expect(await screen.findByText("Kids is held to age 9.")).toBeTruthy();
   expect(screen.getByText("10 on March 1, 2027, and the limit ends at 21.")).toBeTruthy();
-  expect(screen.getByText(/goes up a year on the first of the month they were born in/)).toBeTruthy();
+  // The readout says it all: no line under the choice but a rating's.
+  expect(screen.queryByText(/goes up a year/)).toBeNull();
+  expect(screen.queryByText(/comes down to an age/)).toBeNull();
   // Unrated works, once there's an age limit.
   await userEvent.click(screen.getByRole("switch", { name: "Show unrated works" }));
   await waitFor(() => expect(puts(sent).at(-1)?.unrated).toBe(true));
@@ -181,8 +186,9 @@ test("labels: collapsed while none are set; with an age limit, also show as well
   await waitFor(() => expect(puts(sent).at(-1)?.show).toBe("instead"));
   await userEvent.click(screen.getByRole("button", { name: "Stop hiding Scary" }));
   await waitFor(() => expect(puts(sent).at(-1)?.hidden).toEqual([]));
-  // A child never reads the labels: the intro says so.
-  expect(screen.getByText(/Kids never sees the labels\./)).toBeTruthy();
+  // One line says whose tags they are; the lists' headings say what they do.
+  expect(screen.getByText("Your own tags on works, added on a work's page.")).toBeTruthy();
+  expect(screen.queryByText(/whatever their rating/)).toBeNull();
 });
 
 test("labels without an age limit only show, and leftovers from a removed one are idle", async () => {
@@ -254,13 +260,15 @@ test("a main profile's own limits are as far as its other profiles go: past them
   // Her hidden labels hide here too, locked.
   expect(screen.getByText("Scary")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Stop hiding Scary" })).toBeNull();
-  // Playing: no more streams than hers; conversion off as hers is.
-  expect(screen.getByText("At most 2, as Priya.")).toBeTruthy();
+  // The main profile's wording: the administrators' tags.
+  expect(screen.getByText("Tags your server's administrators put on works.")).toBeTruthy();
+  // Can do heads with the same notice. Playing: no more streams than hers; conversion off as hers is.
+  await userEvent.click(screen.getByRole("link", { name: "Can do" }));
+  expect(await screen.findByText("Priya's own limits are as far as Mila can go.")).toBeTruthy();
+  expect(await screen.findByText("At most 2, as Priya.")).toBeTruthy();
   const conversion = screen.getByRole("switch", { name: "Convert video when a device needs it" }) as HTMLButtonElement;
   expect(conversion.disabled).toBe(true);
   expect(screen.getAllByText("Off for Priya, so off here too.").length).toBeGreaterThan(0);
-  // The main profile's wording: the administrators' tags.
-  expect(screen.getByText(/tags your server's administrators put on works/)).toBeTruthy();
   // What it saves stays within hers, wider values left from an administrator narrowed with it.
   await waitFor(() => expect(puts(sent, MILA).length).toBeGreaterThan(0));
   expect(puts(sent, MILA)[0]).toMatchObject({ libraries: [kidsMovies.id], conversion: false, streams: 1 });
@@ -273,7 +281,7 @@ test("a refused change says why beside its part, and goes back to what's saved",
     { refuse: (body) => (body.streams > 5 ? { field: "streams", message: "At most 5 here." } : null) },
   );
   const sent = signedIn(server.routes);
-  start(kidsPage);
+  start(`${kidsPage}/can-do`);
   const streams = await screen.findByLabelText("Streams at once");
   await userEvent.clear(streams);
   await userEvent.type(streams, "9");
@@ -285,23 +293,66 @@ test("a refused change says why beside its part, and goes back to what's saved",
   await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ subtitles: false, streams: 3 }));
 });
 
-test("What Kids sees: the count, the limits in words, and Check a title", async () => {
+test("What Kids sees: the count, the limits in two groups leading to where each is changed, and Check a title", async () => {
   vi.useRealTimers();
   const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
-  signedIn(server.routes);
+  signedIn(server.routes, { ...owner, server: { country: "GB" } });
   start(kidsPage);
-  const panel = await screen.findByRole("complementary", { name: "What Kids sees" });
+  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  expect(within(panel).getByRole("heading", { name: "What Kids sees" })).toBeTruthy();
   expect(await within(panel).findByText("96")).toBeTruthy();
   expect(within(panel).getByText("of 1,570 works")).toBeTruthy();
-  expect(within(panel).getByText("Works rated for age 9 and under.")).toBeTruthy();
-  // The jump list, for phones.
-  const jump = within(panel).getByRole("navigation", { name: "Go to" });
-  await userEvent.click(within(jump).getByRole("button", { name: "Labels" }));
-  expect(document.activeElement?.textContent).toBe("Labels");
-  await userEvent.type(within(panel).getByRole("searchbox", { name: "Check a title" }), "Tenet");
-  await userEvent.click(await within(panel).findByRole("button", { name: /Tenet/ }));
-  expect(await within(panel).findByText("Hidden from Kids")).toBeTruthy();
-  expect(within(panel).getByText("It's rated 12A (12 and over), above Kids's 9.")).toBeTruthy();
+  // The age line says the age once, with the server's rating for it.
+  const age = await within(panel).findByRole("link", { name: /^Works rated for age 9 and under \(PG in the UK\)\./ });
+  expect(age.textContent).toContain("Change it in Age limit");
+  // On its own tab, a line goes to its section, which takes focus.
+  await userEvent.click(age);
+  expect(document.activeElement?.textContent).toBe("Age limit");
+  // What Kids can do: its lines lead to the Can do tab, and their section.
+  const can = within(panel).getByRole("list", { name: "What Kids can do" });
+  await userEvent.click(within(can).getByRole("link", { name: /^Downloads on any device\./ }));
+  expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Downloads"));
+  expect(screen.getByRole("link", { name: "Can do" }).getAttribute("aria-current")).toBe("page");
+  // The panel stays beside every tab, and Check a title with it.
+  const still = screen.getByRole("complementary", { name: "Kids's limits, in short" });
+  await userEvent.type(within(still).getByRole("searchbox", { name: "Check a title" }), "Tenet");
+  await userEvent.click(await within(still).findByRole("button", { name: /Tenet/ }));
+  expect(await within(still).findByText("Hidden from Kids")).toBeTruthy();
+  expect(within(still).getByText("It's rated 12A (12 and over), above Kids's 9.")).toBeTruthy();
+});
+
+test("the panel's age line says the age once, however the limit is set", () => {
+  const now = { year: 2026, month: 12 };
+  const systems = [
+    ...ratings.items,
+    {
+      country: "DE",
+      ratings: [
+        { rating: "FSK 0", age: 0 },
+        { rating: "FSK 12", age: 12 },
+        { rating: "FSK 16", age: 16 },
+      ],
+    },
+  ];
+  const line = (age: Parameters<typeof ageLine>[0]) => ageLine(age, "Robin", systems, now, "GB");
+  expect(line(null)).toBe("Every age rating.");
+  expect(line({ how: "rating", country: "GB", rating: "15" })).toBe("Works rated up to 15 in the UK.");
+  expect(line({ how: "rating", country: "GB", rating: "12A" })).toBe("Works rated up to 12A in the UK.");
+  expect(line({ how: "rating", country: "GB", rating: "PG" })).toBe("Works rated up to PG in the UK, about age 8.");
+  expect(line({ how: "rating", country: "GB", rating: "U" })).toBe("Works rated up to U in the UK, for all ages.");
+  expect(line({ how: "rating", country: "US", rating: "R" })).toBe("Works rated up to R in the US, about age 17.");
+  expect(line({ how: "rating", country: "US", rating: "PG-13" })).toBe("Works rated up to PG-13 in the US.");
+  expect(line({ how: "rating", country: "DE", rating: "FSK 16" })).toBe("Works rated up to FSK 16 in Germany.");
+  expect(line({ how: "age", age: 9 })).toBe("Works rated for age 9 and under (PG in the UK).");
+  expect(line({ how: "age", age: 15 })).toBe("Works rated for age 15 and under.");
+  expect(line({ how: "age", age: 0 })).toBe("Works rated for all ages only (U in the UK).");
+  expect(line({ how: "age", age: 17 })).toBe("Works rated for age 17 and under (15 in the UK).");
+  // A rating Bosh no longer knows: only the rating.
+  expect(line({ how: "rating", country: "GB", rating: "12" })).toBe("Works rated up to 12 in the UK.");
+  expect(line({ how: "birthday", month: 3, year: 2017 })).toBe(
+    "Works rated for age 9 and under (PG in the UK). Goes up with Robin's birthday: 10 on March 1, 2027, and the limit ends at 21.",
+  );
 });
 
 test("a child's profile never asks for labels, limits or what anyone sees", async () => {
@@ -325,20 +376,17 @@ test("an administrator's profile has no limits to set", async () => {
   expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
 });
 
-test("What … sees shows an age line as the server words it, dates and all (#200)", async () => {
+test("What … sees words a birthday's age line itself, dates and all (#200)", async () => {
   vi.useRealTimers();
   const server = limitsServer(KIDS, { age: { how: "birthday", month: 4, year: 2017 } });
-  const said = "Works for 9 and under, going up to 10 on April 1, 2027. The limit ends at 21.";
-  signedIn({
-    ...server.routes,
-    [`GET /api/v1/profiles/${KIDS}/sees`]: () => ({
-      status: 200,
-      body: { profile: KIDS, name: "Kids", works: 96, of: 1570, lines: [{ kind: "age", text: said }] },
-    }),
-  });
+  signedIn(server.routes, { ...owner, server: { country: "GB" } });
   start(kidsPage);
-  const panel = await screen.findByRole("complementary", { name: "What Kids sees" });
-  expect(await within(panel).findByText(said)).toBeTruthy();
+  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  expect(
+    await within(panel).findByText(
+      "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on April 1, 2027, and the limit ends at 21.",
+    ),
+  ).toBeTruthy();
 });
 
 test("each library says how many works it has, as its kind counts them (#220)", async () => {
@@ -425,7 +473,7 @@ const devices = [
 test("Downloads in a profile's limits: off, any device or only these, and the switches held where they can't be", async () => {
   const server = limitsServer(KIDS, {}, { devices, within: { profile: SIMON, name: "Simon", limits: {} } });
   const sent = signedIn(server.routes);
-  start(kidsPage);
+  start(`${kidsPage}/can-do`);
   const part = await screen.findByRole("region", { name: "Downloads" });
   expect(within(part).getByLabelText("Any device")).toHaveProperty("checked", true);
   // Off: neither sending nor managing can be on, and each says why.
@@ -454,7 +502,7 @@ test("a profile under an age limit can't manage downloads, and chooses how long 
     { devices, within: { profile: SIMON, name: "Simon", limits: { offline_days: 7 } } },
   );
   const sent = signedIn(server.routes);
-  start(kidsPage);
+  start(`${kidsPage}/can-do`);
   const part = await screen.findByRole("region", { name: "Downloads" });
   expect(within(part).getByRole("switch", { name: /Manage everyone’s downloads/ })).toHaveProperty("disabled", true);
   expect(within(part).getByText("Not with viewing limits.")).toBeTruthy();
@@ -463,4 +511,55 @@ test("a profile under an age limit can't manage downloads, and chooses how long 
   expect([...offline.querySelectorAll("option")].map((o) => o.textContent)).toEqual(["1 day", "3 days", "7 days"]);
   await userEvent.selectOptions(offline, "7");
   await waitFor(() => expect(puts(sent).at(-1)).toMatchObject({ offline_days: 7 }));
+});
+
+/** A phone's width, as the page asks for it. */
+function onPhone() {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 680px"),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+test("on a phone the panel is on Sees only, closed to its count, and a line closes it on its way", async () => {
+  vi.useRealTimers();
+  onPhone();
+  signedIn(limitsServer(KIDS, { age: { how: "age", age: 9 } }).routes);
+  start(kidsPage);
+  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  expect(await within(panel).findByText("96")).toBeTruthy();
+  // Closed: the count and the bar, and More.
+  const more = within(panel).getByRole("button", { name: "More" });
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  expect(within(panel).queryByRole("link")).toBeNull();
+  expect(within(panel).queryByRole("searchbox")).toBeNull();
+  await userEvent.click(more);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  expect(more.textContent).toBe("Less");
+  expect(within(panel).getByRole("searchbox", { name: "Check a title" })).toBeTruthy();
+  // A line to Can do: the panel isn't there, and the section takes focus.
+  await userEvent.click(within(panel).getByRole("link", { name: /^Downloads on any device\./ }));
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("Downloads"));
+  expect(screen.queryByRole("complementary", { name: "Kids's limits, in short" })).toBeNull();
+  // Back on Sees, it's closed again.
+  await userEvent.click(screen.getByRole("link", { name: "Sees" }));
+  const again = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  expect(within(again).getByRole("button", { name: "More" }).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("a TV keeps the panel beside every tab, whatever its width", async () => {
+  onPhone();
+  turnOnTv();
+  try {
+    signedIn(limitsServer(KIDS).routes);
+    start(`${kidsPage}/can-do`);
+    const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+    expect(within(panel).queryByRole("button", { name: "More" })).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
+  } finally {
+    stopTv();
+    sessionStorage.clear();
+  }
 });

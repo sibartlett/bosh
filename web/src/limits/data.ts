@@ -6,7 +6,9 @@
 // or a birthday.
 import { useQuery } from "@tanstack/react-query";
 import { api, call } from "../api";
-import { locale, t } from "../i18n";
+import { date } from "../format";
+import { i18n, locale, t } from "../i18n";
+import { countryName } from "../names";
 import type { components } from "../schema";
 
 export type Limits = components["schemas"]["Limits"];
@@ -111,6 +113,76 @@ export function ratingFor(system: RatingSystem | undefined, age: number): string
   if (!system?.ratings.length) return null;
   const under = system.ratings.filter((r) => r.age <= age);
   return (under.at(-1) ?? system.ratings[0])?.rating ?? null;
+}
+
+/** A country as the panel's age line says it: "the UK", "Germany". */
+function countryIn(code: string): string {
+  const key = `limits:sees.countries.${code}`;
+  return i18n.exists(key) ? t(key as "limits:sees.countries.GB") : countryName(code);
+}
+
+/** Whether a rating's name carries an age ("15", "12A", "FSK 16"; not "R" or "PG"). */
+function namesAge(rating: string, age: number): boolean {
+  return new RegExp(`(^|\\D)${age}(\\D|$)`).test(rating);
+}
+
+/** The highest rating of a system at or under an age; none where its youngest is above it. */
+function ratingUnder(system: RatingSystem | undefined, age: number): string | null {
+  return system?.ratings.filter((r) => r.age <= age).at(-1)?.rating ?? null;
+}
+
+/**
+ * An age limit in one line, for What … sees (DESIGN.md#the-limits-editor),
+ * saying the age once. Set by a rating, it names the rating, and the age
+ * only where the rating's name doesn't carry it ("up to R in the US, about
+ * age 17"). Set by an age or a birthday, it gives the age, and the rating
+ * it reaches in the server's country (`server`) unless that rating's name
+ * carries the age ("age 9 and under (PG in the UK)"); a birthday adds when
+ * it goes up.
+ */
+export function ageLine(
+  limit: AgeLimit | null | undefined,
+  name: string,
+  systems: readonly RatingSystem[],
+  now: Month,
+  server: string | null,
+): string {
+  const age = ageOf(limit, systems, now);
+  if (!limit || age === null) return t("limits:sees.age.none");
+  if (limit.how === "rating") {
+    const country = countryIn(limit.country);
+    const at = { rating: limit.rating, country, age };
+    // A rating the table no longer knows has no age to say.
+    if (ratingAge(systems, limit.country, limit.rating) === null || namesAge(limit.rating, age))
+      return t("limits:sees.age.rating", at);
+    return age ? t("limits:sees.age.ratingAbout", at) : t("limits:sees.age.ratingAll", at);
+  }
+  const code = startingCountry(systems, null, server);
+  const rating = ratingUnder(
+    systems.find((s) => s.country === code),
+    age,
+  );
+  const as = rating !== null && !namesAge(rating, age);
+  const at = { age, rating, country: countryIn(code) };
+  const line = age
+    ? as
+      ? t("limits:sees.age.ageAs", at)
+      : t("limits:sees.age.age", at)
+    : as
+      ? t("limits:sees.age.allAgesAs", at)
+      : t("limits:sees.age.allAges", at);
+  if (limit.how !== "birthday") return line;
+  const next = nextBirthday(limit.month, limit.year, now);
+  if (!next) return line;
+  const on = date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return t("limits:sees.age.birthday", {
+    line,
+    name,
+    next:
+      next.to === null
+        ? t("limits:age.endsOn", { date: on, most: AGE_AT_MOST })
+        : t("limits:age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST }),
+  });
 }
 
 /** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */

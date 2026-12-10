@@ -25,7 +25,8 @@ export default function AccountPage({ me }: { me: Me }) {
     <Announcer>
       <Routes>
         <Route index element={<Index me={me} />} />
-        <Route path="profiles/:id" element={<ProfileById me={me} />} />
+        {/* Its tab, when not Sees: the same page, so a tab's change is kept. */}
+        <Route path="profiles/:id/:tab?" element={<ProfileById me={me} />} />
         {/* A direct link to the Appearance section of Profile. */}
         <Route
           path="profile/appearance"
@@ -84,7 +85,7 @@ function AreaById({ me }: { me: Me }) {
 }
 
 function ProfileById({ me }: { me: Me }) {
-  const { id } = useParams();
+  const { id, tab } = useParams();
   if (!me.profile.main || !id) {
     return (
       <Beside me={me} area={null}>
@@ -94,7 +95,7 @@ function ProfileById({ me }: { me: Me }) {
   }
   return (
     <Beside me={me} area="profiles">
-      <ProfileEdit me={me} id={id} />
+      <ProfileEdit me={me} id={id} tab={tab} />
     </Beside>
   );
 }

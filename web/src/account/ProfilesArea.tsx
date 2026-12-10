@@ -2,11 +2,14 @@
 // on it, adding one (which starts at the main profile's limits, and the
 // dialog says so), and one profile's page: its name, its PIN (the main
 // profile is never asked for it), its limits within the main profile's
-// own, beside What … sees (DESIGN.md#the-limits-editor), and removing it.
+// own, beside What … sees (DESIGN.md#the-limits-editor), and removing it:
+// in the limits editor's three tabs (Sees, Can do, and Profile, with the
+// name, PIN and removing), or one page for an administrator's profile,
+// which has no limits.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "../api";
 import { aboutFields, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { AskFirst, Button, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
@@ -17,6 +20,7 @@ import { PinPart } from "./PinPart";
 import { useProfileChange } from "./ProfileArea";
 import { LimitsEditor } from "../limits/LimitsEditor";
 import { LimitsLayout, SeesPanel } from "../limits/SeesPanel";
+import { LimitsTabs, tabOf, type LimitsTab } from "../limits/tabs";
 
 export function ProfilesArea({ me }: { me: Me }) {
   const { t } = useTranslation("account");
@@ -143,11 +147,15 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
 }
 
 /** One of the account's other profiles, for its main profile. */
-export function ProfileEdit({ me, id }: { me: Me; id: string }) {
+export function ProfileEdit({ me, id, tab: slug }: { me: Me; id: string; tab?: string }) {
   const { t } = useTranslation("account");
   const profile = useQuery(profileQuery(id));
   const flash = useFlash();
   const back = { to: "/account/profiles", label: t("profiles.back") };
+  const base = `/account/profiles/${id}`;
+  const tab = tabOf(slug);
+  // An unknown tab, or one of a profile without limits: its own address.
+  if (!tab || (tab !== "sees" && profile.data && profile.data.role !== "member")) return <Navigate to={base} replace />;
   // Not this account's, or the main profile itself (whose page is Profile): nobody here.
   const missing =
     (profile.error instanceof Failure && [400, 403, 404].includes(profile.error.status)) ||
@@ -162,15 +170,16 @@ export function ProfileEdit({ me, id }: { me: Me; id: string }) {
   return (
     <div className="flex flex-col gap-6" aria-busy={profile.isPending || undefined}>
       <AccountHead title={profile.data?.name ?? t("areas.profiles.name")} back={back} />
+      {profile.data?.role === "member" && <LimitsTabs base={base} name={profile.data.name} />}
       {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
       {profile.error && !profile.data && <Problem error={profile.error} retry={() => void profile.refetch()} />}
       {profile.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
-      {profile.data && <EditParts profile={profile.data} admin={isAdmin(me)} />}
+      {profile.data && <EditParts profile={profile.data} admin={isAdmin(me)} tab={tab} base={base} />}
     </div>
   );
 }
 
-function EditParts({ profile, admin }: { profile: Profile; admin: boolean }) {
+function EditParts({ profile, admin, tab, base }: { profile: Profile; admin: boolean; tab: LimitsTab; base: string }) {
   const { t } = useTranslation("account");
   const say = useSay();
   const change = useProfileChange(profile.id);
@@ -241,14 +250,18 @@ function EditParts({ profile, admin }: { profile: Profile; admin: boolean }) {
   }
   return (
     <LimitsLayout
+      tab={tab}
       main={
-        <>
-          {parts}
-          <LimitsEditor profile={profile.id} name={profile.name} admin={admin} />
-          <Remove profile={profile} />
-        </>
+        tab === "profile" ? (
+          <>
+            {parts}
+            <Remove profile={profile} />
+          </>
+        ) : (
+          <LimitsEditor profile={profile.id} name={profile.name} admin={admin} tab={tab} />
+        )
       }
-      panel={<SeesPanel profile={profile.id} name={profile.name} />}
+      panel={<SeesPanel profile={profile.id} name={profile.name} base={base} tab={tab} />}
     />
   );
 }

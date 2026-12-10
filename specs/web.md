@@ -1401,7 +1401,17 @@ Under the profile's picture → Account:
   down buttons, and which to hide from
   Home and navigation ([catalog.md](catalog.md#peoples-data)).
 - **Profiles** of the account (main profile): add, edit, remove, their
-  limits within the main profile's own.
+  limits within the main profile's own. A profile's page, here and in
+  Settings → Users, is the limits editor's three tabs, each its own
+  address: Sees (the profile's own address: libraries, the age limit,
+  labels), Can do (`/can-do`: playing, downloads, Live TV) and Profile
+  (`/profile`: name or role, PIN, removing), with What … sees beside every
+  tab on the desk and a TV, and on a phone over Sees alone, closed to its
+  count. Its lines lead to where each is changed. The server words them,
+  but for the age line, which the client words from the limits, the
+  ratings and the server's country, and the downloads and Live TV lines
+  ([DESIGN.md](../DESIGN.md#the-limits-editor)). A profile without limits
+  (an administrator's, the owner's) is one page.
 - **Sign-in**: password (changing it asks whether to sign out elsewhere,
   checked by default; [accounts.md](accounts.md#passwords)), passkeys,
   two-step sign-in, the single sign-on identity linked (link or unlink).

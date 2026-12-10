@@ -821,6 +821,18 @@ html.tv .adm-dialog.wide {
   color: var(--color-primary-strong);
   box-shadow: var(--shadow-xs);
 }
+/* The limits editor's tabs (DESIGN.md#the-limits-editor): each on one line, sharing a phone's width */
+.lim-tabs a {
+  white-space: nowrap;
+}
+@media (max-width: 680px) {
+  .lim-tabs {
+    display: flex;
+  }
+  .lim-tabs a {
+    flex: 1;
+  }
+}
 .section-links small {
   font-size: var(--text-xs);
   color: var(--color-muted);

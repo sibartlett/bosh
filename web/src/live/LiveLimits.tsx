@@ -88,7 +88,7 @@ export function LivePart(props: {
           watchLocked
             ? t("limits.lockedOff", { main: props.main, name: props.name })
             : watch
-              ? t("limits.watchOn")
+              ? undefined
               : t("limits.watchOff", { name: props.name })
         }
         onChange={(on) =>
@@ -168,7 +168,6 @@ export function LivePart(props: {
                   />
                 )
               )}
-              <p className="mt-1 text-sm text-muted">{t("limits.hiddenLine")}</p>
             </fieldset>
           )}
           {noOverlap && (
@@ -395,9 +394,10 @@ function Picker(props: {
  * others): three groups named and the rest counted. Nothing when it's all
  * of Live TV.
  */
-export function LiveSeesLine({ limits, top }: { limits: Limits; top?: Limits | null }) {
+export function useLiveSeesLine(limits: Limits | undefined, top?: Limits | null): string | null {
   const { t } = useTranslation("live");
-  const groups = useQuery({ ...myGroupsQuery, retry: false });
+  const groups = useQuery({ ...myGroupsQuery, retry: false, enabled: Boolean(limits) });
+  if (!limits) return null;
   // What it has: only groups both it and its main profile allow.
   const topIds = top?.live_groups ?? null;
   const ids = topIds ? (limits.live_groups ?? topIds).filter((id) => topIds.includes(id)) : limits.live_groups;
@@ -425,11 +425,5 @@ export function LiveSeesLine({ limits, top }: { limits: Limits; top?: Limits | n
       });
     }
   } else if (!record) text = t("limits.line.withoutRecording");
-  if (!text) return null;
-  return (
-    <li className="flex items-start gap-2.5 text-sm text-ink">
-      <Icon name="antenna" className="mt-0.5 size-4 text-ink-soft" />
-      <span>{text}</span>
-    </li>
-  );
+  return text;
 }

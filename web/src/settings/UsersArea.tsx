@@ -18,7 +18,8 @@ export function UsersArea({ me }: { me: Me }) {
       <Route path="invitations/new" element={<NewInvitation me={me} />} />
       <Route path="home" element={<HomeNetwork me={me} />} />
       <Route path="a/:account" element={<OneAccount me={me} />} />
-      <Route path="a/:account/:profile" element={<OneProfile me={me} />} />
+      {/* Its tab, when not Sees: the same page, so a tab's change is kept. */}
+      <Route path="a/:account/:profile/:tab?" element={<OneProfile me={me} />} />
       <Route path="*" element={<Navigate to="/settings/users" replace />} />
     </Routes>
   );
@@ -30,6 +31,6 @@ function OneAccount({ me }: { me: Me }) {
 }
 
 function OneProfile({ me }: { me: Me }) {
-  const { account, profile } = useParams();
-  return <ProfilePage key={profile} me={me} account={account ?? ""} profile={profile ?? ""} />;
+  const { account, profile, tab } = useParams();
+  return <ProfilePage key={profile} me={me} account={account ?? ""} profile={profile ?? ""} tab={tab} />;
 }

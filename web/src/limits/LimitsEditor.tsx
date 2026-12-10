@@ -1,7 +1,8 @@
 // A profile's limits (DESIGN.md#the-limits-editor), the same editor for
 // administrators (Settings → Users) and an account's main profile
-// (Account → Profiles): Libraries, Age limit, Labels and Playing. Every
-// change saves on its own and says "Saved".
+// (Account → Profiles), in two of its three tabs: Sees (Libraries, Age
+// limit, Labels) and Can do (Playing, Downloads, Live TV). Every change
+// saves on its own and says "Saved".
 // Narrow, never widen: under a main profile with limits, the editor opens
 // saying so, and choices past them are grayed out, not hidden.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,12 +42,13 @@ import { Labels } from "./Labels";
 import { LivePart } from "../live/LiveLimits";
 import { DownloadsPart } from "./DownloadsPart";
 import { Choice, FieldProblem } from "./parts";
+import { useArrival } from "./tabs";
 import { countryName } from "../names";
 
-/** The editor's parts, for the jump list on phones. */
+/** The editor's parts, which What … sees leads to. */
 export type Part = "libraries" | "age" | "labels" | "playing" | "downloads" | "live";
 
-/** The id of a part's heading, for the jump list. */
+/** The id of a part's heading, which What … sees leads to. */
 export function partId(profile: string, part: Part): string {
   return `limits-${profile}-${part}`;
 }
@@ -73,8 +75,8 @@ const partOf: Record<string, Part> = {
   live_tv: "live",
 };
 
-/** The editor, given its profile's id and name; `admin` says who's setting them. */
-export function LimitsEditor(props: { profile: string; name: string; admin: boolean }) {
+/** The editor's tab, given its profile's id and name; `admin` says who's setting them. */
+export function LimitsEditor(props: { profile: string; name: string; admin: boolean; tab: "sees" | "can-do" }) {
   const { t } = useTranslation(["limits", "common"]);
   const info = useQuery(limitsQuery(props.profile));
   const ratings = useQuery(ratingsQuery);
@@ -120,6 +122,7 @@ function Editor(props: {
   profile: string;
   name: string;
   admin: boolean;
+  tab: "sees" | "can-do";
   info: LimitsInfo;
   systems: RatingSystem[];
   labels: string[];
@@ -197,6 +200,8 @@ function Editor(props: {
   const topAge = top ? ageOf(top.age, systems, now) : null;
   const ownAge = ageOf(limits.age, systems, now);
   const ids = (part: Part) => partId(props.profile, part);
+  // A line of What … sees that led here: its section.
+  useArrival();
   return (
     <div className="flex flex-col gap-6">
       {top && main && (
@@ -211,83 +216,90 @@ function Editor(props: {
         />
       )}
       {failedAt && failedAt.part === null && <Problem error={asError(failedAt.error)} />}
-      <LibrariesPart
-        id={ids("libraries")}
-        limits={limits}
-        top={top}
-        main={main}
-        name={name}
-        libraries={props.libraries}
-        saved={saved === "libraries"}
-        error={errorIn("libraries")}
-        onChange={(next) => change("libraries", next)}
-        onRefuse={(words) => say(words)}
-      />
-      <AgePart
-        id={ids("age")}
-        limits={limits}
-        top={top}
-        topAge={topAge}
-        main={main}
-        name={name}
-        systems={systems}
-        now={now}
-        saved={saved === "age"}
-        error={errorIn("age")}
-        onChange={(next, words) => {
-          change("age", next);
-          if (words) say(words);
-        }}
-      />
-      <LabelsPart
-        id={ids("labels")}
-        profile={props.profile}
-        limits={limits}
-        top={top}
-        main={main}
-        name={name}
-        admin={props.admin}
-        hasAge={ownAge !== null}
-        available={props.labels}
-        saved={saved === "labels"}
-        error={errorIn("labels")}
-        onChange={(next) => change("labels", next)}
-      />
-      <PlayingPart
-        id={ids("playing")}
-        limits={limits}
-        top={top}
-        main={main}
-        saved={saved === "playing"}
-        error={errorIn("playing")}
-        onChange={(next) => change("playing", next)}
-      />
-      <DownloadsPart
-        id={ids("downloads")}
-        info={info}
-        limits={limits}
-        top={top}
-        main={main}
-        name={name}
-        admin={props.admin}
-        hasAge={ownAge !== null || topAge !== null}
-        saved={saved === "downloads"}
-        error={errorIn("downloads")}
-        onChange={(next) => change("downloads", next)}
-      />
-      <LivePart
-        id={ids("live")}
-        limits={limits}
-        top={top}
-        main={main}
-        name={name}
-        saved={saved === "live"}
-        error={errorIn("live")}
-        onChange={(next, words) => {
-          change("live", next);
-          if (words) say(words);
-        }}
-      />
+      {props.tab === "sees" ? (
+        <>
+          <LibrariesPart
+            id={ids("libraries")}
+            limits={limits}
+            top={top}
+            main={main}
+            name={name}
+            libraries={props.libraries}
+            saved={saved === "libraries"}
+            error={errorIn("libraries")}
+            onChange={(next) => change("libraries", next)}
+            onRefuse={(words) => say(words)}
+          />
+          <AgePart
+            id={ids("age")}
+            limits={limits}
+            top={top}
+            topAge={topAge}
+            main={main}
+            name={name}
+            systems={systems}
+            now={now}
+            saved={saved === "age"}
+            error={errorIn("age")}
+            onChange={(next, words) => {
+              change("age", next);
+              if (words) say(words);
+            }}
+          />
+          <LabelsPart
+            id={ids("labels")}
+            profile={props.profile}
+            limits={limits}
+            top={top}
+            main={main}
+            name={name}
+            admin={props.admin}
+            hasAge={ownAge !== null}
+            available={props.labels}
+            saved={saved === "labels"}
+            error={errorIn("labels")}
+            onChange={(next) => change("labels", next)}
+          />
+        </>
+      ) : (
+        <>
+          <PlayingPart
+            id={ids("playing")}
+            limits={limits}
+            top={top}
+            main={main}
+            saved={saved === "playing"}
+            error={errorIn("playing")}
+            onChange={(next) => change("playing", next)}
+          />
+          <DownloadsPart
+            id={ids("downloads")}
+            info={info}
+            limits={limits}
+            top={top}
+            main={main}
+            name={name}
+            admin={props.admin}
+            hasAge={ownAge !== null || topAge !== null}
+            saved={saved === "downloads"}
+            error={errorIn("downloads")}
+            onChange={(next) => change("downloads", next)}
+          />
+          <LivePart
+            id={ids("live")}
+            limits={limits}
+            top={top}
+            main={main}
+            name={name}
+            saved={saved === "live"}
+            error={errorIn("live")}
+            onChange={(next, words) => {
+              change("live", next);
+              if (words) say(words);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }
@@ -461,7 +473,6 @@ function AgePart(props: {
   const above = props.main ? (n: number) => topAge !== null && n > topAge : () => false;
   return (
     <Section id={props.id} title={t("age.title")} saved={props.saved}>
-      <p className="text-base text-ink-soft">{t("age.line", { name })}</p>
       <Segmented<AgeHow>
         legend={t("age.setBy")}
         value={how}
@@ -476,7 +487,6 @@ function AgePart(props: {
       {topAge !== null && how === "none" && (
         <p className="text-sm text-muted">{t("age.noneCapped", { main: props.main })}</p>
       )}
-      {how === "none" && topAge === null && <p className="text-sm text-muted">{t("age.noneLine", { name })}</p>}
       {limits.age?.how === "rating" && (
         <RatingPick
           value={limits.age}
@@ -487,17 +497,14 @@ function AgePart(props: {
         />
       )}
       {limits.age?.how === "age" && (
-        <>
-          <p className="text-sm text-muted">{t("age.ageMeans")}</p>
-          <NumberStepper
-            label={t("age.ageLabel")}
-            value={limits.age.age}
-            min={0}
-            max={most}
-            hint={props.main && topAge !== null ? t("age.atMostMain", { age: topAge, main: props.main }) : undefined}
-            onChange={(n) => set({ how: "age", age: n })}
-          />
-        </>
+        <NumberStepper
+          label={t("age.ageLabel")}
+          value={limits.age.age}
+          min={0}
+          max={most}
+          hint={props.main && topAge !== null ? t("age.atMostMain", { age: topAge, main: props.main }) : undefined}
+          onChange={(n) => set({ how: "age", age: n })}
+        />
       )}
       {limits.age?.how === "birthday" && (
         <BirthdayPick
@@ -609,7 +616,7 @@ function RatingSelect(props: {
   );
 }
 
-/** A birthday's month and year; `means` says what it does, where there's no name to say it with. */
+/** A birthday's month and year; `means` says what it does, where something must (a new invitation). */
 export function BirthdayPick(props: {
   value: Extract<AgeLimit, { how: "birthday" }>;
   name: string;
@@ -633,7 +640,7 @@ export function BirthdayPick(props: {
   }));
   return (
     <>
-      <p className="text-sm text-muted">{props.means ?? t("age.birthdayMeans", { name: props.name })}</p>
+      {props.means && <p className="text-sm text-muted">{props.means}</p>}
       <div className="flex flex-wrap gap-4">
         <Choose
           label={t("age.month")}
@@ -795,7 +802,7 @@ function PlayingPart(props: {
   // An administrator may have set more than the main profile's: shown as it is.
   const most = Math.max(Math.min(STREAMS_AT_MOST, top?.streams ?? STREAMS_AT_MOST), limits.streams);
   const locked = (key: "away" | "conversion" | "subtitles") => Boolean(top && !top[key]);
-  const flag = (key: "away" | "conversion" | "subtitles", label: string, line: string) => (
+  const flag = (key: "away" | "conversion" | "subtitles", label: string, line?: string) => (
     <Switch
       label={label}
       checked={limits[key] && !locked(key)}
@@ -811,15 +818,11 @@ function PlayingPart(props: {
         value={limits.streams}
         min={1}
         max={most}
-        hint={
-          top && props.main
-            ? t("playing.streamsMain", { count: top.streams, main: props.main })
-            : t("playing.streamsHint")
-        }
+        hint={top && props.main ? t("playing.streamsMain", { count: top.streams, main: props.main }) : undefined}
         onChange={(n) => props.onChange({ ...limits, streams: n })}
       />
-      {flag("away", t("playing.away"), t("playing.awayOff"))}
-      {flag("conversion", t("playing.conversion"), t("playing.conversionOff"))}
+      {flag("away", t("playing.away"))}
+      {flag("conversion", t("playing.conversion"))}
       {limits.away && limits.conversion && !locked("away") && !locked("conversion") && (
         <div className="max-w-[22rem]">
           <Choose

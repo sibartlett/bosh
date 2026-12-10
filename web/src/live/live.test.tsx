@@ -894,7 +894,7 @@ function editingMila(start: Record<string, unknown>) {
 
 test("Live TV on a profile's limits: only these groups, and the summary names them", async () => {
   const { sent } = editingMila({});
-  start(`/account/profiles/${MILA}`);
+  start(`/account/profiles/${MILA}/can-do`);
   const live = within((await screen.findByRole("heading", { name: "Live TV" })).closest("section") as HTMLElement);
   // Within Priya's groups: Every group is past them, so it's Only these, with hers.
   expect(await live.findByRole("radio", { name: /Every group/ })).toHaveProperty("disabled", true);
@@ -912,7 +912,7 @@ test("Live TV on a profile's limits: only these groups, and the summary names th
 
 test("a profile whose groups share none with its main profile's is told it has no Live TV", async () => {
   editingMila({ live_groups: ["g-sport"] });
-  start(`/account/profiles/${MILA}`);
+  start(`/account/profiles/${MILA}/can-do`);
   expect(await screen.findByText("Mila has no Live TV now.")).toBeTruthy();
   expect(screen.getByText("No Live TV.")).toBeTruthy();
 });
