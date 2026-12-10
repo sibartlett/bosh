@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET size = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6fa3c16249b39f5b0243073e5b1c51e3fe8badcb1e1cbcdeb1ecdb14d01f28a9"
+}

@@ -249,7 +249,13 @@
     ["540p", 1.8],
     ["360p", 0.9],
   ];
-  const sizeAt = (minutes, q) => (LADDER.find((l) => l[0] === q)[1] * 1e6 * minutes * 60) / 8 / 1e9;
+  // The original: the copy's video as it is, its audio converted, offered
+  // where the video can be copied (H.264, SDR, one file, no picture
+  // subtitle burned in). The sample's copies are; ?copy=hevc shows one
+  // that isn't. Its size from the copy's own bitrate; never suggested.
+  const ORIGINAL = ["Original", 12.4];
+  const canOriginal = () => params.get("copy") !== "hevc" && choice?.subs !== "Español";
+  const sizeAt = (minutes, q) => ([ORIGINAL, ...LADDER].find((l) => l[0] === q)[1] * 1e6 * minutes * 60) / 8 / 1e9;
   // The largest that fits the screen and decodes smoothly: 1080p on a
   // computer, one step smaller on a phone with room for fewer than five.
   // For the device it's going to: an iPhone 720p, a computer or iPad 1080p.
@@ -273,6 +279,7 @@
   const tenetState = {
     queued: { state: "queued" },
     converting: { state: "converting", pct: 42, left: "about 12 min" },
+    original: { state: "converting", pct: 60, left: "about 1 min" },
     waiting: { state: "ready", device: isPhone() ? "ipad" : "iphone" },
     collecting: { state: "collecting", pct: 35 },
     room: { state: "room" },
@@ -314,7 +321,8 @@
   const ownerOn = (device) => (device === "here" || allowed(device) ? me() : o1);
   if (dlParam !== "empty") {
     if (dlParam === "behind") add("film-1880810604", "1080p", { state: "collecting", pct: 60 }, { profile: o1 });
-    if (tenetState) add(TENET, "1080p", tenetState, { device: tenetState.device || "here" });
+    if (tenetState)
+      add(TENET, dlParam === "original" ? "Original" : "1080p", tenetState, { device: tenetState.device || "here" });
     if (dlParam === "several") {
       add(TENET, "720p", { state: "collecting", pct: 35 });
       add(TENET, "1080p", { state: "on_device" }, { device: "ipad" });
@@ -738,10 +746,13 @@
       choice.device === here()
         ? `${gb(freeHere())} free on this device.`
         : `${esc(shortName(choice.device))} last had ${gb(devices[choice.device].free)} free.`;
-    const sizes = LADDER.map(
-      ([q]) =>
-        `<label class="dl-opt"><input type="radio" name="dl-size" value="${q}"${choice.quality === q ? " checked" : ""}><span class="dl-opt-mark">${ic("check")}</span><span class="dl-opt-name">${q}${q === suggested(choice.device) ? ' <span class="dl-suggest">Suggested</span>' : ""}</span><span class="dl-opt-size">${gb(sizeAt(s.minutes, q))}</span></label>`,
-    ).join("");
+    if (choice.quality === "Original" && !canOriginal()) choice.quality = suggested(choice.device);
+    const sizes = [...(canOriginal() ? [ORIGINAL] : []), ...LADDER]
+      .map(
+        ([q]) =>
+          `<label class="dl-opt"><input type="radio" name="dl-size" value="${q}"${choice.quality === q ? " checked" : ""}><span class="dl-opt-mark">${ic("check")}</span><span class="dl-opt-name">${q === "Original" ? "Original · 1080p" : q}${q === suggested(choice.device) ? ' <span class="dl-suggest">Suggested</span>' : ""}</span><span class="dl-opt-size">${gb(sizeAt(s.minutes, q))}</span></label>`,
+      )
+      .join("");
     const select = (id, label, options, value) =>
       `<div class="dl-field"><label for="${id}">${label}</label><div class="dl-select"><select id="${id}">${options.map(([v, l]) => `<option value="${v}"${v === value ? " selected" : ""}>${esc(l)}</option>`).join("")}</select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></div></div>`;
     return `${head}
@@ -1003,14 +1014,15 @@
       { "dl-size": "quality", "dl-for": "device", "dl-audio": "audio", "dl-subs": "subs" }[e.target.name || e.target.id]
     ] = e.target.value;
     if (e.target.name === "dl-size") choice.picked = true;
-    if (e.target.id === "dl-for") {
+    // Picture subtitles are burned in: the original goes from Size, and comes back.
+    if (e.target.id === "dl-for" || e.target.id === "dl-subs") {
       const m = menu(),
         key = m.dataset.key,
         keep = choice;
       m.innerHTML = chooser(key);
       choice = keep;
       place();
-      m.querySelector("#dl-for").focus();
+      m.querySelector(`#${e.target.id}`).focus();
     }
   });
   document.addEventListener("submit", (e) => {

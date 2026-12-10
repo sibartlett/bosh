@@ -1619,3 +1619,133 @@ async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
     assert_eq!(s.state_of(&list, &third), "ready");
     assert_eq!(s.fake.conversions.lock().unwrap().len(), 3);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_original_copies_the_video_and_is_kept_and_shared_like_any_size() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    // The film, H.264 at 1080p in SDR, offers its own video.
+    let work = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
+    assert!(work["copies"][0]["original_kbps"].as_u64().is_some_and(|k| k > 0));
+
+    let first = s.ask_size_for(SAMS_PHONE, "original").await;
+    assert_eq!(first["size"], "original");
+    let first = first["id"].as_str().unwrap().to_owned();
+    s.until(&first, "ready").await;
+    {
+        let asked = s.fake.conversions.lock().unwrap();
+        let video = asked[0].video.as_ref().unwrap();
+        assert_eq!(video.mode, transcoder_api::VideoMode::Copy, "the video copied as it is");
+        assert_eq!((video.max_height, video.max_bitrate_kbps), (None, None));
+        let audio = asked[0].audio.as_ref().unwrap();
+        assert_eq!((audio.codec, audio.channels), (transcoder_api::AudioCodec::Aac, Some(2)));
+    }
+    // Collected, then removed: kept, and taken by another device at once.
+    s.collect_all("sam", SAMS_PHONE).await;
+    assert_eq!(s.report("sam", SAMS_PHONE, &first, "removed").await, StatusCode::NO_CONTENT);
+    assert_eq!(kept(&s).await, 1);
+    let again = s.ask_size_for(SAMS_LAPTOP, "original").await;
+    assert_eq!(again["state"], "ready");
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1, "one file for the kind");
+    // 1080p is another kind.
+    let other = s.ask_size_for(SAMS_LAPTOP, "1080p").await;
+    s.until(other["id"].as_str().unwrap(), "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 2);
+    assert_eq!(files_held(&s).await, [("1080p".into(), 1, false), ("original".into(), 1, false)]);
+
+    // An HEVC copy offers no original: asked for, it's the largest that fits.
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    let hevc = probe.replacen("\"h264\"", "\"hevc\"", 1);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?1").bind(hevc).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let work = json(s.send("sam", Method::GET, &format!("/api/v1/works/{}", s.work), None, None).await).await;
+    assert!(work["copies"][0].get("original_kbps").is_none());
+    let fallen = s.ask_size_for(SAMS_PHONE, "original").await;
+    assert_eq!(fallen["size"], "1080p");
+}
+
+/// Turns the film's copy into HEVC, as a file replaced since it was asked
+/// for: its video can't be copied any more.
+async fn copy_becomes_hevc(s: &Server) {
+    let probe: String = sqlx::query_scalar("SELECT probe FROM files").fetch_one(s.db.read()).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?1")
+        .bind(probe.replacen("\"h264\"", "\"hevc\"", 1))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// An original of the film for Sam's phone, its file converting when the
+/// server stopped: `(file, download)`.
+async fn original_cut_short(s: &Server) -> (Uuid, Uuid) {
+    let (file, download) = (Uuid::from_u128(0xf1), Uuid::from_u128(0xd1));
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO download_files (id, copy_id, size, audio, burned, state, created)
+         VALUES (?1, ?2, 'original', 1, -1, 'converting', 0)",
+    )
+    .bind(file)
+    .bind(s.copy)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO downloads (id, account_id, profile_id, device_id, work_id, copy_id, size, audio, burned,
+             file_id, state, asked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'original', 1, -1, ?7, 'converting', 0)",
+    )
+    .bind(download)
+    .bind(SAM.account)
+    .bind(SAM.profile)
+    .bind(SAMS_PHONE)
+    .bind(s.work)
+    .bind(s.copy)
+    .bind(file)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (file, download)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_original_whose_copy_changed_before_its_turn_is_made_and_recorded_at_the_ladder() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    copy_becomes_hevc(&s).await;
+    let (_, download) = original_cut_short(&s).await;
+    s.downloads.resume().await.unwrap();
+    let list = s.until(&download.to_string(), "ready").await;
+    assert_eq!(list["downloads"][0]["size"], "1080p", "said as what it is");
+    let video = s.fake.conversions.lock().unwrap()[0].video.clone().unwrap();
+    assert_eq!(video.mode, transcoder_api::VideoMode::Transcode);
+    assert_eq!(files_held(&s).await, [("1080p".into(), 1, false)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_original_whose_copy_changed_takes_the_file_made_at_that_size_already() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    // 1080p with the same audio, made and kept.
+    let made = s.ask_size_for(SAMS_LAPTOP, "1080p").await;
+    let made = made["id"].as_str().unwrap().to_owned();
+    s.until(&made, "ready").await;
+    copy_becomes_hevc(&s).await;
+    let (file, download) = original_cut_short(&s).await;
+    s.downloads.resume().await.unwrap();
+    let list = s.until(&download.to_string(), "ready").await;
+    let found = list["downloads"].as_array().unwrap().iter().find(|d| d["id"] == download.to_string()).unwrap();
+    assert_eq!(found["size"], "1080p");
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1, "no second conversion");
+    let gone: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM download_files WHERE id = ?1")
+        .bind(file)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(gone, 0);
+}

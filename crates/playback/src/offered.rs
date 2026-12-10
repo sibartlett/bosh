@@ -30,6 +30,10 @@ pub struct Offer {
     pub audio_plays: Option<i64>,
     /// The subtitles that show unless others are asked for.
     pub subtitles_show: Option<i64>,
+    /// Its video's bitrate, in kbit/s, where a download can copy the video
+    /// as it is ([`crate::downloads::original_kbps`]): one file, H.264,
+    /// SDR. A picture subtitle burned in still can't be.
+    pub original_kbps: Option<u32>,
 }
 
 /// An audio track of a copy.
@@ -70,6 +74,7 @@ pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>) -> Offer {
         subtitles: subtitles::tracks(&media).map(SubtitleTrack::of).collect(),
         audio_plays: audio_plays.map(|a| a.index),
         subtitles_show: shown.map(|s| s.index),
+        original_kbps: crate::downloads::copy_original_kbps(copy, &media),
     }
 }
 

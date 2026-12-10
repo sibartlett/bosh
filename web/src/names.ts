@@ -40,6 +40,40 @@ function namer(type: "language" | "region"): Intl.DisplayNames {
   return names;
 }
 
+/**
+ * A language's code as one code whichever a file gives ("eng", "en-GB", "cze", "ces" → "en", "cs"), as the
+ * server's `language::normalized` tells them alike: ISO 639's codes by the browser's own aliases, and downloaders'
+ * "pb" and "pob" as Portuguese.
+ */
+export function languageCode(code: string): string {
+  const [language = "", next] = code.trim().toLowerCase().replace(/_/g, "-").split("-");
+  if (language === "pb" || language === "pob") return "pt";
+  // A language ISO 639-3 names that 639-2 groups is its own, as the server keeps it (`cmn`, `zh-yue`).
+  if (GROUPED[language]) return language;
+  if (language === "sh") return "hr";
+  let base = language;
+  try {
+    base = new Intl.Locale(THREE[language] ?? language).language;
+  } catch {
+    // Not a code the browser takes.
+  }
+  return next && GROUPED[next] === base ? next : base;
+}
+
+/** ISO 639-3's languages that 639-2 groups, by group: as the server's `language::GROUPED`. */
+const GROUPED: Record<string, string> = {
+  cmn: "zh",
+  yue: "zh",
+  wuu: "zh",
+  hak: "zh",
+  nan: "zh",
+  pes: "fa",
+  prs: "fa",
+  arz: "ar",
+  ckb: "ku",
+  kmr: "ku",
+};
+
 /** A language's name in the language shown, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
 export function languageName(code: string): string {
   try {

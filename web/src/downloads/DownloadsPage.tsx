@@ -28,6 +28,7 @@ import {
   longName,
   seen,
   shortName,
+  sizeWords,
   whose,
   whereElse,
   type Download,
@@ -677,7 +678,7 @@ function HereRow(props: {
       play={plays ? `/play/${k.work}` : null}
       me={props.me}
       owner={props.owner}
-      line={`${k.size} · ${bytesWords(k.bytes)}`}
+      line={`${sizeWords(k.size)} · ${bytesWords(k.bytes)}`}
       end={
         <EndButton
           icon="trash"

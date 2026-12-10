@@ -43,7 +43,7 @@ vi.mock("./background", () => ({
 
 const { collectChunks, Gone, Mismatch, sha256, span } = await import("./chunks");
 const { checkIn, forgetCollecting, leaveHere, removeHere, startCollecting } = await import("./collector");
-const { estimate, forHere, seen, sizesFor, suggest } = await import("./data");
+const { estimate, forHere, likeMade, originalOffered, seen, sizesFor, sizeWords, suggest } = await import("./data");
 const { locked } = await import("./kept");
 const { playableHere } = await import("../downloads/OfflinePlayer");
 const { deviceId } = await import("../profile");
@@ -122,6 +122,41 @@ describe("sizes", () => {
   it("are estimated from the ladder's bitrates and the length", () => {
     // 720p: 4000 + 160 kbit/s for an hour.
     expect(estimate("720p", 3_600_000)).toBe(1_872_000_000);
+  });
+
+  it("estimate the original from its copy's video bitrate", () => {
+    // 9,500 + 160 kbit/s for an hour.
+    expect(estimate("original", 3_600_000, 9_500)).toBe(4_347_000_000);
+    expect(sizeWords("original", "1080p")).toBe("Original · 1080p");
+    expect(sizeWords("original")).toBe("Original");
+    expect(sizeWords("720p", "1080p")).toBe("720p");
+    // A season's rest, as large a millisecond as what's made; unsaid before any is.
+    expect(likeMade(2_000, 1_000, 3_000)).toBe(6_000);
+    expect(likeMade(0, 0, 3_000)).toBeNull();
+  });
+
+  it("offer the original only where the server says so and no picture subtitle is burned in", () => {
+    const track = (language: string, picture: boolean, external = false) => ({ language, picture, external });
+    const copy = { original_kbps: 9_500, subtitle_tracks: [track("en", false), track("fr", true), track("de", true)] };
+    expect(originalOffered(copy, "")).toBe(true);
+    expect(originalOffered(copy, "en")).toBe(true);
+    expect(originalOffered(copy, "fr")).toBe(false);
+    // As the server matches them: a file's "fre" is the "fr" asked for.
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("fre", true)] }, "fr")).toBe(false);
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("cze", true)] }, "cs")).toBe(false);
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("pob", true)] }, "pt-BR")).toBe(false);
+    // Mandarin isn't Chinese to the server, which burns nothing in for it; Serbo-Croatian is Croatian.
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("cmn", true)] }, "zh")).toBe(true);
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("zh-yue", true)] }, "zh")).toBe(true);
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("sh", true)] }, "hr")).toBe(false);
+    expect(originalOffered({ ...copy, subtitle_tracks: [...copy.subtitle_tracks, track("fr", false)] }, "fr")).toBe(
+      true,
+    );
+    expect(originalOffered({ ...copy, subtitle_tracks: [track("fr", true), track("fr", false, true)] }, "fr")).toBe(
+      false,
+    );
+    expect(originalOffered({ ...copy, original_kbps: null }, "")).toBe(false);
+    expect(originalOffered(null, "")).toBe(false);
   });
 
   it("are never bigger than the copy", () => {

@@ -394,6 +394,76 @@ describe("a film's Download menu", () => {
   });
 });
 
+describe("a film's Size list", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", true));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  const copy = tenet.copies[0]!;
+  const withOriginal = {
+    ...tenet,
+    copies: [
+      {
+        ...copy,
+        original_kbps: 9_500,
+        subtitle_tracks: [
+          {
+            id: 3,
+            codec: "hdmv_pgs_subtitle",
+            language: "fr",
+            title: null,
+            forced: false,
+            default: false,
+            hearing_impaired: false,
+            picture: true,
+            external: false,
+          },
+        ],
+      },
+    ],
+  };
+
+  test("offers the original where the copy's video can be copied, sized by its bitrate, never suggested", async () => {
+    const sent = signedIn([download("x1", MAC, "on_device")], {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: withOriginal }),
+      "POST /api/v1/conversions": () => ({ status: 200, body: { downloads: [] } }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    const original = await within(choose).findByRole("radio", { name: /^Original · 1080p/ });
+    // 9,500 + 160 kbit/s for 2½ hours.
+    expect(original.closest("label")!.textContent).toMatch(/^Original · 1080p10\.9\sGB$/);
+    expect(original.closest("label")!.textContent).not.toContain("Suggested");
+    expect((original as HTMLInputElement).checked).toBe(false);
+    // French subtitles are pictures, burned in: no original then.
+    await user.selectOptions(within(choose).getByLabelText("Subtitles"), "fr");
+    expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
+    await user.selectOptions(within(choose).getByLabelText("Subtitles"), "");
+    await user.click(within(choose).getByRole("radio", { name: /^Original/ }));
+    await user.click(within(choose).getByRole("button", { name: "Download" }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ size: "original" }),
+    );
+  });
+
+  test("leaves it out where the server says the video can't be copied", async () => {
+    signedIn([download("x1", MAC, "on_device")]);
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^1080p/ });
+    expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
+  });
+});
+
 // ---- A season ----
 
 const shows = { id: "l2", name: "TV Shows", kind: "shows" };

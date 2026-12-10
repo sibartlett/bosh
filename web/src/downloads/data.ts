@@ -6,11 +6,13 @@
 import { api, call } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
+import { languageCode } from "../names";
 import { deviceId } from "../profile";
+import { qualityName } from "../quality";
 import { deviceName } from "./device";
 import type { components } from "../schema";
 import type { Here } from "./collector";
-import type { Kept, Size } from "./kept";
+import type { Kept, Rung, Size } from "./kept";
 
 export type Download = components["schemas"]["DownloadView"];
 export type OtherDownload = components["schemas"]["OtherDownloadView"];
@@ -52,22 +54,50 @@ export const sayWhatItIs = (id = deviceId()) =>
   );
 
 /** The ladder, largest first. */
-export const LADDER: Size[] = ["1080p", "720p", "540p", "360p"];
+export const LADDER: Rung[] = ["1080p", "720p", "540p", "360p"];
 
-const lines: Record<Size, number> = { "1080p": 1080, "720p": 720, "540p": 540, "360p": 360 };
+const lines: Record<Rung, number> = { "1080p": 1080, "720p": 720, "540p": 540, "360p": 360 };
 
 /** Each size's video bitrate, in kbit/s: the server's ladder (transcoder-api's `default_video_kbps`). */
-const videoKbps: Record<Size, number> = { "1080p": 8000, "720p": 4000, "540p": 2000, "360p": 700 };
+const videoKbps: Record<Rung, number> = { "1080p": 8000, "720p": 4000, "540p": 2000, "360p": 700 };
 /** Stereo AAC's. */
 const audioKbps = 160;
 
-/** A size's file, estimated from its bitrate and the length, in bytes. */
-export function estimate(size: Size, durationMs: number): number {
-  return ((videoKbps[size] + audioKbps) * 1000 * (durationMs / 1000)) / 8;
+/** A size's file, estimated from its bitrate and the length, in bytes; the original's from its copy's video bitrate. */
+export function estimate(size: Size, durationMs: number, originalKbps?: number | null): number {
+  const video = size === "original" ? (originalKbps ?? 0) : videoKbps[size];
+  return ((video + audioKbps) * 1000 * (durationMs / 1000)) / 8;
+}
+
+/** The bytes `ms` more would take, at as many a millisecond as `bytes` made of `madeMs`; null where none is made. */
+export const likeMade = (bytes: number, madeMs: number, ms: number): number | null =>
+  madeMs > 0 && bytes > 0 ? (bytes / madeMs) * ms : null;
+
+/** A size as people read it: "Original", "1080p"; the original with its picture's size where known, "Original · 1080p". */
+export function sizeWords(size: Size, picture?: string | null): string {
+  if (size !== "original") return size;
+  return picture ? `${qualityName("original")} · ${picture}` : qualityName("original");
+}
+
+/** The copy's video copied as it is, where it can be: the server says so of the copy, and the subtitles asked for aren't pictures to burn in. */
+export function originalOffered(
+  copy:
+    | (Pick<components["schemas"]["CopyInfo"], "original_kbps"> & {
+        subtitle_tracks: Pick<components["schemas"]["SubtitleTrackInfo"], "language" | "picture" | "external">[];
+      })
+    | null,
+  subtitles: string,
+): boolean {
+  if (!copy?.original_kbps) return false;
+  if (!subtitles) return true;
+  // As the server matches them: "eng" and "en" are one language.
+  const wanted = languageCode(subtitles);
+  const inFile = copy.subtitle_tracks.filter((s) => s.language && languageCode(s.language) === wanted && !s.external);
+  return !inFile.length || inFile.some((s) => !s.picture);
 }
 
 /** The sizes a copy offers: none bigger than its picture (its lines as a 16:9 picture's), the smallest at least. */
-export function sizesFor(width: number | null | undefined, height: number | null | undefined): Size[] {
+export function sizesFor(width: number | null | undefined, height: number | null | undefined): Rung[] {
   if (!width || !height) return LADDER;
   const most = Math.max(height, Math.floor((width * 9) / 16));
   const fits = LADDER.filter((size) => lines[size] <= most);
@@ -75,8 +105,8 @@ export function sizesFor(width: number | null | undefined, height: number | null
 }
 
 /** The sizes this device decodes smoothly as H.264 MP4, as the browser says (Media Capabilities). */
-export async function smoothHere(): Promise<Set<Size>> {
-  const smooth = new Set<Size>();
+export async function smoothHere(): Promise<Set<Rung>> {
+  const smooth = new Set<Rung>();
   for (const size of LADDER) {
     const height = lines[size];
     try {
@@ -106,19 +136,19 @@ export async function smoothHere(): Promise<Set<Size>> {
  * name says: a phone 720p, else 1080p.
  */
 export function suggest(options: {
-  offered: Size[];
+  offered: Rung[];
   /** This device's screen's long side in real pixels; null for another device. */
   screen: number | null;
   /** The sizes this device decodes smoothly; null for another device. */
-  smooth: Set<Size> | null;
+  smooth: Set<Rung> | null;
   /** Free room on this device, in bytes, and the length, to count how many fit. */
   free: number | null;
   durationMs: number;
   /** Another device's name. */
   name?: string;
-}): Size {
+}): Rung {
   const { offered } = options;
-  const fit = (size: Size) => {
+  const fit = (size: Rung) => {
     if (options.screen === null) return lines[size] <= (/^(iPhone|Android)/.test(options.name ?? "") ? 720 : 1080);
     return lines[size] <= options.screen && (options.smooth?.has(size) ?? true);
   };

@@ -1254,6 +1254,32 @@ the native apps. Jellyfin's apps only download files as they are
   per episode. Offered are copies of one part, probed, with video, on
   this server; a copy at an address, of several parts or on another
   server isn't (yet), and a work takes its newest copy that is.
+- **The original** (`size: "original"`, decided by the owner, #490): the
+  copy's video as it is, only the audio converted to stereo AAC, in the
+  same MP4, ready in a minute or two where a conversion of the video
+  takes most of the film's length. Offered only where the video can be
+  copied and every browser plays it: one part, H.264 in 8 bits, SDR,
+  neither interlaced nor turned, and
+  no picture subtitle to burn in for this download (a text one comes
+  beside it as WebVTT, as ever). A work's copy says so
+  (`original_kbps`, the video's bitrate: the stream's, else the file's
+  less the other streams', else the file's size over its length), and
+  the client sizes it from that, as the ladder's from theirs; it may be
+  much larger than 1080p, and is never suggested. Asked for where it
+  can't be (a season's HEVC or HDR episode, a picture subtitle), the
+  download is the ladder's largest within the copy instead. So is one
+  whose copy can no longer be copied when its turn comes (its file
+  replaced since): its file and downloads are recorded at that size, and
+  where a file of that kind is there already, its downloads take that
+  one, as a download asked for then would. HEVC isn't
+  offered yet: Chrome on Windows and Firefox don't all play it.
+- **Its log lines**: as a conversion starts, the transcoder says what it
+  makes and with what, as a job's line does ("conversion started: video
+  copy h264→h264 1920x1080→1920x1080, audio truehd→aac 2ch", or, made
+  anew, `via h264_videotoolbox, on hardware (videotoolbox)` or `via
+  libx264, on the processor, preset fast`), and as it ends, how fast it
+  was, as a multiple of real time ("conversion done at 41.3× real
+  time").
 - **A download** is a record per profile: the device it's for (one of
   the account's that keeps downloads), what it is (copy, size, audio, subtitles), the file it
   shares, and its state: `queued` until its conversion starts,
@@ -1326,7 +1352,8 @@ the native apps. Jellyfin's apps only download files as they are
     profile's for a manager, so removing one can say what ends, the
     profile's own for the rest. A device's own `PUT`, saying what it is,
     is any profile's. Decided by the owner (#567).
-- **One file per kind**: a file is known by the copy, the size, the
+- **One file per kind**: a file is known by the copy, the size (the
+  original one of them), the
   audio track and any subtitle burned in. A second download of the same,
   for any profile or device, takes the existing file, or waits on the
   conversion already queued for it, raised to the higher class of the
