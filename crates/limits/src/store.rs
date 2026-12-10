@@ -65,6 +65,11 @@ impl Who {
     pub fn ceiling(&self) -> Option<Uuid> {
         self.main.filter(|m| m.id != self.profile && !m.admin).map(|m| m.id)
     }
+
+    /// Whether it's its account's main profile.
+    pub fn is_main(&self) -> bool {
+        self.main.is_some_and(|m| m.id == self.profile)
+    }
 }
 
 /// Profiles' limits. Cheap to clone.
@@ -160,10 +165,29 @@ impl ProfileLimits {
         Ok(())
     }
 
+    /// `profile`'s PIN was removed, in that transaction (`conn`): its
+    /// offline limit goes, unless an age limit still holds it back
+    /// (accounts.md#limits).
+    pub async fn pin_removed_in(&self, conn: &mut SqliteConnection, profile: Uuid) -> Result<(), LimitsError> {
+        let now = self.context.now_ms();
+        sqlx::query!(
+            "UPDATE profile_limits SET limits = json_set(limits, '$.offline_days', json('null')), updated = ?2
+             WHERE profile_id = ?1 AND json_type(limits, '$.age') IS NOT 'object'
+               AND json_type(limits, '$.offline_days') = 'integer'",
+            profile,
+            now
+        )
+        .execute(&mut *conn)
+        .await?;
+        Ok(())
+    }
+
     /// A new profile starts at its main profile's limits (none, for an
-    /// administrator's): called as the accounts part makes it, in its
-    /// transaction (`conn`). A profile's limits go with it, as its row
-    /// does (`ON DELETE CASCADE`).
+    /// administrator's), but with a new profile's download permissions
+    /// whatever the main profile's: it downloads on any device, and
+    /// neither sends downloads nor manages them (accounts.md#limits).
+    /// Called as the accounts part makes it, in its transaction (`conn`).
+    /// A profile's limits go with it, as its row does (`ON DELETE CASCADE`).
     pub async fn start_profile_in(
         &self,
         conn: &mut SqliteConnection,
@@ -177,7 +201,9 @@ impl ProfileLimits {
         let now = self.context.now_ms();
         sqlx::query!(
             "INSERT INTO profile_limits (profile_id, limits, updated)
-             SELECT ?1, limits, ?3 FROM profile_limits WHERE profile_id = ?2
+             SELECT ?1, json_set(limits, '$.downloads', json('true'), '$.download_devices', json('null'),
+                                 '$.send_downloads', json('false'), '$.manage_downloads', json('false')), ?3
+             FROM profile_limits WHERE profile_id = ?2
              ON CONFLICT (profile_id) DO UPDATE SET limits = excluded.limits, updated = excluded.updated",
             profile,
             main.id,
@@ -199,7 +225,8 @@ impl ProfileLimits {
             Some(main) => Some(self.of(main).await?),
             None => None,
         };
-        Ok((Effective::of(&own, ceiling.as_ref(), self.now()), Doing::of(&own, ceiling.as_ref())))
+        let (effective, doing) = (Effective::of(&own, ceiling.as_ref(), self.now()), Doing::of(&own, ceiling.as_ref()));
+        Ok(if who.is_main() { (effective.as_main(&own), doing.as_main(&own)) } else { (effective, doing) })
     }
 
     /// What applies to `who` now: nothing for an administrator; otherwise
@@ -213,7 +240,8 @@ impl ProfileLimits {
             Some(main) => Some(self.of(main).await?),
             None => None,
         };
-        Ok(Effective::of(&own, ceiling.as_ref(), self.now()))
+        let effective = Effective::of(&own, ceiling.as_ref(), self.now());
+        Ok(if who.is_main() { effective.as_main(&own) } else { effective })
     }
 }
 

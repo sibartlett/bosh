@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.profile_id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      v.name, d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id\n                    AND (v.id = d.device_id\n                         OR (d.device_id IS NULL AND v.keeps = 1 AND (d.collector = v.id OR d.collector IS NULL)))\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1 AND d.error IN ('conversion', 'copy_gone')))\n               ORDER BY d.profile_id, v.id",
+  "query": "SELECT p.id AS \"profile!: Uuid\", v.id AS \"device!: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"name!: String\", d.state, d.ready, d.fetched, d.ended, d.error, f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               JOIN profiles p ON p.account_id = d.account_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.remove = 0\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting')\n                      OR (d.state = 'failed' AND d.ended > ?1\n                          AND d.error IN ('conversion', 'copy_gone', 'gave_up', 'no_room')))\n               ORDER BY p.id, v.id",
   "describe": {
     "columns": [
       {
@@ -9,8 +9,8 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "downloads",
-            "name": "profile_id"
+            "table": "profiles",
+            "name": "id"
           }
         }
       },
@@ -26,15 +26,10 @@
         }
       },
       {
-        "name": "name",
+        "name": "name!: String",
         "ordinal": 2,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "download_devices",
-            "name": "name"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "state",
@@ -118,5 +113,5 @@
       true
     ]
   },
-  "hash": "ccd587daaa757afc218ee1c9e7ee9ac0132c0ca93a40b5fa150a9dac5849193c"
+  "hash": "e5ae6078e5857e34b03d7628078892b092b11474f357b137b11839e39f353aec"
 }

@@ -175,8 +175,9 @@ impl CatalogSees {
             tracing::warn!("casting can't read a profile's limits: {err}");
             limits::Effective {
                 access: catalog::Access::new(Some(Vec::new()), Vec::new()),
-                playing: limits::Playing { streams: 0, conversion: false, downloads: false },
+                playing: limits::Playing { streams: 0, conversion: false, downloads: false, offline_days: None },
                 live: limits::LiveAccess { watch: false, groups: Some(Vec::new()), record: false },
+                downloading: limits::Downloading { devices: Some(Vec::new()), send: false, manage: false },
             }
         })
     }

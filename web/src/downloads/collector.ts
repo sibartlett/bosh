@@ -18,7 +18,6 @@ import { OPEN, pathOf } from "./nudges";
 import { keepSubscribed, leavePush } from "./push";
 import {
   ART,
-  expired,
   forget,
   keep,
   keptBytes,
@@ -227,6 +226,26 @@ export function checkIn(): Promise<void> {
   return running;
 }
 
+/**
+ * The device's check-in. A device removed elsewhere (or forgotten) is
+ * unknown to the server: it says so again, as a new one, and checks in.
+ */
+async function checkedIn(device: string): Promise<CheckIn> {
+  const ask = () => call(api.GET("/api/v1/devices/{id}/downloads", { params: { path: { id: device } } }));
+  try {
+    return await ask();
+  } catch (error) {
+    if (!(error instanceof Failure && error.status === 404)) throw error;
+    await call(
+      api.PUT("/api/v1/devices/{id}", {
+        params: { path: { id: device } },
+        body: { name: deviceName(), keeps_downloads: true },
+      }),
+    );
+    return ask();
+  }
+}
+
 async function checkInOnce() {
   const mine = who;
   if (!mine) return;
@@ -236,7 +255,7 @@ async function checkInOnce() {
   if (me.account.id !== mine.account || me.profile.id !== mine.profile || who !== mine) return;
   // What was played offline, first.
   await sendPlayed(mine.profile);
-  const answer: CheckIn = await call(api.GET("/api/v1/devices/{id}/downloads", { params: { path: { id: device } } }));
+  const answer = await checkedIn(device);
   if (who !== mine) return;
   const kept = new Map((await keptOf(mine.profile)).map((k) => [k.id, k]));
   const told = new Set<string>();
@@ -256,17 +275,13 @@ async function checkInOnce() {
         toCollect.push(entry);
         break;
       case "keep":
-        if (mineHere?.state === "on_device" && !expired(mineHere)) {
-          mineHere.keepUntil = answer.keep_until;
+        if (mineHere?.state === "on_device") {
+          // Played on, its offline limit (if it ran out) counted again from now.
+          mineHere.keepUntil = playsUntil(answer);
           await keep(mineHere);
-        } else if (mineHere && expired(mineHere)) {
-          // Its time ran out before this check-in: it goes, and the server hears so.
-          await report(id, "expired");
-          await forget(id);
-        } else if (!mineHere || mineHere.state === "on_device") {
+        } else if (!mineHere) {
           // The server thinks it's here, but it isn't (the browser cleared the storage).
-          await report(id, "expired");
-          if (mineHere) await forget(id);
+          await report(id, "failed");
         }
         break;
       case "remove":
@@ -278,17 +293,25 @@ async function checkInOnce() {
         if (mineHere && mineHere.state !== "on_device") await forget(id);
     }
   }
-  // Kept here, but no longer the server's (canceled, or ended long ago): gone.
-  for (const [id, k] of kept) if (!told.has(id) && k.state !== "on_device") await forget(id);
+  // Kept here, but no longer the server's (canceled, its device forgotten, or ended long ago): gone.
+  for (const id of kept.keys()) if (!told.has(id)) await forget(id);
   if (who !== mine) return;
   await readHere(mine.profile);
   for (const entry of toCollect) {
     if (who !== mine) return;
-    await collect(mine, entry, answer.keep_until, kept.get(entry.download.id));
+    await collect(mine, entry, playsUntil(answer), kept.get(entry.download.id));
   }
   if (who !== mine) return;
   show({ collecting: null });
   await readHere(mine.profile);
+}
+
+/**
+ * Until when what's here plays: the profile's offline limit from this
+ * check-in, or, without one, as long as it's kept. (DL4c shows it.)
+ */
+function playsUntil(answer: CheckIn): number {
+  return answer.play_until ?? Number.MAX_SAFE_INTEGER;
 }
 
 /** Sends what `profile` played offline, the oldest 500 at a time. */
@@ -364,7 +387,7 @@ export async function leaveHere<T>(account: string | undefined, signOut: () => P
 }
 
 /** Tells the server what became of a download here; a refusal (already ended) is fine. */
-async function report(download: string, state: "on_device" | "removed" | "expired" | "failed") {
+async function report(download: string, state: "on_device" | "removed" | "failed") {
   await api
     .PUT("/api/v1/devices/{id}/downloads/{download}", {
       params: { path: { id: deviceId(), download } },
@@ -529,7 +552,7 @@ async function keepPicture(id: string, name: string, address: string | null): Pr
 
 /**
  * The person removed a download: canceled on the server (so it isn't
- * kept as expired), then reported gone from here.
+ * made again), then reported gone from here.
  */
 async function removedEverywhere(id: string) {
   await api.DELETE("/api/v1/conversions/{id}", { params: { path: { id } } }).catch(() => undefined);
@@ -537,7 +560,7 @@ async function removedEverywhere(id: string) {
 }
 
 /**
- * Download again or Try again: asked anew with its copy (unless that went),
+ * Try again: asked anew with its copy (unless that went),
  * size and device, and the subtitles kept with it where it was here; then
  * the ended one goes, and this device checks in.
  */
@@ -546,7 +569,14 @@ export async function askAgain(d: components["schemas"]["DownloadView"], kept: K
   const ask = (copy: string | undefined) =>
     call(
       api.POST("/api/v1/conversions", {
-        body: { works: [d.work], ...(copy ? { copy } : {}), size: d.size, device: d.device ?? "any", subtitles },
+        body: {
+          works: [d.work],
+          ...(copy ? { copy } : {}),
+          size: d.size,
+          device: d.device,
+          from: deviceId(),
+          subtitles,
+        },
       }),
     );
   // Its copy, unless that went (replaced, or gone from the library): then the server chooses.

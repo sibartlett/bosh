@@ -3,8 +3,8 @@
 //! that reads each message as the browser would: a device is told once
 //! when what it's waiting for is ready, grouped; nudged a quarter of an
 //! hour later, then not for hours; told nothing once it checks in; a
-//! download for one device tells that device alone, one for any device
-//! each of them until one takes it; a stalled collection is nudged; a
+//! download for one device tells whoever is subscribed on that device
+//! alone, until any profile checks in there; a stalled collection is nudged; a
 //! subscription the push service refuses is dropped; and no message
 //! names a title.
 
@@ -97,6 +97,8 @@ impl notifications::Transport for FakePushService {
 const PHONE: &str = "https://push.test/sam-phone";
 const LAPTOP: &str = "https://push.test/sam-laptop";
 const TABLET: &str = "https://push.test/alex-tablet";
+/// Robin's subscription, on a device of Sam's account.
+const ROBINS: &str = "https://push.test/robin";
 
 /// The downloads server with web push to the fake service, and Sam's
 /// phone and laptop and Alex's tablet each subscribed.
@@ -126,7 +128,7 @@ async fn pushing() -> (Server, FakePushService) {
     (s, fake)
 }
 
-/// Asks for the film at `size` for `device` (an id, or "any").
+/// Asks for the film at `size` for `device`, as Sam.
 async fn ask(s: &Server, size: &str, device: Value) {
     let body = json!({ "works": [s.work], "size": size, "device": device });
     let answer = s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
@@ -212,27 +214,32 @@ async fn a_device_is_told_once_its_downloads_are_ready_nudged_once_and_stopped_b
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_download_for_any_device_tells_each_until_one_takes_it() {
+async fn whoever_is_subscribed_on_a_device_is_told_of_its_downloads_and_any_profiles_check_in_stops_them() {
     let (s, fake) = pushing().await;
-    ask(&s, "720p", json!("any")).await;
+    // Robin, another of Sam's profiles, subscribed on the laptop too.
+    s.add_kid().await;
+    let body = json!({ "device": SAMS_LAPTOP, "subscription": fake.subscription(ROBINS, 4) });
+    let answer = s.send("kid", Method::POST, "/api/v1/notifications/push", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    s.clock.advance(MINUTE);
+    ask(&s, "720p", json!(SAMS_LAPTOP)).await;
     s.ready("sam").await;
     s.clock.advance(2 * MINUTE);
     assert_eq!(s.api.nudge().await, 2);
     let mut pushed: Vec<(String, String)> =
         fake.take().into_iter().map(|p| (p.endpoint, p.message["body"].as_str().unwrap().to_owned())).collect();
     pushed.sort();
+    let said = "1 download is ready for MacBook. Open Bosh to download it.".to_owned();
     assert_eq!(
         pushed,
-        [
-            (LAPTOP.to_owned(), "1 download is ready for MacBook. Open Bosh to download it.".to_owned()),
-            (PHONE.to_owned(), "1 download is ready for iPhone. Open Bosh to download it.".to_owned()),
-        ],
-        "Sam's devices alone, never Alex's"
+        [(ROBINS.to_owned(), said.clone()), (LAPTOP.to_owned(), said)],
+        "Sam's download, to both on the laptop, and to no other device"
     );
-    // The phone takes it: the laptop isn't nudged about it.
-    s.check_in("sam", SAMS_PHONE).await;
+    // Robin opens Bosh on the laptop, which collects Sam's too: no more.
+    s.check_in("kid", SAMS_LAPTOP).await;
     s.clock.advance(5 * 60 * MINUTE);
     assert_eq!(s.api.nudge().await, 0);
+    assert!(fake.take().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -265,7 +272,8 @@ async fn a_subscription_the_push_service_refuses_is_dropped() {
     let (s, fake) = pushing().await;
     fake.answer(PHONE, 410);
     fake.answer(LAPTOP, 500);
-    ask(&s, "720p", json!("any")).await;
+    ask(&s, "720p", json!(SAMS_PHONE)).await;
+    ask(&s, "720p", json!(SAMS_LAPTOP)).await;
     s.ready("sam").await;
     s.clock.advance(2 * MINUTE);
     assert_eq!(s.api.nudge().await, 0);
@@ -294,6 +302,11 @@ async fn only_the_accounts_own_devices_take_a_subscription_and_only_push_service
         let s = &s;
         async move { s.send(who, Method::POST, "/api/v1/notifications/push", Some(body), None).await.status() }
     };
+    // An app's device is told by no browser.
+    let tv = Uuid::from_u128(0xe);
+    s.downloads.app_device(crate::downloads::SAM.account, tv, "Infuse", "Apple TV").await.unwrap();
+    let body = json!({ "device": tv, "subscription": fake.subscription(PHONE, 1) });
+    assert_eq!(post("sam", body).await, StatusCode::NOT_FOUND);
     // Alex's tablet isn't Sam's.
     let body = json!({ "device": ALEXS_TABLET, "subscription": fake.subscription(PHONE, 1) });
     assert_eq!(post("sam", body).await, StatusCode::NOT_FOUND);
@@ -351,15 +364,26 @@ async fn a_key_sealed_with_another_secret_key_is_made_again_and_browsers_subscri
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_profile_that_may_no_longer_download_is_not_told() {
+async fn a_profile_that_no_longer_downloads_is_still_told_of_its_devices_downloads() {
     let (s, fake) = pushing().await;
+    s.add_kid().await;
+    let body = json!({ "device": SAMS_PHONE, "subscription": fake.subscription(ROBINS, 4) });
+    let answer = s.send("kid", Method::POST, "/api/v1/notifications/push", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    s.clock.advance(MINUTE);
+    let off = limits::Limits { downloads: false, ..limits::Limits::default() };
+    s.api.seer().limits().set(crate::downloads::SAMS_KID.profile, off).await.unwrap();
+    // Nor does it subscribe again.
+    let body = json!({ "device": SAMS_LAPTOP, "subscription": fake.subscription(ROBINS, 4) });
+    let answer = s.send("kid", Method::POST, "/api/v1/notifications/push", Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
     ask(&s, "720p", json!(SAMS_PHONE)).await;
     s.ready("sam").await;
-    let limits = limits::Limits { downloads: false, ..limits::Limits::default() };
-    s.api.seer().limits().set(crate::downloads::SAM.profile, limits).await.unwrap();
     s.clock.advance(2 * MINUTE);
-    assert_eq!(s.api.nudge().await, 0);
-    assert!(fake.take().is_empty());
+    assert_eq!(s.api.nudge().await, 2, "opening Bosh there collects Sam's");
+    let mut endpoints: Vec<String> = fake.take().into_iter().map(|p| p.endpoint).collect();
+    endpoints.sort();
+    assert_eq!(endpoints, [ROBINS.to_owned(), PHONE.to_owned()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

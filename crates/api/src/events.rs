@@ -188,6 +188,11 @@ pub enum EventType {
     /// collected, removed or failed; the list is asked for again
     /// (playback.md#converted-downloads).
     ConversionChanged,
+    /// Converted downloads in Activity's queue changed, for administrators
+    /// who see their profile in Activity (web.md#activity), as
+    /// `activity_session`: their ids, `downloads`. Activity asks for its
+    /// queue again.
+    ActivityDownloads,
 }
 
 impl EventType {
@@ -214,6 +219,7 @@ impl EventType {
             Self::ScheduleChanged => "schedule_changed",
             Self::PreviewsReady => "previews_ready",
             Self::ConversionChanged => "conversion_changed",
+            Self::ActivityDownloads => "activity_downloads",
         }
     }
 }
@@ -381,10 +387,22 @@ impl Event {
     /// Some of a profile's converted downloads changed: `conversion_changed`,
     /// to that profile alone.
     pub(crate) fn conversion_changed(changed: &playback::downloads::Changed) -> Self {
+        Self::downloads(EventType::ConversionChanged, Audience::Profile(changed.profile), changed)
+    }
+
+    /// The same change, for Activity's queue: `activity_downloads`, to the
+    /// administrators who see the profile there (`account` and `guarded`
+    /// as Activity's sessions).
+    pub(crate) fn activity_downloads(changed: &playback::downloads::Changed, audience: Audience) -> Self {
+        Self::downloads(EventType::ActivityDownloads, audience, changed)
+    }
+
+    /// An event of downloads that changed: their ids, `downloads`.
+    fn downloads(kind: EventType, audience: Audience, changed: &playback::downloads::Changed) -> Self {
         let mut data = Map::new();
         let ids: Vec<Value> = changed.downloads.iter().map(|id| Value::from(id.to_string())).collect();
         data.insert("downloads".to_owned(), Value::from(ids));
-        Self::new(EventType::ConversionChanged, Audience::Profile(changed.profile), data)
+        Self::new(kind, audience, data)
     }
 
     /// A profile's appearance or picture changed: `profile_changed`, to

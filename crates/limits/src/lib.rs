@@ -39,6 +39,11 @@ pub const LIBRARIES_AT_MOST: usize = 1000;
 pub const LIVE_GROUPS_AT_MOST: usize = 5000;
 /// The earliest birth year a birthday limit takes.
 pub const BORN_SINCE: u16 = 1900;
+/// The offline limits a profile's downloads may have, in days.
+pub const OFFLINE_DAYS: [u32; 5] = [1, 3, 7, 14, 30];
+/// The most devices "only on chosen devices" names: an account's devices
+/// at most.
+pub const CHOSEN_DEVICES_AT_MOST: usize = 64;
 
 /// A profile's limits, as an administrator or its account's main profile
 /// set them. The default is none: every library, any rating, no labels,
@@ -80,10 +85,29 @@ pub struct Limits {
     /// Whether it may add subtitles to copies: stored until subtitles can
     /// be added (playback.md#subtitles).
     pub subtitles: bool,
-    /// Whether it may download copies' files: as they are, in the
-    /// Jellyfin-compatible API, or converted, with conversion allowed too
-    /// (playback.md#converted-downloads).
+    /// Whether it may download copies' files to the device it's on: as
+    /// they are, in the Jellyfin-compatible API, or converted, with
+    /// conversion allowed too (playback.md#converted-downloads). On by
+    /// default.
     pub downloads: bool,
+    /// Where it downloads, with `downloads` on: null on any of the
+    /// account's devices that keep downloads, ones added later too; else
+    /// only these.
+    pub download_devices: Option<Vec<Uuid>>,
+    /// Whether it sends downloads to the account's other devices: only to
+    /// those `download_devices` allows.
+    pub send_downloads: bool,
+    /// Whether it manages the account's downloads and devices: sees and
+    /// removes every profile's downloads, renames and removes devices, and
+    /// says whether they remove downloads once watched. Never with a limit
+    /// on what it sees ([`Limits::limits_seeing`]), its own or its main
+    /// profile's.
+    pub manage_downloads: bool,
+    /// For a profile with an age limit or a PIN: how many days its
+    /// downloads play without their device reaching the server, one of
+    /// [`OFFLINE_DAYS`]; null for as long as they're kept
+    /// (playback.md#converted-downloads).
+    pub offline_days: Option<u32>,
 }
 
 impl Default for Limits {
@@ -102,7 +126,11 @@ impl Default for Limits {
             conversion: true,
             away_quality: AwayQuality::Original,
             subtitles: true,
-            downloads: false,
+            downloads: true,
+            download_devices: None,
+            send_downloads: false,
+            manage_downloads: false,
+            offline_days: None,
         }
     }
 }
@@ -247,6 +275,23 @@ impl AgeLimit {
 }
 
 impl Limits {
+    /// These limits with an account's main profile's download permissions
+    /// (accounts.md#limits): all of them while the account downloads at
+    /// all (`downloads`, the account's setting, an administrator's to
+    /// turn off), none while it doesn't; and never managing with a limit
+    /// on what it sees.
+    pub fn with_main_downloads(self) -> Self {
+        let on = self.downloads;
+        Self { download_devices: None, send_downloads: on, manage_downloads: on && !self.limits_seeing(), ..self }
+    }
+
+    /// Whether these limit what the profile sees: an age limit, libraries,
+    /// or labels hidden or shown. Such a profile never manages the
+    /// account's downloads (accounts.md#limits).
+    pub fn limits_seeing(&self) -> bool {
+        self.age.is_some() || self.libraries.is_some() || !self.hidden.is_empty() || !self.shown.is_empty()
+    }
+
     /// Whether every field can be used, as of `now` (a birthday can't be
     /// in the future).
     pub fn check(&self, now: Month) -> Result<(), Invalid> {
@@ -283,6 +328,15 @@ impl Limits {
         }
         if !(1..=STREAMS_AT_MOST).contains(&self.streams) {
             return Err(invalid("streams", "limits.invalid.streams"));
+        }
+        if self.offline_days.is_some_and(|days| !OFFLINE_DAYS.contains(&days)) {
+            return Err(invalid("offline_days", "limits.invalid.offlineDays"));
+        }
+        if self.download_devices.as_ref().is_some_and(|d| d.len() > CHOSEN_DEVICES_AT_MOST) {
+            return Err(invalid("download_devices", "limits.invalid.downloadDevices"));
+        }
+        if self.manage_downloads && self.limits_seeing() {
+            return Err(invalid("manage_downloads", "limits.invalid.manageWithLimits"));
         }
         Ok(())
     }
@@ -379,7 +433,6 @@ impl Limits {
             ("conversion", self.conversion && !ceiling.conversion),
             ("away_quality", self.away_quality.rank() > ceiling.away_quality.rank()),
             ("subtitles", self.subtitles && !ceiling.subtitles),
-            ("downloads", self.downloads && !ceiling.downloads),
             ("live_tv", self.live_tv.watch && !ceiling.live_tv.watch),
             ("live_tv", self.live_tv.record && !ceiling.live_tv.record),
         ];
@@ -399,11 +452,32 @@ pub struct Playing {
     pub conversion: bool,
     /// Whether copies' files may be downloaded.
     pub downloads: bool,
+    /// How many days its downloads play without their device reaching
+    /// the server; `None` for as long as they're kept.
+    pub offline_days: Option<u32>,
 }
 
 impl Default for Playing {
     fn default() -> Self {
-        Self { streams: STREAMS, conversion: true, downloads: true }
+        Self { streams: STREAMS, conversion: true, downloads: true, offline_days: None }
+    }
+}
+
+/// Whether an offline limit of `own` days plays longer than `top`'s
+/// (`None`: as long as they're kept).
+fn offline_past(own: Option<u32>, top: Option<u32>) -> bool {
+    match (own, top) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(own), Some(top)) => own > top,
+    }
+}
+
+/// The tighter of two offline limits (`None`: as long as they're kept).
+fn offline_within(own: Option<u32>, top: Option<u32>) -> Option<u32> {
+    match (own, top) {
+        (Some(own), Some(top)) => Some(own.min(top)),
+        (own, top) => own.or(top),
     }
 }
 
@@ -415,6 +489,10 @@ pub struct Doing {
     pub streams: u32,
     pub conversion: bool,
     pub downloads: bool,
+    pub send_downloads: bool,
+    pub manage_downloads: bool,
+    /// Days its downloads play offline; `None` for as long as they're kept.
+    pub offline_days: Option<u32>,
     pub away: bool,
     away_quality: u8,
     pub subtitles: bool,
@@ -428,6 +506,9 @@ impl Doing {
             streams: u32::MAX,
             conversion: true,
             downloads: true,
+            send_downloads: true,
+            manage_downloads: true,
+            offline_days: None,
             away: true,
             away_quality: AwayQuality::Original.rank(),
             subtitles: true,
@@ -441,12 +522,33 @@ impl Doing {
         Self {
             streams: ceiling.map_or(own.streams, |c| own.streams.min(c.streams)),
             conversion: both(|l| l.conversion),
+            // The main profile's `downloads` is the account's: all of its
+            // profiles' within it.
             downloads: both(|l| l.downloads),
+            send_downloads: own.send_downloads && both(|l| l.downloads),
+            manage_downloads: own.manage_downloads
+                && both(|l| l.downloads)
+                && !own.limits_seeing()
+                && ceiling.is_none_or(|c| !c.limits_seeing()),
+            offline_days: offline_within(own.offline_days, ceiling.and_then(|c| c.offline_days)),
             away: both(|l| l.away),
             away_quality: ceiling
                 .map_or(own.away_quality.rank(), |c| own.away_quality.rank().min(c.away_quality.rank())),
             subtitles: both(|l| l.subtitles),
             live_tv: LiveTv { watch: both(|l| l.live_tv.watch), record: both(|l| l.live_tv.record) },
+        }
+    }
+
+    /// As the account's main profile has it: downloading to any device,
+    /// sending and managing are all its while the account downloads,
+    /// managing unless a limit on what it sees holds it back.
+    pub fn as_main(self, own: &Limits) -> Self {
+        let main = own.clone().with_main_downloads();
+        Self {
+            downloads: main.downloads,
+            send_downloads: main.send_downloads,
+            manage_downloads: main.manage_downloads,
+            ..self
         }
     }
 
@@ -456,6 +558,9 @@ impl Doing {
         self.streams > than.streams
             || gained(self.conversion, than.conversion)
             || gained(self.downloads, than.downloads)
+            || gained(self.send_downloads, than.send_downloads)
+            || gained(self.manage_downloads, than.manage_downloads)
+            || offline_past(self.offline_days, than.offline_days)
             || gained(self.away, than.away)
             || self.away_quality > than.away_quality
             || gained(self.subtitles, than.subtitles)
@@ -471,6 +576,33 @@ pub struct Effective {
     pub access: Access,
     pub playing: Playing,
     pub live: LiveAccess,
+    pub downloading: Downloading,
+}
+
+/// Where a profile downloads, and whether it sends downloads and manages
+/// the account's (accounts.md#limits); whether it downloads at all is
+/// [`Playing::downloads`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Downloading {
+    /// The devices it downloads to; `None` for any of the account's.
+    pub devices: Option<Vec<Uuid>>,
+    /// It sends downloads to the account's other devices.
+    pub send: bool,
+    /// It manages the account's downloads and devices.
+    pub manage: bool,
+}
+
+impl Default for Downloading {
+    fn default() -> Self {
+        Self { devices: None, send: true, manage: true }
+    }
+}
+
+impl Downloading {
+    /// Whether it downloads to `device`, given it downloads at all.
+    pub fn to(&self, device: Uuid) -> bool {
+        self.devices.as_ref().is_none_or(|devices| devices.contains(&device))
+    }
 }
 
 /// What a profile sees of Live TV, its own limits within its main
@@ -512,7 +644,12 @@ fn within_ids(own: Option<&Vec<Uuid>>, top: Option<&Vec<Uuid>>) -> Option<Vec<Uu
 impl Effective {
     /// No limits: an administrator's.
     pub fn none() -> Self {
-        Self { access: Access::everything(), playing: Playing::default(), live: LiveAccess::default() }
+        Self {
+            access: Access::everything(),
+            playing: Playing::default(),
+            live: LiveAccess::default(),
+            downloading: Downloading::default(),
+        }
     }
 
     /// `own` within `ceiling`, in `now`.
@@ -529,9 +666,28 @@ impl Effective {
         let playing = Playing {
             streams: ceiling.map_or(own.streams, |c| own.streams.min(c.streams)),
             conversion: own.conversion && ceiling.is_none_or(|c| c.conversion),
+            // The main profile's is the account's: every profile's within it.
             downloads: own.downloads && ceiling.is_none_or(|c| c.downloads),
+            offline_days: offline_within(own.offline_days, ceiling.and_then(|c| c.offline_days)),
         };
-        Self { access: Access::new(libraries, rules), playing, live }
+        let limited = own.limits_seeing() || ceiling.is_some_and(Limits::limits_seeing);
+        let downloading = Downloading {
+            devices: own.download_devices.clone(),
+            send: own.send_downloads && playing.downloads,
+            manage: own.manage_downloads && playing.downloads && !limited,
+        };
+        Self { access: Access::new(libraries, rules), playing, live, downloading }
+    }
+
+    /// As the account's main profile, `own` its limits, has it: it
+    /// downloads to any device, sends, and manages while the account
+    /// downloads at all, managing unless a limit on what it sees holds it
+    /// back ([`Limits::with_main_downloads`]).
+    pub fn as_main(mut self, own: &Limits) -> Self {
+        let main = own.clone().with_main_downloads();
+        self.playing.downloads = main.downloads;
+        self.downloading = Downloading { devices: None, send: main.send_downloads, manage: main.manage_downloads };
+        self
     }
 }
 

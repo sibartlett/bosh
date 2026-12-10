@@ -508,19 +508,35 @@ impl Accounts {
             .collect())
     }
 
+    /// The ids of `account`'s profiles.
+    pub async fn profile_ids(&self, account: Uuid) -> Result<Vec<Uuid>, AccountsError> {
+        Ok(sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM profiles WHERE account_id = ?1"#, account)
+            .fetch_all(self.inner.db.read())
+            .await?)
+    }
+
     /// Who sees `profile`'s sessions in Activity besides members' accounts'
     /// administrators: `None` when any administrator does (a member's
     /// account), else its own account and the owner's. `Err(NotFound)` for
     /// a profile that isn't there.
     pub async fn activity_audience(&self, profile: Uuid) -> Result<ActivityAudience, AccountsError> {
-        let accounts = self.accounts_where(None).await?;
-        let account =
-            accounts.iter().find(|a| a.profiles.iter().any(|p| p.id == profile)).ok_or(AccountsError::NotFound)?;
-        let owner = accounts.iter().flat_map(|a| &a.profiles).find(|p| p.role == Role::Owner).map(|p| p.id);
+        // One small read: it's asked for at each session's and download's
+        // change.
+        let row = sqlx::query!(
+            r#"SELECT p.account_id AS "account!: Uuid",
+                      EXISTS (SELECT 1 FROM profiles a WHERE a.account_id = p.account_id AND a.role IN (1, 2))
+                          AS "guarded!: bool",
+                      (SELECT o.id FROM profiles o WHERE o.role = 1 LIMIT 1) AS "owner?: Uuid"
+               FROM profiles p WHERE p.id = ?1"#,
+            profile
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .ok_or(AccountsError::NotFound)?;
         Ok(ActivityAudience {
-            account: account.id,
+            account: row.account,
             // No owner (not set up yet): its own account alone.
-            guarded: account.has_administrator().then(|| owner.unwrap_or(Uuid::nil())),
+            guarded: row.guarded.then(|| row.owner.unwrap_or(Uuid::nil())),
         })
     }
 

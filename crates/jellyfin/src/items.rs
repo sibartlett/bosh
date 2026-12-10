@@ -1829,7 +1829,7 @@ pub(crate) async fn build(
                 let duration = durations.get(&work.id).copied().or(row.duration);
                 item.kind = "Episode";
                 item.media_type = "Video";
-                item.can_download = caller.limits.playing.downloads && episode.here();
+                item.can_download = caller.downloads() && episode.here();
                 item.index_number = row.number;
                 item.index_number_end = episode.end;
                 item.parent_index_number = Some(row.season_number);
@@ -1859,7 +1859,7 @@ pub(crate) async fn build(
                 let duration = durations.get(&work.id).copied();
                 item.kind = "Movie";
                 item.media_type = "Video";
-                item.can_download = caller.limits.playing.downloads;
+                item.can_download = caller.downloads();
                 item.original_title = facts.and_then(|f| f.original_title.clone()).filter(|t| *t != work.title);
                 item.premiere_date = premiere(facts.and_then(|f| f.date.as_deref()));
                 item.run_time_ticks = duration.map(|d| d * TICKS_PER_MS);

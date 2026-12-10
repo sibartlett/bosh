@@ -51,6 +51,10 @@ impl ProfileLimitsSink for Recorder {
     fn sees_more<'a>(&'a self, _: Uuid, _: Uuid) -> LimitsFuture<'a, bool> {
         Box::pin(std::future::ready(Ok(*self.more.lock().unwrap())))
     }
+
+    fn pin_removed<'a>(&'a self, _: &'a mut SqliteConnection, _: Uuid) -> LimitsFuture<'a, ()> {
+        Box::pin(std::future::ready(Ok(())))
+    }
 }
 
 struct Setup {

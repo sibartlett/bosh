@@ -1212,9 +1212,10 @@ version 1, as files as they are; the web client, as converted downloads
 ([web.md](web.md#offline-downloads)); and the
 server's native apps from phase 6.
 
-- **Version 1**: a profile whose limits allow downloads
-  ([accounts.md](accounts.md#limits); off by default for members) can
-  download a copy's file as it is through `/Items/{id}/Download` in the
+- **Version 1**: a profile whose limits allow downloads on the app's
+  device (any device, or a chosen list that includes it;
+  [accounts.md](accounts.md#limits), [jellyfin.md](jellyfin.md#downloads))
+  can download a copy's file as it is through `/Items/{id}/Download` in the
   Jellyfin-compatible API, which Swiftfin and Findroid use to keep files
   offline. The address is keyed
   ([api.md](api.md#media-addresses)), lasts 24 hours, takes `Range` so a
@@ -1234,8 +1235,9 @@ server's native apps from phase 6.
 Downloading smaller makes a copy small enough to keep on a phone or
 tablet, for a flight or a weak connection, where the profile's limits
 allow both downloads and conversion ([accounts.md](accounts.md#limits)).
-A download is asked for on any device and collected by the one it's for,
-which keeps and manages it until it's removed, with progress made
+A download is asked for on one device, for itself or for another of the
+account's where the profile may start downloads from another device, and collected by the one
+it's for, which keeps and manages it until it's removed, with progress made
 offline sent back. The server half is built, for the web client first
 (its half: [web.md](web.md#offline-downloads)), then
 the native apps. Jellyfin's apps only download files as they are
@@ -1253,39 +1255,51 @@ the native apps. Jellyfin's apps only download files as they are
   this server; a copy at an address, of several parts or on another
   server isn't (yet), and a work takes its newest copy that is.
 - **A download** is a record per profile: the device it's for (one of
-  the account's that keeps downloads, or any of them: the first to check
-  in takes it), what it is (copy, size, audio, subtitles), the file it
+  the account's that keeps downloads), what it is (copy, size, audio, subtitles), the file it
   shares, and its state: `queued` until its conversion starts,
   `converting` (with progress), `ready` once the file is in
   `conversions/`, `collecting` from the device's first chunk,
   `on_device` once the device says it has the whole file and checked it,
   `waiting` for its device after
   its file went before it was collected (made again when the device
-  next checks in), or `failed` with why (`conversion`, `copy_gone`,
-  `not_allowed`, `device`). It records when it was asked, ready,
+  next checks in), or `failed` with why (`conversion`; `gave_up`, its
+  conversion tried again for about 3 days, the transcoder away, say;
+  `no_room`, a file the data folder's disk can't hold; `copy_gone`;
+  `not_allowed`; `device`, its device couldn't collect it or lost it).
+  It records when it was asked, ready,
   collected, last seen on the device, and when its device last asked
   for a chunk and how far it has got, which tell a collection that
-  stalled. There's no `expired` (planned, DL4b: it was a download on a
-  device that hadn't checked in for 30 days; those already `expired`
-  are kept 30 days from when they ended, as `failed` ones are, then
-  removed).
+  stalled. There's no `expired`: those a version before had are `failed`
+  (`device`), kept 30 days from when they ended, then removed.
 - **Devices** are the browsers (later, native apps) an account uses,
   each with a name the person sees ("iPhone, Safari") and whether it
   can keep downloads, as it says; up to 64 an account, one unseen for a
-  year with nothing waiting for it forgotten (planned, DL4b; was 30
-  days). Only those that can are targets, and only they take a download
-  for any device. Each check-in records when it was last seen.
-  - **Removing one** (planned, DL4b): the person forgets one of their
+  year with nothing waiting for it on the server forgotten, with what it
+  held (its profiles told), and one unseen for 30 days with no downloads
+  at all sooner, unless the person named it or chose for it to remove
+  downloads once watched. Only those that can are targets. Each check-in records when it was last seen.
+  A Jellyfin app's device is one of them too, marked as an app's
+  (`kind: "app"`, with the app's name in `app`): it keeps its own files
+  as they are, so it's never a target, never checks in or collects a
+  converted download and isn't pushed to; it's recorded as the app is
+  heard from, can be chosen for a profile's downloads, renamed and
+  removed like the rest, and forgotten only after a year unseen
+  ([jellyfin.md](jellyfin.md#downloads)).
+  - **Removing one**: the person forgets one of their
     devices (`DELETE /api/v1/devices/{id}`). Its downloads end, those
     under way canceled and those on it told to go: a forgotten device
     that checks in again is told to remove what it has, and is added
-    again as a new device.
-  - **Remove downloads once watched** (planned, DL4b): a choice per
+    again as a new device (its own name, nothing removed once watched).
+    Those still to be told are kept as long as an unseen device is.
+  - **Remove downloads once watched**: a choice per
     device, off unless set (`PATCH /api/v1/devices/{id}` with
-    `{ "remove_watched": true }`), given at each check-in. The device
-    removes a download played to where it counts as watched, and
-    reports it removed.
-  - **A name the person chose** (planned, DL4b): the person can rename
+    `{ "remove_watched": true }`), given at each check-in with where
+    each download counts as watched (`watched_from`: its credits, or 90 %
+    of its length). The device
+    removes a download played to there, and
+    reports it removed; one it played offline past there, as it sends
+    what it played, is also asked to be removed at its next check-in.
+  - **A name the person chose**: the person can rename
     any of their devices (`PATCH /api/v1/devices/{id}` with `{ "name" }`,
     1 to 40 characters, spaces run together; `null` goes back to the
     device's own). The server keeps it apart from the name the device
@@ -1294,6 +1308,23 @@ the native apps. Jellyfin's apps only download files as they are
     give both and when each was last seen, so two with the same name are
     told apart by when each last opened Bosh until one is renamed
     ([DESIGN.md](../DESIGN.md#downloads)).
+  - **Who changes them**: renaming, removing and "remove downloads once
+    watched" are for a profile that may manage everyone's downloads, one
+    of its three download permissions
+    ([accounts.md](accounts.md#limits)): the account's main profile
+    unless downloads are off for the whole account, another when its
+    limits say, never one with any limit on what it sees (an age limit,
+    library limits or label limits).
+    The server refuses them to the rest with 403 (`not_manager`), and
+    `GET /api/v1/devices` says whether this profile manages
+    (`may_manage`), whether it starts downloads from another device
+    (`may_send`), and, for each device, whether it downloads there
+    (`may_download`), so the client offers only what it may. Each
+    device's `downloads` count what's on it or coming to it by profile
+    (the profile's id, name, count and bytes, no titles): every
+    profile's for a manager, so removing one can say what ends, the
+    profile's own for the rest. A device's own `PUT`, saying what it is,
+    is any profile's. Decided by the owner (#567).
 - **One file per kind**: a file is known by the copy, the size, the
   audio track and any subtitle burned in. A second download of the same,
   for any profile or device, takes the existing file, or waits on the
@@ -1329,17 +1360,52 @@ the native apps. Jellyfin's apps only download files as they are
   its size ("Heat (1995) - 720p.mp4"). It fetches in ranges, checks each
   chunk against its hash, and reports the download `on_device`; then the
   key opens nothing. A download on a device stays there until it's
-  removed: by the person, with its device, or by a change in access,
-  each carried out at the device's next check-in (planned, DL4b; it was
-  kept 30 days from its last check-in).
-- **The offline limit** (planned, DL4b): a profile with an age limit or
-  a PIN may have one in its limits (`offline_days`, 1 to 30; none unless
-  set, [accounts.md](accounts.md#limits); removing the PIN of a profile
-  without an age limit clears it). Each check-in then gives the
-  device, for that profile's downloads, until when they play (that many
-  days from the check-in); past it, they stay but don't play until the
-  device checks in again. Without one, they play for as long as they're
-  kept.
+  removed: by the person, with its device, by a change in access, or
+  once watched where its device says so, each carried out at the
+  device's next check-in. One the browser lost on its own is reported
+  `failed` (`device`), so the person sees it and can ask again.
+- **A device collects for every profile of its account** (decided by the
+  owner, #567): a check-in by any of the account's profiles also covers
+  the others' downloads meant for that device (`others`), each with its
+  profile's id, its work, its size, what to do, its file to collect,
+  `watched_from` and its own profile's `play_until`, and no title: the
+  device keeps each for its profile and shows it only to it. Each is
+  judged by its own profile's limits, whoever checks in. From another
+  profile's session the device reports one only `on_device` (and its
+  progress); `failed` and `removed` are for its own profile's session,
+  or a manager's (403 `not_yours` otherwise), so a check-in by another
+  profile never ends it. Every profile collects so, one with an age
+  limit included: the per-profile view is the control, and files in a
+  browser's storage aren't hidden from someone with its developer
+  tools, as they never were where profiles share a browser. The
+  check-in also gives the bytes the other profiles' downloads take
+  there, or will once collected, those on it waiting to be removed
+  included (`others_bytes`, one total), for the device's count of its
+  space.
+- **Where a profile downloads** (decided by the owner, #567): its limits
+  say whether it downloads to a device (on any of the account's, a
+  device added later included; only on chosen ones; or none), and
+  whether it may start downloads from another device, one ask for
+  another of the account's devices ([accounts.md](accounts.md#limits)). An ask names the device it's for
+  (`device`) and the one it comes from (`from`, the client's word: a
+  guide for the household, as the rest of the per-profile view is, not
+  a lock).
+  For the device it comes from, the profile must download there; for
+  another, it must start downloads from another device and download
+  there too. Otherwise the
+  server answers 403: `not_there` (it doesn't download to that device)
+  or `not_sent` (it may not start downloads from another device); a profile that
+  doesn't download at all gets `not_found`. Downloads asked before a
+  change stay, judged at each check-in by the profile's limits as
+  ever. There's no "any device" download: each is for one device.
+- **The offline limit**: a profile with an age limit or
+  a PIN may have one in its limits (`offline_days`: 1, 3, 7, 14 or 30;
+  none unless set, [accounts.md](accounts.md#limits); removing the PIN of a
+  profile without an age limit clears it). Each check-in then
+  gives the device, for that profile's downloads, until when they play
+  (`play_until`, that many days from the check-in); past it, they stay
+  but don't play until the device checks in again. Without one
+  (`play_until` null), they play for as long as they're kept.
 - **Played offline**: the device sends what was played
   (`POST /api/v1/devices/{id}/played`, up to 500 at once), each with
   when; it's kept where it's newer than what the server has (the newer
@@ -1350,8 +1416,9 @@ the native apps. Jellyfin's apps only download files as they are
   ([notifications.md](notifications.md#downloads-by-web-push), web push
   brought forward for these kinds alone): once what it waits for is
   made, again if it's still not collected or a collection stalls (at
-  most once every 3 hours), and nothing once it checks in. A download
-  for any device tells each that keeps downloads until one takes it.
+  most once every 3 hours), and nothing once it checks in. Whoever is subscribed on the device is
+  told, of every profile's downloads for it (counts, no titles), and a
+  check-in there by any of the account's profiles stops it.
 - **Limits**: each profile up to 20 not yet on a device or ended at
   once; past it, a new one answers `limit_reached`. `on_device` ones
   don't count, so a season can live on a phone.
@@ -1377,9 +1444,11 @@ the native apps. Jellyfin's apps only download files as they are
   gets `not_found`, the download fails with `not_allowed`, and its
   device is told to remove it.
 - **API**: `POST /api/v1/conversions` (works or a copy, its size,
-  audio, subtitles, `device`), `GET` the profile's own with their state
-  and progress, `DELETE` one (or, once on a device, ask the device to
-  remove it); `/devices/…` for devices, check-ins, reports and what was
+  audio, subtitles, `device`, `from`), `GET` the profile's own with
+  their state and progress, and for a manager every other profile's of
+  the account too (`others`, each with its title and its profile's
+  name), `DELETE` one (or, once on a device, ask the device to remove
+  it), the profile's own or, for a manager, any of the account's; `/devices/…` for devices, check-ins, reports and what was
   played offline; `/downloads/{key}/…` for the keyed files;
   `conversion_changed` on the event stream.
 - **Not in backups**, being made again on request.
@@ -1392,12 +1461,11 @@ the native apps. Jellyfin's apps only download files as they are
     when their device next checks in. So a phone left in a drawer doesn't
     hold a file for ever, and still gets it once it's back. A file's age
     is its newest ready download's: one that joined it later has its own
-    7 days. One for any of the account's devices is any device's again,
-    as the device that took it may not come back. A `collecting` one
+    7 days. A `collecting` one
     whose device has fetched nothing for 7 days is the same: its file
     goes (unless another download holds it) and it becomes `waiting`,
     made again when the device next checks in, so a file never waits on
-    a device that may not come back (planned, DL4b).
+    a device that may not come back.
   - **The budget** for `conversions/` (Settings → Playback: 1 GB to
     100 TB, 50 GB unless set or set back with null). Before a conversion starts, it's measured
     at its size's bitrate and stereo AAC's 192 kbit/s for the copy's
@@ -1417,13 +1485,16 @@ the native apps. Jellyfin's apps only download files as they are
     starts only if its file (guessed as above, never more than the copy's
     own size) would leave the disk above that, and a finished one is taken
     only if it does. While it waits, Activity → Tasks says what for
-    (`disk_space`, or `space_for_downloads` for the budget).
+    (`disk_space`, or `space_for_downloads` for the budget). A file the
+    disk can't hold even with every other converted file gone would wait
+    for good, holding its person's turn: once that has lasted a day, it
+    fails (`no_room`), and the person's next goes ahead.
   - **Ended records**: a download `failed` is listed for 30 days after it
-    ended, then removed. One the person removed, still to be removed from
-    a device, waits for that device's next check-in, and goes with the
-    device if it's forgotten. An `on_device` download stays as long as
-    its device is known; there's no time limit on it (planned, DL4b; it
-    was `expired` after 30 days without a check-in). Its profile is told
+    ended, then removed, whether or not its device still has it to
+    remove. One the person removed from a device waits for that device's
+    next check-in, and goes with the device if it's forgotten; one
+    canceled before it got there goes at once. An `on_device` download stays as long as
+    its device is known; there's no time limit on it. Its profile is told
     by `conversion_changed`.
   - Files in `conversions/` that no file row names (a crash's) are
     removed too.
@@ -1433,9 +1504,13 @@ the native apps. Jellyfin's apps only download files as they are
   `collecting`, `waiting`), the oldest asked first, with who asked, what,
   which device (its name, chosen or its own, and when it was last seen,
   to tell two of one name apart), its state and how far it got, for the
-  profiles Activity shows the viewer. The web client shows it as Activity → Downloads
+  profiles Activity shows the viewer, who are told of each change by
+  `activity_downloads` on the event stream, as for sessions
+  ([api.md](api.md#events)). The web client shows it as Activity → Downloads
   ([web.md](web.md#activity)), and the budget's field in Settings →
-  Playback ([web.md](web.md#administration)).
+  Playback ([web.md](web.md#administration)). Tasks names the jobs
+  "Converting downloads" (`playback.downloads`) and "Clearing up
+  downloads" (`playback.downloads_clear_up`).
 
 ## Music
 

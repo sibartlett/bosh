@@ -164,8 +164,12 @@ export function noLimits(): Limits {
     away: true,
     away_quality: "original",
     conversion: true,
-    downloads: false,
+    downloads: true,
+    download_devices: null,
+    send_downloads: false,
+    manage_downloads: false,
     hidden: [],
+    offline_days: null,
     libraries: null,
     live_groups: null,
     live_tv: { record: true, watch: true },
@@ -210,6 +214,8 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   if (qualityRank(own.away_quality) > qualityRank(top.away_quality)) out.away_quality = top.away_quality;
   out.subtitles = own.subtitles && top.subtitles;
   out.downloads = own.downloads && top.downloads;
+  // No profile manages downloads under a limit on what it sees, its main profile's included.
+  if (top.age || top.libraries || top.hidden.length || top.shown.length) out.manage_downloads = false;
   out.live_tv.watch = own.live_tv.watch && top.live_tv.watch;
   out.live_tv.record = own.live_tv.record && top.live_tv.record;
   return out;

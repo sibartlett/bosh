@@ -3,7 +3,9 @@
 //!
 //! - **The grace period**: a file nobody has collected goes
 //!   [`GRACE_MS`] after it's ready, its downloads `waiting` for their
-//!   device, which has it made again when it next checks in.
+//!   device, which has it made again when it next checks in. A collection
+//!   that stalled as long is the same: its download `waiting`, its file
+//!   gone unless another download holds it.
 //! - **The budget**: `conversions/` holds at most what Settings → Playback
 //!   says (50 GB unless set). A conversion that would go past it first
 //!   evicts the oldest file no device is collecting, its downloads
@@ -11,8 +13,12 @@
 //! - **Disk space**: below the data folder's first threshold, new
 //!   conversions wait; below the second, one under way stops
 //!   (ops.md#disk-space).
-//! - **Ended records**: a download `expired` or `failed` is removed
-//!   [`ENDED_KEPT_MS`] after it ended.
+//! - **Ended records**: a download `failed` is removed [`ENDED_KEPT_MS`]
+//!   after it ended. One on a device stays as long as the device is known:
+//!   a device unseen for a year with nothing waiting for it is forgotten,
+//!   with what it held (one with no downloads, its own name and choices,
+//!   after 30 days); one removed, its downloads still to be told to go,
+//!   as long.
 //!
 //! A file being fetched (a chunk asked for in the last [`FETCHING_MS`]) is
 //! never evicted by either.
@@ -25,7 +31,7 @@ use db::DbError;
 use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
-use super::{Downloads, KEPT_ON_DEVICE_MS, KEY_LASTS_MS};
+use super::{Downloads, FORGET_DEVICE_MS, KEY_LASTS_MS};
 use crate::machine;
 
 /// The job that clears up `conversions/` and ended downloads.
@@ -33,9 +39,9 @@ pub const CLEAR_UP: &str = "playback.downloads_clear_up";
 /// How often it runs.
 const CLEAR_UP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// How long a file nobody has collected is kept after it's ready.
-pub const GRACE_MS: i64 = 7 * 24 * 60 * 60 * 1000;
-/// How long a download that ended (`expired` or `failed`) is listed.
-pub const ENDED_KEPT_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+pub const GRACE_MS: i64 = 7 * super::DAY_MS;
+/// How long a download that failed is listed.
+pub const ENDED_KEPT_MS: i64 = 30 * super::DAY_MS;
 /// A collection is under way while its device asked for a chunk this
 /// recently: as long as a key lasts.
 const FETCHING_MS: i64 = KEY_LASTS_MS;
@@ -49,8 +55,11 @@ pub struct Cleared {
     pub files: usize,
     /// Ended downloads removed.
     pub ended: usize,
-    /// Downloads on a device that went quiet, expired.
-    pub expired: usize,
+    /// Collections that stalled, to be made again.
+    pub stalled: usize,
+    /// Devices forgotten: unseen for a year, or for 30 days with no
+    /// downloads.
+    pub devices: usize,
 }
 
 /// Room on the data folder's disk for converted downloads.
@@ -64,12 +73,14 @@ pub(super) enum Room {
 }
 
 impl Downloads {
-    /// Clears up: files past the grace period, `conversions/` kept to its
-    /// budget (lowered since the last conversion), downloads on a device
-    /// that went quiet, ended downloads past [`ENDED_KEPT_MS`], rows no
-    /// download needs, and files in `conversions/` no row names.
+    /// Clears up: collections stalled past the grace period, files past
+    /// it, `conversions/` kept to its budget (lowered since the last
+    /// conversion), devices long unseen, failed downloads past
+    /// [`ENDED_KEPT_MS`], rows no download needs, and files in
+    /// `conversions/` no row names.
     pub async fn clear_up(&self) -> Result<Cleared, DbError> {
         let now = self.now();
+        let stalled = self.stalled(now).await?;
         // A file's age is its newest ready download's: one that joined it
         // since has its own seven days.
         let stale: Vec<Uuid> = sqlx::query_scalar!(
@@ -86,40 +97,27 @@ impl Downloads {
         }
         files += self.make_room(0).await?.1;
         let mut tx = self.db().write().await?;
-        // A device unseen past what it keeps let its downloads go
-        // (KEPT_ON_DEVICE_MS from its last check-in); one the person
-        // canceled, waiting to tell a device that's been quiet as long (or
-        // forgotten), simply goes.
-        let quiet = now.saturating_sub(KEPT_ON_DEVICE_MS);
+        let (devices, forgotten) = super::forget_devices(&mut tx, None, None, now).await?;
+        // A removed device's downloads, still to be told to go, go once it
+        // has been away as long as an unseen device is kept.
         let canceled = sqlx::query!(
-            r#"DELETE FROM downloads WHERE remove = 1 AND NOT EXISTS (
+            r#"DELETE FROM downloads WHERE remove = 1 AND IFNULL(ended, asked) < ?1 AND NOT EXISTS (
                    SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id
-                       AND v.id = IFNULL(downloads.device_id, downloads.collector) AND v.seen >= ?1)
+                       AND v.id = downloads.device_id)
                RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            quiet
-        )
-        .fetch_all(&mut *tx)
-        .await?;
-        let expired = sqlx::query!(
-            r#"UPDATE downloads SET state = 'expired', ended = ?2 WHERE state = 'on_device' AND seen < ?1
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            quiet,
-            now
+            now.saturating_sub(FORGET_DEVICE_MS)
         )
         .fetch_all(&mut *tx)
         .await?;
         let pruned = sqlx::query!(
-            r#"DELETE FROM downloads WHERE state IN ('expired', 'failed') AND ended < ?1
+            r#"DELETE FROM downloads WHERE state = 'failed' AND ended < ?1
                RETURNING file_id AS "file?: Uuid""#,
             now.saturating_sub(ENDED_KEPT_MS)
         )
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        let quietened = expired.len();
-        self.tell(
-            expired.into_iter().map(|r| (r.profile, r.id)).chain(canceled.into_iter().map(|r| (r.profile, r.id))),
-        );
+        self.tell(canceled.into_iter().map(|r| (r.profile, r.id)).chain(forgotten));
         // Rows no download needs any more: those pruned, and any a failure
         // left.
         let unneeded: Vec<Uuid> = sqlx::query_scalar!(
@@ -134,10 +132,35 @@ impl Downloads {
         }
         self.remove_strays().await?;
         let ended = pruned.len();
-        if files > 0 || ended > 0 || quietened > 0 {
-            tracing::info!(files, ended, expired = quietened, "converted downloads were cleared up");
+        if files > 0 || ended > 0 || stalled > 0 || devices > 0 {
+            tracing::info!(files, ended, stalled, devices, "converted downloads were cleared up");
         }
-        Ok(Cleared { files, ended, expired: quietened })
+        Ok(Cleared { files, ended, stalled, devices })
+    }
+
+    /// Collections whose device has fetched nothing for the grace period:
+    /// each `waiting`, made again when its device next checks in, its file
+    /// let go unless another download holds it. How many.
+    async fn stalled(&self, now: i64) -> Result<usize, DbError> {
+        let mut tx = self.db().write().await?;
+        let moved = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid", file_id AS "file?: Uuid" FROM downloads
+               WHERE state = 'collecting' AND remove = 0 AND IFNULL(fetched, ready) < ?1"#,
+            now.saturating_sub(GRACE_MS)
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for download in &moved {
+            super::waiting_again(&mut tx, download.id).await?;
+        }
+        tx.commit().await?;
+        let files: HashSet<Uuid> = moved.iter().filter_map(|d| d.file).collect();
+        let stalled = moved.len();
+        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        for file in files {
+            self.release(file).await?;
+        }
+        Ok(stalled)
     }
 
     /// Lets a `ready` file go before its devices collected it, unless one
@@ -156,19 +179,15 @@ impl Downloads {
         .fetch_optional(&mut *tx)
         .await?;
         let Some(bytes) = bytes else { return Ok(None) };
-        // One for any of the account's devices is any's again: the device
-        // that took it may never come back.
         let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'waiting', file_id = NULL, ready = NULL, fetched = NULL, fetched_to = 0,
-                   collector = CASE WHEN device_id IS NULL THEN NULL ELSE collector END
-               WHERE file_id = ?1 AND state IN ('ready', 'collecting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
+            r#"SELECT id AS "id!: Uuid", profile_id AS "profile!: Uuid" FROM downloads
+               WHERE file_id = ?1 AND state IN ('ready', 'collecting')"#,
             file
         )
         .fetch_all(&mut *tx)
         .await?;
         for download in &moved {
-            super::forget_keys(&mut tx, download.id).await?;
+            super::waiting_again(&mut tx, download.id).await?;
         }
         tx.commit().await?;
         self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
@@ -220,6 +239,12 @@ impl Downloads {
     /// Room on the data folder's disk, where `conversions/` is, once
     /// `adding` more bytes are written there: enough where it can't be read.
     pub(super) async fn room(&self, adding: u64) -> Room {
+        self.room_after(adding, 0).await
+    }
+
+    /// As [`Downloads::room`], with `freeing` more bytes gone from there
+    /// first.
+    pub(super) async fn room_after(&self, adding: u64, freeing: u64) -> Room {
         let folder = self.inner.folder.clone();
         // Before its first file, the data folder it's in.
         let space = tokio::task::spawn_blocking(move || {
@@ -228,7 +253,7 @@ impl Downloads {
         .await
         .ok()
         .flatten();
-        match space.map(|(free, total)| (free.saturating_sub(adding), total)) {
+        match space.map(|(free, total)| (free.saturating_add(freeing).saturating_sub(adding), total)) {
             Some((free, total)) if machine::nearly_full(free, total) => Room::NearlyFull,
             Some((free, total)) if machine::low(free, total) => Room::Low,
             _ => Room::Enough,
@@ -290,7 +315,8 @@ fn summary(cleared: Cleared) -> String {
     let parts: Vec<String> = [
         count(cleared.files, "converted file removed", "converted files removed"),
         count(cleared.ended, "ended download removed", "ended downloads removed"),
-        count(cleared.expired, "download on a quiet device expired", "downloads on quiet devices expired"),
+        count(cleared.stalled, "stalled download to be made again", "stalled downloads to be made again"),
+        count(cleared.devices, "unseen device forgotten", "unseen devices forgotten"),
     ]
     .into_iter()
     .flatten()
@@ -316,7 +342,7 @@ impl Handler for ClearUp {
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let cleared = self.0.clear_up().await.map_err(|err| JobError::retry(err.to_string()))?;
-            let done = cleared.files + cleared.ended + cleared.expired;
+            let done = cleared.files + cleared.ended + cleared.stalled + cleared.devices;
             if done == 0 {
                 job.nothing_to_do();
             } else {
@@ -334,10 +360,10 @@ mod tests {
 
     #[test]
     fn a_clear_ups_summary_says_only_what_it_did() {
-        assert_eq!(summary(Cleared { files: 1, ended: 0, expired: 0 }), "1 converted file removed");
+        assert_eq!(summary(Cleared { files: 1, ..Cleared::default() }), "1 converted file removed");
         assert_eq!(
-            summary(Cleared { files: 0, ended: 2, expired: 1 }),
-            "2 ended downloads removed, 1 download on a quiet device expired"
+            summary(Cleared { ended: 2, stalled: 1, devices: 3, ..Cleared::default() }),
+            "2 ended downloads removed, 1 stalled download to be made again, 3 unseen devices forgotten"
         );
     }
 

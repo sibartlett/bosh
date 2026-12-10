@@ -9,6 +9,7 @@
 //! a profile that may no longer download, or see the work, gets
 //! `not_found`, and its device is told to remove the copy.
 
+use std::collections::HashMap;
 use std::io::SeekFrom;
 
 use axum::Json;
@@ -18,8 +19,8 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use playback::downloads::{
-    Action, Ask, Asker, CheckIn, Download, DownloadError, Downloads, Keyed, PlayedOffline, Reported, Size,
-    State as Kept, Target,
+    Action, Ask, Asker, CheckIn, Collect, Device, DeviceChange, Download, DownloadError, Downloads, Holder, Keyed,
+    OnDevice, PlayedOffline, Reported, Size, State as Kept,
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -50,9 +51,13 @@ pub(crate) struct DownloadAskBody {
     /// a picture one is burned in (the first asked for).
     #[serde(default)]
     subtitles: Vec<String>,
-    /// The device it's for, one of the account's that keeps downloads, or
-    /// `any`: the first of them to check in collects it.
-    device: String,
+    /// The device it's for, one of the account's that keeps downloads,
+    /// and that the profile's limits let it download to.
+    device: Uuid,
+    /// The device asking, its own id: one for itself takes the profile's
+    /// leave to download there; one for another device, its leave to send
+    /// downloads too. Left out, it's for another device.
+    from: Option<Uuid>,
 }
 
 /// A size from the ladder.
@@ -99,10 +104,8 @@ pub(crate) enum DownloadState {
     Ready,
     /// Its device is fetching it.
     Collecting,
-    /// Its device has it.
+    /// Its device has it, until it's removed.
     OnDevice,
-    /// Its device let it go, or its time there ran out.
-    Expired,
     /// Its file went before its device collected it: made again when the
     /// device next checks in.
     Waiting,
@@ -118,7 +121,6 @@ impl DownloadState {
             Kept::Ready => Self::Ready,
             Kept::Collecting => Self::Collecting,
             Kept::OnDevice => Self::OnDevice,
-            Kept::Expired => Self::Expired,
             Kept::Waiting => Self::Waiting,
             Kept::Failed => Self::Failed,
         }
@@ -133,18 +135,19 @@ pub(crate) struct DownloadView {
     /// The work's title.
     title: String,
     copy: Uuid,
-    /// The device it's for; null for any of the account's.
-    device: Option<Uuid>,
-    /// For any: the device that took it.
-    collector: Option<Uuid>,
+    /// The device it's for.
+    device: Uuid,
     size: DownloadSize,
     state: DownloadState,
     /// Of its conversion, 0 to 1, while converting.
     progress: Option<f64>,
     /// The file's size in bytes, once made.
     bytes: Option<u64>,
-    /// Why it failed: `conversion`, `copy_gone`, `not_allowed` (the profile
-    /// may no longer see the work, or download) or `device`.
+    /// Why it failed: `conversion`; `gave_up` (its conversion was tried
+    /// for about 3 days, the transcoder away, say); `no_room` (the server's
+    /// disk can't hold it); `copy_gone`; `not_allowed` (the profile may no
+    /// longer see the work, or download); `device` (its device couldn't
+    /// collect it, or lost it).
     error: Option<String>,
     /// Its device removes it at its next check-in.
     removing: bool,
@@ -162,7 +165,6 @@ impl DownloadView {
             title: d.title,
             copy: d.copy,
             device: d.device,
-            collector: d.collector,
             size: DownloadSize::of(d.size),
             state: DownloadState::of(d.state),
             progress: d.progress,
@@ -181,6 +183,26 @@ impl DownloadView {
 pub(crate) struct DownloadsView {
     /// The latest asked first.
     downloads: Vec<DownloadView>,
+}
+
+/// The profile's converted downloads, and for one that manages the
+/// account's downloads, every other profile's.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadListView {
+    /// The profile's own, the latest asked first.
+    downloads: Vec<DownloadView>,
+    /// For a manager, the account's other profiles', by profile name, each
+    /// the latest asked first; empty for anyone else.
+    others: Vec<OtherDownloadView>,
+}
+
+/// Another profile's download, as a manager sees it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OtherDownloadView {
+    profile: Uuid,
+    /// The profile's name.
+    profile_name: String,
+    download: DownloadView,
 }
 
 fn downloads_of(state: &AppState) -> Result<&Downloads, Box<Response>> {
@@ -206,6 +228,7 @@ fn failed(err: &DownloadError) -> Response {
         DownloadError::Works => ApiError::invalid("works", "downloads.works").into_response(),
         DownloadError::CopyOfOne => ApiError::invalid("copy", "downloads.copyOfOne").into_response(),
         DownloadError::DeviceName => ApiError::invalid("name", "downloads.deviceName").into_response(),
+        DownloadError::ChosenName => ApiError::invalid("name", "downloads.chosenName").into_response(),
         DownloadError::NotOffered(why) => ApiError::new(ErrorCode::NotPlayable, "downloads.notOffered")
             .with_details(serde_json::json!({ "reasons": [why] }))
             .into_response(),
@@ -214,10 +237,18 @@ fn failed(err: &DownloadError) -> Response {
             .into_response(),
         DownloadError::TooManyDevices => ApiError::new(ErrorCode::Conflict, "downloads.tooManyDevices").into_response(),
         DownloadError::NotNow => ApiError::new(ErrorCode::Conflict, "downloads.notNow").into_response(),
+        DownloadError::NotThere => forbidden("downloads.notThere", "not_there"),
+        DownloadError::NotSent => forbidden("downloads.notSent", "not_sent"),
+        DownloadError::NotYours => forbidden("downloads.notYours", "not_yours"),
         DownloadError::Db(_) | DownloadError::Catalog(_) => {
             internal_error!("downloads.unreadable", "converted downloads can't be read or written: {err}")
         }
     }
+}
+
+/// 403 with `reason` for clients to decide by (`details.reason`).
+fn forbidden(message: &'static str, reason: &'static str) -> Response {
+    ApiError::new(ErrorCode::Forbidden, message).with_details(serde_json::json!({ "reason": reason })).into_response()
 }
 
 pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
@@ -238,6 +269,7 @@ pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
         (status = 201, description = "Asked for: the downloads made", body = DownloadsView),
         (status = 400, description = "The body isn't a request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`details.reason`: `not_there`, the profile's limits don't let it download to the device; `not_sent`, it's for another device than the one asking, and the profile doesn't send downloads", body = ApiError),
         (status = 404, description = "No such work or device, or the profile may not download", body = ApiError),
         (status = 422, description = "`invalid`: too many works, or a copy named for several; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why", body = ApiError),
         (status = 429, description = "`limit_reached`: the profile has 20 downloads waiting or kept on the server", body = ApiError),
@@ -255,19 +287,14 @@ pub(crate) async fn ask(
         return ApiError::new(ErrorCode::BadRequest, "downloads.notARequest").into_response();
     };
     let downloads = take!(downloads_of(&state));
-    let device = match body.device.as_str() {
-        "any" => Target::Any,
-        id => match Uuid::parse_str(id) {
-            Ok(id) => Target::Device(id),
-            Err(_) => return ApiError::bad_field("device", "downloads.notARequest").into_response(),
-        },
-    };
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
     let asker = Asker {
         account: viewer.account,
         profile: viewer.profile,
         allowed: allowed(&effective),
         access: effective.access,
+        devices: effective.downloading.devices,
+        send: effective.downloading.send,
     };
     let ask = Ask {
         works: body.works,
@@ -275,7 +302,8 @@ pub(crate) async fn ask(
         size: body.size.size(),
         audio: body.audio,
         subtitles: body.subtitles,
-        device,
+        device: body.device,
+        from: body.from,
     };
     match downloads.ask(&asker, ask).await {
         Ok(made) => {
@@ -287,14 +315,15 @@ pub(crate) async fn ask(
 }
 
 /// The profile's converted downloads, with their states and progress: for
-/// every device, the latest asked first.
+/// every device, the latest asked first. A profile that manages the
+/// account's downloads sees every other profile's too.
 #[utoipa::path(
     get,
     path = "/conversions",
     operation_id = "list_downloads",
     tag = "playback",
     responses(
-        (status = 200, description = "The downloads", body = DownloadsView),
+        (status = 200, description = "The downloads", body = DownloadListView),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
@@ -303,14 +332,36 @@ pub(crate) async fn ask(
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let downloads = take!(downloads_of(&state));
-    match downloads.list(viewer.profile).await {
-        Ok(list) => Json(DownloadsView { downloads: list.into_iter().map(DownloadView::of).collect() }).into_response(),
-        Err(err) => unreadable(err),
-    }
+    let manage = take!(manages(&state, &viewer).await);
+    let own = match downloads.list(viewer.profile).await {
+        Ok(own) => own,
+        Err(err) => return unreadable(err),
+    };
+    let others = if manage {
+        match downloads.list_others(viewer.account, viewer.profile).await {
+            Ok(others) => others,
+            Err(err) => return unreadable(err),
+        }
+    } else {
+        Vec::new()
+    };
+    Json(DownloadListView {
+        downloads: own.into_iter().map(DownloadView::of).collect(),
+        others: others
+            .into_iter()
+            .map(|(profile, profile_name, d)| OtherDownloadView {
+                profile,
+                profile_name,
+                download: DownloadView::of(d),
+            })
+            .collect(),
+    })
+    .into_response()
 }
 
-/// Cancels one of the profile's converted downloads; one on a device, or
-/// being collected, is removed from it at its next check-in.
+/// Cancels one of the profile's converted downloads, or for a profile that
+/// manages the account's downloads, any of the account's; one on a device
+/// is removed from it at its next check-in.
 #[utoipa::path(
     delete,
     path = "/conversions/{id}",
@@ -333,20 +384,83 @@ pub(crate) async fn cancel(
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
-    match downloads.cancel(viewer.profile, id).await {
+    let manage = take!(manages(&state, &viewer).await);
+    match downloads.cancel(viewer.account, viewer.profile, manage, id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }
+}
+
+/// What a device of the account's is.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DownloadDeviceKind {
+    /// A browser (later, a native app) that keeps converted downloads.
+    Browser,
+    /// A Jellyfin app's device: one a profile's downloads may be limited
+    /// to, for the app's own downloads of files as they are. It never
+    /// checks in or collects converted downloads (jellyfin.md#downloads).
+    App,
 }
 
 /// A device of the account's.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct DownloadDeviceView {
     id: Uuid,
-    /// As the person sees it: "iPhone, Safari".
+    kind: DownloadDeviceKind,
+    /// The app, as it names itself, for an app's device ("Swiftfin").
+    app: Option<String>,
+    /// As the person sees it: the name chosen for it, else its own.
     name: String,
-    /// Milliseconds since 1970.
+    /// As it says it ("iPhone · Bosh app"), whatever it's been renamed.
+    own_name: String,
+    /// Its last check-in, or when it last said what it is: milliseconds
+    /// since 1970. Tells two of one name apart.
     seen: i64,
+    /// It removes a download once it's watched there.
+    remove_watched: bool,
+    /// This profile's limits let it download to it: from it, or, with
+    /// `may_send`, from another device; on an app's device, the app's
+    /// downloads of files as they are.
+    may_download: bool,
+    /// How many downloads are on it or coming to it, and their bytes, by
+    /// profile: every profile's for a manager, the asker's own first, then
+    /// by name; the asker's alone for anyone else. What ends if it's
+    /// removed, and the space each takes there.
+    downloads: Vec<DownloadsOnDeviceView>,
+}
+
+/// One profile's downloads on a device, or coming to it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct DownloadsOnDeviceView {
+    profile: Uuid,
+    /// The profile's name.
+    name: String,
+    count: u32,
+    /// What they take there, or will once collected (those not yet
+    /// converted count as nothing).
+    bytes: u64,
+}
+
+impl DownloadDeviceView {
+    fn of(d: Device, on: &[OnDevice], may_download: bool) -> Self {
+        let downloads = on
+            .iter()
+            .filter(|o| o.device == d.id)
+            .map(|o| DownloadsOnDeviceView { profile: o.profile, name: o.name.clone(), count: o.count, bytes: o.bytes })
+            .collect();
+        Self {
+            id: d.id,
+            kind: if d.app.is_some() { DownloadDeviceKind::App } else { DownloadDeviceKind::Browser },
+            app: d.app,
+            name: d.name,
+            own_name: d.own_name,
+            seen: d.seen,
+            remove_watched: d.remove_watched,
+            may_download,
+            downloads,
+        }
+    }
 }
 
 /// The account's devices that keep downloads.
@@ -354,6 +468,42 @@ pub(crate) struct DownloadDeviceView {
 pub(crate) struct DownloadDevicesView {
     /// The last seen first.
     devices: Vec<DownloadDeviceView>,
+    /// Whether this profile sends downloads to devices other than the one
+    /// it's on (those `may_download` allows).
+    may_send: bool,
+    /// Whether this profile manages the account's downloads and devices:
+    /// sees and removes every profile's downloads, renames and removes
+    /// devices, and says whether they remove downloads once watched.
+    may_manage: bool,
+}
+
+/// Whether `viewer` manages the account's downloads and devices
+/// (accounts.md#limits).
+async fn manages(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
+    Ok(downloading(state, viewer).await?.downloading.manage)
+}
+
+/// What applies to `viewer` for downloads: its limits, but an
+/// administrator's profile that isn't its account's main one manages the
+/// account's downloads and devices no more than any other profile there
+/// does, its limits being none (accounts.md#roles).
+async fn downloading(state: &AppState, viewer: &Viewer) -> Result<limits::Effective, Box<Response>> {
+    let mut effective = crate::profile_limits::effective(state, viewer).await?;
+    if viewer.admin && effective.downloading.manage {
+        let who =
+            state.seer.who(viewer.profile).await.map_err(|err| Box::new(crate::profile_limits::unreadable(err)))?;
+        effective.downloading.manage = who.is_main();
+    }
+    Ok(effective)
+}
+
+/// 403 for a profile that doesn't manage the account's downloads and
+/// devices (`details.reason`: `not_manager`).
+async fn may_manage(state: &AppState, viewer: &Viewer) -> Result<(), Box<Response>> {
+    if manages(state, viewer).await? {
+        return Ok(());
+    }
+    Err(Box::new(forbidden("downloads.notManager", "not_manager")))
 }
 
 /// The account's devices that keep downloads: the targets a download can
@@ -373,13 +523,32 @@ pub(crate) struct DownloadDevicesView {
 pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let viewer = take!(viewer(&state, &headers).await);
     let downloads = take!(downloads_of(&state));
-    match downloads.devices(viewer.account).await {
-        Ok(devices) => Json(DownloadDevicesView {
-            devices: devices.into_iter().map(|d| DownloadDeviceView { id: d.id, name: d.name, seen: d.seen }).collect(),
+    let effective = take!(downloading(&state, &viewer).await);
+    let may_manage = effective.downloading.manage;
+    // A manager sees every profile's counts; the rest, their own.
+    let whose = (!may_manage).then_some(viewer.profile);
+    let (devices, on) = match tokio::try_join!(
+        downloads.devices(viewer.account),
+        downloads.on_devices(viewer.account, whose, viewer.profile)
+    ) {
+        Ok(both) => both,
+        Err(err) => return unreadable(err),
+    };
+    let devices = devices
+        .into_iter()
+        .map(|d| {
+            let may_download = may_download(&effective, &d);
+            DownloadDeviceView::of(d, &on, may_download)
         })
-        .into_response(),
-        Err(err) => unreadable(err),
-    }
+        .collect();
+    Json(DownloadDevicesView { devices, may_send: effective.downloading.send, may_manage }).into_response()
+}
+
+/// Whether `effective` lets a profile download on `device`: converted
+/// downloads on a browser, files as they are in an app.
+fn may_download(effective: &limits::Effective, device: &Device) -> bool {
+    let at_all = if device.app.is_some() { effective.playing.downloads } else { allowed(effective) };
+    at_all && effective.downloading.to(device.id)
 }
 
 /// What a device says it is.
@@ -432,6 +601,133 @@ pub(crate) async fn set_device(
     }
 }
 
+/// The person's choices for a device: each left out stays as it is.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DownloadDeviceChangeBody {
+    /// A name of its own, at most 40 characters, spaces run together; null,
+    /// empty or the device's own name goes back to the device's own. The
+    /// device's `PUT` never replaces it.
+    #[serde(default, deserialize_with = "crate::collections::present")]
+    #[schema(value_type = Option<String>)]
+    name: Option<Option<String>>,
+    /// It removes a download once it's watched there; off unless set.
+    remove_watched: Option<bool>,
+}
+
+/// Renames one of the account's devices, or says whether it removes
+/// downloads once they're watched there.
+#[utoipa::path(
+    patch,
+    path = "/devices/{id}",
+    operation_id = "change_download_device",
+    tag = "playback",
+    params(("id" = Uuid, Path, description = "The device's own id")),
+    request_body = DownloadDeviceChangeBody,
+    responses(
+        (status = 200, description = "Changed: the device now", body = DownloadDeviceView),
+        (status = 400, description = "The body isn't a change", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`not_manager`: the profile doesn't manage the account's downloads and devices", body = ApiError),
+        (status = 404, description = "The device isn't one of the account's", body = ApiError),
+        (status = 422, description = "The name is over 40 characters", body = ApiError),
+        (status = 503, description = "Downloads aren't available yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    body: Result<Json<DownloadDeviceChangeBody>, JsonRejection>,
+) -> Response {
+    let viewer = take!(viewer(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "downloads.notADevice").into_response();
+    };
+    let downloads = take!(downloads_of(&state));
+    let effective = take!(downloading(&state, &viewer).await);
+    if !effective.downloading.manage {
+        return forbidden("downloads.notManager", "not_manager");
+    }
+    let change = DeviceChange { name: body.name, remove_watched: body.remove_watched };
+    let device = match downloads.change_device(viewer.account, id, change).await {
+        Ok(device) => device,
+        Err(err) => return failed(&err),
+    };
+    let may_download = may_download(&effective, &device);
+    match downloads.on_devices(viewer.account, None, viewer.profile).await {
+        Ok(on) => Json(DownloadDeviceView::of(device, &on, may_download)).into_response(),
+        Err(err) => unreadable(err),
+    }
+}
+
+/// Removes one of the account's devices: its downloads end, those under
+/// way canceled and those on it removed when it next checks in, where it's
+/// added again as a new device.
+#[utoipa::path(
+    delete,
+    path = "/devices/{id}",
+    operation_id = "remove_download_device",
+    tag = "playback",
+    params(("id" = Uuid, Path, description = "The device's own id")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "`not_manager`: the profile doesn't manage the account's downloads and devices", body = ApiError),
+        (status = 404, description = "The device isn't one of the account's", body = ApiError),
+        (status = 503, description = "Downloads aren't available yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn remove_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = take!(viewer(&state, &headers).await);
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let downloads = take!(downloads_of(&state));
+    take!(may_manage(&state, &viewer).await);
+    if let Err(err) = downloads.remove_device(viewer.account, id).await {
+        return failed(&err);
+    }
+    unchoose(&state, viewer.account, id).await;
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// Takes a removed device out of each of the account's profiles' chosen
+/// devices, so it's none of theirs should it come back as new
+/// (accounts.md#limits). One that can't be read or written now is
+/// dropped when its profile's limits are next saved.
+async fn unchoose(state: &AppState, account: Uuid, device: Uuid) {
+    let profiles = match state.accounts.profile_ids(account).await {
+        Ok(profiles) => profiles,
+        Err(err) => {
+            tracing::warn!("a removed device can't be taken from its account's limits: {err}");
+            return;
+        }
+    };
+    for profile in profiles {
+        let mut limits = match state.seer.limits().of(profile).await {
+            Ok(limits) => limits,
+            Err(err) => {
+                tracing::warn!("a removed device can't be taken from a profile's limits: {err}");
+                continue;
+            }
+        };
+        let Some(chosen) = limits.download_devices.as_mut() else { continue };
+        if !chosen.contains(&device) {
+            continue;
+        }
+        chosen.retain(|id| *id != device);
+        if let Err(err) = state.seer.limits().set(profile, limits).await {
+            tracing::warn!("a removed device can't be taken from a profile's limits: {err}");
+        }
+    }
+}
+
 /// What a device does with a download.
 #[derive(Serialize, ToSchema, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
@@ -440,12 +736,45 @@ pub(crate) enum DownloadAction {
     Collect,
     /// Not made yet.
     Wait,
-    /// Keep it, playable until `keep_until`.
+    /// Keep it; with `play_until`, it plays until then.
     Keep,
     /// Remove it, and report it removed.
     Remove,
     /// Nothing: it failed or ended.
     None,
+}
+
+impl DownloadAction {
+    fn of(action: Action) -> Self {
+        match action {
+            Action::Collect => Self::Collect,
+            Action::Wait => Self::Wait,
+            Action::Keep => Self::Keep,
+            Action::Remove => Self::Remove,
+            Action::None => Self::None,
+        }
+    }
+}
+
+impl DownloadFileView {
+    fn of(f: Collect) -> Self {
+        Self {
+            url: format!("{FILES}/{}/file", f.key),
+            expires: f.key_expires,
+            bytes: f.bytes,
+            chunk_bytes: f.chunk_bytes,
+            chunks: f.chunks,
+            subtitles: f
+                .subtitles
+                .into_iter()
+                .map(|(track, language)| DownloadSubtitleView {
+                    track,
+                    language,
+                    url: format!("{FILES}/{}/subtitles/{track}", f.key),
+                })
+                .collect(),
+        }
+    }
 }
 
 /// A download's file, to collect.
@@ -485,6 +814,28 @@ pub(crate) struct CheckedInDownloadView {
     action: DownloadAction,
     /// For `collect`.
     file: Option<DownloadFileView>,
+    /// Where this device removes downloads once watched: the position, in
+    /// milliseconds, past which it counts as watched (the credits, or most
+    /// of its length). Played there past it, it's removed and reported so.
+    watched_from: Option<i64>,
+}
+
+/// Another profile's download for this device: kept here for that
+/// profile alone, shown only to it. Only what keeping it needs: no title.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OtherCheckedInView {
+    id: Uuid,
+    /// Whose it is.
+    profile: Uuid,
+    work: Uuid,
+    size: DownloadSize,
+    action: DownloadAction,
+    /// For `collect`.
+    file: Option<DownloadFileView>,
+    /// As for the profile's own (`watched_from`).
+    watched_from: Option<i64>,
+    /// Its profile's offline limit, as `play_until` is the asker's.
+    play_until: Option<i64>,
 }
 
 /// A device's check-in.
@@ -493,9 +844,21 @@ pub(crate) struct CheckInView {
     /// Its downloads for the profile, the oldest asked first: collect them
     /// in that order, one at a time.
     downloads: Vec<CheckedInDownloadView>,
-    /// What's on the device stays playable until this (milliseconds since
-    /// 1970), unless a later check-in renews it.
-    keep_until: i64,
+    /// The account's other profiles' downloads meant for this device, the
+    /// oldest asked first: a device collects for every profile of its
+    /// account. From this profile's session it reports them only
+    /// `on_device`; failing or removing one is for its own profile's.
+    others: Vec<OtherCheckedInView>,
+    /// The bytes the account's other profiles' downloads take on this
+    /// device, or will once collected, those waiting to be removed
+    /// included: one total, for its count of its space.
+    others_bytes: u64,
+    /// For a profile with an offline limit: what's on the device plays
+    /// until this (milliseconds since 1970), then not until a later
+    /// check-in renews it. Null: as long as it's kept.
+    play_until: Option<i64>,
+    /// This device removes a download once it's watched there.
+    remove_watched: bool,
 }
 
 impl CheckInView {
@@ -506,32 +869,28 @@ impl CheckInView {
                 .into_iter()
                 .map(|c| CheckedInDownloadView {
                     download: DownloadView::of(c.download),
-                    action: match c.action {
-                        Action::Collect => DownloadAction::Collect,
-                        Action::Wait => DownloadAction::Wait,
-                        Action::Keep => DownloadAction::Keep,
-                        Action::Remove => DownloadAction::Remove,
-                        Action::None => DownloadAction::None,
-                    },
-                    file: c.collect.map(|f| DownloadFileView {
-                        url: format!("{FILES}/{}/file", f.key),
-                        expires: f.key_expires,
-                        bytes: f.bytes,
-                        chunk_bytes: f.chunk_bytes,
-                        chunks: f.chunks,
-                        subtitles: f
-                            .subtitles
-                            .into_iter()
-                            .map(|(track, language)| DownloadSubtitleView {
-                                track,
-                                language,
-                                url: format!("{FILES}/{}/subtitles/{track}", f.key),
-                            })
-                            .collect(),
-                    }),
+                    action: DownloadAction::of(c.action),
+                    file: c.collect.map(DownloadFileView::of),
+                    watched_from: c.watched_from,
                 })
                 .collect(),
-            keep_until: check_in.keep_until,
+            others: check_in
+                .others
+                .into_iter()
+                .map(|o| OtherCheckedInView {
+                    id: o.id,
+                    profile: o.profile,
+                    work: o.work,
+                    size: DownloadSize::of(o.size),
+                    action: DownloadAction::of(o.action),
+                    file: o.collect.map(DownloadFileView::of),
+                    watched_from: o.watched_from,
+                    play_until: o.play_until,
+                })
+                .collect(),
+            others_bytes: check_in.others_bytes,
+            play_until: check_in.play_until,
+            remove_watched: check_in.remove_watched,
         }
     }
 }
@@ -539,8 +898,8 @@ impl CheckInView {
 /// A device's check-in, as it opens, comes back online or is shown: its
 /// downloads for the signed-in profile, each with what to do. Those the
 /// profile may no longer reach fail, and any on the device are to be
-/// removed. A download for any of the account's devices is taken by the
-/// first to check in.
+/// removed. The account's other profiles' downloads for this
+/// device come too (`others`), each judged by its own profile's limits.
 #[utoipa::path(
     get,
     path = "/devices/{id}/downloads",
@@ -563,21 +922,45 @@ pub(crate) async fn check_in(
     let viewer = take!(viewer(&state, &headers).await);
     let Ok(Path(device)) = id else { return ApiError::not_found().into_response() };
     let downloads = take!(downloads_of(&state));
+    // Each profile's downloads under its own limits, whoever checks in.
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
-    let allowed = allowed(&effective);
-    match downloads.check_in(viewer.account, viewer.profile, device, &effective.access, allowed).await {
+    let mut holders = HashMap::from([(viewer.profile, holder(effective))]);
+    let others = match downloads.others_here(viewer.account, viewer.profile, device).await {
+        Ok(others) => others,
+        Err(err) => return unreadable(err),
+    };
+    for other in others {
+        let effective = take!(
+            crate::profile_limits::effective(&state, &Viewer { account: viewer.account, profile: other, admin: false })
+                .await
+        );
+        holders.insert(other, holder(effective));
+    }
+    match downloads.check_in(viewer.account, viewer.profile, device, &holders).await {
         Ok(check_in) => {
-            // What was waiting for this profile here is told no more
+            // What was waiting here is told no more, to whichever of the
+            // account's profiles is subscribed: the device collects for each
             // (notifications.md#downloads-by-web-push).
-            if let Some(push) = state.push.get()
-                && let Err(err) = push.checked_in(viewer.profile, device).await
-            {
-                tracing::warn!("a device's check-in can't be kept for its notifications: {err}");
+            if let Some(push) = state.push.get() {
+                let profiles = state.accounts.profile_ids(viewer.account).await.unwrap_or_else(|err| {
+                    tracing::warn!("an account's profiles can't be read for its notifications: {err}");
+                    vec![viewer.profile]
+                });
+                for profile in profiles {
+                    if let Err(err) = push.checked_in(profile, device).await {
+                        tracing::warn!("a device's check-in can't be kept for its notifications: {err}");
+                    }
+                }
             }
             Json(CheckInView::of(check_in)).into_response()
         }
         Err(err) => failed(&err),
     }
+}
+
+/// What applies to a profile's downloads at a check-in.
+fn holder(effective: limits::Effective) -> Holder {
+    Holder { allowed: allowed(&effective), offline_days: effective.playing.offline_days, access: effective.access }
 }
 
 /// What a device says of a download.
@@ -594,14 +977,12 @@ pub(crate) enum DownloadReported {
     OnDevice,
     /// Removed, as asked or as the person did.
     Removed,
-    /// Its time on the device ran out, or the browser cleared it.
-    Expired,
-    /// It couldn't be collected.
+    /// It couldn't be collected, or the browser lost it on its own: it's
+    /// listed failed (`device`), to be asked for again.
     Failed,
 }
 
-/// Reports a download collected, removed, expired or failed on this
-/// device.
+/// Reports a download collected, removed or failed on this device.
 #[utoipa::path(
     put,
     path = "/devices/{id}/downloads/{download}",
@@ -637,10 +1018,10 @@ pub(crate) async fn report(
     let reported = match body.state {
         DownloadReported::OnDevice => Reported::OnDevice,
         DownloadReported::Removed => Reported::Removed,
-        DownloadReported::Expired => Reported::Expired,
         DownloadReported::Failed => Reported::Failed,
     };
-    match downloads.report(viewer.profile, device, download, reported).await {
+    let manage = take!(manages(&state, &viewer).await);
+    match downloads.report(viewer.account, viewer.profile, manage, device, download, reported).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }

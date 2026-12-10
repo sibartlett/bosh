@@ -149,6 +149,9 @@ async fn server_of(names: &[&str]) -> Server {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_playback(playback.clone());
+    // Apps' devices are among the account's (jellyfin.md#downloads).
+    let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
+    let api = api.with_downloads(downloads.clone());
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -158,7 +161,8 @@ async fn server_of(names: &[&str]) -> Server {
         limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
         &[5; 32],
         api.server_language(),
-    );
+    )
+    .with_downloads(downloads);
     let api = api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)));
     Server {
         _dir: dir,
@@ -730,12 +734,15 @@ async fn a_limited_profile_sees_in_an_app_only_what_its_limits_let_through() {
     s.limits.set(profile, limits::Limits::default()).await.unwrap();
     let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
     assert_eq!(opened.status(), StatusCode::OK);
-    // A member downloads only where its limits allow, off by default.
-    assert_eq!(json(opened).await["CanDownload"], false);
+    // The account's main profile downloads while the account does; off,
+    // no copy of any kind.
+    assert_eq!(json(opened).await["CanDownload"], true);
     let download = format!("/Items/{}/Download", s.id());
-    assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::NOT_FOUND);
-    s.limits.set(profile, limits::Limits { downloads: true, ..limits::Limits::default() }).await.unwrap();
     assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::OK);
+    s.limits.set(profile, limits::Limits { downloads: false, ..limits::Limits::default() }).await.unwrap();
+    assert_eq!(s.app(Method::GET, &download, None, &token).await.status(), StatusCode::NOT_FOUND);
+    let opened = s.app(Method::GET, &format!("/Users/{user}/Items/{}", s.id()), None, &token).await;
+    assert_eq!(json(opened).await["CanDownload"], false);
 }
 
 /// Swiftfin's header: unquoted values, in any order (its SDK builds it
@@ -1049,4 +1056,58 @@ async fn a_users_name_is_the_name_it_signs_in_with() {
     let authorization = format!(r#"{SWIFTFIN}, Token="{token}""#);
     let mine = json(s.send(Method::GET, "/Users/Me", None, &[("authorization", &authorization)]).await).await;
     assert_eq!(mine["Name"], "Kids");
+}
+
+#[tokio::test]
+async fn an_apps_device_is_among_the_accounts_and_a_profile_downloads_there_as_its_devices_say() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    assert_eq!(s.app(Method::GET, "/System/Info", None, &token).await.status(), StatusCode::OK);
+    // The app's device, named for the app and the device, marked an app's.
+    let devices = json(s.web(Method::GET, "/api/v1/devices", None).await).await;
+    let listed = devices["devices"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "{devices}");
+    assert_eq!(
+        (&listed[0]["kind"], &listed[0]["app"], &listed[0]["name"]),
+        (&json!("app"), &json!("Infuse"), &json!("Infuse · Apple TV"))
+    );
+    let tv: Uuid = listed[0]["id"].as_str().unwrap().parse().unwrap();
+
+    // Robin, another profile of the account, signed in on the app.
+    let account: Uuid =
+        sqlx::query_scalar("SELECT account_id FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+    let robin = Uuid::from_u128(0x5);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Robin', 3, 0, 0)")
+        .bind(robin)
+        .bind(account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE jellyfin_tokens SET profile_id = ?1").bind(robin).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let download = format!("/Items/{}/Download", s.id());
+    let downloads = |limits: limits::Limits| {
+        let s = &s;
+        let (download, token) = (&download, &token);
+        async move {
+            s.limits.set(robin, limits).await.unwrap();
+            s.app(Method::GET, download, None, token).await.status()
+        }
+    };
+    let chosen = |devices: Vec<Uuid>| limits::Limits { download_devices: Some(devices), ..limits::Limits::default() };
+    assert_eq!(downloads(limits::Limits::default()).await, StatusCode::OK, "on any device");
+    assert_eq!(downloads(chosen(vec![tv])).await, StatusCode::OK, "the app's device chosen");
+    assert_eq!(downloads(chosen(vec![Uuid::from_u128(9)])).await, StatusCode::NOT_FOUND, "another chosen");
+    let off = limits::Limits { downloads: false, ..chosen(vec![tv]) };
+    assert_eq!(downloads(off).await, StatusCode::NOT_FOUND, "off: no copy of any kind");
+
+    // A manager renames and removes it as any device; removed, it's none of Robin's chosen.
+    s.limits.set(robin, chosen(vec![tv])).await.unwrap();
+    let uri = format!("/api/v1/devices/{tv}");
+    let renamed = s.web(Method::PATCH, &uri, Some(json!({ "name": "Living room" }))).await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    assert_eq!(json(renamed).await["name"], "Living room");
+    assert_eq!(s.web(Method::DELETE, &uri, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.limits.of(robin).await.unwrap().download_devices, Some(Vec::new()));
 }

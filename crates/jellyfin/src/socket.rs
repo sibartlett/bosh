@@ -437,7 +437,11 @@ impl Socket {
             for work in works {
                 let Some(summary) = seen.get(&work) else { continue };
                 if matches!(summary.kind.as_str(), "show" | "season") {
-                    let caller = crate::Caller { token: self.token.clone(), limits: self.limits.clone() };
+                    let caller = crate::Caller {
+                        token: self.token.clone(),
+                        limits: self.limits.clone(),
+                        app_device: self.jellyfin.app_device(&self.token),
+                    };
                     match crate::items::item_user_data(&self.jellyfin, &caller, work).await {
                         Ok(data) => list.push(data),
                         Err(JfError::NotFound) => {}

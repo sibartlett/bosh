@@ -132,7 +132,7 @@ const paths = {
   downloaded: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9.5 11l2 2 3.5-4 M11 18h2",
   // A device a download waits for.
   device: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M11 18h2",
-  // Download again.
+  // Try again.
   again: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
   // Short of room: two drives.
   room: "M4 5h16v6H4z M4 13h16v6H4z M7.5 8h.01 M7.5 16h.01",

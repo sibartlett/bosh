@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.id AS \"id!: Uuid\", p.account_id AS \"account!: Uuid\", p.name, p.role, p.main AS \"main!: bool\",\n                      m.id AS \"main_id?: Uuid\", m.role AS \"main_role?: i64\", m.name AS \"main_name?: String\"\n               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1\n               WHERE p.id = ?1",
+  "query": "SELECT p.id AS \"id!: Uuid\", p.account_id AS \"account!: Uuid\", p.name, p.role, p.main AS \"main!: bool\",\n                      p.pin_hash IS NOT NULL AS \"has_pin!: bool\",\n                      m.id AS \"main_id?: Uuid\", m.role AS \"main_role?: i64\", m.name AS \"main_name?: String\"\n               FROM profiles p LEFT JOIN profiles m ON m.account_id = p.account_id AND m.main = 1\n               WHERE p.id = ?1",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,14 @@
         }
       },
       {
-        "name": "main_id?: Uuid",
+        "name": "has_pin!: bool",
         "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "main_id?: Uuid",
+        "ordinal": 6,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -71,7 +77,7 @@
       },
       {
         "name": "main_role?: i64",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +88,7 @@
       },
       {
         "name": "main_name?: String",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -101,10 +107,11 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       true
     ]
   },
-  "hash": "9b85a6cf90292469b3d7ace08a89a0022e6f7b3988b1a787c419bae2c6899a41"
+  "hash": "b6debd9ebe7546bc269ba14c64adbcb54bae5bc5f62b3e878a2f57abe9e92afb"
 }

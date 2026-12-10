@@ -25,6 +25,14 @@ pub fn past_watched(position: i64, duration: Option<i64>, credits: Option<i64>) 
         || credits.is_some_and(|c| c > 0 && position >= c)
 }
 
+/// The first position [`past_watched`]: the earlier of 90 % of the
+/// duration and the credits' start. `None` when neither is known.
+pub fn watched_from(duration: Option<i64>, credits: Option<i64>) -> Option<i64> {
+    // Rounded up: the position at 90 % is itself past.
+    let share = duration.filter(|d| *d > 0).map(|d| (d as f64 * WATCHED_AT).ceil() as i64);
+    [share, credits.filter(|c| *c > 0)].into_iter().flatten().min()
+}
+
 /// Copies whose durations differ by less than this share are resumed at
 /// the same position; others at the same share, taken back.
 const SAME_LENGTH: f64 = 0.02;
@@ -653,6 +661,17 @@ mod tests {
         assert_eq!(progress.position_in(OTHER, Some(6_100_000)), 3_000_000, "under 2 % longer");
         assert_eq!(progress.position_in(OTHER, Some(7_200_000)), 3_600_000 - 10_000, "by share, taken back");
         assert_eq!(progress.position_in(OTHER, None), 3_000_000, "no duration to go by");
+    }
+
+    #[test]
+    fn watched_from_is_the_first_position_past_watched() {
+        for (duration, credits) in [(Some(6_000_001), None), (Some(6_000_000), Some(5_000_000)), (None, Some(70))] {
+            let from = watched_from(duration, credits).unwrap();
+            assert!(past_watched(from, duration, credits), "{duration:?} {credits:?}");
+            assert!(!past_watched(from - 1, duration, credits), "{duration:?} {credits:?}");
+        }
+        assert_eq!(watched_from(None, None), None);
+        assert_eq!(watched_from(Some(0), Some(0)), None);
     }
 
     #[test]

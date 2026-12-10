@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM downloads WHERE remove = 1 AND NOT EXISTS (\n                   SELECT 1 FROM download_devices v WHERE v.account_id = downloads.account_id\n                       AND v.id = IFNULL(downloads.device_id, downloads.collector) AND v.seen >= ?1)\n               RETURNING id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\"",
+  "query": "DELETE FROM downloads\n               WHERE account_id = ?1 AND device_id = ?2 AND state <> 'on_device'\n               RETURNING id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\", file_id AS \"file?: Uuid\"",
   "describe": {
     "columns": [
       {
@@ -24,15 +24,27 @@
             "name": "profile_id"
           }
         }
+      },
+      {
+        "name": "file?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "file_id"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "0305ac27cfe075769868e098974f3f9d8434bc9678f23dac470d6bdf73f76e3e"
+  "hash": "c85e725a508141910279c19ad5ed7c628896059247d3d6ae36f3faf800df4cfa"
 }

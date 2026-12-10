@@ -5436,7 +5436,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "The profile's converted downloads, with their states and progress: for\nevery device, the latest asked first.",
+        "summary": "The profile's converted downloads, with their states and progress: for\nevery device, the latest asked first. A profile that manages the\naccount's downloads sees every other profile's too.",
         "operationId": "list_downloads",
         "responses": {
           "200": {
@@ -5444,7 +5444,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadsView"
+                  "$ref": "#/components/schemas/DownloadListView"
                 }
               }
             }
@@ -5519,6 +5519,16 @@
               }
             }
           },
+          "403": {
+            "description": "`details.reason`: `not_there`, the profile's limits don't let it download to the device; `not_sent`, it's for another device than the one asking, and the profile doesn't send downloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such work or device, or the profile may not download",
             "content": {
@@ -5568,7 +5578,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Cancels one of the profile's converted downloads; one on a device, or\nbeing collected, is removed from it at its next check-in.",
+        "summary": "Cancels one of the profile's converted downloads, or for a profile that\nmanages the account's downloads, any of the account's; one on a device\nis removed from it at its next check-in.",
         "operationId": "cancel_download",
         "parameters": [
           {
@@ -5747,6 +5757,173 @@
           }
         },
         "x-access": "session"
+      },
+      "delete": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Removes one of the account's devices: its downloads end, those under\nway canceled and those on it removed when it next checks in, where it's\nadded again as a new device.",
+        "operationId": "remove_download_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_manager`: the profile doesn't manage the account's downloads and devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The device isn't one of the account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Renames one of the account's devices, or says whether it removes\ndownloads once they're watched there.",
+        "operationId": "change_download_device",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The device's own id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DownloadDeviceChangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed: the device now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadDeviceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`not_manager`: the profile doesn't manage the account's downloads and devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The device isn't one of the account's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The name is over 40 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Downloads aren't available yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/devices/{id}/downloads": {
@@ -5754,7 +5931,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "A device's check-in, as it opens, comes back online or is shown: its\ndownloads for the signed-in profile, each with what to do. Those the\nprofile may no longer reach fail, and any on the device are to be\nremoved. A download for any of the account's devices is taken by the\nfirst to check in.",
+        "summary": "A device's check-in, as it opens, comes back online or is shown: its\ndownloads for the signed-in profile, each with what to do. Those the\nprofile may no longer reach fail, and any on the device are to be\nremoved. The account's other profiles' downloads for this\ndevice come too (`others`), each judged by its own profile's limits.",
         "operationId": "check_in_downloads",
         "parameters": [
           {
@@ -5818,7 +5995,7 @@
         "tags": [
           "playback"
         ],
-        "summary": "Reports a download collected, removed, expired or failed on this\ndevice.",
+        "summary": "Reports a download collected, removed or failed on this device.",
         "operationId": "report_download",
         "parameters": [
           {
@@ -23346,7 +23523,8 @@
         "description": "A device that keeps downloads.",
         "required": [
           "id",
-          "name"
+          "name",
+          "seen"
         ],
         "properties": {
           "id": {
@@ -23355,7 +23533,11 @@
           },
           "name": {
             "type": "string",
-            "description": "As the person sees it: \"iPhone, Safari\"."
+            "description": "As the person sees it: the name chosen for it, else its own\n(\"iPhone · Bosh app\")."
+          },
+          "seen": {
+            "type": "string",
+            "description": "When it was last seen (RFC 3339): tells two of one name apart."
           }
         }
       },
@@ -26706,7 +26888,9 @@
         "description": "A device's check-in.",
         "required": [
           "downloads",
-          "keep_until"
+          "others",
+          "others_bytes",
+          "remove_watched"
         ],
         "properties": {
           "downloads": {
@@ -26716,10 +26900,30 @@
             },
             "description": "Its downloads for the profile, the oldest asked first: collect them\nin that order, one at a time."
           },
-          "keep_until": {
+          "others": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherCheckedInView"
+            },
+            "description": "The account's other profiles' downloads meant for this device, the\noldest asked first: a device collects for every profile of its\naccount. From this profile's session it reports them only\n`on_device`; failing or removing one is for its own profile's."
+          },
+          "others_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "What's on the device stays playable until this (milliseconds since\n1970), unless a later check-in renews it."
+            "description": "The bytes the account's other profiles' downloads take on this\ndevice, or will once collected, those waiting to be removed\nincluded: one total, for its count of its space.",
+            "minimum": 0
+          },
+          "play_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For a profile with an offline limit: what's on the device plays\nuntil this (milliseconds since 1970), then not until a later\ncheck-in renews it. Null: as long as it's kept."
+          },
+          "remove_watched": {
+            "type": "boolean",
+            "description": "This device removes a download once it's watched there."
           }
         }
       },
@@ -26779,6 +26983,14 @@
                 "type": "null"
               }
             ]
+          },
+          "watched_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where this device removes downloads once watched: the position, in\nmilliseconds, past which it counts as watched (the credits, or most\nof its length). Played there past it, it's removed and reported so."
           }
         }
       },
@@ -28543,7 +28755,16 @@
           },
           "device": {
             "type": "string",
-            "description": "The device it's for, one of the account's that keeps downloads, or\n`any`: the first of them to check in collects it."
+            "format": "uuid",
+            "description": "The device it's for, one of the account's that keeps downloads,\nand that the profile's limits let it download to."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The device asking, its own id: one for itself takes the profile's\nleave to download there; one for another device, its leave to send\ndownloads too. Left out, it's for another device."
           },
           "size": {
             "$ref": "#/components/schemas/DownloadSize",
@@ -28586,27 +28807,90 @@
         },
         "additionalProperties": false
       },
+      "DownloadDeviceChangeBody": {
+        "type": "object",
+        "description": "The person's choices for a device: each left out stays as it is.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A name of its own, at most 40 characters, spaces run together; null,\nempty or the device's own name goes back to the device's own. The\ndevice's `PUT` never replaces it."
+          },
+          "remove_watched": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "It removes a download once it's watched there; off unless set."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DownloadDeviceKind": {
+        "type": "string",
+        "description": "What a device of the account's is.",
+        "enum": [
+          "browser",
+          "app"
+        ]
+      },
       "DownloadDeviceView": {
         "type": "object",
         "description": "A device of the account's.",
         "required": [
           "id",
+          "kind",
           "name",
-          "seen"
+          "own_name",
+          "seen",
+          "remove_watched",
+          "may_download",
+          "downloads"
         ],
         "properties": {
+          "app": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The app, as it names itself, for an app's device (\"Swiftfin\")."
+          },
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadsOnDeviceView"
+            },
+            "description": "How many downloads are on it or coming to it, and their bytes, by\nprofile: every profile's for a manager, the asker's own first, then\nby name; the asker's alone for anyone else. What ends if it's\nremoved, and the space each takes there."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
           },
+          "kind": {
+            "$ref": "#/components/schemas/DownloadDeviceKind"
+          },
+          "may_download": {
+            "type": "boolean",
+            "description": "This profile's limits let it download to it: from it, or, with\n`may_send`, from another device; on an app's device, the app's\ndownloads of files as they are."
+          },
           "name": {
             "type": "string",
-            "description": "As the person sees it: \"iPhone, Safari\"."
+            "description": "As the person sees it: the name chosen for it, else its own."
+          },
+          "own_name": {
+            "type": "string",
+            "description": "As it says it (\"iPhone · Bosh app\"), whatever it's been renamed."
+          },
+          "remove_watched": {
+            "type": "boolean",
+            "description": "It removes a download once it's watched there."
           },
           "seen": {
             "type": "integer",
             "format": "int64",
-            "description": "Milliseconds since 1970."
+            "description": "Its last check-in, or when it last said what it is: milliseconds\nsince 1970. Tells two of one name apart."
           }
         }
       },
@@ -28614,7 +28898,9 @@
         "type": "object",
         "description": "The account's devices that keep downloads.",
         "required": [
-          "devices"
+          "devices",
+          "may_send",
+          "may_manage"
         ],
         "properties": {
           "devices": {
@@ -28623,6 +28909,14 @@
               "$ref": "#/components/schemas/DownloadDeviceView"
             },
             "description": "The last seen first."
+          },
+          "may_manage": {
+            "type": "boolean",
+            "description": "Whether this profile manages the account's downloads and devices:\nsees and removes every profile's downloads, renames and removes\ndevices, and says whether they remove downloads once watched."
+          },
+          "may_send": {
+            "type": "boolean",
+            "description": "Whether this profile sends downloads to devices other than the one\nit's on (those `may_download` allows)."
           }
         }
       },
@@ -28675,6 +28969,30 @@
           }
         }
       },
+      "DownloadListView": {
+        "type": "object",
+        "description": "The profile's converted downloads, and for one that manages the\naccount's downloads, every other profile's.",
+        "required": [
+          "downloads",
+          "others"
+        ],
+        "properties": {
+          "downloads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DownloadView"
+            },
+            "description": "The profile's own, the latest asked first."
+          },
+          "others": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherDownloadView"
+            },
+            "description": "For a manager, the account's other profiles', by profile name, each\nthe latest asked first; empty for anyone else."
+          }
+        }
+      },
       "DownloadReportBody": {
         "type": "object",
         "description": "What a device says of a download.",
@@ -28693,7 +29011,6 @@
         "enum": [
           "on_device",
           "removed",
-          "expired",
           "failed"
         ]
       },
@@ -28716,7 +29033,6 @@
           "ready",
           "collecting",
           "on_device",
-          "expired",
           "waiting",
           "failed"
         ]
@@ -28755,6 +29071,7 @@
           "work",
           "title",
           "copy",
+          "device",
           "size",
           "state",
           "removing",
@@ -28782,32 +29099,21 @@
             ],
             "format": "int64"
           },
-          "collector": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "For any: the device that took it."
-          },
           "copy": {
             "type": "string",
             "format": "uuid"
           },
           "device": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "format": "uuid",
-            "description": "The device it's for; null for any of the account's."
+            "description": "The device it's for."
           },
           "error": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why it failed: `conversion`, `copy_gone`, `not_allowed` (the profile\nmay no longer see the work, or download) or `device`."
+            "description": "Why it failed: `conversion`; `gave_up` (its conversion was tried\nfor about 3 days, the transcoder away, say); `no_room` (the server's\ndisk can't hold it); `copy_gone`; `not_allowed` (the profile may no\nlonger see the work, or download); `device` (its device couldn't\ncollect it, or lost it)."
           },
           "id": {
             "type": "string",
@@ -28871,6 +29177,37 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "DownloadsOnDeviceView": {
+        "type": "object",
+        "description": "One profile's downloads on a device, or coming to it.",
+        "required": [
+          "profile",
+          "name",
+          "count",
+          "bytes"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What they take there, or will once collected (those not yet\nconverted count as nothing).",
+            "minimum": 0
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "The profile's name."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -29638,7 +29975,8 @@
           "recording_changed",
           "schedule_changed",
           "previews_ready",
-          "conversion_changed"
+          "conversion_changed",
+          "activity_downloads"
         ]
       },
       "FieldInfo": {
@@ -31930,10 +32268,22 @@
             "description": "Whether its playback may be converted: off, only copies that play\nas they are start.",
             "default": true
           },
+          "download_devices": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Where it downloads, with `downloads` on: null on any of the\naccount's devices that keep downloads, ones added later too; else\nonly these.",
+            "default": null
+          },
           "downloads": {
             "type": "boolean",
-            "description": "Whether it may download copies' files: as they are, in the\nJellyfin-compatible API, or converted, with conversion allowed too\n(playback.md#converted-downloads).",
-            "default": false
+            "description": "Whether it may download copies' files to the device it's on: as\nthey are, in the Jellyfin-compatible API, or converted, with\nconversion allowed too (playback.md#converted-downloads). On by\ndefault.",
+            "default": true
           },
           "hidden": {
             "type": "array",
@@ -31974,6 +32324,26 @@
               "record": true,
               "watch": true
             }
+          },
+          "manage_downloads": {
+            "type": "boolean",
+            "description": "Whether it manages the account's downloads and devices: sees and\nremoves every profile's downloads, renames and removes devices, and\nsays whether they remove downloads once watched. Never with a limit\non what it sees ([`Limits::limits_seeing`]), its own or its main\nprofile's.",
+            "default": false
+          },
+          "offline_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For a profile with an age limit or a PIN: how many days its\ndownloads play without their device reaching the server, one of\n[`OFFLINE_DAYS`]; null for as long as they're kept\n(playback.md#converted-downloads).",
+            "default": null,
+            "minimum": 0
+          },
+          "send_downloads": {
+            "type": "boolean",
+            "description": "Whether it sends downloads to the account's other devices: only to\nthose `download_devices` allows.",
+            "default": false
           },
           "show": {
             "$ref": "#/components/schemas/ShowMode",
@@ -33553,6 +33923,87 @@
           }
         },
         "additionalProperties": false
+      },
+      "OtherCheckedInView": {
+        "type": "object",
+        "description": "Another profile's download for this device: kept here for that\nprofile alone, shown only to it. Only what keeping it needs: no title.",
+        "required": [
+          "id",
+          "profile",
+          "work",
+          "size",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DownloadAction"
+          },
+          "file": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DownloadFileView",
+                "description": "For `collect`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "play_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its profile's offline limit, as `play_until` is the asker's."
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whose it is."
+          },
+          "size": {
+            "$ref": "#/components/schemas/DownloadSize"
+          },
+          "watched_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "As for the profile's own (`watched_from`)."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "OtherDownloadView": {
+        "type": "object",
+        "description": "Another profile's download, as a manager sees it.",
+        "required": [
+          "profile",
+          "profile_name",
+          "download"
+        ],
+        "properties": {
+          "download": {
+            "$ref": "#/components/schemas/DownloadView"
+          },
+          "profile": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile_name": {
+            "type": "string",
+            "description": "The profile's name."
+          }
+        }
       },
       "OutcomeName": {
         "type": "string",

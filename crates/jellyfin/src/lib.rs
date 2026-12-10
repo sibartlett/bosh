@@ -189,7 +189,16 @@ struct Inner {
     recorded_lists: Mutex<recordings::Lists>,
     /// Each token's shuffle, for paging a random order.
     seeds: Mutex<browse::Seeds>,
+    /// Converted downloads' devices, where apps' devices are kept
+    /// ([`Jellyfin::with_downloads`]); none without them.
+    downloads: OnceLock<playback::Downloads>,
+    /// When each app's device was last said to be heard from, so it's
+    /// written at most every [`APP_DEVICE_SEEN_EVERY`].
+    app_devices_seen: Mutex<std::collections::HashMap<uuid::Uuid, i64>>,
 }
+
+/// How often an app's device is said to be heard from, at most.
+const APP_DEVICE_SEEN_EVERY: Duration = Duration::from_secs(60 * 60);
 
 impl Jellyfin {
     /// The API over the server's parts. Its ids are keyed with a key
@@ -233,6 +242,8 @@ impl Jellyfin {
                 recordings: OnceLock::new(),
                 recorded_lists,
                 seeds: Mutex::default(),
+                downloads: OnceLock::new(),
+                app_devices_seen: Mutex::default(),
             }),
         }
     }
@@ -496,9 +507,61 @@ pub(crate) struct Caller {
     /// What its profile may see and play: every listing, item, picture and
     /// play goes through it, and a work it doesn't see isn't there.
     pub(crate) limits: limits::Effective,
+    /// The app's device, among the account's devices.
+    pub(crate) app_device: uuid::Uuid,
+}
+
+impl Caller {
+    /// Whether its profile downloads files as they are on this app's
+    /// device (jellyfin.md#downloads).
+    pub(crate) fn downloads(&self) -> bool {
+        downloads_on(&self.limits, self.app_device)
+    }
+}
+
+/// Whether `limits` let a profile download on an app's `device`: it
+/// downloads at all, on any device or on chosen ones that include it.
+pub(crate) fn downloads_on(limits: &limits::Effective, device: uuid::Uuid) -> bool {
+    limits.playing.downloads && limits.downloading.to(device)
 }
 
 impl Jellyfin {
+    /// Keeps apps' devices among the account's devices, which a profile's
+    /// downloads may be limited to (jellyfin.md#downloads).
+    pub fn with_downloads(self, downloads: playback::Downloads) -> Self {
+        let _ = self.inner.downloads.set(downloads);
+        self
+    }
+
+    /// `token`'s app's device.
+    pub(crate) fn app_device(&self, token: &TokenViewer) -> uuid::Uuid {
+        self.inner.keys.app_device(token.account, &token.device_id)
+    }
+
+    /// Says `token`'s app's device was heard from, at most every
+    /// [`APP_DEVICE_SEEN_EVERY`]; one the app gives no id for isn't kept.
+    async fn app_device_seen(&self, token: &TokenViewer, device: uuid::Uuid) {
+        let Some(downloads) = self.inner.downloads.get() else { return };
+        if token.device_id.is_empty() {
+            return;
+        }
+        let now = self.inner.context.now_ms();
+        let every = i64::try_from(APP_DEVICE_SEEN_EVERY.as_millis()).unwrap_or(i64::MAX);
+        {
+            let mut seen = self.inner.app_devices_seen.lock().unwrap_or_else(PoisonError::into_inner);
+            if seen.get(&device).is_some_and(|at| now - at < every) {
+                return;
+            }
+            // Those long since are let go, so the map stays small.
+            seen.retain(|_, at| now - *at < every);
+            seen.insert(device, now);
+        }
+        match downloads.app_device(token.account, device, &token.app, &token.device).await {
+            Ok(()) | Err(playback::downloads::DownloadError::TooManyDevices) => {}
+            Err(err) => tracing::warn!("an app's device can't be kept: {err}"),
+        }
+    }
+
     /// What applies to `token`'s profile now.
     pub(crate) async fn limits_of(&self, token: &TokenViewer) -> JfResult<limits::Effective> {
         self.inner.seer.effective(token.profile, token.role.is_admin()).await.map_err(|err| {
@@ -518,7 +581,9 @@ impl FromRequestParts<Jellyfin> for Caller {
         let limits = jellyfin.limits_of(&token).await?;
         // What's sent counts for its profile and app (Activity's network).
         playback::traffic::name(token.profile, || Some(playback::traffic::Device::from(&jellyfin.client_of(token.id))));
-        Ok(Self { token, limits })
+        let app_device = jellyfin.app_device(&token);
+        jellyfin.app_device_seen(&token, app_device).await;
+        Ok(Self { token, limits, app_device })
     }
 }
 

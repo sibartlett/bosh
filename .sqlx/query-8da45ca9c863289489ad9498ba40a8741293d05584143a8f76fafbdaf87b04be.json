@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2\n               RETURNING keeps AS \"keeps!: bool\"",
+  "query": "UPDATE download_devices SET seen = ?3 WHERE account_id = ?1 AND id = ?2\n               RETURNING remove_watched AS \"remove_watched!: bool\"",
   "describe": {
     "columns": [
       {
-        "name": "keeps!: bool",
+        "name": "remove_watched!: bool",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "download_devices",
-            "name": "keeps"
+            "name": "remove_watched"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "4badf2c4804af8c79be419f38082cbdccdd37064b733bb8659200f09a33e8301"
+  "hash": "8da45ca9c863289489ad9498ba40a8741293d05584143a8f76fafbdaf87b04be"
 }

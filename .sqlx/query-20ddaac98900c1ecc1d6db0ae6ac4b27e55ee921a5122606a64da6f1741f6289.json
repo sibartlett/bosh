@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM downloads WHERE state IN ('expired', 'failed') AND ended < ?1\n               RETURNING file_id AS \"file?: Uuid\"",
+  "query": "DELETE FROM downloads WHERE state = 'failed' AND ended < ?1\n               RETURNING file_id AS \"file?: Uuid\"",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       true
     ]
   },
-  "hash": "d3a9619c0e371faf62045bc6cc2cbeec14c10196da0c01ac119ed6d11ae2aed0"
+  "hash": "20ddaac98900c1ecc1d6db0ae6ac4b27e55ee921a5122606a64da6f1741f6289"
 }

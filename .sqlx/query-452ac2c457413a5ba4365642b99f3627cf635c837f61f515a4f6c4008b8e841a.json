@@ -1,21 +1,21 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM download_devices WHERE account_id = ?1 AND id <> ?2",
+  "query": "SELECT IFNULL(SUM(bytes), 0) AS \"held!: i64\" FROM download_files WHERE state = 'ready'",
   "describe": {
     "columns": [
       {
-        "name": "n!: i64",
+        "name": "held!: i64",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 0
     },
     "nullable": [
       false
     ]
   },
-  "hash": "c757342fa8fab1a5228011d4f2ab25f849a4db29678887f5bdf5083a5ce05271"
+  "hash": "452ac2c457413a5ba4365642b99f3627cf635c837f61f515a4f6c4008b8e841a"
 }

@@ -23,6 +23,8 @@ export const downloadsQuery = {
 export const devicesQuery = {
   queryKey: ["downloads", "devices"],
   queryFn: () => call(api.GET("/api/v1/devices")),
+  // An app's device keeps its own copies: never a target here, nor among the others.
+  select: (data: { devices: DownloadDevice[] }) => ({ ...data, devices: data.devices.filter((d) => d.kind !== "app") }),
   staleTime: 60_000,
 } as const;
 
@@ -116,9 +118,8 @@ export function screenHere(): number {
   return Math.round(Math.max(screen.width, screen.height) * ratio);
 }
 
-/** Whether a download is this device's: for it, or for any and taken by it. */
-export const forHere = (d: Download, device = deviceId()) =>
-  d.device === device || (d.device === null && d.collector === device);
+/** Whether a download is this device's: for it. */
+export const forHere = (d: Download, device = deviceId()) => d.device === device;
 
 /** How a download shows, as this device knows it. */
 export type Shown = "queued" | "converting" | "waiting" | "collecting" | "room" | "on_device" | "expired" | "failed";
@@ -142,7 +143,7 @@ export function seen(d: Download, here: Here, device = deviceId()): Seen {
   const kept = mine ? (here.kept.find((k) => k.id === d.id) ?? null) : null;
   const base = { download: d, mine, kept, pct: null, needs: null };
   if (d.state === "failed") return { ...base, shown: "failed" };
-  if (d.state === "expired" || (kept && expired(kept))) return { ...base, shown: "expired" };
+  if (kept && expired(kept)) return { ...base, shown: "expired" };
   if (kept?.state === "on_device") return { ...base, shown: "on_device" };
   if (mine && here.room.has(d.id)) return { ...base, shown: "room", needs: here.room.get(d.id) ?? null };
   if (mine && (d.state === "ready" || d.state === "collecting"))
@@ -158,9 +159,8 @@ export function seen(d: Download, here: Here, device = deviceId()): Seen {
   return { ...base, shown: "queued" };
 }
 
-/** A device's name, by its id, from the account's; "a device" for any. */
-export function nameOf(device: string | null, devices: DownloadDevice[] | undefined): string {
-  if (device === null) return t("downloads:anyDevice");
+/** A device's name, by its id, from the account's. */
+export function nameOf(device: string, devices: DownloadDevice[] | undefined): string {
   return devices?.find((d) => d.id === device)?.name ?? t("downloads:anotherDevice");
 }
 
@@ -169,6 +169,10 @@ export function whyFailed(error: string | null | undefined): string {
   switch (error) {
     case "conversion":
       return t("downloads:failed.conversion");
+    case "gave_up":
+      return t("downloads:failed.gaveUp");
+    case "no_room":
+      return t("downloads:failed.noRoom");
     case "copy_gone":
       return t("downloads:failed.copyGone");
     case "not_allowed":

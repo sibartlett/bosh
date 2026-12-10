@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", d.state, d.remove AS \"remove!: bool\",\n                      d.collector AS \"collector?: Uuid\", d.device_id AS \"device?: Uuid\", d.file_id AS \"file?: Uuid\",\n                      d.subtitles AS \"asked_subtitles!: String\", d.collected, d.copy_id AS \"copy!: Uuid\",\n                      f.state AS \"file_state?: String\", f.bytes AS \"bytes?: i64\", f.chunks AS \"chunks?: String\",\n                      f.subtitles AS \"file_subtitles?: String\", f.copy_id AS \"file_copy?: Uuid\"\n               FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1 AND d.account_id = ?2 AND d.state <> 'expired'\n                 AND (d.device_id = ?3\n                      -- For any device: only one that keeps downloads takes it.\n                      OR (d.device_id IS NULL AND (d.collector = ?3 OR (d.collector IS NULL AND ?4))))\n               ORDER BY d.asked, d.id",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.size, d.work_id AS \"work!: Uuid\", d.state,\n                      d.remove AS \"remove!: bool\", d.file_id AS \"file?: Uuid\",\n                      d.subtitles AS \"asked_subtitles!: String\", d.collected, d.copy_id AS \"copy!: Uuid\",\n                      f.state AS \"file_state?: String\", f.bytes AS \"bytes?: i64\", f.chunks AS \"chunks?: String\",\n                      f.subtitles AS \"file_subtitles?: String\", f.copy_id AS \"file_copy?: Uuid\"\n               FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.account_id = ?1 AND d.device_id = ?2\n               ORDER BY d.asked, d.id",
   "describe": {
     "columns": [
       {
@@ -15,8 +15,30 @@
         }
       },
       {
-        "name": "work!: Uuid",
+        "name": "profile!: Uuid",
         "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 3,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -27,7 +49,7 @@
       },
       {
         "name": "state",
-        "ordinal": 2,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,34 +60,12 @@
       },
       {
         "name": "remove!: bool",
-        "ordinal": 3,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "downloads",
             "name": "remove"
-          }
-        }
-      },
-      {
-        "name": "collector?: Uuid",
-        "ordinal": 4,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "downloads",
-            "name": "collector"
-          }
-        }
-      },
-      {
-        "name": "device?: Uuid",
-        "ordinal": 5,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "downloads",
-            "name": "device_id"
           }
         }
       },
@@ -170,15 +170,15 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 2
     },
     "nullable": [
       false,
       false,
       false,
       false,
-      true,
-      true,
+      false,
+      false,
       true,
       false,
       true,
@@ -190,5 +190,5 @@
       true
     ]
   },
-  "hash": "b3c89063cc5b14b192915543566d9ed66fd14619cd6c94dbfb492fc5b1a52b8c"
+  "hash": "5cc5b103e169c9c0354dab159caec6364579638a753457ede989d2daa38390de"
 }

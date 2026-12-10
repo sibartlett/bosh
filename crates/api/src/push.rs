@@ -110,7 +110,10 @@ async fn may_push_to(state: &AppState, viewer: &Viewer, device: Uuid) -> Result<
         return Err(Box::new(ApiError::new(ErrorCode::Unavailable, "notifications.notYet").into_response()));
     };
     match downloads.devices(viewer.account).await {
-        Ok(devices) if devices.iter().any(|d| d.id == device) => Ok(devices.into_iter().map(|d| d.id).collect()),
+        // An app's device is never pushed to: its app is told by no browser.
+        Ok(devices) if devices.iter().any(|d| d.id == device && d.app.is_none()) => {
+            Ok(devices.into_iter().filter(|d| d.app.is_none()).map(|d| d.id).collect())
+        }
         Ok(_) => Err(Box::new(ApiError::not_found().into_response())),
         Err(err) => Err(Box::new(internal_error!("notifications.unreadable", "devices can't be read: {err}"))),
     }
@@ -359,19 +362,9 @@ impl crate::Api {
                 push.settled(sub.profile, sub.device);
                 continue;
             };
-            // Its limits are read again: a profile that may no longer
-            // download isn't told of what it can't collect.
-            match state.seer.effective(sub.profile, false).await {
-                Ok(effective) if crate::downloads::allowed(&effective) => {}
-                Ok(_) => {
-                    push.settled(sub.profile, sub.device);
-                    continue;
-                }
-                Err(err) => {
-                    tracing::warn!("a profile's limits can't be read, so it isn't told of its downloads: {err}");
-                    continue;
-                }
-            }
+            // Whoever is subscribed on the device is told, whether or not
+            // it downloads itself: opening Bosh there collects the
+            // device's downloads for every profile.
             let language = self.language_of(sub.profile).await;
             let message = serde_json::to_value(message(&due, w, language)).unwrap_or_default();
             let keep = match push.send(sub.profile, sub.device, &message).await {

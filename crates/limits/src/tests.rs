@@ -175,7 +175,7 @@ fn a_profile_is_held_within_its_main_profiles_limits() {
     };
     let effective = Effective::of(&child, Some(&main), NOW);
     assert_eq!(effective.access.libraries(), Some(&[library][..]));
-    assert_eq!(effective.playing, Playing { streams: 2, conversion: false, downloads: false });
+    assert_eq!(effective.playing, Playing { streams: 2, conversion: false, downloads: true, offline_days: None });
     // Family Night shows the child past 8, but never past the main's 12.
     assert!(effective.access.allows(&work(Some(12), &["Family Night"])));
     assert!(!effective.access.allows(&work(Some(15), &["Family Night"])));
@@ -204,6 +204,12 @@ fn a_main_profile_sets_limits_only_within_its_own() {
     assert_eq!(field(Limits { age: Some(AgeLimit::Age { age: 15 }), ..narrower.clone() }), "age");
     assert_eq!(field(Limits { unrated: true, ..narrower.clone() }), "unrated");
     assert_eq!(field(Limits { streams: 3, ..narrower.clone() }), "streams");
+    // An offline limit longer than the main profile's saves: the main
+    // profile's applies over it (the_tighter_offline_limit_applies), and a
+    // child's limits stay savable whatever the main profile's is.
+    let week = Limits { offline_days: Some(7), ..main.clone() };
+    assert_eq!(Limits { offline_days: Some(14), ..narrower.clone() }.within(&week, NOW), Ok(()));
+    assert_eq!(Limits { offline_days: None, ..narrower.clone() }.within(&week, NOW), Ok(()));
     // A label shown past the age limit is the child's own: the main
     // profile's limits still apply over it.
     assert_eq!(Limits { shown: strings(&["Family Night"]), ..narrower }.within(&main, NOW), Ok(()));
@@ -221,10 +227,63 @@ fn limits_are_checked() {
         assert_eq!(field(Limits { age: Some(born), ..Limits::default() }), "age", "{month} {year}");
     }
     assert_eq!(field(Limits { streams: 0, ..Limits::default() }), "streams");
+    assert_eq!(field(Limits { offline_days: Some(2), ..Limits::default() }), "offline_days");
+    assert_eq!(Limits { offline_days: Some(7), ..Limits::default() }.check(NOW), Ok(()));
     assert_eq!(field(Limits { hidden: strings(&[" "]), ..Limits::default() }), "hidden");
     let born = Limits { age: Some(AgeLimit::Birthday { month: 3, year: 2014 }), ..Limits::default() };
     assert_eq!(born.check(NOW), Ok(()));
     assert_eq!(born.check_for_invitation(NOW), Ok(()), "an invitation's limit may grow with them too");
+}
+
+#[test]
+fn download_permissions_are_checked() {
+    let field = |limits: Limits| limits.check(NOW).unwrap_err().field;
+    let many = (0..=CHOSEN_DEVICES_AT_MOST as u128).map(Uuid::from_u128).collect();
+    assert_eq!(field(Limits { download_devices: Some(many), ..Limits::default() }), "download_devices");
+    let aged = Limits { age: Some(AgeLimit::Age { age: 12 }), ..Limits::default() };
+    assert_eq!(field(Limits { manage_downloads: true, ..aged.clone() }), "manage_downloads");
+    // Any limit on what it sees bars managing: libraries and labels too.
+    for limited in [
+        Limits { libraries: Some(vec![Uuid::from_u128(1)]), ..Limits::default() },
+        Limits { hidden: strings(&["Scary"]), ..Limits::default() },
+        Limits { shown: strings(&["Family Night"]), ..Limits::default() },
+    ] {
+        assert!(limited.limits_seeing());
+        assert_eq!(field(Limits { manage_downloads: true, ..limited }), "manage_downloads");
+    }
+    assert_eq!(Limits { manage_downloads: true, ..Limits::default() }.check(NOW), Ok(()));
+}
+
+#[test]
+fn a_profile_downloads_where_its_limits_say_and_manages_only_seeing_everything() {
+    let phone = Uuid::from_u128(1);
+    let chosen = Limits {
+        download_devices: Some(vec![phone]),
+        send_downloads: true,
+        manage_downloads: true,
+        ..Limits::default()
+    };
+    let effective = Effective::of(&chosen, None, NOW);
+    assert!(effective.downloading.to(phone));
+    assert!(!effective.downloading.to(Uuid::from_u128(2)), "a chosen list holds no device added later");
+    assert!(effective.downloading.send && effective.downloading.manage);
+    // A limit on what the main profile sees stops managing too.
+    let aged_main = Limits { age: Some(AgeLimit::Age { age: 12 }), ..Limits::default() };
+    assert!(!Effective::of(&chosen, Some(&aged_main), NOW).downloading.manage);
+    let one_library = Limits { libraries: Some(vec![Uuid::from_u128(9)]), ..Limits::default() };
+    assert!(!Effective::of(&chosen, Some(&one_library), NOW).downloading.manage);
+    // The main profile has all three, whatever its stored permissions say.
+    let narrow = Limits { download_devices: Some(Vec::new()), ..Limits::default() };
+    let main = Effective::of(&narrow, None, NOW).as_main(&narrow);
+    assert!(main.playing.downloads && main.downloading == Downloading::default());
+    assert!(!Effective::of(&aged_main, None, NOW).as_main(&aged_main).downloading.manage, "the limit wins");
+    // Its `downloads` is the account's: off, nobody there downloads.
+    let off = Limits { downloads: false, ..Limits::default() };
+    let main = Effective::of(&off, None, NOW).as_main(&off);
+    assert!(!main.playing.downloads && !main.downloading.send && !main.downloading.manage);
+    let other = Effective::of(&chosen, Some(&off), NOW);
+    assert!(!other.playing.downloads && !other.downloading.send && !other.downloading.manage);
+    assert!(!Doing::of(&chosen, Some(&off)).downloads);
 }
 
 #[test]
@@ -234,7 +293,21 @@ fn limits_read_as_json_with_defaults() {
     let json = serde_json::to_value(Limits::default()).unwrap();
     assert_eq!(json["show"], "as_well");
     assert_eq!(json["streams"], 3);
-    assert_eq!(json["downloads"], false);
+    assert_eq!(json["downloads"], true);
+    assert_eq!(json["download_devices"], serde_json::Value::Null);
+    assert_eq!(json["send_downloads"], false);
+    assert_eq!(json["manage_downloads"], false);
+    assert_eq!(json["offline_days"], serde_json::Value::Null);
+}
+
+#[test]
+fn the_tighter_offline_limit_applies() {
+    let child = Limits { offline_days: Some(14), ..Limits::default() };
+    let main = Limits { offline_days: Some(3), ..Limits::default() };
+    assert_eq!(Effective::of(&child, Some(&main), NOW).playing.offline_days, Some(3));
+    assert_eq!(Effective::of(&child, None, NOW).playing.offline_days, Some(14));
+    assert_eq!(Effective::of(&Limits::default(), Some(&main), NOW).playing.offline_days, Some(3));
+    assert_eq!(Effective::of(&Limits::default(), None, NOW).playing.offline_days, None);
 }
 
 fn checked(min_age: Option<u8>, labels: &[&str], libraries: &[(u128, &str)]) -> WorkChecked {
@@ -333,8 +406,16 @@ fn doing_more_is_any_of_what_a_profile_may_do_past_seeing() {
     assert!(!Doing::of(&kid, None).more_than(&Doing::of(&teen, None)));
     // The main profile's caps what its other profiles do.
     assert!(!Doing::of(&teen, Some(&kid)).more_than(&Doing::of(&kid, None)));
-    let downloads = Limits { downloads: true, ..Limits::default() };
-    assert!(Doing::of(&downloads, None).more_than(&Doing::of(&teen, None)));
+    let no_downloads = Limits { downloads: false, ..Limits::default() };
+    assert!(Doing::of(&teen, None).more_than(&Doing::of(&no_downloads, None)));
+    let sends = Limits { send_downloads: true, ..Limits::default() };
+    assert!(Doing::of(&sends, None).more_than(&Doing::of(&teen, None)));
+    let manages = Limits { manage_downloads: true, ..Limits::default() };
+    assert!(Doing::of(&manages, None).more_than(&Doing::of(&teen, None)));
+    let week = Limits { offline_days: Some(7), ..Limits::default() };
+    assert!(Doing::of(&teen, None).more_than(&Doing::of(&week, None)), "longer offline is more");
+    assert!(!Doing::of(&week, None).more_than(&Doing::of(&teen, None)));
+    assert_eq!(Doing::of(&teen, Some(&week)).offline_days, Some(7), "the main profile's caps it");
     let fewer = Limits { streams: 1, ..Limits::default() };
     assert!(Doing::of(&teen, None).more_than(&Doing::of(&fewer, None)));
     assert!(Doing::everything().more_than(&Doing::of(&teen, None)));

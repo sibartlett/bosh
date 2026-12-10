@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE downloads SET state = 'waiting', file_id = NULL, ready = NULL, fetched = NULL, fetched_to = 0,\n                   collector = CASE WHEN device_id IS NULL THEN NULL ELSE collector END\n               WHERE file_id = ?1 AND state IN ('ready', 'collecting')\n               RETURNING id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\"",
+  "query": "SELECT id AS \"id!: Uuid\", profile_id AS \"profile!: Uuid\" FROM downloads\n               WHERE file_id = ?1 AND state IN ('ready', 'collecting')",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "8ef2ddcebbcf52a13a4c65cdea9c9010d527de66ba7813c7cb4f0008617ecc78"
+  "hash": "57cedbace38856909eab29188ddf447bada5ad706487b1159845ec71f3ca373e"
 }
