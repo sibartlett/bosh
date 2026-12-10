@@ -747,6 +747,11 @@ export async function watchedHere(profile: string, work: string, positionMs: num
   return true;
 }
 
+/** For tests: this device's downloads, as reading them would show them. */
+export function seeHere(kept: Kept[]) {
+  show({ kept, all: kept, read: true });
+}
+
 /** For tests: forgets who collects and what was shown. */
 export function forgetCollecting() {
   who = null;

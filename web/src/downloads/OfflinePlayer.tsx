@@ -2,7 +2,11 @@
 // offline"): the player's own controls and panels, playing the file kept
 // here, with the subtitles kept beside it. What needs the server isn't
 // there: the queue, a choice of quality, How it plays. Where it got to is
-// kept in IndexedDB and sent once Bosh answers (collector.ts).
+// kept in IndexedDB and sent once Bosh answers (collector.ts). Played in
+// the online app (Play, where Bosh can't be reached, or its ▾), it leaves
+// to where it was opened from and, while Bosh answers, offers Stream
+// instead; at an episode's end with nothing more of the show kept here,
+// the next streams while Bosh answers, else it stops and says so.
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -43,8 +47,24 @@ export function playableHere(kept: Kept[], work: string, now = Date.now()): { ke
   return { kept: found, next };
 }
 
-export function OfflinePlayer(props: { profile: string; work: string }) {
+export function OfflinePlayer(props: {
+  profile: string;
+  work: string;
+  /** From the start, not from where it got to. */
+  fromStart?: boolean;
+  /** Whether Bosh answers now. */
+  online?: boolean;
+  /** The address that plays another download here (the next episode's). */
+  pathOf?: (work: string) => string;
+  /** Leaves the player ("Leave the player"); else back to Downloads. */
+  leave?: () => void;
+  /** Streams it instead from `at`, in ms: offered while Bosh answers. */
+  onStream?: (at: number, title: string) => void;
+  /** Streams the episode after `kept`, where there is one: false when there's none. */
+  streamNext?: (kept: Kept) => Promise<boolean>;
+}) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
+  const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
   const navigate = useNavigate();
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
@@ -66,30 +86,35 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
   useEffect(() => {
     shown.current = kept;
   }, [kept]);
-  const back = () => navigate("/downloads");
+  const back = props.leave ?? (() => void navigate("/downloads"));
+  const backLabel = props.leave ? t("player:ui.leave") : t("downloads:backToDownloads");
+  // Ended with nothing more of the show here, and Bosh out of reach: stopped, saying so.
+  const [stopped, setStopped] = useState(false);
 
   // The download, and its file as an address the video plays.
   useEffect(() => {
     let gone = false;
     let made: string | null = null;
-    void keptOf(props.profile).then(async (all) => {
-      if (gone) return;
-      const now = playableHere(all, props.work);
-      setFound(now);
-      // Subtitles stay on into the next episode, in the same language where it has it.
-      setSubtitles((was) => {
-        if (was === null) return null;
-        const language = shown.current?.subtitles.find((s) => s.track === was)?.language;
-        const same = now.kept?.subtitles.find((s) => (language ? s.language === language : s.track === was));
-        return same?.track ?? null;
+    void keptOf(props.profile)
+      .catch(() => [] as Kept[])
+      .then(async (all) => {
+        if (gone) return;
+        const now = playableHere(all, props.work);
+        setFound(now);
+        // Subtitles stay on into the next episode, in the same language where it has it.
+        setSubtitles((was) => {
+          if (was === null) return null;
+          const language = shown.current?.subtitles.find((s) => s.track === was)?.language;
+          const same = now.kept?.subtitles.find((s) => (language ? s.language === language : s.track === was));
+          return same?.track ?? null;
+        });
+        if (!now.kept) return;
+        const file = await wholeFile(now.kept);
+        if (gone) return;
+        if (!file) return setFailed(true);
+        made = URL.createObjectURL(file);
+        setSrc(made);
       });
-      if (!now.kept) return;
-      const file = await wholeFile(now.kept);
-      if (gone) return;
-      if (!file) return setFailed(true);
-      made = URL.createObjectURL(file);
-      setSrc(made);
-    });
     return () => {
       gone = true;
       if (made) URL.revokeObjectURL(made);
@@ -111,7 +136,7 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const at = plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0;
+        const at = props.fromStart ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;
         v.play()?.catch(() => undefined);
@@ -122,7 +147,7 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
       gone = true;
       v.removeEventListener("loadedmetadata", start);
     };
-  }, [src, kept, props.profile]);
+  }, [src, kept, props.profile, props.fromStart]);
 
   // Where it got to, kept as it plays, on pausing, and on leaving.
   useEffect(() => {
@@ -210,23 +235,32 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
   const toggle = () => {
     const v = video.current;
     if (!v) return;
+    setStopped(false);
     if (v.paused) v.play()?.catch(() => undefined);
     else v.pause();
   };
   const seekBy = (ms: number) => handle?.seek(Math.max(0, media.time + ms));
   const next = found?.next ?? null;
-  const goNext = () => next && void navigate(`/play/${next.work}`, { replace: true });
+  const goNext = () => next && void navigate(pathOf(next.work), { replace: true });
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
     else void root.current?.requestFullscreen?.()?.catch(() => undefined);
   };
   const quiet = volume.muted || volume.level === 0;
 
-  // Ended: the next of the show kept here, else back to Downloads.
+  // Ended: the next of the show kept here; else, while Bosh answers, the
+  // next streams where the player can stream it; else an episode stops,
+  // saying nothing more is here, and a film leaves.
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    const ended = () => (next ? goNext() : back());
+    const ended = () => {
+      if (next) return goNext();
+      if (!kept?.show) return back();
+      if (!props.online) return setStopped(true);
+      if (!props.streamNext) return back();
+      void props.streamNext(kept).then((streams) => streams || back());
+    };
     v.addEventListener("ended", ended);
     return () => v.removeEventListener("ended", ended);
   });
@@ -304,23 +338,33 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
           else toggle();
         }}
       >
-        {src && <video ref={video} src={src} autoPlay playsInline preload="auto" aria-label={t("player:ui.video")} />}
+        {src && (
+          <video
+            ref={video}
+            src={src}
+            autoPlay
+            playsInline
+            preload="auto"
+            hidden={stopped}
+            aria-label={t("player:ui.video")}
+          />
+        )}
         {failed && (
           <p className="p-noframe">
             <PIcon name="movie" />
             <span>{t("downloads:offline.missing")}</span>
           </p>
         )}
+        {stopped && (
+          <p className="p-noframe" role="status">
+            <PIcon name="offline" />
+            <span>{t("downloads:offline.nothingMore", { show: kept.show?.title ?? kept.title })}</span>
+          </p>
+        )}
       </div>
       <div className="p-scrim" aria-hidden="true" />
       <div className="p-top">
-        <button
-          type="button"
-          className="p-button"
-          aria-label={t("downloads:backToDownloads")}
-          title={t("downloads:backToDownloads")}
-          onClick={back}
-        >
+        <button type="button" className="p-button" aria-label={backLabel} title={backLabel} onClick={back}>
           <PIcon name="close" />
         </button>
         <div className="p-titles">
@@ -496,6 +540,9 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
           size={sizeWords(kept.size)}
           rate={rate}
           onRate={setRate}
+          onStream={
+            props.online && props.onStream ? () => props.onStream?.(Math.round(media.time), kept.title) : undefined
+          }
         />
       )}
     </section>

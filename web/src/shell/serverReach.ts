@@ -6,7 +6,7 @@
 // asked again. A version other than the one the page started with means
 // the server was updated.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { api, call, Failure } from "../api";
 import type { ServerState } from "../ui";
 
@@ -25,6 +25,25 @@ export function forgetPageVersion() {
   pageVersion = null;
 }
 
+/** Whether the shell last found the server out of reach: for Play, which plays a download then (downloads/playHere.ts). */
+let lostNow = false;
+const hearing = new Set<() => void>();
+/** Notes whether the server is out of reach: the shell as it finds out, and tests. */
+export function noteLost(lost: boolean) {
+  if (lost === lostNow) return;
+  lostNow = lost;
+  hearing.forEach((changed) => changed());
+}
+const hear = (changed: () => void) => {
+  hearing.add(changed);
+  return () => void hearing.delete(changed);
+};
+
+/** Whether the server is out of reach, as the shell's server bar last found: drawn again as it changes. */
+export function useServerLost(): boolean {
+  return useSyncExternalStore(hear, () => lostNow);
+}
+
 export function useServerReach() {
   const client = useQueryClient();
   // When it was lost, or null while it's in reach.
@@ -41,6 +60,7 @@ export function useServerReach() {
     networkMode: "always",
   });
   const lose = useCallback(() => setLostAt((at) => at ?? Date.now()), []);
+  useEffect(() => noteLost(lostAt !== null), [lostAt]);
 
   // Any query or change that got no answer.
   useEffect(() => {

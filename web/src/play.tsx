@@ -7,7 +7,9 @@
 // none of whose copies can be reached says so beneath, and that nothing has
 // been removed, with Try again (mockups/web/states.js, the unavailable
 // notice): trouble, not a problem, with the offline icon, and who can
-// bring it back.
+// bring it back. Where this device keeps a download of it, Play plays
+// that when Bosh can't be reached, and says so ("Play · downloaded"); the
+// ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -16,6 +18,9 @@ import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
+import { sizeWords } from "./downloads/data";
+import type { Kept } from "./downloads/kept";
+import { downloadedPath, playsFrom, useKeptHere, useReachable } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
@@ -34,10 +39,18 @@ export interface PlayChoice {
   subtitles?: number | null;
 }
 
-/** The address and state that open the player on `work`. */
+/** The address and state that open the player on `work`: its stream, or the download kept here. */
 export function usePlay(work: string) {
   const navigate = useNavigate();
-  return (choice: PlayChoice) => navigate(`/play/${work}`, { state: choice });
+  return (choice: PlayChoice, downloaded = false) =>
+    downloaded
+      ? navigate(downloadedPath(work), { state: { fromStart: choice.start_ms === 0 } satisfies DownloadedChoice })
+      : navigate(`/play/${work}`, { state: choice });
+}
+
+/** What the player of a download is asked: from the start, else from where it got to. */
+export interface DownloadedChoice {
+  fromStart?: boolean;
 }
 
 /**
@@ -63,6 +76,10 @@ export function usePlayWhere(props: {
   const missing = awayName(remote);
   const why = away(remote);
   const where = on?.name ?? missing;
+  // A download kept here plays here when Bosh can't be reached; casting always streams.
+  const kept = useKeptHere(props.work);
+  const reachable = useReachable();
+  const from = playsFrom({ kept: !!kept, casting: !!where, reachable });
   // What became of Play sent to another player, said while it's still
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
@@ -76,8 +93,19 @@ export function usePlayWhere(props: {
     name: string;
     again: () => void;
   } | null>(null);
-  /** Plays from `start_ms` (left out: the place) where Play goes, or `here`. */
-  const start = (start_ms?: number, here = false) => {
+  /**
+   * Plays from `start_ms` (left out: the place) where Play goes, or `here`;
+   * `other` plays the other way to Play's: the download where Play
+   * streams, the stream where Play plays the download.
+   */
+  const start = (start_ms?: number, here = false, other = false) => {
+    const downloaded = !!kept && (from === "downloaded") !== other;
+    if (downloaded) {
+      setSaid(null);
+      play({ title: props.title, ...(start_ms === 0 ? { start_ms } : {}) }, true);
+      return;
+    }
+    if (other) here = true;
     if (!props.available) {
       if (props.sayWhy) {
         // Said afresh each press, so it's read out again.
@@ -148,7 +176,7 @@ export function usePlayWhere(props: {
       )}
     </>
   );
-  return { start, where, status };
+  return { start, where, status, kept, from };
 }
 
 /**
@@ -187,17 +215,20 @@ export function PlayButton(props: {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const { start, where, status } = usePlayWhere(props);
+  const { start, where, status, kept, from } = usePlayWhere(props);
+  const downloaded = from === "downloaded";
+  // Playable: a copy on the server, or the download kept here.
+  const plays = props.available || !!kept;
   const resume = props.resume;
   const place = share(resume);
   // Played here, the start of what Play plays is read ahead as the page
   // opens, and what the button pointed at plays as it is: it starts sooner.
-  const ahead = useAhead(props, where);
+  const ahead = useAhead({ ...props, available: props.available && !downloaded }, where);
   const resumes = !!resume;
   const { copy, audio, subtitles } = props.choice ?? {};
   useEffect(
     () => ahead(resumes ? undefined : 0),
-    [props.work, props.available, where, copy, audio, subtitles, resumes],
+    [props.work, props.available, downloaded, where, copy, audio, subtitles, resumes],
   );
   const verb = props.code
     ? t("play.verbCode", {
@@ -207,21 +238,22 @@ export function PlayButton(props: {
     : resume
       ? t("play.resume")
       : t("play.play");
+  const label = downloaded ? t("play.verbDownloaded", { verb }) : where ? t("play.verbOn", { verb, where }) : verb;
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
       <span className="split-play">
         <button
           type="button"
           className="action"
-          aria-disabled={!props.available || undefined}
-          aria-describedby={props.available ? undefined : `${props.work}-unavailable`}
-          // Resume plays from the place; Play from the start.
-          onClick={() => start(resume ? undefined : 0)}
+          aria-disabled={!plays || undefined}
+          aria-describedby={plays ? undefined : `${props.work}-unavailable`}
+          // Resume plays from the place; Play from the start (a download, from where it got to here).
+          onClick={() => start(resume || downloaded ? undefined : 0)}
           onPointerEnter={() => ahead(resume ? undefined : 0)}
           onFocus={() => ahead(resume ? undefined : 0)}
         >
           <PlayMark />
-          {where ? t("play.verbOn", { verb, where }) : verb}
+          {label}
         </button>
         <button
           ref={more}
@@ -230,8 +262,8 @@ export function PlayButton(props: {
           aria-label={t("play.moreWays")}
           title={t("play.moreWays")}
           aria-expanded={open}
-          aria-disabled={!props.available || undefined}
-          onClick={() => props.available && setOpen(!open)}
+          aria-disabled={!plays || undefined}
+          onClick={() => plays && setOpen(!open)}
         >
           <Icon name="down" />
         </button>
@@ -257,10 +289,24 @@ export function PlayButton(props: {
           <Icon name="restart" />
           <span>
             {t("play.fromStart")}
-            <small>{where ? t("play.onWhere", { where }) : t("play.hereInBrowser")}</small>
+            <small>
+              {downloaded ? t("play.downloadedHere") : where ? t("play.onWhere", { where }) : t("play.hereInBrowser")}
+            </small>
           </span>
         </button>
-        {(resume || where) && (
+        {kept && (
+          <OtherWay
+            kept={kept}
+            downloaded={downloaded}
+            verb={resume ? t("play.resume") : t("play.play")}
+            onChoose={() => {
+              setOpen(false);
+              // The download from where it got to here; the stream as Play would.
+              start(downloaded && !resume ? 0 : undefined, false, true);
+            }}
+          />
+        )}
+        {(resume || where) && !downloaded && (
           <button
             type="button"
             onClick={() => {
@@ -284,8 +330,28 @@ export function PlayButton(props: {
       ) : null}
       {props.note && <p className="play-note">{props.note}</p>}
       {status}
-      {!props.available && <Unavailable work={props.work} />}
+      {!plays && <Unavailable work={props.work} />}
     </div>
+  );
+}
+
+/**
+ * The ▾'s other way to play, where a download is kept here: the download
+ * where Play streams ("Play the downloaded copy", "Downloaded · 720p"), the stream where
+ * Play plays the download.
+ */
+function OtherWay(props: { kept: Kept; downloaded: boolean; verb: string; onChoose: () => void }) {
+  const { t } = useTranslation("player");
+  return (
+    <button type="button" onClick={props.onChoose}>
+      <Icon name={props.downloaded ? "online" : "downloaded"} />
+      <span>
+        {props.downloaded ? t("play.stream") : t("play.playDownloaded", { verb: props.verb })}
+        <small>
+          {props.downloaded ? t("play.fromServer") : t("play.downloadedSize", { size: sizeWords(props.kept.size) })}
+        </small>
+      </span>
+    </button>
   );
 }
 

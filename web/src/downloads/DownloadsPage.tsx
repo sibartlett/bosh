@@ -53,6 +53,7 @@ import { apple, deviceName, lastHere } from "./device";
 import { install, putTipAway, useInstallHow } from "./install";
 import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
 import { allowPush, pushBlocked, pushPossible, refusePush, usePushAnswer, usePushRefusal } from "./push";
+import { downloadedPath, useReachable } from "./playHere";
 import { elsewhereWords, wordsOf } from "./words";
 import "./downloads.css";
 
@@ -679,13 +680,16 @@ function HereRow(props: {
   const held = locked(k);
   // Only the profile's own play: another's may be a title it doesn't see.
   const plays = !held && !props.owner;
+  // Online, as Play does: the stream while Bosh answers, else the download (playHere.ts).
+  const reachable = useReachable();
+  const path = props.online && !reachable ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
   return (
     <Row
       info={info}
       shown="on_device"
       locked={held}
-      play={plays ? `/play/${k.work}` : null}
+      play={plays ? path : null}
       me={props.me}
       owner={props.owner}
       line={`${sizeWords(k.size)} · ${bytesWords(k.bytes)}`}
