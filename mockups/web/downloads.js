@@ -66,6 +66,8 @@
     // On a device: the phone with a check, never the plain check Watched uses.
     kept: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z M9.5 11l2 2 3.5-4 M11 18h2",
     close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    pencil: "M4 20h4L19 9l-4-4L4 16z M13.5 6.5l4 4",
     // Collections' trash can: removing what's on a device deletes its file.
     trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
     play: "M8 5.5v13l10-6.5z",
@@ -126,6 +128,12 @@
   const accountDevices = (H.devices[account] ||= []);
   if (params.get("twins") === "1")
     accountDevices.push({ id: "iphone-old", name: "iPhone · Bosh app", free: 4, seen: "3 weeks ago" });
+  // ?twins=2: two more of one name that last opened Bosh at the same time.
+  if (params.get("twins") === "2")
+    accountDevices.push(
+      { id: "pixel-a", name: "Android · Chrome", free: 20, seen: "this minute" },
+      { id: "pixel-b", name: "Android · Chrome", free: 20, seen: "this minute" },
+    );
   // By id, kept in step with the account's list as devices go.
   const devices = Object.fromEntries(accountDevices.map((d) => [d.id, d]));
   // Those that keep Bosh's downloads: not Jellyfin apps, which keep their own.
@@ -191,8 +199,13 @@
   const longOf = (id) => devices[id].named || devices[id].name;
   const shortOf = (id) =>
     devices[id].named || (devices[id].app ? devices[id].name.replace(" · ", " on ") : devices[id].name.split(" · ")[0]);
-  const twinNote = (id, of = longOf) =>
-    devices[id] && Object.keys(devices).some((o) => o !== id && of(o) === of(id)) ? `opened ${devices[id].seen}` : "";
+  // Where the times match too, by the order they were added: "2nd, opened this minute".
+  const nth = (n) => n + ({ 1: "st", 2: "nd", 3: "rd" }[n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th");
+  const twinNote = (id, of = longOf) => {
+    if (!devices[id] || !Object.keys(devices).some((o) => o !== id && of(o) === of(id))) return "";
+    const same = Object.keys(devices).filter((o) => of(o) === of(id) && devices[o].seen === devices[id].seen);
+    return same.length > 1 ? `${nth(same.indexOf(id) + 1)}, opened ${devices[id].seen}` : `opened ${devices[id].seen}`;
+  };
   const longName = (id) => (devices[id] ? longOf(id) + (twinNote(id) ? ` (${twinNote(id)})` : "") : id);
   const shortName = (id) =>
     devices[id] ? shortOf(id) + (twinNote(id, shortOf) ? ` (${twinNote(id, shortOf)})` : "") : id;
@@ -1094,9 +1107,12 @@
     }
   }
   const rename = (id) =>
-    `<button type="button" class="btn quiet small" data-dl-rename="${id}" aria-label="Rename ${esc(longName(id))}">Rename</button>`;
+    `<button type="button" data-dl-rename="${id}" aria-label="Rename ${esc(longName(id))}">${ic("pencil")}<span>Rename</span></button>`;
   const forget = (id) =>
-    `<button type="button" class="btn quiet small danger" data-dl-forget="${id}" aria-label="Remove ${esc(longName(id))}">Remove</button>`;
+    `<button type="button" class="dl-danger" data-dl-forget="${id}" aria-label="Remove ${esc(longName(id))}">${ic("trash")}<span>Remove</span></button>`;
+  // Rename and Remove behind ⋯ at the end of a device's heading: lighter than its downloads.
+  const deviceMenu = (id) =>
+    `<span class="dl-dev-acts"><button type="button" class="dl-x dl-dev-more" popovertarget="dl-more-${id}" aria-label="More for ${esc(longName(id))}" title="More">${ic("more")}</button><div class="flyout more-menu dl-dev-menu" id="dl-more-${id}" popover aria-label="More for ${esc(longName(id))}">${rename(id)}${forget(id)}</div></span>`;
   // Removing a device forgets it and ends its downloads, asked first: they
   // go from it the next time Bosh opens there, and it comes back as a new
   // device then. One unseen for a year with nothing waiting goes by itself.
@@ -1175,8 +1191,14 @@
       .map((g) => {
         const live = g.list.filter((d) => !d.gone).length;
         // Renaming and removing a device are for those who manage.
-        const head = `<div class="dl-dev-head"><h2 id="dl-dev-${g.id}-h">${esc(longOf(g.id))}${live ? ` <span class="dl-count">${live}</span>` : ""}</h2>${manager() ? `<span class="dl-dev-acts">${rename(g.id)}${forget(g.id)}</span>` : ""}</div>`;
-        const line = `As it was when Bosh last opened there, ${devices[g.id].seen}.`;
+        // The count kept with the heading's last word, so it never wraps alone.
+        const name = longName(g.id);
+        const cut = name.lastIndexOf(" ") + 1;
+        const head = `<div class="dl-dev-head"><h2 id="dl-dev-${g.id}-h">${esc(name.slice(0, cut))}<span class="dl-nowrap">${esc(name.slice(cut))}${live ? ` <span class="dl-count">${live}</span>` : ""}</span></h2>${manager() ? deviceMenu(g.id) : ""}</div>`;
+        // The heading says when already, beside another of its name: once.
+        const line = twinNote(g.id)
+          ? "As it was when Bosh last opened there."
+          : `As it was when Bosh last opened there, ${devices[g.id].seen}.`;
         const where = (d) => ` ${PENDING.includes(d.state) ? "for" : "from"} ${shortName(g.id)}`;
         const rows = g.list
           .map((d) => {
@@ -1214,7 +1236,7 @@
     return `<section class="dl-section dl-dev dl-apps" aria-labelledby="dl-apps-h"><div class="dl-dev-head"><h2 id="dl-apps-h">Jellyfin apps <span class="dl-count">${ids.length}</span></h2></div><p class="dl-section-line">They keep downloads of their own, so none show here.</p><ul class="dl-app-list">${ids
       .map(
         (id) =>
-          `<li>${ic(/TV/.test(devices[id].name) ? "tv" : "phone", "dl-icon")}<span class="dl-app-text"><strong>${esc(longOf(id))}</strong><small>Last used ${esc(devices[id].seen)}</small></span><span class="dl-dev-acts">${rename(id)}${forget(id)}</span></li>`,
+          `<li>${ic(/TV/.test(devices[id].name) ? "tv" : "phone", "dl-icon")}<span class="dl-app-text"><strong>${esc(longOf(id))}</strong><small>Last used ${esc(devices[id].seen)}</small></span>${deviceMenu(id)}</li>`,
       )
       .join("")}</ul></section>`;
   }
@@ -1317,8 +1339,18 @@
       view.innerHTML = `<div class="adm dl-page"><div class="dl-head"><h1 tabindex="-1">Downloads</h1></div><div class="dl-empty">${ic("download", "dl-empty-icon")}<p>Downloads are off for ${esc(mock.profile.name)}. <a href="#home">Go to Home</a></p></div></div>`;
       return;
     }
-    // This device can't keep downloads: how to, where it can be installed,
-    // then the other devices' downloads to follow and remove.
+    // Safari outside the Home Screen app, where the profile may download
+    // here: both tabs, This device saying how to install.
+    if (here() === "iphone-safari" && allowed(hereId()) && !offline) {
+      const other = location.hash.startsWith("#downloads/other");
+      view.innerHTML = other
+        ? `<div class="adm dl-page is-elsewhere">${pageHead()}${tabs(true)}${otherDevices()}</div>`
+        : `<div class="adm dl-page">${pageHead()}${tabs(false)}${herePanel()}</div>`;
+      return;
+    }
+    // This device can never keep downloads (a TV, no storage), or the profile
+    // may not download here: why, then the other devices' downloads to follow
+    // and remove, with no tabs.
     if (!keeps()) {
       view.innerHTML = `<div class="adm dl-page is-elsewhere">${pageHead()}${herePanel()}${otherDevices()}</div>`;
       return;
@@ -1601,7 +1633,8 @@
       link("?install=prompt#downloads", "Not installed: Chrome or Edge (a tip)"),
       link("?install=android#downloads", "Not installed: Android (a tip, at phone width)"),
       link("?install=mac-safari#downloads", "Not installed: Safari on a Mac (a tip)"),
-      link("?dl=safari#downloads", "Can’t keep: iPhone in Safari (phone width)"),
+      link("?dl=safari#downloads", "Not installed: iPhone in Safari, This device (phone width)"),
+      link("?dl=safari#downloads/other", "Not installed: iPhone in Safari, Other devices (phone width)"),
       link("?tv#downloads", "Can’t keep: a TV’s browser"),
       link("?dl=nokeep#downloads", "Can’t keep: a browser without the storage"),
       link("?tv&dl=empty#downloads", "Can’t keep, and nothing for other devices"),
@@ -1611,6 +1644,7 @@
       link("?offline=1&dl=locked#downloads", "Offline, past the offline limit (as Robin)", "robin"),
       link("?watched=remove#downloads", "Downloads: removing them once watched"),
       link("?twins=1#downloads/other", "Other devices: two of one name"),
+      link("?twins=2#downloads/other", "Other devices: two of one name, opened at the same time"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline", "Playing offline"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-settings", "Playing offline: Settings"),
       link("?offline=1#play/show-slow-horses/5/2/resume/state-offline-tracks", "Playing offline: audio and subtitles"),

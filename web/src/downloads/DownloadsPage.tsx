@@ -26,6 +26,7 @@ import {
   EmptyState,
   Field,
   Icon,
+  MenuButton,
   Problem,
   Switch,
   type IconName,
@@ -36,6 +37,7 @@ import { RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
   forHere,
+  hasTwin,
   keepers,
   longName,
   seen,
@@ -92,8 +94,25 @@ export function DownloadsPage() {
     );
   }
   if (access.keeps === null) return null;
-  if (!access.here) return <OtherPage access={access} here={false} />;
-  return other ? <OtherPage access={access} here /> : <Downloads online />;
+  if (access.here) return other ? <OtherPage access={access} tabs /> : <Downloads online />;
+  // Safari outside the Home Screen app, where the profile may download here: both tabs, This
+  // device saying how to install. Elsewhere (a TV's browser, no storage, not allowed): one list.
+  if (access.why === "homeScreen" && access.mayHere)
+    return other ? <OtherPage access={access} tabs /> : <InstallPage access={access} />;
+  return <OtherPage access={access} tabs={false} />;
+}
+
+/** This device, where Bosh would keep downloads once it's on the Home Screen: how to put it there. */
+function InstallPage({ access }: { access: Access }) {
+  const server = useDownloads(true);
+  const [whose, setWhose] = useWhose();
+  return (
+    <div className="dl-page">
+      <PageHead manages={server.mayManage} whose={whose} onWhose={setWhose} />
+      <Tabs />
+      <HerePanel access={access} server={server} />
+    </div>
+  );
 }
 
 /** Mine or Everyone, for one who manages; said as it changes. */
@@ -147,17 +166,17 @@ function Tabs() {
 }
 
 /**
- * Other devices: as a tab where this device keeps downloads; else under
- * why it can't, and what can be done.
+ * Other devices: as a tab where this device keeps downloads, or would once
+ * installed; else under why it can't, and what can be done.
  */
-function OtherPage({ access, here }: { access: Access; here: boolean }) {
+function OtherPage({ access, tabs }: { access: Access; tabs: boolean }) {
   const server = useDownloads(true);
   const [whose, setWhose] = useWhose();
   const everyone = server.mayManage && whose === "everyone";
   return (
     <div className="dl-page is-elsewhere">
       <PageHead manages={server.mayManage} whose={whose} onWhose={setWhose} />
-      {here ? <Tabs /> : <HerePanel access={access} server={server} />}
+      {tabs ? <Tabs /> : <HerePanel access={access} server={server} />}
       <OtherDevices server={server} everyone={everyone} access={access} />
     </div>
   );
@@ -1173,24 +1192,11 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
   const apps = server.mayManage ? server.devices.filter((d) => d.kind === "app") : [];
   const actions = (d: DownloadDevice) =>
     server.mayManage && (
-      <span className="dl-dev-acts">
-        <button
-          type="button"
-          className="dl-small-button"
-          aria-label={t("device.renameIt", { name: longName(d.id, server.devices) })}
-          onClick={() => setRenaming(d)}
-        >
-          {t("device.rename")}
-        </button>
-        <button
-          type="button"
-          className="dl-small-button is-danger"
-          aria-label={t("device.removeIt", { name: longName(d.id, server.devices) })}
-          onClick={() => setRemoving(d)}
-        >
-          {t("device.remove")}
-        </button>
-      </span>
+      <DeviceMenu
+        name={longName(d.id, server.devices)}
+        onRename={() => setRenaming(d)}
+        onRemove={() => setRemoving(d)}
+      />
     );
   return (
     <>
@@ -1203,12 +1209,16 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
             <section key={device.id} className="dl-section dl-dev" aria-labelledby={`dl-dev-${device.id}-h`}>
               <div className="dl-dev-head">
                 <h2 id={`dl-dev-${device.id}-h`}>
-                  {longName(device.id, server.devices)}
-                  {live > 0 && <span className="dl-count">{live}</span>}
+                  <WithCount text={longName(device.id, server.devices)} count={live > 0 ? live : null} />
                 </h2>
                 {actions(device)}
               </div>
-              <p className="dl-section-line">{t("other.asOf", { when: ago(device.seen) })}</p>
+              <p className="dl-section-line">
+                {/* The heading says when already, beside another of its name: once. */}
+                {hasTwin(device, server.devices ?? [])
+                  ? t("other.asOfShown")
+                  : t("other.asOf", { when: ago(device.seen) })}
+              </p>
               {list.length ? (
                 <ul className="dl-list">
                   {list.map((s) => (
@@ -1233,8 +1243,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
         <section className="dl-section dl-dev dl-apps" aria-labelledby="dl-apps-h">
           <div className="dl-dev-head">
             <h2 id="dl-apps-h">
-              {t("apps.title")}
-              <span className="dl-count">{apps.length}</span>
+              <WithCount text={t("apps.title")} count={apps.length} />
             </h2>
           </div>
           <p className="dl-section-line">{t("apps.line")}</p>
@@ -1257,6 +1266,61 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
         <RemoveDevice device={removing} server={server} me={me.id} main={mainName} onDone={() => setRemoving(null)} />
       )}
     </>
+  );
+}
+
+/** A heading's text with its count, the count kept on the line of the text's last word. */
+function WithCount({ text, count }: { text: string; count: number | null }) {
+  if (count === null) return text;
+  const cut = text.lastIndexOf(" ") + 1;
+  return (
+    <>
+      {text.slice(0, cut)}
+      <span className="dl-nowrap">
+        {text.slice(cut)} <span className="dl-count">{count}</span>
+      </span>
+    </>
+  );
+}
+
+/** A device's Rename and Remove, behind ⋯ at the end of its heading. */
+function DeviceMenu(props: { name: string; onRename: () => void; onRemove: () => void }) {
+  const { t } = useTranslation("downloads");
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pick = (then: () => void) => () => {
+    setOpen(false);
+    then();
+  };
+  return (
+    <span className="dl-dev-acts">
+      <MenuButton
+        open={open}
+        onOpenChange={setOpen}
+        trigger={trigger}
+        buttonClassName="dl-x dl-dev-more"
+        button={<Icon name="more" />}
+        buttonLabel={t("device.more", { name: props.name })}
+        buttonTitle={t("device.moreShort")}
+        label={t("device.more", { name: props.name })}
+        title={props.name}
+        menuClassName="more-menu dl-dev-menu"
+      >
+        <button type="button" aria-label={t("device.renameIt", { name: props.name })} onClick={pick(props.onRename)}>
+          <Icon name="pencil" />
+          <span>{t("device.rename")}</span>
+        </button>
+        <button
+          type="button"
+          className="is-danger"
+          aria-label={t("device.removeIt", { name: props.name })}
+          onClick={pick(props.onRemove)}
+        >
+          <Icon name="trash" />
+          <span>{t("device.remove")}</span>
+        </button>
+      </MenuButton>
+    </span>
   );
 }
 

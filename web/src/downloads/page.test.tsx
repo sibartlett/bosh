@@ -110,6 +110,8 @@ test("where this browser can't keep downloads, the page is the other devices': t
 test("removing a device says whose downloads end and where a profile's chosen devices are left", async () => {
   const sent = signedIn(alexMe, { [`DELETE /api/v1/devices/${IPAD}`]: () => ({ status: 204 }) });
   start("/downloads");
+  // Behind the device's ⋯, at the end of its heading.
+  await userEvent.click(await screen.findByRole("button", { name: "More for iPad · Bosh app" }));
   await userEvent.click(await screen.findByRole("button", { name: "Remove iPad · Bosh app" }));
   const dialog = await screen.findByRole("dialog", { name: "Remove iPad · Bosh app?" });
   expect(
@@ -126,6 +128,51 @@ test("a profile that doesn't manage has no Rename, Remove or Everyone", async ()
   start("/downloads");
   expect(await screen.findByText("Paddington")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Remove iPad/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^More for/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
   expect(screen.queryByLabelText("Everyone")).toBeNull();
+});
+
+test("in Safari on an iPhone, outside the Home Screen app, This device says how to install and Other devices is a tab", async () => {
+  const ua =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile Safari/604.1";
+  Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => ua });
+  try {
+    signedIn(alexMe);
+    start("/downloads");
+    expect(await screen.findByRole("heading", { name: "Keep downloads on this iPhone" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "This device" }).getAttribute("aria-current")).toBe("page");
+    // Mine and Everyone at the title's end on both tabs.
+    expect(await screen.findByLabelText("Everyone")).toBeTruthy();
+    expect(screen.queryByText("Arrival")).toBeNull();
+    await userEvent.click(screen.getByRole("link", { name: "Other devices" }));
+    expect(await screen.findByText("Arrival")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Keep downloads on this iPhone" })).toBeNull();
+    expect(screen.getByLabelText("Everyone")).toBeTruthy();
+  } finally {
+    Reflect.deleteProperty(navigator, "userAgent");
+  }
+});
+
+test("devices whose names and last openings match are told apart by the order they were added, the time said once", async () => {
+  const at = Date.now() - 2 * DAY;
+  signedIn(alexMe, {
+    "GET /api/v1/devices": () => ({
+      status: 200,
+      body: {
+        devices: [
+          device("d9", "Android · Chrome", at, []),
+          device(IPHONE, "Android · Chrome", at, [{ profile: ALEX, name: "Alex", count: 1, bytes: 1e9 }]),
+        ],
+        may_send: true,
+        may_manage: true,
+        chosen: [],
+      },
+    }),
+  });
+  start("/downloads");
+  await screen.findByText("Arrival");
+  const first = await screen.findByRole("heading", { name: "Android · Chrome (1st, opened 2 days ago) 1" });
+  expect(screen.getByRole("heading", { name: "Android · Chrome (2nd, opened 2 days ago)" })).toBeTruthy();
+  expect(first.closest("section")?.textContent).toContain("As it was when Bosh last opened there.");
 });

@@ -211,6 +211,12 @@
   "device": {
     "appOn": "{{app}} on {{device}}",
     "opened": "opened {{when}}",
+    "openedNth_ordinal_one": "{{count}}st, opened {{when}}",
+    "openedNth_ordinal_two": "{{count}}nd, opened {{when}}",
+    "openedNth_ordinal_few": "{{count}}rd, opened {{when}}",
+    "openedNth_ordinal_other": "{{count}}th, opened {{when}}",
+    "more": "More for {{name}}",
+    "moreShort": "More",
     "rename": "Rename",
     "renameIt": "Rename {{name}}",
     "renameThis": "Rename this device",
@@ -318,6 +324,7 @@
   },
   "other": {
     "asOf": "As it was when Bosh last opened there, {{when}}.",
+    "asOfShown": "As it was when Bosh last opened there.",
     "none": "None of your devices has downloads yet.",
     "noneEveryone": "None of the account’s devices has downloads yet.",
     "noDownloads": "No downloads.",

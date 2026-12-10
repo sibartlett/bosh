@@ -330,9 +330,12 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   Bosh's use by profile for one who manages, and into "Yours" and
   "Other profiles" for anyone else.
 - **Two tabs**: This device (`#downloads`, the default) and Other
-  devices (`#downloads/other`). Offline there's only This device, and
-  where this device can't keep downloads only Other devices; neither has
-  the tabs.
+  devices (`#downloads/other`), also in Safari on an iPhone or iPad
+  outside the Home Screen app where the profile may download on it, This
+  device then showing the steps to install. Offline there's only This
+  device, and where this device can never keep downloads (a TV's browser,
+  a browser without the storage), or the profile may not download here,
+  only Other devices; neither has the tabs.
 - **Other devices**: each of the account's other devices that keep
   downloads (for a profile that doesn't manage, those it may download to
   and any holding its downloads), with what it holds of the profile's
@@ -340,7 +343,7 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   (`GET /api/v1/conversions`, the devices' names and when each last
   checked in from `GET /api/v1/devices`; a device checks in only when
   Bosh opens there, so each says the view is as of then): a section per
-  device with its name, when it last checked in and Rename, then each download's state and progress
+  device with its name, when it last checked in and, behind ⋯, Rename and Remove, then each download's state and progress
   (queued, converting, ready, downloading, waiting after its file was
   cleared, on the device, failed), and × to cancel or remove
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
@@ -365,9 +368,11 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   own name typed, sends `null`, which goes back to the device's own),
   which the device's own `PUT` doesn't replace. Two devices with one
   name, until one is renamed, each add when they last opened Bosh
-  ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: the
-  Download menu's devices, Activity's queue, sentences that name them;
-  Other devices' line under each heading says it already.
+  ("iPhone · Bosh app (opened 3 weeks ago)") wherever they're named: Other
+  devices' headings (the line under each then leaves the time out), the
+  Download menu's devices, Activity's queue, sentences that name them.
+  Where the times match too, each adds its place in the order they were
+  added (by id): "(2nd, opened this minute)".
 - **Who sees Rename, Remove and "remove once watched"**: only a profile that manages the account's downloads and
   devices, as the devices list says (`may_manage`); for the rest they
   aren't there, and the server refuses them anyway. Remove's question
@@ -387,8 +392,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   keeps nothing; Safari on an iPhone or iPad outside the Home Screen app,
   which clears a site's storage; a browser without the private storage,
   file writing, hashes and a service worker. Download sends one to
-  another device, and the Downloads page is Other devices alone, nothing
-  of its own: no storage, no This device, nothing played. In this
+  another device, and the Downloads page has nothing of its own: no
+  storage, no list of this device's, nothing played; Other devices alone,
+  but in Safari where installing would let the profile download here,
+  where it's a tab beside This device's install steps. In this
   device's place, what it can do: in
   Safari on an iPhone or iPad, the steps to add Bosh to the Home Screen
   (Share, then Add to Home Screen, then open it there); on a TV, that it

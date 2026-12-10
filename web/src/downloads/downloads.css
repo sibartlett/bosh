@@ -895,32 +895,49 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 /* A device's heading on Other devices: its name, then Rename and Remove. */
 .dl-dev-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
-.dl-dev-acts {
-  display: flex;
-  flex: none;
-  gap: 4px;
-}
+/* The heading flows as text, so it wraps by words with its count kept on the last one. */
 .dl-dev-head h2 {
-  flex-wrap: wrap;
+  display: block;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.dl-small-button.is-danger {
+.dl-nowrap {
+  white-space: nowrap;
+}
+.dl-dev-head h2 .dl-count {
+  margin-left: 4px;
+}
+/* ⋯ at the heading's end, its menu below it on the right. */
+.dl-dev-acts {
+  position: relative;
+  flex: none;
+  margin: -4px -8px 0 0;
+}
+@media (min-width: 681px) {
+  .more-menu.dl-dev-menu {
+    top: 44px;
+    right: 0;
+    left: auto;
+    width: 260px;
+  }
+}
+.more-menu.dl-dev-menu .is-danger,
+.more-menu.dl-dev-menu .is-danger .icon {
   color: var(--color-danger);
 }
-@media (max-width: 680px) {
-  .dl-dev-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-  }
-  .dl-dev-acts {
-    margin: 2px 0 6px;
-  }
+/* The dots heavier, as a card's ⋯ has them: thin, they read as nothing. */
+.dl-dev-more .icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.6;
+  color: var(--color-ink);
+}
+.dl-app-list .dl-dev-acts {
+  margin: 0 -8px 0 0;
 }
 /* Past a profile's offline limit: here, but waiting for Bosh to play. */
 .dl-row.is-locked .dl-art img {

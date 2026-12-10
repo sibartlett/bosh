@@ -446,19 +446,39 @@
 /* A device's heading on Other devices: its name, then Rename. */
 .dl-dev-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
+/* ⋯ at the heading's end: Rename and Remove in its menu. */
 .dl-dev-acts {
-  display: flex;
   flex: none;
-  gap: 4px;
+  margin: -4px -8px 0 0;
 }
+/* The heading flows as text, its count kept on the last word's line. */
 .dl-dev-head h2 {
-  flex-wrap: wrap;
+  display: block;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.dl-nowrap {
+  white-space: nowrap;
+}
+.dl-dev-head h2 .dl-count {
+  margin-left: 4px;
+}
+.dl-dev-menu .dl-danger,
+.dl-dev-menu .dl-danger > svg {
+  color: var(--color-danger);
+}
+.dl-dev-more .dl-icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.6;
+  color: var(--color-ink);
+}
+.dl-app-list .dl-dev-acts {
+  margin: 0 -8px 0 0;
 }
 .dl-count {
   font-size: var(--text-sm);
@@ -1004,16 +1024,6 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 }
 
 /* Phones: a device's Rename and Remove go under its name, which keeps the line. */
-@media (max-width: 680px) {
-  .dl-dev-head {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-  }
-  .dl-dev-acts {
-    margin: -6px 0 2px -12px;
-  }
-}
 
 /* ---------- Who may download where (DL4c) ---------- */
 /* Mine or Everyone, for one who manages, at the title's end. */

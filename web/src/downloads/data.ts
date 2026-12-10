@@ -226,9 +226,17 @@ export function hasTwin<D extends { id: string; name: string }>(
   return devices.some((o) => o.id !== d.id && of(o) === of(d));
 }
 
-/** Another of the same name, told apart by when it last opened Bosh. */
+/**
+ * Another of the same name, told apart by when it last opened Bosh; where
+ * that's the same too, by the order they were added (ids run in it).
+ */
 function twinNote(d: DownloadDevice, devices: DownloadDevice[], of: (d: DownloadDevice) => string): string | null {
-  return hasTwin(d, devices, of) ? t("downloads:device.opened", { when: ago(d.seen) }) : null;
+  if (!hasTwin(d, devices, of)) return null;
+  const when = ago(d.seen);
+  const same = devices.filter((o) => of(o) === of(d) && ago(o.seen) === when).map((o) => o.id);
+  if (same.length < 2) return t("downloads:device.opened", { when });
+  const count = same.sort().indexOf(d.id) + 1;
+  return t("downloads:device.openedNth", { when, count, ordinal: true });
 }
 
 /** A device's name as the person knows it, by its id: "iPhone · Bosh app (opened 3 weeks ago)" beside another of its name. */
