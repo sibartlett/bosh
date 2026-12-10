@@ -13,7 +13,7 @@ import { forgetCollecting, seeHere } from "./collector";
 import { episodeAfter, nextToPlay } from "./DownloadedRoute";
 import type { Kept } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
-import { playsFrom } from "./playHere";
+import { playsFrom, type NextPlay } from "./playHere";
 
 // What the player finds kept here: IndexedDB and the private storage, stood in for.
 let keptList: Kept[] = [];
@@ -210,10 +210,12 @@ describe("what plays after an episode played from its download", () => {
 
   async function player(
     list: Kept[],
-    props: { online: boolean; playNext?: (k: Kept, next: Kept | null) => Promise<boolean> },
+    props: { online: boolean; whatNext?: (k: Kept, next: Kept | null) => Promise<NextPlay | "unreached"> },
   ) {
     keptList = list;
     const onStream = vi.fn();
+    const onStreamNext = vi.fn();
+    const leave = vi.fn();
     render(
       <MemoryRouter initialEntries={["/play/e1/downloaded"]}>
         <Routes>
@@ -225,9 +227,10 @@ describe("what plays after an episode played from its download", () => {
                 work="e1"
                 online={props.online}
                 pathOf={(w) => `/next/${w}`}
-                leave={() => undefined}
+                leave={leave}
                 onStream={onStream}
-                playNext={props.playNext}
+                whatNext={props.whatNext}
+                onStreamNext={onStreamNext}
               />
             }
           />
@@ -240,7 +243,7 @@ describe("what plays after an episode played from its download", () => {
       expect(found).toBeTruthy();
       return found!;
     });
-    return { video, onStream };
+    return { video, onStream, onStreamNext, leave };
   }
   const one = kept("e1", { title: "One", show: slowHorses(1, 1) });
 
@@ -258,11 +261,44 @@ describe("what plays after an episode played from its download", () => {
     );
   });
 
-  it("with nothing more kept and Bosh answering, streams the next", async () => {
-    const playNext = vi.fn(async () => true);
-    const { video } = await player([one], { online: true, playNext });
+  it("with Bosh answering, streams the next episode", async () => {
+    const whatNext = vi.fn(async () => ({ stream: "e2" }));
+    const { video, onStreamNext } = await player([one], { online: true, whatNext });
     fireEvent(video, new Event("ended"));
-    await waitFor(() => expect(playNext).toHaveBeenCalledWith(one, null));
+    await waitFor(() => expect(onStreamNext).toHaveBeenCalledWith("e2"));
+    expect(whatNext).toHaveBeenCalledWith(one, null);
+  });
+
+  it("with Bosh answering, plays the next episode's download where it's kept", async () => {
+    const two = kept("e2", { title: "Two", show: slowHorses(1, 2) });
+    const { video } = await player([one, two], { online: true, whatNext: async () => ({ download: "e2" }) });
+    fireEvent(video, new Event("ended"));
+    await waitFor(() => expect(opened()).toContain("/next/e2"));
+  });
+
+  it("with Bosh answering and nothing after it, leaves", async () => {
+    const { video, leave } = await player([one], { online: true, whatNext: async () => null });
+    fireEvent(video, new Event("ended"));
+    await waitFor(() => expect(leave).toHaveBeenCalled());
+    expect(screen.queryByText(/can’t be reached/)).toBeNull();
+  });
+
+  it("when Bosh doesn't answer after all, stops as offline", async () => {
+    const { video } = await player([one], { online: true, whatNext: async () => "unreached" });
+    fireEvent(video, new Event("ended"));
+    expect((await screen.findByRole("status")).textContent).toContain("Bosh can’t be reached.");
+  });
+
+  it("left while the next is looked up, plays nothing", async () => {
+    let answer: (plays: NextPlay) => void = () => undefined;
+    const whatNext = () => new Promise<NextPlay>((done) => (answer = done));
+    const { video, onStreamNext, leave } = await player([one], { online: true, whatNext });
+    fireEvent(video, new Event("ended"));
+    await userEvent.click(screen.getByRole("button", { name: "Leave the player" }));
+    expect(leave).toHaveBeenCalled();
+    answer({ stream: "e2" });
+    await new Promise((later) => setTimeout(later, 20));
+    expect(onStreamNext).not.toHaveBeenCalled();
   });
 
   it("offers Stream instead while Bosh answers, from where it is", async () => {

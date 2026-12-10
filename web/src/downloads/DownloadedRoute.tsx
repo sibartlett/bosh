@@ -13,7 +13,7 @@ import type { DownloadedChoice } from "../play";
 import { closeLive, closePlayer, type Opened } from "../player/store";
 import { playable, seasonQuery } from "../shows/progress";
 import type { Kept } from "./kept";
-import { downloadedPath } from "./playHere";
+import { downloadedPath, type NextPlay } from "./playHere";
 
 const OfflinePlayer = lazy(() =>
   withWords(
@@ -53,10 +53,7 @@ const order = (season: number, number: number) => season * 100_000 + number;
  * here where it comes first (one the server can't play now among them),
  * else the next episode's stream; null for nothing.
  */
-export function nextToPlay(
-  keptNext: Kept | null,
-  next: Episode | null,
-): { download: string } | { stream: string } | null {
+export function nextToPlay(keptNext: Kept | null, next: Episode | null): NextPlay {
   const show = keptNext?.show;
   if (keptNext && show && (!next || order(show.season ?? 0, show.number ?? 0) <= order(next.season, next.number)))
     return { download: keptNext.work };
@@ -89,19 +86,11 @@ export function DownloadedRoute({ profile }: { profile: string }) {
         pathOf={downloadedPath}
         leave={leave}
         onStream={(at) => stream(work, { start_ms: at })}
-        playNext={async (kept, keptNext) => {
+        whatNext={async (kept, keptNext) =>
           // Asked afresh: the answer every 10 seconds may be out of date by the end.
-          if (!(await reachable())) return false;
-          const plays = nextToPlay(keptNext, await episodeAfter(client, kept));
-          if (!plays) return false;
-          if ("download" in plays)
-            void navigate(downloadedPath(plays.download), {
-              replace: true,
-              state: { back } satisfies DownloadedChoice,
-            });
-          else stream(plays.stream, { resume: true });
-          return true;
-        }}
+          (await reachable()) ? nextToPlay(keptNext, await episodeAfter(client, kept)) : "unreached"
+        }
+        onStreamNext={(next) => stream(next, { resume: true })}
       />
     </Suspense>
   );

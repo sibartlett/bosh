@@ -21,6 +21,9 @@ export function playsFrom(here: { kept: boolean; casting: boolean; reachable: bo
   return here.kept && !here.casting && !here.reachable ? "downloaded" : "stream";
 }
 
+/** What plays after an episode while Bosh answers: a download kept here, a stream, or nothing. */
+export type NextPlay = { download: string } | { stream: string } | null;
+
 /** The address that plays `work`'s download in the online app. */
 export const downloadedPath = (work: string) => `/play/${work}/downloaded`;
 

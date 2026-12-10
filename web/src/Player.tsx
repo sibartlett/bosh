@@ -847,7 +847,10 @@ export function PlayerPage(props: {
   useEffect(() => () => void (asking.current = null), []);
   // Small in a corner, it doesn't take the page over for a download.
   useEffect(() => {
-    if (mini) asking.current = null;
+    const entry = asking.current;
+    if (!mini || !entry) return;
+    asking.current = null;
+    streamEntry(entry, true);
   }, [mini]);
   /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
   const playEntry = (entry: Entry, autoplayed = false) => {

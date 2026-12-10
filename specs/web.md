@@ -575,7 +575,10 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   streaming player's autoplay, to the work's page; so does a stream
   started from it. In the streaming
   player, autoplay's next title plays from its download where one is
-  kept here and Bosh doesn't answer then; else it streams, as before.
+  kept here and Bosh doesn't answer then (not from the small player in a
+  corner, which streams rather than take the page over); else it
+  streams, as before. Stopped offline, once Bosh answers it goes on to
+  what's next; with Bosh answering and nothing after it, it leaves.
 - **Progress offline**: where it got to and how long it played, kept in
   IndexedDB as it plays, and sent at the next check-in
   (`POST /api/v1/devices/{id}/played`) with when it was watched, so the

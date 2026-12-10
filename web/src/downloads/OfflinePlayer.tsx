@@ -24,6 +24,7 @@ import { parseCues } from "../subtitles";
 import { usePageTitle } from "../ui";
 import { watchedHere } from "./collector";
 import { sizeWords } from "./data";
+import type { NextPlay } from "./playHere";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
 
@@ -60,10 +61,13 @@ export function OfflinePlayer(props: {
   /** Streams it instead from `at`, in ms: offered while Bosh answers. */
   onStream?: (at: number) => void;
   /**
-   * Plays the episode after `kept` while Bosh answers: its download where
-   * that's `keptNext`, else its stream. False when there's none.
+   * What plays after `kept` while Bosh answers: its next episode's
+   * download where that's kept here (`keptNext` or before), else its
+   * stream; "unreached" when Bosh doesn't answer after all.
    */
-  playNext?: (kept: Kept, keptNext: Kept | null) => Promise<boolean>;
+  whatNext?: (kept: Kept, keptNext: Kept | null) => Promise<NextPlay | "unreached">;
+  /** Streams another work, in this one's place. */
+  onStreamNext?: (work: string) => void;
 }) {
   const { t } = useTranslation(["player", "downloads", "queue"]);
   const pathOf = props.pathOf ?? ((work: string) => `/play/${work}`);
@@ -102,7 +106,7 @@ export function OfflinePlayer(props: {
   // Ended with nothing more of the show here, and Bosh out of reach: stopped, saying so,
   // until another plays here or Bosh answers again.
   const [stopped, setStopped] = useState(false);
-  useEffect(() => setStopped(false), [props.work, props.online]);
+  useEffect(() => setStopped(false), [props.work]);
   // What the end asked for, while the next is looked up: leaving or Next drops it.
   const ending = useRef(0);
   useEffect(() => () => void (ending.current += 1), []);
@@ -276,32 +280,42 @@ export function OfflinePlayer(props: {
   };
   const quiet = volume.muted || volume.level === 0;
 
-  // Ended: the next of the show kept here; else, while Bosh answers, the
-  // next streams where the player can stream it; else an episode stops,
-  // saying nothing more is here, and a film leaves.
+  // Ended: while Bosh answers, the next episode (its download where it's
+  // kept here, else its stream); else the next of the show kept here, else
+  // an episode stops, saying nothing more is here. A film leaves, as does
+  // an episode with nothing after it.
+  const afterEnd = () => {
+    if (!kept?.show) return back();
+    const offline = () => (next ? goNext() : setStopped(true));
+    if (!props.online || !props.whatNext) return offline();
+    const asked = ++ending.current;
+    void props.whatNext(kept, next).then((plays) => {
+      // Left, or on to something else, meanwhile.
+      if (asked !== ending.current) return;
+      if (plays === "unreached") offline();
+      else if (plays === null) back();
+      else if ("download" in plays) {
+        ending.current += 1;
+        void navigate(pathOf(plays.download), {
+          replace: true,
+          state: { back: opened?.back } satisfies DownloadedChoice,
+        });
+      } else {
+        ending.current += 1;
+        props.onStreamNext?.(plays.stream);
+      }
+    });
+  };
   useEffect(() => {
     const v = video.current;
     if (!v) return;
-    const ended = () => {
-      if (!kept?.show) return back();
-      // While Bosh answers, the next episode, which may not be the next download.
-      if (props.online && props.playNext) {
-        const asked = ++ending.current;
-        void props.playNext(kept, next).then((plays) => {
-          if (asked !== ending.current || plays) return;
-          // Bosh didn't answer after all: as offline.
-          if (next) goNext();
-          else setStopped(true);
-        });
-        return;
-      }
-      if (next) return goNext();
-      if (!props.online) return setStopped(true);
-      back();
-    };
-    v.addEventListener("ended", ended);
-    return () => v.removeEventListener("ended", ended);
+    v.addEventListener("ended", afterEnd);
+    return () => v.removeEventListener("ended", afterEnd);
   });
+  // Stopped offline at the end, then Bosh answers: what's next, after all.
+  useEffect(() => {
+    if (stopped && props.online) afterEnd();
+  }, [props.online]);
 
   // The player's keys, bar the server's (the queue, skipping the intro).
   useEffect(() => {
@@ -577,7 +591,14 @@ export function OfflinePlayer(props: {
           size={sizeWords(kept.size)}
           rate={rate}
           onRate={setRate}
-          onStream={props.online && props.onStream ? () => props.onStream?.(Math.round(media.time)) : undefined}
+          onStream={
+            props.online && props.onStream
+              ? () => {
+                  ending.current += 1;
+                  props.onStream?.(Math.round(media.time));
+                }
+              : undefined
+          }
         />
       )}
     </section>
