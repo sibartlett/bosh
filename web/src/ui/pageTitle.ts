@@ -13,10 +13,13 @@ const shown = new Set<Shown>();
 /** Counts up as pages first draw: a page drawn inside another, or after it, titles the window over it. */
 let drawn = 0;
 
+/** A page's name, its parts joined (the empty left out): "Slow Horses · S5 E4 · Missiles". */
+type Name = string | null | undefined | readonly (string | null | undefined)[];
+
 /** The window's title for a page named `name`: "Zoolander · Bosh", or "Bosh" with none. */
-export function windowTitle(name?: string): string {
-  const trimmed = name?.trim();
-  return trimmed ? `${trimmed} · ${BRAND}` : BRAND;
+export function windowTitle(name?: Name): string {
+  const parts = (typeof name === "string" || name == null ? [name] : name).map((part) => part?.trim()).filter(Boolean);
+  return [...parts, BRAND].join(" · ");
 }
 
 function apply() {
@@ -51,14 +54,14 @@ export function useWindowTitle(title: string | null) {
 
 /**
  * Titles the window after the page, with its heading's words: "Zoolander
- * · Bosh". `undefined` while the name loads ("Bosh"), so a page never
+ * · Bosh", or its parts joined. `undefined` while the name loads ("Bosh"), so a page never
  * keeps the last one's. Not `active`: the title is left to the pages.
  */
-export function usePageTitle(name: string | undefined, active = true) {
+export function usePageTitle(name: Name, active = true) {
   useWindowTitle(active ? windowTitle(name) : null);
 }
 
-/** `useWindowTitle` where a page draws its title among its parts. */
+/** `useWindowTitle` where a page draws its title among its parts: a door page that may send the person elsewhere first. */
 export function WindowTitle({ title }: { title: string }) {
   useWindowTitle(title);
   return null;

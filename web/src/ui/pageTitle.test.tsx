@@ -18,6 +18,7 @@ test("a page's name, then Bosh; Bosh alone with none", () => {
   expect(windowTitle("Zoolander")).toBe("Zoolander · Bosh");
   expect(windowTitle("  ")).toBe("Bosh");
   expect(windowTitle()).toBe("Bosh");
+  expect(windowTitle(["Slow Horses", null, " S5 E4 · Missiles "])).toBe("Slow Horses · S5 E4 · Missiles · Bosh");
 });
 
 test("a page titles the window while shown, and gives it back on leaving", () => {

@@ -376,7 +376,7 @@ export function PlayerPage(props: {
         : info.data.title
       : null;
   // The window's title, while the player covers it: what plays, as its heading has it.
-  usePageTitle(place ? [place.title, episodeLine].filter(Boolean).join(" · ") : (title ?? undefined), !mini);
+  usePageTitle(place ? [place.title, episodeLine] : title, !mini);
 
   const [decision, setDecision] = useState<Decision | null>(null);
   // A stream being made ready to take over from `decision`.

@@ -639,7 +639,7 @@ export default function LivePlayer(props: {
   const label = channelLabel({ name, number });
   const programTitle = now.now?.title ?? state?.now?.title ?? null;
   // The window's title, while the player covers it: what's on, then the channel.
-  usePageTitle([programTitle, name].filter(Boolean).join(" · "), !mini);
+  usePageTitle([programTitle, name], !mini);
   useEffect(() => {
     const session = globalThis.navigator?.mediaSession;
     if (!session) return;

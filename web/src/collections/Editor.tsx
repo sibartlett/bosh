@@ -364,14 +364,11 @@ function Editor(props: {
     setRefused(null);
   };
 
-  const heading =
-    target.kind === "collection"
-      ? target.id
-        ? t("editor.edit", { name: existing?.title ?? "" })
-        : t("editor.newCollection", { name: library?.name ?? "" })
-      : target.id
-        ? t("editor.edit", { name: existing?.title ?? "" })
-        : t("editor.newPlaylist");
+  const heading = target.id
+    ? t("editor.edit", { name: existing?.title ?? "" })
+    : target.kind === "collection"
+      ? t("editor.newCollection", { name: library?.name ?? "" })
+      : t("editor.newPlaylist");
   usePageTitle(heading);
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
   const back =
