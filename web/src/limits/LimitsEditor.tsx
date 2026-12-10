@@ -78,9 +78,13 @@ const partOf: Record<string, Part> = {
   live_tv: "live",
 };
 
-/** A part's refused change, for each profile, answered once its tab had gone (each tab is a page of its own). */
-const refusedAway = new Map<string, { part: Part | null; error: unknown }>();
-const sees: Part[] = ["libraries", "age", "labels"];
+/**
+ * A change refused once its tab had gone (each tab is a page of its own),
+ * for each profile, with when: told on the profile's next tab, if soon.
+ */
+const refusedAway = new Map<string, { part: Part | null; error: unknown; at: number }>();
+const REFUSED_FOR = 60_000;
+const seesParts: Part[] = ["libraries", "age", "labels"];
 
 /** The editor's tab, given its profile's id and name; `admin` says who's setting them. */
 export function LimitsEditor(props: { profile: string; name: string; admin: boolean; tab: EditorTab }) {
@@ -145,18 +149,18 @@ function Editor(props: {
   // A change refused after its tab had gone says so here: beside its part, or above them on the other tab.
   const [failedAt, setFailedAt] = useState<{ part: Part | null; error: unknown } | null>(() => {
     const away = refusedAway.get(props.profile);
-    refusedAway.delete(props.profile);
-    if (!away) return null;
-    const here = away.part !== null && sees.includes(away.part) === (props.tab === "sees");
-    return { part: here ? away.part : null, error: away.error };
+    return away && Date.now() - away.at < REFUSED_FOR ? away : null;
   });
   const shown = useRef(true);
   useEffect(() => {
     shown.current = true;
+    refusedAway.delete(props.profile);
     return () => {
       shown.current = false;
     };
-  }, []);
+  }, [props.profile]);
+  // A part on the other tab: said above this one's.
+  const onThisTab = (part: Part | null) => part !== null && seesParts.includes(part) === (props.tab === "sees");
   // Saves not yet answered: the draft stands until the last is.
   const waiting = useRef(0);
   const top = info.within?.limits ?? null;
@@ -193,7 +197,7 @@ function Editor(props: {
       const field = error instanceof Failure ? Object.keys(error.fields)[0] : undefined;
       const at = { part: (field && partOf[field]) || (aboutFields(error) ? part : null), error };
       if (shown.current) setFailedAt(at);
-      else refusedAway.set(props.profile, at);
+      else refusedAway.set(props.profile, { ...at, at: Date.now() });
     },
     onSettled: () => {
       waiting.current -= 1;
@@ -214,7 +218,7 @@ function Editor(props: {
     save.mutate({ patch, part });
   };
   const errorIn = (part: Part): string | undefined => {
-    if (failedAt?.part !== part) return undefined;
+    if (failedAt?.part !== part || !onThisTab(part)) return undefined;
     const error = failedAt.error;
     if (error instanceof Failure) return Object.values(error.fields)[0] ?? error.message;
     return asError(error).message;
@@ -238,7 +242,7 @@ function Editor(props: {
           mainEditing={!props.admin}
         />
       )}
-      {failedAt && failedAt.part === null && <Problem error={asError(failedAt.error)} />}
+      {failedAt && !onThisTab(failedAt.part) && <Problem error={asError(failedAt.error)} />}
       {props.tab === "sees" ? (
         <>
           <LibrariesPart

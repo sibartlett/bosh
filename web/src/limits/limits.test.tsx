@@ -533,3 +533,36 @@ test("a TV keeps the panel beside every tab, whatever its width", async () => {
     sessionStorage.clear();
   }
 });
+
+test("the main profile's lines come first in each group: what it sees with Sees, what it can do with Can do", async () => {
+  const server = limitsServer(KIDS, {}, { within: { profile: SIMON, name: "Simon", limits: {} } });
+  signedIn({
+    ...server.routes,
+    [`GET /api/v1/profiles/${KIDS}/sees`]: () => ({
+      status: 200,
+      body: {
+        profile: KIDS,
+        name: "Kids",
+        works: 96,
+        of: 1570,
+        lines: [{ kind: "age", text: "Every age rating." }],
+        within: {
+          name: "Simon",
+          lines: [
+            { kind: "age", text: "Works rated up to 15 in the UK." },
+            { kind: "playing", text: "Only copies that play as they are." },
+          ],
+        },
+      },
+    }),
+  });
+  start(kidsPage);
+  const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
+  const can = await within(panel).findByRole("list", { name: "What Kids can do" });
+  const group = can.parentElement as HTMLElement;
+  expect(within(group).getByText("Only copies that play as they are.")).toBeTruthy();
+  expect(within(group).queryByText("Works rated up to 15 in the UK.")).toBeNull();
+  expect(within(panel).getByText("Works rated up to 15 in the UK.")).toBeTruthy();
+  // Not changed here: plain, not links.
+  expect(within(panel).queryByRole("link", { name: /Only copies/ })).toBeNull();
+});

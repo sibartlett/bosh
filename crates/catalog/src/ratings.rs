@@ -240,9 +240,22 @@ pub fn limit_age(country: &str, rating: &str) -> Option<u8> {
 }
 
 /// The highest of `country`'s movie ratings for `age` or younger: a plain
-/// age said as a rating, where the system has one for it.
+/// age said as a rating, where the system has one for it. Of several for
+/// the same age, the one whose name carries it ("MA15+" over "M", "18A"
+/// over "R"), else the first listed ("18" over "R18").
 pub fn rating_for(country: &str, age: u8) -> Option<String> {
-    ratings_of(country).into_iter().filter(|o| o.age <= age).max_by_key(|o| o.age).map(|o| o.rating)
+    let fits: Vec<RatingOption> = ratings_of(country).into_iter().filter(|o| o.age <= age).collect();
+    let oldest = fits.iter().map(|o| o.age).max()?;
+    let at: Vec<RatingOption> = fits.into_iter().filter(|o| o.age == oldest).collect();
+    let named = at.iter().position(|o| names_age(&o.rating, oldest)).unwrap_or(0);
+    at.into_iter().nth(named).map(|o| o.rating)
+}
+
+/// Whether a rating's name carries `age` as a number of its own ("15",
+/// "12A", "FSK 16", "MA15+"; not "R", nor "PG").
+pub fn names_age(rating: &str, age: u8) -> bool {
+    let age = age.to_string();
+    rating.split(|c: char| !c.is_ascii_digit()).any(|n| n == age)
 }
 
 /// Whether `rating` says the work has none: "NR", "Not Rated", "N/A", or
@@ -468,6 +481,12 @@ mod tests {
         assert_eq!(limit_age("GB", "PG-13"), None);
         assert_eq!(rating_for("US", 8), Some("G".into()));
         assert_eq!(rating_for("US", 13), Some("PG-13".into()));
+        // Of several for one age, the one that names it, else the first.
+        assert_eq!(rating_for("AU", 15), Some("MA15+".into()));
+        assert_eq!(rating_for("NZ", 17), Some("R16".into()));
+        assert_eq!(rating_for("GB", 20), Some("18".into()));
+        assert_eq!(rating_for("MX", 18), Some("C".into()));
+        assert!(names_age("FSK 16", 16) && names_age("12A", 12) && !names_age("R", 17) && !names_age("U", 0));
         assert!(ratings_of("XK").is_empty());
         assert_eq!(rating_countries().len(), 29);
     }
