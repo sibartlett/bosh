@@ -268,7 +268,11 @@ say what each profile may do with them:
   are. A list of only Jellyfin apps counts as off for Bosh's own
   downloads (no Download, no Downloads page, neither sending nor
   managing, no offline limit), while those apps still download; its
-  limits say so: "Only Jellyfin apps: no downloads in Bosh."
+  limits say so: "Only Jellyfin apps: no downloads in Bosh." The server
+  holds it so (decided by the owner, #567): Bosh downloads asked are
+  refused, check-ins collect nothing for it, and the sending and
+  managing it keeps stored apply again once a device that keeps
+  downloads is on its list ([playback.md](playback.md#converted-downloads)).
 - **Start downloads from another device** (`send_downloads`): on or off. On, Download on one
   device may be for another, only one the first permission allows. There's
   no "any device": a download is always for one.

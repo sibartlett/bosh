@@ -1245,8 +1245,16 @@ async fn a_list_of_apps_devices_alone_makes_no_bosh_downloads() {
     let check_in = s.check_in("kid", SAMS_PHONE).await;
     let url = check_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned();
 
-    // Robin is let download only on the TV's app: as Off, for Bosh.
-    let limits = limits::Limits { downloads: true, download_devices: Some(vec![tv]), ..limits::Limits::default() };
+    // Robin is let download only on the TV's app: as Off, for Bosh,
+    // sending and managing included.
+    let only_tv = Some(vec![tv]);
+    let limits = limits::Limits {
+        downloads: true,
+        download_devices: only_tv,
+        send_downloads: true,
+        manage_downloads: true,
+        ..limits::Limits::default()
+    };
     s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
     let me = json(s.send("kid", Method::GET, "/api/v1/me", None, None).await).await;
     assert_eq!(me["profile"]["downloads"], false, "{me}");
@@ -1259,6 +1267,10 @@ async fn a_list_of_apps_devices_alone_makes_no_bosh_downloads() {
     let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
     let app = robins["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap().clone();
     assert_eq!(app["may_download"], true, "{robins}");
+    assert_eq!((robins["may_send"].clone(), robins["may_manage"].clone()), (json!(false), json!(false)), "{robins}");
+    let body = json!({ "name": "Den TV" });
+    let answer = s.send("kid", Method::PATCH, &format!("/api/v1/devices/{tv}"), Some(body), None).await;
+    assert_eq!(answer.status(), StatusCode::FORBIDDEN);
 
     // With a browser's device on the list too, Bosh's are back.
     let limits =

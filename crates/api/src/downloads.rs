@@ -231,12 +231,16 @@ pub(crate) async fn makes(
     account: Uuid,
     effective: &limits::Effective,
 ) -> Result<bool, Box<Response>> {
-    let Some(chosen) = effective.downloading.devices.as_deref().filter(|_| allowed(effective)) else {
-        return Ok(allowed(effective));
-    };
-    let Some(downloads) = state.downloads.get() else { return Ok(false) };
+    Ok(allowed(effective) && !only_apps(state, account, effective).await?)
+}
+
+/// Whether `effective`'s chosen devices are only Jellyfin apps': as off,
+/// for Bosh's own downloads (accounts.md#downloads).
+async fn only_apps(state: &AppState, account: Uuid, effective: &limits::Effective) -> Result<bool, Box<Response>> {
+    let Some(chosen) = effective.downloading.devices.as_deref() else { return Ok(false) };
+    let Some(downloads) = state.downloads.get() else { return Ok(true) };
     let apps = downloads.app_ids(account).await.map_err(|err| Box::new(unreadable(err)))?;
-    Ok(not_only_apps(chosen, &apps))
+    Ok(!not_only_apps(chosen, &apps))
 }
 
 /// Whether some of `chosen` isn't one of the account's apps' devices.
@@ -508,9 +512,15 @@ async fn manages(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response
 /// What applies to `viewer` for downloads: its limits, but an
 /// administrator's profile that isn't its account's main one manages the
 /// account's downloads and devices no more than any other profile there
-/// does, its limits being none (accounts.md#roles).
+/// does, its limits being none (accounts.md#roles); and one whose chosen
+/// devices are only Jellyfin apps' neither sends nor manages, as off.
 async fn downloading(state: &AppState, viewer: &Viewer) -> Result<limits::Effective, Box<Response>> {
     let mut effective = crate::profile_limits::effective(state, viewer).await?;
+    if (effective.downloading.send || effective.downloading.manage)
+        && only_apps(state, viewer.account, &effective).await?
+    {
+        (effective.downloading.send, effective.downloading.manage) = (false, false);
+    }
     if viewer.admin && effective.downloading.manage {
         let who =
             state.seer.who(viewer.profile).await.map_err(|err| Box::new(crate::profile_limits::unreadable(err)))?;
