@@ -2308,9 +2308,26 @@ and Add a profile dialogs each say the other exists.
 
 A profile's limits, for administrators (`#settings/users/a/simon/kids`) and
 for an account's main profile (`#account/profiles/kids`): the same editor
-in both. Sections, in order: Libraries; Age limit; Labels; Playing (streams,
-away from home, conversion, subtitles); Downloads; Live TV. Every change
-saves on its own and says "Saved".
+in both. Every change saves on its own and says "Saved".
+
+- **Three tabs** under the title (and under an administrator's role line),
+  in the section-links style of Downloads and Activity,
+  named with the profile's name:
+  - **What Kids sees** (the profile's own address): Libraries, Age limit
+    and Labels. The page opens here, a new profile's too.
+  - **What Kids can do** (`/can-do`): Playing (streams, away from home,
+    conversion, subtitles), Downloads and Live TV.
+  - **Profile** (`/profile`): Name, PIN and Removing on Account →
+    Profiles; Role, PIN and Deleting for an administrator.
+
+  Each tab is its own address, so it can be linked to and Back steps
+  between them; arriving on one goes to the top. On a phone the three share
+  the width, each label wrapping to two balanced lines where it must. The
+  notice of a main profile's limits ("Priya's own limits are as far as Mila
+  can go") heads both limit tabs.
+- **One page, no tabs**, where there are no limits: an administrator's
+  profile (Name, PIN, the notice that limits don't apply, Removing) and
+  the owner's.
 
 - **Downloads**, a section of its own: the three permissions and the
   offline limit ([Who may download where](#who-may-download-where)).
@@ -2318,14 +2335,18 @@ saves on its own and says "Saved".
 - **Age limit**: a segmented choice (No limit, A rating, An age, A
   birthday). All three come down to an age, and a readout under it says so
   in a numeral chip: "Kids is held to age 9. 10 on March 1, 2027, and the
-  limit ends at 21." A birthday is a month and year only.
+  limit ends at 21." A birthday is a month and year only. Only A rating
+  keeps a line under the choice, as what it means can't be seen: "The
+  rating a work was given where it was rated counts…". No limit, An age
+  and A birthday have none; the readout says the rest.
+- **Playing**: Streams at once has no line but the main profile's cap
+  ("At most 2, as Priya."); Watch away from home and Convert video have
+  none (a locked switch still says why); Add subtitles keeps "Uploading
+  them, or fetching them from a subtitle service."
 - **Labels** (the same component on a profile's limits and on a new
-  invitation): one plain intro says what they're for, and who sees them (an
-administrator reads "your own tags", a main profile "tags your server's
-administrators put on works") ("Labels are your
-  own tags on works, like “Scary” or “School”… Use them to keep some
-  works from Kids, or to let Kids see some past the age limit. Kids never
-  sees the labels."). Below it a summary row, "None" or "Hides 1 label ·
+  invitation): a one-line intro says whose tags they are: an
+  administrator reads "Your own tags on works, added on a work's page.", a
+  main profile "Tags your server's administrators put on works.". Below it a summary row, "None" or "Hides 1 label ·
   Shows 1", with **Add labels**, **Change** or **Done** (a disclosure button:
 focus stays on it). The lists are
   **collapsed while nothing is set** and open once labels are set, so
@@ -2334,21 +2355,29 @@ focus stays on it). The lists are
   works with these labels", each with a line on what it does and an Add
   select; shown labels take **As well as the rest** or **Instead of the
   rest**; and a closing line: "If a work has labels in both lists, it
-  stays hidden."
+  stays hidden." The hide list has no line of its own: its heading says it.
 - **Labels follow the age limit.** Hiding works the same with or without
   one (keeping “Scary” from an adult, say). Showing past the limit means
   nothing without a limit, so with none the show list becomes **Only show
-  works with these labels** ("Leave it empty to show everything"), the
-  intro says "or to show Grandad only works with certain labels", and
+  works with these labels** ("Leave it empty to show everything"), and
   labels left from a removed age limit say they change nothing until one
   is set, with **Show only these works instead**. The summary row and
   What Grandad sees leave idle labels out. A new invitation follows its
   own age limit the same way.
-- **Beside it, What Kids sees** (sticky on the desk, first on a phone): the
-  count of works the profile reaches and a bar of it against the whole
-  server, the limits as plain sentences, and **Check a title**, which says
-  whether one work would be shown and why. It's the editor's proof: change
-  a limit and the count moves.
+- **Beside it, on every tab, What Kids sees** (sticky on the desk and on a
+  TV): the count of works the profile reaches and a bar of it against the
+  whole server, the limits as plain sentences, and **Check a title**,
+  which says whether one work would be shown and why. It's the editor's
+  proof: change a limit and the count moves. The sentences come in the
+  tabs' two groups: what it sees under the count, then, under a `line`
+  rule and a small **What Kids can do** heading, playing, downloads and
+  Live TV.
+- **Each sentence links to where it's changed**: its tab, then its
+  section, which takes focus (the age and unrated lines go to Age limit,
+  the label lines to Labels, and so on). On its own tab it only moves to
+  the section. A sentence is drawn as text, not as a link, with a
+  chevron that shows on hover and focus (always on a phone) and a `well`
+  wash on hover; screen readers hear "…. Change it in Downloads".
 - **Narrow, never widen**: a member's other profiles are limited within
   their main profile's limits. Where the main profile has a limit, the
   editor opens with a notice saying so ("Priya's own limits are as far as
@@ -2363,11 +2392,13 @@ focus stays on it). The lists are
   or by the account's main profile (Account → Profiles → Kids, PIN), and
   the main profile is never asked for it, so a child's PIN can't lock a
   parent out.
-- **Live TV**: a **Watch Live TV** switch; under it **Channel groups**,
+- **Live TV**: a **Watch Live TV** switch, its line only when off
+  ("Live TV isn't in Kids's sidebar."); under it **Channel groups**,
   Every group ("And new ones as providers add them") or Only these, a
   checkbox a group with its channel count, as Libraries' list is drawn;
-  then a **Record programs** switch ("It watches, but has no Record and no
-  Recordings page"). Groups past the main profile's are grayed out with
+  with no line under them; then a **Record programs** switch ("Recordings
+  land in the libraries it sees." on, "It watches, but has no Record and
+  no Recordings page." off). Groups past the main profile's are grayed out with
   "Not one of Priya's groups". What Kids sees says it in words: "Live TV:
   Kids only, without recording".
 - **Live TV with thousands of groups** (the mock's large lineup): Only
@@ -2378,15 +2409,20 @@ focus stays on it). The lists are
   counts and a disclosure that opens its groups (up to 200 shown; find
   narrows them). The summary names three groups and counts the rest:
   "Live TV: only US Sport, UK News, Kids and 9 more groups".
-- **On a phone** (one column, What Kids sees above the editor), a line of
-  links under the panel jumps to Libraries · Age · Labels · Playing ·
-  Downloads · Live TV.
+- **On a phone** (one column, below 900px), What Kids sees sits between
+  the tabs and the tab's sections, closed to its heading, the count and
+  the bar, with **More** (a disclosure button, quiet, a chevron) at the
+  heading's end. More opens the sentences and Check a title in place;
+  open or closed is remembered for the visit. A sentence's link closes
+  it again on its way, so the section lands under the top bar.
 
 #### Who may download where
 
 Three permissions, part of a profile's limits, in the editor's
-**Downloads** section (`#account/profiles/robin`, `/alex`, `/kids`; an
-administrator's `#settings/users/a/priya/priya` for a main profile). Set
+**Downloads** section, on What Robin can do
+(`#account/profiles/robin/can-do`, `/alex/can-do`, `/kids/can-do`; an
+administrator's `#settings/users/a/priya/priya/can-do` for a main
+profile). Set
 by the account's main profile for its other profiles, and by
 administrators for any account. Only they open the editor, so a profile
 that manages without being the main profile never gives managing (the
@@ -2412,7 +2448,7 @@ neither sends nor manages.
   Off in Bosh (no Download, no Downloads page; sending and managing held
   off, as at Off, and no offline limit) while the apps still download,
   and says so in `caution`: "Only Jellyfin apps: no downloads in Bosh."
-  (`?dlapps=1#account/profiles/robin`).
+  (`?dlapps=1#account/profiles/robin/can-do`).
 - **Start downloads from another device**: a switch, with no line under it
   while it can be changed: on, Download on one device may be for another
   among those above. Off, a profile downloads only to
@@ -2437,7 +2473,7 @@ neither sends nor manages.
   main profile, so has all three." But for managing: with any limit on
   what it sees of its own (an age limit, libraries, labels), Manage
   everyone's downloads shows held off, its line "Off while its own limits narrow what it sees." (decided by the owner, #567; Priya, rated R
-  and limited to two libraries, `#settings/users/a/priya/priya`). Administrators' main profiles, having no limits,
+  and limited to two libraries, `#settings/users/a/priya/priya/can-do`). Administrators' main profiles, having no limits,
   have all three too.
 - **A whole member account, off**, by an administrator: on its main
   profile's limits (Settings → Users), the section opens with a switch,

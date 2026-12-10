@@ -806,25 +806,60 @@
     download: "download",
     live: "tv",
   };
+  // The editor's three tabs, each at its own address: What … sees at the
+  // profile's own, the others after it. Profile holds Name (or Role), PIN
+  // and removing, drawn by the page; the other two are the editor's.
+  const TABS = [
+    ["", (n) => `What ${n} sees`],
+    ["can-do", (n) => `What ${n} can do`],
+    ["profile", () => "Profile"],
+  ];
+  const tabOf = (slug) => (TABS.some(([t]) => t === slug) ? slug : "");
+  let current = null, // the profile being edited
+    tab = "", // its tab
+    base = ""; // its address, the tab left off
+  const tabHref = (t) => (t ? `${base}/${t}` : base);
+  function tabsNav(id) {
+    const name = profiles[id].name;
+    return `<nav class="section-links lim-tabs" aria-label="${esc(possessive(name))} limits">${TABS.map(
+      ([t, label]) => `<a href="${tabHref(t)}"${t === tab ? ' aria-current="page"' : ""}>${esc(label(name))}</a>`,
+    ).join("")}</nav>`;
+  }
+  // Where each line of the panel is changed: its tab and its section.
+  const lineHome = {
+    library: ["", "lim-lib-h", "Libraries"],
+    age: ["", "lim-age-h", "Age limit"],
+    unrated: ["", "lim-age-h", "Age limit"],
+    hide: ["", "lim-lbl-h", "Labels"],
+    show: ["", "lim-lbl-h", "Labels"],
+    play: ["can-do", "lim-play-h", "Playing"],
+    download: ["can-do", "lim-dl-h", "Downloads"],
+    live: ["can-do", "lim-live-h", "Live TV"],
+  };
+  const lineItems = (lines) =>
+    lines
+      .map(([k, t]) => {
+        const [to, h, section] = lineHome[k];
+        return `<li><a class="seen-line" href="${tabHref(to)}" data-jump="${h}">${svg(summaryIcons[k])}<span>${esc(t)}<span class="adm-sr">. Change it in ${section}</span></span>${svg("right", "seen-go")}</a></li>`;
+      })
+      .join("");
+  const sees = (lines) => lines.filter(([k]) => lineHome[k][0] === "");
+  const does = (lines) => lines.filter(([k]) => lineHome[k][0] === "can-do");
+  // On a phone and a TV's narrow layout the panel sits under the tabs,
+  // closed to its count; opening it is remembered for the visit.
+  let seenOpen = false;
   function seenPanel(id) {
     const p = profiles[id],
-      n = seenCount(effective(id));
-    return `<aside class="seen-panel" aria-labelledby="seen-h">
-      <h2 id="seen-h">What ${esc(p.name)} sees</h2>
+      n = seenCount(effective(id)),
+      lines = summary(id);
+    return `<aside class="seen-panel${seenOpen ? " is-open" : ""}" aria-label="${esc(possessive(p.name))} limits, in short">
+      <div class="seen-top"><h2 id="seen-h">What ${esc(p.name)} sees</h2>
+        <button type="button" class="btn quiet small seen-toggle" data-seen-toggle aria-expanded="${seenOpen}" aria-controls="seen-more">${seenOpen ? "Less" : "More"}${svg("down", "seen-chev")}</button></div>
       <div class="seen-count" id="seen-count"><p><strong>${A.num(n)}</strong> of ${A.num(allWorks)} works</p><span class="seen-bar" aria-hidden="true"><span style="width:${Math.max(2, (n / allWorks) * 100).toFixed(1)}%"></span></span></div>
-      <ul class="seen-lines" id="seen-lines">${summary(id)
-        .map(([k, t]) => `<li>${svg(summaryIcons[k])}<span>${esc(t)}</span></li>`)
-        .join("")}</ul>
-      <nav class="seen-jump" aria-label="Go to">${[
-        ["lim-lib-h", "Libraries"],
-        ["lim-age-h", "Age"],
-        ["lim-lbl-h", "Labels"],
-        ["lim-play-h", "Playing"],
-        ["lim-dl-h", "Downloads"],
-        ["lim-live-h", "Live TV"],
-      ]
-        .map(([to, t]) => `<button type="button" class="link-btn" data-jump="${to}">${t}</button>`)
-        .join('<span aria-hidden="true"> · </span>')}</nav>
+      <div class="seen-more" id="seen-more">
+      <ul class="seen-lines" id="seen-lines">${lineItems(sees(lines))}</ul>
+      <h3 class="seen-sub" id="seen-can-h">What ${esc(p.name)} can do</h3>
+      <ul class="seen-lines" id="seen-lines-can" aria-labelledby="seen-can-h">${lineItems(does(lines))}</ul>
       <form class="seen-check" id="seen-check" role="search" novalidate>
         <label for="seen-q">Check a title</label>
         <div class="seen-q"><input id="seen-q" type="search" autocomplete="off" placeholder="Toy Story, Tenet…" aria-describedby="seen-q-hint" aria-controls="seen-results">${svg("search")}</div>
@@ -832,6 +867,7 @@
         <ul class="seen-results" id="seen-results" aria-label="Titles"></ul>
         <div class="seen-verdict" id="seen-verdict" aria-live="polite"></div>
       </form>
+      </div>
     </aside>`;
   }
 
@@ -864,7 +900,12 @@
       age === null
         ? ""
         : `<p class="age-held" id="age-held"><span class="age-num">${age}</span><span><strong>${name} is held to age ${age}</strong>${how === "birthday" ? `. ${birthdayNext(l)}` : how === "age" ? `: about ${ratingFor(age)}.` : `: works rated ${l.age.rating} and under.`}</span></p>`;
-    return `${T ? `<div class="notice ceiling" role="note">${svg("lock")}<p><strong>${esc(possessive(owner.name))} own limits are as far as ${name} can go.</strong> ${esc(summaryOfTop(T, owner.name))} Choices past them are grayed out.</p></div>` : ""}
+    if (tab === "profile") return "";
+    const ceiling = T
+      ? `<div class="notice ceiling" role="note">${svg("lock")}<p><strong>${esc(possessive(owner.name))} own limits are as far as ${name} can go.</strong> ${esc(summaryOfTop(T, owner.name))} Choices past them are grayed out.</p></div>`
+      : "";
+    if (tab === "can-do") return `${ceiling}${canDo()}`;
+    return `${ceiling}
     <section class="pb-section lim" aria-labelledby="lim-lib-h">
       <div class="pb-head"><h2 id="lim-lib-h">Libraries</h2>${savedNote("lib")}</div>
       <fieldset class="choice lim-libs"><legend class="adm-sr">Libraries ${name} sees</legend>
@@ -881,7 +922,6 @@
     </section>
     <section class="pb-section lim" aria-labelledby="lim-age-h">
       <div class="pb-head"><h2 id="lim-age-h">Age limit</h2>${savedNote("age")}</div>
-      <p class="area-sub">However it's set, it comes down to an age: ${name} sees works rated for that age and younger.</p>
       <fieldset class="seg lim-how"><legend>Set it by</legend><div class="seg-track">
         ${[
           ["none", "No limit"],
@@ -896,7 +936,6 @@
           .join("")}
       </div></fieldset>
       <div class="lim-how-detail">
-        ${how === "none" ? `<p class="hint">${name} sees every work, whatever its rating.</p>` : ""}
         ${
           how === "rating"
             ? `<p class="hint lim-means">The rating a work was given where it was rated counts: an “A” means all ages in Denmark and adults in India.</p><div class="row lim-row"><div class="field"><label for="lim-country">Ratings of</label><div class="control"><select id="lim-country">${Object.keys(
@@ -908,10 +947,10 @@
                 )}</select>${svg("down", "chev")}</div></div><div class="field grow"><label for="lim-rating">Up to</label><div class="control"><select id="lim-rating">${ratingOpts(l.age.country)}</select>${svg("down", "chev")}</div></div></div>`
             : ""
         }
-        ${how === "age" ? `<p class="hint lim-means">For anyone who doesn't think in ratings. Each country's rating is read as the age it stands for.</p><div class="field num"><label for="lim-age">Age</label><div class="stepper"><button type="button" data-lim-age="-1" aria-label="Younger">${svg("minus")}</button><input id="lim-age" type="number" inputmode="numeric" min="0" max="${T && topAge !== null ? topAge : 21}" value="${l.age.age}"><button type="button" data-lim-age="1" aria-label="Older"${T && topAge !== null && l.age.age >= topAge ? ' aria-disabled="true"' : ""}>${svg("plus")}</button></div></div>` : ""}
+        ${how === "age" ? `<div class="field num"><label for="lim-age">Age</label><div class="stepper"><button type="button" data-lim-age="-1" aria-label="Younger">${svg("minus")}</button><input id="lim-age" type="number" inputmode="numeric" min="0" max="${T && topAge !== null ? topAge : 21}" value="${l.age.age}"><button type="button" data-lim-age="1" aria-label="Older"${T && topAge !== null && l.age.age >= topAge ? ' aria-disabled="true"' : ""}>${svg("plus")}</button></div></div>` : ""}
         ${
           how === "birthday"
-            ? `<p class="hint lim-means">The limit grows up with ${name}: it goes up a year on the first of the month they were born in, so up to a few weeks early, and stops at 21. Only the month and year are kept, never the day.</p><div class="row lim-row"><div class="field"><label for="lim-month">Month</label><div class="control"><select id="lim-month">${months.map((m, i) => `<option value="${i + 1}"${l.age.month === i + 1 ? " selected" : ""}>${m}</option>`).join("")}</select>${svg("down", "chev")}</div></div><div class="field"><label for="lim-year">Year</label><div class="control"><select id="lim-year">${Array.from(
+            ? `<div class="row lim-row"><div class="field"><label for="lim-month">Month</label><div class="control"><select id="lim-month">${months.map((m, i) => `<option value="${i + 1}"${l.age.month === i + 1 ? " selected" : ""}>${m}</option>`).join("")}</select>${svg("down", "chev")}</div></div><div class="field"><label for="lim-year">Year</label><div class="control"><select id="lim-year">${Array.from(
                 { length: 22 },
                 (_, i) => today.y - i,
               )
@@ -927,19 +966,20 @@
         ${how !== "none" ? (T && topAge !== null && !T.unrated ? lsw("lim-unrated", "Show unrated works", false, true, "") : A.sw("lim-unrated", "Show unrated works", l.unrated, l.unrated ? "Works with no rating show, as if rated for everyone." : "Works with no rating stay hidden, unless a label below shows them.")) : ""}
       </div>
     </section>
-    ${labelsBlock({ scope: "lim", key: id, l, T, owner, subj: p.name, saved: savedNote("lbl"), hasAge: ageOf(l) !== null || (T && ageOf(T) !== null) })}
-    <section class="pb-section lim" aria-labelledby="lim-play-h">
+    ${labelsBlock({ scope: "lim", key: id, l, T, owner, subj: p.name, saved: savedNote("lbl"), hasAge: ageOf(l) !== null || (T && ageOf(T) !== null) })}`;
+    function canDo() {
+      return `<section class="pb-section lim" aria-labelledby="lim-play-h">
       <div class="pb-head"><h2 id="lim-play-h">Playing</h2>${savedNote("play")}</div>
-      <div class="field num"><label for="lim-streams">Streams at once</label><div class="stepper"><button type="button" data-lim-streams="-1" aria-label="Fewer streams">${svg("minus")}</button><input id="lim-streams" type="number" inputmode="numeric" min="1" max="${T ? T.streams : 20}" value="${l.streams}" aria-describedby="lim-streams-hint"><button type="button" data-lim-streams="1" aria-label="More streams"${T && l.streams >= T.streams ? ' aria-disabled="true"' : ""}>${svg("plus")}</button></div><p class="hint" id="lim-streams-hint">Default 3. ${T ? `At most ${T.streams}, as ${esc(owner.name)}.` : "Each device playing is one."}</p></div>
-      ${lsw("lim-away", "Watch away from home", l.away, T && !T.away, "Off: only on the home network.")}
-      ${lsw("lim-conversion", "Convert video when a device needs it", l.conversion, T && !T.conversion, "Off: only copies the device can play as they are.")}
+      <div class="field num"><label for="lim-streams">Streams at once</label><div class="stepper"><button type="button" data-lim-streams="-1" aria-label="Fewer streams">${svg("minus")}</button><input id="lim-streams" type="number" inputmode="numeric" min="1" max="${T ? T.streams : 20}" value="${l.streams}" ${T ? ' aria-describedby="lim-streams-hint"' : ""}><button type="button" data-lim-streams="1" aria-label="More streams"${T && l.streams >= T.streams ? ' aria-disabled="true"' : ""}>${svg("plus")}</button></div>${T ? `<p class="hint" id="lim-streams-hint">At most ${T.streams}, as ${esc(owner.name)}.</p>` : ""}</div>
+      ${lsw("lim-away", "Watch away from home", l.away, T && !T.away, "")}
+      ${lsw("lim-conversion", "Convert video when a device needs it", l.conversion, T && !T.conversion, "")}
       ${l.away && l.conversion ? `<div class="field lim-quality"><label for="lim-quality">Best quality away from home</label><div class="control"><select id="lim-quality">${["Original", "1080p, 8 Mbps", "720p, 4 Mbps", "480p, 2 Mbps"].map((q) => `<option${q.startsWith(l.awayQuality) ? " selected" : ""}>${q}</option>`).join("")}</select>${svg("down", "chev")}</div></div>` : ""}
       ${lsw("lim-subtitles", "Add subtitles to copies", l.subtitles, T && !T.subtitles, "Uploading them, or fetching them from a subtitle service.")}
     </section>
     ${downloadsBlock(id, p, l, T, owner, age !== null || topAge !== null)}
     <section class="pb-section lim" aria-labelledby="lim-live-h">
       <div class="pb-head"><h2 id="lim-live-h">Live TV</h2>${savedNote("live")}</div>
-      ${lsw("lim-live", "Watch Live TV", l.live, T && T.live === false, T && T.live === false ? `Off for ${esc(owner.name)}, so off for ${name} too.` : l.live ? "The guide and its channels, in the groups below." : `Live TV isn't in ${esc(possessive(p.name))} sidebar.`)}
+      ${lsw("lim-live", "Watch Live TV", l.live, T && T.live === false, T && T.live === false ? `Off for ${esc(owner.name)}, so off for ${name} too.` : l.live ? "" : `Live TV isn't in ${esc(possessive(p.name))} sidebar.`)}
       ${
         l.live && !(T && T.live === false)
           ? (() => {
@@ -962,13 +1002,13 @@
                   })
                   .join("")}</ul>`
           }
-          <p class="hint">Hidden channels and groups are nobody's. Favorites only ever hold channels in these groups.</p></fieldset>
-        ${lsw("lim-record", "Record programs", l.record, T && T.record === false, l.record ? "Its own recording rules, from the groups it sees. Recordings land in the libraries it sees." : "It watches, but has no Record and no Recordings page.")}`;
+          </fieldset>
+        ${lsw("lim-record", "Record programs", l.record, T && T.record === false, l.record ? "Recordings land in the libraries it sees." : "It watches, but has no Record and no Recordings page.")}`;
             })()
           : ""
       }
-    </section>
-`;
+    </section>`;
+    }
   }
   // Downloads: the three permissions, then the offline limit. The main
   // profile always has all three, shown and not changed. Only the main
@@ -1123,11 +1163,10 @@
       open = labelsOpen[k] ?? !!any;
     return `<section class="pb-section lim lbl-sec" aria-labelledby="${scope}-lbl-h" data-lbl-scope="${scope}" data-lbl-age="${hasAge ? "set" : "none"}">
       <div class="pb-head"><h2 id="${scope}-lbl-h">Labels</h2>${saved}</div>
-      <p class="area-sub lbl-intro">${mock.admin ? "Labels are your own tags on works, like “Scary” or “School”, added on a work's page." : "Labels are tags your server's administrators put on works, like “Scary” or “School”."} Use them to keep some works from ${who}, ${hasAge ? `or to let ${who} see some past the age limit` : `or to show ${who} only works with certain labels`}. ${Who} never ${subj ? "sees" : "see"} the labels${mock.admin ? "" : ": only you and the administrators do"}.</p>
+      <p class="area-sub lbl-intro">${mock.admin ? "Your own tags on works, added on a work's page." : "Tags your server's administrators put on works."}</p>
       <div class="lbl-summary"><span class="lbl-line" id="${scope}-lbl-line">${labelsLine(l, T, hasAge)}</span><button type="button" class="btn secondary small" data-lbl-toggle="${k}" aria-expanded="${open}" aria-controls="${scope}-lbl-body">${open ? "Done" : any ? "Change" : "Add labels"}</button></div>
       <div class="lbl-body" id="${scope}-lbl-body"${open ? "" : " hidden"}>
       <div class="lbl-group"><h3 id="${scope}-lbl-hide-h">${svg("hidden")}Hide works with these labels</h3>
-        <p class="hint">${Who} never ${subj ? "sees" : "see"} them, whatever their rating.</p>
         <ul class="lbl-chips" aria-labelledby="${scope}-lbl-hide-h">${[...(T ? T.hide : []), ...l.hide.filter((x) => !T || !T.hide.includes(x))].map((x) => chip(x, "hide", T && T.hide.includes(x))).join("") || '<li class="lbl-none">None</li>'}</ul>
         ${addLabel("hide", l, T, scope)}</div>
       ${
@@ -1228,7 +1267,6 @@
 
   /* ---------- Changes: each saves on its own ---------- */
 
-  let current = null; // the profile being edited
   const savedKey = {
     "lim-libs": "lib",
     "lim-how": "age",
@@ -1287,9 +1325,9 @@
       document.getElementById("seen-count").outerHTML = seenPanel(current).match(
         /<div class="seen-count"[\s\S]*?<\/div>/,
       )[0];
-      document.getElementById("seen-lines").innerHTML = summary(current)
-        .map(([k, t]) => `<li>${svg(summaryIcons[k])}<span>${esc(t)}</span></li>`)
-        .join("");
+      const lines = summary(current);
+      document.getElementById("seen-lines").innerHTML = lineItems(sees(lines));
+      document.getElementById("seen-lines-can").innerHTML = lineItems(does(lines));
       const q = document.getElementById("seen-q");
       if (q?.value) check(q.value, true);
     }
@@ -1503,15 +1541,49 @@
     }
     onChange(e);
   });
+  // A line of the panel: its section, on this tab or once its tab is drawn
+  // (after the page's own scroll to the top and focus on arriving).
+  let pendingJump = "";
+  function toSection(id) {
+    const h = document.getElementById(id);
+    if (!h) return;
+    h.tabIndex = -1;
+    h.scrollIntoView({ block: "start" });
+    h.focus({ preventScroll: true });
+  }
+  function closeSeen() {
+    if (!seenOpen) return;
+    seenOpen = false;
+    const panel = document.querySelector(".seen-panel");
+    panel?.classList.remove("is-open");
+    const tog = panel?.querySelector("[data-seen-toggle]");
+    if (tog) {
+      tog.setAttribute("aria-expanded", "false");
+      tog.firstChild.textContent = "More";
+    }
+  }
+  addEventListener("hashchange", () => {
+    if (pendingJump) toSection(pendingJump);
+    pendingJump = "";
+  });
   document.addEventListener("click", (e) => {
     const jump = e.target.closest("[data-jump]");
-    if (jump) {
-      const h = document.getElementById(jump.dataset.jump);
-      if (h) {
-        h.tabIndex = -1;
-        h.scrollIntoView({ block: "start" });
-        h.focus({ preventScroll: true });
-      }
+    if (jump && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      // The panel closes on a phone, so the section comes into view.
+      closeSeen();
+      if (document.getElementById(jump.dataset.jump)) {
+        e.preventDefault();
+        toSection(jump.dataset.jump);
+      } else pendingJump = jump.dataset.jump;
+      return;
+    }
+    const tog = e.target.closest("[data-seen-toggle]");
+    if (tog) {
+      seenOpen = !seenOpen;
+      const panel = tog.closest(".seen-panel");
+      panel.classList.toggle("is-open", seenOpen);
+      tog.setAttribute("aria-expanded", seenOpen);
+      tog.firstChild.textContent = seenOpen ? "Less" : "More";
       return;
     }
     if (onLabelClick(e.target)) return;
@@ -1623,10 +1695,16 @@
     limits,
     defaults,
     more: big,
-    // The editor and its panel, for a profile; `use(id)` before drawing.
-    use: (id) => {
+    // The editor and its panel, for a profile: `use(id, slug, address)`
+    // before drawing, with the tab's slug from the address ("" is What …
+    // sees) and the profile's address without it. Gives the tab drawn.
+    use: (id, slug = "", address = "") => {
       current = id;
+      tab = tabOf(slug);
+      base = address;
+      return tab;
     },
+    tabsNav,
     editor,
     seenPanel,
     devices,

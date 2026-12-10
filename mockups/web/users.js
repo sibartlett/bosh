@@ -264,11 +264,11 @@
 
   /* ---------- One profile: role and limits ---------- */
 
-  function profilePage(aid, pid) {
+  function profilePage(aid, pid, slug) {
     const a = accountOf(aid),
       p = profiles[pid];
     if (!a || !p || p.account !== aid) return notFound();
-    H.use(pid);
+    const tab = H.use(pid, slug, `#settings/users/a/${aid}/${pid}`);
     const m = mainOf(a),
       canRole = viewerIsOwner() && p.role !== "owner";
     // Narrow, never widen: a profile can't be an administrator over a main profile that isn't one.
@@ -288,7 +288,7 @@
                 `<label><input type="radio" name="prof-role" value="${v}"${p.role === v ? " checked" : ""}${canRole && !(noAdmin && v === "admin") ? "" : " disabled"}><span>${t}</span></label>`,
             )
             .join("")}</div></fieldset>
-        <p class="hint role-hint">${canRole && noAdmin ? `Watches what the limits below allow. ${esc(p.name)} can't be an administrator while ${esc(m.name)}, the account's main profile, is a member.` : canRole ? (p.role === "admin" ? "Manages libraries, accounts and the server, and sees everyone's activity. Administrators have no limits." : "Watches what the limits below allow.") : `Only ${esc(ownerName())}, the owner, makes or unmakes administrators.`}</p>
+        <p class="hint role-hint">${canRole && noAdmin ? `Watches what its limits allow. ${esc(p.name)} can't be an administrator while ${esc(m.name)}, the account's main profile, is a member.` : canRole ? (p.role === "admin" ? "Manages libraries, accounts and the server, and sees everyone's activity. Administrators have no limits." : "Watches what its limits allow.") : `Only ${esc(ownerName())}, the owner, makes or unmakes administrators.`}</p>
         ${p.role === "admin" && viewerIsOwner() && p.main ? `<div class="hand-over"><p><strong>Hand ownership to ${esc(p.name)}.</strong> ${esc(p.name)} becomes the owner, and you stay an administrator. It asks for your password.</p><button type="button" class="btn secondary" data-hand-over="${pid}">Hand over ownership…</button></div>` : ""}`
       }
     </section>`;
@@ -307,8 +307,9 @@
     if (p.role !== "member")
       return `${head}${flash()}${sub}${roleBlock}${p.role === "admin" ? `<div class="notice trouble">${svg("alert")}<p>Administrators see every library and every rating: limits don't apply. Make ${esc(p.name)} a member to set them.</p></div>` : ""}${pinBlock}${danger}`;
     return `${head}${flash()}${sub}
+      ${H.tabsNav(pid)}
       <div class="limits-page">
-        <div class="limits-main">${roleBlock}${pinBlock}<div id="lim-host">${H.editor(pid)}</div>${danger}</div>
+        <div class="limits-main">${tab === "profile" ? `${roleBlock}${pinBlock}${danger}` : `<div id="lim-host">${H.editor(pid)}</div>`}</div>
         <div class="limits-side" id="seen-panel-host">${H.seenPanel(pid)}</div>
       </div>`;
   }
@@ -468,11 +469,11 @@
   /* ---------- Routing ---------- */
 
   function page(parts) {
-    const [, , sub, x, y] = parts;
+    const [, , sub, x, y, slug] = parts;
     if (!sub) return accountsPage();
     if (sub === "invitations") return x === "new" ? newInvitePage() : invitationsPage();
     if (sub === "home") return homePage();
-    if (sub === "a") return y ? profilePage(x, y) : accountPage(x);
+    if (sub === "a") return y ? profilePage(x, y, slug) : accountPage(x);
     return notFound();
   }
   function title(parts) {
@@ -883,6 +884,8 @@
     <a href="#settings/users/a/simon/kids">A profile's limits: Kids (birthday, labels)</a>
     <a href="#settings/users/a/simon/robin">A profile's limits: Robin (a rating)</a>
     <a href="#settings/users/a/priya/mila">Within the main profile's limits: Mila</a>
+    <a href="#settings/users/a/priya/priya/can-do">A main profile: What Priya can do</a>
+    <a href="#settings/users/a/simon/robin/profile">A profile's limits: Profile (role, PIN, deleting)</a>
     <a href="#settings/users/a/jordan/jordan">An administrator: Jordan (hand over ownership)</a>
     <a href="#settings/users/a/marcus">A disabled account</a>
     <a href="#settings/users/invitations">Invitations</a>
