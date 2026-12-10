@@ -137,8 +137,9 @@
   const perm = params.get("perm") || "";
   // What the server refused since the menu was drawn (?dl=refuse-…).
   const refused = { device: new Set(), send: false };
-  // Worked out once for each profile and device (a profile switch needn't
-  // reload the page), and again when a refusal changes them.
+  // Worked out once for each profile and device, and again when a refusal
+  // changes them. (The sample below is built for the profile the page
+  // loaded as: the mockup's links reload to switch.)
   let rightsNow = null;
   let rightsFor = "";
   function rights() {
@@ -148,7 +149,7 @@
     const r = { ...H.downloadRights(me()) };
     if (perm === "here") r.send = false;
     if (perm === "send") {
-      r.to = Object.keys(devices).filter((id) => id !== hereId());
+      r.to = Object.keys(devices).filter((id) => id !== here());
       r.send = true;
     }
     if (refused.send) r.send = false;
@@ -196,7 +197,7 @@
   const elsewhere = () => {
     if (rights().to === "any") return "your phone, tablet or computer";
     const list = Object.keys(devices)
-      .filter((id) => id !== hereId() && allowed(id))
+      .filter((id) => id !== here() && allowed(id))
       .map(shortName);
     return list.length ? H.listOf(list, "disjunction") : "";
   };
@@ -266,7 +267,11 @@
     // this profile's went elsewhere.
     if (row.device === "here" && (!canKeep() || (row.profile === me() && !keeps())))
       row.device =
-        row.profile !== me() ? "mac" : allowed("iphone") ? "iphone" : Object.keys(devices).find(allowed) || "iphone";
+        row.profile !== me()
+          ? "mac"
+          : allowed("iphone")
+            ? "iphone"
+            : Object.keys(devices).find(allowed) || Object.keys(devices).find((id) => id !== here());
     const old = downloads.findIndex(
       (d) => d.key === key && d.device === row.device && d.profile === row.profile && d.state === "failed",
     );
@@ -595,7 +600,7 @@
     ...(keeps() ? [[here(), `This device (${longOf(here())})`]] : []),
     ...(rights().send
       ? Object.keys(devices)
-          .filter((id) => id !== hereId() && allowed(id))
+          .filter((id) => id !== here() && allowed(id))
           .map((id) => [id, longName(id)])
       : []),
   ];
@@ -1041,7 +1046,7 @@
       return `<section class="dl-here is-cant" aria-labelledby="dl-here-h">${ic("phone", "dl-empty-icon")}<div class="dl-here-body"><h2 id="dl-here-h">Downloads to this device aren’t on for you</h2><p>${
         !where
           ? isMain()
-            ? "Choose Download on a film or an episode once another device keeps downloads."
+            ? "Choose Download on a film or an episode to send it to another of your devices."
             : `${esc(mainName())} chooses the devices you download to.`
           : rights().send
             ? `Choose Download on a film or an episode to send it to ${esc(where)}.`
@@ -1621,9 +1626,11 @@
     try {
       sessionStorage.setItem("bosh-profile", as.dataset.dlAs);
     } catch {}
-    // A new profile is a new load, even where only the hash differs.
+    // A new profile is a new load, even where only the hash differs; a
+    // new tab loads anyway.
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
     e.preventDefault();
-    history.replaceState(null, "", as.getAttribute("href"));
+    history.pushState(null, "", as.getAttribute("href"));
     location.reload();
   });
   // ?dl=menu opens the film's Download menu once the page is drawn.
