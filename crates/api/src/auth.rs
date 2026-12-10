@@ -388,7 +388,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
         match tokio::time::timeout(SERVER_FACTS_WAIT, state.seer.effective(me.profile, me.role.is_admin())).await {
             Ok(Ok(effective)) => (
                 Some(crate::profile_limits::fingerprint(&effective.access)),
-                made && crate::downloads::allowed(&effective),
+                made && crate::downloads::makes(state, me.account, &effective).await.unwrap_or(false),
             ),
             Ok(Err(err)) => {
                 tracing::error!("a profile's limits can't be read: {err}");

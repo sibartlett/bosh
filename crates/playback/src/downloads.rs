@@ -457,6 +457,7 @@ pub enum Reported {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keyed {
     pub id: Uuid,
+    pub account: Uuid,
     pub profile: Uuid,
     pub work: Uuid,
     pub copy: Uuid,
@@ -789,6 +790,20 @@ impl Downloads {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The account's Jellyfin apps' devices' ids: a profile whose chosen
+    /// devices are only these makes no converted downloads
+    /// (accounts.md#downloads).
+    pub async fn app_ids(&self, account: Uuid) -> Result<HashSet<Uuid>, DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM download_devices WHERE account_id = ?1 AND app IS NOT NULL"#,
+            account
+        )
+        .fetch_all(self.db().read())
+        .await?
+        .into_iter()
+        .collect())
     }
 
     /// The account's devices that keep downloads, and its Jellyfin apps'
@@ -1623,7 +1638,8 @@ impl Downloads {
         let hash = key_hash(key);
         let now = self.now();
         let row = sqlx::query!(
-            r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
+            r#"SELECT d.id AS "id!: Uuid", d.account_id AS "account!: Uuid", d.profile_id AS "profile!: Uuid",
+                      d.work_id AS "work!: Uuid",
                       IFNULL(w.title, '') AS "title!: String", d.size, d.subtitles, d.state,
                       d.copy_id AS "copy!: Uuid",
                       f.id AS "file!: Uuid", f.bytes AS "bytes!: i64", f.subtitles AS "made!: String"
@@ -1642,6 +1658,7 @@ impl Downloads {
         Ok(row.and_then(|r| {
             let made = parse_tracks(&r.made);
             Some(Keyed {
+                account: r.account,
                 id: r.id,
                 profile: r.profile,
                 work: r.work,

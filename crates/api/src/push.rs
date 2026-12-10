@@ -103,7 +103,7 @@ fn failed(err: &PushError) -> Response {
 /// pushed to, for now.
 async fn may_push_to(state: &AppState, viewer: &Viewer, device: Uuid) -> Result<Vec<Uuid>, Box<Response>> {
     let effective = crate::profile_limits::effective(state, viewer).await?;
-    if !crate::downloads::allowed(&effective) {
+    if !crate::downloads::makes(state, viewer.account, &effective).await? {
         return Err(Box::new(ApiError::not_found().into_response()));
     }
     let Some(downloads) = state.downloads.get() else {

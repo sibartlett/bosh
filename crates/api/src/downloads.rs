@@ -9,7 +9,7 @@
 //! a profile that may no longer download, or see the work, gets
 //! `not_found`, and its device is told to remove the copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::SeekFrom;
 
 use axum::Json;
@@ -222,6 +222,28 @@ pub(crate) fn allowed(effective: &limits::Effective) -> bool {
     effective.playing.downloads && effective.playing.conversion
 }
 
+/// Whether `effective` lets a profile of `account` make converted
+/// downloads: [`allowed`], and, with chosen devices, one of them not a
+/// Jellyfin app's, as a list of apps' alone allows their files as they
+/// are and nothing of Bosh's (accounts.md#downloads).
+pub(crate) async fn makes(
+    state: &AppState,
+    account: Uuid,
+    effective: &limits::Effective,
+) -> Result<bool, Box<Response>> {
+    let Some(chosen) = effective.downloading.devices.as_deref().filter(|_| allowed(effective)) else {
+        return Ok(allowed(effective));
+    };
+    let Some(downloads) = state.downloads.get() else { return Ok(false) };
+    let apps = downloads.app_ids(account).await.map_err(|err| Box::new(unreadable(err)))?;
+    Ok(not_only_apps(chosen, &apps))
+}
+
+/// Whether some of `chosen` isn't one of the account's apps' devices.
+fn not_only_apps(chosen: &[Uuid], apps: &HashSet<Uuid>) -> bool {
+    chosen.iter().any(|id| !apps.contains(id))
+}
+
 fn failed(err: &DownloadError) -> Response {
     match err {
         DownloadError::NotFound => ApiError::not_found().into_response(),
@@ -291,7 +313,7 @@ pub(crate) async fn ask(
     let asker = Asker {
         account: viewer.account,
         profile: viewer.profile,
-        allowed: allowed(&effective),
+        allowed: take!(makes(&state, viewer.account, &effective).await),
         access: effective.access,
         devices: effective.downloading.devices,
         send: effective.downloading.send,
@@ -925,7 +947,11 @@ pub(crate) async fn check_in(
     let downloads = take!(downloads_of(&state));
     // Each profile's downloads under its own limits, whoever checks in.
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
-    let mut holders = HashMap::from([(viewer.profile, holder(effective))]);
+    let apps = match downloads.app_ids(viewer.account).await {
+        Ok(apps) => apps,
+        Err(err) => return unreadable(err),
+    };
+    let mut holders = HashMap::from([(viewer.profile, holder(effective, &apps))]);
     let others = match downloads.others_here(viewer.account, viewer.profile, device).await {
         Ok(others) => others,
         Err(err) => return unreadable(err),
@@ -935,7 +961,7 @@ pub(crate) async fn check_in(
             crate::profile_limits::effective(&state, &Viewer { account: viewer.account, profile: other, admin: false })
                 .await
         );
-        holders.insert(other, holder(effective));
+        holders.insert(other, holder(effective, &apps));
     }
     match downloads.check_in(viewer.account, viewer.profile, device, &holders).await {
         Ok(check_in) => {
@@ -960,8 +986,10 @@ pub(crate) async fn check_in(
 }
 
 /// What applies to a profile's downloads at a check-in.
-fn holder(effective: limits::Effective) -> Holder {
-    Holder { allowed: allowed(&effective), offline_days: effective.playing.offline_days, access: effective.access }
+fn holder(effective: limits::Effective, apps: &HashSet<Uuid>) -> Holder {
+    let allowed =
+        allowed(&effective) && effective.downloading.devices.as_deref().is_none_or(|c| not_only_apps(c, apps));
+    Holder { allowed, offline_days: effective.playing.offline_days, access: effective.access }
 }
 
 /// What a device says of a download.
@@ -1128,7 +1156,7 @@ async fn keyed(state: &AppState, key: &str) -> Result<(Downloads, Keyed), Box<Re
         .await
         .map_err(|err| Box::new(unreadable(err)))?
         .contains(&keyed.copy);
-    if !allowed(&effective) || !sees || out_of_reach {
+    if !makes(state, keyed.account, &effective).await? || !sees || out_of_reach {
         if let Err(err) = downloads.refuse(&keyed).await {
             tracing::warn!("a download the profile may no longer reach can't be marked so: {err}");
         }

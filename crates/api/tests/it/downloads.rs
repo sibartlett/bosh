@@ -1234,6 +1234,40 @@ async fn an_apps_device_is_listed_as_one_but_never_takes_a_converted_download() 
 }
 
 #[tokio::test]
+async fn a_list_of_apps_devices_alone_makes_no_bosh_downloads() {
+    let s = server().await;
+    s.add_kid().await;
+    s.device("kid", SAMS_PHONE, "iPhone, Safari").await;
+    let tv = Uuid::from_u128(0xe);
+    s.downloads.app_device(SAM.account, tv, "Infuse", "Apple TV").await.unwrap();
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+    s.ready("kid").await;
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    let url = check_in["downloads"][0]["file"]["url"].as_str().unwrap().to_owned();
+
+    // Robin is let download only on the TV's app: as Off, for Bosh.
+    let limits = limits::Limits { downloads: true, download_devices: Some(vec![tv]), ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    let me = json(s.send("kid", Method::GET, "/api/v1/me", None, None).await).await;
+    assert_eq!(me["profile"]["downloads"], false, "{me}");
+    assert_eq!(s.send("nobody", Method::GET, &url, None, Some("bytes=0-99")).await.status(), StatusCode::NOT_FOUND);
+    let check_in = s.check_in("kid", SAMS_PHONE).await;
+    assert_eq!(check_in["downloads"][0]["action"], "remove");
+    assert_eq!(check_in["downloads"][0]["download"]["error"], "not_allowed");
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND, "as a profile that doesn't download");
+    // The app's own files as they are still are.
+    let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
+    let app = robins["devices"].as_array().unwrap().iter().find(|d| d["kind"] == "app").unwrap().clone();
+    assert_eq!(app["may_download"], true, "{robins}");
+
+    // With a browser's device on the list too, Bosh's are back.
+    let limits =
+        limits::Limits { downloads: true, download_devices: Some(vec![tv, SAMS_PHONE]), ..limits::Limits::default() };
+    s.api.seer().limits().set(SAMS_KID.profile, limits).await.unwrap();
+    assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
 async fn past_the_most_apps_devices_the_longest_unseen_not_renamed_makes_way() {
     let s = server().await;
     let account = SAM.account;
