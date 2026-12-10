@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { api, call, type Me } from "../api";
 import { leaveHere } from "../downloads/collector";
-import { Button, Icon, Notice, Problem, Spinner } from "../ui";
+import { Button, Icon, Notice, Problem, Spinner, WindowTitle } from "../ui";
 import { Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
 import { dropLook } from "../shell/look";
@@ -69,7 +69,7 @@ export function WhoIsWatchingPage() {
   const said = refusal && refusedWords(refusal, picks.data?.find((p) => p.id === chosen)?.name ?? "");
   return (
     <Door screen="who">
-      <title>{t("who.pageTitle", { server: name || "Bosh" })}</title>
+      <WindowTitle title={t("who.pageTitle", { server: name || "Bosh" })} />
       <Panel width="wider" className="who mx-auto text-center">
         <Title className="text-title">{t("who.title")}</Title>
         {name && <p className="mt-2 text-muted">{t("who.on", { server: name })}</p>}
@@ -192,7 +192,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
       </Title>
     </div>
   );
-  const page = <title>{t("pin.pageTitle", { server: server.data?.name || "Bosh" })}</title>;
+  const page = <WindowTitle title={t("pin.pageTitle", { server: server.data?.name || "Bosh" })} />;
   if (pin.resting !== null) {
     return (
       <Door screen="pin-resting">

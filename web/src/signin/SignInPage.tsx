@@ -12,7 +12,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn } from "../api";
 import { t } from "../i18n";
-import { Button, Field, Notice, type NoticeTone, useUntil } from "../ui";
+import { Button, Field, Notice, type NoticeTone, useUntil, WindowTitle } from "../ui";
 import { forgetRestored, madeAt, restoredFrom } from "../settings/backups";
 import { dropLook } from "../shell/look";
 import { Door, Panel, Title } from "./Door";
@@ -135,7 +135,7 @@ export function SignInPage() {
 
   return (
     <Door art={null}>
-      <title>{t("pageTitle", { server: serverName || "Bosh" })}</title>
+      <WindowTitle title={t("pageTitle", { server: serverName || "Bosh" })} />
       <Panel className="justify-self-center rounded-lg bg-paper p-[clamp(24px,4vw,40px)] shadow-lg">
         <Title>{serverName ? t("titleTo", { server: serverName }) : t("signIn")}</Title>
         {/* Always in the page, so what fills it is heard. */}

@@ -23,7 +23,7 @@ import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { accountsQuery, askedAccountsQuery } from "../users/data";
-import { Button, buttonClass, EmptyState, Icon, kindIcon, Notice, Problem, Spinner, Switch } from "../ui";
+import { Button, buttonClass, EmptyState, Icon, kindIcon, Notice, Problem, Spinner, Switch, usePageTitle } from "../ui";
 import {
   change,
   collectionQuery,
@@ -364,6 +364,15 @@ function Editor(props: {
     setRefused(null);
   };
 
+  const heading =
+    target.kind === "collection"
+      ? target.id
+        ? t("editor.edit", { name: existing?.title ?? "" })
+        : t("editor.newCollection", { name: library?.name ?? "" })
+      : target.id
+        ? t("editor.edit", { name: existing?.title ?? "" })
+        : t("editor.newPlaylist");
+  usePageTitle(heading);
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
   const back =
     target.kind === "collection"
@@ -373,14 +382,6 @@ function Editor(props: {
       : target.id
         ? `/playlists/${target.id}`
         : "/playlists";
-  const heading =
-    target.kind === "collection"
-      ? target.id
-        ? t("editor.edit", { name: existing?.title ?? "" })
-        : t("editor.newCollection", { name: library?.name ?? "" })
-      : target.id
-        ? t("editor.edit", { name: existing?.title ?? "" })
-        : t("editor.newPlaylist");
   const showPreview = smart;
   const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap(
     (by): { by: string; descending: boolean }[] =>

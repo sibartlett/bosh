@@ -88,7 +88,7 @@ import type { components } from "./schema";
 import { AGAIN_EVERY_MS, addCues, fetchSubtitles, parseCues, subtitleLabel, type Shown } from "./subtitles";
 import { episodeCode } from "./shows/episodes";
 import "./player/player.css";
-import { matches } from "./ui";
+import { matches, usePageTitle } from "./ui";
 
 type Decision = components["schemas"]["Decision"];
 type CopyInfo = components["schemas"]["CopyInfo"];
@@ -375,6 +375,8 @@ export function PlayerPage(props: {
         ? `${episodeCode(place.season, place.number)} · ${info.data.title}`
         : info.data.title
       : null;
+  // The window's title, while the player covers it: what plays, as its heading has it.
+  usePageTitle(place ? [place.title, episodeLine].filter(Boolean).join(" · ") : (title ?? undefined), !mini);
 
   const [decision, setDecision] = useState<Decision | null>(null);
   // A stream being made ready to take over from `decision`.

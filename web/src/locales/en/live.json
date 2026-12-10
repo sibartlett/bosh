@@ -1,5 +1,6 @@
 {
   "area": "Live TV",
+  "window": "{{tab}} · Live TV",
   "cancel": "Cancel",
   "save": "Save",
   "saved": "Saved",

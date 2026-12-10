@@ -212,6 +212,16 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   both, so moving between them doesn't drop it or miss what came
   meanwhile. It lets the stream go while the page is hidden or left for another
   address, and opens it again, caught up, as the page is shown.
+- **The window's title**: each page names the window, or the browser's tab,
+  after its heading, then Bosh: "Zoolander · Bosh", "Users · Settings ·
+  Bosh", "Results for “zoo” · Bosh". A season's address adds the season
+  ("Slow Horses · Season 5 · Bosh"), and the player, while it covers the
+  window, names what plays; small in a corner, it leaves the title to the
+  page. While a page's name loads, its section's stands in ("Playlists ·
+  Bosh"), or "Bosh" alone, never the last page's; leaving a page gives the
+  title to the next. Sign-in, "Who's watching?" and setup name the server
+  in its place ("Sign in · Den"). One hook sets it for every
+  page (`usePageTitle`, `web/src/ui/pageTitle.ts`).
 - **Phone widths**: every screen works at 360 pixels wide; navigation
   becomes a bottom bar; the player goes full screen.
 - **Installable**: a web app manifest and icons, so it can be added to a

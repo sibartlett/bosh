@@ -13,7 +13,7 @@ import { date } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { focusFirst, Rules } from "../setup/FirstAccount";
-import { Button, Field, Icon, Notice, Problem, Spinner, useUntil } from "../ui";
+import { Button, Field, Icon, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
 import { nowWatching, serverQuery, useSignIn } from "./session";
 import "./profiles.css";
@@ -42,7 +42,7 @@ export default function InvitePage() {
 function PageTitle() {
   const { t } = useTranslation("signin");
   const server = useQuery(serverQuery);
-  return <title>{t("invite.pageTitle", { server: server.data?.name || "Bosh" })}</title>;
+  return <WindowTitle title={t("invite.pageTitle", { server: server.data?.name || "Bosh" })} />;
 }
 
 /** The code, typed: then the invitation it opens. */

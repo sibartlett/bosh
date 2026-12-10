@@ -26,6 +26,7 @@ import {
   Skeleton,
   Stale,
   UndoNote,
+  usePageTitle,
 } from "../ui";
 import {
   allCollectionWorks,
@@ -80,6 +81,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const admin = isAdmin(me);
   const info = useQuery(collectionQuery(id));
   const collection = info.data;
+  usePageTitle(collection?.title);
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === collection?.library);
   useSetCurrentLibrary(collection?.library ?? null);

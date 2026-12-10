@@ -18,6 +18,7 @@
   "matches_one": "{{shown}} match",
   "matches_other": "{{shown}} matches",
   "results": "Results for “<query/>”",
+  "window": "Results for “{{query}}”",
   "someOf": "{{shown}} of {{matches}}",
   "show": "Show",
   "titles_one": "{{shown}} title",

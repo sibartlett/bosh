@@ -34,6 +34,7 @@ import {
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
+import { usePageTitle } from "../../ui";
 import { LiveHelp } from "./LiveHelp";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
 import {
@@ -637,6 +638,8 @@ export default function LivePlayer(props: {
   const number = view?.number ?? state?.channel.number ?? props.opened?.number ?? null;
   const label = channelLabel({ name, number });
   const programTitle = now.now?.title ?? state?.now?.title ?? null;
+  // The window's title, while the player covers it: what's on, then the channel.
+  usePageTitle([programTitle, name].filter(Boolean).join(" · "), !mini);
   useEffect(() => {
     const session = globalThis.navigator?.mediaSession;
     if (!session) return;

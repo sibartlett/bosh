@@ -1,4 +1,5 @@
 {
+  "window": "{{area}} · Settings",
   "notAdmin": "Settings are for the server's administrators. Ask the owner if something needs changing.",
   "notAdminNamed": "Settings are for the server's administrators. Ask {{owner}}, who runs this server, if something needs changing.",
   "forAdmins": "For administrators: the whole server's settings.",

@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import { isAdmin, fetchApi, type Me } from "../api";
 import { useTranslation } from "react-i18next";
-import { cx, EmptyState, Icon, PHONE, useMediaQuery } from "../ui";
+import { cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
 import { Announcer } from "./common";
 import { LogsArea } from "./logs/LogsArea";
@@ -26,6 +26,7 @@ import { MovingInArea } from "../movingIn/MovingInArea";
 
 export default function SettingsPage({ me }: { me: Me }) {
   const { t } = useTranslation("settings");
+  usePageTitle(t("title"));
   if (!isAdmin(me)) {
     return (
       <EmptyState level={1} icon="settings" title={t("title")}>
@@ -158,6 +159,8 @@ function body(area: AreaId): ReactNode {
 
 /** The side list beside an area; on phones, the area alone. */
 function Beside({ area, children }: { area: AreaId; children: ReactNode }) {
+  const { t } = useTranslation("settings");
+  usePageTitle(t("window", { area: areaName(area) }));
   return (
     <div className="grid gap-section wide:grid-cols-[15rem_minmax(0,1fr)]">
       <div className="max-wide:hidden">

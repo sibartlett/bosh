@@ -25,7 +25,7 @@ import { CheckFailed, FilePicker } from "../settings/RestoreFlow";
 import { Facts, RestoreSteps } from "../settings/restoring";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery } from "../signin/session";
-import { Button, Field, Icon, Notice, Problem, Spinner, useUntil } from "../ui";
+import { Button, Field, Icon, Notice, Problem, Spinner, useUntil, WindowTitle } from "../ui";
 import { codeProblem, formatCode, refusal, type Refused } from "./FirstAccount";
 
 type Stage = "start" | "check" | "nokeys" | "going";
@@ -76,7 +76,7 @@ export function RestoreAtStart() {
         : t("restore.checkPageTitle");
   return (
     <Door steps screen={stage}>
-      <title>{title}</title>
+      <WindowTitle title={title} />
       {stage === "start" && (
         <Start
           code={code}

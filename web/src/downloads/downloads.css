@@ -677,6 +677,8 @@ button.dl-main {
   margin: auto;
   width: 30px;
   height: 30px;
+  /* Not the plain mark's triangle, drawn with borders: a round button, its triangle the ::after. */
+  border: 0;
   border-radius: 50%;
   background: color-mix(in srgb, var(--color-night) 55%, transparent);
   opacity: 0;
@@ -685,6 +687,7 @@ button.dl-main {
 .dl-art .play-mark::after {
   content: "";
   position: absolute;
+  /* Centred, then 1.5px right, as a play triangle's weight sits left of its box's middle. */
   left: 11px;
   top: 8px;
   border: 7px solid transparent;

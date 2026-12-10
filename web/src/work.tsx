@@ -70,6 +70,7 @@ import {
   Spinner,
   Stale,
   UndoNote,
+  usePageTitle,
   type Note,
   type NoticeTone,
 } from "./ui";
@@ -100,6 +101,7 @@ export function WorkPage() {
  */
 function Work({ id, season, episode }: { id: string; season?: string; episode?: string }) {
   const work = useQuery(workQuery(id));
+  usePageTitle(work.data?.title);
   useSetCurrentLibrary(work.data?.library?.id ?? null);
   // Play is what's pressed next: the player's code, loaded once the page is idle.
   usePlayerAhead(work.data !== undefined);

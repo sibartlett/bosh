@@ -13,7 +13,7 @@ import { isAdmin, type Me } from "../api";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
-import { Icon, Problem, Skeleton, Stale } from "../ui";
+import { Icon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import { CollectionCover, worksWord } from "./covers";
 import { libraryCollectionsQuery, putRows, refreshCollections, rowsQuery, type Collection, type Place } from "./data";
 import { useSay } from "./say";
@@ -47,6 +47,8 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   const { say, live } = useSay();
   const root = useRef<HTMLOListElement>(null);
   const libraryInfo = libraries.data?.items.find((l) => l.id === library);
+  const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
+  usePageTitle(title);
   if (library && libraries.data && !libraryInfo) return <NothingHere />;
   const order = rows.data?.items ?? [];
   const every = lists.flatMap((q) => q.data?.items ?? []);
@@ -104,7 +106,6 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     save(next, after ? `[data-row="${after.id}"] [data-o="up"]` : undefined);
   };
 
-  const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
   const back =
     place === "home"
       ? { to: "/", label: t("rows.backHome") }

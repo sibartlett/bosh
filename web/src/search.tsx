@@ -14,7 +14,7 @@ import { GridSkeleton, Picture, PosterCard } from "./browse";
 import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
 import { knownAs, Portrait } from "./person";
-import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
+import { Button, EmptyState, Icon, kindIcon, Problem, Stale, usePageTitle } from "./ui";
 import { libraryHome } from "./libraryHome";
 
 /** How long typing pauses before a search is sent. */
@@ -64,6 +64,7 @@ export function SearchPage({ me }: { me: Me }) {
   const location = useLocation();
   const typed = (params.get("q") ?? "").trim();
   const asked = params.get("kind");
+  usePageTitle(typed === "" ? t("title") : t("window", { query: typed }));
   // Sent once typing pauses, the first letters too.
   const [query, setQuery] = useState("");
   const recent = useRecent(me.profile.id);

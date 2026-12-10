@@ -13,7 +13,7 @@ import { librariesQuery } from "../shell";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
 import { signInQuery } from "../movingIn/data";
-import { buttonClass, Skeleton } from "../ui";
+import { buttonClass, Skeleton, WindowTitle } from "../ui";
 import { plexPath, setupProgressQuery } from "./progress";
 
 /** What's read now: movie libraries, named so when there are others. */
@@ -40,7 +40,7 @@ export function Ready() {
   if (plexServer) {
     return (
       <Door appearance arrival>
-        <title>{t("ready.pageTitle", { name })}</title>
+        <WindowTitle title={t("ready.pageTitle", { name })} />
         <Panel className="mx-auto max-w-[36rem] text-center">
           <img
             className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md"
@@ -65,7 +65,7 @@ export function Ready() {
   }
   return (
     <Door appearance arrival>
-      <title>{t("ready.pageTitle", { name })}</title>
+      <WindowTitle title={t("ready.pageTitle", { name })} />
       <Panel className="mx-auto max-w-[36rem] text-center">
         <img
           className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md"

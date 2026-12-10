@@ -13,7 +13,7 @@ import { asError } from "../settings/common";
 import { Facts } from "../settings/restoring";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery } from "../signin/session";
-import { Button, Field, Notice, Problem, Skeleton, useUntil } from "../ui";
+import { Button, Field, Notice, Problem, Skeleton, useUntil, WindowTitle } from "../ui";
 import { codeProblem, formatCode, refusal, type Refused } from "./FirstAccount";
 import { Going, WithoutKeys } from "./RestoreAtStart";
 
@@ -60,7 +60,7 @@ export function UnlockKeys() {
   const backup = state.data?.backup;
   return (
     <Door steps screen={stage}>
-      <title>{t("keys.pageTitle")}</title>
+      <WindowTitle title={t("keys.pageTitle")} />
       {state.error && !state.data && (
         <Panel width="wide">
           <Problem error={state.error} retry={() => void state.refetch()} />

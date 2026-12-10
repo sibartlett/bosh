@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
-import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery } from "../ui";
+import { buttonClass, cx, EmptyState, Icon, PHONE, useMediaQuery, usePageTitle } from "../ui";
 import { AppsArea } from "./AppsArea";
 import { areasOf, groups, opens, picksQuery, roleName, type AreaId } from "./data";
 import { ProfileArea } from "./ProfileArea";
@@ -21,6 +21,8 @@ import { SessionsArea } from "./SessionsArea";
 import { SignInArea } from "./SignInArea";
 
 export default function AccountPage({ me }: { me: Me }) {
+  const { t } = useTranslation("account");
+  usePageTitle(t("title"));
   return (
     <Announcer>
       <Routes>
@@ -191,6 +193,7 @@ function OwnedBy() {
 /** An Account page this profile can't open, or that isn't there: said alike. */
 function NothingHere() {
   const { t } = useTranslation("account");
+  usePageTitle(t("nothingHere"));
   return (
     <EmptyState
       level={1}
