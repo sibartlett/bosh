@@ -9,9 +9,11 @@
 //!   a target; each download is for one of them.
 //! - **Sharing**: downloads of the same copy at the same size with the
 //!   same audio track and picture subtitle burned in share one file
-//!   (`download_files`), converted once, and kept while a download that
-//!   uses it isn't yet on its device or ended. Text subtitles are WebVTT
-//!   files beside it, so they make no second conversion.
+//!   (`download_files`), converted once. Once no download needs it (each
+//!   on its device or ended) it's kept, within the budget, for another
+//!   download of the same to take without a second conversion. Text
+//!   subtitles are WebVTT files beside it, so they make no second
+//!   conversion.
 //! - **Converting** ([`convert`]): a [`DOWNLOADS`] job per file, holding the
 //!   one slot for download conversions. The first of what a person asks at
 //!   once is Waiting; the rest are Upkeep, queued one per person at a time
@@ -31,8 +33,9 @@
 //!   kept only where it's newer than what the profile has
 //!   ([`Downloads::played_offline`]).
 //! - **Clearing up** ([`clear`]): a file nobody collected, or whose
-//!   collection stalled, goes after a grace period, `conversions/` keeps
-//!   to a budget, conversions wait while the disk is low, failed downloads
+//!   collection stalled, goes after a grace period, one kept after 30
+//!   days, `conversions/` keeps to a budget (kept files first), kept files
+//!   go and then conversions wait while the disk is low, failed downloads
 //!   are removed after 30 days, and devices unseen for a year forgotten.
 //! - **Activity** lists the queue for administrators ([`Downloads::queue`]).
 
@@ -596,8 +599,14 @@ struct Inner {
     /// `conversions/` in the data folder.
     folder: PathBuf,
     jobs: OnceLock<Jobs>,
+    /// How the disk `folder` is on is measured, where not by looking.
+    disk: OnceLock<DiskSpace>,
     changes: broadcast::Sender<Changed>,
 }
+
+/// A disk's free space and size, in bytes, for a path on it; `None` where
+/// it can't be read. It may block.
+pub type DiskSpace = Arc<dyn Fn(&std::path::Path) -> Option<(u64, u64)> + Send + Sync>;
 
 /// A file's row, as finding one for a download needs it.
 struct FilePlan {
@@ -617,6 +626,7 @@ impl Downloads {
                 playback,
                 folder,
                 jobs: OnceLock::new(),
+                disk: OnceLock::new(),
                 changes: broadcast::channel(CHANGES_KEPT).0,
             }),
         }
@@ -626,6 +636,12 @@ impl Downloads {
     /// but none is converted.
     pub fn set_jobs(&self, jobs: Jobs) {
         let _ = self.inner.jobs.set(jobs);
+    }
+
+    /// Measures the data folder's disk with `measure` rather than by
+    /// looking at it: for tests, which can't fill a real disk.
+    pub fn set_disk_space(&self, measure: DiskSpace) {
+        let _ = self.inner.disk.set(measure);
     }
 
     /// The handler of [`DOWNLOADS`] jobs.
@@ -1054,13 +1070,15 @@ impl Downloads {
         let now = self.now();
         let mut made = Vec::with_capacity(plans.len());
         let mut first_file = None;
+        let mut stale = Vec::new();
         let mut tx = self.db().write().await?;
         // Two asks at once each counted before the other's were made.
         if held_in(&mut tx, asker.profile).await?.saturating_add(works.len()) > PER_PROFILE {
             return Err(DownloadError::LimitReached);
         }
         for (n, (work, plan)) in plans.iter().enumerate() {
-            let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), plan, now).await?;
+            let (file, state) =
+                find_or_make_file(&mut tx, self.inner.playback.context(), plan, now, &mut stale).await?;
             let id = self.inner.playback.context().new_id();
             let (size, state_name, subtitles) = (plan.size.as_str(), state.as_str(), json(&plan.subtitles));
             let ready = (state == State::Ready).then_some(now);
@@ -1091,6 +1109,7 @@ impl Downloads {
             made.push(id);
         }
         tx.commit().await?;
+        self.remove_stale(stale).await;
         if let (Some(file), Some(jobs)) = (first_file, self.inner.jobs.get()) {
             jobs.queue(DOWNLOADS, &file.to_string(), Class::Waiting, true).await?;
         }
@@ -1337,28 +1356,64 @@ impl Downloads {
         .is_some())
     }
 
-    /// Lets `file` go once no download needs it: its row, and what's in
-    /// `conversions/`. A conversion under way sees it gone, and stops.
-    /// Whether it went.
-    async fn release(&self, file: Uuid) -> Result<bool, DbError> {
+    /// Lets `file` go once no download needs it. A ready one is kept, for
+    /// another download of the same to take, until the clear-up lets it go
+    /// (clear.rs); one not yet made goes, as [`Downloads::discard`] has it.
+    async fn release(&self, file: Uuid) -> Result<(), DbError> {
+        self.let_go(file, true).await.map(drop)
+    }
+
+    /// Removes `file` unless a download needs it, kept or not: its row,
+    /// and what's in `conversions/`, and a conversion under way sees it
+    /// gone, and stops. The bytes it freed, if it went.
+    async fn discard(&self, file: Uuid) -> Result<Option<u64>, DbError> {
+        self.let_go(file, false).await
+    }
+
+    /// [`Downloads::release`] where `keep`, else [`Downloads::discard`]:
+    /// the bytes freed, if it went.
+    async fn let_go(&self, file: Uuid, keep: bool) -> Result<Option<u64>, DbError> {
         let mut tx = self.db().write().await?;
-        let gone = sqlx::query!(
-            r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
-                   SELECT 1 FROM downloads WHERE file_id = ?1
-                       AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
-               RETURNING subtitles, turn_of AS "turn_of?: Uuid""#,
-            file
-        )
-        .fetch_optional(&mut *tx)
-        .await?;
+        let kept = keep
+            && sqlx::query!(
+                "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (
+                     SELECT 1 FROM downloads WHERE file_id = ?1
+                         AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+                file,
+                self.now()
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+        let gone = if kept {
+            None
+        } else {
+            sqlx::query!(
+                r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
+                       SELECT 1 FROM downloads WHERE file_id = ?1
+                           AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
+                   RETURNING subtitles, turn_of AS "turn_of?: Uuid", IFNULL(bytes, 0) AS "bytes!: i64""#,
+                file
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+        };
         tx.commit().await?;
-        let Some(gone) = gone else { return Ok(false) };
+        let Some(gone) = gone else { return Ok(None) };
         self.remove_files(file, &parse_tracks(&gone.subtitles)).await;
         // It held its person's turn: their next is queued.
         if let Some(profile) = gone.turn_of {
             self.queue_next(profile).await?;
         }
-        Ok(true)
+        Ok(Some(u64::try_from(gone.bytes).unwrap_or(0)))
+    }
+
+    /// What was made of kept files [`find_or_make_file`] let go.
+    async fn remove_stale(&self, stale: Vec<(Uuid, String)>) {
+        for (file, subtitles) in stale {
+            self.remove_files(file, &parse_tracks(&subtitles)).await;
+        }
     }
 
     async fn remove_files(&self, file: Uuid, subtitles: &[i64]) {
@@ -1761,7 +1816,8 @@ impl Downloads {
             burned: row.burned,
             subtitles: parse_tracks(&row.subtitles),
         };
-        let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now).await?;
+        let mut stale = Vec::new();
+        let (file, state) = find_or_make_file(&mut tx, self.inner.playback.context(), &plan, now, &mut stale).await?;
         let ready = (state == State::Ready).then_some(now);
         let state = state.as_str();
         sqlx::query!(
@@ -1774,6 +1830,7 @@ impl Downloads {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        self.remove_stale(stale).await;
         Ok(())
     }
 
@@ -1845,9 +1902,20 @@ impl Downloads {
                 }
             }
         }
+        // One its device couldn't collect may be what's wrong (a chunk that
+        // never matched its hash): never kept, so asking again makes it
+        // afresh. Marked in this transaction, before anything can keep it.
+        let suspect = reported == Reported::Failed && matches!(state, State::Ready | State::Collecting);
+        if let (true, Some(file)) = (suspect, row.file) {
+            sqlx::query!("UPDATE download_files SET source = NULL WHERE id = ?1", file).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
         if let Some(file) = row.file {
-            self.release(file).await?;
+            if suspect {
+                self.discard(file).await?;
+            } else {
+                self.release(file).await?;
+            }
         }
         self.changed(row.profile, vec![download]);
         Ok(())
@@ -2175,16 +2243,22 @@ fn offered(copy: &CopyToPlay) -> Result<MediaInfo, &'static str> {
 }
 
 /// The file made for `plan`, or a new one queued: its id and state. One
-/// that failed is tried again.
+/// kept since its downloads were collected is taken as it is, unless the
+/// copy's file changed since; one that failed is tried again.
 async fn find_or_make_file(
     tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
     context: &context::Context,
     plan: &FilePlan,
     now: i64,
+    stale: &mut Vec<(Uuid, String)>,
 ) -> Result<(Uuid, State), DbError> {
     let size = plan.size.as_str();
     let found = sqlx::query!(
-        r#"SELECT id AS "id!: Uuid", state FROM download_files
+        r#"SELECT id AS "id!: Uuid", state, kept IS NOT NULL AS "kept!: bool",
+                  source IS NULL OR source IS NOT (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                                 FROM copy_parts p JOIN files s ON s.id = p.file_id
+                                     WHERE p.copy_id = f.copy_id ORDER BY p.position LIMIT 1) AS "changed!: bool"
+           FROM download_files f
            WHERE copy_id = ?1 AND size = ?2 AND audio = ?3 AND burned = ?4"#,
         plan.copy,
         size,
@@ -2193,6 +2267,20 @@ async fn find_or_make_file(
     )
     .fetch_optional(&mut **tx)
     .await?;
+    // A kept file made from what the copy's file no longer is (replaced,
+    // or written again), or never known, isn't taken: it goes (what was
+    // made of it once the caller commits, into `stale`), and it's made
+    // again.
+    let found = match found {
+        Some(row) if row.kept && row.changed => {
+            let subtitles = sqlx::query_scalar!("DELETE FROM download_files WHERE id = ?1 RETURNING subtitles", row.id)
+                .fetch_one(&mut **tx)
+                .await?;
+            stale.push((row.id, subtitles));
+            None
+        }
+        found => found,
+    };
     match found {
         Some(row) if row.state == "failed" => {
             sqlx::query!(
@@ -2205,7 +2293,13 @@ async fn find_or_make_file(
             .await?;
             Ok((row.id, State::Queued))
         }
-        Some(row) => Ok((row.id, State::of(&row.state).unwrap_or(State::Queued))),
+        Some(row) => {
+            // A kept file is needed again: no longer the first to go.
+            if row.kept {
+                sqlx::query!("UPDATE download_files SET kept = NULL WHERE id = ?1", row.id).execute(&mut **tx).await?;
+            }
+            Ok((row.id, State::of(&row.state).unwrap_or(State::Queued)))
+        }
         None => {
             let id = context.new_id();
             sqlx::query!(

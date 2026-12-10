@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (\n                     SELECT 1 FROM downloads WHERE file_id = ?1\n                         AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "002f07dc0302c56c121b4395b2e356592d1bc00c3aa4c26f139afaebfb0d3cd0"
+}

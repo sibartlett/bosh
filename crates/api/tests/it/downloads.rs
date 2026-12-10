@@ -2,13 +2,15 @@
 //! against a server with one film and a fake transcoder that converts at
 //! once: two profiles asking for the same at the same size share one file
 //! and one conversion, each device collects it in checked chunks at a
-//! keyed address, and the file goes once both have it; a profile that
+//! keyed address, and the file is kept once both have it, for another
+//! download of the same to take without a second conversion; a profile that
 //! loses the work or its Downloads limit is refused the next chunk and
 //! told to remove the copy at its check-in; what was played offline is
 //! kept only where it's newer; and clearing up: a file nobody collects
 //! goes after the grace period, its download waiting for its device, the
-//! budget evicts the oldest file no device is collecting, and ended
-//! downloads go after 30 days.
+//! budget evicts the oldest file no device is collecting, kept files go
+//! first, for the budget, the disk and after 30 days, and ended downloads
+//! go after 30 days.
 
 #![allow(clippy::unwrap_used)]
 
@@ -320,10 +322,16 @@ impl Server {
     /// Asks for the film at `size` for Sam's phone, from it: the
     /// download's id.
     async fn ask_size(&self, size: &str) -> String {
-        let body = json!({ "works": [self.work], "size": size, "device": SAMS_PHONE, "from": SAMS_PHONE });
+        self.ask_size_for(SAMS_PHONE, size).await["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Asks for the film at `size` for one of Sam's devices, from his
+    /// phone: the download as listed.
+    async fn ask_size_for(&self, device: Uuid, size: &str) -> Value {
+        let body = json!({ "works": [self.work], "size": size, "device": device, "from": SAMS_PHONE });
         let answer = self.send("sam", Method::POST, "/api/v1/conversions", Some(body), None).await;
         assert_eq!(answer.status(), StatusCode::CREATED);
-        json(answer).await["downloads"][0]["id"].as_str().unwrap().to_owned()
+        json(answer).await["downloads"][0].clone()
     }
 
     /// Waits for one of Sam's downloads to be in `state`: the list.
@@ -416,6 +424,21 @@ pub(crate) async fn json(response: Response) -> Value {
     serde_json::from_slice(&body).unwrap()
 }
 
+/// How many files are kept, no download needing them.
+async fn kept(s: &Server) -> i64 {
+    sqlx::query_scalar("SELECT COUNT(*) FROM download_files WHERE kept IS NOT NULL")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap()
+}
+
+/// The bytes the files in `folder` take.
+fn bytes_in(folder: &std::path::Path) -> u64 {
+    std::fs::read_dir(folder)
+        .map(|entries| entries.flatten().filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum())
+        .unwrap_or(0)
+}
+
 fn files_in(folder: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder)
         .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
@@ -425,7 +448,7 @@ fn files_in(folder: &std::path::Path) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn two_profiles_share_one_conversion_and_the_file_goes_once_both_collected_it() {
+async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collected_it() {
     let s = server().await;
     s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
     s.device("alex", ALEXS_TABLET, "iPad, Safari").await;
@@ -477,12 +500,13 @@ async fn two_profiles_share_one_conversion_and_the_file_goes_once_both_collected
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert_eq!(check_in["downloads"][0]["action"], "keep");
 
-    // Alex's tablet collects it too: then it goes from the server.
+    // Alex's tablet collects it too: no download needs it now, and it's
+    // kept, its subtitles with it.
     let alexs = s.check_in("alex", ALEXS_TABLET).await;
     let alexs_download = alexs["downloads"][0]["download"]["id"].as_str().unwrap().to_owned();
     assert_eq!(s.collect(&alexs["downloads"][0]["file"]).await, converted());
     assert_eq!(s.report("alex", ALEXS_TABLET, &alexs_download, "on_device").await, StatusCode::NO_CONTENT);
-    assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "the file and its subtitles go");
+    assert_eq!(files_in(&s.conversions).len(), 2, "kept: {:?}", files_in(&s.conversions));
 
     // Removed on Sam's phone by the person: it goes.
     assert_eq!(s.report("sam", SAMS_PHONE, &sams_download, "removed").await, StatusCode::NO_CONTENT);
@@ -518,7 +542,7 @@ async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_
     assert_eq!(check_in["downloads"][0]["action"], "remove");
     assert_eq!(check_in["downloads"][0]["download"]["state"], "failed");
     assert_eq!(check_in["downloads"][0]["download"]["error"], "not_allowed");
-    assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "no one needs the file");
+    assert_eq!(files_in(&s.conversions).len(), 2, "kept, reached only through another download");
     // Nor can it ask for more.
     assert_eq!(s.ask("kid", SAMS_PHONE).await.status(), StatusCode::NOT_FOUND);
     // The account's main profile may, whatever its other permissions say;
@@ -639,7 +663,7 @@ async fn a_file_nobody_collects_goes_after_the_grace_period_and_its_download_wai
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, converted());
     assert_eq!(s.report("sam", SAMS_PHONE, &download, "on_device").await, StatusCode::NO_CONTENT);
-    assert_eq!(files_in(&s.conversions), Vec::<String>::new(), "collected: it goes");
+    assert_eq!(kept(&s).await, 1, "collected: it's kept");
 
     // Lost by the browser, it's listed failed for 30 days, then removed.
     assert_eq!(s.report("sam", SAMS_PHONE, &download, "failed").await, StatusCode::NO_CONTENT);
@@ -826,7 +850,7 @@ async fn a_device_removed_is_told_to_remove_what_it_has_and_comes_back_as_new() 
     let list = s.list("sam").await;
     assert_eq!(s.state_of(&list, &coming), "", "one under way is canceled");
     assert_eq!(s.state_of(&list, &on_it), "on_device");
-    assert!(files_in(&s.conversions).is_empty(), "its file goes with it");
+    assert_eq!(kept(&s).await, 2, "both files kept, for another device");
     let devices = json(s.send("sam", Method::GET, "/api/v1/devices", None, None).await).await;
     assert!(devices["devices"].as_array().unwrap().is_empty());
     // Not a device until it says what it is again.
@@ -1358,4 +1382,240 @@ async fn the_playback_settings_say_what_converted_downloads_take_now() {
         .unwrap();
     assert!(bytes > 0);
     assert_eq!(read().await["conversions_in_use_bytes"], bytes);
+}
+
+/// Each file on the server: its size, audio track, and whether it's kept,
+/// in that order.
+async fn files_held(s: &Server) -> Vec<(String, i64, bool)> {
+    let mut rows: Vec<(String, i64, bool)> = sqlx::query_as("SELECT size, audio, kept IS NOT NULL FROM download_files")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    rows.sort();
+    rows
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conversion() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    // Sent to the wrong device first, collected there, then removed.
+    let wrong = s.ask_size("720p").await;
+    s.until(&wrong, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    assert_eq!(s.report("sam", SAMS_PHONE, &wrong, "removed").await, StatusCode::NO_CONTENT);
+    assert_eq!(kept(&s).await, 1, "no download needs it: kept");
+
+    // Kept across a restart: the server started again over the same data.
+    let again = playback::Downloads::new(s.playback.clone(), s.conversions.clone());
+    again.resume().await.unwrap();
+    assert_eq!(again.clear_up().await.unwrap().files, 0);
+    assert_eq!(kept(&s).await, 1);
+    assert!(files_in(&s.conversions).iter().any(|f| f.ends_with(".mp4")));
+
+    // The right device: the same kind is ready at once, no conversion made.
+    let right = s.ask_size_for(SAMS_LAPTOP, "720p").await;
+    assert_eq!(right["state"], "ready");
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 1, "converted once");
+    assert_eq!(kept(&s).await, 0, "needed again");
+    let check_in = s.check_in("sam", SAMS_LAPTOP).await;
+    assert_eq!(check_in["downloads"][0]["action"], "collect");
+    assert_eq!(s.collect(&check_in["downloads"][0]["file"]).await, converted());
+
+    // Another kind is converted as ever.
+    let smaller = s.ask_size_for(SAMS_LAPTOP, "360p").await;
+    s.until(smaller["id"].as_str().unwrap(), "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 2);
+
+    // A canceled download's file is kept too.
+    let cancel = s
+        .send("sam", Method::DELETE, &format!("/api/v1/conversions/{}", smaller["id"].as_str().unwrap()), None, None)
+        .await;
+    assert_eq!(cancel.status(), StatusCode::NO_CONTENT);
+    assert_eq!(kept(&s).await, 1);
+
+    // One its device couldn't collect isn't kept: it may be what's wrong.
+    let right = right["id"].as_str().unwrap();
+    assert_eq!(s.report("sam", SAMS_LAPTOP, right, "failed").await, StatusCode::NO_CONTENT);
+    assert_eq!(files_held(&s).await, [("360p".into(), 1, true)]);
+
+    // The copy's file written again: what was kept of it isn't taken, and
+    // it's made again.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET modified = modified + 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let again = s.ask_size_for(SAMS_LAPTOP, "360p").await;
+    s.until(again["id"].as_str().unwrap(), "ready").await;
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 3);
+    assert_eq!(files_held(&s).await, [("360p".into(), 1, false)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kept_files_go_first_to_keep_to_the_budget_oldest_kept_first_and_never_one_being_fetched() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    s.device("sam", SAMS_LAPTOP, "Mac, Safari").await;
+    // The oldest: ready for the laptop, not collected.
+    let waiting_for_laptop = s.ask_size_for(SAMS_LAPTOP, "540p").await;
+    let waiting_for_laptop = waiting_for_laptop["id"].as_str().unwrap().to_owned();
+    s.until(&waiting_for_laptop, "ready").await;
+    s.clock.advance(Duration::from_secs(60));
+    // Then two collected on the phone, kept a minute apart.
+    for size in ["720p", "1080p"] {
+        let id = s.ask_size(size).await;
+        s.until(&id, "ready").await;
+        s.collect_all("sam", SAMS_PHONE).await;
+        s.clock.advance(Duration::from_secs(60));
+    }
+    // And one the phone is fetching.
+    let fetching = s.ask_size("360p").await;
+    s.until(&fetching, "ready").await;
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    let entry = check_in["downloads"].as_array().unwrap().iter().find(|e| e["download"]["id"] == fetching.as_str());
+    let url = entry.unwrap()["file"]["url"].as_str().unwrap().to_owned();
+    let first = s.send("nobody", Method::GET, &url, None, Some("bytes=0-99")).await;
+    assert_eq!(first.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        files_held(&s).await,
+        [("1080p".into(), 1, true), ("360p".into(), 1, false), ("540p".into(), 1, false), ("720p".into(), 1, true)]
+    );
+    // As big as real ones: 2.5 GB against a 2 GB budget.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE download_files SET bytes = CASE size WHEN '360p' THEN 100000000 WHEN '1080p' THEN 500000000
+             ELSE 950000000 END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.playback.change_settings(|settings| settings.conversions_budget_gb = 2).await.unwrap();
+
+    // Another file won't fit: the oldest kept goes first, before the
+    // older ready one a device has still to collect, and that's room
+    // enough.
+    let asked = json(s.ask("sam", SAMS_PHONE).await).await;
+    let french = asked["downloads"][0]["id"].as_str().unwrap().to_owned();
+    s.until(&french, "ready").await;
+    assert_eq!(
+        files_held(&s).await,
+        [("1080p".into(), 1, true), ("1080p".into(), 2, false), ("360p".into(), 1, false), ("540p".into(), 1, false)]
+    );
+    assert_eq!(s.state_of(&s.list("sam").await, &waiting_for_laptop), "ready");
+
+    // A lower budget: the last kept goes, then the oldest ready one, never
+    // the one being fetched.
+    s.playback.change_settings(|settings| settings.conversions_budget_gb = 1).await.unwrap();
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 2);
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &waiting_for_laptop), "waiting");
+    assert_eq!(s.state_of(&list, &fetching), "collecting");
+    assert_eq!(s.state_of(&list, &french), "ready");
+    assert_eq!(files_held(&s).await, [("1080p".into(), 2, false), ("360p".into(), 1, false)]);
+
+    // What converted downloads take counts kept files.
+    let held = s.downloads.held_bytes().await.unwrap();
+    assert_eq!(held, 100_000_000 + CONVERTED as u64);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_file_goes_after_30_days_or_once_its_copy_is_gone() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = s.ask_size("720p").await;
+    s.until(&first, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    assert_eq!(kept(&s).await, 1);
+
+    // Past the grace period, it's still kept: no device waits for it.
+    s.clock.advance(29 * DAY);
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 0);
+    assert_eq!(kept(&s).await, 1);
+    s.clock.advance(DAY + Duration::from_secs(60));
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
+    assert_eq!(kept(&s).await, 0);
+    assert!(!files_in(&s.conversions).iter().any(|f| f.ends_with(".mp4")), "its file and subtitles go");
+    assert_eq!(s.state_of(&s.list("sam").await, &first), "on_device", "what's on the device stays");
+
+    // One whose copy is gone goes at the next clear-up.
+    let second = s.ask_size("360p").await;
+    s.until(&second, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    assert_eq!(kept(&s).await, 1);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM copy_parts WHERE copy_id = ?1").bind(s.copy).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
+    assert_eq!(kept(&s).await, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn kept_files_go_before_a_conversion_waits_for_disk_space() {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    let s = server().await;
+    // A disk 5 GB short of its first threshold by `slack`, less what
+    // `conversions/` holds.
+    let slack = Arc::new(AtomicI64::new(1_000_000_000_000));
+    let measure: playback::downloads::DiskSpace = {
+        let (slack, folder) = (slack.clone(), s.conversions.clone());
+        Arc::new(move |_: &std::path::Path| {
+            let free = 5_000_000_000 + slack.load(Ordering::SeqCst) - i64::try_from(bytes_in(&folder)).unwrap();
+            Some((u64::try_from(free.max(0)).unwrap(), 100_000_000_000))
+        })
+    };
+    s.downloads.set_disk_space(measure);
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let first = s.ask_size("720p").await;
+    s.until(&first, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    let held = i64::try_from(bytes_in(&s.conversions)).unwrap();
+
+    // Low on space with it, enough without: the clear-up lets it go.
+    slack.store(held / 2, Ordering::SeqCst);
+    assert_eq!(s.downloads.clear_up().await.unwrap().files, 1);
+    assert_eq!(kept(&s).await, 0);
+
+    // So does a conversion, before it waits.
+    let second = s.ask_size("540p").await;
+    s.until(&second, "ready").await;
+    s.collect_all("sam", SAMS_PHONE).await;
+    assert_eq!(kept(&s).await, 1);
+    slack.store(held / 2, Ordering::SeqCst);
+    let third = s.ask_size("360p").await;
+    s.until(&third, "ready").await;
+    assert_eq!(files_held(&s).await, [("360p".into(), 1, false)]);
+
+    // Nothing kept to let go: the next waits for disk space, and a file a
+    // device has still to collect stays.
+    slack.store(-1_000_000_000, Ordering::SeqCst);
+    let fourth = s.ask_size("1080p").await;
+    let file: Uuid = sqlx::query_scalar("SELECT file_id FROM downloads WHERE id = ?1")
+        .bind(Uuid::parse_str(&fourth).unwrap())
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let mut waited = false;
+    for _ in 0..200 {
+        // Its conversion held, to look again later: not running, not before
+        // then.
+        let waits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM jobs WHERE kind = 'playback.downloads' AND subject = ?1 AND running = 0
+                 AND not_before > 0",
+        )
+        .bind(file.to_string())
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+        if waits > 0 {
+            waited = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(waited, "it waits for disk space");
+    let list = s.list("sam").await;
+    assert_eq!(s.state_of(&list, &fourth), "queued");
+    assert_eq!(s.state_of(&list, &third), "ready");
+    assert_eq!(s.fake.conversions.lock().unwrap().len(), 3);
 }

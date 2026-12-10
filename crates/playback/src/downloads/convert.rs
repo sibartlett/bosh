@@ -124,6 +124,8 @@ impl Downloads {
         if self.streams_need_it() {
             return Ok(Done::GaveWay(GIVE_WAY));
         }
+        // Before the input is found: a change after shows as one.
+        self.made_from(file).await.map_err(retry)?;
         let (input, media, source_bytes) = match self.input(&row).await {
             Ok(found) => found,
             Err(Unmade::Gone(why)) => {
@@ -132,9 +134,10 @@ impl Downloads {
             }
             Err(Unmade::Later(why)) => return Err(JobError::retry(why)),
         };
-        // Below the data folder's disk-space warning, new conversions wait
-        // (ops.md#disk-space); past the budget, the oldest file no device
-        // is collecting goes first, else this waits. The file's size is
+        // Below the data folder's disk-space warning, kept files go, oldest
+        // kept first, then new conversions wait (ops.md#disk-space); past the
+        // budget, kept files go first, then the oldest file no device is
+        // collecting, else this waits. The file's size is
         // guessed from its bitrates, never more than the copy's own.
         let mut estimated = estimate(row.size.kbps(), media.duration_ms);
         if source_bytes > 0 {
@@ -153,14 +156,14 @@ impl Downloads {
         if row.no_room_since.is_some() {
             self.room_again(file).await.map_err(retry)?;
         }
-        if self.room(0).await != Room::Enough {
+        if !self.room_for(0, Room::Enough).await.map_err(retry)?.0 {
             return Ok(self.waits(job, file, "disk_space"));
         }
         if !self.make_room(estimated).await.map_err(retry)?.0 {
             return Ok(self.waits(job, file, "space_for_downloads"));
         }
         // Taking it mustn't leave the disk nearly full either.
-        if self.room(estimated).await == Room::NearlyFull {
+        if !self.room_for(estimated, Room::Low).await.map_err(retry)?.0 {
             return Ok(self.waits(job, file, "disk_space"));
         }
         let request = request(&row, &input, &media);
@@ -191,8 +194,10 @@ impl Downloads {
             }
             // The data folder's disk is nearly full: it stops.
             looks = looks.wrapping_add(1);
-            if looks.is_multiple_of(ROOM_EVERY) && self.room(0).await == Room::NearlyFull {
-                return self.stopped_for_room(job, &transcoder, &id, file).await;
+            if looks.is_multiple_of(ROOM_EVERY)
+                && let Some(stopped) = self.unless_room(job, &transcoder, &id, file, 0).await
+            {
+                return stopped;
             }
             let status = match transcoder.conversion(&id).await {
                 Ok(status) => {
@@ -223,8 +228,9 @@ impl Downloads {
                 ConversionState::Done => {
                     // Taking it mustn't fill the disk: the transcoder's
                     // copy is often on the same one.
-                    if self.room(status.size.unwrap_or(0)).await == Room::NearlyFull {
-                        return self.stopped_for_room(job, &transcoder, &id, file).await;
+                    if let Some(stopped) = self.unless_room(job, &transcoder, &id, file, status.size.unwrap_or(0)).await
+                    {
+                        return stopped;
                     }
                     break;
                 }
@@ -249,6 +255,31 @@ impl Downloads {
         job.item_done(file);
         tracing::info!(%file, bytes, "a converted download was made");
         Ok(Done::Finished)
+    }
+
+    /// While converting: unless the data folder's disk has room for
+    /// `adding` more bytes above nearly full, once kept files go, the
+    /// conversion stops (`Some`, how). One that can't tell stops too, so
+    /// it's never left running in the transcoder.
+    async fn unless_room(
+        &self,
+        job: &JobCx,
+        transcoder: &Transcoder,
+        id: &str,
+        file: Uuid,
+        adding: u64,
+    ) -> Option<Result<Done, JobError>> {
+        match self.room_for(adding, Room::Low).await {
+            Ok((true, _)) => None,
+            Ok((false, _)) => Some(self.stopped_for_room(job, transcoder, id, file).await),
+            Err(err) => {
+                let _ = transcoder.delete_conversion(id).await;
+                Some(match self.queued_again(file).await {
+                    Ok(()) => Err(retry(err)),
+                    Err(again) => Err(retry(again)),
+                })
+            }
+        }
     }
 
     /// The data folder's disk is nearly full: the conversion stops, its
@@ -486,6 +517,25 @@ impl Downloads {
         .await?;
         tx.commit().await?;
         self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        Ok(())
+    }
+
+    /// Records what the copy's file is as its conversion starts, so a
+    /// kept file made from what it no longer is isn't taken
+    /// (find_or_make_file).
+    async fn made_from(&self, file: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db().write().await?;
+        sqlx::query!(
+            "UPDATE download_files
+             SET source = (SELECT hex(p.file_id) || ':' || s.size || ':' || IFNULL(s.modified, '')
+                           FROM copy_parts p JOIN files s ON s.id = p.file_id
+                           WHERE p.copy_id = download_files.copy_id ORDER BY p.position LIMIT 1)
+             WHERE id = ?1",
+            file
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
         Ok(())
     }
 

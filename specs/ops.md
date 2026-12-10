@@ -171,7 +171,7 @@ Two places, each for its own kind of setting:
   generated/ab/<fingerprint>-<size>/
                         seek previews, chapter pictures, frame grabs, markers' audio prints
   subtitles/<file id>/  subtitles people uploaded
-  conversions/          converted downloads, until their devices collect them, within a budget (playback.md)
+  conversions/          converted downloads, until their devices collect them and kept a while after, within a budget (playback.md)
   recordings/           where Live TV records, unless a library's folder is chosen
   backups/              backups, unless another folder is chosen
   places/               the downloaded country list, while places are on
@@ -687,7 +687,7 @@ out:
 | `transcode/` | The transcoder prunes old segments first | New conversions refused with `no_space`; direct play goes on |
 | Recordings' folder | Warns, naming the recordings coming up | New recordings don't start, and say why in the guide |
 | `backups/` | Older backups beyond the newest 3 removed | Backups fail, and health says so |
-| `conversions/` (on the data folder's disk) | New converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or the first threshold where that's less (built) |
+| `conversions/` (on the data folder's disk) | Files kept after their devices collected them go, then new converted downloads wait (built) | Converted downloads in progress stop, back in the queue, and their people are told, below 1 GB or the first threshold where that's less (built) |
 
 - The thresholds are settings.
 - Activity shows each disk's free space, and a folder below its first
@@ -702,13 +702,14 @@ As Pley's: after scans that removed something, once a day, and on demand
 
 - Pictures and generated files nothing uses any more are removed, never
   younger than an hour, nor any handed out in the last hour.
-- A converted download's file goes once every download that uses it is
-  on its device or ended, and a file nobody has collected goes 7 days
-  after it's ready, its downloads waiting for their device. `conversions/`
-  keeps to its budget (Settings → Playback, 50 GB unless set), the oldest
-  file no device is fetching going first; a download on a device that
-  hasn't checked in for 30 days expires, and one that ended is removed 30
-  days after. This runs every hour, apart from the rest
+- A converted download's file is kept once every download that uses it
+  is on its device or ended, for another device to take the same, for 30
+  days at most or until its copy goes; a file nobody has collected goes 7
+  days after it's ready, its downloads waiting for their device.
+  `conversions/` keeps to its budget (Settings → Playback, 50 GB unless
+  set), kept files going first, then the oldest file no device is
+  fetching; a device unseen for a year is forgotten, with what it held,
+  and a download that failed is removed 30 days after. This runs every hour, apart from the rest
   ([playback.md](playback.md#converted-downloads)).
 - Uploaded subtitles go when their file's copy goes (a day after the
   file goes missing; [scanning.md](scanning.md#finding-changes)).
