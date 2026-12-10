@@ -845,12 +845,16 @@ export function PlayerPage(props: {
   // The entry autoplay is asking Bosh about before it plays: any other play, or leaving, drops the ask.
   const asking = useRef<Entry | null>(null);
   useEffect(() => () => void (asking.current = null), []);
+  // Small in a corner, it doesn't take the page over for a download.
+  useEffect(() => {
+    if (mini) asking.current = null;
+  }, [mini]);
   /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
   const playEntry = (entry: Entry, autoplayed = false) => {
     if (autoplayed && asking.current?.id === entry.id) return;
     asking.current = null;
     // Autoplay plays a download of the next kept here when Bosh can't be reached (downloads/playHere.ts).
-    if (autoplayed && decision && keptFor(keptNow(), entry.work)) {
+    if (autoplayed && decision && !mini && keptFor(keptNow(), entry.work)) {
       asking.current = entry;
       void reachable().then((answers) => {
         if (asking.current !== entry) return;

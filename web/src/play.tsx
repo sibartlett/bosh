@@ -288,23 +288,26 @@ export function PlayButton(props: {
         className="more-menu"
       >
         <p className="menu-head">{t("play.justThisTime")}</p>
-        <button
-          type="button"
-          onPointerEnter={() => ahead(0)}
-          onFocus={() => ahead(0)}
-          onClick={() => {
-            setOpen(false);
-            start(0);
-          }}
-        >
-          <Icon name="restart" />
-          <span>
-            {t("play.fromStart")}
-            <small>
-              {downloaded ? t("play.downloadedHere") : where ? t("play.onWhere", { where }) : t("play.hereInBrowser")}
-            </small>
-          </span>
-        </button>
+        {/* No copy the server can reach: the download kept here alone. */}
+        {plays && (
+          <button
+            type="button"
+            onPointerEnter={() => ahead(0)}
+            onFocus={() => ahead(0)}
+            onClick={() => {
+              setOpen(false);
+              start(0);
+            }}
+          >
+            <Icon name="restart" />
+            <span>
+              {t("play.fromStart")}
+              <small>
+                {downloaded ? t("play.downloadedHere") : where ? t("play.onWhere", { where }) : t("play.hereInBrowser")}
+              </small>
+            </span>
+          </button>
+        )}
         {kept && (
           <OtherWay
             kept={kept}
@@ -317,7 +320,7 @@ export function PlayButton(props: {
             }}
           />
         )}
-        {(resume || where) && !downloaded && (
+        {(resume || where) && plays && !downloaded && (
           <button
             type="button"
             onClick={() => {

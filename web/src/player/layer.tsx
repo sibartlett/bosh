@@ -165,7 +165,7 @@ function useCameFrom(pattern: string): RefObject<boolean> {
     if (!matchPath(pattern, location.pathname)) return;
     if (was !== null && matchPath(pattern, was)) return;
     // Streamed in place of a download's player: as that was opened.
-    if (was !== null && matchPath(DOWNLOADED, was)) {
+    if (pattern === FILM && how === "REPLACE" && was !== null && matchPath(DOWNLOADED, was)) {
       cameFrom.current = (location.state as Opened | null)?.back === true;
       return;
     }

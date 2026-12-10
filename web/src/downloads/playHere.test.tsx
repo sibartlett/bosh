@@ -10,7 +10,7 @@ import { PlayButton } from "../play";
 import { noteLost } from "../shell/serverReach";
 import { serve } from "../testing";
 import { forgetCollecting, seeHere } from "./collector";
-import { episodeAfter } from "./DownloadedRoute";
+import { episodeAfter, nextToPlay } from "./DownloadedRoute";
 import type { Kept } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { playsFrom } from "./playHere";
@@ -175,6 +175,8 @@ describe("Play on a work's page", () => {
     expect(play().getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText("Can't play right now.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    // Nothing of the server's here: From the start would do nothing.
+    expect(screen.queryByRole("button", { name: /From the start/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Play the downloaded copy/ }));
     expect(opened()).toContain("/play/w1/downloaded");
   });
@@ -297,7 +299,11 @@ describe("the episode after a download", () => {
           { id: "e3", number: 3 },
         ]),
     });
-    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toBe("e3");
+    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toEqual({
+      id: "e3",
+      season: 1,
+      number: 3,
+    });
   });
 
   it("is the next season's first, after a season's last", async () => {
@@ -305,11 +311,32 @@ describe("the episode after a download", () => {
       "GET /api/v1/shows/show/seasons/1": () => season(1, [{ id: "e1", number: 1 }]),
       "GET /api/v1/shows/show/seasons/2": () => season(2, [{ id: "f1", number: 1 }]),
     });
-    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toBe("f1");
+    expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toEqual({
+      id: "f1",
+      season: 2,
+      number: 1,
+    });
   });
 
   it("is none after the last", async () => {
     serve({ "GET /api/v1/shows/show/seasons/1": () => season(1, [{ id: "e1", number: 1 }]) });
     expect(await episodeAfter(new QueryClient(), kept("e1", { show: slowHorses(1, 1) }))).toBeNull();
+  });
+});
+
+describe("what plays after an episode while Bosh answers", () => {
+  const two = kept("e2", { show: slowHorses(1, 2) });
+  it("is the next episode's download, kept here", () => {
+    expect(nextToPlay(two, { id: "e2", season: 1, number: 2 })).toEqual({ download: "e2" });
+  });
+  it("is a download the server can't play now, before the server's next", () => {
+    expect(nextToPlay(two, { id: "e3", season: 1, number: 3 })).toEqual({ download: "e2" });
+  });
+  it("is the next episode's stream, not a later download", () => {
+    const five = kept("e5", { show: slowHorses(1, 5) });
+    expect(nextToPlay(five, { id: "e2", season: 1, number: 2 })).toEqual({ stream: "e2" });
+  });
+  it("is nothing after the last", () => {
+    expect(nextToPlay(null, null)).toBeNull();
   });
 });

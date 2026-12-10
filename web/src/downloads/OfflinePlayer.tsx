@@ -93,10 +93,19 @@ export function OfflinePlayer(props: {
   useEffect(() => {
     shown.current = kept;
   }, [kept]);
-  const back = props.leave ?? (() => void navigate("/downloads"));
+  const leave = props.leave ?? (() => void navigate("/downloads"));
+  const back = () => {
+    ending.current += 1;
+    leave();
+  };
   const backLabel = props.leave ? t("player:ui.leave") : t("downloads:backToDownloads");
-  // Ended with nothing more of the show here, and Bosh out of reach: stopped, saying so.
+  // Ended with nothing more of the show here, and Bosh out of reach: stopped, saying so,
+  // until another plays here or Bosh answers again.
   const [stopped, setStopped] = useState(false);
+  useEffect(() => setStopped(false), [props.work, props.online]);
+  // What the end asked for, while the next is looked up: leaving or Next drops it.
+  const ending = useRef(0);
+  useEffect(() => () => void (ending.current += 1), []);
 
   // The download, and its file as an address the video plays.
   useEffect(() => {
@@ -256,9 +265,11 @@ export function OfflinePlayer(props: {
   const seekBy = (ms: number) => handle?.seek(Math.max(0, media.time + ms));
   const next = found?.next ?? null;
   // The next download in place of this one, leaving to where this was opened from.
-  const goNext = () =>
-    next &&
+  const goNext = () => {
+    if (!next) return;
+    ending.current += 1;
     void navigate(pathOf(next.work), { replace: true, state: { back: opened?.back } satisfies DownloadedChoice });
+  };
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.();
     else void root.current?.requestFullscreen?.()?.catch(() => undefined);
@@ -275,7 +286,13 @@ export function OfflinePlayer(props: {
       if (!kept?.show) return back();
       // While Bosh answers, the next episode, which may not be the next download.
       if (props.online && props.playNext) {
-        void props.playNext(kept, next).then((plays) => plays || (next ? goNext() : back()));
+        const asked = ++ending.current;
+        void props.playNext(kept, next).then((plays) => {
+          if (asked !== ending.current || plays) return;
+          // Bosh didn't answer after all: as offline.
+          if (next) goNext();
+          else setStopped(true);
+        });
         return;
       }
       if (next) return goNext();
