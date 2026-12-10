@@ -1795,7 +1795,7 @@ Downloads**, its states by `?dl=…`).
   way; a thin bar where it moves. Then its own actions as menu rows:
   **Play** and **Remove from this device** once it's here; **Remove from
   iPad** once it's on another, by its short name alone (the heading above
-  says which of two Macs; its accessible name is in full, "Remove Tenet
+  says which of two Macs; its accessible name goes on in full, "Remove
   from Mac · Bosh app (opened 3 weeks ago)"); **Try again** (failed, where
   it could be asked for now) and **Remove**; **Cancel the download** before
   then. As on the Downloads page, removing one that's on a device is the

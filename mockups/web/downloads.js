@@ -762,7 +762,12 @@
       ? `<div class="dl-actions dl-another"><button type="button" data-dl-another>${ic("download")}<span>Download to another device</span></button></div>`
       : "";
   // The device a download in the menu is for: this device, or its name as the Downloads page heads it.
-  const entryName = (device, mine) => `<h3 class="dl-entry-name">${mine ? "This device" : esc(longName(device))}</h3>`;
+  // Each entry a group named by its heading.
+  let named = 0;
+  const entryOpen = (device, mine, state = "") => {
+    const id = `dl-entry-${++named}`;
+    return `<div class="dl-entry" role="group" aria-labelledby="${id}"><div class="dl-state${state ? ` is-${state}` : ""}"><h3 class="dl-entry-name" id="${id}">${mine ? "This device" : esc(longName(device))}</h3>`;
+  };
   // One download in a title's menu: its device, where it is, and what can be done.
   function entry(d) {
     const w = words(d);
@@ -792,7 +797,7 @@
       );
     } else if (d.state === "on_device") {
       actions.push(
-        `<button type="button" class="dl-remove" data-dl-remove="${d.id}" aria-label="Remove ${esc(info(d).title)} from ${esc(longName(target(d)))}">${ic("trash")}<span>Remove from ${esc(plainOf(target(d)))}</span></button>`,
+        `<button type="button" class="dl-remove" data-dl-remove="${d.id}" aria-label="Remove from ${esc(longName(target(d)))}">${ic("trash")}<span>Remove from ${esc(plainOf(target(d)))}</span></button>`,
       );
     } else {
       actions.push(
@@ -809,8 +814,8 @@
       !mine && d.state !== "on_device" && d.state !== "failed"
         ? `<p class="dl-state-for">${d.quality} · ${gb(sizeOf(d))}</p>`
         : "";
-    return `<section class="dl-entry"><div class="dl-state is-${d.state}">${entryName(target(d), mine)}<p class="dl-state-line">${line}</p>${bar}${sized}</div>
-      <div class="dl-actions">${actions.join("")}</div></section>`;
+    return `${entryOpen(target(d), mine, d.state)}<p class="dl-state-line">${line}</p>${bar}${sized}</div>
+      <div class="dl-actions">${actions.join("")}</div></div>`;
   }
   // A title's menu once it has downloads: each, this device's first, then Download to another device.
   function status(key, label) {
@@ -833,8 +838,8 @@
         );
         const q = x.ds[0]?.quality || "720p";
         const here_ = x.mine && keeps();
-        const actions = `${rest.length && askableTo(x.device) ? `<button type="button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length} to ${x.device === here() ? "this device" : esc(longName(x.device))}, ${q} · about ${gb(sizeAt(restMinutes, q))}">${ic("download")}<span>Download the other ${rest.length}<small>${q} · about ${gb(sizeAt(restMinutes, q))}</small></span></button>` : ""}${x.done && here_ ? `<button type="button" class="dl-remove" data-dl-remove-season="${esc(key)}">${ic("trash")}<span>Remove season ${s.season} from this device</span></button>` : ""}`;
-        return `<section class="dl-entry"><div class="dl-state">${entryName(x.device, x.mine)}<p class="dl-state-line">${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress></div>${actions ? `<div class="dl-actions">${actions}</div>` : ""}</section>`;
+        const actions = `${rest.length && askableTo(x.device) ? `<button type="button" data-dl-rest="${esc(key)}" data-dl-to="${esc(x.device)}" aria-label="Download the other ${rest.length}, ${q} · about ${gb(sizeAt(restMinutes, q))}, to ${x.device === here() ? "this device" : esc(longName(x.device))}">${ic("download")}<span>Download the other ${rest.length}<small>${q} · about ${gb(sizeAt(restMinutes, q))}</small></span></button>` : ""}${x.done && here_ ? `<button type="button" class="dl-remove" data-dl-remove-season="${esc(key)}">${ic("trash")}<span>Remove season ${s.season} from this device</span></button>` : ""}`;
+        return `${entryOpen(x.device, x.mine)}<p class="dl-state-line">${x.done} of ${plural(total, "episode")} downloaded${size ? ` · ${gb(size)}` : ""}${x.coming ? `. ${x.coming} more coming.` : ""}</p><progress class="dl-bar" max="${total}" value="${x.done}" aria-label="Episodes on ${x.mine ? "this device" : esc(shortOf(x.device))}"></progress></div>${actions ? `<div class="dl-actions">${actions}</div>` : ""}</div>`;
       })
       .join("");
     return `<div class="menu-top"><h2 id="dl-menu-title">Season ${s.season}</h2><button type="button" class="menu-done" data-dl-close>Done</button></div>

@@ -251,9 +251,9 @@ describe("a film's Download menu", () => {
     expect(within(menu).getByRole("heading", { name: "Mac · Bosh app (1st, opened 1 minute ago)" })).toBeTruthy();
     expect(within(menu).getByRole("heading", { name: "iPad · Bosh app" })).toBeTruthy();
     expect(within(menu).getByText("Converting 50%")).toBeTruthy();
-    // Its row says the short name alone, under the heading; its accessible name says which Mac in full.
+    // Its row says the short name alone, under the heading; its accessible name goes on to say which Mac.
     const remove = within(menu).getByRole("button", {
-      name: "Remove Tenet from Mac · Bosh app (1st, opened 1 minute ago)",
+      name: "Remove from Mac · Bosh app (1st, opened 1 minute ago)",
     });
     expect(remove.textContent).toBe("Remove from Mac");
     expect(within(menu).getByRole("button", { name: "Cancel the download" })).toBeTruthy();
@@ -297,5 +297,84 @@ describe("a film's Download menu", () => {
     await vi.waitFor(() =>
       expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ device: IPHONE }),
     );
+  });
+});
+
+// ---- A season ----
+
+const shows = { id: "l2", name: "TV Shows", kind: "shows" };
+const ep = (id: string, number: number) => ({
+  id,
+  number,
+  title: `Episode ${number}`,
+  state: "here",
+  date: "2022-04-01",
+  runtime_ms: 2_700_000,
+  copies: 1,
+  available: true,
+  watched: false,
+  still: null,
+});
+const seasonRoutes: Record<string, Handler> = {
+  "GET /api/v1/libraries": () => ({ status: 200, body: { items: [shows] } }),
+  "GET /api/v1/works/s1": () => ({
+    status: 200,
+    body: { ...tenet, id: "s1", kind: "show", title: "Slow Horses", library: shows, copies: [] },
+  }),
+  "GET /api/v1/shows/s1": () => ({
+    status: 200,
+    body: {
+      id: "s1",
+      title: "Slow Horses",
+      genres: [],
+      origin: "provider",
+      status: "continuing",
+      episode_order: "aired",
+      episode_orders: ["aired"],
+      available: true,
+      library: shows,
+      ids: [],
+      credits: [],
+      seasons: [
+        {
+          id: "season-1",
+          number: 1,
+          title: "Season 1",
+          episodes: 2,
+          aired: 2,
+          copied: 2,
+          available: 2,
+          missing: 0,
+          watched: 0,
+          left: 2,
+        },
+      ],
+      episodes: 2,
+      watched_episodes: 0,
+    },
+  }),
+  "GET /api/v1/shows/s1/seasons/1": () => ({
+    status: 200,
+    body: { id: "season-1", show: "s1", number: 1, title: "Season 1", episodes: [ep("e1", 1), ep("e2", 2)] },
+  }),
+};
+
+describe("a season's Download menu", () => {
+  beforeEach(() => vi.stubGlobal("isSecureContext", true));
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    forgetShellShown();
+  });
+
+  test("each device's Download the other N says which device, after the words it shows", async () => {
+    signedIn([download("x1", IPAD, "on_device", { work: "e1", title: "Episode 1" })], seasonRoutes);
+    const user = userEvent.setup();
+    start("/works/s1/season-1");
+    await user.click(await screen.findByRole("button", { name: /^1 of 2 on iPad/ }));
+    const ipad = await screen.findByRole("group", { name: "iPad · Bosh app" });
+    expect(
+      within(ipad).getByRole("button", { name: /^Download the other 1, 720p · about .+, to iPad · Bosh app$/ }),
+    ).toBeTruthy();
   });
 });
