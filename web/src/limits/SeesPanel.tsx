@@ -14,14 +14,10 @@ import { cx, Icon, Problem, Skeleton, type IconName } from "../ui";
 import { useLiveSeesLine } from "../live/LiveLimits";
 import { useDownloadsSeesLine } from "./DownloadsPart";
 import {
-  ageLine,
   checkQuery,
   limitsQuery,
-  ratingsQuery,
   seesQuery,
-  useServerCountry,
   type CheckedWork,
-  type LimitsInfo,
 } from "./data";
 import { partId, type Part } from "./LimitsEditor";
 import { goOnArrival, tabHref, toSection, useStacked, type LimitsTab } from "./tabs";
@@ -90,8 +86,6 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
   const { t } = useTranslation("limits");
   const sees = useQuery({ ...seesQuery(profile), placeholderData: keepPreviousData });
   const own = useQuery(limitsQuery(profile));
-  const ratings = useQuery(ratingsQuery);
-  const server = useServerCountry();
   const stacked = useStacked();
   const [open, setOpen] = useState(openOnPhone);
   const shut = !open && stacked;
@@ -103,14 +97,7 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
   const info = own.data?.role === "member" ? own.data : undefined;
   const downloads = useDownloadsSeesLine(info);
   const live = useLiveSeesLine(info?.limits, info?.within?.limits);
-  // The age line in the editor's own words, saying the age once, where the limits are at hand.
-  const age = (lines: PanelLine[], limits: LimitsInfo["limits"] | undefined, whose: string): PanelLine[] => {
-    const systems = ratings.data?.items;
-    if (!limits || !systems || !info) return lines;
-    const text = ageLine(limits.age, whose, systems, info.month, server);
-    return lines.map((line) => (line.kind === "age" ? { ...line, text } : line));
-  };
-  const lines = sees.data ? age(sees.data.lines, info?.limits, name) : [];
+  const lines = sees.data?.lines ?? [];
   const canDo = (line: PanelLine) => canDoParts.includes(lineHome[line.kind] ?? "libraries");
   const ours = lines.filter((line) => !canDo(line));
   const does: PanelLine[] = [
@@ -176,7 +163,7 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
             {within && (
               <div className="flex flex-col gap-2 border-t border-line pt-3">
                 <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main: within.name })}</p>
-                <Lines lines={age(within.lines, info?.within?.limits, within.name)} />
+                <Lines lines={within.lines} />
               </div>
             )}
             {does.length > 0 && (

@@ -372,12 +372,13 @@ fn a_summary_says_each_limit() {
         conversion: false,
         ..Limits::default()
     };
-    let lines: Vec<String> = summary(&kids, &[library], NOW).iter().map(|l| l.text.to_string()).collect();
+    let lines: Vec<String> =
+        summary(&kids, &[library], NOW, "Kids", Some("GB")).iter().map(|l| l.text.to_string()).collect();
     assert_eq!(
         lines,
         [
             "Only Kids Movies.",
-            "Works for 9 and under, going up to 10 on March 1, 2027. The limit ends at 21.",
+            "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on March 1, 2027, and the limit ends at 21.",
             "No unrated works, unless a label shows them.",
             "Never anything labeled Scary.",
             "Also works labeled Family Night, whatever their rating.",
@@ -424,16 +425,53 @@ fn doing_more_is_any_of_what_a_profile_may_do_past_seeing() {
 
 #[test]
 fn a_birthday_limits_dates_are_written_as_the_editor_writes_them() {
-    let age = |month, year| {
-        let limits = Limits { age: Some(AgeLimit::Birthday { month, year }), ..Limits::default() };
-        summary(&limits, &[], NOW).into_iter().find(|l| l.kind == LineKind::Age).unwrap().text
-    };
+    let age = |month, year| age_line(Some(AgeLimit::Birthday { month, year }), None);
     // Turning 21 next month: the day the limit ends.
-    assert_eq!(age(12, 2005).render("en"), "Works for 20 and under, until December 1, 2026, when the limit ends.");
+    assert_eq!(
+        age(12, 2005).render("en"),
+        "Works rated for age 20 and under. The limit ends on December 1, 2026, at 21."
+    );
     assert_eq!(
         age(1, 2016).render("en"),
-        "Works for 10 and under, going up to 11 on January 1, 2027. The limit ends at 21."
+        "Works rated for age 10 and under. Goes up with Robin's birthday: 11 on January 1, 2027, and the limit ends at 21."
     );
+    // Ended: no limit left.
+    assert_eq!(age(1, 2005).render("en"), "Every age rating.");
     // In a language the server hasn't, English's words.
     assert_eq!(age(1, 2016).render("de"), age(1, 2016).render("en"));
+}
+
+/// The age line of a summary of Robin's limits, on a server in `country`.
+fn age_line(limit: Option<AgeLimit>, country: Option<&str>) -> i18n::Text {
+    let limits = Limits { age: limit, ..Limits::default() };
+    summary(&limits, &[], NOW, "Robin", country).into_iter().find(|l| l.kind == LineKind::Age).unwrap().text
+}
+
+#[test]
+fn the_age_line_says_the_age_once_however_the_limit_is_set() {
+    let said = |limit: Option<AgeLimit>| age_line(limit, Some("GB")).render("en");
+    let rating = |country: &str, rating: &str| {
+        said(Some(AgeLimit::Rating { country: country.to_owned(), rating: rating.to_owned() }))
+    };
+    let age = |age| said(Some(AgeLimit::Age { age }));
+    // DESIGN.md's table of the limits editor (#571), row by row.
+    assert_eq!(said(None), "Every age rating.");
+    assert_eq!(rating("GB", "15"), "Works rated up to 15 in the UK.");
+    assert_eq!(rating("GB", "12A"), "Works rated up to 12A in the UK.");
+    assert_eq!(rating("GB", "PG"), "Works rated up to PG in the UK, about age 8.");
+    assert_eq!(rating("GB", "U"), "Works rated up to U in the UK, for all ages.");
+    assert_eq!(rating("US", "R"), "Works rated up to R in the US, about age 17.");
+    assert_eq!(rating("US", "PG-13"), "Works rated up to PG-13 in the US.");
+    assert_eq!(rating("DE", "FSK 16"), "Works rated up to FSK 16 in Germany.");
+    assert_eq!(age(9), "Works rated for age 9 and under (PG in the UK).");
+    assert_eq!(age(15), "Works rated for age 15 and under.");
+    assert_eq!(age(0), "Works rated for all ages only (U in the UK).");
+    assert_eq!(age(17), "Works rated for age 17 and under (15 in the UK).");
+    assert_eq!(rating("GB", "12"), "Works rated up to 12 in the UK.");
+    assert_eq!(
+        said(Some(AgeLimit::Birthday { month: 3, year: 2017 })),
+        "Works rated for age 9 and under (PG in the UK). Goes up with Robin's birthday: 10 on March 1, 2027, and the limit ends at 21."
+    );
+    // Without the server's country, the age alone.
+    assert_eq!(age_line(Some(AgeLimit::Age { age: 9 }), None).render("en"), "Works rated for age 9 and under.");
 }

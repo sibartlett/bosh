@@ -1407,9 +1407,10 @@ Under the profile's picture → Account:
   labels), Can do (`/can-do`: playing, downloads, Live TV) and Profile
   (`/profile`: name or role, PIN, removing), with What … sees beside every
   tab on the desk and a TV, and on a phone over Sees alone, closed to its
-  count. Its lines lead to where each is changed. The server words them,
-  but for the age line, which the client words from the limits, the
-  ratings and the server's country, and the downloads and Live TV lines
+  count. Its lines lead to where each is changed. The server words them
+  (the age line once, by the rating it's set by or the server's country's
+  rating for the age; [accounts.md](accounts.md#limits)), and the client
+  the downloads and Live TV lines
   ([DESIGN.md](../DESIGN.md#the-limits-editor)). A profile without limits
   (an administrator's, the owner's) is one page.
 - **Sign-in**: password (changing it asks whether to sign out elsewhere,

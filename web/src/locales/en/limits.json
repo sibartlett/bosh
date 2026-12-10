@@ -146,21 +146,6 @@
       "downloads": "Downloads",
       "live": "Live TV"
     },
-    "age": {
-      "none": "Every age rating.",
-      "rating": "Works rated up to {{rating}} in {{country}}.",
-      "ratingAbout": "Works rated up to {{rating}} in {{country}}, about age {{age}}.",
-      "ratingAll": "Works rated up to {{rating}} in {{country}}, for all ages.",
-      "age": "Works rated for age {{age}} and under.",
-      "ageAs": "Works rated for age {{age}} and under ({{rating}} in {{country}}).",
-      "allAges": "Works rated for all ages only.",
-      "allAgesAs": "Works rated for all ages only ({{rating}} in {{country}}).",
-      "birthday": "{{line}} Goes up with {{name}}'s birthday: {{next}}"
-    },
-    "countries": {
-      "GB": "the UK",
-      "US": "the US"
-    },
     "of_one": "of {{of}} work",
     "of_other": "of {{of}} works",
     "within": "{{main}}'s own limits come first:"

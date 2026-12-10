@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { stopTv, turnOnTv } from "../shell/tv";
 import { events, serve, start, type Handler } from "../testing";
-import { ageLine, ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
+import { ageOf, birthdayAge, nextBirthday, ratingFor } from "./data";
 import { forgetLabelsOpened, labelsLine } from "./Labels";
 import { forgetSeesOpened } from "./SeesPanel";
 import { limitsServer, ratings } from "./testing";
@@ -296,13 +296,12 @@ test("a refused change says why beside its part, and goes back to what's saved",
 test("What Kids sees: the count, the limits in two groups leading to where each is changed, and Check a title", async () => {
   vi.useRealTimers();
   const server = limitsServer(KIDS, { age: { how: "age", age: 9 } });
-  signedIn(server.routes, { ...owner, server: { country: "GB" } });
+  signedIn(server.routes);
   start(kidsPage);
   const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
   expect(within(panel).getByRole("heading", { name: "What Kids sees" })).toBeTruthy();
   expect(await within(panel).findByText("96")).toBeTruthy();
   expect(within(panel).getByText("of 1,570 works")).toBeTruthy();
-  // The age line says the age once, with the server's rating for it.
   const age = await within(panel).findByRole("link", { name: /^Works rated for age 9 and under \(PG in the UK\)\./ });
   expect(age.textContent).toContain("Change it in Age limit");
   // On its own tab, a line goes to its section, which takes focus.
@@ -320,39 +319,6 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   await userEvent.click(await within(still).findByRole("button", { name: /Tenet/ }));
   expect(await within(still).findByText("Hidden from Kids")).toBeTruthy();
   expect(within(still).getByText("It's rated 12A (12 and over), above Kids's 9.")).toBeTruthy();
-});
-
-test("the panel's age line says the age once, however the limit is set", () => {
-  const now = { year: 2026, month: 12 };
-  const systems = [
-    ...ratings.items,
-    {
-      country: "DE",
-      ratings: [
-        { rating: "FSK 0", age: 0 },
-        { rating: "FSK 12", age: 12 },
-        { rating: "FSK 16", age: 16 },
-      ],
-    },
-  ];
-  const line = (age: Parameters<typeof ageLine>[0]) => ageLine(age, "Robin", systems, now, "GB");
-  expect(line(null)).toBe("Every age rating.");
-  expect(line({ how: "rating", country: "GB", rating: "15" })).toBe("Works rated up to 15 in the UK.");
-  expect(line({ how: "rating", country: "GB", rating: "12A" })).toBe("Works rated up to 12A in the UK.");
-  expect(line({ how: "rating", country: "GB", rating: "PG" })).toBe("Works rated up to PG in the UK, about age 8.");
-  expect(line({ how: "rating", country: "GB", rating: "U" })).toBe("Works rated up to U in the UK, for all ages.");
-  expect(line({ how: "rating", country: "US", rating: "R" })).toBe("Works rated up to R in the US, about age 17.");
-  expect(line({ how: "rating", country: "US", rating: "PG-13" })).toBe("Works rated up to PG-13 in the US.");
-  expect(line({ how: "rating", country: "DE", rating: "FSK 16" })).toBe("Works rated up to FSK 16 in Germany.");
-  expect(line({ how: "age", age: 9 })).toBe("Works rated for age 9 and under (PG in the UK).");
-  expect(line({ how: "age", age: 15 })).toBe("Works rated for age 15 and under.");
-  expect(line({ how: "age", age: 0 })).toBe("Works rated for all ages only (U in the UK).");
-  expect(line({ how: "age", age: 17 })).toBe("Works rated for age 17 and under (15 in the UK).");
-  // A rating Bosh no longer knows: only the rating.
-  expect(line({ how: "rating", country: "GB", rating: "12" })).toBe("Works rated up to 12 in the UK.");
-  expect(line({ how: "birthday", month: 3, year: 2017 })).toBe(
-    "Works rated for age 9 and under (PG in the UK). Goes up with Robin's birthday: 10 on March 1, 2027, and the limit ends at 21.",
-  );
 });
 
 test("a child's profile never asks for labels, limits or what anyone sees", async () => {
@@ -376,17 +342,21 @@ test("an administrator's profile has no limits to set", async () => {
   expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
 });
 
-test("What … sees words a birthday's age line itself, dates and all (#200)", async () => {
+test("What … sees shows the age line as the server words it, dates and all (#200)", async () => {
   vi.useRealTimers();
   const server = limitsServer(KIDS, { age: { how: "birthday", month: 4, year: 2017 } });
-  signedIn(server.routes, { ...owner, server: { country: "GB" } });
+  const said =
+    "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on April 1, 2027, and the limit ends at 21.";
+  signedIn({
+    ...server.routes,
+    [`GET /api/v1/profiles/${KIDS}/sees`]: () => ({
+      status: 200,
+      body: { profile: KIDS, name: "Kids", works: 96, of: 1570, lines: [{ kind: "age", text: said }] },
+    }),
+  });
   start(kidsPage);
   const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
-  expect(
-    await within(panel).findByText(
-      "Works rated for age 9 and under (PG in the UK). Goes up with Kids's birthday: 10 on April 1, 2027, and the limit ends at 21.",
-    ),
-  ).toBeTruthy();
+  expect(await within(panel).findByText(said)).toBeTruthy();
 });
 
 test("each library says how many works it has, as its kind counts them (#220)", async () => {

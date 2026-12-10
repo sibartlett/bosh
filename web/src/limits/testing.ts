@@ -88,7 +88,7 @@ export function limitsServer(
             kind: "libraries",
             text: limits.libraries ? "Kids Movies only." : "Every library, and new ones as they're added.",
           },
-          { kind: "age", text: limits.age ? "Works rated for age 9 and under." : "Every age rating." },
+          { kind: "age", text: limits.age ? "Works rated for age 9 and under (PG in the UK)." : "Every age rating." },
         ],
         ...(within
           ? { within: { name: within.name, lines: [{ kind: "age", text: "Works rated for age 12 and under." }] } }

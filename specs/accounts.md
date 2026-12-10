@@ -210,7 +210,12 @@ there:
   that feature comes.
 - **What … sees**: for an administrator or the main profile, how many works
   the profile sees of all, its limits (and its main profile's that come
-  first) in words, and Check a title: a search among the works the one
+  first) in words, the age said once: set by a rating, the rating and its
+  country, and the age only where the rating's name doesn't carry it
+  ("Works rated up to R in the US, about age 17."); set by an age or a
+  birthday, the age, and the server's country's rating for it where its
+  name doesn't carry the age ("Works rated for age 9 and under (PG in the
+  UK)."), a birthday adding when it goes up; and Check a title: a search among the works the one
   asking sees, each with whether the profile sees it and why, in order.
 - **The API**: `GET`/`PUT /profiles/{id}/limits`, `GET /profiles/{id}/sees`
   and `/profiles/{id}/sees/check?q=`, `GET /labels`,
