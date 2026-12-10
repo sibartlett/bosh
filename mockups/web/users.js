@@ -543,7 +543,10 @@
         p.role = "member";
         p.limits ||= H.limits({}, !!p.main);
         U.flash = `${esc(p.name)} is a member again, with the limits below.`;
-        rerender("h1");
+        // Its limits are on What … sees, the profile's own address.
+        const at = location.hash.split("/").slice(0, 5).join("/");
+        if (location.hash !== at) location.hash = at;
+        else rerender("h1");
       }
       return;
     }

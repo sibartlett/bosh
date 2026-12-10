@@ -1568,13 +1568,17 @@
   });
   document.addEventListener("click", (e) => {
     const jump = e.target.closest("[data-jump]");
-    if (jump && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    if (jump && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
       // The panel closes on a phone, so the section comes into view.
       closeSeen();
       if (document.getElementById(jump.dataset.jump)) {
         e.preventDefault();
         toSection(jump.dataset.jump);
-      } else pendingJump = jump.dataset.jump;
+      } else {
+        pendingJump = jump.dataset.jump;
+        // Cleared if no navigation followed.
+        setTimeout(() => (pendingJump = ""), 300);
+      }
       return;
     }
     const tog = e.target.closest("[data-seen-toggle]");

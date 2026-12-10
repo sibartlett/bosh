@@ -2337,8 +2337,9 @@ in both. Every change saves on its own and says "Saved".
   in a numeral chip: "Kids is held to age 9. 10 on March 1, 2027, and the
   limit ends at 21." A birthday is a month and year only. Only A rating
   keeps a line under the choice, as what it means can't be seen: "The
-  rating a work was given where it was rated counts…". No limit, An age
-  and A birthday have none; the readout says the rest.
+  rating a work was given where it was rated counts…". An age and A
+  birthday have none (the readout says the rest), and No limit shows
+  nothing under the choice.
 - **Playing**: Streams at once has no line but the main profile's cap
   ("At most 2, as Priya."); Watch away from home and Convert video have
   none (a locked switch still says why); Add subtitles keeps "Uploading
@@ -2393,7 +2394,7 @@ focus stays on it). The lists are
   the main profile is never asked for it, so a child's PIN can't lock a
   parent out.
 - **Live TV**: a **Watch Live TV** switch, its line only when off
-  ("Live TV isn't in Kids's sidebar."); under it **Channel groups**,
+  ("Live TV isn't in Kids' sidebar."); under it **Channel groups**,
   Every group ("And new ones as providers add them") or Only these, a
   checkbox a group with its channel count, as Libraries' list is drawn;
   with no line under them; then a **Record programs** switch ("Recordings
@@ -4619,8 +4620,10 @@ What the mockup uses, and the rules for the client:
   danger stays for real failures.
 - **Account pages a profile can't open** answer Nothing here, with Go to
   your Profile.
-- **A jump list** under What … sees on phones: Libraries · Age · Labels ·
-  Playing.
+- **The limits editor in three tabs** (What … sees, What … can do,
+  Profile), each line of What … sees linking to its tab and section, and
+  on phones the panel closed to its count with More (LE1, in place of the
+  jump list).
 - **Backups** has no second "Backups" heading, and a row doesn't repeat
   its group's name (Daily, Weekly).
 - **More like this in a library**, on unavailable and Nothing here, is a
