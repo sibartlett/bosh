@@ -392,10 +392,6 @@
 .dl-menu.more-menu .dl-where-end .dl-x:hover {
   color: var(--color-ink);
 }
-.dl-menu.more-menu .dl-where-end .icon {
-  margin: 0;
-  color: inherit;
-}
 .dl-menu.more-menu .dl-where-end .dl-small-button {
   display: inline-flex;
   align-items: center;
@@ -434,12 +430,6 @@
   color: var(--color-primary-strong);
   font: 600 var(--text-sm) / 1.2 var(--font-sans);
 }
-.dl-menu.more-menu .dl-rest-button .icon {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  color: inherit;
-}
 .dl-rest-size {
   font-size: var(--text-sm);
   color: var(--color-muted);
@@ -469,11 +459,14 @@
   gap: 8px;
   width: 100%;
 }
-.dl-menu.more-menu .dl-another .icon {
-  width: 18px;
-  height: 18px;
+/* The rows' and the button's icons: their own size and color, not a menu row's. */
+.dl-menu.more-menu :is(.dl-where-end, .dl-rest-button, .dl-another) .icon {
   margin: 0;
   color: inherit;
+}
+.dl-menu.more-menu :is(.dl-rest-button, .dl-another) .icon {
+  width: 18px;
+  height: 18px;
 }
 .dl-menu.more-menu .dl-all {
   display: block;

@@ -376,11 +376,7 @@
 .more-menu .dl-where-end .dl-x:hover {
   color: var(--color-ink);
 }
-.more-menu .dl-where-end .dl-icon {
-  margin: 0;
-  color: inherit;
-}
-.more-menu .dl-where-end .dl-again {
+.more-menu .dl-where-end .dl-small-button {
   display: inline-flex;
   align-items: center;
   width: auto;
@@ -418,12 +414,6 @@
   color: var(--color-primary-strong);
   font: 600 var(--text-sm) / 1.2 var(--font-sans);
 }
-.more-menu .dl-rest-button .dl-icon {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  color: inherit;
-}
 .dl-rest-size {
   font-size: var(--text-sm);
   color: var(--color-muted);
@@ -433,7 +423,7 @@
     width: 44px;
     height: 44px;
   }
-  .more-menu .dl-where-end .dl-again,
+  .more-menu .dl-where-end .dl-small-button,
   .more-menu .dl-rest-button {
     min-height: 44px;
   }
@@ -453,11 +443,14 @@
   gap: 8px;
   width: 100%;
 }
-.more-menu .dl-another .dl-icon {
-  width: 18px;
-  height: 18px;
+/* The rows' and the button's icons: their own size and color, not a menu row's. */
+.more-menu :is(.dl-where-end, .dl-rest-button, .dl-another) .dl-icon {
   margin: 0;
   color: inherit;
+}
+.more-menu :is(.dl-rest-button, .dl-another) .dl-icon {
+  width: 18px;
+  height: 18px;
 }
 .more-menu .dl-all {
   display: block;

@@ -1018,14 +1018,46 @@ export function menuTitle(
   return t(live.every((x) => x.done) ? "downloads:menu.on" : "downloads:menu.for", { title, where });
 }
 
-/** Whether this profile may rename devices: one that manages the account's downloads. */
-const useMayRename = () => useQuery({ ...devicesQuery, enabled: false }).data?.may_manage ?? false;
+/** Rename, from a row, for a profile that may: one that manages the account's downloads. */
+function useRenaming(onRename: (device: DownloadDevice) => void) {
+  const may = useQuery({ ...devicesQuery, enabled: false }).data?.may_manage ?? false;
+  return may ? onRename : undefined;
+}
 
 /**
- * A work with downloads: a row for each device it's on or coming to, this
- * device's first, with its state and what can be done; then Download to
- * another device, where one is left.
+ * A menu with downloads: its title saying where, a row for each device,
+ * this device's first; then Download to another device, where one is
+ * left, and See all downloads.
  */
+function StatusFrame(props: {
+  /** "Tenet", "Slow Horses · S5 E1 · Bad Dates", "Season 5". */
+  title: string;
+  live: { device: string; mine: boolean; done: boolean }[];
+  /** The devices it's on or coming to, failed ones' too. */
+  taken: string[];
+  devices: DownloadDevice[] | undefined;
+  onClose: () => void;
+  onAnother: () => void;
+  onRename: (device: DownloadDevice) => void;
+  /** The rows, told which devices it could be asked for again on now, and Rename where the profile may. */
+  children: (row: { askable: (device: string) => boolean; onRename?: (device: DownloadDevice) => void }) => ReactNode;
+}) {
+  const heading = useId();
+  const targets = useTargets(props.devices);
+  const onRename = useRenaming(props.onRename);
+  return (
+    <div role="group" aria-labelledby={heading}>
+      <MenuTop id={heading} onClose={props.onClose} done>
+        {menuTitle(props.title, props.live, props.devices)}
+      </MenuTop>
+      {props.children({ askable: (device) => targets.some((x) => x.id === device), onRename })}
+      {targets.some((x) => !props.taken.includes(x.id)) && <Another onClick={props.onAnother} />}
+      <SeeAll onClose={props.onClose} />
+    </div>
+  );
+}
+
+/** A work with downloads: a row for each device it's on or coming to, with its state and what can be done. */
 function Status(props: {
   subject: Subject;
   of: Seen[];
@@ -1035,37 +1067,31 @@ function Status(props: {
   onAnother: () => void;
   onRename: (device: DownloadDevice) => void;
 }) {
-  const heading = useId();
-  const targets = useTargets(props.devices);
-  const left = useTargets(
-    props.devices,
-    props.of.map((s) => s.download.device),
-  );
   const { subject } = props;
-  const named = subject.kind === "episode" ? `${subject.show} · ${subject.title}` : subject.title;
-  const live = props.of
-    .filter((s) => s.shown !== "failed")
-    .map((s) => ({ device: s.download.device, mine: s.mine, done: s.shown === "on_device" }));
   return (
-    <div role="group" aria-labelledby={heading}>
-      <MenuTop id={heading} onClose={props.onClose} done>
-        {menuTitle(named, live, props.devices)}
-      </MenuTop>
-      {props.of.map((s) => (
-        <Entry
-          key={s.download.id}
-          subject={subject}
-          seen={s}
-          devices={props.devices}
-          here={props.here}
-          askable={targets.some((x) => x.id === s.download.device)}
-          onClose={props.onClose}
-          onRename={props.onRename}
-        />
-      ))}
-      {left.length > 0 && <Another onClick={props.onAnother} />}
-      <SeeAll onClose={props.onClose} />
-    </div>
+    <StatusFrame
+      {...props}
+      title={subject.kind === "episode" ? `${subject.show} · ${subject.title}` : subject.title}
+      live={props.of
+        .filter((s) => s.shown !== "failed")
+        .map((s) => ({ device: s.download.device, mine: s.mine, done: s.shown === "on_device" }))}
+      taken={props.of.map((s) => s.download.device)}
+    >
+      {(row) =>
+        props.of.map((s) => (
+          <Entry
+            key={s.download.id}
+            subject={subject}
+            seen={s}
+            devices={props.devices}
+            here={props.here}
+            askable={row.askable(s.download.device)}
+            onClose={props.onClose}
+            onRename={row.onRename}
+          />
+        ))
+      }
+    </StatusFrame>
   );
 }
 
@@ -1088,12 +1114,12 @@ function Row(props: {
   /** What goes under it: a season's Download the other N. */
   under?: ReactNode;
   problem: Error | null;
-  onRename: (device: DownloadDevice) => void;
+  /** Rename, where the profile may. */
+  onRename?: (device: DownloadDevice) => void;
 }) {
   const { t } = useTranslation("downloads");
   const named = useId();
   const told = useId();
-  const mayRename = useMayRename();
   const d = props.devices?.find((x) => x.id === props.device);
   const twin = props.mine ? null : twinLine(props.device, props.devices);
   return (
@@ -1111,12 +1137,12 @@ function Row(props: {
           {twin && (
             <p className="dl-where-twin">
               <span id={told}>{twin}</span>
-              {mayRename && d && (
+              {props.onRename && d && (
                 <button
                   type="button"
                   className="dl-rename-link"
                   aria-label={t("menu.rename", { device: longName(d.id, props.devices) })}
-                  onClick={() => props.onRename(d)}
+                  onClick={() => props.onRename?.(d)}
                 >
                   {t("device.rename")}
                 </button>
@@ -1133,12 +1159,12 @@ function Row(props: {
   );
 }
 
-/** A row's end button: the trash can where it removes a copy that's on a device, × where it cancels or clears one. */
-function EndButton(props: {
+/** A row's end button, in the menu and on the Downloads page: the trash can where it removes a copy that's on a device, × where it cancels or clears one. */
+export function EndButton(props: {
   icon: "trash" | "close";
   label: string;
   title: string;
-  busy: boolean;
+  busy?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1175,7 +1201,7 @@ function useAct(onClose: () => void) {
       setBusy(false);
     }
   };
-  return { problem, setProblem, busy, setBusy, act };
+  return { problem, busy, act };
 }
 
 /** One download in a title's menu: its device's row, its state, and what can be done with it. */
@@ -1187,7 +1213,7 @@ function Entry(props: {
   /** It could be asked for again now. */
   askable: boolean;
   onClose: () => void;
-  onRename: (device: DownloadDevice) => void;
+  onRename?: (device: DownloadDevice) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { seen: s } = props;
@@ -1196,7 +1222,7 @@ function Entry(props: {
   const { problem, busy, act } = useAct(props.onClose);
   const cancel = () => call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } }));
   const title = props.subject.kind === "episode" ? props.subject.title.split(" · ").pop()! : props.subject.title;
-  const device = longName(d.device, props.devices);
+  const device = s.mine ? t("menu.thisDevice") : longName(d.device, props.devices);
   const bytes = d.bytes ?? s.kept?.bytes ?? null;
   // This device's state in full; another's as Other devices says it, with its quality while it's on its way.
   let line = w.line;
@@ -1209,7 +1235,7 @@ function Entry(props: {
         key="remove"
         icon="trash"
         title={t("row.remove")}
-        label={s.mine ? t("end.removeHere", { title }) : t("end.removeFrom", { title, device })}
+        label={t("end.removeFrom", { title, device })}
         busy={busy}
         onClick={() =>
           void act(
@@ -1228,7 +1254,7 @@ function Entry(props: {
           key="again"
           type="button"
           className="dl-small-button"
-          aria-label={s.mine ? t("end.againHere", { title }) : t("end.againFor", { title, device })}
+          aria-label={t("end.againFor", { title, device })}
           disabled={busy}
           onClick={() => void act(() => askAgain(d, s.kept), t("said.again", { title }))}
         >
@@ -1240,7 +1266,7 @@ function Entry(props: {
         key="clear"
         icon="close"
         title={t("row.clear")}
-        label={s.mine ? t("end.clearHere", { title }) : t("end.clearFor", { title, device })}
+        label={t("end.clearFor", { title, device })}
         busy={busy}
         onClick={() => void act(cancel, t("said.cleared", { title }))}
       />,
@@ -1251,7 +1277,7 @@ function Entry(props: {
         key="cancel"
         icon="close"
         title={t("row.cancel")}
-        label={s.mine ? t("end.cancelHere", { title }) : t("end.cancelFor", { title, device })}
+        label={t("end.cancelFor", { title, device })}
         busy={busy}
         onClick={() => void act(cancel, t("said.canceled", { title }))}
       />,
@@ -1280,7 +1306,7 @@ function Entry(props: {
   );
 }
 
-/** A season with some of it asked for: each device's row, this device's first, then Download to another device. */
+/** A season with some of it asked for: each device's row, its share of it. */
 function SeasonStatus(props: {
   subject: Subject;
   eps: EpisodeInfo[];
@@ -1291,25 +1317,26 @@ function SeasonStatus(props: {
   onAnother: () => void;
   onRename: (device: DownloadDevice) => void;
 }) {
-  const heading = useId();
-  const targets = useTargets(props.devices);
-  const left = useTargets(
-    props.devices,
-    props.shares.map((x) => x.device),
-  );
   const total = props.eps.length;
-  const live = props.shares.map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }));
   return (
-    <div role="group" aria-labelledby={heading}>
-      <MenuTop id={heading} onClose={props.onClose} done>
-        {menuTitle(props.subject.title, live, props.devices)}
-      </MenuTop>
-      {props.shares.map((share) => (
-        <SeasonEntry key={share.device} {...props} share={share} askable={targets.some((x) => x.id === share.device)} />
-      ))}
-      {left.length > 0 && <Another onClick={props.onAnother} />}
-      <SeeAll onClose={props.onClose} />
-    </div>
+    <StatusFrame
+      {...props}
+      title={props.subject.title}
+      live={props.shares.map((x) => ({ device: x.device, mine: x.mine, done: x.done === total }))}
+      taken={props.shares.map((x) => x.device)}
+    >
+      {(row) =>
+        props.shares.map((share) => (
+          <SeasonEntry
+            key={share.device}
+            {...props}
+            share={share}
+            askable={row.askable(share.device)}
+            onRename={row.onRename}
+          />
+        ))
+      }
+    </StatusFrame>
   );
 }
 
@@ -1322,12 +1349,11 @@ function SeasonEntry(props: {
   here: Here;
   askable: boolean;
   onClose: () => void;
-  onRename: (device: DownloadDevice) => void;
+  onRename?: (device: DownloadDevice) => void;
 }) {
   const { t } = useTranslation("downloads");
   const { subject, share } = props;
-  const client = useQueryClient();
-  const { problem, setProblem, busy, setBusy } = useAct(props.onClose);
+  const { problem, busy, act } = useAct(props.onClose);
   const [asking, setAsking] = useState(false);
   const total = props.eps.length;
   const here = share.downloads
@@ -1344,29 +1370,18 @@ function SeasonEntry(props: {
   const restMs = rest.reduce((sum, e) => sum + (e.duration_ms ?? e.runtime_ms ?? 0), 0);
   const restSize = t("season.atSize", { size: bytesWords(estimate(size, restMs)), quality: size });
   const downloadRest = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      await call(
-        api.POST("/api/v1/conversions", {
-          body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId(), subtitles: [] },
-        }),
-      );
-      // The failed ones they replace go, as Try again's do.
-      await Promise.all(
-        share.failed.map((d) =>
-          call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).catch(() => undefined),
-        ),
-      );
-      await client.invalidateQueries({ queryKey: ["downloads"] });
-      if (share.device === deviceId()) void checkIn();
-      props.onClose();
-      announce(t("said.restQueued"));
-    } catch (error) {
-      setProblem(error as Error);
-    } finally {
-      setBusy(false);
-    }
+    await call(
+      api.POST("/api/v1/conversions", {
+        body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId(), subtitles: [] },
+      }),
+    );
+    // The failed ones they replace go, as Try again's do.
+    await Promise.all(
+      share.failed.map((d) =>
+        call(api.DELETE("/api/v1/conversions/{id}", { params: { path: { id: d.id } } })).catch(() => undefined),
+      ),
+    );
+    if (share.device === deviceId()) void checkIn();
   };
   return (
     <>
@@ -1417,7 +1432,7 @@ function SeasonEntry(props: {
                   device: share.mine ? t("forThis") : longName(share.device, props.devices),
                 })}
                 disabled={busy}
-                onClick={() => void downloadRest()}
+                onClick={() => void act(downloadRest, t("said.restQueued"))}
               >
                 <Icon name="download" />
                 {t("season.downloadOther", { count: rest.length })}

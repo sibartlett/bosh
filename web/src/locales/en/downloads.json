@@ -9,8 +9,6 @@
   "episodes_one": "{{count, number}} episode",
   "episodes_other": "{{count, number}} episodes",
   "tryAgain": "Try again",
-  "play": "Play",
-  "removeFrom": "Remove from {{device}}",
   "removeAll": "Remove all from this device",
   "cancel": "Cancel",
   "done": "Done",
@@ -223,6 +221,7 @@
   "device": {
     "appOn": "{{app}} on {{device}}",
     "opened": "opened {{when}}",
+    "openedLine": "Opened {{when}}",
     "openedNth_ordinal_one": "{{count}}st, opened {{when}}",
     "openedNth_ordinal_two": "{{count}}nd, opened {{when}}",
     "openedNth_ordinal_few": "{{count}}rd, opened {{when}}",
@@ -293,9 +292,7 @@
     "undoRemove": "Undo removing {{title}}",
     "undoCancel": "Undo canceling {{title}}",
     "clearFor": "Clear {{title}} for {{device}}",
-    "againFor": "Try again: {{title}} for {{device}}",
-    "againHere": "Try again: {{title}} for this device",
-    "clearHere": "Clear {{title}} for this device"
+    "againFor": "Try again: {{title}} for {{device}}"
   },
   "limit": {
     "until": "These play without Bosh until {{when}}.",

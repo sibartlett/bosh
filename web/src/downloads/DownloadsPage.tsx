@@ -18,7 +18,7 @@ import { episodeCode } from "../shows/episodes";
 import { Face } from "../signin/Face";
 import { announce, AskFirst, Button, cx, EmptyState, Icon, MenuButton, Switch, type IconName, Segmented } from "../ui";
 import { useAccess, useMainName, type Access } from "./access";
-import { RemoveAsk, useDownloads, whyIcon } from "./Control";
+import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
 import { askAgain, readHere, removeHere, useHere, type Here } from "./collector";
 import {
@@ -269,15 +269,6 @@ function Who({ owner, me }: { owner: Owner | null; me: { id: string; name: strin
       <Face id={id} name={name} className="size-5 text-xs" />
       {owner ? name : t("you")}
     </span>
-  );
-}
-
-/** A trash can where it deletes a download that's on a device; × where it cancels or clears one. */
-function EndButton(props: { icon: "trash" | "close"; label: string; title: string; onClick: () => void }) {
-  return (
-    <button type="button" className="dl-x" aria-label={props.label} title={props.title} onClick={props.onClick}>
-      <Icon name={props.icon} />
-    </button>
   );
 }
 

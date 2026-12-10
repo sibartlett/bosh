@@ -803,10 +803,6 @@
       : "";
     return `<div class="dl-where${state ? ` is-${state}` : ""}" role="group" aria-labelledby="${id}${told}"><div class="dl-where-main"><div class="dl-where-text"><h3 class="dl-where-name" id="${id}">${mine ? "This device" : esc(longOf(device))}</h3><p class="dl-where-line">${line}</p>${note}</div>${end ? `<div class="dl-where-end">${end}</div>` : ""}</div>${bar}${under}</div>`;
   };
-  // A row's end button: the trash can where it removes a copy that's on a
-  // device, × where it cancels or clears one, named in full.
-  const endButton = (d, icon, label, title) =>
-    `<button type="button" class="dl-x" data-dl-remove="${d.id}" aria-label="${esc(label)}" title="${title}">${ic(icon)}</button>`;
   // One download in a title's menu: its device's row, where it is, and what can be done.
   function entry(d) {
     const w = words(d);
@@ -818,14 +814,15 @@
         ? `<progress class="dl-bar" max="100" value="${w.pct}" aria-label="${d.state === "converting" ? "Converted so far" : "Downloaded so far"}"></progress>`
         : "";
     const end = [];
-    if (d.state === "on_device") end.push(endButton(d, "trash", `Remove ${name} from ${where}`, "Remove"));
+    // The Downloads page's end buttons: the trash can or ×, by its state.
+    if (d.state === "on_device") end.push(removeButton(d, "Remove", ` from ${where}`));
     else if (d.state === "failed") {
       if (askable(d))
         end.push(
-          `<button type="button" class="dl-again" data-dl-again="${d.id}" aria-label="Try again: ${esc(name)} for ${esc(where)}">Try again</button>`,
+          `<button type="button" class="dl-small-button" data-dl-again="${d.id}" aria-label="Try again: ${esc(name)} for ${esc(where)}">Try again</button>`,
         );
-      end.push(endButton(d, "close", `Clear ${name} for ${where}`, "Clear"));
-    } else end.push(endButton(d, "close", `Cancel ${name} for ${where}`, "Cancel"));
+      end.push(removeButton(d, "Clear", ` for ${where}`));
+    } else end.push(removeButton(d, "Cancel", ` for ${where}`));
     // This device's in full; another's as Other devices says it, with its quality while it's on its way.
     const line =
       d.state === "on_device"

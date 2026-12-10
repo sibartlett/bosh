@@ -231,11 +231,16 @@ export function hasTwin<D extends { id: string; name: string }>(
  * that's the same too, numbered: by id, so each keeps its number from one
  * look to the next (there's no record of when a device was added).
  */
-function twinNote(d: DownloadDevice, devices: DownloadDevice[], of: (d: DownloadDevice) => string): string | null {
+function twinNote(
+  d: DownloadDevice,
+  devices: DownloadDevice[],
+  of: (d: DownloadDevice) => string,
+  line = false,
+): string | null {
   if (!hasTwin(d, devices, of)) return null;
   const when = ago(d.seen);
   const same = devices.filter((o) => of(o) === of(d) && ago(o.seen) === when).map((o) => o.id);
-  if (same.length < 2) return t("downloads:device.opened", { when });
+  if (same.length < 2) return t(line ? "downloads:device.openedLine" : "downloads:device.opened", { when });
   const count = same.sort().indexOf(d.id) + 1;
   return t("downloads:device.openedNth", { when, count, ordinal: true });
 }
@@ -255,8 +260,7 @@ export function longName(device: string, devices: DownloadDevice[] | undefined):
  */
 export function twinLine(device: string, devices: DownloadDevice[] | undefined): string | null {
   const d = devices?.find((x) => x.id === device);
-  const note = d ? twinNote(d, devices ?? [], (x) => x.name) : null;
-  return note ? note.charAt(0).toLocaleUpperCase() + note.slice(1) : null;
+  return d ? twinNote(d, devices ?? [], (x) => x.name, true) : null;
 }
 
 /**
