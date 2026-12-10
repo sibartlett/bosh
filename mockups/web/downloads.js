@@ -148,7 +148,7 @@
     const r = { ...H.downloadRights(me()) };
     if (perm === "here") r.send = false;
     if (perm === "send") {
-      r.to = Object.keys(devices).filter((id) => id !== here());
+      r.to = Object.keys(devices).filter((id) => id !== hereId());
       r.send = true;
     }
     if (refused.send) r.send = false;
@@ -166,6 +166,7 @@
   const visible = (d) => own(d) || everyone();
   const profileName = (id) => H.profiles[id]?.name || id;
   const mainName = () => H.mainOf(H.accountOf(account)).name;
+  const isMain = () => H.mainOf(H.accountOf(account)) === H.profiles[me()];
   const safari = dlParam === "safari";
   const noKeep = dlParam === "nokeep";
   // Not installed in this browser (?install=…): how it's installed here.
@@ -261,7 +262,9 @@
     const row = { key, quality, device: "here", profile: me(), id: String(++lastId), ...state, ...extra };
     // Where this device can't keep any, the sample's "here" rows went to a
     // device their profile downloads to: the iPhone, else the first allowed.
-    if (row.device === "here" && !keeps())
+    // Where it could keep them but this profile may not download here, only
+    // this profile's went elsewhere.
+    if (row.device === "here" && (!canKeep() || (row.profile === me() && !keeps())))
       row.device =
         row.profile !== me() ? "mac" : allowed("iphone") ? "iphone" : Object.keys(devices).find(allowed) || "iphone";
     const old = downloads.findIndex(
@@ -592,7 +595,7 @@
     ...(keeps() ? [[here(), `This device (${longOf(here())})`]] : []),
     ...(rights().send
       ? Object.keys(devices)
-          .filter((id) => id !== here() && allowed(id))
+          .filter((id) => id !== hereId() && allowed(id))
           .map((id) => [id, longName(id)])
       : []),
   ];
@@ -608,7 +611,7 @@
     if (here() === "iphone-safari" && allowed(hereId()))
       return `To keep downloads on this iPhone, add Bosh to your Home Screen. <a href="#downloads" data-dl-close>How</a>`;
     // It could keep them, but not for this profile: the main profile chooses.
-    const who = none || me() === H.accountOf(account).profiles[0] ? "" : `; ${esc(mainName())} can turn them on`;
+    const who = none || isMain() ? "" : `; ${esc(mainName())} can turn them on`;
     return `Downloads to this ${esc(shortOf(hereId()))} aren’t on for you${who}.${go}`;
   }
   // Refused by the server since the menu was drawn (a device taken off the
@@ -1037,7 +1040,9 @@
       const where = elsewhere();
       return `<section class="dl-here is-cant" aria-labelledby="dl-here-h">${ic("phone", "dl-empty-icon")}<div class="dl-here-body"><h2 id="dl-here-h">Downloads to this device aren’t on for you</h2><p>${
         !where
-          ? `${esc(mainName())} chooses the devices you download to.`
+          ? isMain()
+            ? "Choose Download on a film or an episode once another device keeps downloads."
+            : `${esc(mainName())} chooses the devices you download to.`
           : rights().send
             ? `Choose Download on a film or an episode to send it to ${esc(where)}.`
             : `You download on ${esc(where)}. Choose Download there.`
@@ -1076,10 +1081,6 @@
         return d.reason;
     }
   }
-  // Other devices: each one's downloads in every state, as of its last
-  // check-in (when Bosh last opened there; nothing checks in in the
-  // background on an iPhone or iPad). Each group's line says when that was, which tells two devices with one name
-  // apart there.
   const rename = (id) =>
     `<button type="button" class="btn quiet small" data-dl-rename="${id}" aria-label="Rename ${esc(longName(id))}">Rename</button>`;
   const forget = (id) =>
@@ -1620,6 +1621,10 @@
     try {
       sessionStorage.setItem("bosh-profile", as.dataset.dlAs);
     } catch {}
+    // A new profile is a new load, even where only the hash differs.
+    e.preventDefault();
+    history.replaceState(null, "", as.getAttribute("href"));
+    location.reload();
   });
   // ?dl=menu opens the film's Download menu once the page is drawn.
   // ?dl=ask goes on to Download, for the ask.

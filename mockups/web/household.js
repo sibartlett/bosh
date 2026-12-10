@@ -1199,9 +1199,13 @@
   function redraw(key, focusSel, message) {
     const host = document.getElementById("lim-host");
     if (!host) return;
-    // An age limit set turns managing off: taking it off again doesn't bring it back.
-    const lc = profiles[current]?.limits;
-    if (lc && !profiles[current].main && ageOf(effective(current)) !== null) lc.dlManage = false;
+    // An age limit set turns managing off, for the main profile's other
+    // profiles too: taking it off again doesn't bring it back.
+    const p = profiles[current];
+    if (key === "age" && p && ageOf(effective(current)) !== null)
+      (p.main ? accountOf(p.account).profiles : [current]).forEach((id) => {
+        if (profiles[id]?.limits && !profiles[id].main) profiles[id].limits.dlManage = false;
+      });
     host.innerHTML = editor(current);
     mixed(host);
     const panel = document.getElementById("seen-panel-host");
