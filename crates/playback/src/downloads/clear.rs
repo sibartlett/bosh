@@ -311,12 +311,29 @@ impl Downloads {
                 if room_of(space, adding, freed) >= wanted {
                     return Ok((true, went));
                 }
-            } else if room_of(space, adding, freed.saturating_add(left)) < wanted {
-                // A download took it meanwhile: the rest are no longer enough.
-                break;
+            } else if self.file_held(file.id).await? {
+                // A download took it meanwhile: unless the rest are still
+                // enough, none more goes.
+                if room_of(space, adding, freed.saturating_add(left)) < wanted {
+                    break;
+                }
+            } else {
+                // Gone already, by another way: freed all the same.
+                freed = freed.saturating_add(u64::try_from(file.bytes).unwrap_or(0));
+                if room_of(space, adding, freed) >= wanted {
+                    return Ok((true, went));
+                }
             }
         }
         Ok((false, went))
+    }
+
+    /// Whether `file`'s row is still there.
+    async fn file_held(&self, file: Uuid) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM download_files WHERE id = ?1"#, file)
+            .fetch_optional(self.db().read())
+            .await?
+            .is_some())
     }
 
     /// Room on the data folder's disk, where `conversions/` is, once

@@ -124,6 +124,8 @@ impl Downloads {
         if self.streams_need_it() {
             return Ok(Done::GaveWay(GIVE_WAY));
         }
+        // Before the input is found: a change after shows as one.
+        self.made_from(file).await.map_err(retry)?;
         let (input, media, source_bytes) = match self.input(&row).await {
             Ok(found) => found,
             Err(Unmade::Gone(why)) => {
@@ -164,7 +166,6 @@ impl Downloads {
         if !self.room_for(estimated, Room::Low).await.map_err(retry)?.0 {
             return Ok(self.waits(job, file, "disk_space"));
         }
-        self.made_from(file).await.map_err(retry)?;
         let request = request(&row, &input, &media);
         let status = match transcoder.create_conversion(&request).await {
             Ok(status) => status,

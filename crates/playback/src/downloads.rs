@@ -1409,16 +1409,6 @@ impl Downloads {
         Ok(Some(u64::try_from(gone.bytes).unwrap_or(0)))
     }
 
-    /// Marks `file` as one not to be taken once kept: what it was made
-    /// from forgotten, it's let go at the next clear-up, and isn't taken
-    /// meanwhile (find_or_make_file).
-    async fn not_to_keep(&self, file: Uuid) -> Result<(), DbError> {
-        let mut tx = self.db().write().await?;
-        sqlx::query!("UPDATE download_files SET source = NULL WHERE id = ?1", file).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// What was made of kept files [`find_or_make_file`] let go.
     async fn remove_stale(&self, stale: Vec<(Uuid, String)>) {
         for (file, subtitles) in stale {
@@ -1912,15 +1902,16 @@ impl Downloads {
                 }
             }
         }
+        // One its device couldn't collect may be what's wrong (a chunk that
+        // never matched its hash): never kept, so asking again makes it
+        // afresh. Marked in this transaction, before anything can keep it.
+        let suspect = reported == Reported::Failed && matches!(state, State::Ready | State::Collecting);
+        if let (true, Some(file)) = (suspect, row.file) {
+            sqlx::query!("UPDATE download_files SET source = NULL WHERE id = ?1", file).execute(&mut *tx).await?;
+        }
         tx.commit().await?;
         if let Some(file) = row.file {
-            // One its device couldn't collect may be what's wrong (a chunk
-            // that never matched its hash): not kept, so asking again makes
-            // it afresh.
-            // Marked never to be taken again, should another download hold it
-            // now.
-            if reported == Reported::Failed && !row.remove && matches!(state, State::Ready | State::Collecting) {
-                self.not_to_keep(file).await?;
+            if suspect {
                 self.discard(file).await?;
             } else {
                 self.release(file).await?;
