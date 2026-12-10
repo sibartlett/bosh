@@ -25,4 +25,5 @@ export { Spinner } from "./Spinner";
 export { Switch } from "./Switch";
 export { forgetListSizes, VirtualList } from "./VirtualList";
 export { type Note, UndoNote } from "./UndoNote";
+export { usePageTitle, WindowTitle } from "./pageTitle";
 export { useUntil } from "./useUntil";

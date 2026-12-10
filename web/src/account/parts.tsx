@@ -3,12 +3,13 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { cx, Icon } from "../ui";
+import { cx, Icon, usePageTitle } from "../ui";
 
 /** An area's heading and its line, with the way back to the list on phones (or to `back`). */
 export function AccountHead(props: { title: string; line?: ReactNode; back?: { to: string; label: string } }) {
   const { t } = useTranslation("account");
   const back = props.back ?? { to: "/account", label: t("title") };
+  usePageTitle(t("window", { area: props.title }));
   return (
     <header className="flex flex-col gap-2">
       <Link

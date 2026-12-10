@@ -16,6 +16,7 @@ import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, type Volume } fro
 import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
 import { parseCues } from "../subtitles";
+import { usePageTitle } from "../ui";
 import { watchedHere } from "./collector";
 import { keptOf, notePlayed, playable, playedOf, readFile, subtitleName, wholeFile, type Kept } from "./kept";
 import "../player/player.css";
@@ -271,12 +272,14 @@ export function OfflinePlayer(props: { profile: string; work: string }) {
     return () => window.removeEventListener("keydown", down);
   });
 
-  if (!found || !kept) return <section className="player" aria-busy="true" />;
-  const length = media.length ?? kept.durationMs ?? 0;
   const episode =
-    kept.show && kept.show.season != null && kept.show.number != null
+    kept?.show && kept.show.season != null && kept.show.number != null
       ? `${kept.show.title} · ${episodeCode(kept.show.season, kept.show.number)}`
       : null;
+  // The window's title, over Downloads', once it's found: what plays, as the heading has it.
+  usePageTitle([episode, kept?.title], !!kept);
+  if (!found || !kept) return <section className="player" aria-busy="true" />;
+  const length = media.length ?? kept.durationMs ?? 0;
   const playLabel = media.paused ? t("player:ui.play") : t("player:ui.pause");
   const audio = [{ id: 0, label: kept.audio ? languageName(kept.audio) : t("player:panels.audio") }];
   const subtitleTracks = kept.subtitles.map((s) => ({

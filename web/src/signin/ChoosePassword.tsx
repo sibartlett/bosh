@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { focusFirst, Rules } from "../setup/FirstAccount";
-import { Button, Field, Notice } from "../ui";
+import { Button, Field, Notice, WindowTitle } from "../ui";
 import { Door, Lede, Panel, Title } from "./Door";
 import { landing } from "../account/quickConnectLink";
 import { meQuery, picksQuery } from "./session";
@@ -79,7 +79,7 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
   };
   return (
     <Door screen="choose-password">
-      <title>{t("choose.pageTitle")}</title>
+      <WindowTitle title={t("choose.pageTitle")} />
       <Panel>
         <Title>{t("choose.title")}</Title>
         <Lede>{t("choose.lede")}</Lede>

@@ -3,10 +3,11 @@
 // doesn't see as much as one that doesn't exist, saying nothing of which.
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { buttonClass, EmptyState } from "./ui";
+import { buttonClass, EmptyState, usePageTitle } from "./ui";
 
 export function NothingHere() {
   const { t } = useTranslation("browse");
+  usePageTitle(t("nothingHere.title"));
   return (
     <EmptyState
       icon="search"

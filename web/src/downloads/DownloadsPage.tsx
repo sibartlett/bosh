@@ -16,7 +16,19 @@ import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
 import { episodeCode } from "../shows/episodes";
 import { Face } from "../signin/Face";
-import { announce, AskFirst, Button, cx, EmptyState, Icon, MenuButton, Switch, type IconName, Segmented } from "../ui";
+import {
+  announce,
+  AskFirst,
+  Button,
+  cx,
+  EmptyState,
+  Icon,
+  MenuButton,
+  Switch,
+  type IconName,
+  Segmented,
+  usePageTitle,
+} from "../ui";
 import { useAccess, useMainName, type Access } from "./access";
 import { EndButton, RemoveAsk, useDownloads, whyIcon } from "./Control";
 import { RenameDevice } from "./rename";
@@ -55,9 +67,7 @@ export function DownloadsPage() {
   const access = useAccess();
   const other = useLocation().pathname.startsWith("/downloads/other");
   const client = useQueryClient();
-  useEffect(() => {
-    document.title = t("title");
-  }, [t]);
+  usePageTitle(t("title"));
   // Leaving Downloads carries out what was removed on Other devices, Undo no longer offered.
   useEffect(() => {
     const leave = () => carryOut(true);

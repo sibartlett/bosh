@@ -212,6 +212,20 @@ Contents: [Stack](#stack) · [Shape](#shape) ·
   both, so moving between them doesn't drop it or miss what came
   meanwhile. It lets the stream go while the page is hidden or left for another
   address, and opens it again, caught up, as the page is shown.
+- **The window's title**: each page names the window, or the browser's
+  tab, after its heading, then Bosh: "Zoolander · Bosh", "Users · Settings
+  · Bosh", "Results for “zoo” · Bosh". A season's address adds the season
+  ("Slow Horses · Season 5 · Bosh"), and the player, while it covers the
+  window, names what plays, offline too; small in a corner, it leaves the
+  title to the page. While a page's name loads, its section's stands in
+  ("Playlists · Bosh"), or "Bosh" alone, never the last page's or one half
+  filled; leaving a page gives the title to the next. Sign-in, an
+  invitation, "Who's watching?", a PIN and the end of setup name the
+  server in place of Bosh ("Sign in · Den", "Ready · Den"); setup's steps
+  name the step ("Your server · Setup · Bosh"), and its other screens
+  their own heading ("Restore from a backup · Bosh"). Pages set it with
+  `usePageTitle`, and sign-in and setup, which may send the person on
+  before they draw, with `WindowTitle` (`web/src/ui/pageTitle.ts`).
 - **Phone widths**: every screen works at 360 pixels wide; navigation
   becomes a bottom bar; the player goes full screen.
 - **Installable**: a web app manifest and icons, so it can be added to a

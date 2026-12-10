@@ -35,6 +35,7 @@ import { BusyCard, Card, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import { channelQuery, minutesLeft, neighborsQuery, nowAndNext, programLine, progressAt, timeSpan } from "./data";
 import { GuideBand } from "./GuideBand";
+import { usePageTitle } from "../../ui";
 import { LiveHelp } from "./LiveHelp";
 import { timeOfDay } from "../../format";
 import "../../player/player.css";
@@ -382,6 +383,8 @@ export default function CastRemote(props: {
   // ---- Drawn ----
   const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false, plate: view?.logo_plate };
   const programTitle = now.now?.title ?? null;
+  // The window's title, while the remote covers it: what's on, then the channel.
+  usePageTitle([programTitle, name], !mini);
   const progress = now.now ? progressAt(now.now, Date.now()) : null;
   const left = now.now ? minutesLeft(now.now, Date.now()) : 0;
   const starting = phase.kind === "starting" || phase.kind === "listing";

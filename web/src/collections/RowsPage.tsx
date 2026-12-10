@@ -13,7 +13,7 @@ import { isAdmin, type Me } from "../api";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
-import { Icon, Problem, Skeleton, Stale } from "../ui";
+import { Icon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import { CollectionCover, worksWord } from "./covers";
 import { libraryCollectionsQuery, putRows, refreshCollections, rowsQuery, type Collection, type Place } from "./data";
 import { useSay } from "./say";
@@ -47,6 +47,13 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   const { say, live } = useSay();
   const root = useRef<HTMLOListElement>(null);
   const libraryInfo = libraries.data?.items.find((l) => l.id === library);
+  const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
+  // The library's name in the title once it's known.
+  usePageTitle(place === "home" || libraryInfo ? title : undefined);
+  // Each change shows at once and is sent in turn: one at a time, in
+  // order, the newest answer kept; one refused reads the rows again.
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const latest = useRef(0);
   if (library && libraries.data && !libraryInfo) return <NothingHere />;
   const order = rows.data?.items ?? [];
   const every = lists.flatMap((q) => q.data?.items ?? []);
@@ -54,10 +61,6 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   const libraryName = (c: Collection) => libraries.data?.items.find((l) => l.id === c.library)?.name ?? "";
   const libraryKind = (c: Collection) => libraries.data?.items.find((l) => l.id === c.library)?.kind;
 
-  // Each change shows at once and is sent in turn: one at a time, in
-  // order, the newest answer kept; one refused reads the rows again.
-  const sending = useRef<Promise<unknown>>(Promise.resolve());
-  const latest = useRef(0);
   const save = (next: Collection[], focus?: string, words?: string) => {
     const ticket = ++latest.current;
     setStatus("saving");
@@ -104,7 +107,6 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     save(next, after ? `[data-row="${after.id}"] [data-o="up"]` : undefined);
   };
 
-  const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
   const back =
     place === "home"
       ? { to: "/", label: t("rows.backHome") }

@@ -15,7 +15,7 @@ import { t } from "../i18n";
 import { Announcer, useSay } from "../settings/common";
 import { Door } from "../signin/Door";
 import { endedState, meQuery, setupQuery, signedOut } from "../signin/session";
-import { Button, Notice, Problem, Spinner } from "../ui";
+import { Button, Notice, Problem, Spinner, WindowTitle } from "../ui";
 import { FirstAccount } from "./FirstAccount";
 import { LibrariesStep } from "./LibrariesStep";
 import { PlaybackStep } from "./PlaybackStep";
@@ -198,7 +198,7 @@ function LaterStepPage(props: {
   const stepProps: StepProps = { me: props.me, progress, notice, next, skip, leave, choose };
   return (
     <Door side={<Steps at={id} progress={progress} />} appearance steps>
-      <title>{t("setup:pageTitle", { step: stepName(id) })}</title>
+      <WindowTitle title={t("setup:pageTitle", { step: stepName(id) })} />
       {id === "server" ? (
         <ServerStep {...stepProps} />
       ) : id === "start" ? (

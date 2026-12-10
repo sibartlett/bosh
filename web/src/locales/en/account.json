@@ -1,5 +1,6 @@
 {
   "title": "Account",
+  "window": "{{area}} · Account",
   "groups": {
     "you": "You",
     "account": "Your account"

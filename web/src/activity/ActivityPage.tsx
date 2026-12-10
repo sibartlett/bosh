@@ -3,13 +3,13 @@
 // says it's live while the event stream is open; under it the tabs, in
 // the mockup's order: Now playing, Tasks, the Dashboard and History.
 // Loaded on demand, as Settings are.
-import { Link, Navigate, NavLink, Route, Routes } from "react-router";
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isAdmin, type Me } from "../api";
 import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
-import { buttonClass, Button, EmptyState, Icon, Notice } from "../ui";
+import { buttonClass, Button, EmptyState, Icon, Notice, usePageTitle } from "../ui";
 import { Dashboard } from "./Dashboard";
 import { DownloadQueue, downloadQueueQuery } from "./DownloadQueue";
 import { sessionsQuery } from "./data";
@@ -20,8 +20,19 @@ import { timeOfDay } from "../format";
 import "../work.css";
 import "./activity.css";
 
+/** The tabs past Now playing, by their address: `/activity/tasks`. */
+const TABS = {
+  tasks: "tabs.tasks",
+  dashboard: "tabs.dashboard",
+  history: "tabs.history",
+  downloads: "tabs.downloads",
+} as const;
+
 export default function ActivityPage({ me }: { me: Me }) {
   const { t } = useTranslation("activity");
+  const segment = useLocation().pathname.split("/")[2] ?? "";
+  const tab = Object.hasOwn(TABS, segment) ? TABS[segment as keyof typeof TABS] : undefined;
+  usePageTitle(isAdmin(me) && tab ? t("window", { tab: t(tab) }) : t("title"));
   if (!isAdmin(me)) {
     return (
       <EmptyState

@@ -13,7 +13,7 @@ import { t } from "./i18n";
 import type { components } from "./schema";
 import { GridSkeleton, MissingArt, Picture } from "./browse";
 import { CardWithMenu, WorkCardMenu } from "./collections/CardMenu";
-import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale } from "./ui";
+import { EmptyState, Icon, kindIcon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
 import { initials, roleWord } from "./work";
 import "./work.css";
 
@@ -95,6 +95,8 @@ function Person({ id, role }: { id: string; role?: string }) {
     queryKey: ["person", id],
     queryFn: () => call(api.GET("/api/v1/people/{id}", { params: { path: { id } } })),
   });
+  const missing = person.error instanceof Failure && person.error.status === 404;
+  usePageTitle(missing ? t("notFound.title") : person.data?.name);
   // Back to where they came from; a visit by address goes back to Search.
   const from = (location.state as { from?: { href: string; label: string } } | null)?.from ?? {
     href: "/search",
@@ -106,7 +108,7 @@ function Person({ id, role }: { id: string; role?: string }) {
       {from.label}
     </Link>
   );
-  if (person.error instanceof Failure && person.error.status === 404) {
+  if (missing) {
     return (
       <EmptyState icon="search" title={t("notFound.title")} level={1} action={<Link to="/search">{t("search")}</Link>}>
         {t("notFound.body")}

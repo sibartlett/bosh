@@ -14,7 +14,7 @@ import { api, call, Failure, isAdmin, type Me } from "../api";
 import { meQuery } from "../signin/session";
 import { count, timeOfDay } from "../format";
 import { locale } from "../i18n";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton, usePageTitle } from "../ui";
 import { myGroupsQuery } from "./data";
 import { ChannelGrid } from "./guide/ChannelGrid";
 import { pinQueue, told, type Pin } from "./guide/pins";
@@ -80,6 +80,11 @@ export default function LivePage({ me }: { me: Me }) {
   const groups = useQuery({ ...myGroupsQuery, retry: false });
   const status = groups.error instanceof Failure ? groups.error.status : null;
   const tab = tabOf(useLocation().pathname);
+  usePageTitle(
+    tab === "guide"
+      ? t("area")
+      : t("window", { tab: t(tab === "channels" ? "liveTabs.channels" : "liveTabs.recordings") }),
+  );
   const records = useRecords(groups.isSuccess);
   // The same question as `records`: when it failed, what went wrong, with Try again.
   const rules = useQuery({ ...rulesQuery, enabled: groups.isSuccess });

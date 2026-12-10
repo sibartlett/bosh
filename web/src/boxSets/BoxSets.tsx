@@ -26,6 +26,7 @@ import {
   Switch,
   VirtualList,
   buttonClass,
+  usePageTitle,
 } from "../ui";
 import { usePlayList } from "../collections/playing";
 import { onTv } from "../shell/tv";
@@ -297,6 +298,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const admin = isAdmin(me);
   const info = useQuery(boxSetQuery(id));
   const set = info.data;
+  usePageTitle(set?.name);
   const library = set?.library ?? undefined;
   useSetCurrentLibrary(library?.id ?? null);
   const filmsLine = useFilmsLine();
@@ -479,6 +481,7 @@ function Editor({ id }: { id: string }) {
   const client = useQueryClient();
   const info = useQuery(boxSetQuery(id));
   const art = useQuery(boxSetArtworkQuery(id));
+  usePageTitle(info.data && t("boxSets.editor.title", { name: info.data.name }));
   const name = useId();
   const { say, live } = useSay();
   const [saved, setSaved] = useState<{ poster?: boolean; backdrop?: boolean; show?: boolean }>({});

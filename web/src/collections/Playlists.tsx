@@ -26,6 +26,7 @@ import {
   Skeleton,
   Stale,
   UndoNote,
+  usePageTitle,
 } from "../ui";
 import { PlaylistCover, titlesCount } from "./covers";
 import {
@@ -71,6 +72,7 @@ function lineOf(playlist: Playlist, t: (key: "playlists.updatesItself", options:
 
 export function PlaylistsPage(_props: { me: Me }) {
   const { t } = useTranslation("collections");
+  usePageTitle(t("playlists.title"));
   const list = useQuery(playlistsQuery);
   const newLink = (kind: "primary" | "secondary") => (
     <Link className={buttonClass(kind)} to="/playlists/new">
@@ -143,6 +145,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const info = useQuery(playlistQuery(id));
+  usePageTitle(info.data?.title ?? t("playlists.title"));
   const entries = useInfiniteQuery(entriesPages(id));
   const player = usePlayList();
   // On a TV, Play has focus first, and the playlist isn't changed there (DESIGN.md#states).

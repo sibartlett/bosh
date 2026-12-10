@@ -16,7 +16,7 @@ import { duration, longDate, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
 import { FromTheStart, PlayButton } from "../play";
 import { useSetCurrentLibrary } from "../shell";
-import { Icon, kindIcon, Notice, Problem, Skeleton, UndoNote, type Note } from "../ui";
+import { Icon, kindIcon, Notice, Problem, Skeleton, UndoNote, usePageTitle, type Note } from "../ui";
 import { MissingArt } from "../browse";
 import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
@@ -31,7 +31,7 @@ import {
   type Chosen,
   type Flash,
 } from "../work";
-import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
+import { arrives, episodeCode, lastOf, numberFrom, rowTitle, seasonName, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
 import { ListButton, RatingButton } from "../myList/actions";
@@ -130,6 +130,12 @@ function Loaded({
   }
 
   const shown = season !== null && show.seasons.some((s) => s.number === season) ? season : openingSeason(show);
+  // At a season's address, the season after the show's name.
+  usePageTitle(
+    season === null || shown === null
+      ? show.title
+      : t("window.season", { show: show.title, season: seasonName(shown) }),
+  );
   const facts = [
     years(show),
     count.seasons > 0 ? t("facts.seasons", { count: count.seasons }) : null,

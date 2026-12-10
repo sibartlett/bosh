@@ -1,5 +1,6 @@
 {
   "title": "Activity",
+  "window": "{{tab}} · Activity",
   "line": "What's playing, what the server is doing, and what was watched.",
   "notAdmin": {
     "line": "Activity is for the server's administrators: what's playing, what the server is doing and what was watched. Ask the owner if you need something from it.",

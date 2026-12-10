@@ -443,6 +443,10 @@ and balance; numbers that change in place (times, counts) are tabular.
   top.
 - **Fields side by side** share their rows, so the controls line up
   however their labels wrap; they stack on phones.
+- **The window's title** is the page's heading, then Bosh: "Zoolander ·
+  Bosh"; an area inside Settings, Account, Activity or Live TV puts it
+  first ("Users · Settings · Bosh"). In the installed app it's the title
+  bar, so it follows every page ([web.md](specs/web.md#shape)).
 
 ### Breakpoints
 

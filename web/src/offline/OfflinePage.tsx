@@ -16,7 +16,7 @@ import { lastHere } from "../downloads/device";
 import { withWords } from "../i18n";
 import { retryEvery } from "../shell/serverReach";
 import { navItem } from "../shell/Shell";
-import { Icon, Logo } from "../ui";
+import { Icon, Logo, usePageTitle } from "../ui";
 import { answerWithin, within } from "./keep";
 
 // The player's words come with it, from the build the worker keeps.
@@ -70,9 +70,7 @@ export function OfflinePage(props: { ask?: () => Promise<boolean> }) {
   const { t } = useTranslation(["downloads", "shell"]);
   const back = useBack(props.ask ?? reachable);
   const last = lastHere();
-  useEffect(() => {
-    document.title = t("downloads:title");
-  }, [t]);
+  usePageTitle(t("downloads:title"));
   const page = (
     <div className="dl-offline-app">
       <aside

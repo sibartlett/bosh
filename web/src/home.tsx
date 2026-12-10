@@ -16,7 +16,7 @@ import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
 import { cancelPreload, preload, wideWidths } from "./pictures";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
@@ -32,6 +32,7 @@ const known = new Set<string>(["continue_watching", "my_list", "recently_added",
 
 export function HomePage({ me }: { me: Me }) {
   const { t } = useTranslation(["home", "collections"]);
+  usePageTitle(t("title"));
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
   // While a move from Plex is on its way, asked again now and then: a profile whose history is coming hears no events of it.

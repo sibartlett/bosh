@@ -20,7 +20,7 @@ import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
-import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale } from "./ui";
+import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale, usePageTitle } from "./ui";
 import { pagedQuery } from "./queries";
 
 /** How many works a page asks for. */
@@ -80,6 +80,7 @@ function LibraryHead({
   library: { id: string; name: string; kind: string } | undefined;
   children?: ReactNode;
 }) {
+  usePageTitle(library?.name);
   return (
     <div className="library-head">
       <div className="library-name">

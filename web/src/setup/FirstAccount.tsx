@@ -14,7 +14,7 @@ import { t } from "../i18n";
 import { useSay } from "../settings/common";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { setupQuery, useSignIn } from "../signin/session";
-import { Button, cx, Field, Icon, Notice, useUntil } from "../ui";
+import { Button, cx, Field, Icon, Notice, useUntil, WindowTitle } from "../ui";
 import { startSetup } from "./progress";
 import { Steps } from "./Steps";
 
@@ -117,7 +117,7 @@ export function FirstAccount() {
 
   return (
     <Door side={<Steps at={stage} progress={null} />} appearance steps screen={stage}>
-      <title>{stage === "code" ? t("account.codePageTitle") : t("account.accountPageTitle")}</title>
+      <WindowTitle title={stage === "code" ? t("account.codePageTitle") : t("account.accountPageTitle")} />
       {stage === "code" ? (
         <CodeStep
           code={code}

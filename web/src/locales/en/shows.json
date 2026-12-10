@@ -11,6 +11,9 @@
     "season": "Season {{number}}",
     "specials": "Specials"
   },
+  "window": {
+    "season": "{{show}} · {{season}}"
+  },
   "arrives": {
     "today": "Arrives today",
     "tomorrow": "Arrives tomorrow",

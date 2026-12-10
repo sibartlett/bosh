@@ -5,12 +5,13 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { count } from "../format";
 import { GridSkeleton, PosterGrid } from "../browse";
-import { EmptyState, Icon, LoadMore, pagesItems, Problem, Stale } from "../ui";
+import { EmptyState, Icon, LoadMore, pagesItems, Problem, Stale, usePageTitle } from "../ui";
 import { myListKey, myListPage } from "./myList";
 import { pagedQuery } from "../queries";
 
 export function MyListPage() {
   const { t } = useTranslation("myList");
+  usePageTitle(t("title"));
   const list = useInfiniteQuery(pagedQuery(myListKey, myListPage));
   const items = pagesItems(list.data, (work) => work.id);
   const total = list.data?.pages[0]?.total;
