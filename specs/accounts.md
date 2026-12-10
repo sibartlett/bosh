@@ -123,7 +123,7 @@ there:
 | Streams | How many it plays at once (default 3), and whether away from home |
 | Conversion | Whether its playback may be converted, and its highest quality away from home |
 | Subtitles | Whether it may add subtitles to copies, uploaded or fetched from a subtitle provider (on by default; [playback.md](playback.md#subtitles)) |
-| Downloads | Whether, and where, it may download copies' files, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download on (the device in use), send downloads to other devices, and manage everyone's downloads ([Downloads](#downloads), planned, DL4c's design; was one switch, off by default for members). For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set, and cleared when the PIN of a profile without an age limit is removed (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
+| Downloads | Whether, and where, it may download copies' files, as they are or converted smaller ([playback.md](playback.md#downloads)); in the web client, converted ones only, with conversion allowed too: three permissions, download on (the device in use), start downloads from another device, and manage everyone's downloads ([Downloads](#downloads), planned, DL4c's design; was one switch, off by default for members). For a profile with an age limit or a PIN, an offline limit: how many days (1, 3, 7, 14 or 30) its downloads play without the device checking in; none unless set, and cleared when the PIN of a profile without an age limit is removed (`offline_days`, planned, DL4b; [playback.md](playback.md#converted-downloads)) |
 
 - Limits narrow, never widen: a profile sees a work only when every limit
   allows it.
@@ -259,7 +259,7 @@ say what each profile may do with them:
   chosen is off. Off, the profile has no Download and no Downloads page,
   and no downloads of any kind: none in Jellyfin apps either, as they
   are.
-- **Send downloads to other devices**: on or off. On, Download on one
+- **Start downloads from another device**: on or off. On, Download on one
   device may be for another, only one the first permission allows. There's
   no "any device": a download is always for one.
 - **Manage everyone's downloads**: see and remove every

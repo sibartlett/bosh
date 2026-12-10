@@ -706,7 +706,7 @@
         "download",
         r.to === "off"
           ? "No downloads."
-          : `Downloads ${r.to === "any" ? "on any device" : `on ${listOf(on)} only`}${r.send ? ", and sends them from one to another" : ""}.${r.manage ? " Manages everyone’s downloads." : ""}`,
+          : `Downloads ${r.to === "any" ? "on any device" : `on ${listOf(on)} only`}${r.send ? ", and starts them from another device" : ""}.${r.manage ? " Manages everyone’s downloads." : ""}`,
       ]);
     }
     const own = l;
@@ -1037,7 +1037,7 @@
         ${radio("some", "Only these devices", some ? "" : "Not devices added later")}
         ${devs}
       </fieldset>
-      ${lsw("lim-dl-send", "Send downloads to other devices", !acctOff && (main || (!off && l.dlSend)), held || off, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
+      ${lsw("lim-dl-send", "Start downloads from another device", !acctOff && (main || (!off && l.dlSend)), held || off, "", { why: acctOff ? acctWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
       ${lsw("lim-dl-manage", "Manage everyone’s downloads", !acctOff && (main || (!less && !off && l.dlManage)), held || less || off, manageWhy, { why: acctOff ? acctWhy : less ? manageWhy : main ? "" : "Needs downloading on at least one device.", held: main && !acctOff })}
       ${
         !off && (hasAge || p.pin)

@@ -1753,9 +1753,10 @@ Downloads**, its states by `?dl=…`).
     drawn before the profile's permissions changed sends a device it may
     no longer download to, or sends at all once sending is off. The
     server refuses it, and the menu stays open with a problem notice at
-    its head (`danger-soft`, the alert icon, `role="alert"`): "iPhone ·
-    Bosh app isn’t one of your download devices any more." or "Sending
-    downloads to other devices is off for you now.", then what happened
+    its head (`danger-soft`, the alert icon; announced once through the
+    status region): "iPhone · Bosh app isn’t one of your download devices
+    any more." or "Starting downloads from another device is off for you
+    now.", then what happened
     and what's left to do, "Nothing was queued; choose again below." For
     is redrawn with what's left, the first chosen (or Nowhere from
     here's words, and "Nothing was queued." alone, when nothing is).
@@ -2388,7 +2389,7 @@ neither sends nor manages.
   one line: "None of the account’s devices keeps downloads yet. Each one
   shows here once Bosh opens on it." Off takes the profile's Downloads
   entry and every Download control with it.
-- **Send downloads to other devices**: a switch, with no line under it
+- **Start downloads from another device**: a switch, with no line under it
   while it can be changed: on, Download on one device may be for another
   among those above. Off, a profile downloads only to
   the device it's on. Held off, and grayed, while the first is Off:
@@ -2429,7 +2430,7 @@ neither sends nor manages.
   nothing for it to hold to.
 - **What Robin sees** says them in one line, with the download icon:
   "Downloads on MacBook Pro and iPad only.", "Downloads on any device,
-  and sends them from one to another. Manages everyone’s downloads."
+  and starts them from another device. Manages everyone’s downloads."
   (Alex), "No downloads." (Kids).
 
 What each profile then meets: the Download menu offers only the devices

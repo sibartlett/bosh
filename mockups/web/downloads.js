@@ -873,7 +873,7 @@
         refusal = `${esc(longName(choice.device))} isn’t one of your download devices any more.`;
       } else {
         refused.send = true;
-        refusal = "Sending downloads to other devices is off for you now.";
+        refusal = "Starting downloads from another device is off for you now.";
       }
       // What happened, and what's left to do.
       rightsNow = null;
