@@ -311,10 +311,10 @@ describe("what plays after an episode played from its download", () => {
     it("from where the page said it got to, watched elsewhere since", async () => {
       expect(await at({ fromMs: 20_000 })).toBe(20);
     });
-    it("from this device's unsent play where that's later", async () => {
+    it("from this device's unsent play, the newest it did", async () => {
       expect(await at({ fromMs: 10_000 }, [unsent(15_000)])).toBe(15);
       cleanup();
-      expect(await at({ fromMs: 2_000 }, [unsent(1_000)])).toBe(2);
+      expect(await at({ fromMs: 20_000 }, [unsent(3_000)])).toBe(3);
     });
     it("from where it got to when kept, where that's later", async () => {
       expect(await at({})).toBe(5);
