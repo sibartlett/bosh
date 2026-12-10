@@ -157,11 +157,11 @@ export function SeesPanel(props: { profile: string; name: string; base: string; 
             <Lines lines={ours} where={where} onGo={going} />
             {within && <Within main={within.name} lines={within.lines.filter((line) => !canDo(line))} />}
             {(does.length > 0 || within?.lines.some(canDo)) && (
-              <div className="flex flex-col gap-2 border-t border-line pt-4">
+              <div role="group" aria-labelledby={`${id}-can`} className="flex flex-col gap-2 border-t border-line pt-4">
                 <h3 id={`${id}-can`} className="text-sm font-semibold text-ink">
                   {t("sees.canDo", { name })}
                 </h3>
-                <Lines lines={does} where={where} onGo={going} labelledBy={`${id}-can`} />
+                {does.length > 0 && <Lines lines={does} where={where} onGo={going} />}
                 {within && <Within main={within.name} lines={within.lines.filter(canDo)} />}
               </div>
             )}

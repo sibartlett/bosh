@@ -107,11 +107,23 @@ export function nextBirthday(month: number, year: number, now: Month): { at: Dat
   return { at: new Date(Date.UTC(nextYear, month - 1, 1)), to: age + 1 < AGE_AT_MOST ? age + 1 : null };
 }
 
-/** The highest rating of a system at or under an age; else its youngest. */
+/**
+ * The highest rating of a system at or under an age, else its youngest. Of
+ * several for the same age, the one whose name carries it ("MA15+" over
+ * "M"), else the first listed ("18" over "R18"), as the server picks.
+ */
 export function ratingFor(system: RatingSystem | undefined, age: number): string | null {
   if (!system?.ratings.length) return null;
   const under = system.ratings.filter((r) => r.age <= age);
-  return (under.at(-1) ?? system.ratings[0])?.rating ?? null;
+  const oldest = under.at(-1)?.age;
+  if (oldest === undefined) return system.ratings[0]?.rating ?? null;
+  const at = under.filter((r) => r.age === oldest);
+  return (at.find((r) => namesAge(r.rating, oldest)) ?? at[0])?.rating ?? null;
+}
+
+/** Whether a rating's name carries `age` as a number of its own ("12A", "FSK 16"; not "R"). */
+function namesAge(rating: string, age: number): boolean {
+  return rating.split(/\D+/).includes(String(age));
 }
 
 /** When a birthday's limit next goes up, in words: "10 on March 1, 2027, and the limit ends at 21." */

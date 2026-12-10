@@ -100,6 +100,23 @@ test("an age limit comes down to an age, however it's set", () => {
   expect(nextBirthday(3, 2006, now)).toEqual({ at: new Date(Date.UTC(2027, 2, 1)), to: null });
   expect(ratingFor(systems[0], 13)).toBe("12A");
   expect(ratingFor(systems[0], 0)).toBe("U");
+  // Of several for one age, the one that names it, else the first, as the server picks.
+  const au = {
+    country: "AU",
+    ratings: [
+      { rating: "M", age: 15 },
+      { rating: "MA15+", age: 15 },
+    ],
+  };
+  expect(ratingFor(au, 16)).toBe("MA15+");
+  const gb = {
+    country: "GB",
+    ratings: [
+      { rating: "18", age: 18 },
+      { rating: "R18", age: 18 },
+    ],
+  };
+  expect(ratingFor(gb, 20)).toBe("18");
 });
 
 test("a birthday's age goes up as its month begins in the server's time zone, as the server says it (#223)", async () => {
@@ -308,7 +325,7 @@ test("What Kids sees: the count, the limits in two groups leading to where each 
   await userEvent.click(age);
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Age limit"));
   // What Kids can do: its lines lead to the Can do tab, and their section.
-  const can = within(panel).getByRole("list", { name: "What Kids can do" });
+  const can = within(panel).getByRole("group", { name: "What Kids can do" });
   await userEvent.click(within(can).getByRole("link", { name: /^Downloads on any device\./ }));
   expect(await screen.findByRole("heading", { name: "Playing" })).toBeTruthy();
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Downloads"));
@@ -534,7 +551,7 @@ test("a TV keeps the panel beside every tab, whatever its width", async () => {
   }
 });
 
-test("the main profile's lines come first in each group: what it sees with Sees, what it can do with Can do", async () => {
+test("the main profile's lines sit in their groups: what it sees with Sees, what it can do with Can do", async () => {
   const server = limitsServer(KIDS, {}, { within: { profile: SIMON, name: "Simon", limits: {} } });
   signedIn({
     ...server.routes,
@@ -558,8 +575,7 @@ test("the main profile's lines come first in each group: what it sees with Sees,
   });
   start(kidsPage);
   const panel = await screen.findByRole("complementary", { name: "Kids's limits, in short" });
-  const can = await within(panel).findByRole("list", { name: "What Kids can do" });
-  const group = can.parentElement as HTMLElement;
+  const group = await within(panel).findByRole("group", { name: "What Kids can do" });
   expect(within(group).getByText("Only copies that play as they are.")).toBeTruthy();
   expect(within(group).queryByText("Works rated up to 15 in the UK.")).toBeNull();
   expect(within(panel).getByText("Works rated up to 15 in the UK.")).toBeTruthy();

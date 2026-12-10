@@ -84,6 +84,8 @@ const partOf: Record<string, Part> = {
  */
 const refusedAway = new Map<string, { part: Part | null; error: unknown; at: number }>();
 const REFUSED_FOR = 60_000;
+/** The editors shown, told of a refusal from a tab that had gone. */
+const refusedHeard = new Set<(profile: string) => void>();
 const seesParts: Part[] = ["libraries", "age", "labels"];
 
 /** The editor's tab, given its profile's id and name; `admin` says who's setting them. */
@@ -155,8 +157,17 @@ function Editor(props: {
   useEffect(() => {
     shown.current = true;
     refusedAway.delete(props.profile);
+    // One refused after this tab was drawn.
+    const heard = (profile: string) => {
+      const away = refusedAway.get(profile);
+      if (profile !== props.profile || !away) return;
+      refusedAway.delete(profile);
+      setFailedAt(away);
+    };
+    refusedHeard.add(heard);
     return () => {
       shown.current = false;
+      refusedHeard.delete(heard);
     };
   }, [props.profile]);
   // A part on the other tab: said above this one's.
@@ -197,7 +208,10 @@ function Editor(props: {
       const field = error instanceof Failure ? Object.keys(error.fields)[0] : undefined;
       const at = { part: (field && partOf[field]) || (aboutFields(error) ? part : null), error };
       if (shown.current) setFailedAt(at);
-      else refusedAway.set(props.profile, { ...at, at: Date.now() });
+      else {
+        refusedAway.set(props.profile, { ...at, at: Date.now() });
+        refusedHeard.forEach((heard) => heard(props.profile));
+      }
     },
     onSettled: () => {
       waiting.current -= 1;
@@ -242,7 +256,7 @@ function Editor(props: {
           mainEditing={!props.admin}
         />
       )}
-      {failedAt && !onThisTab(failedAt.part) && <Problem error={asError(failedAt.error)} />}
+      {failedAt && !onThisTab(failedAt.part) && <Problem error={refusal(failedAt.error)} />}
       {props.tab === "sees" ? (
         <>
           <LibrariesPart
@@ -329,6 +343,12 @@ function Editor(props: {
       )}
     </div>
   );
+}
+
+/** A refusal, with its field's own words where it has them. */
+function refusal(error: unknown): Error {
+  const said = error instanceof Failure ? Object.values(error.fields)[0] : undefined;
+  return said ? new Error(said) : asError(error);
 }
 
 /** "Priya's own limits are as far as Mila can go." */
