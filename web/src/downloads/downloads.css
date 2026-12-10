@@ -116,6 +116,13 @@
   padding: 12px;
   overflow: auto;
 }
+/* On a phone it's the sheet from the bottom, the window's width. */
+@media (max-width: 680px) {
+  .dl-menu {
+    width: auto;
+    max-height: 85dvh;
+  }
+}
 .dl-menu .menu-top {
   display: flex;
   align-items: center;
@@ -367,10 +374,12 @@
 /* On a TV the menu is a panel in the middle of the screen, as a dialog is,
    so the remote's arrows stay inside it. */
 .tv .dl-menu {
+  position: fixed;
   inset: 0;
   margin: auto;
   width: min(440px, calc(100vw - 48px));
   height: fit-content;
+  max-height: calc(100dvh - 48px);
 }
 
 /* ---------- The Downloads page ---------- */
