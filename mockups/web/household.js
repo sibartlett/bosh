@@ -169,7 +169,8 @@
     // of the account's devices chosen (those added later aren't). Send:
     // Download on one device for another, only those the first allows.
     // Manage: every profile's downloads and the account's devices; never
-    // with an age limit. A new profile downloads on any device, no more.
+    // with a limit on what it sees. A new profile downloads on any device,
+    // no more.
     dlTo: "any",
     dlSend: false,
     dlManage: false,
@@ -251,7 +252,8 @@
         age: { how: "rating", country: "United Kingdom", rating: "15" },
         hide: ["Too sad"],
         record: true,
-        // Robin downloads on the family's MacBook and Robin's own iPad only.
+        // Robin downloads on the family's MacBook and Robin's own iPad only,
+        // and in Swiftfin on the iPad.
         dlTo: ["mac", "ipad", "swiftfin-ipad"],
         offlineDays: 7,
       }),
@@ -726,7 +728,7 @@
   // What a profile may do with downloads (accounts.md → Downloads): the
   // device in use ("off", "any", or the chosen devices' ids), sending to
   // another, managing everyone's. The main profile, and an administrator,
-  // always has all three; managing never goes with an age limit.
+  // always has all three; managing never goes with a viewing limit.
   // Where a profile downloads, with a chosen list of none read as off.
   const dlToOf = (l) => (Array.isArray(l.dlTo) && !l.dlTo.length ? "off" : l.dlTo);
   // Any limit on what a profile sees (an age, libraries, labels) bars
@@ -992,21 +994,20 @@
         .join("")}</ul>`;
     const radio = (v, t, small) =>
       `<label><input type="radio" name="lim-dl-to" value="${v}"${(v === "some" ? some : to === v) ? " checked" : ""}${held ? " disabled" : ""}><span>${t}${small ? `<small>${small}</small>` : ""}</span></label>`;
+    // With no device that keeps downloads yet, a line says so in the
+    // list's place; the apps still follow it.
+    const boshList = list.filter((d) => !d.app);
+    const appList = list.filter((d) => d.app);
     const devs = some
-      ? list.length
-        ? `${devList(
-            list.filter((d) => !d.app),
-            `Devices ${name} downloads to`,
-          )}${
-            list.some((d) => d.app)
-              ? `<p class="lim-dl-apps-h" id="lim-dl-apps-h">Apps</p>${devList(
-                  list.filter((d) => d.app),
-                  "",
-                  "lim-dl-apps-h",
-                )}`
-              : ""
-          }${to.length ? "" : `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>`}`
-        : `<p class="hint">None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.</p>`
+      ? `${
+          boshList.length
+            ? devList(boshList, `Devices ${name} downloads to`)
+            : `<p class="hint">None of the account’s devices keeps downloads yet. Each one shows here once Bosh opens on it.</p>`
+        }${
+          appList.length
+            ? `<p class="lim-dl-apps-h" id="lim-dl-apps-h">Apps</p>${devList(appList, "", "lim-dl-apps-h")}`
+            : ""
+        }${list.length && !to.length ? `<p class="hint is-caution" id="lim-dl-none">None chosen, so ${name} can’t download.</p>` : ""}`
       : "";
     // A main profile manages even with limits: its other profiles'
     // downloads are within its own, so nothing shows past them.

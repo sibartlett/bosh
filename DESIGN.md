@@ -2036,7 +2036,7 @@ there." when all are this profile's, "Its 6 downloads end, all Robin’s,
 and go…" when none are; then "If Bosh opens there again, it's added as
 a new device.", and, for each profile that downloads only on chosen
 devices among them this one, what it's left with: "Robin then downloads
-only on MacBook Pro." (or "…nowhere, until Simon chooses a device."),
+only on MacBook Pro and Swiftfin on iPad." (or "…nowhere, until Simon chooses a device."),
 as the device comes back new, on nobody's list. Cancel and a filled
 danger **Remove device**. It counts every profile's whether Mine or
 Everyone is showing.
@@ -2429,7 +2429,7 @@ neither sends nor manages.
   the PIN of a profile without an age limit clears it, as there's then
   nothing for it to hold to.
 - **What Robin sees** says them in one line, with the download icon:
-  "Downloads on MacBook Pro and iPad only.", "Downloads on any device,
+  "Downloads on MacBook Pro, iPad and Swiftfin on iPad only.", "Downloads on any device,
   and starts them from another device. Manages everyone’s downloads."
   (Alex), "No downloads." (Kids).
 
@@ -2439,7 +2439,8 @@ Refused); Downloads shows its own, with Mine or Everyone, Rename, Remove
 device and Remove downloads once watched only for a profile that
 manages. The mockup's household: Simon is the main profile (all three);
 Alex was given sending and managing; Robin, rated 15, downloads on the
-MacBook and the iPad only; Kids has downloads off.
+MacBook and the iPad only, and in Swiftfin on the iPad; Kids has
+downloads off.
 
 ### Shown once
 
