@@ -452,10 +452,6 @@
     margin: -12px -8px;
   }
 }
-/* Focus starts on the title: its ring only from the keyboard or a remote. */
-.dl-menu .menu-top h2:focus:not(:focus-visible) {
-  outline: none;
-}
 /* Download to another device: a secondary button under a rule, apart from the rows. */
 .dl-another {
   margin-top: 4px;

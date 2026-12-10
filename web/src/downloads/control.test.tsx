@@ -335,6 +335,34 @@ describe("a film's Download menu", () => {
     );
   });
 
+  test("saved from the menu's Rename, the name is sent and focus is back on the Download control", async () => {
+    const sent = signedIn([download("x1", MAC, "on_device"), download("x2", OLD_MAC, "on_device")], {
+      "GET /api/v1/devices": () => ({
+        status: 200,
+        body: { devices: twins, may_send: true, may_manage: true, chosen: [] },
+      }),
+      "PATCH /api/v1/devices/d-mac-old": () => ({
+        status: 200,
+        body: { ...twins[1]!, name: "Old Mac" },
+      }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On 2 devices: Tenet" }));
+    const menu = await screen.findByRole("dialog", { name: "On 2 devices: Tenet" });
+    await user.click(within(menu).getByRole("button", { name: /^Rename Mac · Bosh app \(2nd/ }));
+    const dialog = await screen.findByRole("dialog", { name: /^Rename Mac/ });
+    await user.clear(within(dialog).getByLabelText("Name"));
+    await user.type(within(dialog).getByLabelText("Name"), "Old Mac");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await vi.waitFor(() =>
+      expect(sent.find((s) => s.route === "PATCH /api/v1/devices/d-mac-old")?.body).toEqual({ name: "Old Mac" }),
+    );
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "On 2 devices: Tenet" })),
+    );
+  });
+
   test("on one other device it says that device's short name, and with every device taken there's no Download to another device", async () => {
     const devices = [twins[0]!, twins[2]!];
     signedIn([download("x1", MAC, "on_device"), download("x2", IPAD, "on_device")], {}, devices);

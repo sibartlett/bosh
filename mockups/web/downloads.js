@@ -1394,26 +1394,27 @@
     );
     document.getElementById("dl-rename-name").select();
   }
+  // Back to where Rename was: ⋯, the page's Rename, or the Download menu's button (the menu closed for the dialog).
+  const backFromRename = (id) =>
+    (
+      document.querySelector(`[popovertarget="dl-more-${id}"]`) ??
+      [...document.querySelectorAll(`[data-dl-rename="${id}"]`)].find((el) => el.checkVisibility()) ??
+      trigger
+    )?.focus();
   const renamed = (id, name, dialog) => {
     const d = devices[id];
     const before = longName(id);
     const next = name && name !== d.name ? name : undefined;
     dialog.close();
-    // Unchanged: back to where Rename was, as below.
     if (next === d.named) {
-      setTimeout(() => (document.querySelector(`[popovertarget="dl-more-${id}"]`) ?? trigger)?.focus());
+      setTimeout(() => backFromRename(id));
       return;
     }
     if (next) d.named = next;
     else delete d.named;
     setTimeout(() => {
       redraw(d.named ? `${before} is now ${d.named}.` : `${before} has its own name again.`, "");
-      // Back to where Rename was: ⋯, the page's Rename, or the Download menu's button (the menu closed for the dialog).
-      (
-        document.querySelector(`[popovertarget="dl-more-${id}"]`) ??
-        [...document.querySelectorAll(`[data-dl-rename="${id}"]`)].find((el) => el.checkVisibility()) ??
-        trigger
-      )?.focus();
+      backFromRename(id);
     });
   };
   document.addEventListener("click", (e) => {
