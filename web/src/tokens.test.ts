@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { declarations } from "./declarations";
+import { declarations } from "./sourceChecks";
 
 const tokens = readFileSync(fileURLToPath(import.meta.url).replace(/tokens\.test\.ts$/, "tokens.css"), "utf8");
 

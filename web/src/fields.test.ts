@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
-import { declarations } from "./declarations";
+import { declarations, tags } from "./sourceChecks";
 
 const src = join(fileURLToPath(import.meta.url), "..");
 const html = readFileSync(join(src, "../index.html"), "utf8");
@@ -73,11 +73,12 @@ test("a page's stylesheet that sizes a field keeps it 16px at least on a touch s
   );
   expect(sized.length).toBeGreaterThan(5);
   for (const { file, found, at, within, property, value } of sized) {
-    // The size alone: a `font` shorthand's line height, after its slash, isn't one.
-    const size = value.replace(/\s*\/\s*\S+/, "");
-    const px = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s|$)/.exec(size);
+    // A plain length, outside any function, and not a `font` shorthand's line height (after its slash).
+    let top = value;
+    while (/\([^()]*\)/.test(top)) top = top.replace(/[\w-]*\([^()]*\)/g, " ");
+    const px = /(?:^|\s)(\d+(?:\.\d+)?)px(?:\s|$)/.exec(top.replace(/\s*\/\s*\S+/, ""));
     const large = px && Number(px[1]) >= 16;
-    const kept = size.includes("max(var(--field-text-min),");
+    const kept = value.includes("max(var(--field-text-min),");
     // `font: inherit` takes the parent's size, so a `font-size` with the floor follows it.
     const floored =
       value === "inherit" &&
@@ -92,24 +93,34 @@ test("a page's stylesheet that sizes a field keeps it 16px at least on a touch s
   }
 });
 
-test("a field sized from its parent's classes says it's important, or the floor would win", () => {
-  // The floor is outside the layers, so it beats a utility such as
-  // `[&_input]:text-[32px]` (Quick Connect's code); an important one still wins.
-  const sources = readdirSync(src, { recursive: true, encoding: "utf8" }).filter(
-    (name) => name.endsWith(".tsx") && !name.endsWith(".test.tsx"),
-  );
-  const sizedFromParent = sources.flatMap((name) =>
-    [
-      ...readFileSync(join(src, name), "utf8").matchAll(
-        /\[&[^\]\s"]*(?:input|select|textarea)[^\]\s"]*\]:text-[^\s"`]+/g,
-      ),
-    ]
-      .map((m) => [name, m[0]] as const)
-      // A colour, not a size.
-      .filter(([, cls]) =>
-        /:text-(?:\[[\d.]+(?:px|rem|em)\]|2xs|xs|sm|base|md|lg|subheading|heading|title|display)!?$/.test(cls),
-      ),
-  );
-  expect(sizedFromParent.length).toBeGreaterThan(0);
-  for (const [name, cls] of sizedFromParent) expect(cls.endsWith("!"), `${name}: ${cls}`).toBe(true);
+/** The client's own source, tests aside, by its path in src. */
+const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
+  .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith(".d.ts"))
+  .map((name) => [name, readFileSync(join(src, name), "utf8")] as const);
+/** A size utility, with any variants and line height: `[&_input]:sm:text-[32px]/6!`. */
+const sizeUtility =
+  /^((?:[^\s:]+:)*)text-(2xs|xs|sm|base|md|lg|subheading|heading|title|display|\[(?:length:[^\]]+|[\d.]+(?:px|rem|em))\])(?:\/[\w.[\]-]+)?(!?)$/;
+/** Each class-like word in some source text. */
+const words = (text: string) => text.split(/[\s"'`{}()]+/);
+
+test("a field sized by a utility the floor doesn't repeat says it's important, or the floor would win", () => {
+  // The floor is outside the layers, so it beats any layered utility; it
+  // gives back the type scale's own steps (text-sm … text-lg) alone. Any
+  // other size on a field, or on its parent for its fields
+  // (`[&_input]:text-[32px]`, Quick Connect's code), has to be important.
+  const sized: (readonly [string, string])[] = [];
+  for (const [name, text] of sources) {
+    for (const word of words(text)) {
+      const m = sizeUtility.exec(word);
+      if (m && /(?:input|select|textarea|^\*:|\[&>\*\]|\[&_\*\])/.test(m[1] ?? "")) sized.push([name, word]);
+    }
+    if (!name.endsWith(".tsx")) continue;
+    for (const tag of ["input", "select", "textarea"].flatMap((field) => tags(text, field)))
+      for (const word of words(tag)) {
+        const m = sizeUtility.exec(word);
+        if (m && (m[1] || !/^(?:2xs|xs|sm|base|md|lg)$/.test(m[2] ?? ""))) sized.push([name, word]);
+      }
+  }
+  expect(sized.length).toBeGreaterThan(0);
+  for (const [name, word] of sized) expect(word.endsWith("!"), `${name}: ${word}`).toBe(true);
 });

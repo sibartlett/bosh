@@ -14,7 +14,7 @@ export default [
       "src/testing.tsx",
       "src/*/testing.ts",
       "src/testSetup.ts",
-      "src/declarations.ts",
+      "src/sourceChecks.ts",
     ],
     languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } },
     linterOptions: { reportUnusedDisableDirectives: "error" },
