@@ -519,6 +519,7 @@ fn show(track: &MediaStream, theirs: bool, input: &Input<'_>, has_video: bool, a
     let streaming = !as_it_is || input.asked == Some(Asked::Stream);
     if text
         && named
+        && has_video
         && streams
         && input.converter.text_subtitles
         && input.asked != Some(Asked::Direct)

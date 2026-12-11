@@ -588,6 +588,9 @@ struct Showable {
     burn_pictures: bool,
     /// fMP4 segments, as well as MPEG-TS ones.
     fmp4: bool,
+    /// A stream at all, as the profile's limits allow: text named in its
+    /// playlist.
+    streams: bool,
 }
 
 /// What the transcoder running now could do, for a profile whose limits
@@ -605,6 +608,7 @@ fn showable(jellyfin: &Jellyfin, conversion: bool) -> Showable {
             && caps.subtitle_burn_image
             && settings.picture_subtitles == playback::PictureSubtitles::Burn,
         fmp4: caps.fmp4_segments,
+        streams: conversion,
     }
 }
 
@@ -630,10 +634,11 @@ fn deliver_subtitles(
     let shown = played.subtitles.as_ref();
     let source_id = source.id.clone();
     let url = |index: i64| format!("/Videos/{}/{source_id}/Subtitles/{index}/0/Stream.vtt", hex(work));
-    let streams = profile.hls.as_ref().is_some_and(|hls| {
-        hls.segments.contains(&playback::profile::Segments::Ts)
-            || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
-    });
+    let streams = showable.streams
+        && profile.hls.as_ref().is_some_and(|hls| {
+            hls.segments.contains(&playback::profile::Segments::Ts)
+                || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
+        });
     let names = profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
     for stream in source.media_streams.iter_mut().filter(|s| s.kind == "Subtitle") {
         let text = stream.is_text_subtitle_stream;

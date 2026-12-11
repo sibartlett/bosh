@@ -1544,8 +1544,9 @@ which its SDKs are generated from):
   the image playlist, and what answers `404`); and its player's: the
   bitrate test, `PlaybackInfo` with each of its players' profiles and a
   subtitle track (a file's own shown from the file, a file beside it and a
-  file's own text beside the stream, read at its `DeliveryUrl`, and text
-  drawn in for AVPlayer), its reports, and `/MediaSegments`;
+  file's own text beside the stream, read at its `DeliveryUrl`, the tracks
+  not chosen beside it too, and text named in the stream's playlist for
+  AVPlayer), its reports, and `/MediaSegments`;
 - Swiftfin's and Jellyfin Web's Live TV calls, replayed in CI
   (`crates/jellyfin/tests/it/live_tv.rs`) over a local M3U playlist, its
   XMLTV guide and MPEG-TS feeds: the view and access, channels paged with

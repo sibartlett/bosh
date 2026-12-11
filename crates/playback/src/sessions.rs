@@ -2211,8 +2211,11 @@ impl Playback {
         // The copy's text tracks, any of which is sent beside the stream
         // when asked.
         let first = plans.first().and_then(|(media, _)| *media);
-        let texts: Vec<&MediaStream> =
-            first.map(|m| subtitles::tracks(m).filter(|t| subtitles::is_text(t)).collect()).unwrap_or_default();
+        // Without a transcoder to read them out, none.
+        let texts: Vec<&MediaStream> = first
+            .filter(|_| self.inner.transcoders.current().is_some())
+            .map(|m| subtitles::tracks(m).filter(|t| subtitles::is_text(t)).collect())
+            .unwrap_or_default();
         // Where the transcoder reads each file: for its stream, or the
         // subtitles beside one; and the subtitle file beside it that shows,
         // to read it out or draw it in.
@@ -2262,6 +2265,11 @@ impl Playback {
                 Some(sidecar) => subtitle_file_for_transcoder(source.as_ref(), sidecar, copy.id).await,
                 None => None,
             };
+            // A stream made for a subtitle file beside it that can't be
+            // read: the copy plays without it as it is, tried after.
+            if beside && sidecar.is_some() && subtitle_file.is_none() && candidate.unburned_follows {
+                return Err(NotStarted::NextCopy(Unplayable::SubtitlesUnreadable));
+            }
             // The subtitle files beside it located at once, not one by one.
             let files = futures_util::future::join_all(owns.iter().map(|(_, own)| {
                 let (own, shown_file) = (*own, subtitle_file.clone());
@@ -4264,7 +4272,8 @@ struct Candidate<'a> {
     original_kbps: Option<u32>,
     /// The subtitles asked for by name on the copy (`Session::subtitles_asked`).
     asked: Option<Option<i64>>,
-    /// Its subtitles drawn in are all that converts its video: it's tried
+    /// Its subtitles drawn in are all that converts its video, or those
+    /// named in its stream's playlist all that make it a stream: it's tried
     /// again without them, after every other copy.
     unburned_follows: bool,
 }
@@ -4402,15 +4411,17 @@ fn candidates<'a>(
                 }
             },
         };
-        // Subtitles drawn in that convert video that would play otherwise:
-        // the copy is tried again without them, after every other, should
-        // the conversion not start (a limit, the transcoder).
+        // Subtitles drawn in that convert video that would play otherwise,
+        // or named in a stream's playlist for a file that would play as it
+        // is: the copy is tried again without them, after every other,
+        // should the stream not start (a limit, the transcoder).
         let burned = decision.stream.as_ref().is_some_and(|s| s.subtitle.is_some());
+        let named = decision.stream.is_some() && decision.subtitles.is_some_and(|s| s.delivery == Delivery::Beside);
         let mut unburned_follows = false;
-        if burned
+        if (burned || named)
             && !several
             && let Ok(mut without) = decide(&Input { quality, subtitles: &Wanted::Off, ..input })
-            && !without.method.converts_video()
+            && if burned { !without.method.converts_video() } else { without.method == Method::Direct }
         {
             without.reasons.push(Reason::SubtitlesLeftOut);
             // It plays the file as it is: at no quality of the server's, at
@@ -4770,6 +4781,11 @@ async fn subtitle_file_for_transcoder(source: &dyn Source, sidecar: &str, copy: 
     match source.locate(&sidecar, Reader::Transcoder).await {
         Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
         Ok(_) => None,
+        // One gone since the scan: the next one finds it gone.
+        Err(err @ (SourceError::NotFound | SourceError::Offline(_))) => {
+            tracing::debug!(%copy, "a subtitle file can't be located for the transcoder: {err}");
+            None
+        }
         Err(err) => {
             tracing::warn!(%copy, "a subtitle file can't be located for the transcoder: {err}");
             None

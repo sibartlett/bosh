@@ -537,14 +537,18 @@ Against the Synology unless the results say otherwise.
   with a guide.
 - Do: with Swiftfin's mpv player (the default), play the episode and
   choose each subtitle track in turn, then Off, seek far ahead with the
-  English track on. Switch Swiftfin to AVPlayer (Settings → Video Player)
-  and choose the English track on the movie. Then open the guide, choose
+  English track on. Switch Swiftfin to AVPlayer (Settings → Video Player),
+  play the episode with the English track, then choose the French one in
+  AVPlayer's own menu. Then open the guide, choose
   a program on now, and play it.
 - Pass: each title starts at once, no error after the bitrate test. With
   mpv, the French file shows within a few seconds, the English and PGS
   tracks from the file; choosing another track, or Off, takes no more than
-  a moment's restart. With AVPlayer the English text is drawn into a
-  converted stream. Skip Intro shows only on a title with markers
+  a moment's restart, and the French file none (it's beside the stream
+  already). With AVPlayer the English text shows from the stream's
+  playlist, in time with the picture through a seek, the video copied, not
+  converted; the menu lists both text tracks, and the French shows at
+  once when chosen. Skip Intro shows only on a title with markers
   (CLI-17 checks it). The program
   plays its channel live. Note Swiftfin's version and each player's
   delivery (the stream's details in Swiftfin's info panel).

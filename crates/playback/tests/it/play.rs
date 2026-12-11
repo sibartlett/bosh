@@ -1219,6 +1219,27 @@ async fn a_copy_plays_without_subtitles_drawn_in_when_their_conversion_cant_star
     assert_eq!((played.quality.playing, played.quality.server_choice), (None, None));
 }
 
+/// A player that shows text only as a stream's playlist names it gets a
+/// stream for it, copying the file; when that can't start, the file as
+/// it is without them.
+#[tokio::test]
+async fn text_named_in_a_streams_playlist_makes_a_stream_or_is_left_out() {
+    let named = || DeviceProfile {
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true }),
+        ..plays_it_all()
+    };
+    let s = setup(Some(Fake { max_jobs: 1, ..Fake::new(TOKEN) })).await;
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(named()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(played.method, Method::Remux);
+    assert_eq!(played.subtitles.map(|s| (s.track, s.delivery)), Some((2, Delivery::Beside)));
+    // The transcoder busy: as it is, without them.
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(named()) };
+    let played = s.playback.play(Who { profile: ALEX, device: PHONE }, request).await.unwrap();
+    assert_eq!((played.method, played.subtitles), (Method::Direct, None));
+    assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
+}
+
 #[tokio::test]
 async fn a_track_asked_for_without_its_copy_isnt_kept() {
     let s = setup(Some(Fake::new(TOKEN))).await;
