@@ -350,7 +350,7 @@ impl MediaStream {
             return self.bit_depth;
         }
         let profile = self.profile.as_deref().unwrap_or_default();
-        let hdr = self.dynamic_range() != DynamicRange::Sdr
+        let hdr = self.dynamic_range().is_hdr()
             || matches!(self.color_transfer.as_deref(), Some("smpte2084" | "arib-std-b67"));
         (profile == "Main 10" || (hdr && profile.is_empty())).then_some(10)
     }

@@ -3157,9 +3157,14 @@ mod tests {
     const QSV_VAAPI_DEVICES: &str = "-init_hw_device vaapi=va:/dev/dri/renderD128,driver=iHD -init_hw_device qsv=qs@va";
 
     fn args_string(plan: &Plan, start: u32, end: u32) -> String {
+        args_string_with(plan, None, start, end)
+    }
+
+    /// [`args_string`] for a job whose encoder stands in for the plan's.
+    fn args_string_with(plan: &Plan, encoder: Option<&EncoderInfo>, start: u32, end: u32) -> String {
         let ctx = ArgsContext {
             input: Path::new("/media/movie.mkv"),
-            encoder: None,
+            encoder,
             relative_split_times: true,
             preset: None,
             shader_cache: None,
@@ -4187,16 +4192,7 @@ mod tests {
         (same_size.streams[0].width, same_size.streams[0].height) = (Some(1920), Some(1080));
         for media in [media(DynamicRange::Sdr, None), same_size] {
             let plan = Plan::build(&request(), &media, &ff, None).unwrap();
-            let ctx = ArgsContext {
-                input: Path::new("/media/movie.mkv"),
-                encoder: Some(&ff.caps.encoders[1]),
-                relative_split_times: true,
-                preset: None,
-                shader_cache: None,
-            };
-            let args: Vec<String> =
-                plan.ffmpeg_args(&ctx, 0, 2).iter().map(|a| a.to_string_lossy().into_owned()).collect();
-            let args = args.join(" ");
+            let args = args_string_with(&plan, Some(&ff.caps.encoders[1]), 0, 2);
             assert!(args.contains("-c:v libx264"), "{args}");
             // Nothing of the chip's: neither its decoder nor RGA.
             for chips in ["drm_prime", "-hwaccel rkmpp", "rkmpp=rk", "scale_rkrga", "hwdownload"] {
@@ -4221,9 +4217,7 @@ mod tests {
         let eight = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ff, None).unwrap();
         let v = eight.video.as_ref().unwrap();
         assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Gpu(HwAccel::Rkmpp), Some("rkmpp")));
-        let mut ten = media(DynamicRange::Sdr, None);
-        ten.streams[0].bit_depth = Some(10);
-        let plan = Plan::build(&request(), &ten, &ff, None).unwrap();
+        let plan = Plan::build(&request(), &ten_bit(media(DynamicRange::Sdr, None)), &ff, None).unwrap();
         let v = plan.video.as_ref().unwrap();
         assert_eq!((v.pipeline, v.hw_decode.as_deref()), (Pipeline::Software, None));
         assert_eq!(cpu_decoding(&plan).as_deref(), Some("no start-up test showed RGA bringing hevc10 to memory"));
