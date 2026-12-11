@@ -1606,7 +1606,8 @@ the native apps. Jellyfin's apps only download files as they are
     starts only if its file (guessed as above, never more than the copy's
     own size) would leave the disk above that, and a finished one is taken
     only if it does. While it waits, Activity → Tasks says what for
-    (`disk_space`, or `space_for_downloads` for the budget). A file the
+    (`disk_space`, or `space_for_downloads` for the budget), and it keeps
+    its class: a download someone sits waiting for stays in Waiting. A file the
     disk can't hold even with every other converted file gone would wait
     for good, holding its person's turn: once that has lasted a day, it
     fails (`no_room`), and the person's next goes ahead.

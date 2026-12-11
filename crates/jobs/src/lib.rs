@@ -152,6 +152,10 @@ pub enum Done {
     /// to ask), and goes on from its checkpoint after this long, as
     /// upkeep: [`Done::After`], keeping the checkpoint.
     Held(Duration),
+    /// [`Done::Held`], keeping its class: what it was queued for still
+    /// waits as much as it did (a download someone asked for, waiting for
+    /// room on a disk).
+    HeldInClass(Duration),
     /// It stopped to let work it was holding up go first (a scan of the
     /// disk it reads), and goes on after this long, keeping its class:
     /// what it was queued for still waits as much as it did.
@@ -320,7 +324,8 @@ impl JobCx {
         self.report().nothing = true;
     }
 
-    /// Says what the run waits for, when it ends [`Done::Held`]: a short
+    /// Says what the run waits for, when it ends [`Done::Held`] or
+    /// [`Done::HeldInClass`]: a short
     /// name (`plex`, `sign_in`, `files`) for History to say "waiting for
     /// …". Lowercase letters, digits and underscores, 40 at most; any other
     /// is kept as none.
@@ -582,7 +587,8 @@ impl Jobs {
     }
 
     /// Lets every job of `kind` (for `subject`, if given) waiting out its
-    /// [`Done::After`] or [`Done::Held`] run without that wait, as when
+    /// [`Done::After`], [`Done::Held`] or [`Done::HeldInClass`] run without
+    /// that wait, as when
     /// what it waited for has come. One waiting out a failure keeps its
     /// wait, and its class stays. One running isn't run again if its run
     /// finishes (queue it for that), but if the run ends waiting, it runs
@@ -755,7 +761,7 @@ impl Jobs {
                 // not stopped by the queue.
                 Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, None),
                 Ok(Done::Stopped) => (Outcome::Stopped, None),
-                Ok(Done::Held(_)) => (Outcome::Waiting, None),
+                Ok(Done::Held(_) | Done::HeldInClass(_)) => (Outcome::Waiting, None),
                 Err(err) if !ended.failed_for_good() => (Outcome::Failed, Some(err.message.clone())),
                 // Queued again while it ran, it isn't given up on: it runs
                 // again.
@@ -1504,7 +1510,9 @@ impl Jobs {
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
             Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, false).await,
             Ok(Done::Held(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, true).await,
-            Ok(Done::GaveWay(delay)) => store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await,
+            Ok(Done::GaveWay(delay) | Done::HeldInClass(delay)) => {
+                store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await
+            }
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
                 if !ended.failed_for_good() {

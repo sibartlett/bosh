@@ -313,12 +313,13 @@ impl Downloads {
     }
 
     /// The conversion waits for room, `why` (`disk_space`, or
-    /// `space_for_downloads` for the budget), and looks again later: History
+    /// `space_for_downloads` for the budget), and looks again later in its
+    /// class, so a download someone waits for still comes first: History
     /// says what it waits for.
     fn waits(&self, job: &JobCx, file: Uuid, why: &str) -> Done {
         tracing::info!(%file, why, "a converted download waits for room");
         job.waiting_for(why);
-        Done::Held(WAIT_FOR_ROOM)
+        Done::HeldInClass(WAIT_FOR_ROOM)
     }
 
     /// Whether the data folder's disk can't hold a file of about `bytes`

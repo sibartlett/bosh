@@ -363,8 +363,9 @@ pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64, keep_che
     Ok(())
 }
 
-/// A job gave way to other work: it goes on at `not_before` (at once if
-/// queued again or hurried meanwhile), keeping its class and checkpoint.
+/// A job gave way to other work, or is held keeping its class: it goes on
+/// at `not_before` (at once if queued again or hurried meanwhile), keeping
+/// its class and checkpoint.
 /// Not a failure: one before it is forgotten, as with [`after`].
 pub(crate) async fn gave_way(db: &Db, id: Uuid, not_before: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
