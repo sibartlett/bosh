@@ -131,22 +131,32 @@ function imported(file: string, from: string): string | undefined {
   return [`${path}.ts`, `${path}.tsx`, `${path}/index.ts`, `${path}/index.tsx`].find((name) => sourceOf.has(name));
 }
 
-/** The names `text` imports or re-exports from the client's own files, each to its file and its name there. */
-function importsOf(file: string): Map<string, { file: string; name: string }> {
-  const found = new Map<string, { file: string; name: string }>();
-  for (const m of (sourceOf.get(file) ?? "").matchAll(
-    /\b(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*"(\.[^"]*)"/g,
+/** The names `file` imports or re-exports from the client's own files, each to its file and its name there; `*` for an `export *`'s files. */
+const importsRead = new Map<string, Map<string, { file: string; name: string }[]>>();
+function importsOf(file: string): Map<string, { file: string; name: string }[]> {
+  const known = importsRead.get(file);
+  if (known) return known;
+  const found = new Map<string, { file: string; name: string }[]>();
+  const add = (as: string, to: { file: string; name: string }) => found.set(as, [...(found.get(as) ?? []), to]);
+  const text = (sourceOf.get(file) ?? "").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, "");
+  for (const m of text.matchAll(
+    /\b(?:import|export)\s+(?:type\s+)?(?:\w+\s*,\s*)?(?:\{([^}]*)\}|\*)\s*from\s*["'](\.[^"']*)["']/g,
   )) {
     const target = imported(file, m[2]!);
     if (!target) continue;
-    for (const part of m[1]!.split(",")) {
+    if (m[1] === undefined) {
+      add("*", { file: target, name: "*" });
+      continue;
+    }
+    for (const part of m[1].split(",")) {
       const [name, as] = part
         .replace(/^\s*type\s+/, "")
         .trim()
         .split(/\s+as\s+/);
-      if (name) found.set(as ?? name, { file: target, name });
+      if (name) add(as ?? name, { file: target, name });
     }
   }
+  importsRead.set(file, found);
   return found;
 }
 
@@ -162,8 +172,12 @@ function constant(file: string, name: string, depth = 0): string | undefined {
     const handing = [...fileConstants.values()].filter((found) => found.has(name));
     return handing.length === 1 ? handing[0]!.get(name) : undefined;
   }
-  const from = importsOf(file).get(name);
-  return from && constant(from.file, from.name, depth + 1);
+  const from = importsOf(file);
+  for (const at of [...(from.get(name) ?? []), ...(from.get("*") ?? []).map((all) => ({ ...all, name }))]) {
+    const found = constant(at.file, at.name, depth + 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 /** The classes a field's tag in `file` has, its constants' included: `className={cx(controlClass, "…")}`. */
@@ -193,7 +207,7 @@ function handingOn(): { component: string; prop: string }[] {
         ...text
           .slice(0, at)
           .matchAll(
-            /\b(?:function ([A-Z]\w*)|const ([A-Z]\w*)\b[^=\n]*=\s*(?:(?:forwardRef|memo)\(\s*)?(?:async\s*)?(?:<[^>]*>\s*)?(?:\([^)]*\)[^=]*=>|function\b))/g,
+            /\b(?:function ([A-Z]\w*)|const ([A-Z]\w*)\b(?::[^\n]*?)?\s=\s*(?:(?:forwardRef|memo)\(\s*)?(?:async\s*)?(?:<[^>]*>\s*)?(?:\([^)]*\)[^=;\n]*=>|function\b))/g,
           ),
       ];
       const last = declared.at(-1);

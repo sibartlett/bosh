@@ -13,6 +13,7 @@ beforeEach(() => {
 afterEach(() => {
   forgetWorkerMessages();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, "serviceWorker");
 });
 
@@ -66,7 +67,6 @@ describe("the service worker's messages", () => {
     send({ type: "filed" });
     expect(after).toHaveBeenCalledTimes(1);
     expect(logged).toHaveBeenCalledTimes(1);
-    logged.mockRestore();
   });
 
   it("does nothing where there's no worker", () => {
