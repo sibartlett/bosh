@@ -45,14 +45,7 @@ import {
 import { QueuePanel } from "./player/QueuePanel";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
-import {
-  loadStyle,
-  pipCueSize,
-  saveStyle,
-  SPEEDS,
-  speedLabel,
-  type SubtitleStyle,
-} from "./player/prefs";
+import { loadStyle, pipCueSize, saveStyle, SPEEDS, speedLabel, type SubtitleStyle } from "./player/prefs";
 import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
