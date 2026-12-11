@@ -1317,19 +1317,21 @@ async fn end_what_ratings_keep_out(
     }
 }
 
-/// Tells Jellyfin apps of each library the web client's events say
-/// changed (a library's settings, or its collections), as `LibraryChanged`.
+/// Tells Jellyfin apps what changed in each library the web client's
+/// events say may have (its collections changed, or only its rows moved),
+/// as `LibraryChanged`, when the catalog counted a change there.
 async fn tell_jellyfin_library_changes(
     mut changes: tokio::sync::broadcast::Receiver<uuid::Uuid>,
     jellyfin: jellyfin::Jellyfin,
 ) {
+    use tokio::sync::broadcast::error::RecvError;
     loop {
         match changes.recv().await {
-            Ok(library) => jellyfin.library_changed(library),
-            Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
-                tracing::warn!("{missed} libraries' changes weren't told to Jellyfin apps");
+            Ok(library) => jellyfin.library_may_have_changed(library),
+            Err(RecvError::Lagged(missed)) => {
+                tracing::warn!("{missed} libraries' changes weren't told to Jellyfin apps")
             }
-            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+            Err(RecvError::Closed) => return,
         }
     }
 }

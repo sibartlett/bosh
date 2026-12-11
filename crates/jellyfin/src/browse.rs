@@ -318,16 +318,18 @@ async fn works_query(
     }
     // `IsKids`, `IsNews` and `IsSports` keep works with a genre the guide
     // would call a program of that kind by ("Kids", "Children's").
-    for (flag, kind) in KIND_FLAGS {
-        if q.flag(flag) != Some(true) {
-            continue;
-        }
+    let asked: Vec<live::Kind> =
+        KIND_FLAGS.iter().filter(|(flag, _)| q.flag(flag) == Some(true)).map(|(_, kind)| *kind).collect();
+    if !asked.is_empty() {
         let all = jellyfin.inner.catalog.tag_names(&caller.limits.access, "genre").await?;
-        let named: Vec<String> = all.into_iter().filter(|g| kind.of_categories(std::slice::from_ref(g))).collect();
-        if named.is_empty() {
-            return Ok(None);
+        for kind in asked {
+            let named: Vec<String> =
+                all.iter().filter(|g| kind.of_categories(std::slice::from_ref(*g))).cloned().collect();
+            if named.is_empty() {
+                return Ok(None);
+            }
+            genres.push(named);
         }
-        genres.push(named);
     }
     match parent {
         Some(Parent::Genre(genre)) => genres.push(vec![genre.clone()]),

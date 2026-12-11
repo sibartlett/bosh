@@ -212,6 +212,17 @@ enum Next {
     Close(u16, &'static str),
 }
 
+impl Next {
+    /// What it says, if it says anything.
+    fn texts(self) -> Vec<String> {
+        match self {
+            Self::Say(text) => vec![text],
+            Self::SayEach(texts) => texts,
+            Self::Carry | Self::Close(..) => Vec::new(),
+        }
+    }
+}
+
 /// What a silent socket is due: nothing, a reminder, or closing.
 #[derive(Debug, PartialEq, Eq)]
 enum Silence {
@@ -325,7 +336,7 @@ impl Socket {
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
                 change = libraries.recv() => match change {
-                    Ok(library) => self.library_changed(library).await,
+                    Ok((library, only_changed)) => self.library_changed(library, only_changed).await,
                     // Libraries' changes missed: each library it sees where
                     // something changed since it was last told of it is
                     // told what, and what's still waiting has nothing more
@@ -590,11 +601,12 @@ impl Socket {
     /// since it was last told of the library (or since it opened), new
     /// ones as added, at most [`CHANGED_AT_MOST`]. With none found, more
     /// than that, any that left it, or a collection of it changed, the
-    /// library itself is updated too, so apps read it again.
-    async fn library_changed(&mut self, library: Uuid) -> Next {
+    /// library itself is updated too, so apps read it again; with
+    /// `only_changed`, nothing when nothing changed.
+    async fn library_changed(&mut self, library: Uuid, only_changed: bool) -> Next {
         match self.jellyfin.inner.catalog.libraries_seen(&self.limits.access).await {
             Ok(seen) if seen.iter().any(|l| l.id == library) => {
-                self.tell_library(library, false).await.map_or(Next::Carry, Next::Say)
+                self.tell_library(library, only_changed).await.map_or(Next::Carry, Next::Say)
             }
             Ok(_) => Next::Carry,
             Err(err) => {
@@ -658,15 +670,11 @@ impl Socket {
     /// Catching up again where it failed last time ([`Socket::data_owed`]).
     async fn catch_up_owed(&mut self) -> Next {
         let mut said = Vec::new();
-        if self.libraries_owed
-            && let Next::SayEach(texts) = self.libraries_missed().await
-        {
-            said.extend(texts);
+        if self.libraries_owed {
+            said.extend(self.libraries_missed().await.texts());
         }
-        if self.data_owed
-            && let Next::Say(text) = self.data_missed().await
-        {
-            said.push(text);
+        if self.data_owed {
+            said.extend(self.data_missed().await.texts());
         }
         if said.is_empty() { Next::Carry } else { Next::SayEach(said) }
     }
