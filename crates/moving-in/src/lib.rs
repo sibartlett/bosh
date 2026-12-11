@@ -247,6 +247,8 @@ struct Unended {
     id: Uuid,
     /// Whether stopping it forgets the sign-in: not for a run never queued.
     forget: bool,
+    /// The sign-in's generation as it failed: a sign-in since is kept.
+    generation: u64,
 }
 
 /// What [`MovingIn::on_looked`] is told with: for tests.
@@ -1110,7 +1112,10 @@ impl MovingIn {
         }
         match &result {
             Ok(_) => self.settled(id),
-            Err(_) if why == FAILED => *self.unended() = Some(Unended { id, forget }),
+            Err(_) if why == FAILED => {
+                let generation = self.session().generation;
+                *self.unended() = Some(Unended { id, forget, generation });
+            }
             Err(_) => {}
         }
         result
@@ -1165,7 +1170,8 @@ impl MovingIn {
             if *self.unended() != Some(unended) {
                 return Ok(());
             }
-            self.stop_held(unended.id, FAILED, unended.forget).await
+            let forget = unended.forget && self.session().generation == unended.generation;
+            self.stop_held(unended.id, FAILED, forget).await
         };
         self.ended_failed(unended.id, stopped, true)
     }
@@ -1409,7 +1415,9 @@ impl MovingIn {
     /// Stops run `id` if it's the one running, as Stop does (Activity →
     /// Tasks cancels the move's job so); its jobs waiting go.
     pub async fn stop_run(&self, id: Uuid) -> Result<(), MoveError> {
-        if !self.stop_as(id, "stopped", true).await? {
+        // A failed move whose stop couldn't be saved stops as failed.
+        let why = if self.unended().is_some_and(|u| u.id == id) { FAILED } else { "stopped" };
+        if !self.stop_as(id, why, true).await? {
             return Ok(());
         }
         if let Some(jobs) = self.inner.jobs.get() {
@@ -1430,6 +1438,8 @@ impl MovingIn {
     /// Home's line about the move for `profile`: an administrator's, while
     /// it runs; a profile's whose history is coming, one quiet line.
     pub async fn home_line(&self, profile: Uuid, admin: bool) -> Result<Option<HomeLine>, MoveError> {
+        // A failed move whose stop still can't be saved shows as running.
+        let _ = self.settle().await;
         let Some(run) = self.inner.store.latest().await? else { return Ok(None) };
         if run.state != store::RUNNING {
             return Ok(None);

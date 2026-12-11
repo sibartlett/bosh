@@ -2230,8 +2230,9 @@ async fn a_move_that_gave_up_unsaved_stops_when_next_read() {
     assert!(!state.signed_in, "a failed move forgets the sign-in");
 }
 
-/// A failed move Stop stops, its own stop unsaved, is picked up by Move in
-/// again and goes on: not stopped again as failed as the move is read.
+/// A failed move whose own stop wasn't saved, stopped by Stop, says it
+/// failed; picked up by Move in again, it goes on, not stopped again as
+/// failed as the move is read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_move_stopped_and_picked_up_goes_on() {
     let fake = FakePlex::start().await;
@@ -2250,9 +2251,9 @@ async fn a_failed_move_stopped_and_picked_up_goes_on() {
     )
     .await;
     s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await;
-    s.moving_in.stop().await.unwrap();
-    assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().why.as_deref(), Some("stopped"));
     s.execute("DROP TRIGGER refuse_failed").await;
+    s.moving_in.stop().await.unwrap();
+    assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().why.as_deref(), Some("failed"), "it failed");
 
     s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..without_sam() }).await.unwrap();
     let state = s.moving_in.state().await.unwrap();
