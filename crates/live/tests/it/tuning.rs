@@ -1913,7 +1913,7 @@ async fn a_smaller_picture_the_transcoder_cant_make_falls_back_to_the_channels_o
     let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
     until("the laptop's channel failed", || maker.ended.lock().unwrap().contains(&"live2".to_owned())).await;
     assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live1");
-    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
     // Nor is one of that size made for a while.
     let phone = s.tuning.watch(watch_hls(&lee, channel, 3, Some(720))).await.unwrap();
     assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live1");
@@ -1928,7 +1928,24 @@ async fn a_smaller_picture_the_transcoder_cant_make_falls_back_to_the_channels_o
 }
 
 #[tokio::test]
-async fn a_live_channel_made_for_a_request_cancelled_meanwhile_is_ended() {
+async fn a_smaller_picture_the_transcoder_cant_make_before_the_channels_own_makes_that() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, lee) = (viewer(1, false, "Sam"), viewer(3, false, "Lee"));
+    maker.busy.store(true, Ordering::SeqCst);
+    let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    until("the laptop's channel failed", || maker.ended.lock().unwrap().contains(&"live1".to_owned())).await;
+    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live2");
+    // Another the same size reads it too, rather than failing again.
+    let phone = s.tuning.watch(watch_hls(&lee, channel, 3, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(720), None]);
+}
+
+#[tokio::test]
+async fn a_live_channel_made_for_a_request_canceled_meanwhile_is_ended() {
     let (transcoders, maker) = live_maker().await;
     let s = setup_with(Some(transcoders)).await;
     s.provider("P", &[("Sport UHD", "sport")]).await;

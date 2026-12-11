@@ -757,12 +757,13 @@ Wave 2 settled these:
   screen fits the whole picture reads the channel's own where it's made,
   else that one, rather than another. A smaller channel the transcoder
   can't make (its slots all busy, found as it reads the input) isn't made
-  again for a minute, and gives way to the channel's own where that's made, but not for a player that asked for a smaller picture. A
-  raw stream's session falling back to HLS is sized as it first reads it.
-  A live channel being made when its request is cancelled is ended once
+  again for a minute: its sessions read the channel's own, made for them
+  if need be, but for a player that asked for a smaller picture. A raw
+  stream's session falling back to HLS is sized as it first reads it. A
+  live channel being made when its request is canceled is ended once
   made, and a smaller one ends on the transcoder that made it, whether or
-  not one is connected now. Where there's a
-  transcoder, the HLS address comes too, as the raw stream's fallback.
+  not one is connected now. Where there's a transcoder, the HLS address
+  comes too, as the raw stream's fallback.
   With no transcoder, a device that can't play the raw stream is refused
   `not_playable`; where one of the PMT's codecs is what it lacks, the
   message names it ("the channel's E-AC-3 sound"), and `details` gives

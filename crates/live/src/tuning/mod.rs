@@ -2009,10 +2009,12 @@ impl Inner {
     /// Whether a read of the tuner's live channel of at most `hls` lines
     /// that failed with `err` reads the channel's own instead: a smaller one
     /// the transcoder can't make (its slots all busy, say), where the
-    /// channel's own is made already.
+    /// channel's own is made already, or the transcoder said just now it has
+    /// no slot for one.
     async fn falls_back(&self, tuner: &Tuner, hls: Option<u32>, err: &HlsError) -> bool {
         let (Some(lines), HlsError::Transcoder(why)) = (hls, err) else { return false };
-        if !tuner.hls.lock().await.contains_key(&None) {
+        let no_slot = tuner.had_no_slot(lines, self.now().saturating_sub(NO_SLOT_FOR));
+        if !no_slot && !tuner.hls.lock().await.contains_key(&None) {
             return false;
         }
         tracing::info!(channel = %tuner.channel.id, "a {lines}p channel can't be made, so the channel's own is read: {why}");
@@ -2538,6 +2540,11 @@ impl Inner {
         if fits.is_none() && tuner.hls.lock().await.contains_key(&None) {
             return None;
         }
+        // A smaller one the transcoder said just now it has no slot for:
+        // the channel's own, rather than failing again.
+        if fits.is_some_and(|lines| tuner.had_no_slot(lines, self.now().saturating_sub(NO_SLOT_FOR))) {
+            return None;
+        }
         match (fits, self.picture_awaited(tuner).await) {
             (Some(fits), Some(picture)) if i64::from(fits) < picture => Some(fits),
             // The channel's own where it's made, so all who see the whole
@@ -2656,7 +2663,7 @@ impl Inner {
             ..transcoder_api::LiveRequest::default()
         };
         // Made apart from the read, which may be dropped meanwhile (its
-        // request cancelled): one made for no one then is ended at once,
+        // request canceled): one made for no one then is ended at once,
         // not left to the transcoder's idle stop.
         // It's sent as an [`Orphan`], so one never received is ended too.
         let (made_tx, made_rx) = tokio::sync::oneshot::channel();
