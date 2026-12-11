@@ -47,15 +47,13 @@ import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
 import {
   loadStyle,
-  loadVolume,
   pipCueSize,
   saveStyle,
-  saveVolume,
   SPEEDS,
   speedLabel,
   type SubtitleStyle,
-  type Volume,
 } from "./player/prefs";
+import { useFullScreen, useVolume } from "./player/hooks";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
 import { closePlayer, forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
@@ -685,17 +683,13 @@ export function PlayerPage(props: {
   };
 
   // ---- What the person sets ----
-  const [volume, setVolumeState] = useState<Volume>(loadVolume);
+  const { volume, setVolume, setVolumeNow } = useVolume();
   const [rate, setRate] = useState(1);
   const [style, setStyleState] = useState<SubtitleStyle>(loadStyle);
   const [offset, setOffset] = useState(0);
   // What a stream that takes over starts with.
   const prefs = useRef({ level: volume.level, muted: volume.muted, rate });
   prefs.current = { level: volume.level, muted: volume.muted, rate };
-  const setVolume = (to: Volume) => {
-    setVolumeState(to);
-    saveVolume(to);
-  };
   const setStyle = (to: SubtitleStyle) => {
     setStyleState(to);
     saveStyle(to);
@@ -1052,12 +1046,7 @@ export function PlayerPage(props: {
     const at = SPEEDS.indexOf(rate as (typeof SPEEDS)[number]);
     changeRate(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (at < 0 ? 2 : at) + by))]!);
   };
-  const [fullScreen, setFullScreen] = useState(false);
-  useEffect(() => {
-    const changed = () => setFullScreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", changed);
-    return () => document.removeEventListener("fullscreenchange", changed);
-  }, []);
+  const fullScreen = useFullScreen();
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     else if (root.current?.requestFullscreen) void root.current.requestFullscreen().catch(() => undefined);
@@ -1461,7 +1450,7 @@ export function PlayerPage(props: {
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
               onMuted={() => {
-                setVolumeState((v) => ({ ...v, muted: true }));
+                setVolumeNow((v) => ({ ...v, muted: true }));
                 setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
               }}
             />

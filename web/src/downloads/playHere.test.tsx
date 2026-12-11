@@ -14,42 +14,23 @@ import { episodeAfter, nextToPlay } from "./DownloadedRoute";
 import type { Kept, Played } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { playsFrom, type NextPlay } from "./playHere";
+import { forgetStored, keptDownload, storeKept, stored } from "./testing";
 
-// What the player finds kept here: IndexedDB and the private storage, stood in for.
-let keptList: Kept[] = [];
-let playedList: Played[] = [];
+// What the player finds kept here: IndexedDB and the private storage, stood in for (testing.ts); what it plays isn't noted.
 vi.mock("./kept", async (actual) => ({
-  ...(await actual<typeof import("./kept")>()),
-  keptOf: async () => keptList,
-  playedOf: async () => playedList,
+  ...(await import("./testing")).keptInMemory(await actual<typeof import("./kept")>()),
   notePlayed: async () => undefined,
-  wholeFile: async () => new Blob(["x"]),
 }));
 
-const kept = (work: string, more: Partial<Kept> = {}): Kept => ({
-  id: `d-${work}`,
-  account: "a",
-  profile: "p",
-  work,
-  copy: `c-${work}`,
-  size: "720p",
-  bytes: 1000,
-  chunkBytes: 1000,
-  chunks: ["00"],
-  have: 1,
-  state: "on_device",
-  asked: 1,
-  keepUntil: Number.MAX_SAFE_INTEGER,
-  subtitles: [],
-  audio: "en",
-  title: "Heat",
-  show: null,
-  durationMs: 60_000,
-  resumeMs: null,
-  art: false,
-  showArt: false,
-  ...more,
-});
+const kept = (work: string, more: Partial<Kept> = {}): Kept =>
+  keptDownload({
+    id: `d-${work}`,
+    work,
+    copy: `c-${work}`,
+    audio: "en",
+    keepUntil: Number.MAX_SAFE_INTEGER,
+    ...more,
+  });
 
 const slowHorses = (season: number, number: number) => ({ id: "show", title: "Slow Horses", season, number });
 
@@ -60,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  playedList = [];
+  forgetStored();
   forgetCollecting();
   noteLost(false);
   vi.restoreAllMocks();
@@ -256,7 +237,8 @@ describe("what plays after an episode played from its download", () => {
       state?: object;
     },
   ) {
-    keptList = list;
+    stored.kept.clear();
+    storeKept(...list);
     const onStream = vi.fn();
     const onStreamNext = vi.fn();
     const leave = vi.fn();
@@ -296,7 +278,7 @@ describe("what plays after an episode played from its download", () => {
 
   describe("where it starts", () => {
     const at = async (state: object, played: Played[] = []) => {
-      playedList = played;
+      for (const p of played) stored.played.set(`${p.profile}/${p.work}`, p);
       const { video } = await player([{ ...one, resumeMs: 5_000 }], { online: true, state });
       fireEvent(video, new Event("loadedmetadata"));
       await waitFor(() => expect(video.currentTime).toBeGreaterThan(0));

@@ -17,7 +17,8 @@ import { PIcon } from "../player/icons";
 import { commandFor } from "../player/keys";
 import { useMedia, type Handle } from "../player/media";
 import { OfflineSettingsPanel, TracksPanel } from "../player/panels";
-import { loadStyle, loadVolume, saveStyle, saveVolume, SPEEDS, type Volume } from "../player/prefs";
+import { useFullScreen, useVolume } from "../player/hooks";
+import { loadStyle, saveStyle, SPEEDS } from "../player/prefs";
 import { SeekBar } from "../player/SeekBar";
 import { episodeCode } from "../shows/episodes";
 import { parseCues } from "../subtitles";
@@ -84,13 +85,13 @@ export function OfflinePlayer(props: {
   const video = useRef<HTMLVideoElement>(null);
   const [handle, setHandle] = useState<Handle | null>(null);
   const media = useMedia(handle);
-  const [volume, setVolumeState] = useState<Volume>(loadVolume);
+  const { volume, setVolume } = useVolume();
   const [rate, setRate] = useState(1);
   const [style, setStyleState] = useState(loadStyle);
   const [subtitles, setSubtitles] = useState<number | null>(null);
   const [panel, setPanel] = useState<{ name: "tracks" | "settings"; view: string } | null>(null);
   const [idle, setIdle] = useState(false);
-  const [fullScreen, setFullScreen] = useState(false);
+  const fullScreen = useFullScreen();
   const root = useRef<HTMLElement>(null);
   const kept = found?.kept ?? null;
   // The download playing, for the next one's subtitles.
@@ -256,16 +257,6 @@ export function OfflinePlayer(props: {
     return () => clearTimeout(later);
   }, [poked, media.paused, panel]);
 
-  useEffect(() => {
-    const changed = () => setFullScreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", changed);
-    return () => document.removeEventListener("fullscreenchange", changed);
-  }, []);
-
-  const setVolume = (next: Volume) => {
-    setVolumeState(next);
-    saveVolume(next);
-  };
   const toggle = () => {
     const v = video.current;
     if (!v) return;

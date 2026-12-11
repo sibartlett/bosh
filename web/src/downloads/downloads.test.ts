@@ -2,39 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serve } from "../testing";
 import type { Here } from "./collector";
 import type { Download } from "./data";
-import type { Kept, Played } from "./kept";
+import type { Kept } from "./kept";
+import { forgetStored, keptDownload, stored as store } from "./testing";
 
-// What this device keeps, in memory: the records, the plays and the files.
-const store = vi.hoisted(() => ({
-  kept: new Map<string, Kept>(),
-  played: new Map<string, Played>(),
-  files: new Map<string, ArrayBuffer | Blob>(),
-}));
-vi.mock("./kept", async (actual) => {
-  const real = await actual<typeof import("./kept")>();
-  return {
-    ...real,
-    keptOf: async (profile: string) =>
-      [...store.kept.values()].filter((k) => k.profile === profile).sort((a, b) => b.asked - a.asked),
-    keptOfAccount: async (account: string) => [...store.kept.values()].filter((k) => k.account === account),
-    keptById: async (id: string) => store.kept.get(id),
-    keep: async (k: Kept) => void store.kept.set(k.id, structuredClone(k)),
-    forget: async (id: string) => {
-      store.kept.delete(id);
-      for (const name of [...store.files.keys()]) if (name.startsWith(`${id}/`)) store.files.delete(name);
-    },
-    removeFiles: async (id: string) => {
-      for (const name of [...store.files.keys()]) if (name.startsWith(`${id}/`)) store.files.delete(name);
-    },
-    writeFile: async (id: string, name: string, data: ArrayBuffer | Blob) =>
-      void store.files.set(`${id}/${name}`, data),
-    playedOf: async (profile: string) => [...store.played.values()].filter((p) => p.profile === profile),
-    notePlayed: async (p: Played) => void store.played.set(`${p.profile}/${p.work}`, p),
-    sentPlayed: async (sent: Played[]) => {
-      for (const p of sent) store.played.delete(`${p.profile}/${p.work}`);
-    },
-  };
-});
+// What this device keeps, in memory (testing.ts).
+vi.mock("./kept", async (actual) => (await import("./testing")).keptInMemory(await actual<typeof import("./kept")>()));
 vi.mock("./background", () => ({
   FILED: "bosh-download-filed",
   handOver: async () => false,
@@ -50,32 +22,17 @@ const { deviceId } = await import("../profile");
 
 const DAY = 86_400_000;
 
-function kept(over: Partial<Kept> = {}): Kept {
-  return {
-    id: "d1",
+const kept = (over: Partial<Kept> = {}): Kept =>
+  keptDownload({
     account: "a1",
     profile: "p1",
-    work: "w1",
-    copy: "c1",
-    size: "720p",
+    title: "Tenet",
     bytes: 10,
     chunkBytes: 4,
     chunks: [],
     have: 0,
-    state: "on_device",
-    asked: 1,
-    keepUntil: Date.now() + 30 * DAY,
-    subtitles: [],
-    audio: null,
-    title: "Tenet",
-    show: null,
-    durationMs: 60_000,
-    resumeMs: null,
-    art: false,
-    showArt: false,
     ...over,
-  };
-}
+  });
 
 function download(over: Partial<Download> = {}): Download {
   return {
@@ -111,9 +68,7 @@ const nothingHere: Here = {
 };
 
 beforeEach(() => {
-  store.kept.clear();
-  store.played.clear();
-  store.files.clear();
+  forgetStored();
   forgetCollecting();
 });
 afterEach(() => vi.unstubAllGlobals());

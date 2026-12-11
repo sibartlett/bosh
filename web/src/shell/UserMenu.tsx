@@ -1,17 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
-import { api, call, isAdmin, type Me } from "../api";
+import { isAdmin, type Me } from "../api";
 import { cx, Icon, Menu, menuItemClass, Problem } from "../ui";
 import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
-import { meQuery, picksQuery, useSwitchProfile, type Pick } from "../signin/session";
-import { leaveHere } from "../downloads/collector";
+import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
+import { useSignOut } from "../signin/signOut";
 import { leaveThen } from "../collections/leaving";
-import { dropLook } from "./look";
-import { forgetScreens } from "../screens";
 
 type Role = keyof (typeof en)["common"]["roles"];
 
@@ -21,7 +19,6 @@ type Role = keyof (typeof en)["common"]["roles"];
  * it to switch to; Account, Settings (on phones), then Sign out.
  */
 export function UserMenu({ me }: { me: Me }) {
-  const client = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const { t, i18n } = useTranslation(["shell", "common", "profiles"]);
@@ -30,20 +27,7 @@ export function UserMenu({ me }: { me: Me }) {
   // "Switched to Alex.", said once the menu has closed.
   const [said, setSaid] = useState("");
   const picks = useQuery({ ...picksQuery, enabled: open });
-  const signOut = useMutation({
-    mutationFn: async () => {
-      // Once signed out, this account's downloads leave the browser, what was played offline sent first.
-      const me = client.getQueryData<Me>(meQuery.queryKey);
-      return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
-    },
-    onSuccess: () => {
-      client.clear();
-      // The screens kept for them go too (screens.ts).
-      forgetScreens();
-      dropLook();
-      navigate("/sign-in", { replace: true });
-    },
-  });
+  const signOut = useSignOut();
   const switched = (now: Me) => {
     setOpen(false);
     trigger.current?.focus();
