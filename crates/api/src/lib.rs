@@ -639,7 +639,18 @@ impl Api {
     /// each address's place, and Settings → Network turns the list on.
     pub fn with_places(self, places: ::places::Places) -> Self {
         let _ = self.state.places.set(places);
+        self.proxies_know_home();
         self
+    }
+
+    /// Once both are given, tells the proxies the home's networks, so a
+    /// proxy there is suggested as a nearby one is, by the rule Settings
+    /// labels it Home with.
+    fn proxies_know_home(&self) {
+        if let (Some(places), Some(proxies)) = (self.state.places.get(), self.state.proxies.get()) {
+            let places = places.clone();
+            proxies.set_home(move |ip| trusted_proxies::on_home_networks(&places.home(), ip));
+        }
     }
 
     /// Makes and restores backups with `backups`; a restore asks the
@@ -677,13 +688,11 @@ impl Api {
 
     /// Believes the forwarded headers of the proxies `proxies` names at
     /// each request: the configuration's, or the list Settings → Network
-    /// keeps. After [`Api::with_places`], a proxy on the home's networks
-    /// (its global IPv6 prefix among them) is suggested as a nearby one is.
+    /// keeps. With places, a proxy on the home's networks (its global IPv6
+    /// prefix among them) is suggested as a nearby one is.
     pub fn with_proxies(self, proxies: proxies::Proxies) -> Self {
-        if let Some(places) = self.state.places.get().cloned() {
-            proxies.set_home(move |ip| places.home().subnets.iter().any(|subnet| subnet.contains(ip)));
-        }
         let _ = self.state.proxies.set(proxies);
+        self.proxies_know_home();
         self
     }
 

@@ -349,7 +349,7 @@ impl Proxies {
     }
 
     /// Whether `ip` is where a reverse proxy the owner runs would be: this
-    /// computer, a local network or a shared space ([`nearby`]), or one of
+    /// computer, a local network or a shared space (100.64.0.0/10), or one of
     /// the home's networks.
     pub fn nearby(&self, ip: IpAddr) -> bool {
         nearby(ip) || self.0.home.get().is_some_and(|home| home(ip.to_canonical()))
@@ -607,7 +607,7 @@ pub fn forwards(headers: &HeaderMap) -> bool {
 /// Whether `ip` is this computer's, a local network's or a shared space's
 /// (Tailscale's and carrier NAT's 100.64.0.0/10): where a reverse proxy
 /// the owner runs would be.
-pub fn nearby(ip: IpAddr) -> bool {
+fn nearby(ip: IpAddr) -> bool {
     !Network::one(ip).is_public()
 }
 

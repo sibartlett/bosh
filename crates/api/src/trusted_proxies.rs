@@ -183,6 +183,12 @@ fn home_networks(home: &places::Home) -> Vec<Network> {
         .collect()
 }
 
+/// Whether `ip` is on one of the home's networks, as Settings labels it
+/// Home.
+pub(crate) fn on_home_networks(home: &places::Home, ip: IpAddr) -> bool {
+    home_networks(home).iter().any(|network| network.contains(ip))
+}
+
 /// Where `network` is, by the rule `add` checks with: the home is the
 /// server's own networks but its containers' bridges, so what's trusted
 /// as Home is never asked about as the internet, nor the other way round.
@@ -212,7 +218,7 @@ fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
 fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap) -> Option<IpAddr> {
     let own = client
         .address
-        .filter(|ip| client.via.is_none() && proxies.nearby(*ip) && proxies::forwards(headers))
+        .filter(|ip| client.via.is_none() && proxies::forwards(headers) && proxies.nearby(*ip))
         .filter(|ip| !proxies.trusted().contains(*ip));
     own.or_else(|| proxies.noticed())
 }

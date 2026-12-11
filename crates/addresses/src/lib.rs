@@ -43,7 +43,7 @@ pub fn private(ip: IpAddr) -> bool {
     }
 }
 
-pub fn tailscale_v4(ip: Ipv4Addr) -> bool {
+fn tailscale_v4(ip: Ipv4Addr) -> bool {
     let [a, b, ..] = ip.octets();
     a == 100 && (64..128).contains(&b)
 }

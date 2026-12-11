@@ -321,21 +321,14 @@ async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested() {
         subnets: vec![places::Subnet { address: "2001:db8:1::10".parse().unwrap(), prefix: 64 }],
         ..places::Home::default()
     };
-    let server = server_on(None, Some(home)).await;
+    let server = server_on(None, Some(home.clone())).await;
     // The owner's own request came through it, with forwarded headers.
     let (status, list) = server.send("owner", "2001:db8:1::5", Method::GET, "/api/v1/network/proxies", None).await;
     assert_eq!(status, StatusCode::OK, "{list}");
     assert_eq!(list["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }));
     // Another administrator's request through it noticed it too, for the
     // owner to see from anywhere.
-    let server = server_on(
-        None,
-        Some(places::Home {
-            subnets: vec![places::Subnet { address: "2001:db8:1::10".parse().unwrap(), prefix: 64 }],
-            ..places::Home::default()
-        }),
-    )
-    .await;
+    let server = server_on(None, Some(home)).await;
     server.send("admin", "2001:db8:1::5", Method::GET, "/api/v1/network/proxies", None).await;
     let (_, list) = server.send("owner", "2001:db8:2::9", Method::GET, "/api/v1/network/proxies", None).await;
     assert_eq!(list["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }), "noticed");
