@@ -78,7 +78,7 @@ impl PeopleChange {
     /// messages however many ([`WORKS_PER_CHANGE`] works each).
     pub(crate) fn chunked(profile: Uuid, works: Vec<(Uuid, i64, Vec<DataField>)>) -> Vec<Self> {
         let mut changes = Vec::with_capacity(works.len().div_ceil(WORKS_PER_CHANGE));
-        let mut works = works.into_iter().peekable();
+        let mut works = works.into_iter();
         while let Some((work, seq, fields)) = works.next() {
             let more = works.by_ref().take(WORKS_PER_CHANGE - 1).collect();
             changes.push(Self { profile, work, seq, fields, more });

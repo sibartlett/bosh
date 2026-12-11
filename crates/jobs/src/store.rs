@@ -14,6 +14,17 @@ pub(crate) struct Waiting {
     pub class: Class,
     pub soon: bool,
     pub attempts: u32,
+    /// It waits to give up ([`crate::Handler::gave_up`]), not to run.
+    pub giving_up: bool,
+}
+
+/// A job marked running, as it starts.
+pub(crate) struct Marked {
+    /// Where it stopped last time, if it did.
+    pub checkpoint: Option<Vec<u8>>,
+    /// For a job waiting to give up: how many tries at it failed, and the
+    /// job's error.
+    pub giving_up: Option<(u32, String)>,
 }
 
 /// A job as the Activity page shows it.
@@ -227,7 +238,7 @@ pub(crate) async fn age(db: &Db, now: i64, new_before: i64, upkeep_before: i64) 
 /// from `offset`.
 pub(crate) async fn waiting(db: &Db, now: i64, kinds: &str, limit: i64, offset: i64) -> Result<Vec<Waiting>, DbError> {
     let rows = sqlx::query!(
-        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, attempts FROM jobs
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, attempts, giving_up FROM jobs
            WHERE running = 0 AND not_before <= ?1
                AND kind IN (SELECT value FROM json_each(?2))
                AND kind NOT IN (SELECT kind FROM job_kinds_paused)
@@ -248,24 +259,9 @@ pub(crate) async fn waiting(db: &Db, now: i64, kinds: &str, limit: i64, offset: 
             class: class(r.class),
             soon: r.soon != 0,
             attempts: count(r.attempts),
+            giving_up: r.giving_up > 0,
         })
         .collect())
-}
-
-/// Where a job stopped last time, if it did.
-pub(crate) async fn checkpoint(db: &Db, id: Uuid) -> Result<Option<Vec<u8>>, DbError> {
-    let found = sqlx::query_scalar!("SELECT checkpoint FROM jobs WHERE id = ?1", id).fetch_optional(db.read()).await?;
-    Ok(found.flatten())
-}
-
-/// A running job's give-up to try ([`crate::Handler::gave_up`]), read as
-/// it starts: how many tries at it failed, and the job's error; `None` for
-/// a job to run.
-pub(crate) async fn giving_up(db: &Db, id: Uuid) -> Result<Option<(u32, String)>, DbError> {
-    let found = sqlx::query!("SELECT giving_up, last_error FROM jobs WHERE id = ?1 AND giving_up > 0", id)
-        .fetch_optional(db.read())
-        .await?;
-    Ok(found.map(|r| (count(r.giving_up), r.last_error.unwrap_or_default())))
 }
 
 /// Whether a running job of `kind` for `subject` was queued again while it
@@ -290,16 +286,21 @@ pub(crate) async fn next_retry(db: &Db, now: i64) -> Result<Option<i64>, DbError
 }
 
 /// Marks jobs running, and returns those that were still waiting (one
-/// cancelled meanwhile isn't).
-pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<Vec<Uuid>, DbError> {
+/// cancelled meanwhile isn't), each as it starts.
+pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<Vec<(Uuid, Marked)>, DbError> {
     let mut tx = db.write().await?;
     let mut marked = Vec::with_capacity(ids.len());
     for id in ids {
-        let done = sqlx::query!("UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0", id)
-            .execute(&mut *tx)
-            .await?;
-        if done.rows_affected() > 0 {
-            marked.push(*id);
+        let row = sqlx::query!(
+            "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0
+             RETURNING checkpoint, giving_up, last_error",
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(row) = row {
+            let giving_up = (row.giving_up > 0).then(|| (count(row.giving_up), row.last_error.unwrap_or_default()));
+            marked.push((*id, Marked { checkpoint: row.checkpoint, giving_up }));
         }
     }
     tx.commit().await?;
@@ -311,16 +312,23 @@ pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<Vec<Uuid>, DbE
 pub(crate) async fn finished(db: &Db, id: Uuid, now: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!("DELETE FROM jobs WHERE id = ?1 AND again = 0", id).execute(&mut *tx).await?;
+    as_new(&mut tx, id, now).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A job queued again while it ran (one not is gone, or untouched) waits
+/// again as if new.
+async fn as_new(conn: &mut SqliteConnection, id: Uuid, now: i64) -> Result<(), DbError> {
     sqlx::query!(
         "UPDATE jobs SET running = 0, again = 0, attempts = 0, not_before = 0, last_error = NULL,
              giving_up = 0, checkpoint = NULL, queued = ?2, class_since = ?2
-         WHERE id = ?1",
+         WHERE id = ?1 AND again = 1",
         id,
         now,
     )
-    .execute(&mut *tx)
+    .execute(conn)
     .await?;
-    tx.commit().await?;
     Ok(())
 }
 
@@ -397,15 +405,7 @@ pub(crate) async fn give_up_failed(
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query!(
-        "UPDATE jobs SET running = 0, again = 0, attempts = 0, not_before = 0, last_error = NULL,
-             giving_up = 0, checkpoint = NULL, queued = ?2, class_since = ?2
-         WHERE id = ?1 AND again = 1",
-        id,
-        now,
-    )
-    .execute(&mut *tx)
-    .await?;
+    as_new(&mut tx, id, now).await?;
     tx.commit().await?;
     Ok(())
 }

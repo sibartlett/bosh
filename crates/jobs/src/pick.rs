@@ -11,6 +11,8 @@ use crate::{Claim, Class};
 pub(crate) struct Candidate {
     pub class: Class,
     pub soon: bool,
+    /// It waits to give up, not to run: it waits for nothing.
+    pub giving_up: bool,
     /// What it holds while it runs; None when no handler knows its kind.
     pub claims: Option<Vec<Claim>>,
 }
@@ -63,7 +65,7 @@ pub(crate) fn pick(
             break;
         }
         let Some(claims) = &candidate.claims else { continue };
-        if !gates.allow(candidate.class, candidate.soon) {
+        if !candidate.giving_up && !gates.allow(candidate.class, candidate.soon) {
             continue;
         }
         // A claim bigger than its resource takes the whole of it, rather
@@ -94,7 +96,12 @@ mod tests {
     use super::*;
 
     fn job(class: Class, claims: &[(&str, u32)]) -> Candidate {
-        Candidate { class, soon: false, claims: Some(claims.iter().map(|&(r, u)| Claim::new(r, u)).collect()) }
+        Candidate {
+            class,
+            soon: false,
+            giving_up: false,
+            claims: Some(claims.iter().map(|&(r, u)| Claim::new(r, u)).collect()),
+        }
     }
 
     fn capacity(resource: &str) -> u32 {
@@ -150,7 +157,7 @@ mod tests {
 
     #[test]
     fn room_and_unknown_kinds() {
-        let unknown = Candidate { class: Class::Waiting, soon: false, claims: None };
+        let unknown = Candidate { class: Class::Waiting, soon: false, giving_up: false, claims: None };
         let candidates = [unknown, job(Class::New, &[]), job(Class::New, &[])];
         assert_eq!(pick(&candidates, &HashMap::new(), &capacity, OPEN, 1).start, [1]);
     }

@@ -933,11 +933,7 @@ impl MovingIn {
                     }
                     self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
                     self.settled(latest.id);
-                    if let Err(err) = self.queue_job(latest.id).await {
-                        let stopped = self.stop_held(latest.id, FAILED, false).await;
-                        let _ = self.ended_failed(latest.id, stopped, false);
-                        return Err(err);
-                    }
+                    self.queue_held(latest.id).await?;
                 }
                 self.changed(MoveStateName::Running, Some(&step));
                 return Ok(latest.id);
@@ -1110,7 +1106,7 @@ impl MovingIn {
         if !store.add_run(id, kind, server_id, server_name, address, account, profile, choices, STEPS[0], now).await? {
             return Err(MoveError::Running);
         }
-        self.queue(id).await?;
+        self.queue_held_now(id).await?;
         tracing::info!(run = %id, kind, "moving in from Plex started");
         self.changed(MoveStateName::Running, Some(STEPS[0]));
         Ok(id)
@@ -1251,24 +1247,27 @@ impl MovingIn {
         self.inner.unended.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Queues the job of `run`, just made running. One that can't be
-    /// queued stops, as failed, rather than stay running with no job.
-    async fn queue(&self, run: Uuid) -> Result<(), MoveError> {
-        let queued = self.queue_job(run).await;
-        if queued.is_err() {
-            let _ = self.end_failed(run, false).await;
-        }
-        queued
+    /// [`Self::queue_held`], taking [`Inner::ending`].
+    async fn queue_held_now(&self, run: Uuid) -> Result<(), MoveError> {
+        let _ending = self.inner.ending.write().await;
+        self.queue_held(run).await
     }
 
-    /// Queues the job of `run`, and only that.
-    async fn queue_job(&self, run: Uuid) -> Result<(), MoveError> {
-        match self.inner.jobs.get() {
+    /// Queues the job of `run`, just made running, [`Inner::ending`] held.
+    /// One that can't be queued stops, as failed, keeping the sign-in,
+    /// rather than stay running with no job.
+    async fn queue_held(&self, run: Uuid) -> Result<(), MoveError> {
+        let queued = match self.inner.jobs.get() {
             Some(jobs) => {
                 jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map(|_| ()).map_err(MoveError::from)
             }
             None => Err(MoveError::Internal("the queue isn't there".into())),
+        };
+        if queued.is_err() {
+            let stopped = self.stop_held(run, FAILED, false).await;
+            let _ = self.ended_failed(run, stopped, false);
         }
+        queued
     }
 
     /// The choices, from what was found and what the request says, checked.
