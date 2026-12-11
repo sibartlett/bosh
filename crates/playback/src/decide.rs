@@ -314,7 +314,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         && !input.no_copy.audio;
     let audio = choose_audio(media, profile, input.audio, input.audio_languages, as_it_is);
     let audio_language = audio.and_then(subtitles::language);
-    let subtitle = subtitles::choose(media, input.subtitles, audio_language.as_deref());
+    let chosen = subtitles::chosen(media, input.subtitles, audio_language.as_deref());
+    let subtitle = chosen.map(|c| c.track);
     let mut reasons = Vec::new();
 
     if !container_ok {
@@ -345,7 +346,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let recode_video = input.no_copy.video && video.is_some();
     let recode_audio = input.no_copy.audio && audio.is_some();
     let as_it_is = reasons.is_empty() || input.asked == Some(Asked::Direct);
-    let shown = subtitle.map(|t| show(t, input, video.is_some(), as_it_is));
+    let shown = chosen.map(|c| show(c.track, c.theirs, input, video.is_some(), as_it_is));
     let burn = match &shown {
         Some(Shown::Burned(request, reason)) => {
             reasons.push(*reason);
@@ -364,8 +365,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     };
     // Subtitles chosen that don't show: those that can't here, or none like
     // the ones chosen in this copy.
-    let chosen = matches!(input.subtitles, Wanted::Track(_) | Wanted::Like(_));
-    let left_out = || (subtitle.is_some() || chosen).then_some(Reason::SubtitlesLeftOut);
+    let named = matches!(input.subtitles, Wanted::Track(_) | Wanted::Like(_));
+    let left_out = || (subtitle.is_some() || named).then_some(Reason::SubtitlesLeftOut);
     // Subtitles, unless they'd be drawn in: the file plays as it is.
     let unburned = |track: &MediaStream| match shown {
         Some(Shown::Embedded) => Some(Subtitles { track: track.index, delivery: Delivery::Embedded }),
@@ -488,9 +489,9 @@ enum Shown {
 /// player shows that way, where a transcoder can read it out; else drawn
 /// into converted video, where the transcoder can draw it, there's video
 /// to draw it on, and the device plays a stream the transcoder makes.
-/// Text is drawn in only when the person chose it: never for a file's
-/// flags.
-fn show(track: &MediaStream, input: &Input<'_>, has_video: bool, as_it_is: bool) -> Shown {
+/// Text is drawn in only when the person chose it (`theirs`): never for a
+/// file's flags.
+fn show(track: &MediaStream, theirs: bool, input: &Input<'_>, has_video: bool, as_it_is: bool) -> Shown {
     let profile = input.profile;
     let text = subtitles::is_text(track);
     // A subtitle file beside the video isn't in the file played.
@@ -505,11 +506,7 @@ fn show(track: &MediaStream, input: &Input<'_>, has_video: bool, as_it_is: bool)
     if text && profile.shows_subtitles("webvtt") && input.converter.text_subtitles {
         return Shown::Beside;
     }
-    let can_burn = if text {
-        input.converter.burn_text && *input.subtitles != Wanted::Unchosen
-    } else {
-        input.converter.burn_pictures
-    };
+    let can_burn = if text { input.converter.burn_text && theirs } else { input.converter.burn_pictures };
     let streams = profile.hls.as_ref().is_some_and(|hls| any_segments(hls, input.converter).is_some());
     if input.asked == Some(Asked::Direct) || !can_burn || !has_video || !streams {
         return Shown::LeftOut;

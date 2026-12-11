@@ -30,7 +30,7 @@ files beside it as tracks numbered by their paths' hash from 1000 (so a
 file keeps its number when others come), chosen in a play
 request or left to the profile's choice for the show or movie (kept by
 the track's language, title and flags, not its index), else to the
-file's forced and default flags; text sent beside the stream as WebVTT
+profile's subtitle setting, else to the file's forced and default flags; text sent beside the stream as WebVTT
 through the transcoder at the session's keyed address
 (`subtitles.vtt`), in the file where a player shows the format itself
 and plays it as it is, else drawn in; pictures drawn into the video,
@@ -58,8 +58,8 @@ credits markers from named chapters and from Plex, and the copy's
 chapters, in the play answer, with Skip intro, and watched and Up next
 at the credits ([Progress and markers](#progress-and-markers)).
 Not yet: stored device profiles and failing
-decoders, the edition last chosen, the profile's subtitle preferences
-(always, forced only, never; a language order), picture subtitles fetched
+decoders, the edition last chosen, a language order for subtitles,
+picture subtitles fetched
 beside the stream, ASS styling, subtitle timing, subtitle files in a
 `Subs` folder or named by language's name (`English.srt`), added subtitles and providers,
 cutting a part's start and end (a part plays whole), copies of several
@@ -355,15 +355,45 @@ Without a track asked for, the server chooses, as Pley does:
 ### Subtitles
 
 - **Choice**: the profile's choice for this show or movie, else its
-  preferences (always, forced only, never; a language order). Forced
-  subtitles in the audio's language show when nothing else is chosen.
+  setting (Account → Profile → Languages: Subtitles and Subtitle
+  language), else the file's flags. A choice for the work always wins.
+  With none, by the setting:
+  - **Off**: none, but forced subtitles in the audio's language (the
+    parts spoken in another, translated), as with no setting.
+  - **When it isn't my language** (a new profile's): when the audio
+    playing isn't in the profile's own language (Your language), a track
+    in the Subtitle language; else, as Off, forced ones in the audio's
+    language. Audio whose language isn't known, or a profile with no
+    language of its own nor the server's, counts as the profile's own.
+  - **Always**: a track in the Subtitle language, whatever the audio's.
+  - The Subtitle language "Your language" is the profile's own, the
+    server's where it chose none, as audio's is
+    ([Audio](#audio)). Of that language, a full track before a forced
+    one, then the closest to its tag, text before pictures (which may
+    not show), one not for the hearing impaired, the file's default, the
+    first.
+  - Where the copy has no track in that language, the file's flags
+    choose (below), as with no setting: a film made to be shown with
+    subtitles still shows its own, and a forced track still shows.
+  - The track the setting finds counts as the person's choice: text may
+    be burned in for it. Forced or flagged ones never are, nor a forced
+    track the setting found where its language has no other.
+  - A session that replaces another on its copy finds the setting's
+    track again, over the audio it plays now, rather than keeping the
+    one shown (a choice for the work keeps it exactly).
+  - The work's page (the subtitles that show), a download's usual
+    subtitles (taken from it), and the Jellyfin-compatible API's
+    `DefaultSubtitleStreamIndex` in `PlaybackInfo` follow the same rule.
+    An item's media sources in listings give only the person's (a choice,
+    or the setting's track): apps send it back as the track asked for.
   - A choice is kept by what the track is like (its language, title,
     forced, for the hearing impaired, its format), so it carries to the
     next episode and other copies: the track most like it plays, of its
     language and as forced, or none.
   - "Off" is a choice too: forced subtitles don't show after it.
-  - With no choice, after forced ones, a track the file marks default
-    shows when it's in another language than the audio's (a film made to
+  - By the file's flags (no profile's setting, or no track of its
+    language): forced subtitles in the audio's language; after them, a
+    track the file marks default shows when it's in another language than the audio's (a film made to
     be shown with subtitles). One in the audio's own language doesn't:
     files often mark one by habit; nor does one whose language, or the
     audio's, isn't known, as Matroska marks tracks default unless told
@@ -400,8 +430,10 @@ Without a track asked for, the server chooses, as Pley does:
   A player asking again after a stream failed names neither, so another
   copy may play. If the same copy plays, it has what the replaced
   session had: the subtitles asked for by name (a track, or Off), else
-  the track it showed, though another may be just like it (two untitled
-  English SubRip tracks). A profile's choice of Off still wins. A session
+  the track it showed for the profile's choice, though another may be
+  just like it (two untitled English SubRip tracks). A track the setting
+  or the file's flags found is found again, over the audio playing now.
+  A profile's choice of Off still wins. A session
   kept while its replacement got ready counts as that replacement.
   Another copy gets the track most like the choice kept. A track asked
   for is kept as the choice even where it's left out: the choice is the

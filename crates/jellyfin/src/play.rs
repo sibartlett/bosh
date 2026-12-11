@@ -510,8 +510,8 @@ async fn playback_info(
     };
     let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
-    // The track that plays is the source's default, set below.
-    let mut source = media_source(&jellyfin, &caller, &found.title, work, copy, &[]);
+    // The tracks that play are the source's defaults, set below.
+    let mut source = media_source(&jellyfin, &caller, &found.title, work, copy, &[], &playback::subtitles::Wanted::Off);
     if !play.direct {
         source.supports_direct_play = false;
         source.supports_direct_stream = false;

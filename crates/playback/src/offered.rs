@@ -3,10 +3,10 @@
 //! in the file and the files beside it), numbered as a play request names
 //! them, with what plays when nothing is asked: the audio of the profile's
 //! languages (else the file's default), and the subtitles the profile's
-//! choice finds (else the file's flags), as [`crate::subtitles::choose`]
-//! decides at play.
+//! choice or setting finds (else the file's flags), as
+//! [`crate::subtitles::choose`] decides at play.
 
-use catalog::{CopyToPlay, SubtitleChoice};
+use catalog::CopyToPlay;
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 
 use crate::sessions::SubtitleTrack;
@@ -52,22 +52,22 @@ pub struct AudioTrack {
     pub default: bool,
 }
 
-/// What `copy` offers, with `chosen` the profile's kept subtitle choice for
-/// the work and `audio_languages` the audio's languages it wants
+/// What `copy` offers, with `wanted` the subtitles the profile wants of
+/// the work ([`Wanted::kept`]: its choice, else its setting) and
+/// `audio_languages` the audio's languages it wants
 /// ([`catalog::AudioWanted::languages`]). A copy of several files offers its first file's, whose track
 /// numbers a play request names (the parts are made alike, as
 /// [`crate::parts::same_track`] matches them). A copy not yet read offers
 /// its size as the scan found it and no tracks.
-pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>, audio_languages: &[String]) -> Offer {
+pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String]) -> Offer {
     let Some(part) = copy.parts.first() else { return Offer::default() };
     let Some(mut media) = part.probe.as_deref().and_then(|probe| serde_json::from_str::<MediaInfo>(probe).ok()) else {
         return Offer { width: part.width, height: part.height, ..Offer::default() };
     };
     crate::sidecars::join(&mut media, &part.subtitles);
     let video = media.video();
-    let audio_plays = crate::decide::audio_plays(&media, audio_languages);
-    let audio_language = audio_plays.and_then(subtitles::language);
-    let shown = subtitles::choose(&media, &Wanted::kept(chosen), audio_language.as_deref());
+    let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
+    let shown = shown.map(|c| c.track);
     Offer {
         width: video.and_then(|v| v.width).or(part.width),
         height: video.and_then(|v| v.height).or(part.height),
@@ -79,6 +79,20 @@ pub fn offer(copy: &CopyToPlay, chosen: Option<SubtitleChoice>, audio_languages:
         subtitles_show: shown.map(|s| s.index),
         original_kbps: crate::downloads::copy_original_kbps(copy, &media),
     }
+}
+
+/// The audio that plays and the subtitles that show unless others are
+/// asked for, whatever the device: the audio of `audio_languages`
+/// ([`crate::decide::audio_plays`]), and the subtitles `wanted` finds over
+/// it, and whose choice they are ([`subtitles::chosen`]).
+pub fn defaults<'a>(
+    media: &'a MediaInfo,
+    wanted: &Wanted,
+    audio_languages: &[String],
+) -> (Option<&'a MediaStream>, Option<subtitles::Chosen<'a>>) {
+    let audio = crate::decide::audio_plays(media, audio_languages);
+    let language = audio.and_then(subtitles::language);
+    (audio, subtitles::chosen(media, wanted, language.as_deref()))
 }
 
 fn audio_track(stream: &MediaStream) -> AudioTrack {
@@ -165,7 +179,7 @@ mod tests {
             language: Some("ger".into()),
             ..SubtitleSidecar::default()
         };
-        let offer = offer(&copy(Some(&media()), vec![sidecar], 1), None, &[]);
+        let offer = offer(&copy(Some(&media()), vec![sidecar], 1), &Wanted::Unchosen, &[]);
         assert_eq!((offer.width, offer.height), (Some(3840), Some(1600)), "the video's own size");
         assert_eq!(offer.dynamic_range.as_deref(), Some("sdr"));
         assert_eq!(offer.audio.iter().map(|a| a.index).collect::<Vec<_>>(), [1, 2]);
@@ -180,23 +194,23 @@ mod tests {
     #[test]
     fn the_profiles_choice_finds_its_track() {
         let like = TrackLike { language: Some("fre".into()), ..TrackLike::default() };
-        let offer = offer(&copy(Some(&media()), Vec::new(), 1), Some(SubtitleChoice::Like(like)), &[]);
+        let offer = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Like(like), &[]);
         assert_eq!(offer.subtitles_show, Some(3));
-        let off = super::offer(&copy(Some(&media()), Vec::new(), 1), Some(SubtitleChoice::Off), &[]);
+        let off = super::offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Off, &[]);
         assert_eq!(off.subtitles_show, None);
     }
 
     #[test]
     fn a_copy_not_read_offers_no_tracks() {
-        let unread = offer(&copy(None, Vec::new(), 1), None, &[]);
+        let unread = offer(&copy(None, Vec::new(), 1), &Wanted::Unchosen, &[]);
         assert_eq!((unread.width, unread.height), (Some(1920), Some(800)), "as the scan found it");
         assert!(unread.audio.is_empty() && unread.subtitles.is_empty());
     }
 
     #[test]
     fn a_copy_of_several_files_offers_the_firsts_tracks() {
-        let one = offer(&copy(Some(&media()), Vec::new(), 1), None, &[]);
-        let parts = offer(&copy(Some(&media()), Vec::new(), 2), None, &[]);
+        let one = offer(&copy(Some(&media()), Vec::new(), 1), &Wanted::Unchosen, &[]);
+        let parts = offer(&copy(Some(&media()), Vec::new(), 2), &Wanted::Unchosen, &[]);
         assert_eq!(parts, one);
         assert!(!parts.audio.is_empty());
     }

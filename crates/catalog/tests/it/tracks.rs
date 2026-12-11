@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use catalog::{AudioSetting, AudioWanted, Catalog, SubtitleChoice, TrackLike};
+use catalog::{AudioSetting, AudioWanted, Catalog, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -138,7 +138,26 @@ async fn the_audio_wanted_follows_the_profile_and_the_works_original_language() 
     }
 
     let wanted = |setting, own: &str| AudioWanted { setting, own: Some(own.into()) };
-    assert_eq!(catalog.audio_wanted(SAM).await, wanted(AudioSetting::Original, "fr"));
-    assert_eq!(catalog.audio_wanted(ALEX).await, wanted(AudioSetting::Own, "en"), "new: its own, the server's");
-    assert_eq!(catalog.audio_wanted(Uuid::from_u128(99)).await, AudioWanted::default(), "no profile");
+    assert_eq!(catalog.tracks_wanted(SAM).await.audio, wanted(AudioSetting::Original, "fr"));
+    assert_eq!(catalog.tracks_wanted(ALEX).await.audio, wanted(AudioSetting::Own, "en"), "new: its own, the server's");
+    assert_eq!(catalog.tracks_wanted(Uuid::from_u128(99)).await.audio, AudioWanted::default(), "no profile");
+
+    // Subtitles: when they show, in the language set, else the profile's own.
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET subtitles = 'always', subtitle_language = 'de' WHERE id = ?1")
+        .bind(ALEX)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let subtitles = |show, language: &str, own: &str| {
+        Some(SubtitlesWanted { show, language: Some(language.into()), own: Some(own.into()) })
+    };
+    assert_eq!(
+        catalog.tracks_wanted(SAM).await.subtitles,
+        subtitles(SubtitlesShow::Foreign, "fr", "fr"),
+        "a new one's"
+    );
+    assert_eq!(catalog.tracks_wanted(ALEX).await.subtitles, subtitles(SubtitlesShow::Always, "de", "en"));
+    assert_eq!(catalog.tracks_wanted(Uuid::from_u128(99)).await.subtitles, None, "no profile: the file's flags");
 }

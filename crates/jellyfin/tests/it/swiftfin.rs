@@ -2428,3 +2428,67 @@ async fn the_audio_a_profile_wants_is_the_sources_default_and_what_plays() {
     assert_eq!(item_default().await, Some(2));
     assert_eq!(played_default().await, Some(2));
 }
+
+#[tokio::test]
+async fn the_subtitles_a_profiles_setting_shows_are_the_sources_default() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let subtitle = |index: i64, language: &str| MediaStream {
+        index,
+        kind: StreamKind::Subtitle,
+        codec: "subrip".into(),
+        language: Some(language.into()),
+        text_based: Some(true),
+        ..MediaStream::default()
+    };
+    let probe = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(DURATION_MS),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            MediaStream {
+                index: 1,
+                kind: StreamKind::Audio,
+                codec: "aac".into(),
+                channels: Some(2),
+                language: Some("eng".into()),
+                ..MediaStream::default()
+            },
+            subtitle(2, "eng"),
+            subtitle(3, "fre"),
+        ],
+        ..MediaInfo::default()
+    };
+    let file = file_of(&s.db, first).await;
+    let set = |sql: &'static str| {
+        let db = s.db.clone();
+        async move {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?2 WHERE id = ?1")
+        .bind(file)
+        .bind(serde_json::to_string(&probe).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let item_default = || async {
+        let item = s.get(&token, &format!("/Users/{user}/Items/{}", hex(first))).await;
+        item["MediaSources"][0]["DefaultSubtitleStreamIndex"].as_i64()
+    };
+
+    // A new profile's: when the audio isn't its language, the server's
+    // English. It is.
+    assert_eq!(item_default().await, None);
+    set("UPDATE profiles SET subtitles = 'always'").await;
+    assert_eq!(item_default().await, Some(2), "always, in its own language");
+    set("UPDATE profiles SET subtitles = 'foreign', language = 'fr'").await;
+    assert_eq!(item_default().await, Some(3), "English isn't French");
+    set("UPDATE profiles SET subtitles = 'off'").await;
+    assert_eq!(item_default().await, None);
+}

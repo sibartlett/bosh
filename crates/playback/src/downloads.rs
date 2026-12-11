@@ -1107,7 +1107,7 @@ impl Downloads {
         }
         let catalog = self.inner.playback.catalog();
         // Read once for every work.
-        let wanted = catalog.audio_wanted(asker.profile).await;
+        let wanted = catalog.tracks_wanted(asker.profile).await.audio;
         let mut plans = Vec::with_capacity(works.len());
         for work in &works {
             let found = catalog.work_to_play(&asker.access, *work).await?.ok_or(DownloadError::NotFound)?;

@@ -2937,3 +2937,106 @@ async fn pruning_removes_plays_older_than_the_setting_and_minutes_older_than_30_
     assert_eq!((told.plays, told.any), (None, true), "asked, though none go");
     assert_eq!(history_rows(&s).await.len(), 1);
 }
+
+/// Sam's profile, with its own language and its subtitle setting.
+async fn sam_watches_in(s: &Setup, language: &str, subtitles: &str, subtitle_language: Option<&str>) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT OR IGNORE INTO accounts (id, name, created) VALUES (?1, 'Sam', 0)")
+        .bind(Uuid::from_u128(803))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, name, role, main, created, language, subtitles, subtitle_language)
+         VALUES (?1, ?2, 'Sam', 3, 1, 0, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET language = excluded.language, subtitles = excluded.subtitles,
+             subtitle_language = excluded.subtitle_language",
+    )
+    .bind(SAM)
+    .bind(Uuid::from_u128(803))
+    .bind(language)
+    .bind(subtitles)
+    .bind(subtitle_language)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn with_no_choice_for_the_work_the_profiles_subtitle_setting_chooses() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    // English audio; English SubRip (2) and French PGS (3).
+    let shown = async |s: &Setup| {
+        s.later(1);
+        s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles.map(|t| (t.track, t.delivery))
+    };
+    sam_watches_in(&s, "en", "always", None).await;
+    assert_eq!(shown(&s).await, Some((2, Delivery::Beside)), "always, in Your language");
+    sam_watches_in(&s, "en", "off", None).await;
+    assert_eq!(shown(&s).await, None, "off");
+    sam_watches_in(&s, "en", "foreign", None).await;
+    assert_eq!(shown(&s).await, None, "the audio is Sam's language");
+    sam_watches_in(&s, "fr", "foreign", Some("en")).await;
+    assert_eq!(shown(&s).await, Some((2, Delivery::Beside)), "English audio isn't French: subtitles in English");
+    sam_watches_in(&s, "fr", "foreign", None).await;
+    let played = s.play(sam_on(TV), shows_webvtt()).await;
+    assert_eq!(played.unwrap().subtitles.map(|t| t.track), Some(3), "Your language: French, as pictures");
+    sam_watches_in(&s, "en", "always", Some("de")).await;
+    assert_eq!(shown(&s).await, None, "no German: the file's flags, which mark none");
+
+    // A session replaced on its copy finds the setting's track again,
+    // rather than keeping the one it showed for other settings.
+    sam_watches_in(&s, "fr", "foreign", Some("en")).await;
+    s.later(1);
+    let before = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(before.subtitles.map(|t| t.track), Some(2));
+    sam_watches_in(&s, "en", "foreign", None).await;
+    let again = PlayRequest { copy: Some(before.copy), replaces: Some(before.session), ..s.request(shows_webvtt()) };
+    s.later(1);
+    assert_eq!(s.playback.play(sam_on(TV), again).await.unwrap().subtitles, None, "English is Sam's now");
+
+    // A choice for the work still wins.
+    sam_watches_in(&s, "en", "always", None).await;
+    let off = PlayRequest { subtitles: SubtitlesAsked::Off, choose_subtitles: true, ..s.request(shows_webvtt()) };
+    s.later(1);
+    assert_eq!(s.playback.play(sam_on(TV), off).await.unwrap().subtitles, None);
+    assert_eq!(shown(&s).await, None, "Off chosen for the work wins over Always");
+    let chosen = PlayRequest {
+        copy: Some(s.play(sam_on(TV), shows_webvtt()).await.unwrap().copy),
+        subtitles: SubtitlesAsked::Track(3),
+        choose_subtitles: true,
+        ..s.request(shows_webvtt())
+    };
+    s.later(1);
+    s.playback.play(sam_on(TV), chosen).await.unwrap();
+    sam_watches_in(&s, "en", "off", None).await;
+    assert_eq!(shown(&s).await.map(|t| t.0), Some(3), "French chosen for the work wins over Off");
+}
+
+#[tokio::test]
+async fn forced_subtitles_in_the_audios_language_show_whatever_the_setting() {
+    let s = setup_with(Some(Fake::new(TOKEN)), &["Heat (1995).en.forced.srt"]).await;
+    let shown = async |s: &Setup| {
+        s.later(1);
+        s.play(sam_on(TV), shows_webvtt()).await.unwrap().subtitles.map(|t| t.track)
+    };
+    let forced = {
+        let played = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+        played.subtitle_tracks.iter().find(|t| t.forced).unwrap().index
+    };
+    for setting in ["off", "foreign"] {
+        sam_watches_in(&s, "en", setting, None).await;
+        assert_eq!(shown(&s).await, Some(forced), "{setting}: the parts not in English, translated");
+    }
+    sam_watches_in(&s, "en", "always", None).await;
+    assert_eq!(shown(&s).await, Some(2), "always: the whole English track, not the forced one");
+    sam_watches_in(&s, "en", "always", Some("de")).await;
+    assert_eq!(shown(&s).await, Some(forced), "no German: the file's flags, its forced track");
+    // Off chosen for the work hides forced ones too.
+    let off = PlayRequest { subtitles: SubtitlesAsked::Off, choose_subtitles: true, ..s.request(shows_webvtt()) };
+    s.later(1);
+    s.playback.play(sam_on(TV), off).await.unwrap();
+    sam_watches_in(&s, "en", "off", None).await;
+    assert_eq!(shown(&s).await, None);
+}
