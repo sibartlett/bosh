@@ -98,7 +98,8 @@ p {
   font-weight: 730;
   text-decoration: none;
 }
-.top nav a:hover {
+.top nav a:hover,
+.top nav a[aria-current="page"] {
   text-decoration: underline;
 }
 .button {
