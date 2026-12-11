@@ -1397,10 +1397,14 @@ own approvals and limits, sends them to Radarr and Sonarr, and tells people
 when a title arrives.
 
 - **Setting it up**: Seerr signs in as an administrator by name and
-  password (an app password where two-step sign-in is on), and keeps a
-  tool token with `activity` made for the Jellyfin-compatible API for its
-  syncs, which is what lists every profile to it at `/Users`
+  password (an app password where two-step sign-in is on). For its syncs
+  it keeps a tool token for the Jellyfin-compatible API, which an
+  administrator makes with `activity` in the web client (Apps and devices
+  → New token) and gives Seerr as its API key; that token is what lists
+  every profile to it at `/Users`
   ([Profiles and users](#profiles-and-users)).
+  Signing in by password alone gives a token without `activity`, which
+  lists only the administrator's own profile.
 - **People** sign in to Seerr with their own name and password (or an app
   password); Seerr imports the server's users, which are profiles
   ([Profiles and users](#profiles-and-users)).
@@ -1508,9 +1512,9 @@ recorded here, and the error the server sends is chosen to suit most of
 them.
 
 **In CI**, apps' calls replayed against the server in this crate's
-tests (`crates/jellyfin/tests/it/`). The answers Swiftfin, Infuse and
-Moonfin read (`apps.rs`, `swiftfin.rs`, `remote.rs`, `live_tv.rs`,
-`live_recordings.rs`) are checked field by field against the shapes
+tests (`crates/jellyfin/tests/it/`). The answers Swiftfin, Infuse, Moonfin
+and Jellyfin Web read (`apps.rs`, `swiftfin.rs`, `remote.rs`,
+`live_tv.rs`, `live_recordings.rs`) are checked field by field against the shapes
 Jellyfin's own models give (`shapes`, from Jellyfin's OpenAPI document,
 which its SDKs are generated from):
 
