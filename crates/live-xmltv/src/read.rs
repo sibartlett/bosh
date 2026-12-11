@@ -355,7 +355,7 @@ pub fn read<R: BufRead>(
 const HOUR: Millis = 3_600_000;
 
 /// What follows a guide's `</tv>`, read to its end: whether it's more than
-/// whitespace.
+/// whitespace (or NUL padding).
 #[derive(Default)]
 struct AfterEnd {
     more: bool,
@@ -363,7 +363,8 @@ struct AfterEnd {
 
 impl std::io::Write for AfterEnd {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.more = self.more || !buf.iter().all(u8::is_ascii_whitespace);
+        // NULs pad some guides' files.
+        self.more = self.more || !buf.iter().all(|b| b.is_ascii_whitespace() || *b == 0);
         Ok(buf.len())
     }
 
@@ -664,7 +665,7 @@ mod tests {
             std::io::copy(&mut text.as_bytes(), &mut after).unwrap();
             after.more
         };
-        assert!(!after(" \r\n\t"), "whitespace alone is nothing more");
+        assert!(!after(" \r\n\t\0\0"), "whitespace and padding alone are nothing more");
         assert!(after("\n<tv>"));
     }
 

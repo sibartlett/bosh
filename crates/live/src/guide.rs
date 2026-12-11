@@ -146,6 +146,8 @@ impl Live {
                     || stations.contains(&c.id.0)
                     || ids.contains(&loose_id(&c.id.0))
                     || names.contains(&match_key(&c.name))
+                    // `BBC One (Scotland)` for a feed named `BBC One Scotland`.
+                    || names.contains(&tagged_key(&c.name))
                     || c.other_names.iter().any(|n| names.contains(&match_key(n)))
             })
             .map(|c| c.id.clone())

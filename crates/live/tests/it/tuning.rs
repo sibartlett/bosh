@@ -1344,7 +1344,8 @@ struct LiveMaker {
     ended: Arc<Mutex<Vec<String>>>,
     /// Whether it refuses to make one.
     refuses: Arc<AtomicBool>,
-    /// Whether it refuses to make a smaller one: all its slots busy.
+    /// Whether it has no slot for a smaller one: found, as the transcoder
+    /// does, once its input's read.
     busy: Arc<AtomicBool>,
     /// Live channels asked for, made or not.
     asked: Arc<AtomicUsize>,
@@ -1374,8 +1375,7 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
     let create = |State(maker): State<LiveMaker>, axum::Json(asked): axum::Json<LiveRequest>| async move {
         maker.asked.fetch_add(1, Ordering::SeqCst);
         drop(maker.gate.lock().await);
-        let busy = maker.busy.load(Ordering::Relaxed) && asked.max_height.is_some();
-        if maker.refuses.load(Ordering::Relaxed) || busy {
+        if maker.refuses.load(Ordering::Relaxed) {
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
         let mut made = maker.made.lock().unwrap();
@@ -1384,6 +1384,12 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
     };
     let feed = |State(maker): State<LiveMaker>, Path(id): Path<String>, body: Body| async move {
         use futures_util::StreamExt;
+        let n: usize = id.trim_start_matches("live").parse().unwrap();
+        let smaller = maker.made.lock().unwrap()[n - 1].is_some();
+        if smaller && maker.busy.load(Ordering::SeqCst) {
+            let error = serde_json::json!({ "code": "busy", "message": "every transcode slot is taken" });
+            return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(error)).into_response();
+        }
         let mut body = body.into_data_stream();
         loop {
             tokio::select! {
@@ -1395,7 +1401,7 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
                 }
             }
         }
-        StatusCode::NO_CONTENT
+        StatusCode::NO_CONTENT.into_response()
     };
     let status = |State(maker): State<LiveMaker>, Path(id): Path<String>| async move {
         maker.statuses.fetch_add(1, Ordering::SeqCst);
@@ -1901,20 +1907,24 @@ async fn a_smaller_picture_the_transcoder_cant_make_falls_back_to_the_channels_o
     let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
     assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
 
-    // A 720-line laptop while its slots are all busy: the channel's own.
+    // A 720-line laptop while its slots are all busy: its channel fails as
+    // its input's read, and it reads the channel's own.
     maker.busy.store(true, Ordering::SeqCst);
     let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    until("the laptop's channel failed", || maker.ended.lock().unwrap().contains(&"live2".to_owned())).await;
     assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live1");
-
-    // A phone that had its own when its channel ends and can't be made again.
-    maker.busy.store(false, Ordering::SeqCst);
+    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live1");
+    // Nor is one of that size made for a while.
     let phone = s.tuning.watch(watch_hls(&lee, channel, 3, Some(720))).await.unwrap();
-    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live2");
-    maker.busy.store(true, Ordering::SeqCst);
-    maker.cut.lock().unwrap().push("live2".into());
-    until("the phone's channel ended", || maker.ended.lock().unwrap().contains(&"live2".to_owned())).await;
     assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live1");
     assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
+
+    // A while later, with a slot free, it's made again.
+    maker.busy.store(false, Ordering::SeqCst);
+    s.clock.advance(Duration::from_secs(61));
+    let ann = viewer(4, false, "Ann");
+    let tablet = s.tuning.watch(watch_hls(&ann, channel, 4, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&tablet.key).await.unwrap().1, "live3");
 }
 
 #[tokio::test]

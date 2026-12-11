@@ -47,6 +47,9 @@ pub(crate) struct Tuner {
     /// The sessions reading a smaller picture, by its lines: its channel
     /// ends with the last of them.
     pub asked: Mutex<std::collections::HashMap<u32, usize>>,
+    /// When the transcoder last had no slot for a smaller picture, by its
+    /// lines.
+    pub no_slot: Mutex<std::collections::HashMap<u32, Duration>>,
 }
 
 /// A live channel the transcoder makes of a tuner's buffer.
@@ -59,6 +62,9 @@ pub(crate) struct Hls {
     /// When it was made, by the clock's elapsed time: it holds what came
     /// since.
     pub since: std::time::Duration,
+    /// How often the tuner had moved to another feed when it was made
+    /// ([`TunerState::moves`]): the picture it reads is of that feed.
+    pub moves: u64,
 }
 
 pub(crate) struct TunerState {
@@ -111,6 +117,17 @@ impl Tuner {
     /// The lock making its live channel of at most `smaller` lines.
     pub fn making(&self, smaller: Option<u32>) -> Arc<tokio::sync::Mutex<()>> {
         self.making.lock().unwrap_or_else(PoisonError::into_inner).entry(smaller).or_default().clone()
+    }
+
+    /// The transcoder had no slot for a picture of at most `lines` at `at`.
+    pub fn no_slot_for(&self, lines: u32, at: Duration) {
+        self.no_slot.lock().unwrap_or_else(PoisonError::into_inner).insert(lines, at);
+    }
+
+    /// Whether the transcoder had no slot for a picture of at most `lines`
+    /// since `since`.
+    pub fn had_no_slot(&self, lines: u32, since: Duration) -> bool {
+        self.no_slot.lock().unwrap_or_else(PoisonError::into_inner).get(&lines).is_some_and(|at| *at >= since)
     }
 
     /// Whether one of its live channels is being made.

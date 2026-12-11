@@ -96,6 +96,10 @@ impl Default for Timings {
 const PICTURE_WAIT: Duration = Duration::from_secs(5);
 const PICTURE_EVERY: Duration = Duration::from_millis(100);
 
+/// How long a smaller live channel the transcoder had no slot for isn't
+/// made again: its sessions read the channel's own meanwhile.
+const NO_SLOT_FOR: Duration = Duration::from_secs(60);
+
 /// How long a feed that didn't play is given to send, tried again.
 const RETRY_WAIT: Duration = Duration::from_secs(5);
 
@@ -705,7 +709,7 @@ impl Tuning {
         {
             // Given back however this ends before the session holds it, a
             // dropped request among them.
-            let reading = inner.choose_hls(&tuner, transcoder, fits).await;
+            let reading = inner.choose_hls(&tuner, fits).await;
             let (reading, read) = inner.read_chosen(&tuner, transcoder, reading).await;
             match read {
                 Ok(made) => {
@@ -860,7 +864,7 @@ impl Tuning {
         let (mut hls, just_chosen) = match chosen {
             Some(hls) => (hls, false),
             None => {
-                let reading = self.0.choose_hls(&tuner, &transcoder, fits).await;
+                let reading = self.0.choose_hls(&tuner, fits).await;
                 let mut state = self.0.state();
                 match state.sessions.get_mut(&id) {
                     Some(session) if session.hls.is_none() => {
@@ -922,7 +926,7 @@ impl Tuning {
         {
             session.held_from = session.held_from.max(Some(made.since));
         }
-        Ok((transcoder, made.id))
+        Ok((made.transcoder, made.id))
     }
 
     /// `profile`'s session `id`'s player can't show the channel's picture
@@ -948,18 +952,17 @@ impl Tuning {
                 None => return Err(gone_by_id(&state, profile, id)),
             }
         };
-        let Some(transcoder) = self.0.transcoder() else { return Ok(false) };
+        if self.0.transcoder().is_none() {
+            return Ok(false);
+        }
         // Asked already (its answer lost, asked again): it has it.
         if asked {
             return Ok(true);
         }
         // The lines of the picture it reads: the channel's, or fewer where
         // its channel is smaller.
-        let made = self
-            .0
-            .picture(&tuner, &transcoder)
-            .await
-            .map(|picture| reads.map_or(picture, |lines| picture.min(i64::from(lines))));
+        let made =
+            self.0.picture(&tuner).await.map(|picture| reads.map_or(picture, |lines| picture.min(i64::from(lines))));
         // At most 1080 lines, fewer where its screen or network fits fewer.
         let lines = fits.map_or(SMALLER, |fits| fits.min(SMALLER));
         if !made.is_some_and(|made| made > i64::from(lines)) {
@@ -1800,6 +1803,10 @@ impl Drop for Reading<'_> {
 struct Orphan(Option<(Transcoder, String)>);
 
 impl Orphan {
+    fn id(&self) -> &str {
+        self.0.as_ref().map_or("", |(_, id)| id)
+    }
+
     fn keep(mut self) {
         self.0 = None;
     }
@@ -1971,8 +1978,8 @@ impl Inner {
     /// it before it's made, so it isn't ended as no one's: given back with
     /// [`Inner::let_go`] as the [`Reading`] is dropped, unless its session
     /// keeps it.
-    async fn choose_hls<'a>(&'a self, tuner: &Arc<Tuner>, transcoder: &Transcoder, fits: Option<u32>) -> Reading<'a> {
-        let hls = self.hls_key(tuner, transcoder, fits).await;
+    async fn choose_hls<'a>(&'a self, tuner: &Arc<Tuner>, fits: Option<u32>) -> Reading<'a> {
+        let hls = self.hls_key(tuner, fits).await;
         if let Some(lines) = hls {
             tuner.ask(lines, true);
         }
@@ -2498,6 +2505,7 @@ impl Inner {
             hls: tokio::sync::Mutex::default(),
             making: Mutex::default(),
             asked: Mutex::default(),
+            no_slot: Mutex::default(),
         });
         self.state().tuners.insert(id, tuner.clone());
         tokio::spawn(tuner::pull(self.clone(), tuner.clone(), writer));
@@ -2525,8 +2533,12 @@ impl Inner {
     /// of that many lines. The picture is known once a live channel of the
     /// tuner's has read it, waited for while one is made; till then, a
     /// screen's own size is asked for.
-    async fn hls_key(&self, tuner: &Tuner, transcoder: &Transcoder, fits: Option<u32>) -> Option<u32> {
-        match (fits, self.picture_awaited(tuner, transcoder).await) {
+    async fn hls_key(&self, tuner: &Tuner, fits: Option<u32>) -> Option<u32> {
+        // Any screen reads the channel's own once it's made: nothing to wait for.
+        if fits.is_none() && tuner.hls.lock().await.contains_key(&None) {
+            return None;
+        }
+        match (fits, self.picture_awaited(tuner).await) {
             (Some(fits), Some(picture)) if i64::from(fits) < picture => Some(fits),
             // The channel's own where it's made, so all who see the whole
             // picture share one.
@@ -2545,7 +2557,7 @@ impl Inner {
     /// The lines of the channel's picture, as one of the tuner's live
     /// channels read it (its own first): 0 for radio; none while none has.
     /// Kept on the tuner once known, till it moves to another feed.
-    async fn picture(&self, tuner: &Tuner, transcoder: &Transcoder) -> Option<i64> {
+    async fn picture(&self, tuner: &Tuner) -> Option<i64> {
         let moves = {
             let state = tuner.state();
             if let Some(picture) = state.picture {
@@ -2553,20 +2565,21 @@ impl Inner {
             }
             state.moves
         };
-        let ids: Vec<String> = {
+        let made: Vec<Hls> = {
             let hls = tuner.hls.lock().await;
             let mut made: Vec<_> = hls.iter().collect();
             made.sort_by_key(|(lines, _)| lines.is_some());
-            made.into_iter().map(|(_, hls)| hls.id.clone()).collect()
+            made.into_iter().map(|(_, hls)| hls.clone()).collect()
         };
-        for id in ids {
-            match transcoder.live_status(&id).await {
+        for made in made {
+            match made.transcoder.live_status(&made.id).await {
                 Ok(status) => {
                     if let Some(picture) = status.plan.as_ref().and_then(picture_of) {
-                        // Not kept where the tuner moved meanwhile: it was
-                        // read of the feed before.
+                        // Kept only where read of a channel made since the
+                        // tuner last moved: one made before reads the feed
+                        // before.
                         let mut state = tuner.state();
-                        if state.moves == moves {
+                        if state.moves == moves && made.moves == moves {
                             state.picture = Some(picture);
                         }
                         return Some(picture);
@@ -2580,23 +2593,28 @@ impl Inner {
         None
     }
 
-    /// The channel's picture, waited for a while where the tuner has a live
-    /// channel made or being made, which reads it as its input comes: in a
-    /// tuner's first seconds a second session would make a second channel
-    /// where it could share the first's. None where it's still not known.
-    async fn picture_awaited(&self, tuner: &Tuner, transcoder: &Transcoder) -> Option<i64> {
-        let mut tries = PICTURE_WAIT.as_millis() / PICTURE_EVERY.as_millis();
-        loop {
-            if let Some(picture) = self.picture(tuner, transcoder).await {
-                return Some(picture);
+    /// The channel's picture, waited for a while ([`PICTURE_WAIT`]) where
+    /// the tuner has a live channel made or being made, which reads it as
+    /// its input comes: in a tuner's first seconds a second session would
+    /// make a second channel where it could share the first's. None where
+    /// it's still not known.
+    async fn picture_awaited(&self, tuner: &Tuner) -> Option<i64> {
+        let mut known = None;
+        let wait = async {
+            loop {
+                known = self.picture(tuner).await;
+                if known.is_some() {
+                    return;
+                }
+                let making = !tuner.hls.lock().await.is_empty() || tuner.is_making();
+                if !making || !tuner.is_live() {
+                    return;
+                }
+                tokio::time::sleep(PICTURE_EVERY).await;
             }
-            let making = !tuner.hls.lock().await.is_empty() || tuner.is_making();
-            if !making || !tuner.is_live() || tries == 0 {
-                return None;
-            }
-            tries -= 1;
-            tokio::time::sleep(PICTURE_EVERY).await;
-        }
+        };
+        let _ = tokio::time::timeout(PICTURE_WAIT, wait).await;
+        known
     }
 
     /// The transcoder's live channel of a tuner of at most `smaller` lines
@@ -2625,6 +2643,11 @@ impl Inner {
         if !tuner.is_live() {
             return Err(HlsError::Stopped);
         }
+        if let Some(lines) = smaller
+            && tuner.had_no_slot(lines, self.now().saturating_sub(NO_SLOT_FOR))
+        {
+            return Err(HlsError::Transcoder("every transcode slot was taken".into()));
+        }
         let minutes = self.live.settings().await.map_or(5, |s| s.buffer_minutes);
         let request = transcoder_api::LiveRequest {
             label: Some(tuner.channel.name.clone()),
@@ -2635,20 +2658,19 @@ impl Inner {
         // Made apart from the read, which may be dropped meanwhile (its
         // request cancelled): one made for no one then is ended at once,
         // not left to the transcoder's idle stop.
+        // It's sent as an [`Orphan`], so one never received is ended too.
         let (made_tx, made_rx) = tokio::sync::oneshot::channel();
         let making_on = transcoder.clone();
         tokio::spawn(async move {
             let created = making_on.create_live(&request).await;
-            if let Err(Ok(created)) = made_tx.send(created) {
-                end_live(&making_on, &created.id).await;
-            }
+            let _ = made_tx.send(created.map(|created| Orphan(Some((making_on, created.id)))));
         });
-        let created = made_rx
+        // Ended should the read be dropped before it's kept.
+        let orphan = made_rx
             .await
             .map_err(|_| HlsError::Transcoder("the live channel's making stopped".into()))?
             .map_err(|err| HlsError::Transcoder(err.to_string()))?;
-        // Ended should the read be dropped before it's kept.
-        let orphan = Orphan(Some((transcoder.clone(), created.id.clone())));
+        let created_id = orphan.id().to_owned();
         let mut hls = tuner.hls.lock().await;
         // The tuner stopped meanwhile, or the sessions that asked for a
         // smaller one ended: it goes.
@@ -2656,21 +2678,28 @@ impl Inner {
         if !tuner.is_live() || unread {
             drop(hls);
             // Ended before another's made in its place.
-            end_live(transcoder, &created.id).await;
+            end_live(transcoder, &created_id).await;
             orphan.keep();
             // No one asking isn't a failure: the read finds none, as its session ended.
             return if unread { Ok(None) } else { Err(HlsError::Stopped) };
         }
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });
-        let (feeding, id) = (transcoder.clone(), created.id.clone());
-        let fed = tuner.clone();
+        let (feeding, id) = (transcoder.clone(), created_id.clone());
+        let (fed, context) = (tuner.clone(), self.context.clone());
         tokio::spawn(async move {
             // Ended by the tuner stopping, it's ended where the tuner is
             // taken away. Ended otherwise (the transcoder restarted, stopped
             // it idle, or FFmpeg stopped), the next HLS request makes another.
             if let Err(err) = feeding.feed_live(&id, input).await {
                 tracing::info!(channel = %fed.channel.id, "a live channel's input to the transcoder ended: {err}");
+                // A smaller one it had no slot for (they're taken as its
+                // input's read): not made again a while.
+                if let Some(lines) = smaller
+                    && err.code() == Some("busy")
+                {
+                    fed.no_slot_for(lines, context.clock().elapsed());
+                }
             }
             if fed.is_live() {
                 let mut hls = fed.hls.lock().await;
@@ -2681,7 +2710,8 @@ impl Inner {
                 }
             }
         });
-        let made = Hls { id: created.id, transcoder: transcoder.clone(), since: self.now() };
+        let moves = tuner.state().moves;
+        let made = Hls { id: created_id, transcoder: transcoder.clone(), since: self.now(), moves };
         hls.insert(smaller, made.clone());
         orphan.keep();
         Ok(Some((made, true)))
@@ -2958,6 +2988,7 @@ mod tests {
             hls: tokio::sync::Mutex::default(),
             making: Mutex::default(),
             asked: Mutex::default(),
+            no_slot: Mutex::default(),
         });
         let mut state = State::default();
         state.tuners.insert(tuner.id, tuner.clone());

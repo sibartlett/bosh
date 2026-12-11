@@ -241,7 +241,8 @@ pub(crate) struct GuideNames {
     /// unless one is named without them (`BBC One HD` beside `BBC One
     /// (Scotland)`). A provider's streams of one channel (`[Backup]`,
     /// `[Multi Audio]`, a quality) are that channel.
-    by_name: HashMap<String, String>,
+    /// With the name it was found by, weighed ([`weighed_key`]).
+    by_name: HashMap<String, (String, String)>,
     by_other_name: HashMap<String, Option<String>>,
 }
 
@@ -289,40 +290,57 @@ impl GuideNames {
             .filter_map(|(key, found)| {
                 let (first, _, weighed) = found.first()?;
                 let one = found.iter().all(|(id, _, w)| id == first || w == weighed);
-                let channel =
-                    if one { Some(*first) } else { found.iter().find(|(_, _, w)| *w == key).map(|(id, _, _)| *id) };
-                channel.map(|c| (key, c.to_owned()))
+                let (channel, weighed) = if one {
+                    (*first, weighed.clone())
+                } else {
+                    found.iter().find(|(_, _, w)| *w == key).map(|(id, _, w)| (*id, w.clone()))?
+                };
+                Some((key, (channel.to_owned(), weighed)))
             })
             .collect();
         names
     }
 
-    /// The channel of the name `keys` are of.
-    fn find(&self, keys: &NameKeys) -> Option<String> {
+    /// The channel of the name `keys` are of. `strictly`, one found by its
+    /// [`match_key`] only where the names weigh alike (a quality or a
+    /// provider's stream aside): what feeds are merged by, so `ITV
+    /// (Granada)` isn't merged with the guide's `ITV (London)`, though it
+    /// may take its programs.
+    fn find(&self, keys: &NameKeys, strictly: bool) -> Option<String> {
         if keys.key.is_empty() {
             return None;
         }
+        let by_name = || {
+            let (channel, weighed) = self.by_name.get(&keys.key)?;
+            (!strictly || *weighed == keys.weighed).then_some(channel)
+        };
         self.as_written
             .get(&keys.written)
             .or_else(|| self.tagged.get(&keys.tagged))
-            .or_else(|| self.by_name.get(&keys.key))
+            .or_else(by_name)
             .cloned()
             .or_else(|| self.by_other_name.get(&keys.key)?.clone())
     }
 }
 
 /// A name as [`GuideNames`] finds it, worked out once for every guide
-/// looked in: as written (case aside), with its bracketed words, and its
-/// [`match_key`].
+/// looked in: as written (case aside), with its bracketed words, its
+/// [`match_key`], and weighed.
 pub(crate) struct NameKeys {
     written: String,
     tagged: String,
     key: String,
+    weighed: String,
 }
 
 impl NameKeys {
     pub fn of(name: &str) -> Self {
-        Self { written: name.trim().to_lowercase(), tagged: tagged_key(name), key: match_key(name) }
+        Self {
+            written: name.trim().to_lowercase(),
+            tagged: tagged_key(name),
+            key: match_key(name),
+            weighed: weighed_key(name),
+        }
     }
 }
 
@@ -399,13 +417,15 @@ impl GuideIndex {
         if let Some(id) = guide_id.map(loose_id).filter(|id| !id.is_empty() && trusted(id)) {
             return Some(id);
         }
+        // What feeds merge by: a channel found by name only as strictly
+        // as [`GuideNames::find`] says.
         let keys = NameKeys::of(name);
-        self.order.iter().find_map(|guide| self.named(guide, &keys).map(|c| loose_id(&c)))
+        self.order.iter().find_map(|guide| self.named(guide, &keys, true).map(|c| loose_id(&c)))
     }
 
     /// The channel of `guide` of the name `keys` are of.
-    fn named(&self, guide: &Uuid, keys: &NameKeys) -> Option<String> {
-        self.names.get(guide)?.find(keys)
+    fn named(&self, guide: &Uuid, keys: &NameKeys, strictly: bool) -> Option<String> {
+        self.names.get(guide)?.find(keys, strictly)
     }
 
     /// The first guide, in order, with programs for a channel whose feeds
@@ -431,7 +451,7 @@ impl GuideIndex {
                 .iter()
                 .filter(|(p, _)| fits_id(p))
                 .find_map(|(_, k)| self.by_id.get(guide)?.get(k).cloned())
-                .or_else(|| names.iter().filter(|(p, _)| fits(p)).find_map(|(_, n)| self.named(guide, n)))
+                .or_else(|| names.iter().filter(|(p, _)| fits(p)).find_map(|(_, n)| self.named(guide, n, false)))
                 .or_else(|| {
                     let stations = self.stations.get(guide)?;
                     tuned
@@ -1049,7 +1069,7 @@ mod tests {
             ("Loose.es", "ES| LOOSE"),
         ];
         let names = guide_names(&channels, Some(&["MTV.es", "Discovery.pl", "Cuatro.es"]));
-        let find = |name: &str| names.find(&NameKeys::of(name));
+        let find = |name: &str| names.find(&NameKeys::of(name), false);
         assert_eq!(find("ES| MTV ᴴᴰ").as_deref(), Some("MTV.es"));
         assert_eq!(find("ES| CUATRO").as_deref(), Some("Cuatro.es"));
         assert_eq!(find("PT| DISCOVERY HD"), None, "never another country's");
@@ -1073,7 +1093,7 @@ mod tests {
             ("c5plus1.uk", "Channel 5 +1"),
         ];
         let names = guide_names(&channels, None);
-        let find = |name: &str| names.find(&NameKeys::of(name));
+        let find = |name: &str| names.find(&NameKeys::of(name), false);
         assert_eq!(find("es| cuatro [liveevent] ").as_deref(), Some("cuatro-event.es"));
         assert_eq!(find("ES| CUATRO").as_deref(), Some("cuatro.es"));
         assert_eq!(find("FR| CANAL+ KIDS FHD").as_deref(), Some("kids.fr"));
@@ -1084,8 +1104,8 @@ mod tests {
         assert_eq!(find("Channel 5 (Plus 1)").as_deref(), Some("c5plus1.uk"));
         assert_eq!(find("Channel 5 (backup)").as_deref(), Some("c5.uk"));
         let names = guide_names(&[("amc.us", "AMC (US)"), ("amcplus.us", "AMC+ (US)")], None);
-        assert_eq!(names.find(&NameKeys::of("AMC+ [US] HD")).as_deref(), Some("amcplus.us"));
-        assert_eq!(names.find(&NameKeys::of("AMC (US) HD")).as_deref(), Some("amc.us"));
+        assert_eq!(names.find(&NameKeys::of("AMC+ [US] HD"), false).as_deref(), Some("amcplus.us"));
+        assert_eq!(names.find(&NameKeys::of("AMC (US) HD"), false).as_deref(), Some("amc.us"));
     }
 
     #[test]
@@ -1102,10 +1122,15 @@ mod tests {
         ];
         let with: Vec<&str> = channels.iter().map(|(id, _)| *id).filter(|id| *id != "empty.lon").collect();
         let names = guide_names(&channels, Some(&with));
-        let find = |name: &str| names.find(&NameKeys::of(name));
+        let find = |name: &str| names.find(&NameKeys::of(name), false);
         assert_eq!(find("ITV (Granada)"), None, "which region would be a guess");
         assert_eq!(find("ITV HD"), None);
         assert_eq!(find("ITV (Wales) HD").as_deref(), Some("itv.wales"));
+        // Taking its programs, a name finds the only one with them; merged
+        // by, only one that weighs alike.
+        assert_eq!(names.find(&NameKeys::of("Channel 5 (Granada)"), true), None, "another region isn't merged");
+        assert_eq!(names.find(&NameKeys::of("UK| BBC One FHD"), true).as_deref(), Some("bbc1.hd"));
+        assert_eq!(names.find(&NameKeys::of("UK| BBC One SD [Backup]"), true).as_deref(), Some("bbc1.hd"));
         assert_eq!(find("BBC One (UK)").as_deref(), Some("bbc1.hd"), "one named without brackets");
         assert_eq!(find("UK| Sky One").as_deref(), Some("one.hd"), "a quality is the same channel");
         assert_eq!(find("Channel 5 (Granada)").as_deref(), Some("c5.wales"), "the only one with programs");
@@ -1122,17 +1147,17 @@ mod tests {
         ];
         let names = guide_names(&channels, None);
         assert_eq!(
-            names.find(&NameKeys::of("UK| BBC One FHD")).as_deref(),
+            names.find(&NameKeys::of("UK| BBC One FHD"), false).as_deref(),
             Some("bbc1.uk"),
             "a region in brackets is no tag"
         );
         assert_eq!(
-            names.find(&NameKeys::of("UK| Sky Sports Main Event HD")).as_deref(),
+            names.find(&NameKeys::of("UK| Sky Sports Main Event HD"), false).as_deref(),
             Some("main.vip"),
             "streams are one"
         );
         assert_eq!(
-            names.find(&NameKeys::of("ES| CUATRO HD")).as_deref(),
+            names.find(&NameKeys::of("ES| CUATRO HD"), false).as_deref(),
             Some("cuatro.es"),
             "a live event isn't a stream"
         );
@@ -1147,17 +1172,17 @@ mod tests {
             ("c4.shift-lon", "Channel 4 (+1) (London)"),
         ];
         let names = guide_names(&channels, None);
-        assert_eq!(names.find(&NameKeys::of("BBC One (UK)")).as_deref(), Some("bbc1.hd"));
+        assert_eq!(names.find(&NameKeys::of("BBC One (UK)"), false).as_deref(), Some("bbc1.hd"));
         assert_eq!(
-            names.find(&NameKeys::of("US| ESPN HD")).as_deref(),
+            names.find(&NameKeys::of("US| ESPN HD"), false).as_deref(),
             Some("espn.audio"),
             "streams with more said of them"
         );
-        assert_eq!(names.find(&NameKeys::of("Channel 4 +1")).as_deref(), Some("c4.shift"));
+        assert_eq!(names.find(&NameKeys::of("Channel 4 +1"), false).as_deref(), Some("c4.shift"));
 
         let names = guide_names(&[("ss.uk", "Sky Sports UK"), ("disc.uk", "Discovery (UK)")], None);
-        assert_eq!(names.find(&NameKeys::of("Sky Sports (UK)")).as_deref(), Some("ss.uk"));
-        assert_eq!(names.find(&NameKeys::of("Discovery UK")).as_deref(), Some("disc.uk"));
+        assert_eq!(names.find(&NameKeys::of("Sky Sports (UK)"), false).as_deref(), Some("ss.uk"));
+        assert_eq!(names.find(&NameKeys::of("Discovery UK"), false).as_deref(), Some("disc.uk"));
     }
 
     #[test]

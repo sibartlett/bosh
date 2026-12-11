@@ -159,7 +159,10 @@ and feeds of the same channel become one channel.
   named alike only without their brackets (`ITV (London)`, `ITV
   (Granada)`) are a guess, and a name finds neither, unless one is named
   without them; a provider's streams of a channel (`[Backup]`, `[VIP]`,
-  `[Multi Audio]`, its qualities) are one channel.
+  `[Multi Audio]`, its qualities) are one channel. Feeds are merged by a channel
+  found so only where their names weigh alike (a quality or a provider's
+  stream aside): `ITV (Granada)` may take the programs of the guide's only
+  `ITV (London)`, but isn't merged with a feed of it.
 - **Ids shared by different channels.** Providers give East and West, or a
   channel and its +1, one id. Feeds whose names differ by a time-shift
   marker (`+1`, `East`, `West`, `Pacific`) are never merged automatically.
@@ -753,8 +756,8 @@ Wave 2 settled these:
   picture, 5 s at most, while one is made or being made, then one whose
   screen fits the whole picture reads the channel's own where it's made,
   else that one, rather than another. A smaller channel the transcoder
-  can't make (its slots all busy) gives way to the channel's own where
-  that's made, but not for a player that asked for a smaller picture. A
+  can't make (its slots all busy, found as it reads the input) isn't made
+  again for a minute, and gives way to the channel's own where that's made, but not for a player that asked for a smaller picture. A
   raw stream's session falling back to HLS is sized as it first reads it.
   A live channel being made when its request is cancelled is ended once
   made, and a smaller one ends on the transcoder that made it, whether or
