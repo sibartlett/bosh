@@ -181,7 +181,10 @@ impl LiveManager {
         live.feeding.store(false, Relaxed);
         let mut inner = live.inner.lock();
         match &result {
-            Ok(()) => inner.state = LiveState::Ended,
+            Ok(()) => {
+                inner.state = LiveState::Ended;
+                (inner.error, inner.error_code) = (None, None);
+            }
             Err(e) => {
                 inner.state = LiveState::Failed;
                 inner.error = Some(error_text(e));

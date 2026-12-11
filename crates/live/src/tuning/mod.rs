@@ -2705,11 +2705,11 @@ impl Inner {
                 // input's read): not made again a while. The answer saying
                 // so can be lost, as the transcoder closes the connection
                 // with the input unread (Windows drops what came before the
-                // reset): the channel's status says it too.
+                // reset) or garbled: the channel's status says it too.
                 if let Some(lines) = smaller {
                     let code = match err.code() {
-                        Some(code) => Some(code.to_owned()),
-                        None => feeding.live_status(&id).await.ok().and_then(|status| status.error_code),
+                        Some(code) if code != "unknown" => Some(code.to_owned()),
+                        _ => feeding.live_status(&id).await.ok().and_then(|status| status.error_code),
                     };
                     if code.as_deref() == Some("busy") {
                         fed.no_slot_for(lines, context.clock().elapsed());
