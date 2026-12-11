@@ -657,8 +657,8 @@ Wave 2 settled these:
   Jellyfin app says it streams at most (`MaxStreamingBitrate`): a feed's
   lines are those of the fixed qualities whose bitrate it carries (2 Mbps
   480p, 4 Mbps 720p, 8 Mbps 1080p, 15 Mbps 2160p), 480 below all of them.
-  That bound chooses the feed only: a viewer joining a tuner already
-  running reads its HLS as made, sized to the screen of the first to ask.
+  A viewer joining a tuner already running keeps its feed; its HLS is
+  sized to it (below).
 - **Failing over.** A feed the provider refuses (no connection free, a
   refused account, not there) gives way at once. One that breaks, ends or
   sends nothing for 15 s is connected again, 5 times at most with a wait
@@ -720,8 +720,17 @@ Wave 2 settled these:
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS
-  (`…/index.m3u8`), one live channel per tuner, shared, fed from the
-  buffer, keeping as much as the buffer does. Where there's a
+  (`…/index.m3u8`), live channels fed from the tuner's buffer, keeping as
+  much as the buffer does. The channel's own is at the picture's own size
+  and shared. A session whose screen or network (as a feed's lines are
+  bounded, above) fits fewer lines than the picture reads a smaller
+  channel of that many lines instead, shared by the sessions of that size
+  and ended with the last of them; it holds only what came since it was
+  made. The picture's size is read from a live channel the tuner has
+  already; before there's one, the first session's channel is made at its
+  own size, and a later one whose screen fits the whole picture reads it
+  rather than another. A raw stream's session falling back to HLS is
+  sized as it first reads it. Where there's a
   transcoder, the HLS address comes too, as the raw stream's fallback.
   With no transcoder, a device that can't play the raw stream is refused
   `not_playable`; where one of the PMT's codecs is what it lacks, the
@@ -731,21 +740,22 @@ Wave 2 settled these:
   can't make is; `offline` where the tuner stopped meanwhile.
 - **A smaller picture.** A player that can't decode the channel's picture
   as the transcoder makes it (a browser and 4K H.264) asks
-  `POST /live/sessions/{id}/smaller`: where the channel's HLS is taller
-  than 1080 lines (or than its screen, where that's smaller), its
-  session's HLS, read again, comes from a smaller live channel of at
-  most that many lines, made from the same buffer when first read and
-  shared by the sessions that asked, while every other viewer keeps the
-  channel's own; asked again, it answers `true` still. It answers
-  `{ smaller: false }` where the picture isn't known to be taller (no transcoder, a radio
-  channel, a channel made for a 1080-line screen). The smaller channel
-  ends with the last session that asked for it, and with the tuner.
+  `POST /live/sessions/{id}/smaller`: where the HLS it reads is taller
+  than 1080 lines (or than its screen and network fit, where that's
+  fewer), its session's HLS, read again, comes from a smaller live
+  channel of at most that many lines, made from the same buffer when
+  first read and shared by the sessions of that size, while every other
+  viewer keeps theirs; asked again, it answers `true` still. It answers
+  `{ smaller: false }` where the picture it reads isn't known to be
+  taller (no transcoder, a radio channel, a channel made for a 1080-line
+  screen). The smaller channel ends with the last session reading it,
+  and with the tuner.
   - **The channel's own 1080p feed first.** Where the session is the only
     one on its tuner (no other viewer, no recording), the channel has a
     feed whose name says 1080p (FHD), and that feed's provider has a
     connection free (the tuner's own counts as free, as it's let go),
     the tuner moves to that feed, written on in the same buffer as a
-    failover is, and the channel's HLS is made again from it at the next
+    failover is, and the tuner's HLS is made again from it at the next
     read. The picture then comes from the source and the transcoder does
     far less. Quality is read only from feed names, so a mislabeled feed
     may still need the smaller picture. Not moved within the first bytes'
@@ -764,8 +774,9 @@ Wave 2 settled these:
   filled; where that can't be read, the setting alone. What a running
   buffer may still take is up to its size, or, once it has held 30 s, up
   to what its time lets it reach at half again the rate its feed came at
-  (up to its last write, so a stalled feed doesn't seem slower), where
-  that's less. Tuners start one at a time, so two asked at once
+  (up to its last write, and leaving out each gap of more than 10 s
+  between its writes, so a feed that stalls, or stalled while what it
+  holds came, doesn't seem slower), where that's less. Tuners start one at a time, so two asked at once
   count each other's. `stream.ts?behind_ms=` starts at the
   keyframe at or before that far back, tables first: pausing a raw stream
   is closing it and opening it again from where it was. A reader whose

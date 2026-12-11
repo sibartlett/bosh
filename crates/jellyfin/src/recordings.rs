@@ -849,6 +849,12 @@ impl Lists {
         Self { lists: HashMap::new(), ended }
     }
 
+    /// Taken as a listing begins: tells, once it's done, whether sign-ins
+    /// may have ended meanwhile ([`Lists::put_unless_ended`]).
+    fn listing(&self) -> tokio::sync::watch::Receiver<()> {
+        self.ended.clone()
+    }
+
     fn forget_if_ended(&mut self) {
         if self.ended.has_changed().unwrap_or(true) {
             self.ended.mark_unchanged();
@@ -876,6 +882,22 @@ impl Lists {
         }
         let changed = changed(kept.listed_for.generation.all)?;
         changed.iter().all(|w| !kept.candidates.contains(w)).then(|| kept.works.clone())
+    }
+
+    /// Keeps a list unless sign-ins may have ended since its `listing`
+    /// began: a profile deleted meanwhile may be in it. Under the lock, so
+    /// a sign-out after it is the next look's.
+    fn put_unless_ended(
+        &mut self,
+        listing: &tokio::sync::watch::Receiver<()>,
+        token: Uuid,
+        asked: String,
+        listed: (i64, ListedFor),
+        kept: (HashSet<Uuid>, Arc<Vec<Uuid>>),
+    ) {
+        if !listing.has_changed().unwrap_or(true) {
+            self.put(token, asked, listed, kept);
+        }
     }
 
     fn put(
@@ -1013,10 +1035,10 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     let changed = |all| recorder.recordings.works_changed_after(all);
     // And sign-ins ended as it's read: a profile deleted meanwhile leaves
     // nothing kept.
-    let (kept, ended) = {
+    let (kept, listing) = {
         let lists = jellyfin.lists();
         let kept = if start == 0 { None } else { lists.get((token, &asked), now, &listed_for, changed) };
-        (kept, lists.ended.clone())
+        (kept, lists.listing())
     };
     let kept = match kept {
         Some(works) => {
@@ -1032,12 +1054,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         None => {
             let (listed, candidates) = finished_works(&jellyfin, &caller, &recorder, &q).await?;
             let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());
-            // Checked under the lock: a sign-out after is the next look's.
-            let mut lists = jellyfin.lists();
-            if !ended.has_changed().unwrap_or(true) {
-                lists.put(token, asked, (now, listed_for), (candidates, works));
-            }
-            drop(lists);
+            jellyfin.lists().put_unless_ended(&listing, token, asked, (now, listed_for), (candidates, works));
             (listed.len(), listed.into_iter().skip(start).take(limit).collect())
         }
     };
@@ -1181,6 +1198,36 @@ mod tests {
             lists.put(Uuid::from_u128(100 + n as u128), "all".into(), (20, listed_for(3)), kept());
         }
         assert!(lists.lists.len() <= LISTS_AT_MOST);
+    }
+
+    #[test]
+    fn a_list_listed_while_sign_ins_ended_isnt_kept() {
+        let (signed_out, ended) = tokio::sync::watch::channel(());
+        let mut lists = Lists::new(ended);
+        let sam = Uuid::from_u128(1);
+        let works = Arc::new(vec![Uuid::from_u128(9)]);
+        let kept = || (HashSet::from([Uuid::from_u128(9)]), works.clone());
+        let none = |_| Some(Vec::new());
+        // Listed with no sign-out meanwhile: kept.
+        lists.forget_if_ended();
+        let listing = lists.listing();
+        lists.forget_if_ended();
+        lists.put_unless_ended(&listing, sam, "all".into(), (0, listed_for(3)), kept());
+        assert!(lists.get((sam, "all"), 0, &listed_for(3), none).is_some());
+        // A sign-out (a profile deleted) while the next is listed: the
+        // lists go as the lock is taken to keep it, and it isn't kept.
+        lists.forget_if_ended();
+        let listing = lists.listing();
+        signed_out.send_replace(());
+        lists.forget_if_ended();
+        assert!(lists.lists.is_empty(), "every list went");
+        lists.put_unless_ended(&listing, sam, "all".into(), (0, listed_for(3)), kept());
+        assert_eq!(lists.get((sam, "all"), 0, &listed_for(3), none), None);
+        // Listed after the sign-out: kept again.
+        let listing = lists.listing();
+        lists.forget_if_ended();
+        lists.put_unless_ended(&listing, sam, "all".into(), (0, listed_for(3)), kept());
+        assert!(lists.get((sam, "all"), 0, &listed_for(3), none).is_some());
     }
 
     #[test]

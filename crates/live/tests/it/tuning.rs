@@ -1478,17 +1478,80 @@ async fn a_player_that_cant_decode_the_picture_gets_a_smaller_one_apart() {
 }
 
 #[tokio::test]
-async fn a_smaller_screen_gets_a_picture_no_taller_than_it() {
+async fn a_smaller_screen_joining_gets_a_picture_no_taller_than_it() {
     let (transcoders, maker) = live_maker().await;
     let s = setup_with(Some(transcoders)).await;
     s.provider("P", &[("Sport UHD", "sport")]).await;
     let channel = s.channel("Sport UHD").await;
     let (kim, sam) = (viewer(2, false, "Kim"), viewer(1, false, "Sam"));
-    s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    // The channel's picture is 4K: a 720-line laptop joining reads a 720p channel of its own.
     let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
-    assert_eq!(s.tuning.smaller(sam.profile, laptop.session).await, Ok(true));
     assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live2");
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
     assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
+    // Nothing smaller to give it than what it has.
+    assert_eq!(s.tuning.smaller(sam.profile, laptop.session).await, Ok(false));
+    // It leaves: its channel ends, the TV's plays on.
+    s.tuning.leave(sam.profile, laptop.session, true).unwrap();
+    until("the laptop's channel ended", || *maker.ended.lock().unwrap() == ["live2"]).await;
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+}
+
+#[tokio::test]
+async fn a_viewer_on_a_slow_network_joining_gets_a_picture_it_carries() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (kim, sam) = (viewer(2, false, "Kim"), viewer(1, false, "Sam"));
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, Some(2160))).await.unwrap();
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+    // A 4K screen away from home on 5 Mbps: 720p, made from the same buffer.
+    let away = Watch {
+        plays: Plays { max_kbps: Some(5_000), ..watch_hls(&sam, channel, 1, Some(2160)).plays },
+        ..watch_hls(&sam, channel, 1, Some(2160))
+    };
+    let phone = s.tuning.watch(away).await.unwrap();
+    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(2160), Some(720)]);
+    assert_eq!(s.open("SportUHD"), 1, "one tuner for both");
+}
+
+#[tokio::test]
+async fn the_shared_picture_isnt_held_to_the_first_screen() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, kim, lee) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"), viewer(3, false, "Lee"));
+    // A 720-line phone first: a 720p channel.
+    let phone = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live1");
+    // A 4K TV after it: the channel's own, at its own size.
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, Some(2160))).await.unwrap();
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live2");
+    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live1");
+    // A screen taller than the picture reads the TV's: nothing more is made.
+    let big = s.tuning.watch(watch_hls(&lee, channel, 3, Some(4320))).await.unwrap();
+    assert_eq!(s.tuning.hls(&big.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(720), None]);
+}
+
+#[tokio::test]
+async fn screens_that_fit_the_whole_picture_share_one_channel() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    // The first, before the picture is known: a channel at its screen's size.
+    let tv = s.tuning.watch(watch_hls(&sam, channel, 1, Some(2160))).await.unwrap();
+    // The picture is 2160 lines: that channel makes all of it, and the next reads it.
+    let big = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+    assert_eq!(s.tuning.hls(&big.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(2160)]);
 }
 
 #[tokio::test]
@@ -1723,6 +1786,33 @@ async fn a_player_gone_is_counted_for_what_it_watched_not_for_how_long_it_was_ke
     let counted: Vec<(Uuid, i64)> =
         sqlx::query_as("SELECT channel_id, plays FROM live_plays").fetch_all(s.db.read()).await.unwrap();
     assert_eq!(counted, [(news, 1)]);
+}
+
+#[tokio::test]
+async fn a_play_counts_for_the_channel_of_the_feed_playing() {
+    let s = setup().await;
+    s.provider("P", &[("Sport UHD", "sport"), ("Sport FHD", "sport")]).await;
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+    let channel = s.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap().items[0].id;
+    let sam = viewer(1, false, "Sam");
+    let w = s.watch(&sam, channel, 1).await.unwrap();
+    until("the 1080p feed plays", || s.open("SportFHD") == 1).await;
+    // The 1080p feed fails: the tuner fails over to the 4K one.
+    s.mode("SportFHD", Mode::Fail);
+    until("the 4K feed plays", || s.open("SportUHD") == 1).await;
+    s.two_minutes_on(&[(&sam, w.session)]).await;
+    // The 4K feed is split off into a channel of its own meanwhile: the
+    // play counts for that one, as it's what played.
+    let (provider, feed): (Uuid, String) =
+        sqlx::query_as("SELECT provider, feed_id FROM live_feeds WHERE name = 'Sport UHD'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    let split = s.live.split(provider, &feed).await.unwrap();
+    s.tuning.count_plays().await;
+    let counted: Vec<(Uuid, i64)> =
+        sqlx::query_as("SELECT channel_id, plays FROM live_plays").fetch_all(s.db.read()).await.unwrap();
+    assert_eq!(counted, [(split.id, 1)]);
 }
 
 #[tokio::test]

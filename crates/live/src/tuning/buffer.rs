@@ -38,6 +38,10 @@ const MARK_EVERY: Duration = Duration::from_secs(1);
 /// What a buffer holds once it has held this long tells the rate its feed
 /// comes at, for the room it may still take.
 const RATE_KNOWN_AFTER: Duration = Duration::from_secs(30);
+/// Marks further apart than this have a stall between them: that time
+/// isn't counted in the rate the feed comes at. An HLS feed's segments
+/// come a few seconds apart; a feed silent for 15 s is connected again.
+const STALL_AFTER: Duration = Duration::from_secs(10);
 
 /// Where a reader starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +82,9 @@ struct Span {
 struct State {
     files: VecDeque<Span>,
     marks: VecDeque<Mark>,
+    /// The time between the marks held, leaving out stalls
+    /// ([`STALL_AFTER`]): how long the feed held took to come.
+    flowing: Duration,
     /// The first byte held, and the byte after the last.
     start: u64,
     end: u64,
@@ -120,6 +127,7 @@ impl Buffer {
             state: Mutex::new(State {
                 files: VecDeque::new(),
                 marks: VecDeque::new(),
+                flowing: Duration::ZERO,
                 start: 0,
                 end: 0,
                 last: now,
@@ -152,13 +160,14 @@ impl Buffer {
 
     /// The bytes it may still grow by before its oldest go: to its size
     /// cap, or, once it has held long enough to tell the rate its feed
-    /// comes at ([`RATE_KNOWN_AFTER`]), to what its time limit lets it
-    /// reach at half again that rate, where that's less.
+    /// comes at ([`RATE_KNOWN_AFTER`], stalls left out), to what its time
+    /// limit lets it reach at half again that rate, where that's less.
     pub fn room(&self) -> u64 {
         let state = self.state();
         let held = state.end - state.start;
-        // Up to the last write, so a feed stalled doesn't seem to slow.
-        let span = state.marks.front().map_or(Duration::ZERO, |m| state.last.saturating_sub(m.at));
+        // Up to the last write, and leaving out stalls, so a feed that
+        // stalled, or stalls now, doesn't seem to slow.
+        let span = state.marks.back().map_or(Duration::ZERO, |m| state.flowing + flowing(m.at, state.last));
         let mut most = self.bytes_at_most;
         if span >= RATE_KNOWN_AFTER {
             let reach = u128::from(held) * self.held_for.as_millis() * 3 / (2 * span.as_millis());
@@ -309,12 +318,18 @@ impl Writer {
                 span.end = end;
                 span.last = now;
             }
-            if let Some(at) = keyframe {
-                let pos = start_of_chunk.saturating_add_signed(at);
-                state.marks.push_back(Mark { pos, at: now, keyframe: true });
-                self.last_mark = Some(now);
+            let mark = if let Some(at) = keyframe {
+                Some(Mark { pos: start_of_chunk.saturating_add_signed(at), at: now, keyframe: true })
             } else if self.last_mark.is_none_or(|m| now.saturating_sub(m) >= MARK_EVERY) {
-                state.marks.push_back(Mark { pos: start_of_chunk, at: now, keyframe: false });
+                Some(Mark { pos: start_of_chunk, at: now, keyframe: false })
+            } else {
+                None
+            };
+            if let Some(mark) = mark {
+                if let Some(back) = state.marks.back().map(|m| m.at) {
+                    state.flowing += flowing(back, now);
+                }
+                state.marks.push_back(mark);
                 self.last_mark = Some(now);
             }
             if let Some(tables) = self.scanner.tables() {
@@ -336,6 +351,13 @@ impl Writer {
     }
 }
 
+/// The time from one mark to the next that counts for the feed's rate:
+/// none where it stalled between them.
+fn flowing(from: Duration, to: Duration) -> Duration {
+    let gap = to.saturating_sub(from);
+    if gap > STALL_AFTER { Duration::ZERO } else { gap }
+}
+
 /// Lets go of the oldest files past `held_for` or `bytes_at_most`, never
 /// the one being written: the numbers of those to take away.
 fn evict(state: &mut State, now: Duration, held_for: Duration, bytes_at_most: u64) -> Vec<u64> {
@@ -351,7 +373,9 @@ fn evict(state: &mut State, now: Duration, held_for: Duration, bytes_at_most: u6
         state.files.pop_front();
         state.start = state.files.front().map_or(state.end, |f| f.start);
         while state.marks.front().is_some_and(|m| m.pos < state.start) {
-            state.marks.pop_front();
+            if let (Some(front), Some(next)) = (state.marks.pop_front(), state.marks.front()) {
+                state.flowing = state.flowing.saturating_sub(flowing(front.at, next.at));
+            }
         }
         gone.push(no);
     }
@@ -525,6 +549,51 @@ mod tests {
         // Its feed stalled: the rate it came at stays.
         clock.advance(Duration::from_secs(600));
         assert_eq!(buffer.room(), reach - held, "a stall doesn't slow its rate");
+    }
+
+    #[tokio::test]
+    async fn a_stall_that_ended_doesnt_slow_its_rate() {
+        let dir = tempfile::tempdir().unwrap();
+        let (context, clock) = clock();
+        let (buffer, mut writer) =
+            Buffer::new(dir.path().join("b"), context, Duration::from_secs(600), 1 << 30).await.unwrap();
+        for n in 0..20 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        // Silent a minute, then on again: the minute isn't counted.
+        clock.advance(Duration::from_secs(60));
+        for n in 20..40 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        // Written over 38 s, a second a write, the stall left out.
+        let (held, span) = (buffer.bounds().bytes, 38_000);
+        assert_eq!(buffer.room(), held * 600_000 * 3 / (2 * span) - held);
+    }
+
+    #[tokio::test]
+    async fn the_rate_forgets_a_stall_once_it_is_no_longer_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let (context, clock) = clock();
+        let (buffer, mut writer) =
+            Buffer::new(dir.path().join("b"), context, Duration::from_secs(60), 1 << 30).await.unwrap();
+        // Half a second a write, then a stall of 5 s (under a stall's
+        // length, so counted), then a second a write long enough for the
+        // first part to go.
+        for n in 0..20 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_millis(500));
+        }
+        clock.advance(Duration::from_secs(5));
+        for n in 20..200 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        let state = buffer.state();
+        let marks: Vec<Duration> = state.marks.iter().map(|m| m.at).collect();
+        let counted: Duration = marks.windows(2).map(|w| flowing(w[0], w[1])).sum();
+        assert_eq!(state.flowing, counted, "what's counted is what's held");
     }
 
     #[tokio::test]

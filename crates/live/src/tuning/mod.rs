@@ -428,12 +428,19 @@ struct Session {
     position: Arc<AtomicU64>,
     state: PlayState,
     reported_behind: u64,
-    /// The most lines its screen shows, for HLS made for it.
-    max_height: Option<u32>,
-    /// The most lines its picture has, where its player asked for a
-    /// smaller one than the channel's ([`Tuning::smaller`]): it reads the
-    /// smaller channel of that many lines.
-    smaller: Option<u32>,
+    /// The most lines its screen shows and its network carries
+    /// ([`Plays::fits_lines`]), for the HLS it reads.
+    fits: Option<u32>,
+    /// The live channel its HLS reads, by the most lines it makes
+    /// ([`Tuner::hls`]): `None` the channel's own. Chosen as it first
+    /// reads HLS ([`Inner::hls_key`]), and again when its player asks for
+    /// a smaller picture.
+    hls: Option<u32>,
+    /// `hls` was chosen.
+    hls_chosen: bool,
+    /// Its player asked for a smaller picture and was given one
+    /// ([`Tuning::smaller`]): asked again, it has it.
+    asked_smaller: bool,
     /// The session of the profile's it takes the place of, while that
     /// goes on ([`Watch::replaces`]).
     replaces: Option<Uuid>,
@@ -441,8 +448,8 @@ struct Session {
     /// stays.
     zap: u64,
     /// Since when what it reads holds the channel, where that's later than
-    /// the pause buffer's start: a live channel the transcoder made for it
-    /// only after it asked for a smaller picture.
+    /// the pause buffer's start: a smaller live channel made after the
+    /// tuner started, or one made again from the 1080p feed it moved to.
     held_from: Option<Duration>,
     /// Its tuner moved to the channel's own 1080p feed for it
     /// ([`Tuning::smaller`]): asked again, it has it.
@@ -684,16 +691,30 @@ impl Tuning {
             }
             plays.end_device(watch.viewer.profile, watch.device).await;
         }
+        // The live channel its HLS reads: the channel's own, or a smaller
+        // one where its screen or network fits less than the picture.
+        let fits = watch.plays.fits_lines();
+        let mut hls = None;
         if delivery == Delivery::Hls
             && let Some(transcoder) = &transcoder
-            && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.max_height, None).await
         {
-            tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
-            inner.linger_if_unwatched(&tuner);
-            return Err(match err {
-                HlsError::Stopped => TuneError::Offline,
-                HlsError::Transcoder(why) => TuneError::NotConverted(why),
-            });
+            let key = inner.hls_key(&tuner, transcoder, fits).await;
+            // Counted before it's made, so it isn't ended as no one's.
+            if let Some(lines) = key {
+                tuner.ask(lines, true);
+            }
+            match inner.read_hls(&tuner, transcoder, key).await {
+                Ok(since) => hls = Some((key, since)),
+                Err(err) => {
+                    tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
+                    inner.let_go(&tuner, key);
+                    inner.linger_if_unwatched(&tuner);
+                    return Err(match err {
+                        HlsError::Stopped => TuneError::Offline,
+                        HlsError::Transcoder(why) => TuneError::NotConverted(why),
+                    });
+                }
+            }
         }
         let id = inner.context.new_id();
         let key = stream_key(&inner.context);
@@ -718,11 +739,13 @@ impl Tuning {
             position: Arc::new(AtomicU64::new(0)),
             state: PlayState::Buffering,
             reported_behind: 0,
-            max_height: watch.plays.max_height,
-            smaller: None,
+            fits,
+            hls: hls.and_then(|(key, _)| key),
+            hls_chosen: hls.is_some(),
+            asked_smaller: false,
             replaces: watch.replaces,
             zap,
-            held_from: None,
+            held_from: hls.and_then(|(key, since)| key.map(|_| since)),
             own_smaller: false,
         };
         let (profile, device) = (watch.viewer.profile, watch.device);
@@ -742,6 +765,9 @@ impl Tuning {
             };
             if let Some(err) = refused {
                 drop(state);
+                if let Some((key, _)) = hls {
+                    inner.let_go(&tuner, key);
+                }
                 inner.linger_if_unwatched(&tuner);
                 return Err(err);
             }
@@ -798,7 +824,7 @@ impl Tuning {
     /// HLS: made now for a raw stream's session falling back to it. The
     /// session is seen once what's asked was read ([`Tuning::seen`]).
     pub async fn hls(&self, key: &str) -> Result<(Transcoder, String), Gone> {
-        let (tuner, max_height, smaller) = {
+        let (id, tuner, fits, chosen) = {
             let state = self.0.state();
             match state.sessions.values().find(|s| s.key == key) {
                 Some(session) => {
@@ -807,30 +833,67 @@ impl Tuning {
                     playback::traffic::name(session.viewer.profile, || {
                         Some(playback::traffic::Device::from(&session.client))
                     });
-                    (session.tuner.clone(), session.max_height, session.smaller)
+                    (session.id, session.tuner.clone(), session.fits, session.hls_chosen.then_some(session.hls))
                 }
                 None => return Err(gone_by_key(&state, key)),
             }
         };
         let transcoder = self.0.transcoder().ok_or(Gone::NotFound)?;
-        if let Err(err) = self.0.ensure_hls(&tuner, &transcoder, smaller.or(max_height), smaller).await {
-            tracing::warn!(channel = %tuner.channel.id, "the transcoder can't make the channel's HLS: {err}");
-            return Err(Gone::NotFound);
+        // A raw stream's session falling back to HLS: its channel is chosen
+        // now, as a session sent HLS has its chosen as it starts.
+        let hls = match chosen {
+            Some(hls) => hls,
+            None => {
+                let hls = self.0.hls_key(&tuner, &transcoder, fits).await;
+                if let Some(lines) = hls {
+                    tuner.ask(lines, true);
+                }
+                let mut state = self.0.state();
+                match state.sessions.get_mut(&id) {
+                    Some(session) if !session.hls_chosen => {
+                        session.hls = hls;
+                        session.hls_chosen = true;
+                        hls
+                    }
+                    // Chosen meanwhile, by another read or its player asking
+                    // for a smaller picture; or it ended.
+                    other => {
+                        let chosen = other.map(|session| session.hls);
+                        drop(state);
+                        self.0.let_go(&tuner, hls);
+                        chosen.ok_or(Gone::NotFound)?
+                    }
+                }
+            }
+        };
+        let since = match self.0.read_hls(&tuner, &transcoder, hls).await {
+            Ok(since) => since,
+            Err(err) => {
+                tracing::warn!(channel = %tuner.channel.id, "the transcoder can't make the channel's HLS: {err}");
+                return Err(Gone::NotFound);
+            }
+        };
+        // A smaller channel holds what came since it was made.
+        if hls.is_some()
+            && let Some(session) = self.0.state().sessions.get_mut(&id)
+            && session.hls == hls
+        {
+            session.held_from = session.held_from.max(Some(since));
         }
-        let id = tuner.hls.lock().await.get(&smaller).map(|hls| hls.id.clone());
-        id.map(|id| (transcoder, id)).ok_or(Gone::NotFound)
+        let made = tuner.hls.lock().await.get(&hls).map(|made| made.id.clone());
+        made.map(|made| (transcoder, made)).ok_or(Gone::NotFound)
     }
 
     /// `profile`'s session `id`'s player can't show the channel's picture
     /// as big as the transcoder makes it (a browser that can't decode 4K
     /// H.264): its HLS has at most [`SMALLER`] lines from now (fewer where
-    /// its screen shows fewer), from a smaller channel the sessions that
-    /// asked share, while others watching keep the channel's own; asked
-    /// again, `true` still. `false` where there's nothing smaller to give:
-    /// the channel's picture isn't known to be taller (a radio channel has
-    /// none).
+    /// its screen or network fits fewer), from a smaller channel the
+    /// sessions reading that size share, while others watching keep
+    /// theirs; asked again, `true` still. `false` where there's nothing
+    /// smaller to give: the picture it reads isn't known to be taller (a
+    /// radio channel has none).
     pub async fn smaller(&self, profile: Uuid, id: Uuid) -> Result<bool, Gone> {
-        let (tuner, asked, screen) = {
+        let (tuner, asked, fits, reads) = {
             let state = self.0.state();
             match state.sessions.get(&id).filter(|s| s.viewer.profile == profile) {
                 Some(session) => {
@@ -839,7 +902,7 @@ impl Tuning {
                         let feed = session.tuner.state().feed;
                         session.tuner.feeds.get(feed).is_some_and(|f| f.quality == Some(Quality::Fhd))
                     };
-                    (session.tuner.clone(), session.smaller.is_some() || on_own, session.max_height)
+                    (session.tuner.clone(), session.asked_smaller || on_own, session.fits, session.hls)
                 }
                 None => return Err(gone_by_id(&state, profile, id)),
             }
@@ -849,17 +912,14 @@ impl Tuning {
         if asked {
             return Ok(true);
         }
-        let own = tuner.hls.lock().await.get(&None).cloned();
-        let Some(own) = own else { return Ok(false) };
-        let made = match transcoder.live_status(&own.id).await {
-            Ok(status) => status.plan.as_ref().and_then(|plan| lines_made(plan, own.max_height)),
-            Err(err) => {
-                tracing::warn!(channel = %tuner.channel.id, "the transcoder's live channel can't be read: {err}");
-                None
-            }
-        };
-        // At most 1080 lines, fewer where its screen shows fewer.
-        let lines = screen.map_or(SMALLER, |screen| screen.min(SMALLER));
+        // The lines of the picture it reads: the channel's, or fewer where
+        // its channel is smaller.
+        let made = self.0.picture(&tuner, &transcoder).await.map(|picture| match reads {
+            Some(lines) => picture.min(i64::from(lines)),
+            None => picture,
+        });
+        // At most 1080 lines, fewer where its screen or network fits fewer.
+        let lines = fits.map_or(SMALLER, |fits| fits.min(SMALLER));
         if !made.is_some_and(|made| made > i64::from(lines)) {
             return Ok(false);
         }
@@ -879,18 +939,27 @@ impl Tuning {
         }
         let now = self.0.now();
         let mut state = self.0.state();
-        match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
-            Some(session) if session.smaller.is_none() => {
-                session.smaller = Some(lines);
+        let left = match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
+            Some(session) if !session.asked_smaller => {
+                let left = session.hls_chosen.then_some(session.hls);
+                session.hls = Some(lines);
+                session.hls_chosen = true;
+                session.asked_smaller = true;
                 // Its channel holds only what comes from now.
                 session.held_from = Some(now);
                 tuner.ask(lines, true);
                 tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {lines}p");
+                left
             }
-            Some(_) => {}
+            Some(_) => None,
             None => return Err(gone_by_id(&state, profile, id)),
-        }
+        };
         drop(state);
+        // The channel it read before: counted after the new one, so one
+        // it reads still isn't ended.
+        if let Some(left) = left {
+            self.0.let_go(&tuner, left);
+        }
         Ok(true)
     }
 
@@ -1646,12 +1715,10 @@ fn clear_left_behind(cache: &Path) -> Option<std::thread::JoinHandle<()>> {
     spawned.inspect_err(|err| tracing::warn!("pause buffers left behind can't be taken away: {err}")).ok()
 }
 
-/// The lines of the picture a live channel makes, by its plan and the
-/// most it was asked for: the channel's own, fewer where it was scaled
-/// down (H.264 taller than asked is transcoded too); none for radio.
-fn lines_made(plan: &transcoder_api::LivePlan, max_height: Option<u32>) -> Option<i64> {
-    let height = plan.height.filter(|_| plan.video != "none")?;
-    Some(max_height.map_or(height, |max| height.min(i64::from(max))))
+/// The lines of a channel's picture, as a live channel's plan reads its
+/// input: 0 for radio; none while not known.
+fn picture_of(plan: &transcoder_api::LivePlan) -> Option<i64> {
+    if plan.video == "none" { Some(0) } else { plan.height }
 }
 
 /// 256 random bits, as hex.
@@ -1757,12 +1824,10 @@ impl Inner {
         let session = {
             let mut state = self.state();
             let Some(session) = state.sessions.remove(&id) else { return false };
-            // The last of the sessions that asked for a smaller picture: its
+            // The last of the sessions reading a smaller picture: its
             // channel goes, while the channel's own stays for the others.
-            if let Some(lines) = session.smaller
-                && session.tuner.ask(lines, false) == 0
-            {
-                self.end_smaller(&session.tuner, lines);
+            if session.hls_chosen {
+                self.let_go(&session.tuner, session.hls);
             }
             if session.due(now) && state.to_count.len() < TO_COUNT_AT_MOST {
                 state.to_count.push(Played::of(&session.tuner));
@@ -1782,9 +1847,19 @@ impl Inner {
         true
     }
 
-    /// Ends the tuner's live channel made smaller for players that asked
-    /// for at most `lines`, in the background, unless one asks again
-    /// meanwhile.
+    /// One fewer session reads the tuner's live channel of at most `hls`
+    /// lines: the last gone, that channel ends. The channel's own (`None`)
+    /// stays while the tuner does.
+    fn let_go(&self, tuner: &Arc<Tuner>, hls: Option<u32>) {
+        if let Some(lines) = hls
+            && tuner.ask(lines, false) == 0
+        {
+            self.end_smaller(tuner, lines);
+        }
+    }
+
+    /// Ends the tuner's live channel made smaller of at most `lines`, in
+    /// the background, unless a session reads it again meanwhile.
     fn end_smaller(&self, tuner: &Arc<Tuner>, lines: u32) {
         let (Some(transcoder), Ok(runtime)) = (self.transcoder(), tokio::runtime::Handle::try_current()) else {
             return;
@@ -2276,22 +2351,61 @@ impl Inner {
         }
     }
 
-    /// The transcoder's live channel of a tuner for players that asked for
-    /// at most `smaller` lines (`None`: the channel's own), made the first
-    /// time with at most `max_height`.
-    async fn ensure_hls(
+    /// Which of the tuner's live channels a session reads whose screen and
+    /// network fit `fits` lines (`None`: any): the channel's own where they
+    /// fit its picture (or one already made that makes all of it); else one
+    /// of that many lines. The picture is known once a live channel of the
+    /// tuner's has read it; till then, a screen's own size is asked for.
+    async fn hls_key(&self, tuner: &Tuner, transcoder: &Transcoder, fits: Option<u32>) -> Option<u32> {
+        match (fits, self.picture(tuner, transcoder).await) {
+            (Some(fits), Some(picture)) if i64::from(fits) < picture => Some(fits),
+            (_, Some(picture)) => {
+                let made: Vec<Option<u32>> = tuner.hls.lock().await.keys().copied().collect();
+                made.into_iter().find(|made| made.is_none_or(|lines| i64::from(lines) >= picture)).flatten()
+            }
+            (fits, None) => fits,
+        }
+    }
+
+    /// The lines of the channel's picture, as one of the tuner's live
+    /// channels read it (its own first): 0 for radio; none while none has.
+    async fn picture(&self, tuner: &Tuner, transcoder: &Transcoder) -> Option<i64> {
+        let ids: Vec<String> = {
+            let hls = tuner.hls.lock().await;
+            let mut made: Vec<_> = hls.iter().collect();
+            made.sort_by_key(|(lines, _)| lines.is_some());
+            made.into_iter().map(|(_, hls)| hls.id.clone()).collect()
+        };
+        for id in ids {
+            match transcoder.live_status(&id).await {
+                Ok(status) => {
+                    if let Some(picture) = status.plan.as_ref().and_then(picture_of) {
+                        return Some(picture);
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(channel = %tuner.channel.id, "the transcoder's live channel can't be read: {err}");
+                }
+            }
+        }
+        None
+    }
+
+    /// The transcoder's live channel of a tuner of at most `smaller` lines
+    /// (`None`: the channel's own, at its own size), made the first time:
+    /// when it was made.
+    async fn read_hls(
         &self,
         tuner: &Arc<Tuner>,
         transcoder: &Transcoder,
-        max_height: Option<u32>,
         smaller: Option<u32>,
-    ) -> Result<(), HlsError> {
+    ) -> Result<Duration, HlsError> {
         // Made one at a time for each key; the map isn't held meanwhile,
         // so every other viewer's reads go on.
         let making = tuner.making(smaller);
         let _making = making.lock().await;
-        if tuner.hls.lock().await.contains_key(&smaller) {
-            return Ok(());
+        if let Some(made) = tuner.hls.lock().await.get(&smaller) {
+            return Ok(made.since);
         }
         // Never over a buffer no longer written: nothing would end it.
         if !tuner.is_live() {
@@ -2300,7 +2414,7 @@ impl Inner {
         let minutes = self.live.settings().await.map_or(5, |s| s.buffer_minutes);
         let request = transcoder_api::LiveRequest {
             label: Some(tuner.channel.name.clone()),
-            max_height,
+            max_height: smaller,
             window_seconds: Some(minutes.max(1) * 60),
             ..transcoder_api::LiveRequest::default()
         };
@@ -2315,7 +2429,7 @@ impl Inner {
                 tracing::warn!("the transcoder's live channel can't be ended: {err}");
             }
             // No one asking isn't a failure: the read finds none, as its session ended.
-            return if unread { Ok(()) } else { Err(HlsError::Stopped) };
+            return if unread { Ok(self.now()) } else { Err(HlsError::Stopped) };
         }
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });
@@ -2339,8 +2453,9 @@ impl Inner {
                 }
             }
         });
-        hls.insert(smaller, Hls { id: created.id, max_height });
-        Ok(())
+        let since = self.now();
+        hls.insert(smaller, Hls { id: created.id, since });
+        Ok(since)
     }
 
     // What the tuner's pull tells.
@@ -2449,17 +2564,17 @@ impl Inner {
             return false;
         }
         tracing::info!(channel = %tuner.channel.id, session = %id, "a player that can't decode the picture moved to the channel's 1080p feed");
-        // The channel's HLS was made from the bigger picture: made again
-        // from this one at the next read, unless someone joined meanwhile
-        // and reads it.
+        // The tuner's HLS was made from the bigger picture: made again from
+        // this one at the next read, unless someone joined meanwhile and
+        // reads it. Alone, every live channel it has is the session's.
         if !self.alone(&self.state(), tuner, id) {
             return true;
         }
-        let own = tuner.hls.lock().await.remove(&None);
-        if let Some(own) = own
-            && let Err(err) = transcoder.delete_live(&own.id).await
-        {
-            tracing::warn!("the transcoder's live channel can't be ended: {err}");
+        let made: Vec<Hls> = tuner.hls.lock().await.drain().map(|(_, made)| made).collect();
+        for made in made {
+            if let Err(err) = transcoder.delete_live(&made.id).await {
+                tracing::warn!("the transcoder's live channel can't be ended: {err}");
+            }
         }
         true
     }
@@ -2522,16 +2637,13 @@ mod tests {
     }
 
     #[test]
-    fn the_lines_a_live_channel_makes_are_its_own_or_fewer() {
+    fn a_channels_picture_is_read_from_a_live_channels_plan() {
         let uhd = transcoder_api::LivePlan { height: Some(2160), video: "h264_nvenc".into(), ..Default::default() };
-        assert_eq!(lines_made(&uhd, None), Some(2160));
-        assert_eq!(lines_made(&uhd, Some(1080)), Some(1080));
-        assert_eq!(lines_made(&uhd, Some(4320)), Some(2160));
-        let copied = transcoder_api::LivePlan { video: "copy".into(), ..uhd.clone() };
-        assert_eq!(lines_made(&copied, None), Some(2160));
-        // Radio, and a picture not known yet.
-        assert_eq!(lines_made(&transcoder_api::LivePlan { video: "none".into(), ..uhd.clone() }, None), None);
-        assert_eq!(lines_made(&transcoder_api::LivePlan { height: None, ..uhd }, None), None);
+        assert_eq!(picture_of(&uhd), Some(2160));
+        assert_eq!(picture_of(&transcoder_api::LivePlan { video: "copy".into(), ..uhd.clone() }), Some(2160));
+        // Radio has none; a picture not read yet isn't known.
+        assert_eq!(picture_of(&transcoder_api::LivePlan { video: "none".into(), ..uhd.clone() }), Some(0));
+        assert_eq!(picture_of(&transcoder_api::LivePlan { height: None, ..uhd }), None);
     }
 
     /// A provider that's never asked anything.
