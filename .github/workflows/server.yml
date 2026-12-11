@@ -159,8 +159,8 @@ jobs:
       - if: runner.os == 'Linux' && runner.arch == 'ARM64'
         run: |
           gcc_ld="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld"
-          if [ ! -x "$gcc_ld/ld.lld" ]; then
-            echo "::error::The toolchain has no rust-lld for gcc at $gcc_ld"
+          if [ ! -x "$gcc_ld/ld.lld" ] || [ ! -x "$gcc_ld/../rust-lld" ]; then
+            echo "::error::The toolchain has no rust-lld (or its wrapper for gcc) at $gcc_ld/.."
             exit 1
           fi
           flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
@@ -185,11 +185,12 @@ jobs:
       # tests know the build passed.
       - id: build
         run: cargo nextest run --profile ci --locked --no-run
-      # The tests on ARM64 Linux were linked with rust-lld, not GNU ld.
+      # The tests on ARM64 Linux were linked with rust-lld, not GNU ld: one
+      # test program stands for the rest (the doc tests aren't checked).
       - name: Linked with rust-lld
         if: runner.os == 'Linux' && runner.arch == 'ARM64'
         run: |
-          test=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'it-*' | head -n 1)
+          test=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'it-*' -print -quit)
           if ! readelf -p .comment "$test" | grep -q 'Linker: LLD'; then
             echo "::error::The tests weren't linked with rust-lld (${test:-none found})"
             exit 1
