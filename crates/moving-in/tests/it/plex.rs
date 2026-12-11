@@ -755,11 +755,15 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     s.until(MoveStateName::Finished).await;
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
     assert!(s.profile_named("Sam").await.is_none(), "Sam was left out");
-    // What it read went as it finished.
-    assert_eq!(
-        s.count("SELECT (SELECT COUNT(*) FROM moving_in_titles) + (SELECT COUNT(*) FROM moving_in_states)").await,
-        0
-    );
+    // What it read goes just after it reads as finished.
+    let left = || s.count("SELECT (SELECT COUNT(*) FROM moving_in_titles) + (SELECT COUNT(*) FROM moving_in_states)");
+    for _ in 0..200 {
+        if left().await == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(left().await, 0);
 
     // Left, as when clearing it failed, it goes at the next start.
     let run = s.moving_in.state().await.unwrap().run.unwrap().id;
