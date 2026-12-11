@@ -1226,7 +1226,11 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
         (&format!("excludeItemIds={}", hex(bluey)), &["Severance"]),
         ("isSeries=true", &["Bluey", "Severance"]),
         ("isMovie=true", &[]),
-        ("isKids=true", &[]),
+        // By genre, as the guide judges programs: Bluey is animation.
+        ("isKids=true", &["Bluey"]),
+        ("isKids=true&genres=Drama", &[]),
+        ("isNews=true", &[]),
+        ("isSports=true", &[]),
         ("genres=Western", &[]),
         ("audioLanguages=jpn", &[]),
     ] {
@@ -1242,6 +1246,8 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
         ("genres=Drama|Animation", &["Bluey", "Severance"]),
         ("tags=Office", &["Severance"]),
         ("genres=Western", &[]),
+        ("isKids=true", &["Bluey"]),
+        ("isNews=true", &[]),
         ("", &["Bluey", "Severance"]),
     ] {
         assert_eq!(names(&s.items(&token, &named(filter)).await), expected, "ids and {filter}");

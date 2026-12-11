@@ -798,7 +798,7 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
     if q.flag("IsMovie").is_some_and(|m| m != movie) || q.flag("IsSeries").is_some_and(|s| s == movie) {
         return false;
     }
-    [("IsKids", live::Kind::Kids), ("IsNews", live::Kind::News), ("IsSports", live::Kind::Sports)]
+    crate::browse::KIND_FLAGS
         .iter()
         .all(|(name, kind)| q.flag(name).is_none_or(|wanted| kind.of_categories(categories) == wanted))
 }

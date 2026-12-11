@@ -34,7 +34,7 @@ use context::Context;
 use futures_util::{FutureExt, Stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -550,6 +550,10 @@ impl Ring {
     }
 }
 
+/// The libraries' changes [`Hub::library_changes`] holds for a reader
+/// that's behind.
+const LIBRARY_CHANGES_HELD: usize = 256;
+
 /// Where the server's parts publish events, and streams read them. Cheap to
 /// clone.
 #[derive(Clone)]
@@ -560,6 +564,9 @@ pub struct Hub {
     /// When `home_changed` was last sent, or is to be sent next, by library
     /// (`None`: Home's rows).
     homes: Arc<Mutex<HashMap<Option<Uuid>, Duration>>>,
+    /// Each library a `library_changed` was published for, for other
+    /// parts of the server to tell their own clients.
+    libraries: broadcast::Sender<Uuid>,
 }
 
 /// How often `home_changed` is sent at most, for one library (or Home's
@@ -587,6 +594,7 @@ impl Hub {
             ring: Arc::new(Mutex::new(Ring { events: VecDeque::new(), next: first, scanning: HashMap::new() })),
             latest: Arc::new(watch::Sender::new(first - 1)),
             homes: Arc::default(),
+            libraries: broadcast::Sender::new(LIBRARY_CHANGES_HELD),
         }
     }
 
@@ -656,7 +664,16 @@ impl Hub {
         }
         drop(ring);
         self.latest.send_replace(seq);
+        if let (EventType::LibraryChanged, Audience::Library(library)) = (event.kind, &event.audience) {
+            let _ = self.libraries.send(*library);
+        }
         seq
+    }
+
+    /// The libraries `library_changed` is published for from now on: one
+    /// added, changed or removed, or one whose collections changed.
+    pub fn library_changes(&self) -> broadcast::Receiver<Uuid> {
+        self.libraries.subscribe()
     }
 
     /// The last event's number (or the one before the first, before any).
@@ -938,6 +955,17 @@ mod tests {
 
     fn event(audience: Audience) -> Event {
         Event::new(EventType::ServerStopping, audience, Map::new())
+    }
+
+    #[test]
+    fn a_librarys_changes_are_told_to_other_parts() {
+        let (_clock, hub) = hub();
+        let mut changes = hub.library_changes();
+        let library = Uuid::from_u128(7);
+        hub.publish(event(Audience::Library(library)));
+        hub.publish(Event::library_changed(library));
+        assert_eq!(changes.try_recv().ok(), Some(library));
+        assert!(changes.try_recv().is_err(), "only library_changed");
     }
 
     fn seqs(events: Since) -> Option<Vec<u64>> {

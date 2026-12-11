@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET seq = IFNULL(?2, seq), updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "fabcc1eb31803c040d04e970f94b87756964d1bd30c2529b905d5edb52ca0528"
+}

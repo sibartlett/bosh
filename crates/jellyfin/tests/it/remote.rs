@@ -974,6 +974,27 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
     let changed = next_of(&mut moonfin, "LibraryChanged").await;
     assert_eq!(changed["Data"]["ItemsUpdated"], json!([library]), "{changed}");
 
+    // A change the web client told of is told only when the catalog
+    // counted one there: none for rows moved, the work for its change.
+    s.jellyfin.library_may_have_changed(s.library);
+    // Round trips: the socket picks among what's waiting at random.
+    for _ in 0..5 {
+        for message in until_keep_alive(&mut moonfin).await {
+            assert_ne!(message["MessageType"], "LibraryChanged", "{message}");
+        }
+    }
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE catalog_seq SET value = value + 1 WHERE id = 1").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq) WHERE id = ?1")
+        .bind(s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.jellyfin.library_may_have_changed(s.library);
+    let changed = next_of(&mut moonfin, "LibraryChanged").await;
+    assert_eq!(changed["Data"]["ItemsUpdated"], json!([s.id()]), "only the second is told: {changed}");
+
     // Sam's watch state is never told to Alex's app.
     for message in until_keep_alive(&mut alexs).await {
         assert_ne!(message["MessageType"], "UserDataChanged", "{message}");

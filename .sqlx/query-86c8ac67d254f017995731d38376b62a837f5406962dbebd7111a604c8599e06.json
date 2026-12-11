@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET home_position = NULL WHERE home_position IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "86c8ac67d254f017995731d38376b62a837f5406962dbebd7111a604c8599e06"
+}

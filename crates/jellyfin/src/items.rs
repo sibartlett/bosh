@@ -1072,7 +1072,7 @@ async fn gathered(
     let access = &caller.limits.access;
     works.retain(|w| LISTED_KINDS.contains(&w.kind.as_str()) && wants(kinds, &w.kind));
     if QUERY_ONLY.iter().any(|name| !q.list(name).is_empty())
-        || ["IsKids", "IsNews", "IsSports"].iter().any(|name| q.flag(name) == Some(true))
+        || browse::KIND_FLAGS.iter().any(|(name, _)| q.flag(name) == Some(true))
     {
         // Those named by `Ids` are kept as the catalog's query keeps them;
         // others gathered here (seasons, missing episodes) have none of

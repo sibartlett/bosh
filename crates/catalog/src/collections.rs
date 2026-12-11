@@ -643,22 +643,18 @@ impl Catalog {
         if usize::try_from(found).unwrap_or(0) != collections.len() {
             return Ok(false);
         }
-        let seq = next_seq(&mut tx).await?;
+        // Where a collection's row is changes nothing apps list, so its
+        // change number stays (a Jellyfin app would read its library again).
         match place {
             RowPlace::Home => {
-                sqlx::query!(
-                    "UPDATE collections SET home_position = NULL, seq = ?1 WHERE home_position IS NOT NULL",
-                    seq
-                )
-                .execute(&mut *tx)
-                .await?;
+                sqlx::query!("UPDATE collections SET home_position = NULL WHERE home_position IS NOT NULL")
+                    .execute(&mut *tx)
+                    .await?;
             }
             RowPlace::Library(library) => {
                 sqlx::query!(
-                    "UPDATE collections SET library_position = NULL, seq = ?2
-                     WHERE library_id = ?1 AND library_position IS NOT NULL",
-                    library,
-                    seq
+                    "UPDATE collections SET library_position = NULL WHERE library_id = ?1 AND library_position IS NOT NULL",
+                    library
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -667,11 +663,11 @@ impl Catalog {
         for (n, id) in collections.iter().enumerate() {
             let position = i64::try_from(n).unwrap_or(i64::MAX) + 1;
             if library.is_none() {
-                sqlx::query!("UPDATE collections SET home_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
                     .execute(&mut *tx)
                     .await?;
             } else {
-                sqlx::query!("UPDATE collections SET library_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
                     .execute(&mut *tx)
                     .await?;
             }
@@ -731,13 +727,12 @@ impl Catalog {
             return Ok(Some(false));
         }
         let position = on.then_some(last + 1);
-        let seq = next_seq(&mut tx).await?;
         if library.is_none() {
-            sqlx::query!("UPDATE collections SET home_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+            sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
                 .execute(&mut *tx)
                 .await?;
         } else {
-            sqlx::query!("UPDATE collections SET library_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+            sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
                 .execute(&mut *tx)
                 .await?;
         }
@@ -866,6 +861,11 @@ impl Catalog {
             }
             _ => Vec::new(),
         };
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        // As it is now, with the write held: what's compared is what's
+        // written over.
+        let Some(before) = self.collection(id).await? else { return Ok(None) };
         // What a row shows changes: its title, its works or their order.
         let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
@@ -874,11 +874,12 @@ impl Catalog {
                 Some(None) => before.kind == CollectionKind::Smart,
                 None => false,
             };
-        // Only what changes counts for "Recently updated": not a pin, the
-        // tool that keeps it, or a save with nothing new.
+        // Only what changes counts for "Recently updated", and takes a
+        // change number (apps are told of it): not a pin, or a save with
+        // nothing new. The tool that keeps it takes a number, as when a
+        // tool's works take it over.
         let changed = shown || summary.as_ref().is_some_and(|s| *s != before.summary);
-        let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
+        let kept_by_changed = change.kept_by.as_ref().is_some_and(|(token, _)| before.kept_by != Some(*token));
         if let Some(Some(rule)) = &change.rule {
             let library_kind = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", before.library)
                 .fetch_one(&mut *tx)
@@ -892,7 +893,7 @@ impl Catalog {
                 })));
             }
         }
-        let seq = next_seq(&mut tx).await?;
+        let seq = if changed || kept_by_changed { Some(next_seq(&mut tx).await?) } else { None };
         if let Some(title) = &title {
             let sort_title = crate::sort_title(title);
             sqlx::query!(
@@ -938,7 +939,7 @@ impl Catalog {
                 .await?;
         }
         sqlx::query!(
-            "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
+            "UPDATE collections SET seq = IFNULL(?2, seq), updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
             id,
             seq,
             now,
@@ -1102,7 +1103,9 @@ impl Catalog {
     /// collection, or the work isn't in it. One listed in another order (by
     /// title, say) takes the order it's listed in as its own first, so the
     /// move is from what was shown; until a move, its order is left as is.
-    pub async fn move_in_collection(&self, id: Uuid, work: Uuid, to: MoveTo) -> Result<Option<()>, CatalogError> {
+    /// Whether its order changed (a work dropped where it was, in its own
+    /// order already, changes nothing, and takes no change number).
+    pub async fn move_in_collection(&self, id: Uuid, work: Uuid, to: MoveTo) -> Result<Option<bool>, CatalogError> {
         let mut tx = self.db.write().await?;
         let Some(found) =
             sqlx::query!("SELECT kind, sort FROM collections WHERE id = ?1", id).fetch_optional(&mut *tx).await?
@@ -1136,6 +1139,11 @@ impl Catalog {
         let Some(at) = order.iter().position(|w| *w == work) else { return Ok(None) };
         order.remove(at);
         let Some(to) = to.place(&order, at, work) else { return Ok(None) };
+        // Its order changes if the work moved, or if it listed in another.
+        let changed = to != at;
+        if !changed && found.sort == "custom" {
+            return Ok(Some(false));
+        }
         order.insert(to, work);
         for (n, w) in order.iter().enumerate() {
             let position = n as f64 + 1.0;
@@ -1149,9 +1157,7 @@ impl Catalog {
             .await?;
         }
         let seq = next_seq(&mut tx).await?;
-        // Its order changes if the work moved, or if it listed in another.
         let now = self.context.now_ms();
-        let changed = to != at;
         sqlx::query!(
             "UPDATE collections SET sort = 'custom', seq = ?2,
                                     updated = CASE WHEN ?4 OR sort != 'custom' THEN ?3 ELSE updated END
@@ -1163,11 +1169,10 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // Its order changes when the work moved, or when it listed in another.
-        let row = if changed || found.sort != "custom" { row_of(&mut tx, id).await? } else { None };
+        let row = row_of(&mut tx, id).await?;
         tx.commit().await?;
         self.rows_changed(row.map(Some));
-        Ok(Some(()))
+        Ok(Some(true))
     }
 
     /// Each change to rows from now on, however it was made

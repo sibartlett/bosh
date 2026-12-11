@@ -170,8 +170,10 @@ struct Inner {
     /// Held while what an app can do is written with its sign-in, so the
     /// writes go one at a time, each of what memory holds then.
     capabilities_written: tokio::sync::Mutex<()>,
-    /// Libraries whose titles changed ([`Jellyfin::library_changed`]).
-    library_changes: tokio::sync::broadcast::Sender<uuid::Uuid>,
+    /// Libraries whose titles changed ([`Jellyfin::library_changed`]), and
+    /// whether to tell only what the catalog counted
+    /// ([`Jellyfin::library_may_have_changed`]).
+    library_changes: tokio::sync::broadcast::Sender<(uuid::Uuid, bool)>,
     /// How often a socket checks its sign-in: set by
     /// [`Jellyfin::with_session_check`].
     session_check: OnceLock<Duration>,
@@ -271,7 +273,14 @@ impl Jellyfin {
     /// Tells apps whose profile may see `library` that its titles changed
     /// (`LibraryChanged`): after a scan, matching or a refresh.
     pub fn library_changed(&self, library: uuid::Uuid) {
-        let _ = self.inner.library_changes.send(library);
+        let _ = self.inner.library_changes.send((library, false));
+    }
+
+    /// Tells apps whose profile may see `library` what changed in it, if
+    /// the catalog counted a change there (a collection of it changed in
+    /// the web client); nothing when none was (its rows moved).
+    pub fn library_may_have_changed(&self, library: uuid::Uuid) {
+        let _ = self.inner.library_changes.send((library, true));
     }
 
     /// The server is stopping: sockets close.

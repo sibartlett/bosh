@@ -403,7 +403,9 @@ sorted by name, with no folders on disk. No library is hidden, so
   `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library
   the profile sees; a show's, any episode's), `PersonIds` (credited in
   it), `NameStartsWith`, `NameLessThan`, `NameStartsWithOrGreater` (by
-  sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`.
+  sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`, and
+  `IsKids`, `IsNews` and `IsSports` set true (a genre that would make a
+  guide's program of that kind: "Kids", "Animation", "News", "Sport").
   A double file's episode, one item, is found by its second's title and
   people too.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
@@ -412,8 +414,8 @@ sorted by name, with no folders on disk. No library is hidden, so
   as the parent) keeps what has both.
   Watch-state filters (`IsPlayed`, `IsResumable`, `IsFavorite`,
   `Filters=`) apply to what the query found. A filter the catalog has no
-  data for answers none, never everything: `IsKids`, `IsNews` and
-  `IsSports` set true; `Tags` for a profile that doesn't see labels.
+  data for answers none, never everything: `Tags` for a profile that
+  doesn't see labels.
 - **Tags are labels**, for the profiles that see them (administrators,
   main profiles, and profiles not members: as the web client shows them).
 - **Genre and studio ids** are keyed hashes of their names, so the same
@@ -454,8 +456,9 @@ sorted by name, with no folders on disk. No library is hidden, so
   and programs; `BoxSet` finds collections and box sets, and `Playlist`
   the profile's playlists, by name.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
-  `RemoteTrailers`) answer none, since the catalog has none yet; `IsKids`
-  and the like wait for the catalog to know them.
+  `RemoteTrailers`) answer none, since the catalog has none yet.
+  `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's
+  programs and recordings leave that kind out).
 - **`/Localization/Cultures`**: the languages with a two-letter code,
   named in English, with their three-letter codes.
 
@@ -997,7 +1000,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   ([catalog.md](catalog.md#changes)), so a scan written after the app was
   last told adds what it found, whenever it began; the library itself
   updated when none did, or when something left it or a collection of it
-  changed; what left the library
+  changed, wherever it was changed (a Jellyfin app, the web client, a
+  tool), though not when it only moved among Home's or the library's rows; what left the library
   isn't kept, so `ItemsRemoved` stays empty), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
@@ -1008,7 +1012,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   changed or left since it was last told of it is told what changed (one
   where nothing did isn't told), and one `UserDataChanged` names the works
   whose data changed since it opened or last caught up (the latest 500),
-  but those whose latest change it was told of as it came. Messages are
+  but those whose latest change it was told of as it came; a change, or
+  a catching up, that can't be read is caught up at the next token check. Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it
