@@ -78,8 +78,10 @@ Run `bun run screenshots` from `site/` on a machine with Chrome and `cwebp`.
 Build the web client first with `bun run --cwd ../web build` for the phone's
 offline Downloads screen. Pass `--url http://localhost:5174/demo/` to capture a
 running demo, or use `bun run --cwd ../demo build` to prepare the local demo and
-its media. The capture fixture uses the same sample season for both Downloads
-screens. The script writes seven WebPs and `social.jpg` under `site/public/assets/`.
+its media. The homepage capture fixture uses the same sample season for both
+Downloads screens. Pass `--features` to refresh only the Features page screenshots
+from the demo. This skips the homepage fixture and the offline client build.
+The full run writes twelve WebPs and `social.jpg` under `site/public/assets/`.
 
 Review the screenshots before committing them. The normal site build uses the
 published WebPs. The original install call to action is saved under `site/reference/`.
