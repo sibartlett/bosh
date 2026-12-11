@@ -518,9 +518,11 @@ the administrator turns it off.
   `Content-Security-Policy: default-src 'none'; sandbox`, so opened by
   itself it runs nothing. One gone from the blob store, or damaged there
   (its bytes aren't its hash, or aren't a picture), is answered `404` and
-  fetched again: the pictures that name it are fetched anew, those
-  beside files read again by a scan of their locations, and a composed
-  cover made again when it's next asked for. Each such blob is reported
+  fetched again: the pictures that name it are fetched anew, and those
+  beside files read again by a scan of their locations (their walks made
+  due, should the scan not be queued at once). A damaged one is removed
+  from the store, so a composed cover made of it is made again when it's
+  next asked for. Each such blob is reported
   once until it's stored again; a report that fails (the database busy)
   is tried again a minute later, not at each request.
 - Each work has pictures by kind: `poster`, `backdrop`, `logo`, `thumb`

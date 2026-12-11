@@ -269,7 +269,9 @@ new episode:
   last scan, which Settings → Libraries shows, moves with every scan. A
   scan of what changed that grew into a walk of the whole location counts
   as a full walk: it moves `walked_at`, and ends a failed walk's
-  retries.
+  retries. A picture beside a file found gone from the blob store makes
+  its location's walk due at once
+  ([catalog.md](catalog.md#artwork)).
 - **The daily walk stays**, since events can be lost without the system
   saying so.
 

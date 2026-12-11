@@ -407,9 +407,8 @@ impl Catalog {
     /// The blob `hash` isn't in the blob store, or isn't whole (the data
     /// folder restored without it, ops.md#restoring): every picture that
     /// refers to it and has an address is fetched again, one beside a
-    /// file is read again at its location's next scan (its walk made due), the provider's
-    /// chosen meanwhile, and a composed cover is made again when it's next
-    /// asked for.
+    /// file is read again at its location's next scan (its walk made due),
+    /// the provider's chosen meanwhile.
     pub async fn blob_missing(&self, hash: &str) -> Result<BlobMissing, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
@@ -506,8 +505,6 @@ impl Catalog {
         sqlx::query!("UPDATE locations SET walked_at = NULL WHERE id IN (SELECT unhex(value) FROM json_each(?1))", due)
             .execute(&mut *tx)
             .await?;
-        // A composed cover is made again when it's next asked for.
-        sqlx::query!("UPDATE composed_covers SET blob = NULL WHERE blob = ?1", blob).execute(&mut *tx).await?;
         let missing = BlobMissing { works: works.len() + box_sets.len() + people, to_scan: local.locations };
         if works.is_empty() && box_sets.is_empty() {
             tx.commit().await?;

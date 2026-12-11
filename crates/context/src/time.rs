@@ -71,22 +71,23 @@ fn civil_date(year: i64, month: i64, day: i64) -> Option<Date> {
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC, to the second:
 /// `2026-11-22T19:04:11Z`.
 pub fn rfc3339(ms: i64) -> String {
-    stamp(ms, "")
+    stamp(ms, false)
 }
 
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC with seven digits of
 /// fractions, as .NET writes times: `2026-11-22T19:04:11.1230000Z`.
 pub fn rfc3339_ticks(ms: i64) -> String {
-    stamp(ms, &format!(".{:07}", ms.rem_euclid(1000) * 10_000))
+    stamp(ms, true)
 }
 
-/// `ms` as RFC 3339, `fraction` after its seconds; past the years `jiff`
-/// takes, its first or last second.
-fn stamp(ms: i64, fraction: &str) -> String {
+/// `ms` as RFC 3339, with its `ticks` of fractions or none; past the
+/// years `jiff` takes, its first or last millisecond.
+fn stamp(ms: i64, ticks: bool) -> String {
     const DAY_MS: i64 = DAY_SECS * 1000;
     let ms = ms.clamp(days_of(Date::MIN) * DAY_MS, (days_of(Date::MAX) + 1) * DAY_MS - 1);
     let date = date_of(ms.div_euclid(DAY_MS));
     let secs = ms.rem_euclid(DAY_MS) / 1000;
+    let fraction = if ticks { format!(".{:07}", ms.rem_euclid(1000) * 10_000) } else { String::new() };
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{fraction}Z",
         date.year(),
@@ -163,6 +164,8 @@ mod tests {
         assert_eq!(rfc3339_ticks(-1), "1969-12-31T23:59:59.9990000Z");
         assert_eq!(rfc3339(i64::MAX), "9999-12-31T23:59:59Z");
         assert_eq!(rfc3339(i64::MIN), "-9999-01-01T00:00:00Z");
+        assert_eq!(rfc3339_ticks(i64::MAX), "9999-12-31T23:59:59.9990000Z");
+        assert_eq!(rfc3339_ticks(i64::MIN), "-9999-01-01T00:00:00.0000000Z");
     }
 
     #[test]

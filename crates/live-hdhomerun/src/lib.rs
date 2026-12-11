@@ -388,7 +388,7 @@ impl GuideSource for Provider {
                         call_sign: name,
                         numbers: vec![number],
                         affiliate: c["Affiliate"].as_str().and_then(|a| bounded(a, NAME_AT_MOST)),
-                        logo: c["ImageURL"].as_str().and_then(web_address),
+                        logo: c["ImageURL"].as_str().and_then(live_api::listed_address),
                     })
                 })
                 .collect())

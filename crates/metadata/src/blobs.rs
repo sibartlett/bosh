@@ -93,7 +93,11 @@ impl Repairs {
             };
         }
         if reported.len() >= REPORTED_AT_MOST {
-            reported.clear();
+            // Those waiting after a failure keep waiting.
+            reported.retain(|_, retry| retry.is_some());
+            if reported.len() >= REPORTED_AT_MOST {
+                reported.clear();
+            }
         }
         reported.insert(hash.to_owned(), None);
         true
@@ -191,6 +195,15 @@ impl Blobs {
         match self.made(hash, ask).await? {
             Some(Made { bytes, format: Some(format), .. }) => return Ok(Served::Picture { bytes, format }),
             Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
+            // One there but damaged goes, so the store says it's gone, as
+            // it is: what's made of it (a composed cover) is made again.
+            // (Stored again just now, it's fetched once more, at worst.)
+            None if self.read_exists(hash).await => {
+                tracing::warn!(hash, "a blob is damaged: it's removed and fetched again");
+                if let Err(err) = self.remove(hash).await {
+                    tracing::warn!(hash, "a damaged blob can't be removed: {err}");
+                }
+            }
             None => {}
         }
         if let Some((repair, context)) = self.repairs.repair.get()
@@ -400,6 +413,19 @@ mod tests {
         std::fs::remove_file(dir.path().join("blobs").join(&stored[..2]).join(&stored)).unwrap();
         blobs.serve(&stored, &Ask::default(), []).await.unwrap();
         assert_eq!(counted.0.lock().unwrap().len(), 3, "stored again, then gone again: reported again");
+    }
+
+    #[tokio::test]
+    async fn a_damaged_blob_is_removed_as_it_is_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let counted = Arc::new(Counted::default());
+        blobs.on_missing(counted.clone(), Context::system());
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        std::fs::write(dir.path().join("blobs").join(&hash[..2]).join(&hash), b"ab").unwrap();
+        assert!(matches!(blobs.serve(&hash, &Ask::default(), []).await.unwrap(), Served::Missing));
+        assert!(!blobs.read_exists(&hash).await, "gone, as it is");
+        assert_eq!(*counted.0.lock().unwrap(), [hash], "and fetched again");
     }
 
     /// A repair that can't be recorded.

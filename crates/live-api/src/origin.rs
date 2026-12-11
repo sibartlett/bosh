@@ -30,17 +30,22 @@ struct Settings {
     file: Option<String>,
 }
 
-/// A web address: http or https, with a host, of at most
-/// [`ADDRESS_AT_MOST`] bytes. Never a file, nor a share.
+/// A web address: http or https, with a host. Never a file, nor a share.
+/// A connection's own, as the owner gave it; one a provider lists is a
+/// [`listed_address`].
 pub fn web_address(text: &str) -> Option<Url> {
-    let text = text.trim();
+    let url = Url::parse(text.trim()).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
+}
+
+/// A web address a provider lists (a channel's, a logo's): of at most
+/// [`ADDRESS_AT_MOST`] bytes, as many are kept.
+pub fn listed_address(text: &str) -> Option<Url> {
     // Too long already, it isn't parsed; parsed, it's measured as written.
-    if text.len() > ADDRESS_AT_MOST {
+    if text.trim().len() > ADDRESS_AT_MOST {
         return None;
     }
-    let url = Url::parse(text).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.as_str().len() <= ADDRESS_AT_MOST)
-        .then_some(url)
+    web_address(text).filter(|url| url.as_str().len() <= ADDRESS_AT_MOST)
 }
 
 /// Where a connection's playlist or guide is read from, from its settings:
@@ -69,12 +74,13 @@ mod tests {
     }
 
     #[test]
-    fn a_web_address_is_http_with_a_host_and_not_too_long() {
+    fn a_web_address_is_http_with_a_host_and_a_listed_one_not_too_long() {
         assert!(web_address(" https://tv.example/list.m3u ").is_some());
         assert!(web_address("file:///etc/passwd").is_none());
-        assert!(web_address("smb://nas/tv.m3u").is_none());
+        assert!(listed_address("smb://nas/tv.m3u").is_none());
         let long = |n: usize| format!("https://tv.example/{}", "a".repeat(n - "https://tv.example/".len()));
-        assert!(web_address(&long(ADDRESS_AT_MOST)).is_some());
-        assert!(web_address(&long(ADDRESS_AT_MOST + 1)).is_none());
+        assert!(listed_address(&long(ADDRESS_AT_MOST)).is_some());
+        assert!(listed_address(&long(ADDRESS_AT_MOST + 1)).is_none());
+        assert!(web_address(&long(ADDRESS_AT_MOST + 1)).is_some(), "the owner's own isn't capped");
     }
 }

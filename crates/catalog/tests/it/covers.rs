@@ -229,25 +229,6 @@ async fn a_composed_cover_is_kept_by_its_key_until_made() {
 }
 
 #[tokio::test]
-async fn a_composed_cover_found_missing_or_damaged_is_made_again() {
-    let f = fixture().await;
-    let a = f.film(1, 0, MOVIES, false).await;
-    let collection = f.collection("Damaged", vec![a]).await;
-    let Some(Cover::Composed(cover)) = f.look(&Access::everything(), &collection).await.poster else {
-        panic!("composed")
-    };
-    let made = "c".repeat(64);
-    f.catalog.cover_made(&cover.key, &cover.posters, Some(&made)).await.unwrap();
-    let missing = f.catalog.blob_missing(&made).await.unwrap();
-    assert_eq!(missing, catalog::BlobMissing::default(), "nothing to fetch");
-    assert_eq!(
-        f.catalog.composed_cover(&cover.key).await.unwrap(),
-        Some((cover.posters.clone(), None)),
-        "kept, to be made when it's next asked for"
-    );
-}
-
-#[tokio::test]
 async fn covers_no_listing_names_for_a_month_are_forgotten_with_their_pictures() {
     let f = fixture().await;
     let a = f.film(1, 0, MOVIES, false).await;

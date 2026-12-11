@@ -1033,8 +1033,8 @@ A source server can share Live TV with a pairing, as a media type
 - Lineups up to 50,000 feeds a provider, 5,000 groups; listings paged
   ([A large lineup](#a-large-lineup)).
 - A provider's playlist at most 64 MiB, a guide at most 512 MiB unpacked.
-- Names, groups and program text trimmed to set lengths; a web address
-  (a connection's, a channel's or a logo's) at most 4,096 bytes, and an
+- Names, groups and program text trimmed to set lengths; a web address a
+  provider lists (a channel's or a logo's) at most 4,096 bytes, and an
   XMLTV guide's pictures' at most 2,048, or it isn't kept; logos and program
   pictures fetched, checked and served only as JPEG, PNG, WebP or GIF.
 - A source server's shared programs bounded as its channel list is: at most
