@@ -750,7 +750,7 @@ struct Remote {
     who: Who,
     /// The language its refusals and targets' words are in, chosen as it
     /// opened and again, as a request's is, as its session switches
-    /// profile.
+    /// profile and as profiles' languages change.
     language: Lang,
     /// This client as a player, once it said `hello`.
     player: Option<(Registration, Arc<SocketPlayer>)>,
@@ -825,6 +825,7 @@ impl Remote {
     async fn run(mut self, mut socket: WebSocket) {
         let mut changes = self.state.targets.changes();
         let mut stopping = self.state.stopping.subscribe();
+        let mut languages = self.state.hub.languages_changes();
         let (commands, mut for_me) = mpsc::channel(COMMANDS_QUEUED);
         let mut answers: JoinSet<RemoteOut> = JoinSet::new();
         let mut check = tokio::time::interval(self.state.session_check());
@@ -925,6 +926,17 @@ impl Remote {
                     out.map_or(Next::Carry, Next::say)
                 }
                 _ = check.tick() => self.checked(&mut socket).await,
+                // A profile's languages changed, the server's maybe: this
+                // one's words are chosen again, and the targets worded anew.
+                Ok(()) = languages.changed() => {
+                    let language = crate::language::choose(&self.state, &self.headers).await;
+                    if language == self.language {
+                        Next::Carry
+                    } else {
+                        self.language = language;
+                        Next::say(self.everything())
+                    }
+                }
                 () = async { let _ = stopping.wait_for(|&stop| stop).await; } => Next::Close(CLOSE_GOING_AWAY, "The server is stopping."),
                 }
             };

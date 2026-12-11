@@ -2478,6 +2478,112 @@ async fn the_audio_a_profile_wants_is_the_sources_default_and_what_plays() {
 }
 
 #[tokio::test]
+async fn the_default_audio_sent_back_plays_the_devices_own_and_a_forced_track_sent_back_isnt_asked_for() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let audio = |index: i64, codec: &str, channels: i64, language: &str, default: bool| MediaStream {
+        index,
+        kind: StreamKind::Audio,
+        codec: codec.into(),
+        channels: Some(channels),
+        language: Some(language.into()),
+        default,
+        ..MediaStream::default()
+    };
+    // English in TrueHD, the file's default, which AVPlayer doesn't play,
+    // and in AAC; French; and a forced English track.
+    let probe = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(DURATION_MS),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            audio(1, "truehd", 8, "eng", true),
+            audio(2, "aac", 2, "eng", false),
+            audio(3, "aac", 2, "fre", false),
+            MediaStream {
+                index: 4,
+                kind: StreamKind::Subtitle,
+                codec: "subrip".into(),
+                language: Some("eng".into()),
+                text_based: Some(true),
+                forced: true,
+                ..MediaStream::default()
+            },
+        ],
+        ..MediaInfo::default()
+    };
+    let file = file_of(&s.db, first).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?2 WHERE id = ?1")
+        .bind(file)
+        .bind(serde_json::to_string(&probe).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let item = s.get(&token, &format!("/Users/{user}/Items/{}", hex(first))).await;
+    let source = &item["MediaSources"][0];
+    assert_eq!(source["DefaultAudioStreamIndex"], 1, "the listing knows nothing of the device");
+    assert!(source.get("DefaultSubtitleStreamIndex").is_none(), "forced, the file's: {source}");
+    let source_id = source["Id"].as_str().unwrap().to_owned();
+    let info_of = |profile: Value, audio: i64, subtitles: Option<i64>| {
+        let mut body = json!({
+            "DeviceProfile": profile,
+            "UserId": user,
+            "AudioStreamIndex": audio,
+            "MediaSourceId": source_id,
+        });
+        if let Some(index) = subtitles {
+            body["SubtitleStreamIndex"] = index.into();
+        }
+        let uri = format!("/Items/{}/PlaybackInfo", hex(first));
+        let s = &s;
+        let token = token.clone();
+        async move { json(s.send(Method::POST, &uri, Some(body), Some(&token)).await).await }
+    };
+    let played = |profile: Value, audio: i64, subtitles: Option<i64>| {
+        let info = info_of(profile, audio, subtitles);
+        async move { info.await["MediaSources"][0].clone() }
+    };
+    // The listing's default sent back: the English AVPlayer plays as it is.
+    let info = played(avplayer_profile(), 1, None).await;
+    assert_eq!(info["DefaultAudioStreamIndex"], 2, "{info}");
+    // The TrueHD picked as it plays: converted, the forced English is
+    // named in the stream's playlist and given to show; sent back, it
+    // isn't asked for (no choice is kept, below).
+    let info = played(avplayer_profile(), 1, None).await;
+    assert_eq!(
+        (info["SupportsDirectPlay"].clone(), info["DefaultSubtitleStreamIndex"].clone()),
+        (json!(false), json!(4))
+    );
+    assert_eq!(subtitle_tracks(&info)[0], (4, Some("Hls"), None));
+    let info = played(avplayer_profile(), 1, Some(4)).await;
+    assert_eq!(info["DefaultSubtitleStreamIndex"], 4, "{info}");
+    // Another track asked for plays.
+    assert_eq!(played(avplayer_profile(), 3, None).await["DefaultAudioStreamIndex"], 3);
+    // Where the forced English shows, as for mpv in the English, it's the
+    // one given to show; an app sending it back hasn't asked for it, so
+    // no choice is kept.
+    let info = played(mpv_profile(false), 1, None).await;
+    assert_eq!(info["DefaultSubtitleStreamIndex"], 4, "{info}");
+    let info = played(mpv_profile(false), 1, Some(4)).await;
+    assert_eq!(info["DefaultSubtitleStreamIndex"], 4, "{info}");
+    let kept: Vec<String> = sqlx::query_scalar("SELECT tracks FROM work_states WHERE tracks LIKE '%subtitles%'")
+        .fetch_all(s.db.read())
+        .await
+        .unwrap();
+    assert!(kept.is_empty(), "{kept:?}");
+    // Stopped, and played again from the listing: the device's own again.
+    let info = info_of(mpv_profile(false), 1, None).await;
+    let report = json!({ "ItemId": hex(first), "MediaSourceId": source_id, "PlaySessionId": info["PlaySessionId"],
+                         "PositionTicks": 60_000 * TICKS_PER_MS });
+    let stopped = s.send(Method::POST, "/Sessions/Playing/Stopped", Some(report), Some(&token)).await;
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+    assert_eq!(played(avplayer_profile(), 1, None).await["DefaultAudioStreamIndex"], 2);
+}
+
+#[tokio::test]
 async fn the_subtitles_a_profiles_setting_shows_are_the_sources_default() {
     let s = server().await;
     let (token, user) = s.sign_in().await;

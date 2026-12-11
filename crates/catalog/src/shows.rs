@@ -891,6 +891,10 @@ pub struct ShowToFill {
     pub id: Uuid,
     pub ids: Vec<(String, String)>,
     pub revision: i64,
+    /// The language its text is in, for one matched before its original
+    /// language was kept that no library of that language holds: it's
+    /// asked for in it, so its text stays in it. `None`: the library's.
+    pub language: Option<String>,
 }
 
 /// The most episodes [`Catalog::write_seasons`] writes in one transaction.
@@ -1171,8 +1175,9 @@ impl Catalog {
     /// Matched shows in `library` with an episode a file brought, not yet
     /// identified, since the provider was last asked; or matched before
     /// their original language was kept, by a library of the show's text's
-    /// language: they're asked for again. In the order of their ids, after
-    /// `after`.
+    /// language, or, where none holds it, by any (in that language, if
+    /// known, [`ShowToFill::language`]): they're asked for again. In the order of
+    /// their ids, after `after`.
     pub async fn shows_to_fill(
         &self,
         library: Uuid,
@@ -1182,18 +1187,30 @@ impl Catalog {
         let limit = i64::from(limit);
         let mut read = self.db.read().begin().await?;
         let rows = sqlx::query!(
-            r#"SELECT s.id AS "id!: Uuid", s.revision FROM works s
-               WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0
+            r#"SELECT s.id AS "id!: Uuid", s.revision,
+                      CASE WHEN s.unknown AND s.unheld THEN NULLIF(s.language, '') END AS "language?: String"
+               FROM (SELECT w.id, w.revision, w.language, w.refreshed, w.details,
+                            -- Its original language not yet asked for.
+                            json_valid(w.details) AND json_extract(w.details, '$.original_language') IS NULL
+                                AS unknown,
+                            -- No library of its text's language holds it
+                            -- (none can, when that isn't known).
+                            NULLIF(w.language, '') IS NULL OR NOT EXISTS (SELECT 1 FROM library_works lw JOIN libraries l ON l.id = lw.library_id
+                                        WHERE lw.root_id = w.id AND l.language = w.language) AS unheld
+                     FROM works w
+                     WHERE w.kind = 'show' AND w.origin = 'provider' AND w.refresh_locked = 0) s
+               WHERE 1
                  AND (EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
                               WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
                                 AND e.origin = 'unidentified' AND lw.copies > 0
                                 AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
                       -- Matched before its original language was kept: by
                       -- a library of its text's language, which a fill
-                      -- rewrites. Once: one found without it keeps ''.
-                      OR (json_valid(s.details) AND json_extract(s.details, '$.original_language') IS NULL
-                          AND s.language = (SELECT language FROM libraries WHERE id = ?1)
-                          AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)))
+                      -- rewrites, else by any, in that language. Once: one
+                      -- found without it keeps ''.
+                      OR (s.unknown
+                          AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)
+                          AND (s.language = (SELECT language FROM libraries WHERE id = ?1) OR s.unheld)))
                  AND (?2 IS NULL OR s.id > ?2)
                ORDER BY s.id LIMIT ?3"#,
             library,
@@ -1205,7 +1222,7 @@ impl Catalog {
         let mut shows = Vec::with_capacity(rows.len());
         for row in rows {
             let ids = crate::matched::ids_of(&mut read, row.id).await?;
-            shows.push(ShowToFill { id: row.id, ids, revision: row.revision });
+            shows.push(ShowToFill { id: row.id, ids, revision: row.revision, language: row.language });
         }
         Ok(shows)
     }

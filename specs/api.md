@@ -533,9 +533,12 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   profile's, which cap them), each profile touched gets `profile_changed`
   with `"limits": true`: its clients ask `/me` again, and drop what they
   showed under the limits before ([web.md](web.md#kept-screens)). When a
-  profile's language or `interface_language` changes, it gets
-  `profile_changed` with `"languages": true`: its clients ask `/me` again
-  and are shown in what it says ([web.md](web.md#languages)).
+  profile's language or `interface_language` changes, or the server's
+  language for a profile that follows it (no language of its own), it
+  gets `profile_changed` with `"languages": true`: its clients ask `/me`
+  again and are shown in what it says ([web.md](web.md#languages)), and
+  its remotes' sockets ([remote.md](remote.md)) word what they send
+  again.
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
@@ -787,8 +790,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   a command. The words the server writes itself (messages, fields' whys,
   row titles, an integration's settings' titles and descriptions, served
   in `settings_schema`) are written in the request's language. The
-  remote control socket's refusals are in the language chosen as it
-  opened; its close reasons are diagnostics, in English, and clients go
+  remote control socket's refusals and targets' words are in the language
+  chosen as it opened, chosen again as its profile switches or profiles'
+  languages change (`profile_changed` with `"languages": true`, the
+  server's among them); its close reasons are diagnostics, in English, and clients go
   by the close code. While a server waits for a backup's keys it has no
   database open, so its answers go by `Accept-Language` alone. Each key
   the code uses is in the English catalog, and each key in it is used: a

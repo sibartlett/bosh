@@ -251,6 +251,9 @@ pub struct Subtitles {
     /// The track, by stream index.
     pub track: i64,
     pub delivery: Delivery,
+    /// The person's: asked for, like their choice, or of their setting's
+    /// language, rather than the file's flags.
+    pub theirs: bool,
 }
 
 /// How subtitles reach the player.
@@ -316,6 +319,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let audio_language = audio.and_then(subtitles::language);
     let chosen = subtitles::chosen(media, input.subtitles, audio_language.as_deref());
     let subtitle = chosen.map(|c| c.track);
+    let theirs = chosen.is_some_and(|c| c.theirs);
     let mut reasons = Vec::new();
 
     if !container_ok {
@@ -369,8 +373,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let left_out = || (subtitle.is_some() || named).then_some(Reason::SubtitlesLeftOut);
     // Subtitles, unless they'd be drawn in: the file plays as it is.
     let unburned = |track: &MediaStream| match shown {
-        Some(Shown::Embedded) => Some(Subtitles { track: track.index, delivery: Delivery::Embedded }),
-        Some(Shown::Beside) => Some(Subtitles { track: track.index, delivery: Delivery::Beside }),
+        Some(Shown::Embedded) => Some(Subtitles { track: track.index, delivery: Delivery::Embedded, theirs }),
+        Some(Shown::Beside) => Some(Subtitles { track: track.index, delivery: Delivery::Beside, theirs }),
         _ => None,
     };
     match input.asked {
@@ -453,8 +457,10 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     // A stream carries no subtitles of the file's: they're beside it, or
     // drawn in.
     let subtitles = subtitle.and_then(|track| match shown {
-        Some(Shown::Beside | Shown::Named) => Some(Subtitles { track: track.index, delivery: Delivery::Beside }),
-        Some(Shown::Burned(..)) => Some(Subtitles { track: track.index, delivery: Delivery::Burned }),
+        Some(Shown::Beside | Shown::Named) => {
+            Some(Subtitles { track: track.index, delivery: Delivery::Beside, theirs })
+        }
+        Some(Shown::Burned(..)) => Some(Subtitles { track: track.index, delivery: Delivery::Burned, theirs }),
         _ => None,
     });
     if subtitles.is_none() {
@@ -1768,7 +1774,11 @@ mod tests {
         p.subtitles = vec!["webvtt".into()];
         let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), None).unwrap();
         assert_eq!(d.method, Method::Direct);
-        assert_eq!(d.subtitles, Some(Subtitles { track: 2, delivery: Delivery::Beside }), "ASS as WebVTT");
+        assert_eq!(
+            d.subtitles,
+            Some(Subtitles { track: 2, delivery: Delivery::Beside, theirs: true }),
+            "ASS as WebVTT"
+        );
         let d = with_subtitles(&m, "mkv", &p, &Wanted::Track(2), None).unwrap();
         assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Remux, Some(Delivery::Beside)));
         assert!(d.stream.unwrap().subtitle.is_none());
@@ -1844,7 +1854,10 @@ mod tests {
         p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true });
         // Chosen, a stream is made for it, copying the file.
         let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), None).unwrap();
-        assert_eq!((d.method, d.subtitles), (Method::Remux, Some(Subtitles { track: 2, delivery: Delivery::Beside })));
+        assert_eq!(
+            (d.method, d.subtitles),
+            (Method::Remux, Some(Subtitles { track: 2, delivery: Delivery::Beside, theirs: true }))
+        );
         assert!(d.reasons.is_empty(), "{:?}", d.reasons);
         assert!(d.stream.unwrap().subtitle.is_none(), "nothing drawn in");
         // Shown by the file's flags alone, it isn't: the file plays as it

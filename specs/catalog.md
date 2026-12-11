@@ -481,10 +481,12 @@ original language" audio, [playback.md](playback.md#audio)) is written
 with its other details, `''` when the provider has none, so it's asked
 once. Works matched before it was kept are asked for once more by the
 match run: movies, marked by a migration, by its credits catch-up; shows
-as a show with new episodes is filled, but only by a library of their
-text's language (a show none of whose libraries has it keeps to the
-profile's own language until it's matched again). Works locked against
-refreshes are left as they are.
+as a show with new episodes is filled, by a library of their text's
+language. Each is asked for in its text's language, so its text stays
+as it is: a work none of whose libraries has that language any more is
+still asked for in it (by any of its libraries, in that one's country),
+the asking library's language only for a movie whose text's language
+isn't known. Works locked against refreshes are left as they are.
 
 ### Where to watch
 

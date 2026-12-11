@@ -149,6 +149,8 @@ pub(crate) struct Play {
     paused: bool,
     /// No report yet.
     unreported: bool,
+    /// The app reported it stopped: a play asked for after is a new one.
+    stopped: bool,
     /// Marked watched (or being marked) by a report written with no
     /// session alive.
     watched: bool,
@@ -246,6 +248,19 @@ impl Plays {
         }
     }
 
+    fn stopped(&mut self, id: &str) {
+        if let Some(play) = self.plays.get_mut(id) {
+            play.stopped = true;
+        }
+    }
+
+    /// The token's play of `work` going on: its latest, unless the app
+    /// reported it stopped. One whose session ended as the app paused goes
+    /// on.
+    fn playing(&self, token: Uuid, work: Uuid) -> Option<Play> {
+        self.latest(token, work, false).filter(|p| !p.stopped)
+    }
+
     /// Marks the play watched; whether it wasn't yet (or is forgotten).
     fn claim_watched(&mut self, id: &str) -> bool {
         self.plays.get_mut(id).is_none_or(|play| !std::mem::replace(&mut play.watched, true))
@@ -341,6 +356,7 @@ async fn start(
         position_ms: played.start_ms,
         paused: false,
         unreported: continues.is_none(),
+        stopped: false,
         watched: continues.is_some_and(|p| p.watched),
     };
     let mut play = play;
@@ -411,6 +427,50 @@ fn subtitles_asked(index: Option<i64>) -> SubtitlesAsked {
     }
 }
 
+/// What `SubtitleStreamIndex` asks, given the play of the work going on
+/// (`playing`, [`Plays::playing`]): the forced or flagged track it shows,
+/// given back as its `DefaultSubtitleStreamIndex` and sent back as apps
+/// do, in the same copy (`copy`, none named meaning the play's), is taken
+/// as none asked, so it's found again as the file's, over the audio asked
+/// now, never kept as the person's choice nor drawn in as theirs.
+fn subtitles_sent_back(playing: Option<&Play>, copy: Option<Uuid>, asked: SubtitlesAsked) -> SubtitlesAsked {
+    match asked {
+        SubtitlesAsked::Track(index)
+            if playing.is_some_and(|play| {
+                copy.is_none_or(|c| c == play.copy)
+                    && play.subtitles.as_ref().is_some_and(|s| s.track == index && !s.theirs)
+            }) =>
+        {
+            SubtitlesAsked::Unasked
+        }
+        asked => asked,
+    }
+}
+
+/// The audio track `AudioStreamIndex` asks for as a play of the work
+/// starts: none where it's the one the copy's media source gives as its
+/// `DefaultAudioStreamIndex` in a listing, which knows nothing of the
+/// device and which apps send back unchosen. The server then chooses for the device: of the profile's
+/// language, a track it plays as it is before one converted
+/// (playback.md#audio). The copy is the one named, else the first, as
+/// the item's own tracks are.
+async fn audio_asked(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    found: &catalog::WorkToPlay,
+    copy: Option<Uuid>,
+    asked: Option<i64>,
+) -> Option<i64> {
+    let index = asked?;
+    let Some(copy) = copy.and_then(|id| found.copies.iter().find(|c| c.id == id)).or(found.copies.first()) else {
+        return asked;
+    };
+    let wanted = jellyfin.inner.catalog.tracks_wanted(caller.token.profile).await;
+    let languages = wanted.audio.languages(found.original_language.as_deref());
+    let listed = playback::offered::offer(copy, &playback::subtitles::Wanted::Off, &languages).audio_plays;
+    (listed != Some(index)).then_some(index)
+}
+
 /// A play of the file as it is, from the resume point: nothing else, so a
 /// copy that can't be played so starts nothing, and ends none of the
 /// device's sessions. The subtitles are those asked for, else those of
@@ -423,14 +483,17 @@ fn direct_request(
     asked: Option<i64>,
     address: Option<IpAddr>,
 ) -> PlayRequest {
+    // A forced or flagged track the play showed is found again, not asked.
     let (profile, shown) = match named {
         Some(play) => (
             playback::DeviceProfile { subtitles: play.shows.clone(), ..playback::DeviceProfile::default() },
-            play.subtitles.as_ref().map_or(SubtitlesAsked::Off, |s| SubtitlesAsked::Track(s.track)),
+            play.subtitles.as_ref().map_or(SubtitlesAsked::Off, |s| {
+                if s.theirs { SubtitlesAsked::Track(s.track) } else { SubtitlesAsked::Unasked }
+            }),
         ),
         None => (profile::as_they_are(), SubtitlesAsked::Off),
     };
-    let subtitles = if asked.is_some() { subtitles_asked(asked) } else { shown };
+    let subtitles = if asked.is_some() { subtitles_sent_back(named, copy, subtitles_asked(asked)) } else { shown };
     PlayRequest {
         work,
         copy,
@@ -512,8 +575,9 @@ async fn playback_info(
         Some(source) => copy_named(&jellyfin, &caller.token, work, source).await?,
         None => None,
     };
-    // Jellyfin's SDKs write `null` for an index left out.
-    let subtitles = subtitles_asked(number("SubtitleStreamIndex"));
+    // The token's play of the work going on, if one is: a track changed
+    // as it plays.
+    let playing = jellyfin.plays().playing(caller.token.id, work);
     let device_profile_body = body.get("DeviceProfile");
     let asked = profile::Asked {
         max_bitrate: number("MaxStreamingBitrate").filter(|b| *b > 0),
@@ -533,12 +597,18 @@ async fn playback_info(
         None
     };
     let profile = profile.unwrap_or_else(profile::as_they_are);
+    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
+    let audio = number("AudioStreamIndex").filter(|i| *i >= 0);
+    // Only as a play starts: one asked for while the work plays is picked.
+    let audio = if playing.is_none() { audio_asked(&jellyfin, &caller, &found, copy, audio).await } else { audio };
+    // Jellyfin's SDKs write `null` for an index left out.
+    let subtitles = subtitles_sent_back(playing.as_ref(), copy, subtitles_asked(number("SubtitleStreamIndex")));
     let request = PlayRequest {
         work,
         copy,
         profile: profile.clone(),
         start_ms: number("StartTimeTicks").map(|t| (t / TICKS_PER_MS).max(0)),
-        audio: number("AudioStreamIndex").filter(|i| *i >= 0),
+        audio,
         asked: how,
         no_copy,
         replaces: None,
@@ -550,7 +620,6 @@ async fn playback_info(
         Ok(started) => started,
         Err(err) => return play_info_error(err),
     };
-    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found.title, work, copy, &[], &playback::subtitles::Wanted::Off);
@@ -627,7 +696,8 @@ fn showable(jellyfin: &Jellyfin, conversion: bool) -> Showable {
 /// `PlaybackInfo` again with its `SubtitleStreamIndex` (`Encode`, which
 /// every app does for it) where the server could show it so, or not at all
 /// (`Drop`). The one that shows is the default, so an app that left the
-/// choice to the server shows it as chosen.
+/// choice to the server shows it as chosen; a forced or flagged one sent
+/// back isn't taken as asked for ([`subtitles_sent_back`]).
 fn deliver_subtitles(
     source: &mut MediaSource,
     work: Uuid,
@@ -1124,6 +1194,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
         (Some(play), None) => play.position_ms,
         (None, None) => return Ok(StatusCode::NO_CONTENT),
     };
+    if let Some(play) = play.as_ref().filter(|_| reported == Reported::Stopped) {
+        jellyfin.plays().stopped(&play.id);
+    }
     let state = match reported {
         Reported::Stopped => PlayState::Stopped,
         Reported::Ping => match &play {
@@ -1665,6 +1738,7 @@ mod tests {
             position_ms: 0,
             paused: false,
             unreported: true,
+            stopped: false,
             watched: false,
         }
     }

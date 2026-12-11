@@ -531,7 +531,15 @@ slow on an Apple TV.
   no profile (players built on mpv or ExoPlayer) is taken to play files as
   they are.
 - `MaxStreamingBitrate`, `MaxHeight` and `MaxWidth`, `StartTimeTicks`,
-  `AudioStreamIndex` and `SubtitleStreamIndex` apply. `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`,
+  `AudioStreamIndex` and `SubtitleStreamIndex` apply. As a play of the
+  work starts (the sign-in has none of it going on: none, or one the app
+  reported stopped), an `AudioStreamIndex`
+  that's the copy's `DefaultAudioStreamIndex` in a listing (the copy
+  named, else the first), which apps send back unchosen, is taken as
+  none asked; one sent while the work plays is the person's pick: listings know nothing of the device,
+  so the server chooses for it, a track of the profile's language it
+  plays as it is before one converted, and gives that as the answer's
+  `DefaultAudioStreamIndex`. `AllowVideoStreamCopy=false` and `AllowAudioStreamCopy=false`,
   which apps send when they retry after an error, are honored and written
   into the `TranscodingUrl`, where jellyfin-web looks for them: the video
   is converted, to H.264 where the app plays it (it may have failed on
@@ -560,13 +568,18 @@ slow on an Apple TV.
   ([Downloads](#downloads)).
 - **Subtitles** are the session's ([playback.md](playback.md#subtitles)):
   the track `SubtitleStreamIndex` names (`-1`, none; left out, the
-  server's choice, given back as `DefaultSubtitleStreamIndex`) shows as
+  server's choice, given back as `DefaultSubtitleStreamIndex`, so the
+  app shows it as chosen) shows as
   playback decides for the profile's `SubtitleProfiles`. An item's media
   sources give the person's as their `DefaultSubtitleStreamIndex`: the
   profile's for the work, else the track its subtitle setting finds, as
   `DefaultAudioStreamIndex` gives the audio. A forced or flagged track
   isn't given there: apps send it back as asked for, which would make it
-  a choice. Each track's
+  a choice. One `PlaybackInfo` gave (the play's, as the server's choice)
+  and the app sends back while that play goes on, in the same copy (or
+  none named), is taken as none asked, so it's found again as the file's
+  over the audio asked now; so is it when a direct play is started
+  again. Each track's
   `DeliveryMethod` says how it comes: the one that shows `Embed` (from the
   file played as it is), `External` (beside the stream, as WebVTT at its
   `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,

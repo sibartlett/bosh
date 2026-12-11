@@ -303,6 +303,17 @@ async fn credits_are_caught_up_in_the_language_the_works_text_is_in() {
     assert_eq!(s.matcher.match_library(uk, || false).await.unwrap().credited, 1);
     let facts = s.catalog.work_facts(&[heat]).await.unwrap().remove(&heat).unwrap();
     assert_eq!(facts.rating_country.as_deref(), Some("US"));
+
+    // No library holds it in English any more: the French one asks for it
+    // in English all the same, so its text stays as it is.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE libraries SET language = 'de' WHERE language = 'en'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE works SET credits_refreshed = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.matcher.match_library(films, || false).await.unwrap().credited, 1);
+    let language: String =
+        sqlx::query_scalar("SELECT language FROM works WHERE id = ?1").bind(heat).fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(language, "en");
 }
 
 #[tokio::test]

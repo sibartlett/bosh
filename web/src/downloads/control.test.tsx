@@ -391,6 +391,11 @@ describe("a film's Download menu", () => {
     await vi.waitFor(() =>
       expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ device: IPHONE }),
     );
+    // Audio and subtitles not picked are left to the server, which follows the profile work by work.
+    const body = sent.find((s) => s.route === "POST /api/v1/conversions")?.body as Record<string, unknown>;
+    expect(body.audio).toBeNull();
+    expect("subtitles" in body).toBe(false);
+    expect(body.usual_subtitles).toBe(true);
   });
 });
 
@@ -448,8 +453,28 @@ describe("a film's Size list", () => {
     await user.click(within(choose).getByRole("radio", { name: /^Original/ }));
     await user.click(within(choose).getByRole("button", { name: "Download" }));
     await vi.waitFor(() =>
-      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({ size: "original" }),
+      expect(sent.find((s) => s.route === "POST /api/v1/conversions")?.body).toMatchObject({
+        size: "original",
+        // None picked, as said.
+        subtitles: [],
+      }),
     );
+  });
+
+  test("leaves it out while the usual subtitles are pictures, which are burned in", async () => {
+    const usualPictures = { ...withOriginal, copies: [{ ...withOriginal.copies[0]!, subtitles: 3 }] };
+    signedIn([download("x1", MAC, "on_device")], {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: usualPictures }),
+    });
+    const user = userEvent.setup();
+    start("/works/w1");
+    await user.click(await screen.findByRole("button", { name: "On Mac: Tenet" }));
+    await user.click(await screen.findByRole("button", { name: "Download to another device" }));
+    const choose = await screen.findByRole("group", { name: "Download Tenet" });
+    await within(choose).findByRole("radio", { name: /^1080p/ });
+    expect(within(choose).queryByRole("radio", { name: /^Original/ })).toBeNull();
+    await user.selectOptions(within(choose).getByLabelText("Subtitles"), "");
+    expect(within(choose).getByRole("radio", { name: /^Original/ })).toBeTruthy();
   });
 
   test("leaves it out where the server says the video can't be copied", async () => {

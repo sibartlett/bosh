@@ -33,7 +33,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, SubtitlesWanted, WorkToPlay};
+use catalog::{
+    Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, SubtitlesWanted, TrackLike, WorkToPlay,
+};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -376,6 +378,10 @@ struct Session {
     /// The subtitles asked for by name on its copy (a track, or `None`:
     /// off), not by the profile's choice: a retry on the copy asks again.
     subtitles_asked: Option<Option<i64>>,
+    /// The profile's choice its subtitles were found for, if they were:
+    /// one that replaces it shows the same track again only for the same
+    /// choice, not a track the file's flags or the setting found.
+    subtitles_for: Option<TrackLike>,
     /// The copy's parts, in order: one for a copy of one file.
     parts: Vec<SessionPart>,
     /// Set once the profile's limits end it: its files being sent stop.
@@ -702,6 +708,8 @@ pub struct PlayedSubtitles {
     /// The track, by stream index.
     pub track: i64,
     pub delivery: Delivery,
+    /// The person's rather than the file's flags (`decide::Subtitles`).
+    pub theirs: bool,
     /// Beside the stream: the file at the stream's key with them, as
     /// WebVTT.
     pub file: Option<&'static str>,
@@ -1942,13 +1950,16 @@ impl Playback {
             .and_then(|(by, _)| state.sessions.get(&by))
             .filter(|by| by.ended.is_none() && ours(by))
             .unwrap_or(replaced);
-        let had = match replaced.subtitles_asked {
-            Some(Some(track)) => Wanted::Track(track),
-            Some(None) => Wanted::Off,
-            None if matches!(wanted, Wanted::Like(_)) => Wanted::Track(replaced.subtitles.as_ref()?.track),
-            None => return None,
+        let (had, liked) = match (replaced.subtitles_asked, wanted) {
+            (Some(Some(track)), _) => (Wanted::Track(track), None),
+            (Some(None), _) => (Wanted::Off, None),
+            // Its track was found for the choice still made.
+            (None, Wanted::Like(like)) if replaced.subtitles_for.as_ref() == Some(like) => {
+                (Wanted::Track(replaced.subtitles.as_ref()?.track), Some(like.clone()))
+            }
+            (None, _) => return None,
         };
-        Some(Replaced { copy: replaced.copy, had, asked: replaced.subtitles_asked })
+        Some(Replaced { copy: replaced.copy, had, asked: replaced.subtitles_asked, liked })
     }
 
     /// Once its session starts: subtitles the person asked for are kept as
@@ -2462,6 +2473,7 @@ impl Playback {
                 _ => true,
             }),
             subtitles_asked: candidate.asked,
+            subtitles_for: candidate.liked.clone(),
             parts,
             cut: watch::channel(false).0,
             record: Record::new(self.inner.context.new_id(), self.wall_ms()),
@@ -2616,6 +2628,7 @@ impl Playback {
             subtitles: session.subtitles.map(|s| PlayedSubtitles {
                 track: s.track,
                 delivery: s.delivery,
+                theirs: s.theirs,
                 file: (s.delivery == Delivery::Beside).then_some(SUBTITLES_FILE),
             }),
             subtitle_tracks: Vec::new(),
@@ -4250,6 +4263,8 @@ struct Replaced {
     copy: Uuid,
     had: Wanted,
     asked: Option<Option<i64>>,
+    /// The choice its track was found for (`Session::subtitles_for`).
+    liked: Option<TrackLike>,
 }
 
 /// A copy that plays here, with its decision.
@@ -4273,6 +4288,9 @@ struct Candidate<'a> {
     original_kbps: Option<u32>,
     /// The subtitles asked for by name on the copy (`Session::subtitles_asked`).
     asked: Option<Option<i64>>,
+    /// The profile's choice its subtitles are found for
+    /// (`Session::subtitles_for`).
+    liked: Option<TrackLike>,
     /// Its subtitles drawn in are all that converts its video, or those
     /// named in its stream's playlist all that make it a stream: it's tried
     /// again without them, after every other copy.
@@ -4335,15 +4353,21 @@ fn candidates<'a>(
         // this copy, a retry here asks again; a choice kept, even Off,
         // isn't.
         let has = |track: i64| media.as_ref().is_some_and(|m| subtitles::tracks(m).any(|t| t.index == track));
-        let (wanted, asked) = match &subtitled.replaced {
-            Some(r) if r.copy == copy.id && !matches!(r.had, Wanted::Track(t) if !has(t)) => (&r.had, r.asked),
+        let (wanted, asked, liked) = match &subtitled.replaced {
+            Some(r) if r.copy == copy.id && !matches!(r.had, Wanted::Track(t) if !has(t)) => {
+                (&r.had, r.asked, r.liked.clone())
+            }
             _ => {
                 let asked = match request.subtitles {
                     SubtitlesAsked::Track(track) => Some(Some(track)),
                     SubtitlesAsked::Off => Some(None),
                     SubtitlesAsked::Unasked => None,
                 };
-                (&subtitled.wanted, asked)
+                let liked = match &subtitled.wanted {
+                    Wanted::Like(like) => Some(like.clone()),
+                    _ => None,
+                };
+                (&subtitled.wanted, asked, liked)
             }
         };
         // A file not probed offers none: what it is isn't known. Nor does
@@ -4438,6 +4462,7 @@ fn candidates<'a>(
                 original_at: None,
                 original_kbps: size.kbps(),
                 asked,
+                liked: liked.clone(),
                 unburned_follows: false,
             });
             unburned_follows = true;
@@ -4452,6 +4477,7 @@ fn candidates<'a>(
             original_at,
             original_kbps,
             asked,
+            liked,
             unburned_follows,
         };
         // Its shorter side, as the screen's: a portrait copy's width. Its

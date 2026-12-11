@@ -331,8 +331,11 @@ Without a track asked for, the server chooses, as Pley does:
   - **A language**: that one.
 
   The work's page offers the same track as the one that plays, and so do
-  a download's usual audio and the Jellyfin-compatible API's
-  `DefaultAudioStreamIndex`. Undetermined languages are never swapped
+  a download's usual audio (work by work, where none is asked for) and
+  the Jellyfin-compatible API's `DefaultAudioStreamIndex` in listings;
+  `PlaybackInfo`'s is the track that plays on the device, and the
+  listings' sent back counts as none asked
+  ([jellyfin.md](jellyfin.md#playing)). Undetermined languages are never swapped
   for one another, nor taken for a language. Languages are compared as
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
   region or script looked up a subtag at a time
@@ -363,7 +366,11 @@ Without a track asked for, the server chooses, as Pley does:
     playing isn't in the profile's own language (Your language), a track
     in the Subtitle language; else, as Off, forced ones in the audio's
     language. Audio whose language isn't known, or a profile with no
-    language of its own nor the server's, counts as the profile's own.
+    language of its own nor the server's, counts as the profile's own. So
+    does audio in the language a group's code means when no other is
+    named: Mandarin (`cmn`) is `zh`'s, Iranian Persian (`pes`) `fa`'s;
+    another of the group's (Cantonese, `yue`) isn't. The same holds for a
+    forced track in the audio's language, and a flagged one in another.
   - **Always**: a track in the Subtitle language, whatever the audio's.
   - The Subtitle language "Your language" is the profile's own, the
     server's where it chose none, as audio's is
@@ -379,12 +386,19 @@ Without a track asked for, the server chooses, as Pley does:
     track the setting found where its language has no other.
   - A session that replaces another on its copy finds the setting's
     track again, over the audio it plays now, rather than keeping the
-    one shown (a choice for the work keeps it exactly).
+    one shown. A choice for the work keeps it exactly, but only the
+    choice it was found for: a session records it, so one whose track
+    the setting or the flags found, or another choice, before the person
+    chose (on another device, mid-play) gets the track like the choice
+    now.
   - The work's page (the subtitles that show), a download's usual
-    subtitles (taken from it), and the Jellyfin-compatible API's
+    subtitles (that track, work by work, where they're asked for:
+    `usual_subtitles`) and the Jellyfin-compatible API's
     `DefaultSubtitleStreamIndex` in `PlaybackInfo` follow the same rule.
     An item's media sources in listings give only the person's (a choice,
-    or the setting's track): apps send it back as the track asked for.
+    or the setting's track): apps send it back as the track asked for. A
+    forced or flagged track `PlaybackInfo` gave and the app sends back
+    counts as none asked ([jellyfin.md](jellyfin.md#playing)).
   - A choice is kept by what the track is like (its language, title,
     forced, for the hearing impaired, its format), so it carries to the
     next episode and other copies: the track most like it plays, of its
@@ -444,8 +458,9 @@ Without a track asked for, the server chooses, as Pley does:
   A player asking again after a stream failed names neither, so another
   copy may play. If the same copy plays, it has what the replaced
   session had: the subtitles asked for by name (a track, or Off), else
-  the track it showed for the profile's choice, though another may be
-  just like it (two untitled English SubRip tracks). A track the setting
+  the track it showed for the profile's choice (that choice still, as
+  the session records), though another may be just like it (two
+  untitled English SubRip tracks). A track the setting
   or the file's flags found is found again, over the audio playing now.
   A profile's choice of Off still wins. A session
   kept while its replacement got ready counts as that replacement.
@@ -1333,9 +1348,16 @@ the native apps. Jellyfin's apps only download files as they are
   the profile's audio language, as
   [Audio](#audio) chooses, else the copy's default audio): a text subtitle comes
   as WebVTT beside the file, made from the copy's embedded track as
-  streaming makes it; a picture subtitle is burned in, one at most. A
-  show's season or a playlist can be asked for at once, as one download
-  per episode. Offered are copies of one part, probed, with video, on
+  streaming makes it; a picture subtitle is burned in, one at most.
+  Asked for as usual (`usual_subtitles`), they're the track that shows
+  as it plays ([Subtitles](#subtitles)), if it's the file's (one beside
+  it, none); naming subtitles as well is refused. A show's
+  season or a playlist can be asked for at once, as one download per
+  episode, and sent to another device so: the audio and subtitles the
+  person picked apply to every one, and those not picked follow the
+  profile episode by episode (the Download menu sends only what's
+  picked, and the usual for the rest, not the first episode's tracks for
+  all). Offered are copies of one part, probed, with video, on
   this server; a copy at an address, of several parts or on another
   server isn't (yet). A work takes a copy that can be read now, else one
   to wait for; of those, for a size of the ladder, the smallest that

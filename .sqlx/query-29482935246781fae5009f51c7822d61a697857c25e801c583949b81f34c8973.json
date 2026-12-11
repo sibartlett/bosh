@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"work!: Uuid\", s.tracks AS \"tracks!: String\" FROM works w\n               JOIN work_states s ON s.work_id = CASE WHEN w.kind IN ('season', 'episode') THEN w.root_id ELSE w.id END\n               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND s.profile_id = ?2\n                 AND s.tracks IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "tracks!: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "tracks"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "29482935246781fae5009f51c7822d61a697857c25e801c583949b81f34c8973"
+}

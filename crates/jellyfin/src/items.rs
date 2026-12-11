@@ -1716,7 +1716,7 @@ pub(crate) async fn build(
     fields: Fields,
 ) -> JfResult<Vec<Item>> {
     let with_sources = fields.sources;
-    let mut settings = None;
+    let mut tracks = None;
     let works = places(jellyfin, caller, works).await?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
@@ -1853,7 +1853,7 @@ pub(crate) async fn build(
                 item.series_thumb_image_tag = pictures.thumb(row.show);
                 pictures.of_show(&mut item, row.show);
                 if (with_sources || fields.trickplay) && episode.here() {
-                    sources(jellyfin, caller, work.id, fields, &mut settings, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut tracks, &ids, &mut item).await?;
                 }
             }
             _ => {
@@ -1870,7 +1870,7 @@ pub(crate) async fn build(
                 item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
                 item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
                 if with_sources || fields.trickplay {
-                    sources(jellyfin, caller, work.id, fields, &mut settings, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut tracks, &ids, &mut item).await?;
                 }
             }
         }
@@ -1921,15 +1921,26 @@ fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Op
     }
 }
 
+/// The profile's audio and subtitle settings, and the subtitles it chose
+/// for a listing's works: read once for the listing, when an item first
+/// needs them.
+struct ListingTracks {
+    settings: catalog::TracksWanted,
+    chosen: HashMap<Uuid, catalog::SubtitleChoice>,
+}
+
 /// A movie's or an episode's copies as its media sources, the first's
 /// file and tracks as the item's, as `fields` asks; and their seek
-/// previews, by media source id.
+/// previews, by media source id. `tracks` are the listing's, read on
+/// first need for all its `works`.
+#[allow(clippy::too_many_arguments, reason = "a listing's state, passed down")]
 async fn sources(
     jellyfin: &Jellyfin,
     caller: &Caller,
     work: Uuid,
     fields: Fields,
-    settings: &mut Option<catalog::TracksWanted>,
+    tracks: &mut Option<ListingTracks>,
+    works: &[Uuid],
     item: &mut Item,
 ) -> JfResult<()> {
     let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
@@ -1939,15 +1950,18 @@ async fn sources(
     if !fields.sources {
         return Ok(());
     }
-    // The profile's audio and subtitle settings, read once for the
-    // listing's items.
-    let settings = match settings {
-        Some(settings) => settings,
-        None => settings.insert(jellyfin.inner.catalog.tracks_wanted(caller.token.profile).await),
-    };
-    let audio = settings.audio.languages(full.original_language.as_deref());
     let catalog = &jellyfin.inner.catalog;
-    let subtitles = playback::subtitles::wanted(catalog, caller.token.profile, work, settings.subtitles.clone()).await;
+    let tracks = match tracks {
+        Some(tracks) => tracks,
+        None => {
+            let profile = caller.token.profile;
+            let chosen = playback::subtitles::chosen_of(catalog, profile, works).await;
+            tracks.insert(ListingTracks { settings: catalog.tracks_wanted(profile).await, chosen })
+        }
+    };
+    let audio = tracks.settings.audio.languages(full.original_language.as_deref());
+    let subtitles =
+        playback::subtitles::Wanted::kept(tracks.chosen.get(&work).cloned(), tracks.settings.subtitles.clone());
     let sources: Vec<MediaSource> = full
         .copies
         .iter()

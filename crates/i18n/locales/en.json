@@ -42,6 +42,7 @@
     "notAReport": "The body isn't a report.",
     "works": "Ask for 1 to 100 titles at once.",
     "copyOfOne": "A copy can be chosen for one title only.",
+    "subtitlesTwice": "Name subtitles, or ask for the usual ones, not both.",
     "deviceName": "A device's name is 1 to 80 characters.",
     "chosenName": "A device's name is 40 characters at most.",
     "notThere": "This profile can't download to that device.",

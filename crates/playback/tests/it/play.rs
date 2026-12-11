@@ -3086,6 +3086,20 @@ async fn forced_subtitles_in_the_audios_language_show_whatever_the_setting() {
     assert_eq!(shown(&s).await, Some(2), "always: the whole English track, not the forced one");
     sam_watches_in(&s, "en", "always", Some("de")).await;
     assert_eq!(shown(&s).await, Some(forced), "no German: the file's flags, its forced track");
+    // A choice made since a session showed the forced track (on another
+    // device, mid-play): the one replacing it on its copy shows the track
+    // like the choice, not the forced one it had.
+    sam_watches_in(&s, "en", "off", None).await;
+    s.later(1);
+    let before = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(before.subtitles.as_ref().map(|t| (t.track, t.theirs)), Some((forced, false)));
+    let english = before.subtitle_tracks.iter().find(|t| t.index == 2).unwrap();
+    let like = catalog::TrackLike { language: english.language.clone(), ..catalog::TrackLike::default() };
+    s.catalog.choose_subtitles(SAM, s.work, &catalog::SubtitleChoice::Like(like)).await.unwrap();
+    let again = PlayRequest { copy: Some(before.copy), replaces: Some(before.session), ..s.request(shows_webvtt()) };
+    s.later(1);
+    let replaced = s.playback.play(sam_on(TV), again).await.unwrap();
+    assert_eq!(replaced.subtitles.map(|t| (t.track, t.theirs)), Some((2, true)), "the choice's");
     // Off chosen for the work hides forced ones too.
     let off = PlayRequest { subtitles: SubtitlesAsked::Off, choose_subtitles: true, ..s.request(shows_webvtt()) };
     s.later(1);

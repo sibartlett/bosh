@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!: Uuid\", s.revision,\n                      CASE WHEN s.unknown AND s.unheld THEN NULLIF(s.language, '') END AS \"language?: String\"\n               FROM (SELECT w.id, w.revision, w.language, w.refreshed, w.details,\n                            -- Its original language not yet asked for.\n                            json_valid(w.details) AND json_extract(w.details, '$.original_language') IS NULL\n                                AS unknown,\n                            -- No library of its text's language holds it\n                            -- (none can, when that isn't known).\n                            NULLIF(w.language, '') IS NULL OR NOT EXISTS (SELECT 1 FROM library_works lw JOIN libraries l ON l.id = lw.library_id\n                                        WHERE lw.root_id = w.id AND l.language = w.language) AS unheld\n                     FROM works w\n                     WHERE w.kind = 'show' AND w.origin = 'provider' AND w.refresh_locked = 0) s\n               WHERE 1\n                 AND (EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id\n                              WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'\n                                AND e.origin = 'unidentified' AND lw.copies > 0\n                                AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))\n                      -- Matched before its original language was kept: by\n                      -- a library of its text's language, which a fill\n                      -- rewrites, else by any, in that language. Once: one\n                      -- found without it keeps ''.\n                      OR (s.unknown\n                          AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)\n                          AND (s.language = (SELECT language FROM libraries WHERE id = ?1) OR s.unheld)))\n                 AND (?2 IS NULL OR s.id > ?2)\n               ORDER BY s.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "revision",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "revision"
+          }
+        }
+      },
+      {
+        "name": "language?: String",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "73218960cd9691fdf2be1fa472b92977616e64276d29eb8d20ff0ef820c6e080"
+}

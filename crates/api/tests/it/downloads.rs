@@ -554,6 +554,37 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn subtitles_not_asked_for_are_those_the_profiles_setting_shows() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let ask = |audio: &str, subtitles: Option<Value>| {
+        let mut body =
+            json!({ "works": [s.work], "size": "720p", "audio": audio, "device": SAMS_PHONE, "from": SAMS_PHONE });
+        match subtitles {
+            Some(subtitles) => body["subtitles"] = subtitles,
+            None => body["usual_subtitles"] = json!(true),
+        }
+        s.send("sam", Method::POST, "/api/v1/conversions", Some(body), None)
+    };
+    // French audio isn't Sam's language: his setting (When it isn't my
+    // language) shows the English subtitles.
+    assert_eq!(ask("fr", None).await.status(), StatusCode::CREATED);
+    // English is: none.
+    assert_eq!(ask("en", None).await.status(), StatusCode::CREATED);
+    // None asked for by name, nor the usual: none, as ever.
+    assert_eq!(ask("fr", Some(json!([]))).await.status(), StatusCode::CREATED);
+    // Both, which can't be followed: refused.
+    let both = json!({ "works": [s.work], "size": "720p", "subtitles": ["en"], "usual_subtitles": true,
+                       "device": SAMS_PHONE, "from": SAMS_PHONE });
+    let both = s.send("sam", Method::POST, "/api/v1/conversions", Some(both), None).await;
+    assert_eq!(both.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let asked: Vec<(i64, String)> =
+        sqlx::query_as("SELECT audio, subtitles FROM downloads ORDER BY rowid").fetch_all(s.db.read()).await.unwrap();
+    let asked: Vec<(i64, &str)> = asked.iter().map(|(a, s)| (*a, s.as_str())).collect();
+    assert_eq!(asked, [(2, "[3]"), (1, "[]"), (2, "[]")]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_profile_that_loses_its_downloads_limit_is_refused_the_next_chunk_and_told_to_remove_it() {
     let s = server().await;
     s.add_kid().await;

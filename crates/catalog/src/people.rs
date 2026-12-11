@@ -120,7 +120,9 @@ pub struct WithoutCredits {
     /// rating is for first, then the one asked about), so catching up its
     /// credits leaves its text's language, and its rating's country where
     /// a library there still holds it, as they are. Where no library holds
-    /// it in that language any more, the one asked about's.
+    /// it in that language any more, still its text's language, in the
+    /// country of the one asked about; the one asked about's language only
+    /// for a movie whose text's language isn't known.
     pub language: String,
     pub country: String,
 }
@@ -513,7 +515,7 @@ impl Catalog {
         let mut read = self.db.read().begin().await?;
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.revision,
-                      COALESCE(held.language, this.language) AS "language!: String",
+                      COALESCE(held.language, NULLIF(w.language, ''), this.language) AS "language!: String",
                       COALESCE(held.country, this.country) AS "country!: String"
                FROM works w
                JOIN libraries this ON this.id = ?1
