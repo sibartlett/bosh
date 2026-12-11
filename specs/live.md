@@ -758,7 +758,7 @@ Wave 2 settled these:
   else that one, rather than another. A smaller channel the transcoder
   can't make (its slots all busy, found as it reads the input) isn't made
   again for a minute: its sessions read the channel's own, made for them
-  if need be, but for a player that asked for a smaller picture. A raw
+  if need be, except for a player that asked for a smaller picture. A raw
   stream's session falling back to HLS is sized as it first reads it. A
   live channel being made when its request is canceled is ended once
   made, and a smaller one ends on the transcoder that made it, whether or

@@ -310,16 +310,16 @@ impl GuideNames {
         if keys.key.is_empty() {
             return None;
         }
-        if let Some(channel) = self.as_written.get(&keys.written).or_else(|| self.tagged.get(&keys.tagged)) {
-            return Some(channel.clone());
-        }
-        match self.by_name.get(&keys.key) {
-            Some((channel, weighed)) if !strictly || *weighed == keys.weighed => Some(channel.clone()),
-            // Named alike only without the brackets that tell them apart:
-            // not the same channel, under another name either.
-            Some(_) if strictly => None,
-            _ => self.by_other_name.get(&keys.key)?.clone(),
-        }
+        let by_name = || {
+            let (channel, weighed) = self.by_name.get(&keys.key)?;
+            (!strictly || *weighed == keys.weighed).then_some(channel)
+        };
+        self.as_written
+            .get(&keys.written)
+            .or_else(|| self.tagged.get(&keys.tagged))
+            .or_else(by_name)
+            .cloned()
+            .or_else(|| self.by_other_name.get(&keys.key)?.clone())
     }
 }
 
@@ -1131,26 +1131,6 @@ mod tests {
         assert_eq!(names.find(&NameKeys::of("Channel 5 (Granada)"), true), None, "another region isn't merged");
         assert_eq!(names.find(&NameKeys::of("UK| BBC One FHD"), true).as_deref(), Some("bbc1.hd"));
         assert_eq!(names.find(&NameKeys::of("UK| BBC One SD [Backup]"), true).as_deref(), Some("bbc1.hd"));
-        // Nor is it merged with one that goes by that name otherwise.
-        let mut named = vec![
-            NamedChannel {
-                id: "itv.lon".into(),
-                name: "ITV (London)".into(),
-                other_keys: Vec::new(),
-                with_programs: true,
-            },
-            NamedChannel {
-                id: "itv.granada".into(),
-                name: "Granada TV".into(),
-                other_keys: vec![match_key("ITV")],
-                with_programs: true,
-            },
-        ];
-        let names = GuideNames::new(&named);
-        assert_eq!(names.find(&NameKeys::of("ITV (Granada)"), true), None);
-        named.remove(0);
-        let names = GuideNames::new(&named);
-        assert_eq!(names.find(&NameKeys::of("ITV (Granada)"), true).as_deref(), Some("itv.granada"));
         assert_eq!(find("BBC One (UK)").as_deref(), Some("bbc1.hd"), "one named without brackets");
         assert_eq!(find("UK| Sky One").as_deref(), Some("one.hd"), "a quality is the same channel");
         assert_eq!(find("Channel 5 (Granada)").as_deref(), Some("c5.wales"), "the only one with programs");

@@ -2534,7 +2534,8 @@ impl Inner {
     /// fit its picture (or one already made that makes all of it); else one
     /// of that many lines. The picture is known once a live channel of the
     /// tuner's has read it, waited for while one is made; till then, a
-    /// screen's own size is asked for.
+    /// screen's own size is asked for. A size the transcoder had no slot for
+    /// a minute ago or less reads the channel's own.
     async fn hls_key(&self, tuner: &Tuner, fits: Option<u32>) -> Option<u32> {
         // Any screen reads the channel's own once it's made: nothing to wait for.
         if fits.is_none() && tuner.hls.lock().await.contains_key(&None) {
