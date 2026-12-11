@@ -986,7 +986,8 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
 }
 
 /// An app whose socket falls behind the libraries' changes misses none:
-/// each library it sees is told what changed in it.
+/// each library it sees that changed is told what changed in it, and one
+/// that didn't isn't told at all.
 #[tokio::test]
 async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     let s = server().await;
@@ -1009,8 +1010,9 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
         .library
         .id;
     // The movie changed in the first library, and more of the other's
-    // changes come than a socket keeps, before it reads any: each library
-    // is told what changed in it, once.
+    // changes come than a socket keeps, before it reads any: the first is
+    // told what changed in it, once; the other, where nothing changed,
+    // not at all.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE catalog_seq SET value = value + 1 WHERE id = 1").execute(&mut *tx).await.unwrap();
     sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq) WHERE id = ?1")
@@ -1022,21 +1024,127 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     for _ in 0..200 {
         s.jellyfin.library_changed(other);
     }
-    // Read until the answer to a keep-alive: what waited is let go, so
-    // each library comes once, not once a change.
-    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
+    let told = libraries_told(&mut moonfin).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[&s.library.simple().to_string()], json!([s.id()]), "{told:?}");
+
+    // The movie leaves the first library: it's told again, as itself, so
+    // the app reads it again; the other still isn't.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM library_works WHERE library_id = ?1 AND work_id = ?2")
+        .bind(s.library)
+        .bind(s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for _ in 0..200 {
+        s.jellyfin.library_changed(other);
+    }
+    let told = libraries_told(&mut moonfin).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[&s.library.simple().to_string()], json!([s.library.simple().to_string()]), "{told:?}");
+}
+
+/// The libraries an app's socket is told of, each with what it updated,
+/// read until the answer to a keep-alive: what waited is let go, so each
+/// comes once, not once a change.
+async fn libraries_told(socket: &mut Socket) -> std::collections::HashMap<String, Value> {
+    say(socket, json!({ "MessageType": "KeepAlive" })).await;
     let mut told = std::collections::HashMap::new();
     loop {
-        let message = next(&mut moonfin).await;
+        let message = next(socket).await;
         if message["MessageType"] == "KeepAlive" {
-            break;
+            return told;
         }
         assert_eq!(message["MessageType"], "LibraryChanged", "{message}");
         let library = message["Data"]["CollectionFolders"][0].as_str().unwrap().to_owned();
         assert!(told.insert(library, message["Data"]["ItemsUpdated"].clone()).is_none(), "once: {message}");
     }
-    assert_eq!(told[&s.library.simple().to_string()], json!([s.id()]), "{told:?}");
-    assert_eq!(told[&other.simple().to_string()], json!([other.simple().to_string()]));
+}
+
+/// An app whose socket falls behind its profile's watch state misses none
+/// of it, and isn't told again what it was told as it came.
+#[tokio::test]
+async fn an_app_behind_its_watch_state_is_told_only_what_it_missed() {
+    let s = server().await;
+    let (token, mut moonfin, _) = moonfin(&s).await;
+    // A second movie, as the first is.
+    let other = Uuid::from_u128(0x5eed);
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "CREATE TEMP TABLE w AS SELECT * FROM works WHERE id = ?1",
+        "UPDATE w SET id = ?2, root_id = ?2",
+        "INSERT INTO works SELECT * FROM w",
+        "CREATE TEMP TABLE lw AS SELECT * FROM library_works WHERE work_id = ?1",
+        "UPDATE lw SET work_id = ?2, root_id = ?2",
+        "INSERT INTO library_works SELECT * FROM lw",
+    ] {
+        sqlx::query(sql).bind(s.work).bind(other).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let profile: Uuid =
+        sqlx::query_scalar("SELECT profile_id FROM jellyfin_tokens").fetch_one(s.db.read()).await.unwrap();
+
+    // Told as it came: the first marked watched.
+    let marked = s.app(MOONFIN, &token, Method::POST, &format!("/UserPlayedItems/{}", s.id()), None).await;
+    assert_eq!(marked.status(), StatusCode::OK);
+    let changed = next_of(&mut moonfin, "UserDataChanged").await;
+    assert_eq!(changed["Data"]["UserDataList"][0]["ItemId"], s.id());
+
+    // The second marked, and more changes after it than a socket keeps,
+    // before it reads any (the test's runtime runs one task at a time):
+    // it misses the second's.
+    s.catalog.mark_watched(profile, other, catalog::Mark::Watched).await.unwrap();
+    let someone = Uuid::from_u128(0xa1e);
+    for seq in 0..1100 {
+        s.catalog.send_people_change(catalog::PeopleChange::one(
+            someone,
+            other,
+            seq,
+            vec![catalog::DataField::Watched],
+        ));
+    }
+
+    // Told the second, read again, and not the first.
+    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
+    let mut told = Vec::new();
+    loop {
+        let message = next(&mut moonfin).await;
+        if message["MessageType"] == "KeepAlive" {
+            break;
+        }
+        assert_eq!(message["MessageType"], "UserDataChanged", "{message}");
+        told.extend(message["Data"]["UserDataList"].as_array().unwrap().iter().cloned());
+    }
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["ItemId"], other.simple().to_string());
+    assert_eq!(told[0]["Played"], true);
+}
+
+/// An app's play carries where it asks from, as the web's do: Activity
+/// says whether it's at home.
+#[tokio::test]
+async fn an_apps_play_is_home_or_away_by_its_address() {
+    let s = server().await;
+    let (token, _) = s.sign_in(MOONFIN, "sam").await;
+    let authorization = format!(r#"{MOONFIN}, Token="{token}""#);
+    let mut request = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/Items/{}/PlaybackInfo", s.id()))
+        .header("authorization", authorization)
+        .header("content-type", "application/json")
+        .body(Body::from("{}"))
+        .unwrap();
+    let peer: std::net::SocketAddr = ([203, 0, 113, 9], 50000).into();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(peer));
+    let info = s.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(info.status(), StatusCode::OK);
+    let web = [("cookie", s.sam.as_str()), ("x-requested-with", "web")];
+    let list = json(s.send(Method::GET, "/api/v1/activity/sessions", None, &web).await).await;
+    let card = &list["items"][0];
+    assert_eq!(card["address"], "203.0.113.9", "{card}");
+    assert_eq!(card["home"], false, "{card}");
 }
 
 #[tokio::test]

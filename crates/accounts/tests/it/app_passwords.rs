@@ -363,3 +363,25 @@ async fn an_app_sending_no_device_id_signing_in_again_replaces_its_sign_in() {
     s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &away).await.unwrap();
     assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 3);
 }
+
+/// Behind a named proxy that gives no address, every app is at `100::`
+/// (remote.md#named-proxies): two installs sharing an app password and
+/// names there are told apart by nothing, so neither replaces the other.
+#[tokio::test]
+async fn installs_with_no_address_known_keep_their_own_sign_ins() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let app = AppDevice { device_id: String::new(), ..home_assistant() };
+    let unknown = Device { address: Some("100::".parse::<IpAddr>().unwrap()), ..device() };
+    for _ in 0..2 {
+        s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &unknown).await.unwrap();
+    }
+    assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 2);
+    // One that sends its DeviceId still replaces its own.
+    let named = AppDevice { device_id: "kitchen".into(), ..home_assistant() };
+    for _ in 0..2 {
+        s.accounts.jellyfin_sign_in("sam", made.password.expose(), &named, &unknown).await.unwrap();
+    }
+    assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 3);
+}

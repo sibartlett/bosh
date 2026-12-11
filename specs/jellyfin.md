@@ -538,6 +538,11 @@ slow on an Apple TV.
 - HDR stays HDR where the profile shows the range, else is tone mapped;
   Dolby Vision is kept where the app lists `DOVI` profiles, else plays as
   its base layer or is converted, as Pley does.
+- A play carries the address the app asks from (behind a named proxy,
+  the app's own, [remote.md](remote.md#named-proxies)), as the web's
+  plays do: Activity tells it at home or away, and the network it plays
+  on is remembered by it. A file opened without a token (by its media
+  source's id) carries the address that opened it.
 - Files play with ranges at `/Videos/{id}/stream`, `/Audio/{id}/stream` and
   `/Audio/{id}/universal`; `/Items/{id}/Download` hands over a file as it
   is, where the profile may download on the app's device
@@ -983,16 +988,19 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   both told apart by the catalog's change number rather than the clock
   ([catalog.md](catalog.md#changes)), so a scan written after the app was
   last told adds what it found, whenever it began; the library itself
-  updated when none did; what left the library isn't kept, so
-  `ItemsRemoved` stays empty), its
+  updated when none did, or when something left it; what left the library
+  isn't kept, so `ItemsRemoved` stays empty), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
   asks with `SessionsStart` (`"due,period"`, a second to a minute), the
   sessions its profile sees (`Sessions`, when they changed). A socket
-  that falls behind the changes (a burst, a slow app) misses none: each
-  library it sees is told what changed since it was last told of it, and
-  one `UserDataChanged` names the works whose data changed since it
-  opened or last caught up (the latest 500). Messages are
+  that falls behind the changes (a burst, a slow app) misses none, and is
+  told nothing it holds already: each library it sees where something
+  changed or left since it was last told of it is told what changed (one
+  where nothing did isn't told), and one `UserDataChanged` names the works
+  whose data changed since the last change before which it was told of
+  every one (the latest 500), but those whose latest change it was told
+  of as it came. Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it

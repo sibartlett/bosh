@@ -101,14 +101,19 @@ async fn a_watched_date_ahead_of_the_clock_is_put_back_with_the_places_it_held()
 async fn the_works_a_profile_changed_since_a_number_are_found_again() {
     let (_dir, _db, catalog) = setup().await;
     let from = catalog.profile_change_number(SAM).await.unwrap();
-    assert!(catalog.people_changed_since(SAM, from, 10).await.unwrap().is_empty());
+    assert!(catalog.people_changed_since(SAM, from, &[], 10).await.unwrap().is_empty());
 
     catalog.mark_watched(SAM, BEHIND, catalog::Mark::Unwatched).await.unwrap();
     catalog.mark_watched(SAM, FAR, catalog::Mark::Unwatched).await.unwrap();
     let now = catalog.profile_change_number(SAM).await.unwrap();
     assert!(now > from);
-    assert_eq!(catalog.people_changed_since(SAM, from, 10).await.unwrap(), [FAR, BEHIND], "the latest first");
-    assert_eq!(catalog.people_changed_since(SAM, from, 1).await.unwrap(), [FAR]);
-    assert!(catalog.people_changed_since(SAM, now, 10).await.unwrap().is_empty());
-    assert!(catalog.people_changed_since(Uuid::from_u128(2), 0, 10).await.unwrap().is_empty(), "another profile's");
+    assert_eq!(catalog.people_changed_since(SAM, from, &[], 10).await.unwrap(), [FAR, BEHIND], "the latest first");
+    assert_eq!(catalog.people_changed_since(SAM, from, &[], 1).await.unwrap(), [FAR]);
+    assert!(catalog.people_changed_since(SAM, now, &[], 10).await.unwrap().is_empty());
+    assert!(
+        catalog.people_changed_since(Uuid::from_u128(2), 0, &[], 10).await.unwrap().is_empty(),
+        "another profile's"
+    );
+    // One told of FAR's change as it came reads only BEHIND again.
+    assert_eq!(catalog.people_changed_since(SAM, from, &[now], 10).await.unwrap(), [BEHIND]);
 }

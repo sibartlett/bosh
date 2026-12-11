@@ -166,23 +166,36 @@ impl Catalog {
     /// The works whose data `profile` changed after its change `since`
     /// (their state, or where it is in them), the latest first, `at_most`
     /// of them: for one who missed some of [`Catalog::people_changes`].
+    /// A work whose latest change is among `told` (numbers it was told of
+    /// as they came) isn't among them: what it holds is what it was told.
     pub async fn people_changed_since(
         &self,
         profile: Uuid,
         since: i64,
+        told: &[i64],
         at_most: u32,
     ) -> Result<Vec<Uuid>, CatalogError> {
+        let told = serde_json::to_string(told).unwrap_or_else(|_| "[]".into());
         Ok(sqlx::query_scalar!(
             r#"SELECT work_id AS "work!: Uuid" FROM (
                    SELECT work_id, seq FROM work_states WHERE profile_id = ?1 AND seq > ?2
                    UNION ALL SELECT work_id, seq FROM progress WHERE profile_id = ?1 AND seq > ?2)
-               GROUP BY work_id ORDER BY MAX(seq) DESC LIMIT ?3"#,
+               GROUP BY work_id HAVING MAX(seq) NOT IN (SELECT value FROM json_each(?4))
+               ORDER BY MAX(seq) DESC LIMIT ?3"#,
             profile,
             since,
-            at_most
+            at_most,
+            told
         )
         .fetch_all(self.db.read())
         .await?)
+    }
+
+    /// Sends `change` to those listening as if it were made, with nothing
+    /// written: for a listener's tests, of one that falls behind.
+    #[cfg(feature = "test-util")]
+    pub fn send_people_change(&self, change: PeopleChange) {
+        self.changed(change);
     }
 
     pub(crate) fn changed(&self, change: PeopleChange) {

@@ -22,6 +22,11 @@ tracing.workspace = true
 unicode-normalization.workspace = true
 uuid.workspace = true
 
+[features]
+# Sending changes to people's data as if made, for other crates' tests (as
+# a dev-dependency feature); never in the server.
+test-util = []
+
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
 tempfile.workspace = true

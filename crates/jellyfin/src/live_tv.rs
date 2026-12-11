@@ -1561,7 +1561,7 @@ async fn open(
         channel,
         device,
         client: jellyfin.client_of(token.id),
-        address: None,
+        address: caller.address,
         small: false,
         plays,
         take_over: None,
