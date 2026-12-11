@@ -40,9 +40,9 @@ const MARK_EVERY: Duration = Duration::from_secs(1);
 const RATE_KNOWN_AFTER: Duration = Duration::from_secs(30);
 /// Marks further apart than this have a stall between them: that time
 /// isn't counted in the rate the feed comes at. An HLS feed's segments
-/// come a few seconds apart; under the tuner's own stall (`Timings::stall`,
-/// 15 s), after which a silent feed is connected again.
-const STALL_AFTER: Duration = Duration::from_secs(10);
+/// come up to 12 s or so apart; just under the tuner's own stall
+/// (`Timings::stall`, 15 s), after which a silent feed is connected again.
+const STALL_AFTER: Duration = Duration::from_secs(14);
 
 /// Where a reader starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

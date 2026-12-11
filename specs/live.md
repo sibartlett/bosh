@@ -723,12 +723,14 @@ Wave 2 settled these:
   (`…/index.m3u8`), live channels fed from the tuner's buffer, keeping as
   much as the buffer does. The channel's own is at the picture's own size
   and shared. A session whose screen or network (as a feed's lines are
-  bounded, above) fits fewer lines than the picture reads a smaller
-  channel of that many lines instead, shared by the sessions of that size
-  and ended with the last of them; it holds only what came since it was
-  made. The picture's size is read from a live channel the tuner has
-  already; before there's one, the first session's channel is made at its
-  own size, and a later one whose screen fits the whole picture reads it
+  bounded, above), taken a rung down the ladder 480, 720, 1080, 1440,
+  2160, fits fewer lines than the picture reads a smaller channel of that
+  many lines instead, shared by the sessions of that size and ended with
+  the last of them. A session's state holds only what its channel came
+  to hold since it was made. The picture's size is read from a live
+  channel the tuner has already; before there's one, the first session's
+  channel is made at its own size, and a later one whose screen fits the
+  whole picture reads the channel's own where it's made, else that one,
   rather than another. A raw stream's session falling back to HLS is
   sized as it first reads it. Where there's a
   transcoder, the HLS address comes too, as the raw stream's fallback.
@@ -774,7 +776,7 @@ Wave 2 settled these:
   filled; where that can't be read, the setting alone. What a running
   buffer may still take is up to its size, or, once it has held 30 s, up
   to what its time lets it reach at half again the rate its feed came at
-  (up to its last write, and leaving out each gap of more than 10 s
+  (up to its last write, and leaving out each gap of more than 14 s
   between its writes, so a feed that stalls, or stalled while what it
   holds came, doesn't seem slower), where that's less. Tuners start one at a time, so two asked at once
   count each other's. `stream.ts?behind_ms=` starts at the

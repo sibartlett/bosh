@@ -1492,6 +1492,11 @@ async fn a_smaller_screen_joining_gets_a_picture_no_taller_than_it() {
     assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
     // Nothing smaller to give it than what it has.
     assert_eq!(s.tuning.smaller(sam.profile, laptop.session).await, Ok(false));
+    // A screen of nearly the same size shares it.
+    let lee = viewer(3, false, "Lee");
+    let other = s.tuning.watch(watch_hls(&lee, channel, 3, Some(800))).await.unwrap();
+    assert_eq!(s.tuning.hls(&other.key).await.unwrap().1, "live2");
+    s.tuning.leave(lee.profile, other.session, true).unwrap();
     // It leaves: its channel ends, the TV's plays on.
     s.tuning.leave(sam.profile, laptop.session, true).unwrap();
     until("the laptop's channel ended", || *maker.ended.lock().unwrap() == ["live2"]).await;
