@@ -330,7 +330,12 @@ async fn start(
         subtitles: played.subtitles.clone(),
         shows,
         beside: if burned_in(&played) { Vec::new() } else { played.beside.clone() },
-        named: if names && played.method.is_stream() { named_subtitles(&played) } else { Vec::new() },
+        // Named in a stream's playlist, over its video.
+        named: if names && played.output.as_ref().is_some_and(|o| o.video.is_some()) {
+            named_subtitles(&played)
+        } else {
+            Vec::new()
+        },
         duration_ms: played.duration_ms,
         start_ms: played.start_ms,
         position_ms: played.start_ms,
@@ -648,7 +653,7 @@ fn deliver_subtitles(
         // chosen.
         let beside = text && showable.beside && (profile.shows_subtitles("webvtt") || (names && streams));
         // Drawn into a stream the app takes, as playback decides it.
-        let burned = streams && if text { showable.burn_text } else { showable.burn_pictures };
+        let burned = video && streams && if text { showable.burn_text } else { showable.burn_pictures };
         let named = play.named.iter().any(|(index, _)| *index == stream.index);
         let sent = showable.beside && play.beside.contains(&stream.index);
         let (method, url) = match shown.filter(|s| s.track == stream.index).map(|s| s.delivery) {
