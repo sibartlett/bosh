@@ -234,10 +234,12 @@ Checked by hand, in two tiers:
   --doc`, when tests failed too (but not when they didn't build), so
   one run lists every failure. CI's test builds keep line tables only of
   the debug info, and a panicking test prints its backtrace with file
-  and line; errors capture no backtrace. Windows links with rust-lld
-  (`.cargo/config.toml`, for every build there), and its test jobs build
-  and keep their temporary files on a Dev Drive, which the virus scanner
-  doesn't hold up; on Linux the tests' temporary files are kept in memory.
+  and line; errors capture no backtrace. Windows (`.cargo/config.toml`,
+  for every build there) and Linux link with rust-lld: on Linux, the
+  toolchain's default on x86-64, and on ARM64 in CI's test jobs only.
+  Windows's test jobs build and keep their temporary files on a Dev
+  Drive, which the virus scanner doesn't hold up; on Linux the tests'
+  temporary files are kept in memory.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.
