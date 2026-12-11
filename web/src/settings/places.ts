@@ -46,18 +46,21 @@ export function countryChoices(current: string): { value: string; label: string 
 /** The choice that follows the server's, as against one set. */
 export const followsServer = "";
 
-/**
- * `choices` with the server's own first: chosen, the library follows the
- * server's when that changes; `named` is what it is now, where it's known.
- */
+/** The choice that follows the server's, as it changes; `named` is what
+ * it is now, where it's known. */
+export function serversChoice(named: string | undefined): { value: string; label: string } {
+  return {
+    value: followsServer,
+    label: named ? t("settings:place.serversNamed", { named }) : t("settings:place.servers"),
+  };
+}
+
+/** `choices` with the server's own first (`serversChoice`). */
 export function withServers(
   choices: { value: string; label: string }[],
   named: string | undefined,
 ): { value: string; label: string }[] {
-  return [
-    { value: followsServer, label: named ? t("settings:place.serversNamed", { named }) : t("settings:place.servers") },
-    ...choices,
-  ];
+  return [serversChoice(named), ...choices];
 }
 
 /**
