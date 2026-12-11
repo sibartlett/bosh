@@ -629,11 +629,11 @@ fn days_back(n: i64, unit: &str) -> i64 {
     }
 }
 
-/// How many characters apart two names are (Levenshtein's distance), for
-/// the nearest name to suggest.
+/// How many characters apart two names, already alike ([`crate::alike`]),
+/// are (Levenshtein's distance), for the nearest name to suggest.
 fn distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = crate::alike(a).chars().collect();
-    let b: Vec<char> = crate::alike(b).chars().collect();
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut previous = row[0];
@@ -1550,8 +1550,6 @@ mod tests {
 
     #[test]
     fn names_differing_by_the_dotted_capital_i_are_alike() {
-        assert_eq!(distance("DİĞER", "Diğer"), 0);
-        assert_eq!(distance("IŞIK", "ışık"), 0);
         assert_eq!(nearest("BİLİM KURGU", ["Bilim Kurgu", "Dram"].into_iter()), Some("Bilim Kurgu".to_owned()));
     }
 

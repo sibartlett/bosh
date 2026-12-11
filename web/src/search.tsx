@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
+import { caseless } from "./caseless";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, Picture, PosterCard } from "./browse";
@@ -51,7 +52,7 @@ function useRecent(profile: string) {
       const words = q.trim();
       if (!words) return;
       const now = read();
-      save([words, ...now.filter((r) => r.toLowerCase() !== words.toLowerCase())].slice(0, RECENT_AT_MOST));
+      save([words, ...now.filter((r) => caseless(r) !== caseless(words))].slice(0, RECENT_AT_MOST));
     },
     remove: (q: string) => save(read().filter((r) => r !== q)),
     clear: () => save([]),

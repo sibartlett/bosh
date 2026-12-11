@@ -239,11 +239,12 @@ fn compared_name(name: &str, brackets: Brackets) -> String {
     let folded: String = if name.is_ascii() {
         name.to_ascii_lowercase()
     } else {
+        // Lowered after NFKD, which makes `ᴿᴬᵂ` capitals, so not by
+        // catalog::alike: İ is an I here once its dot is gone, and the
+        // dotless ı is mapped below.
         name.nfkd()
             .filter(|c| !is_combining_mark(*c))
             .flat_map(char::to_lowercase)
-            // Turkish's dotless ı as an i, as its dotted İ is once its dot
-            // is gone (catalog::alike).
             .map(|c| match c {
                 'ς' => 'σ',
                 'ı' => 'i',

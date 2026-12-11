@@ -236,14 +236,7 @@ impl<'a> Bound<'a> {
             State::NoGuide => "no_guide",
             State::Offline => "offline",
         });
-        let (like, number) = match filter.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
-            Some(q) => {
-                let q: String = q.chars().take(100).collect();
-                let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-                (Some(format!("%{}%", catalog::alike(&escaped))), Some(q))
-            }
-            None => (None, None),
-        };
+        let (like, number) = crate::view::search_of(filter.q.as_deref());
         Ok(Self {
             provider: filter.provider,
             region: filter.region.as_deref(),

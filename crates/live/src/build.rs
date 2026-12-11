@@ -662,15 +662,9 @@ impl Live {
                 offline,
             });
         }
-        made.sort_by(|a, b| {
-            let rank = |m: &Made| m.group.and_then(|g| group_rank.get(&g).copied()).unwrap_or(i64::MAX);
-            let number = |m: &Made| number_key(m.number.as_deref()).unwrap_or(i64::MAX);
-            (rank(a), number(a), catalog::alike(&a.name), a.id).cmp(&(
-                rank(b),
-                number(b),
-                catalog::alike(&b.name),
-                b.id,
-            ))
+        made.sort_by_cached_key(|m| {
+            let rank = m.group.and_then(|g| group_rank.get(&g).copied()).unwrap_or(i64::MAX);
+            (rank, number_key(m.number.as_deref()).unwrap_or(i64::MAX), catalog::alike(&m.name), m.id)
         });
 
         let twins = twins(made.iter().filter(|m| m.shown).map(|m| (m.name.as_str(), m.region.as_deref())));

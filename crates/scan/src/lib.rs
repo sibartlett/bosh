@@ -1741,7 +1741,7 @@ fn one_movie_folders(kind: Kind, movies: &[Entry], max_year: i32) -> HashSet<Str
     for entry in movies {
         let Some((folder, _)) = entry.path.as_str().rsplit_once('/') else { continue };
         let name = names::parse_movie(entry.path.as_str(), max_year);
-        let movie = (name.title.to_lowercase(), name.year);
+        let movie = (catalog::alike(&name.title), name.year);
         seen.entry(folder.to_owned())
             .and_modify(|one| {
                 if one.as_ref() != Some(&movie) {

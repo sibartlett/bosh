@@ -728,10 +728,9 @@ function EditChannel(props: {
   };
   // A large lineup has thousands of groups: the select lists those matching what's typed.
   const many = props.groups.length > 200;
+  const found = caseless(groupFind.trim());
   const groupList = many
-    ? props.groups
-        .filter((g) => g.id === group || (groupFind.trim() && caseless(g.name).includes(caseless(groupFind.trim()))))
-        .slice(0, 200)
+    ? props.groups.filter((g) => g.id === group || (found !== "" && caseless(g.name).includes(found))).slice(0, 200)
     : props.groups;
   if (releasing) {
     return (

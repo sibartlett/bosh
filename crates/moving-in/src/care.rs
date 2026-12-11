@@ -479,8 +479,7 @@ impl MovingIn {
     }
 
     /// A library's collections here, by their titles alike
-    /// ([`catalog::alike`]): their
-    /// ids, for a filter's `collection` conditions.
+    /// ([`catalog::alike`]): their ids, for a filter's `collection` conditions.
     async fn collections_by_title(&self, library: Uuid) -> Result<Collections, JobError> {
         let here = self.inner.catalog.library_collections(library).await.map_err(failed)?;
         Ok(here.into_iter().map(|c| (catalog::alike(&c.title), c.id.simple().to_string())).collect())

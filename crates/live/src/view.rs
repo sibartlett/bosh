@@ -205,7 +205,7 @@ fn offset_of(cursor: Option<&str>) -> Result<i64, LiveError> {
 }
 
 /// A search as `LIKE` reads it, and as a number.
-fn search_of(q: Option<&str>) -> (Option<String>, Option<String>) {
+pub(crate) fn search_of(q: Option<&str>) -> (Option<String>, Option<String>) {
     let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) else { return (None, None) };
     let q: String = q.chars().take(100).collect();
     let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
