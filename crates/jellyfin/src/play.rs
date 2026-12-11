@@ -384,6 +384,7 @@ fn direct_request(
     start_ms: Option<i64>,
     named: Option<&Play>,
     asked: Option<i64>,
+    address: Option<IpAddr>,
 ) -> PlayRequest {
     let (profile, shown) = match named {
         Some(play) => (
@@ -403,6 +404,7 @@ fn direct_request(
         asked: Some(Asked::Direct),
         replaces: None,
         direct_only: true,
+        address,
         ..original()
     }
 }
@@ -741,10 +743,8 @@ async fn direct_file(
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let asked = q.number("SubtitleStreamIndex");
-    let request = PlayRequest {
-        address,
-        ..direct_request(work, copy, named.as_ref().map(|play| play.position_ms), named.as_ref(), asked)
-    };
+    let start_ms = named.as_ref().map(|play| play.position_ms);
+    let request = direct_request(work, copy, start_ms, named.as_ref(), asked, address);
     let effective = jellyfin.limits_of(&token).await?;
     let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
         Ok(started) => started,

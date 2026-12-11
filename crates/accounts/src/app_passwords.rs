@@ -407,7 +407,9 @@ impl Accounts {
 
 /// Whether `address` is the one a client is given when a named proxy
 /// gave none: RFC 6666's discard-only prefix, `100::/64`
-/// (`proxies::UNKNOWN_CLIENT`), which no device is at.
+/// (`proxies::UNKNOWN_CLIENT`), which no device is at. As
+/// `playback::network::shared` tells it; neither crate is this one's to
+/// depend on.
 fn unknown_address(address: IpAddr) -> bool {
     matches!(address, IpAddr::V6(v6) if v6.segments()[..4] == [0x100, 0, 0, 0])
 }

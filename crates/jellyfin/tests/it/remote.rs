@@ -975,13 +975,8 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
     assert_eq!(changed["Data"]["ItemsUpdated"], json!([library]), "{changed}");
 
     // Sam's watch state is never told to Alex's app.
-    say(&mut alexs, json!({ "MessageType": "KeepAlive" })).await;
-    loop {
-        let message = next(&mut alexs).await;
+    for message in until_keep_alive(&mut alexs).await {
         assert_ne!(message["MessageType"], "UserDataChanged", "{message}");
-        if message["MessageType"] == "KeepAlive" {
-            break;
-        }
     }
 }
 
@@ -1046,21 +1041,31 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     assert_eq!(told[&s.library.simple().to_string()], json!([s.library.simple().to_string()]), "{told:?}");
 }
 
-/// The libraries an app's socket is told of, each with what it updated,
-/// read until the answer to a keep-alive: what waited is let go, so each
-/// comes once, not once a change.
-async fn libraries_told(socket: &mut Socket) -> std::collections::HashMap<String, Value> {
+/// What an app's socket is sent before the answer to a keep-alive it asks
+/// for now.
+async fn until_keep_alive(socket: &mut Socket) -> Vec<Value> {
     say(socket, json!({ "MessageType": "KeepAlive" })).await;
-    let mut told = std::collections::HashMap::new();
+    let mut said = Vec::new();
     loop {
         let message = next(socket).await;
         if message["MessageType"] == "KeepAlive" {
-            return told;
+            return said;
         }
+        said.push(message);
+    }
+}
+
+/// The libraries an app's socket is told of, each with what it updated,
+/// until the answer to a keep-alive: what waited is let go, so each comes
+/// once, not once a change.
+async fn libraries_told(socket: &mut Socket) -> std::collections::HashMap<String, Value> {
+    let mut told = std::collections::HashMap::new();
+    for message in until_keep_alive(socket).await {
         assert_eq!(message["MessageType"], "LibraryChanged", "{message}");
         let library = message["Data"]["CollectionFolders"][0].as_str().unwrap().to_owned();
         assert!(told.insert(library, message["Data"]["ItemsUpdated"].clone()).is_none(), "once: {message}");
     }
+    told
 }
 
 /// An app whose socket falls behind its profile's watch state misses none
@@ -1107,13 +1112,8 @@ async fn an_app_behind_its_watch_state_is_told_only_what_it_missed() {
     }
 
     // Told the second, read again, and not the first.
-    say(&mut moonfin, json!({ "MessageType": "KeepAlive" })).await;
     let mut told = Vec::new();
-    loop {
-        let message = next(&mut moonfin).await;
-        if message["MessageType"] == "KeepAlive" {
-            break;
-        }
+    for message in until_keep_alive(&mut moonfin).await {
         assert_eq!(message["MessageType"], "UserDataChanged", "{message}");
         told.extend(message["Data"]["UserDataList"].as_array().unwrap().iter().cloned());
     }

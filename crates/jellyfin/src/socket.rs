@@ -540,8 +540,9 @@ impl Socket {
         match catalog.people_changed_since(self.token.profile, since, &told, CHANGED_AT_MOST).await {
             Ok(works) => {
                 if let Some(now) = now {
+                    // Each told was written, so numbered, before `now` was read.
                     self.data_since = Some(now);
-                    self.data_told.retain(|seq| *seq > now);
+                    self.data_told.clear();
                 }
                 self.caught_up = now;
                 if works.is_empty() { Next::Carry } else { self.user_data(works).await.unwrap_or(Next::Carry) }
