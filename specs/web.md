@@ -115,8 +115,9 @@ backdrop (the server has no address for art before signing in, so it's
 plain `night`); why a session ended, but for an administrator's Stop; a
 Docker server with nothing mounted told apart (the Libraries step's note
 shows whenever the server runs in Docker), and the transcoder's address
-in its error; the event stream's `home_changed`, and collections and
-playlists changed elsewhere (they show on the next refresh); "Starring"
+in its error; collections and
+playlists changed elsewhere (they show on the next refresh, but Home's
+rows, which follow `home_changed`); "Starring"
 and the best match's works under People in search; uploading artwork;
 splitting copies, merging works and editions; a library's works in
 another order than by title, the other filters (year, resolution, dynamic range, from the browse

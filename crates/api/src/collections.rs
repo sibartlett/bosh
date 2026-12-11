@@ -917,7 +917,10 @@ pub(crate) async fn add_works(
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notWorks").into_response();
     };
     match state.catalog.add_to_collection(id, &request.works, None).await {
-        Ok(Some(added)) => Json(Added { added }).into_response(),
+        Ok(Some(added)) => {
+            home_told(&state, id).await;
+            Json(Added { added }).into_response()
+        }
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
@@ -950,8 +953,24 @@ pub(crate) async fn remove_work(
     let Ok(Path((id, work))) = ids else { return ApiError::not_found().into_response() };
     match state.catalog.remove_from_collection(id, &[work], None).await {
         Ok(Some(0) | None) => ApiError::not_found().into_response(),
-        Ok(Some(_)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(_)) => {
+            home_told(&state, id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(err) => failed(&err),
+    }
+}
+
+/// Tells those who see its library that Home's rows changed, when the
+/// collection `id`, whose works changed, is one of them: on Home or its
+/// library's home.
+async fn home_told(state: &AppState, id: Uuid) {
+    match state.catalog.collection(id).await {
+        Ok(Some(found)) if found.home_position.is_some() || found.library_position.is_some() => {
+            state.hub.home_changed(Some(found.library));
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(collection = %id, "whether it's on Home can't be read: {err}"),
     }
 }
 
@@ -1013,7 +1032,10 @@ pub(crate) async fn move_work(
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
     };
     match state.catalog.move_in_collection(id, work, to).await {
-        Ok(Some(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(())) => {
+            home_told(&state, id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
@@ -1231,9 +1253,7 @@ async fn set_rows_of(
     }
     match place {
         RowPlace::Library(library) => crate::libraries::publish(state, library),
-        RowPlace::Home => {
-            state.hub.publish(crate::events::Event::works_changed_anywhere());
-        }
+        RowPlace::Home => state.hub.home_changed(None),
     }
     rows_of(state, language, viewer, place).await
 }

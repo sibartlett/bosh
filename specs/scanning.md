@@ -361,7 +361,13 @@ Plex and Jellyfin, as Pley's parser does:
   two shows called "Show" with no year, in two locations, stay apart. A
   folder without ids joins the show of its name, and one whose ids come
   to agree with another show's joins it. A show is named after the folder
-  it was first found in, and keeps that name as others join. A show
+  it was first found in, and keeps that name as others join. Where two
+  shows have files in one show folder (one nested in a folder of its
+  own, `Doctor Who/Torchwood`, as an owner's match moved it), a new file
+  is the show's with files in its own folder; one in the show folder's
+  own season folders is the show's with files in those, so neither a
+  stray file nor a bigger nested show takes a season; and otherwise the
+  show's with the most files in the show folder. A show
   merged before (by an older scanner, or before a folder had its NFO) is
   split at the next scan, its episodes' people's data going with their
   files, as when files move. A scan of what changed walks the whole
@@ -455,7 +461,7 @@ Read beside the file, and in its folder for the folder's work:
   `tvshow.nfo` changes). Ids that name another work move the copy there (merging the two
   when it's its work's only copy), unless the owner chose the copy's work
   or keeps the two apart. Jellyfin's `<lockdata>` stops refreshes from
-  providers. What was read is kept in the file's `sidecars`, so an NFO
+  providers, while any copy's NFO says so, one that only links included. What was read is kept in the file's `sidecars`, so an NFO
   is read again only when its size or time changes, and one still being
   written waits as files do. When it goes, its fields are left to
   providers, unless another copy of the work has one, even a copy whose
@@ -713,7 +719,7 @@ choosing and the candidates' posters are shared with a work page's Fix the
 match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
 `/metadata/posters/…` and `/works/{id}/match` (`manage.rs`), over
 `metadata::fix` and the catalog's one write of a match chosen by hand
-(`write_metadata`):
+(`write_metadata`, or `rematch_show` for a show with its seasons):
 
 - The list is the works waiting, newest first, at most 100, each with its
   first file's path, what `scan::names` reads from that file's name, its
@@ -737,7 +743,10 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   each work named alike in its folder still waiting as it was read (one
   matched meanwhile keeps its match); its details and
   artwork are then fetched as any match's are. A work kept apart from the
-  one chosen is refused, and its candidates stay.
+  one chosen is refused, and its candidates stay. Once written, the
+  libraries of the work, of those named alike and of the work it went
+  into are told it changed. A client that leaves before the answer
+  doesn't stop it.
 - **Mark as the owner's own** keeps the name from the path, likewise
   marked as the owner's.
 - The close calls are `/libraries/close-calls`, and `…/{work}/right`
@@ -759,8 +768,9 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   over by another whenever the runtime rules it out.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on
   `/metadata/candidates`) and takes a TheTVDB id too; choosing one
-  fetches the show and writes its seasons over the match before (their
-  fields and ids replaced), merging into a show already matched to it.
+  fetches the show and writes it and its seasons over the match before
+  (their fields and ids replaced), merging into a show already matched to
+  it, in one write: one that fails leaves the show as it was.
   The choice is kept on the show (`works.match_by_owner`), so a folder
   whose name gives other ids stays the show's (those ids aren't added to
   it), while its episodes' files still move between episodes as their

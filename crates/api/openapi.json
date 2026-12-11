@@ -30037,7 +30037,8 @@
           "schedule_changed",
           "previews_ready",
           "conversion_changed",
-          "activity_downloads"
+          "activity_downloads",
+          "home_changed"
         ]
       },
       "FieldInfo": {

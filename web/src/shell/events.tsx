@@ -6,7 +6,8 @@
 // timer; a scan's end, which brings what it found; works changed after it
 // (matched, their pictures fetched, refreshed in their library's language),
 // told once for every library they're in; the profile's own marks and place
-// on a work, from another tab, a play or a Jellyfin app; and the profile's
+// on a work, from another tab, a play or a Jellyfin app; Home's rows, and a
+// library's home's, arranged or their collections' works changed; and the profile's
 // theme, fonts, text size and picture, chosen on another screen; for administrators,
 // Activity's sessions as they change; and a stop of what this profile plays,
 // for the player to say who stopped it; seek previews made for a file
@@ -72,6 +73,7 @@ const names: Record<EventName, true> = {
   previews_ready: true,
   conversion_changed: true,
   activity_downloads: true,
+  home_changed: true,
 };
 
 /** What a `playback_stopped` event says: the session an administrator stopped, who, and their message. */
@@ -231,6 +233,12 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           });
           return;
         }
+        case "home_changed":
+          // A collection on Home, or on the library's home, had works added,
+          // taken out or moved, or Home's rows were arranged.
+          void client.invalidateQueries({ queryKey: ["home"] });
+          if (typeof library === "string") void client.invalidateQueries({ queryKey: ["library-home", library] });
+          return;
         case "box_set_changed":
           // Its page, the lists and a film's page that show it, and search.
           void client.invalidateQueries({ queryKey: ["box-sets"] });

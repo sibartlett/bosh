@@ -159,8 +159,10 @@ there:
   birthday) its time zone, and each is checked against what plays once
   it's written (a scan's once it has written its NFOs, before it reads
   pictures, and not again as it ends; a move's as each library's edits
-  are done, or the step stops short; a match fixed that fails once it has
-  written the work, all the same).
+  are done, or the step stops short, when it changed a rating, its
+  country or a label; a match fixed whatever came of it, a client gone
+  before the end included: a show and its seasons are one write, so one
+  that fails changes nothing).
   A play starting as limits change reads them again before it ends the
   device's session, and again just before its session takes the device's
   place: a change made before that last read is seen then, one being made

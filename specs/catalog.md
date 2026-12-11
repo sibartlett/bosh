@@ -1256,10 +1256,13 @@ From Pley's rules:
   left empty for someone isn't shown to them.
 - A client fetches Home again on the events that change what it shows
   (`work_changed` for the profile's progress and marks, `works_changed` and
-  `library_changed` for new arrivals), rather than polling. Not built yet:
-  `home_changed`, sent to a profile's event stream when a change alters
-  its rows (a collection edited among them), at most once every 10
-  seconds ([api.md](api.md#events)).
+  `library_changed` for new arrivals and collections edited), rather than
+  polling, and on `home_changed`: a collection on Home or a library's
+  home had works added, taken out or moved, sent to those who see its
+  library, or Home's rows were arranged, sent to everyone; at most once
+  every 10 seconds for each library, and for Home's rows
+  ([api.md](api.md#events)). Not yet: a collection's works changed through
+  the Jellyfin-compatible API, or brought by a move from Plex, send it.
 - The Jellyfin-compatible API answers its own home screen from the same
   rows: Resume and Next Up from Continue Watching, Latest from Recently
   Added ([jellyfin.md](jellyfin.md#what-maps-to-what)).
