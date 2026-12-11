@@ -284,6 +284,7 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
             { value: ORIGINAL, label: t("profile.original") },
             ...languages(original ? null : shown.audio_language),
           ]}
+          apart={2}
           error={refused("audio_language")}
           onChange={(value) => save({ audio_language: value || null })}
         />
@@ -304,6 +305,7 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
             label={t("profile.subtitleLanguage")}
             value={shown.subtitle_language ?? ""}
             choices={[{ value: "", label: yours }, ...languages(shown.subtitle_language)]}
+            apart={1}
             error={refused("subtitle_language")}
             onChange={(value) => save({ subtitle_language: value || null })}
           />

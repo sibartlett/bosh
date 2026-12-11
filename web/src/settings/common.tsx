@@ -4,7 +4,7 @@
 // choice from a list. The look comes from the shared components
 // (web/src/ui).
 import { useTranslation } from "react-i18next";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { cx, Field, Icon } from "../ui";
@@ -113,6 +113,9 @@ export function Choose(props: {
   label: string;
   value: string;
   choices: { value: string; label: string }[];
+  /** How many choices lead, set apart from the rest by a line (an `<hr>`, which a
+   * browser that doesn't draw it leaves out). */
+  apart?: number;
   onChange: (value: string) => void;
   error?: string;
   hint?: ReactNode;
@@ -127,10 +130,11 @@ export function Choose(props: {
           disabled={props.disabled}
           onChange={(event) => props.onChange(event.target.value)}
         >
-          {props.choices.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
+          {props.choices.map((choice, index) => (
+            <Fragment key={choice.value}>
+              {index > 0 && index === props.apart && <hr />}
+              <option value={choice.value}>{choice.label}</option>
+            </Fragment>
           ))}
         </select>
       )}

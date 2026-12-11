@@ -303,6 +303,12 @@ test("your language names what it is, and audio's and subtitles' own follow it",
   const subtitles = screen.getByLabelText("Subtitle language") as HTMLSelectElement;
   expect(audio.options[0]?.textContent).toBe("Your language (English)");
   expect(subtitles.options[0]?.textContent).toBe("Your language (English)");
+  // A line sets the leading choices apart from the languages.
+  const afterLine = (select: HTMLSelectElement) => select.querySelector("hr")?.nextElementSibling?.textContent;
+  expect(audio.querySelectorAll("hr")).toHaveLength(1);
+  expect(afterLine(audio)).toBe(audio.options[2]?.textContent);
+  expect(subtitles.querySelectorAll("hr")).toHaveLength(1);
+  expect(afterLine(subtitles)).toBe(subtitles.options[1]?.textContent);
   // In English, Bosh's own, nothing is said of it.
   expect(screen.queryByText("Bosh is shown in")).toBeNull();
   await userEvent.selectOptions(own, "de");

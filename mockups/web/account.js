@@ -182,8 +182,9 @@
   const head = (title, line, back = ["#account", "Account"], extra = "") =>
     `<header class="area-head"><a class="area-back phone-only" href="${back[0]}">${svg("left")}${back[1]}</a><div class="area-title"><h1 tabindex="-1">${esc(title)}</h1>${extra}</div>${line ? `<p class="area-line">${line}</p>` : ""}</header>${S.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${S.flash}</span></p>` : ""}`;
   const saved = (key) => `<span class="saved-note" id="saved-acc-${key}" hidden>${svg("check")}Saved</span>`;
-  const select = (id, label, options, value, hint) =>
-    `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"${hint ? ` aria-describedby="${id}-hint"` : ""}>${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
+  // `apart`: how many options lead, set apart from the rest by a line.
+  const select = (id, label, options, value, hint, apart) =>
+    `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"${hint ? ` aria-describedby="${id}-hint"` : ""}>${options.map((o, i) => `${i > 0 && i === apart ? "<hr>" : ""}<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
   // What plays when a copy hasn't the audio's language (playback.md#audio).
   const audioHint = (audio) =>
     audio === "The original language" ? "Else your language, then the file’s own." : "Else the file’s own.";
@@ -324,7 +325,7 @@
         <div class="row ap-langs">
           ${select("ap-language", "Your language", ["The server’s (English)", ...ownLanguages], pr.language, "Bosh uses it wherever you don’t choose otherwise.")}
           ${shippedLanguages.includes(inEffect(pr)) ? "" : shownIn(pr)}
-          ${select("ap-audio", "Audio", [yours(pr), "The original language", ...ownLanguages], asShown(pr, pr.audio), audioHint(pr.audio))}
+          ${select("ap-audio", "Audio", [yours(pr), "The original language", ...ownLanguages], asShown(pr, pr.audio), audioHint(pr.audio), 2)}
         </div>
         <fieldset class="seg ap-subs"><legend>Subtitles</legend><div class="seg-track">${[
           ["off", "Off"],
@@ -336,7 +337,7 @@
               `<label><input type="radio" name="ap-subs" value="${v}"${pr.subs === v ? " checked" : ""}><span>${t}</span></label>`,
           )
           .join("")}</div></fieldset>
-        ${pr.subs !== "off" ? select("ap-sublang", "Subtitle language", [yours(pr), ...ownLanguages], asShown(pr, pr.subLang)) : ""}
+        ${pr.subs !== "off" ? select("ap-sublang", "Subtitle language", [yours(pr), ...ownLanguages], asShown(pr, pr.subLang), undefined, 1) : ""}
         <p class="hint">A film remembers what you choose in How it plays, for that film.</p>
       </section>
       <section class="pb-section" aria-labelledby="ap-play-h">

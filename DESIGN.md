@@ -2395,10 +2395,13 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
   Dutch yet." beneath.
 - **Audio** next: "Your language (English)" first, the bracket naming the
   language in effect, so it changes with Your language; then The original
-  language; then languages. Its hint says what plays when a copy hasn't
-  it.
+  language; then, after a line, languages. Its hint says what plays when a
+  copy hasn't it.
 - **Subtitles** (Off, When it isn't my language, Always), and, unless
-  Off, **Subtitle language**: "Your language (English)" first, as Audio's.
+  Off, **Subtitle language**: "Your language (English)" first, as Audio's,
+  then, after a line, languages.
+- **The line** is an `<hr>` in the select, which the browsers Bosh runs in
+  draw; one that doesn't leaves the list as it was, without a stand-in.
 - The fields sit two to a row (one on phones), in the order above.
 
 ### The account list
