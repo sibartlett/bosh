@@ -963,39 +963,60 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
             Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,
         };
-        let mut data = serde_json::Map::new();
-        match change {
-            backups::Change::Stage(stage) => {
-                data.insert("stage".into(), stage.as_str().into());
-            }
-            backups::Change::Made { file } => {
-                data.insert("file".into(), file.into());
-            }
-            backups::Change::Failed { error, reason } => {
-                data.insert("error".into(), error.into());
-                data.insert("reason".into(), reason.code.into());
-                // As the list has them: none when there are none.
-                if !reason.values.is_empty()
-                    && let Ok(values) = serde_json::to_value(reason.values)
-                {
-                    data.insert("reason_values".into(), values);
-                }
-            }
-            backups::Change::Restore(restoring) => {
-                data.insert("restore".into(), restoring.stage.as_str().into());
-                if let Some(keys) = restoring.keys {
-                    data.insert("keys".into(), keys.into());
-                }
-            }
-            backups::Change::Settings => {}
-        }
-        hub.publish(Event::new(EventType::BackupsChanged, Audience::Administrators, data));
+        hub.publish(Event::new(EventType::BackupsChanged, Audience::Administrators, change_data(change)));
     }
+}
+
+/// What a `backups_changed` event says of `change`.
+fn change_data(change: backups::Change) -> serde_json::Map<String, serde_json::Value> {
+    let mut data = serde_json::Map::new();
+    match change {
+        backups::Change::Stage(stage) => {
+            data.insert("stage".into(), stage.as_str().into());
+        }
+        backups::Change::Made { file } => {
+            data.insert("file".into(), file.into());
+        }
+        backups::Change::Failed { error, reason } => {
+            data.insert("error".into(), error.into());
+            data.insert("reason".into(), reason.code.into());
+            // As the list has them: none when there are none.
+            if !reason.values.is_empty()
+                && let Ok(values) = serde_json::to_value(reason.values)
+            {
+                data.insert("reason_values".into(), values);
+            }
+        }
+        backups::Change::Restore(restoring) => {
+            data.insert("restore".into(), restoring.stage.as_str().into());
+            if let Some(keys) = restoring.keys {
+                data.insert("keys".into(), keys.into());
+            }
+        }
+        backups::Change::Settings => {}
+    }
+    data
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restores_events_say_its_keys_once_known() {
+        let told = |stage, keys| {
+            serde_json::Value::Object(change_data(backups::Change::Restore(backups::Restoring { stage, keys })))
+        };
+        assert_eq!(told(backups::RestoreStage::Checking, None), serde_json::json!({ "restore": "checking" }));
+        assert_eq!(
+            told(backups::RestoreStage::Copying, Some(true)),
+            serde_json::json!({ "restore": "copying", "keys": true })
+        );
+        assert_eq!(
+            told(backups::RestoreStage::Ready, Some(false)),
+            serde_json::json!({ "restore": "ready", "keys": false })
+        );
+    }
 
     #[test]
     fn times_of_day() {

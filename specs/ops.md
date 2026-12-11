@@ -352,7 +352,7 @@ Two places, each for its own kind of setting:
   with the server, so a name is known whatever the host has. A saved name
   it doesn't know (one a later release of the database dropped) is the
   host's too: the log says so at start, as `bosh backup` and
-  `bosh restore` do, and the server's settings give the name as
+  `bosh restore` (backing up first) do, and the server's settings give the name as
   `unknown_time_zone`.
 - The daily backup's time ([Backups](#backups)) and birthdays' months for
   age limits ([accounts.md](accounts.md#limits)) are read in it. A change
@@ -373,10 +373,11 @@ Two places, each for its own kind of setting:
   screen follows the restore as it goes: checking the backup, unlocking
   its keys, copying it into place, backing up first, then ready as the
   server restarts (`backups_changed` events, and the list's `restoring`).
-  From copying on, each says whether the restore puts the backup's keys in
-  place or keeps the server's (`keys` on the event, `restoring_keys` in
-  the list), so a screen that opens part-way knows without having seen
-  the unlocking or seeing `ready`, which lasts only until the restart.
+  From unlocking (or copying, when there's nothing to unlock) on, each
+  says whether the restore puts the backup's keys in place or keeps the
+  server's (`keys` on the event, `restoring_keys` in the list), so a
+  screen that opens part-way can know without having seen the unlocking
+  or seeing `ready`, which lasts only until the restart.
   One that stops part-way says so, with nothing changed (a restore ready
   before it still happens, and says `ready` again). A server that can't
   restart itself (one run another way than `bosh run`) answers

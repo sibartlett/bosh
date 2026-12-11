@@ -89,8 +89,9 @@ pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, O
                 }))
             })
         });
+        // Said once, at start, after the migrations.
         if let Err(why) = use_server_zone(context, &db).await {
-            tracing::warn!("{why}");
+            tracing::debug!("{why}");
         }
         let backups = Backups::new(context.clone(), db.clone(), data, Some(keys), lenient);
         let to: PathBuf = backups.back_up(Kind::BeforeUpgrade).await.map_err(OpenError::Backup)?;
