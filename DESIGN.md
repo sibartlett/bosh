@@ -8,6 +8,11 @@ builds the real client from it. What the client does is in
 
 The [public website homepage](site/src/pages/index.astro) uses Figtree, green
 and dark surfaces, a scroll tour, and a footer dedication.
+The hero introduces the library and household profiles. The tour covers
+Offline, Live TV, and Devices. On phones, Offline shows a season in
+offline Downloads. On wider screens it pairs that view with the laptop’s
+Other devices list. The tour’s sticky screenshots start at 900px wide
+when the viewport is at least 660px tall.
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 

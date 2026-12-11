@@ -3,7 +3,7 @@ import Site from "../layouts/Site.astro";
 
 const image = "/assets/social.jpg";
 const description =
-  "Bosh is a self-hosted media server for movies, shows, and live TV, with a profile for everyone at home, IPTV and HDHomeRun recording, and Jellyfin app support.";
+  "Bosh is a self-hosted media server for movies, shows, and live TV, with offline downloads you can manage across devices and a profile for everyone at home.";
 const home = new URL("/", Astro.site).href;
 const imageUrl = new URL(image, Astro.site).href;
 const appId = `${home}#app`;
@@ -54,10 +54,10 @@ const structuredData = {
         <h1 id="headline">Stream what <span>you own.</span></h1>
         <div class="pitch">
           <p>Bosh is a self-hosted media server for your movies, shows, and live TV. Run it on your own hardware and give everyone at home their own profile.</p>
-          <a href="#library" class="button">Take the tour <svg fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
+          <a href="#offline" class="button">Take the tour <svg fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
         </div>
       </div>
-      <figure class="hero-image">
+      <figure class="hero-image" id="library">
         <picture>
           <source media="(max-width:560px)" srcset="/assets/preview-home-small.webp" width="390" height="720">
           <img src="/assets/preview-library.webp" width="1440" height="960" alt="Bosh Home showing the fictional movie Low Water" fetchpriority="high">
@@ -69,22 +69,22 @@ const structuredData = {
   <div class="tour">
     <nav class="chapter-nav" aria-label="Product tour">
       <div class="shell">
-        <a href="#library"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-library"/></svg>Library</a>
+        <a href="#offline"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-download"/></svg>Offline</a>
         <a href="#live"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-guide"/></svg>Live TV</a>
         <a href="#devices"><svg fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><use href="#icon-cast"/></svg>Devices</a>
       </div>
     </nav>
     <div class="shell tour-body">
       <div class="tour-text">
-        <section class="chapter" id="library" aria-labelledby="library-title">
-          <h2 id="library-title">Your next episode is waiting.</h2>
-          <p>Bosh fills in artwork and sorts your shows by season. Each profile keeps its own watch history, so everyone can resume where they left off.</p>
+        <section class="chapter" id="offline" aria-labelledby="offline-title">
+          <h2 id="offline-title">Queue it on your laptop. Watch it on the plane.</h2>
+          <p>Send movies and seasons to your phone and manage downloads across devices in Bosh’s installable web app. Open Bosh on your phone while you’re online to finish downloading.</p>
           <figure class="chapter-media">
-            <picture>
-              <source media="(max-width:560px)" srcset="/assets/preview-show-small.webp" width="390" height="720">
-              <img src="/assets/preview-show.webp" width="1440" height="910" alt="Bosh’s series page for the fictional show The Last Train, with artwork, season information, and a Play button" loading="lazy">
-            </picture>
-            <figcaption>Browse seasons and play episodes from a show page.</figcaption>
+            <div class="offline-screens">
+              <img src="/assets/preview-downloads.webp" width="713" height="640" alt="Other devices in Bosh on a laptop, showing the season of The Last Train downloaded to an iPhone" loading="lazy">
+              <img src="/assets/preview-downloads-phone.webp" width="390" height="600" alt="Offline Downloads on an iPhone, with three episodes of The Last Train ready to play" loading="lazy">
+            </div>
+            <figcaption>The Last Train in offline Downloads</figcaption>
           </figure>
         </section>
         <section class="chapter" id="live" aria-labelledby="live-title">

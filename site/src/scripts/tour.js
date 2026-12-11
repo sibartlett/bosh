@@ -2,7 +2,7 @@ const tour = document.querySelector(".tour-body");
 const chapters = [...tour.querySelectorAll(".chapter")];
 const links = [...document.querySelectorAll(".chapter-nav a")];
 const visual = tour.querySelector(".visual");
-const wide = matchMedia("(min-width:720px) and (min-height:660px)");
+const wide = matchMedia("(min-width:900px) and (min-height:660px)");
 let current = -1;
 
 function showChapter(index) {
