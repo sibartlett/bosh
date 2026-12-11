@@ -70,6 +70,11 @@ browser's local calendar. The birthday advances the age limit on
 the first of that month each year. Maya's library and playback follow the age
 limit, and Live TV is off while the lineup is above it.
 
+Downloads opens on Other devices, where Alex's iPhone and iPad show titles in
+several download states. You can queue a title for a sample device and rename or
+remove devices during the visit. The demo shows sample conversion and collection
+states, and new requests stay queued.
+
 Each browser tab seeds sample history, logs and account dates from its start
 time and keeps those timestamps through reloads. Live TV follows the current
 clock. Reset demo creates a new start time and birthday along with fresh watch
