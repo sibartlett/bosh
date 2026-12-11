@@ -110,7 +110,7 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
     // says the language then.
     let language = if stopping {
         let asked = request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok());
-        Some(language::Lang(i18n::asked(None, asked).unwrap_or(i18n::ENGLISH)))
+        Some(language::Lang(i18n::asked(None, None, asked).unwrap_or(i18n::ENGLISH)))
     } else if is_api(&path) {
         Some(language::choose(&state, request.headers()).instrument(span.clone()).await)
     } else {

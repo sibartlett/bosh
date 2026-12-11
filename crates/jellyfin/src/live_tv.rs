@@ -1646,7 +1646,7 @@ async fn too_many(jellyfin: &Jellyfin, play: &LivePlay) {
 
 /// The app's language, from its `Accept-Language`, where the server has it.
 fn app_language(headers: &HeaderMap) -> Option<&'static str> {
-    i18n::asked(None, headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()))
+    i18n::asked(None, None, headers.get(header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()))
 }
 
 /// Shows the app why it can't play, on its socket, where it takes it.

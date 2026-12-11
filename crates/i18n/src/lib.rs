@@ -91,12 +91,15 @@ pub fn from_accept_language(value: &str) -> Option<&'static str> {
     asked.into_iter().find_map(|(_, _, tag)| supported(tag))
 }
 
-/// The language a request asks for itself: its profile's own choice
-/// (`profile`), else its device's (`accept_language`, the header's value),
-/// of those the server has. `None` leaves it to the server's language
-/// ([`server_language`]).
-pub fn asked(profile: Option<&str>, accept_language: Option<&str>) -> Option<&'static str> {
-    profile.and_then(supported).or_else(|| accept_language.and_then(from_accept_language))
+/// The language a request asks for itself, of those the server has
+/// (web.md#languages): its profile's own (`own`: its language, else the
+/// server's); else the one the profile chose for when Bosh isn't in its
+/// own (`interface`); else its device's (`accept_language`, the header's
+/// value). `None` leaves it to the server's language ([`server_language`]).
+pub fn asked(own: Option<&str>, interface: Option<&str>, accept_language: Option<&str>) -> Option<&'static str> {
+    own.and_then(supported)
+        .or_else(|| interface.and_then(supported))
+        .or_else(|| accept_language.and_then(from_accept_language))
 }
 
 /// The server's language, `setting` (a BCP 47 tag), where the server has
@@ -122,7 +125,8 @@ pub struct ServerLanguage(Arc<Mutex<Cached>>);
 
 #[derive(Default)]
 struct Cached {
-    language: Option<&'static str>,
+    /// Once read: the server's language, where the server has it.
+    language: Option<Option<&'static str>>,
     /// One more at each [`ServerLanguage::forget`]: a read that began
     /// before it isn't kept.
     generation: u64,
@@ -143,17 +147,18 @@ impl ServerLanguage {
         Self(Arc::new(Mutex::new(Cached::default())))
     }
 
-    /// The language, if it's been read since it last changed; else what
-    /// to give [`ServerLanguage::read`] once the setting is read.
-    pub fn get(&self) -> Result<&'static str, Reading> {
+    /// The language, if it's been read since it last changed: none where
+    /// the server hasn't its words (English stands in); else what to give
+    /// [`ServerLanguage::read`] once the setting is read.
+    pub fn get(&self) -> Result<Option<&'static str>, Reading> {
         let cached = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         cached.language.ok_or(Reading { generation: cached.generation })
     }
 
-    /// The language for `setting`, the server's language as saved: kept,
-    /// unless it changed while it was read.
-    pub fn read(&self, reading: Reading, setting: &str) -> &'static str {
-        let language = server_language(setting);
+    /// The language for `setting`, the server's language as saved, where
+    /// the server has its words: kept, unless it changed while it was read.
+    pub fn read(&self, reading: Reading, setting: &str) -> Option<&'static str> {
+        let language = supported(setting);
         let mut cached = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if cached.generation == reading.generation {
             cached.language = Some(language);
@@ -344,10 +349,15 @@ mod tests {
 
     #[test]
     fn the_profile_comes_before_the_device_and_both_before_the_server() {
-        assert_eq!(asked(Some("en-GB"), Some("de")), Some("en"));
-        assert_eq!(asked(Some("de"), Some("en")), Some("en"), "a profile language the server hasn't is passed over");
-        assert_eq!(asked(None, Some("de")), None);
-        assert_eq!(asked(None, None), None);
+        assert_eq!(asked(Some("en-GB"), Some("de"), Some("de")), Some("en"));
+        assert_eq!(
+            asked(Some("nl"), Some("en"), Some("de")),
+            Some("en"),
+            "its own the server hasn't: its choice for that"
+        );
+        assert_eq!(asked(Some("nl"), Some("de"), Some("en")), Some("en"), "nor that: the device's");
+        assert_eq!(asked(Some("nl"), None, Some("de")), None);
+        assert_eq!(asked(None, None, None), None);
         assert_eq!(server_language("pt-BR"), "en");
         assert_eq!(server_language("en-US"), "en");
     }
@@ -371,13 +381,17 @@ mod tests {
     fn a_language_read_as_it_changed_is_not_kept() {
         let cache = ServerLanguage::new();
         let Err(reading) = cache.get() else { panic!("nothing is read yet") };
-        assert_eq!(cache.read(reading, "en-US"), "en");
-        assert_eq!(cache.get().ok(), Some("en"));
+        assert_eq!(cache.read(reading, "en-US"), Some("en"));
+        assert_eq!(cache.get().ok(), Some(Some("en")));
+        cache.forget();
+        let Err(reading) = cache.get() else { panic!("forgotten") };
+        assert_eq!(cache.read(reading, "nl"), None, "a language the server hasn't the words of");
+        assert_eq!(cache.get().ok(), Some(None), "is kept as such");
 
         cache.forget();
         let Err(stale) = cache.get() else { panic!("forgotten") };
         cache.forget();
-        assert_eq!(cache.read(stale, "en"), "en", "the reader still gets what it read");
+        assert_eq!(cache.read(stale, "en"), Some("en"), "the reader still gets what it read");
         assert!(cache.get().is_err(), "but it isn't kept: the setting changed meanwhile");
     }
 }

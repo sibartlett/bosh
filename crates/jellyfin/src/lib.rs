@@ -288,15 +288,15 @@ impl Jellyfin {
     /// `Accept-Language`, as Jellyfin apps have no profile language here,
     /// else the server's.
     async fn language(&self, accept_language: Option<&str>) -> &'static str {
-        if let Some(language) = i18n::asked(None, accept_language) {
+        if let Some(language) = i18n::asked(None, None, accept_language) {
             return language;
         }
         let reading = match self.inner.server_language.get() {
-            Ok(language) => return language,
+            Ok(language) => return language.unwrap_or(i18n::ENGLISH),
             Err(reading) => reading,
         };
         match self.inner.catalog.defaults().await {
-            Ok(defaults) => self.inner.server_language.read(reading, &defaults.language),
+            Ok(defaults) => self.inner.server_language.read(reading, &defaults.language).unwrap_or(i18n::ENGLISH),
             Err(err) => {
                 tracing::warn!("the server's language can't be read, so English is used: {err}");
                 i18n::ENGLISH

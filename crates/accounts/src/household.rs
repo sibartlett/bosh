@@ -40,11 +40,16 @@ pub struct Profile {
     pub has_pin: bool,
     /// When its picture was set; none without one.
     pub picture: Option<i64>,
-    /// Titles and summaries' language; none for the server's.
+    /// The profile's own language: titles and summaries', and audio's and
+    /// subtitles' unless they're chosen; none for the server's.
     pub language: Option<String>,
+    /// The language Bosh's own words are shown in when Bosh has no
+    /// translation for the profile's own (web.md#languages); none for the
+    /// browser's.
+    pub interface_language: Option<String>,
     /// Audio's language (playback.md#audio): a language tag,
     /// [`ORIGINAL_LANGUAGE`] for each work's own, or none for the
-    /// profile's (its titles').
+    /// profile's own.
     pub audio_language: Option<String>,
     pub subtitles: Subtitles,
     /// Subtitles' language; none for the profile's own.
@@ -253,11 +258,22 @@ pub struct AccountChange {
     pub disabled: Option<bool>,
 }
 
+/// A profile's languages (web.md#languages).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Languages {
+    /// Its own language; none for the server's.
+    pub own: Option<String>,
+    /// The one Bosh's words are shown in when Bosh has no translation for
+    /// its own; none for the browser's.
+    pub interface: Option<String>,
+}
+
 /// A change to a profile's own settings. `Some(None)` clears a language.
 #[derive(Debug, Clone, Default)]
 pub struct ProfileChange {
     pub name: Option<String>,
     pub language: Option<Option<String>>,
+    pub interface_language: Option<Option<String>>,
     pub audio_language: Option<Option<String>>,
     pub subtitles: Option<Subtitles>,
     pub subtitle_language: Option<Option<String>>,
@@ -335,11 +351,37 @@ type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 impl Accounts {
     // Reading -------------------------------------------------------------
 
+    /// `profile`'s languages, for choosing the one Bosh is shown in; none
+    /// once it's gone.
+    pub async fn languages(&self, profile: Uuid) -> Result<Option<Languages>, AccountsError> {
+        let row = sqlx::query!("SELECT language, interface_language FROM profiles WHERE id = ?1", profile)
+            .fetch_optional(self.inner.db.read())
+            .await?;
+        Ok(row.map(|row| Languages { own: row.language, interface: row.interface_language }))
+    }
+
+    /// The languages of the profile the session `token` opens, without
+    /// counting as its use: for choosing the language a request is
+    /// answered in, before the request is checked (a session that has
+    /// ended is refused later, in that language). None for a token that
+    /// opens no session.
+    pub async fn session_languages(&self, token: &str) -> Result<Option<Languages>, AccountsError> {
+        let Some(hash) = crate::session_hash(token) else { return Ok(None) };
+        let row = sqlx::query!(
+            "SELECT p.language, p.interface_language FROM sessions s JOIN profiles p ON p.id = s.profile_id
+             WHERE s.token_hash = ?1",
+            hash
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?;
+        Ok(row.map(|row| Languages { own: row.language, interface: row.interface_language }))
+    }
+
     pub(crate) async fn profiles_where(&self, account: Option<Uuid>) -> Result<Vec<Profile>, AccountsError> {
         let rows = sqlx::query!(
             r#"SELECT p.id AS "id: Uuid", p.account_id AS "account: Uuid", p.name, p.role, p.main AS "main: bool",
                       p.pin_hash IS NOT NULL AS "has_pin!: bool", pp.updated AS picture,
-                      p.language, p.audio_language, p.subtitles, p.subtitle_language, p.created,
+                      p.language, p.interface_language, p.audio_language, p.subtitles, p.subtitle_language, p.created,
                       p.theme, p.fonts, p.text_size, p.autoplay AS "autoplay: bool"
                FROM profiles p LEFT JOIN profile_pictures pp ON pp.profile_id = p.id
                WHERE ?1 IS NULL OR p.account_id = ?1
@@ -359,6 +401,7 @@ impl Accounts {
                 has_pin: row.has_pin,
                 picture: row.picture,
                 language: row.language,
+                interface_language: row.interface_language,
                 audio_language: row.audio_language,
                 subtitles: Subtitles::from_name(&row.subtitles).unwrap_or_default(),
                 subtitle_language: row.subtitle_language,
@@ -376,15 +419,6 @@ impl Accounts {
             .fetch_optional(self.inner.db.read())
             .await?;
         Ok(autoplay.map_or_else(Playing::default, |autoplay| Playing { autoplay }))
-    }
-
-    /// The language the profile `id` chose for the interface, if it chose
-    /// one: what's written to it outside a request (a push).
-    pub async fn language_of(&self, id: Uuid) -> Result<Option<String>, AccountsError> {
-        Ok(sqlx::query_scalar!("SELECT language FROM profiles WHERE id = ?1", id)
-            .fetch_optional(self.inner.db.read())
-            .await?
-            .flatten())
     }
 
     /// The profile `id`, if there is one.
@@ -889,6 +923,7 @@ impl Accounts {
             checked_name("appearance.size", change.appearance.size.as_deref(), TextSize::from_name, TextSize::name)?;
         let name = change.name.as_deref().map(|n| check_name("name", n)).transpose()?;
         let language = change.language.map(|l| check_language("language", l)).transpose()?;
+        let interface = change.interface_language.map(|l| check_language("interface_language", l)).transpose()?;
         let audio = change.audio_language.map(check_audio_language).transpose()?;
         let subtitle = change.subtitle_language.map(|l| check_language("subtitle_language", l)).transpose()?;
         let subtitles = change.subtitles.map(Subtitles::name);
@@ -898,6 +933,11 @@ impl Accounts {
         }
         if let Some(language) = language {
             sqlx::query!("UPDATE profiles SET language = ?2 WHERE id = ?1", id, language).execute(&mut *tx).await?;
+        }
+        if let Some(interface) = interface {
+            sqlx::query!("UPDATE profiles SET interface_language = ?2 WHERE id = ?1", id, interface)
+                .execute(&mut *tx)
+                .await?;
         }
         if let Some(audio) = audio {
             sqlx::query!("UPDATE profiles SET audio_language = ?2 WHERE id = ?1", id, audio).execute(&mut *tx).await?;

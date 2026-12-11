@@ -884,6 +884,33 @@ async fn a_new_profiles_audio_is_its_own_language_and_the_original_is_kept_as_su
 }
 
 #[tokio::test]
+async fn a_profiles_interface_language_is_kept_and_who_is_signed_in_carries_its_languages() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    assert_eq!(me["profile"]["language"], Value::Null, "{me}");
+    assert_eq!(me["profile"]["interface_language"], Value::Null, "{me}");
+    assert!(me["server"]["language"].is_string(), "the server's, its own when it chose none: {me}");
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let change = json!({ "language": "nl", "interface_language": "de" });
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(change)).await;
+    assert_eq!((status, body["interface_language"].as_str()), (StatusCode::OK, Some("de")), "{body}");
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    assert_eq!(
+        (me["profile"]["language"].as_str(), me["profile"]["interface_language"].as_str()),
+        (Some("nl"), Some("de"))
+    );
+    // The server has only English: its words still come in English.
+    let (status, body) = call(&s, Method::GET, "/api/v1/nothing-here", Some(&sam), None).await;
+    assert_eq!((status, body["message"].as_str()), (StatusCode::NOT_FOUND, Some("There's nothing here.")));
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "interface_language": "x" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body["details"]["fields"]["interface_language"].is_string(), "{body}");
+    let (_, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "interface_language": null }))).await;
+    assert_eq!(body["interface_language"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_profiles_library_order_is_its_own_and_its_main_profiles() {
     let s = server().await;
     let (sam, _) = owner(&s).await;

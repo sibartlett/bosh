@@ -37,7 +37,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Lang {
             .extensions
             .get::<Lang>()
             .copied()
-            .unwrap_or_else(|| Lang(i18n::asked(None, accept_language(&parts.headers)).unwrap_or(i18n::ENGLISH))))
+            .unwrap_or_else(|| Lang(i18n::asked(None, None, accept_language(&parts.headers)).unwrap_or(i18n::ENGLISH))))
     }
 }
 
@@ -45,21 +45,48 @@ fn accept_language(headers: &HeaderMap) -> Option<&str> {
     headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok())
 }
 
-/// The request's language: its profile's (profiles don't choose one yet:
-/// it joins `i18n::asked` here once they do), else the first of its
+/// The request's language (web.md#languages): that of the profile its
+/// session cookie opens ([`for_profile`]), else the first of its
 /// `Accept-Language` the server has, else the server's language, else
 /// English.
 pub(crate) async fn choose(state: &AppState, headers: &HeaderMap) -> Lang {
-    let profile = None;
-    if let Some(language) = i18n::asked(profile, accept_language(headers)) {
-        return Lang(language);
-    }
-    Lang(server_language(state).await)
+    let profile = match crate::auth::session_token(headers) {
+        Some(token) => state.accounts.session_languages(token).await.unwrap_or_else(|err| {
+            tracing::warn!("a session's languages can't be read, so the request's alone choose: {err}");
+            None
+        }),
+        None => None,
+    };
+    Lang(for_profile(state, profile.as_ref(), accept_language(headers)).await)
 }
 
-/// The server's language, as the catalogs have it: read once, and again
-/// after Settings → Server changes it ([`forget_server_language`]).
+/// The language words for a profile (`languages`; none for no one) are
+/// written in, of those the server has: its own language, the server's
+/// where it chose none; else the one it chose for when Bosh isn't in its
+/// own; else the device's (`accept_language`); else the server's language,
+/// else English.
+pub(crate) async fn for_profile(
+    state: &AppState,
+    languages: Option<&accounts::household::Languages>,
+    accept_language: Option<&str>,
+) -> &'static str {
+    let server = server_has(state).await;
+    let (own, interface) = match languages {
+        Some(languages) => (languages.own.as_deref().or(server), languages.interface.as_deref()),
+        None => (None, None),
+    };
+    i18n::asked(own, interface, accept_language).or(server).unwrap_or(i18n::ENGLISH)
+}
+
+/// The server's language, as the catalogs have it, else English: read
+/// once, and again after Settings → Server changes it
+/// ([`forget_server_language`]).
 pub(crate) async fn server_language(state: &AppState) -> &'static str {
+    server_has(state).await.unwrap_or(i18n::ENGLISH)
+}
+
+/// The server's language, where the server has its words.
+async fn server_has(state: &AppState) -> Option<&'static str> {
     let reading = match state.server_language().get() {
         Ok(language) => return language,
         Err(reading) => reading,
@@ -68,7 +95,7 @@ pub(crate) async fn server_language(state: &AppState) -> &'static str {
         Ok(defaults) => state.server_language().read(reading, &defaults.language),
         Err(err) => {
             tracing::warn!("the server's language can't be read, so English is used: {err}");
-            i18n::ENGLISH
+            None
         }
     }
 }

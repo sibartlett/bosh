@@ -2376,6 +2376,26 @@ itself is the preview.
   no one, and a child who wants Larger, or Plum, should have it. Kids
   profiles choose their own too.
 
+### Languages
+
+Account → Profile → Languages (`index.html#account/profile`), after
+Appearance. Each field saves as it changes, under the section's Saved mark.
+
+- **Your language** first: the server's, named as it is ("The server's
+  (English)"), or a language, each named in itself. Its hint is one line:
+  Bosh uses it wherever you don't choose otherwise.
+- **Show Bosh in** beside it, only where Bosh has no translation for Your
+  language and ships more than one: the languages Bosh ships, each in
+  itself, with "Bosh isn't in Dutch yet." beneath. It comes and goes as
+  Your language changes. Only English ships today, so it isn't seen yet.
+- **Audio** next: "Your language (English)" first, the bracket naming the
+  language in effect, so it changes with Your language; then The original
+  language; then languages. Its hint says what plays when a copy hasn't
+  it.
+- **Subtitles** (Off, When it isn't my language, Always), and, unless
+  Off, **Subtitle language**: "Your language (English)" first, as Audio's.
+- The fields sit two to a row (one on phones), in the order above.
+
 ### The account list
 
 Settings → Users (`index.html#settings/users`): one row per account, cut

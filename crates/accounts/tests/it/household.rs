@@ -7,6 +7,7 @@
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 
+use accounts::household::{Languages, ProfileChange};
 use accounts::invitations::NewInvitation;
 use accounts::{
     Accounts, AccountsError, AgeLimit, Device, InvitationLimits, LimitsFuture, MovedPin, ProfileLimitsSink, Role,
@@ -291,4 +292,33 @@ async fn an_invitations_birthday_is_checked_against_the_servers_month() {
     };
     let member = NewInvitation { limits, ..member_like() };
     accounts.make_invitation(&sam, member).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_profiles_languages_are_read_by_it_and_by_its_sessions() {
+    let s = setup().await;
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let signed_in = s.accounts.setup(&code, "Sam", PASSWORD, None, &device()).await.unwrap();
+    let token = signed_in.token.expose();
+    let sam = s.accounts.session(token).await.unwrap().unwrap();
+    // A new profile chose neither: the server's, then the browser's.
+    assert_eq!(s.accounts.languages(sam.profile).await.unwrap(), Some(Languages::default()));
+    let change = ProfileChange {
+        language: Some(Some("nl".into())),
+        interface_language: Some(Some("de".into())),
+        ..ProfileChange::default()
+    };
+    let changed = s.accounts.change_profile(&sam, sam.profile, change).await.unwrap();
+    assert_eq!(changed.interface_language.as_deref(), Some("de"));
+    let kept = Some(Languages { own: Some("nl".into()), interface: Some("de".into()) });
+    assert_eq!(s.accounts.languages(sam.profile).await.unwrap(), kept);
+    assert_eq!(s.accounts.session_languages(token).await.unwrap(), kept);
+    assert_eq!(s.accounts.session_languages("not a token").await.unwrap(), None);
+    assert_eq!(s.accounts.languages(Uuid::from_u128(9)).await.unwrap(), None);
+    // Not a language tag: refused, naming the field.
+    let wrong = ProfileChange { interface_language: Some(Some("x".into())), ..ProfileChange::default() };
+    let refused = s.accounts.change_profile(&sam, sam.profile, wrong).await;
+    assert!(matches!(refused, Err(AccountsError::Invalid { field: "interface_language", .. })), "{refused:?}");
+    let cleared = ProfileChange { interface_language: Some(None), ..ProfileChange::default() };
+    assert_eq!(s.accounts.change_profile(&sam, sam.profile, cleared).await.unwrap().interface_language, None);
 }

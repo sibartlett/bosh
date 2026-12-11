@@ -1048,9 +1048,8 @@ impl Remote {
             Err(()) => Next::Carry,
             Ok(Some(now)) if now.account == self.viewer.account => {
                 if now.profile != self.viewer.profile {
-                    // Chosen again, as a request's is: it doesn't go by the
-                    // profile yet (`language::choose`), but follows it once
-                    // it does.
+                    // Chosen again, as a request's is (`language::choose`):
+                    // the profile's languages first.
                     self.language = crate::language::choose(&self.state, &self.headers).await;
                     self.switch(now);
                 }

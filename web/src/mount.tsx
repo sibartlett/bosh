@@ -3,7 +3,7 @@ import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { App } from "./App";
-import { setLanguage } from "./i18n";
+import { setLanguage, shownLanguage } from "./i18n";
 import { ChannelLogoUrl } from "./live/logoUrl";
 import { OfflinePage } from "./offline/OfflinePage";
 import { newQueryClient } from "./queries";
@@ -13,8 +13,8 @@ import { startGamepad } from "./shell/gamepad";
 import { startTv } from "./shell/tv";
 import "./styles.css";
 
-// English until someone signs in: their profile's then (App.tsx).
-void setLanguage("en");
+// The browser's until someone signs in: their profile's then (App.tsx).
+void setLanguage(shownLanguage(null, null));
 
 // A TV's browser lays out for the sofa, and its remote's arrows move focus.
 startTv();

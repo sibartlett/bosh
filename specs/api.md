@@ -721,12 +721,16 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 - The language for `message`s, `details.fields`, row titles, sort and
   filter names, this computer's connection and anything else the server
   writes is chosen once per request, of the languages the server has
-  (American English only until version 1): the profile's own (once
-  profiles have one), else the first of the `Accept-Language` header's
-  the server has, by weight, else the server's language (Settings →
-  Server's, the one metadata is fetched in), else English. A language
-  matches by its base (`en-GB` is `en`). The Jellyfin-compatible API
-  chooses alike, without a profile.
+  (American English only until version 1): for a request with a session
+  cookie, its profile's own language (the server's where it chose none),
+  else the one it chose to be shown in where Bosh isn't in its own
+  (`interface_language`); else the first of the `Accept-Language`
+  header's the server has, by weight; else the server's language
+  (Settings → Server's, the one metadata is fetched in), else English. A
+  language matches by its base (`en-GB` is `en`). The Jellyfin-compatible
+  API, and a request with an app's or tool's token, choose alike, without
+  a profile. A push is written in its profile's, as a request of its
+  would be without `Accept-Language`.
 - The server's words are in its catalogs, `crates/i18n/locales/<language>.json`,
   in i18next's format (nested keys, `{{name}}` for what goes in,
   `_one`/`_other` for counts), built into the binary; a word a language

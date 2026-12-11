@@ -300,6 +300,13 @@ pub(crate) struct ProfileInfo {
     appearance: crate::household::AppearanceView,
     /// How it plays: its autoplay (playback.md#the-queue).
     playing: crate::household::PlayingView,
+    /// Its own language, a BCP 47 tag; none for the server's
+    /// (`server.language`). With `interface_language`, it chooses the
+    /// language the client is shown in (web.md#languages).
+    language: Option<String>,
+    /// The language for Bosh's own words when Bosh has no translation for
+    /// its own; none for the browser's.
+    interface_language: Option<String>,
     /// A fingerprint of what its limits let it see (its libraries, ages
     /// and labels, within its main profile's): it changes whenever they
     /// do, so a client keeps what it showed only for the limits it showed
@@ -331,6 +338,10 @@ pub(crate) struct MeServer {
     /// home from away (playback.md#automatic): away from home, the web
     /// client plays a download kept on the device (web.md#offline-downloads).
     home: bool,
+    /// The server's BCP 47 language (Settings → Server's): a profile's own
+    /// where it chose none. Left out while it can't be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
 }
 
 /// Who is signed in: the account, and the profile watching.
@@ -364,15 +375,16 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             }
         }
     };
-    let country = async {
+    // The server's country and language.
+    let place = async {
         match tokio::time::timeout(SERVER_FACTS_WAIT, state.catalog.defaults()).await {
-            Ok(Ok(defaults)) => Some(defaults.country),
+            Ok(Ok(defaults)) => Some(defaults),
             Ok(Err(err)) => {
-                tracing::error!("the server's country can't be read: {err}");
+                tracing::error!("the server's country and language can't be read: {err}");
                 None
             }
             Err(_) => {
-                tracing::warn!("the server's country took too long to read");
+                tracing::warn!("the server's country and language took too long to read");
                 None
             }
         }
@@ -404,7 +416,21 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             }
         }
     };
-    let (owner, country, playing, (limits, downloads)) = tokio::join!(owner, country, playing, limits);
+    // Its languages: none chosen while they can't be read.
+    let languages = async {
+        state
+            .accounts
+            .languages(me.profile)
+            .await
+            .unwrap_or_else(|err| {
+                tracing::error!("a profile's languages can't be read: {err}");
+                None
+            })
+            .unwrap_or_default()
+    };
+    let (owner, place, playing, (limits, downloads), languages) =
+        tokio::join!(owner, place, playing, limits, languages);
+    let (country, language) = place.map_or((None, None), |p| (Some(p.country), Some(p.language)));
     MeInfo {
         account: AccountInfo {
             id: me.account,
@@ -419,11 +445,18 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             picture: crate::household::picture_address(me.profile, me.picture),
             appearance: me.appearance.into(),
             playing: playing.into(),
+            language: languages.own,
+            interface_language: languages.interface,
             limits,
             downloads,
         },
-        // No address known (no connection's peer): at home, as traffic counts it.
-        server: MeServer { owner, country, home: address.is_none_or(playback::network::home) },
+        server: MeServer {
+            owner,
+            country,
+            // No address known (no connection's peer): at home, as traffic counts it.
+            home: address.is_none_or(playback::network::home),
+            language,
+        },
     }
 }
 

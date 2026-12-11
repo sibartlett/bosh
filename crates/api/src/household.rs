@@ -151,11 +151,16 @@ pub(crate) struct ProfileView {
     /// Its picture's address; none without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     picture: Option<String>,
-    /// Titles and summaries' language; none for the server's.
+    /// The profile's own language, a BCP 47 tag: titles and summaries', and
+    /// audio's and subtitles' unless they're chosen; none for the server's.
     language: Option<String>,
+    /// The language Bosh's own words are shown in when Bosh has no
+    /// translation for the profile's own (web.md#languages); none for the
+    /// browser's.
+    interface_language: Option<String>,
     /// Audio's language (playback.md#audio): a BCP 47 tag; `original`
     /// for each work's original language, then the profile's own; none for
-    /// the profile's own (its titles'). After it, the file's default.
+    /// the profile's own. After it, the file's default.
     audio_language: Option<String>,
     subtitles: SubtitlesName,
     /// Subtitles' language; none for the profile's own.
@@ -180,6 +185,7 @@ impl From<Profile> for ProfileView {
             has_pin: p.has_pin,
             picture: picture_address(p.id, p.picture),
             language: p.language,
+            interface_language: p.interface_language,
             audio_language: p.audio_language,
             subtitles: p.subtitles.into(),
             subtitle_language: p.subtitle_language,
@@ -565,13 +571,18 @@ pub(crate) async fn get_profile(State(state): State<AppState>, headers: HeaderMa
 pub(crate) struct ProfileChangeRequest {
     /// 1 to 64 characters.
     name: Option<String>,
-    /// Titles and summaries' BCP 47 language; null for the server's.
+    /// The profile's own BCP 47 language; null for the server's.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     language: Option<Option<String>>,
+    /// The BCP 47 language Bosh's own words are shown in when Bosh has no
+    /// translation for the profile's own; null for the browser's.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<String>)]
+    interface_language: Option<Option<String>>,
     /// Audio's language: a BCP 47 tag; `original` for each work's
     /// original language, then the profile's own; null for the profile's
-    /// own (its titles').
+    /// own.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     audio_language: Option<Option<String>>,
@@ -659,6 +670,7 @@ pub(crate) async fn change_profile(
     let mut change = ProfileChange {
         name: request.name,
         language: request.language,
+        interface_language: request.interface_language,
         audio_language: request.audio_language,
         subtitles: request.subtitles.map(Subtitles::from),
         subtitle_language: request.subtitle_language,
@@ -1457,6 +1469,7 @@ mod tests {
             has_pin: false,
             picture: None,
             language: None,
+            interface_language: None,
             audio_language: None,
             subtitles: Subtitles::Foreign,
             subtitle_language: None,

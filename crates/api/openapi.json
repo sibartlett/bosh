@@ -33180,9 +33180,6 @@
       "MeServer": {
         "type": "object",
         "description": "The server, as someone signed in to it sees it.",
-        "required": [
-          "home"
-        ],
         "properties": {
           "country": {
             "type": [
@@ -33191,9 +33188,12 @@
             ],
             "description": "The server's ISO 3166 country (Settings → Server's), where age\nratings' countries start. Left out while it can't be read."
           },
-          "home": {
-            "type": "boolean",
-            "description": "Whether this request came from the home network, as playing tells\nhome from away (playback.md#automatic): away from home, the web\nclient plays a download kept on the device (web.md#offline-downloads)."
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The server's BCP 47 language (Settings → Server's): a profile's own\nwhere it chose none. Left out while it can't be read."
           },
           "owner": {
             "type": [
@@ -36338,14 +36338,21 @@
               "string",
               "null"
             ],
-            "description": "Audio's language: a BCP 47 tag; `original` for each work's\noriginal language, then the profile's own; null for the profile's\nown (its titles')."
+            "description": "Audio's language: a BCP 47 tag; `original` for each work's\noriginal language, then the profile's own; null for the profile's\nown."
+          },
+          "interface_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The BCP 47 language Bosh's own words are shown in when Bosh has no\ntranslation for the profile's own; null for the browser's."
           },
           "language": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Titles and summaries' BCP 47 language; null for the server's."
+            "description": "The profile's own BCP 47 language; null for the server's."
           },
           "name": {
             "type": [
@@ -36408,6 +36415,20 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "interface_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language for Bosh's own words when Bosh has no translation for\nits own; none for the browser's."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its own language, a BCP 47 tag; none for the server's\n(`server.language`). With `interface_language`, it chooses the\nlanguage the client is shown in (web.md#languages)."
           },
           "limits": {
             "type": [
@@ -36575,7 +36596,7 @@
               "string",
               "null"
             ],
-            "description": "Audio's language (playback.md#audio): a BCP 47 tag; `original`\nfor each work's original language, then the profile's own; none for\nthe profile's own (its titles'). After it, the file's default."
+            "description": "Audio's language (playback.md#audio): a BCP 47 tag; `original`\nfor each work's original language, then the profile's own; none for\nthe profile's own. After it, the file's default."
           },
           "created": {
             "type": "string"
@@ -36587,12 +36608,19 @@
             "type": "string",
             "format": "uuid"
           },
+          "interface_language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The language Bosh's own words are shown in when Bosh has no\ntranslation for the profile's own (web.md#languages); none for the\nbrowser's."
+          },
           "language": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Titles and summaries' language; none for the server's."
+            "description": "The profile's own language, a BCP 47 tag: titles and summaries', and\naudio's and subtitles' unless they're chosen; none for the server's."
           },
           "main": {
             "type": "boolean",

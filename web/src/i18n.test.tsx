@@ -15,7 +15,18 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { Trans, useTranslation } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { count } from "./format";
-import { i18n, LATER, locale, setLanguage, supportedLanguage, t, useLanguage } from "./i18n";
+import {
+  i18n,
+  LATER,
+  locale,
+  setLanguage,
+  shipForTests,
+  shippedLanguages,
+  shownLanguage,
+  supportedLanguage,
+  t,
+  useLanguage,
+} from "./i18n";
 import { me, serve, start } from "./testing";
 import { LoadBoundary } from "./ui";
 
@@ -391,5 +402,23 @@ describe("the language", () => {
     expect(supportedLanguage("EN_us")).toBe("en");
     expect(supportedLanguage("fr")).toBeUndefined();
     expect(supportedLanguage(undefined)).toBeUndefined();
+  });
+
+  it("is the profile's own, else its choice, else the browser's, else English, of those shipped", () => {
+    // A second catalog, for the test alone.
+    const unship = shipForTests("de");
+    try {
+      expect(shippedLanguages()).toEqual(["en", "de"]);
+      expect(shownLanguage("de-AT", "en", ["en"])).toBe("de");
+      expect(shownLanguage("nl", "de", ["en"])).toBe("de");
+      expect(shownLanguage("nl", null, ["fr-FR", "de-CH", "en"])).toBe("de");
+      expect(shownLanguage("nl", "sv", ["fr"])).toBe("en");
+      expect(shownLanguage(null, null, [])).toBe("en");
+    } finally {
+      unship();
+    }
+    // Only English ships: always English.
+    expect(shippedLanguages()).toEqual(["en"]);
+    expect(shownLanguage("nl", "de", ["de"])).toBe("en");
   });
 });

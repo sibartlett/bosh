@@ -317,8 +317,9 @@ Without a track asked for, the server chooses, as Pley does:
   (Account → Profile → Languages), the first of its languages a main
   track has (a language only a commentary has is passed over); else the
   file's default track's. The setting is one of:
-  - **The same as titles** (stored as none), a new profile's: the
-    profile's own language, its titles' (else the server's).
+  - **Your language** (stored as none), a new profile's: the profile's
+    own language (Account → Profile → Your language), the server's where
+    it chose none.
   - **The original language** (`original`): the work's original
     language, from its details (TMDB's, for a film or a show; an episode
     or extra takes its show's or film's); then the profile's own
