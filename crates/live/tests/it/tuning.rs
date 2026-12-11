@@ -1347,6 +1347,11 @@ struct LiveMaker {
     /// Whether it has no slot for a smaller one: found, as the transcoder
     /// does, once its input's read.
     busy: Arc<AtomicBool>,
+    /// Whether its answer saying so is lost, as Windows loses one that came
+    /// before the connection's reset: its status says it then.
+    lost: Arc<AtomicBool>,
+    /// The live channels it had no slot for.
+    no_slot: Arc<Mutex<Vec<String>>>,
     /// Live channels asked for, made or not.
     asked: Arc<AtomicUsize>,
     /// Held by a test, making a live channel waits for it.
@@ -1387,6 +1392,12 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
         let n: usize = id.trim_start_matches("live").parse().unwrap();
         let smaller = maker.made.lock().unwrap()[n - 1].is_some();
         if smaller && maker.busy.load(Ordering::SeqCst) {
+            maker.no_slot.lock().unwrap().push(id);
+            if maker.lost.load(Ordering::SeqCst) {
+                let cut =
+                    futures_util::stream::once(async { Err::<axum::body::Bytes, _>(std::io::Error::other("reset")) });
+                return (StatusCode::SERVICE_UNAVAILABLE, Body::from_stream(cut)).into_response();
+            }
             let error = serde_json::json!({ "code": "busy", "message": "every transcode slot is taken" });
             return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(error)).into_response();
         }
@@ -1406,9 +1417,11 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
     let status = |State(maker): State<LiveMaker>, Path(id): Path<String>| async move {
         maker.statuses.fetch_add(1, Ordering::SeqCst);
         let read = !maker.unread.load(Ordering::SeqCst);
+        let no_slot = maker.no_slot.lock().unwrap().contains(&id);
         axum::Json(LiveStatus {
             id,
-            state: LiveState::Running,
+            state: if no_slot { LiveState::Failed } else { LiveState::Running },
+            error_code: no_slot.then(|| "busy".into()),
             plan: read.then(|| LivePlan {
                 video_codec: Some("hevc".into()),
                 width: Some(3840),
@@ -1934,7 +1947,9 @@ async fn a_smaller_picture_the_transcoder_cant_make_before_the_channels_own_make
     s.provider("P", &[("Sport UHD", "sport")]).await;
     let channel = s.channel("Sport UHD").await;
     let (sam, lee) = (viewer(1, false, "Sam"), viewer(3, false, "Lee"));
+    // Its answer lost, as Windows loses it: the channel's status says why.
     maker.busy.store(true, Ordering::SeqCst);
+    maker.lost.store(true, Ordering::SeqCst);
     let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
     until("the laptop's channel failed", || maker.ended.lock().unwrap().contains(&"live1".to_owned())).await;
     assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live2");

@@ -629,7 +629,9 @@ One input at a time; a second is `400`.
 - `LiveStatus` gives `state` (`waiting`, `running`, `ended`, `failed`), the
   `plan` (what came in, and `copy` or the encoder), `bytes_in`, `segments`,
   and `lag_ms`: how far the segments fall behind real time (0 while the
-  transcode keeps up).
+  transcode keeps up). A failed one gives `error` and its `error_code`, as
+  an error answer would (`busy`): the input's own answer may be lost, as
+  the connection closes with its stream unread.
 
 ## How HLS jobs work
 

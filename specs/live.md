@@ -756,10 +756,11 @@ Wave 2 settled these:
   picture, 5 s at most, while one is made or being made, then one whose
   screen fits the whole picture reads the channel's own where it's made,
   else that one, rather than another. A smaller channel the transcoder
-  can't make (its slots all busy, found as it reads the input) isn't made
-  again for a minute: its sessions read the channel's own, made for them
-  if need be, except for a player that asked for a smaller picture. A raw
-  stream's session falling back to HLS is sized as it first reads it. A
+  can't make (its slots all busy, found as it reads the input, and asked
+  of the channel's status where that answer is lost) isn't made again for
+  a minute: its sessions read the channel's own, made for them if need be,
+  except for a player that asked for a smaller picture. A raw stream's
+  session falling back to HLS is sized as it first reads it. A
   live channel being made when its request is canceled is ended once
   made, and a smaller one ends on the transcoder that made it, whether or
   not one is connected now. Where there's a transcoder, the HLS address

@@ -100,6 +100,7 @@ struct Inner {
     state: LiveState,
     plan: Option<LivePlan>,
     error: Option<String>,
+    error_code: Option<&'static str>,
 }
 
 /// A live channel's file a player asks for.
@@ -184,6 +185,7 @@ impl LiveManager {
             Err(e) => {
                 inner.state = LiveState::Failed;
                 inner.error = Some(error_text(e));
+                inner.error_code = Some(e.code());
             }
         }
         drop(inner);
@@ -412,6 +414,7 @@ impl Live {
             state: inner.state,
             plan: inner.plan.clone(),
             error: inner.error.clone(),
+            error_code: inner.error_code.map(Into::into),
             created_at_ms: self.created_at_ms,
             bytes_in: self.bytes_in.load(Relaxed),
             segments: self.segments.load(Relaxed),
