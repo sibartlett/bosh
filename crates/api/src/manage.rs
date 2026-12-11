@@ -517,21 +517,20 @@ pub(crate) async fn match_work(
         || crate::profile_limits::changing(&state, playback::LimitsChange::Everything),
     );
     let (fixed, changing) = fixed.await;
-    // Writing was begun (and may have stopped short: a show written
-    // without its seasons, say): its libraries are told, and its rating
-    // may have changed with it, and with it who may see it, now playing
-    // too. Once it's written (or failed after the work was), its new
-    // pictures and people's photos are fetched.
+    // Writing was begun: what it may have changed is checked against what
+    // plays. Once the work was written (or the fix failed after writing
+    // began: a show written without its seasons, say), its libraries are
+    // told, and its new pictures and people's photos fetched.
     if let Some(changing) = changing {
-        for library in &libraries {
-            publish(&state, library.id);
-        }
         crate::profile_limits::end_what_isnt_seen(&state, changing).await;
-        state.search.refresh();
-        if matches!(fixed, Ok((Fixed::Matched | Fixed::Merged { .. }, _)) | Err(_))
-            && let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await
-        {
-            tracing::warn!("fetching pictures can't be queued: {err}");
+        if matches!(fixed, Ok((Fixed::Matched | Fixed::Merged { .. }, _)) | Err(_)) {
+            for library in &libraries {
+                publish(&state, library.id);
+            }
+            state.search.refresh();
+            if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+                tracing::warn!("fetching pictures can't be queued: {err}");
+            }
         }
     }
     let result = match fixed {

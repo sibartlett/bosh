@@ -222,8 +222,8 @@ struct Inner {
     /// stopped, writes nothing more of it, so what picking up set stands.
     picked_up: AtomicU64,
     changes: broadcast::Sender<Change>,
-    /// Told of each library whose works' ratings and labels the move may
-    /// have written ([`MovingIn::ratings_written`]).
+    /// Told of each library whose works' ratings and labels the move wrote
+    /// ([`MovingIn::ratings_written`]).
     ratings_written: scan::Listeners<Uuid>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
@@ -335,9 +335,9 @@ impl MovingIn {
         self.inner.changes.subscribe()
     }
 
-    /// Each library whose works' ratings or labels the move may have
-    /// written from now on, as soon as it has written them: what plays is
-    /// checked against them (accounts.md#limits), as for a scan's.
+    /// Each library whose works' ratings or labels the move wrote from now
+    /// on, told as its edits are done (or the step halts or fails): what
+    /// plays is checked against them (accounts.md#limits), as for a scan's.
     pub fn ratings_written(&self) -> tokio::sync::mpsc::UnboundedReceiver<Uuid> {
         self.inner.ratings_written.listen()
     }
