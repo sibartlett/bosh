@@ -2211,7 +2211,8 @@ impl Playback {
         // The copy's text tracks, any of which is sent beside the stream
         // when asked.
         let first = plans.first().and_then(|(media, _)| *media);
-        // Without a transcoder to read them out, none.
+        // Without a transcoder to read them out, none, for the session: one
+        // started while it restarts offers only the track that shows.
         let texts: Vec<&MediaStream> = first
             .filter(|_| self.inner.transcoders.current().is_some())
             .map(|m| subtitles::tracks(m).filter(|t| subtitles::is_text(t)).collect())
@@ -4782,7 +4783,7 @@ async fn subtitle_file_for_transcoder(source: &dyn Source, sidecar: &str, copy: 
         Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
         Ok(_) => None,
         // One gone since the scan: the next one finds it gone.
-        Err(err @ (SourceError::NotFound | SourceError::Offline(_))) => {
+        Err(err @ SourceError::NotFound) => {
             tracing::debug!(%copy, "a subtitle file can't be located for the transcoder: {err}");
             None
         }

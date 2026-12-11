@@ -639,7 +639,9 @@ fn deliver_subtitles(
             hls.segments.contains(&playback::profile::Segments::Ts)
                 || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
         });
-    let names = profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
+    // Text named in a stream's playlist needs video to show over.
+    let video = source.media_streams.iter().any(|s| s.kind == "Video");
+    let names = video && profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
     for stream in source.media_streams.iter_mut().filter(|s| s.kind == "Subtitle") {
         let text = stream.is_text_subtitle_stream;
         // Beside a stream the app takes, as playback decides it, were it

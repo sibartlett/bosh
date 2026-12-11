@@ -409,10 +409,12 @@ Without a track asked for, the server chooses, as Pley does:
   the track's format itself, playing the file as it is, shows it from the
   file (`delivery: "embedded"`), but WebVTT, which browsers show only
   beside. A player whose profile says it shows WebVTT only as a stream's
-  playlist names it gets a stream for text the person chose (copied
-  where it can be), the WebVTT beside it, as one made anyway names text
-  the file's flags show; asked for the file as it is, it plays without
-  them. A player that shows neither
+  playlist names it gets a stream for text the person chose over video
+  (copied where it can be), the WebVTT beside it, as one made anyway names
+  text the file's flags show; asked for the file as it is, or when that
+  stream can't start (a limit, the transcoder, a subtitle file it can't
+  read), it plays as it is without them, tried last as for subtitles
+  burned in. A player that shows neither
   the format nor WebVTT has the text burned in when the person chose it,
   never for the file's flags. The WebVTT comes as the transcoder reads it: an answer
   with `X-Bosh-Complete: 0` has the cues read so far, and the player asks
@@ -434,7 +436,9 @@ Without a track asked for, the server chooses, as Pley does:
   convert video that plays otherwise is tried again without them, last,
   when the conversion can't start (a limit, the transcoder) or its
   subtitle file can't be read; with nothing to try after, a subtitle file
-  that can't be read is left out and the copy converts all the same.
+  that can't be read is left out and the copy converts all the same. A
+  copy made a stream only to name its text in the playlist is tried again
+  so too, as it is.
 - A track is named by its stream index, which is its copy's: a request
   naming one names the copy too, or the track isn't kept as the choice.
   A player asking again after a stream failed names neither, so another
