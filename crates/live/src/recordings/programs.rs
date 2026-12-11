@@ -50,7 +50,7 @@ pub fn same_series(rule_series: Option<&str>, rule_title: &str, series_id: Optio
 pub(crate) fn is_movie(episode_id: Option<&str>, categories: &[String]) -> bool {
     episode_id.is_some_and(|id| id.starts_with("MV"))
         || categories.iter().any(|c| {
-            let c = catalog::alike(c);
+            let c = c.to_lowercase();
             c == "movie" || c == "movies" || c == "film" || c == "feature film"
         })
 }

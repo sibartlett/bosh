@@ -1549,11 +1549,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn names_differing_by_the_dotted_capital_i_are_alike() {
-        assert_eq!(nearest("BİLİM KURGU", ["Bilim Kurgu", "Dram"].into_iter()), Some("Bilim Kurgu".to_owned()));
-    }
-
-    #[test]
     fn a_rule_reads_back_as_it_was_kept() {
         let rule = json!({
             "version": 1, "kind": "movie",

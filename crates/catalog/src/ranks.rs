@@ -174,8 +174,8 @@ impl TitleFile {
 }
 
 /// A work's sort title as a key holds it: lower case as sort titles are made
-/// ([`crate::alike`]; one stored before it lowered İ as an i is lowered
-/// again here), without control characters (the key's separator is one).
+/// ([`crate::alike`]), without control characters (the key's separator is
+/// one).
 fn work_title(sort_title: &str) -> String {
     crate::alike(sort_title).chars().filter(|c| !c.is_control()).collect()
 }

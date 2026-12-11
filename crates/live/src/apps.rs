@@ -141,7 +141,7 @@ impl Kind {
     /// Whether a program's categories say it's of this kind.
     pub fn of_categories(self, categories: &[String]) -> bool {
         categories.iter().any(|c| {
-            let c = catalog::alike(c);
+            let c = c.to_lowercase();
             self.patterns().iter().any(|p| c.contains(p.trim_matches('%')))
         })
     }

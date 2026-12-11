@@ -4,7 +4,7 @@
 /// A name in small letters, Turkish's dotted and dotless i alike, so names
 /// that differ only in their capitals are the same: "DİĞER" is "diğer",
 /// where `to_lowercase` would make its İ an i with a dot above (two
-/// characters), and a keyboard without ı types "isik" for "ışık". Names
+/// characters), and "IŞIK" and "ışık" are both "işik". Names
 /// compared lowered in Rust go through it, and so do the keys stored for
 /// them (sort titles, Live TV's search names), so a stored key and one made
 /// now agree. SQLite's `lower` is another matter: it lowers ASCII only.

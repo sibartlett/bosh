@@ -127,9 +127,9 @@ impl Jellyfin {
     }
 
     /// The id of a genre or a studio (`kind`) by its name, whatever its
-    /// case.
+    /// case ([`catalog::alike`]).
     pub(crate) fn name_id(&self, kind: &str, name: &str) -> String {
-        hex(self.inner.keys.name_id(kind, &name.to_lowercase()))
+        hex(self.inner.keys.name_id(kind, &catalog::alike(name)))
     }
 }
 
@@ -369,7 +369,7 @@ async fn works_query(
         name_from: q.get("NameStartsWithOrGreater").map(catalog::alike),
         except: ids("ExcludeItemIds").into_iter().take(EXCLUDED_AT_MOST).collect(),
         only: None,
-        search: q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()),
+        search: q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty()),
         profile: Some(caller.token.profile),
         sort,
         descending,

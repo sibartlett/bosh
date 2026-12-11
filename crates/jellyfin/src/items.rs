@@ -1122,10 +1122,10 @@ async fn gathered(
     if let Some(start) = q.get("NameStartsWith").map(catalog::sort_title) {
         works.retain(|w| name(w).starts_with(&start));
     }
-    if let Some(before) = q.get("NameLessThan").map(str::to_lowercase) {
+    if let Some(before) = q.get("NameLessThan").map(catalog::alike) {
         works.retain(|w| name(w) < before);
     }
-    if let Some(from) = q.get("NameStartsWithOrGreater").map(str::to_lowercase) {
+    if let Some(from) = q.get("NameStartsWithOrGreater").map(catalog::alike) {
         works.retain(|w| name(w) >= from);
     }
     let traits = Traits::of(q);

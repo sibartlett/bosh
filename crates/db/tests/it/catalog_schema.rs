@@ -733,3 +733,41 @@ async fn a_box_sets_pictures_are_with_the_top_level_works() {
     exec(&mut tx, "DELETE FROM box_sets WHERE id = ?", &[1]).await;
     assert!(tiers(&mut tx).await.is_empty(), "they go with it");
 }
+
+#[tokio::test]
+async fn sort_titles_hold_turkish_dotted_and_dotless_i_as_an_i() {
+    // As an older server's database meets the step that folds sort titles
+    // as catalog::alike does: İ lowered had become an i and a dot above.
+    const STEP: i64 = 20_270_470_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    for (n, title, sort) in [(1, "İstanbul", "i\u{307}stanbul"), (2, "Işık", "işık"), (3, "Heat", "heat")] {
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'tr', ?2, ?3, 'provider', 1)",
+        )
+        .bind(id(n))
+        .bind(title)
+        .bind(sort)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let sorts: Vec<String> =
+        sqlx::query_scalar("SELECT sort_title FROM works ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(sorts, ["istanbul", "işik", "heat"]);
+    db.close().await;
+}
