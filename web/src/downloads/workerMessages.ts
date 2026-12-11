@@ -17,7 +17,9 @@ function dispatch(event: MessageEvent<unknown>) {
     try {
       handler(data as WorkerMessage);
     } catch (error) {
-      reportError(error);
+      // Said where the browser says uncaught errors; an older one (a TV's) without `reportError`, in the console.
+      if (typeof globalThis.reportError === "function") globalThis.reportError(error);
+      else console.error(error);
     }
   }
 }

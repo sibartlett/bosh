@@ -5,7 +5,7 @@
 // sizes a field itself (unlayered, so it would win) has to say
 // `max(var(--field-text-min), …)`. Zooming itself stays allowed.
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 import { declarations, tags } from "./sourceChecks";
@@ -97,7 +97,8 @@ test("a page's stylesheet that sizes a field keeps it 16px at least on a touch s
 /** The client's own source, tests aside, by its path in src. */
 const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
   .filter((name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) && !name.endsWith(".d.ts"))
-  .map((name) => [name, readFileSync(join(src, name), "utf8")] as const);
+  .map((name) => [name.replaceAll("\\", "/"), readFileSync(join(src, name), "utf8")] as const);
+const sourceOf = new Map(sources);
 /** A size utility, with any variants and line height: `[&_input]:sm:text-[32px]/6!`. */
 const sizeUtility =
   /^((?:[^\s:]+:)*)text-(2xs|xs|sm|base|md|lg|subheading|heading|title|display|\[(?:length:)?([\d.]+)(px|rem|em)\])(\/[\w.[\]-]+)?(!?)$/;
@@ -124,12 +125,46 @@ const fileConstants = new Map(
     return [name, found] as const;
   }),
 );
-/** The constants one file alone names, for the files that import them. */
-const sharedConstants = (() => {
-  const all = [...fileConstants.values()].flatMap((found) => [...found]);
-  return new Map(all.filter(([name]) => all.filter(([other]) => other === name).length === 1));
-})();
-const constant = (file: string, name: string) => fileConstants.get(file)?.get(name) ?? sharedConstants.get(name);
+/** The source file an import names, from `file`: `../ui` → `ui/index.ts`. */
+function imported(file: string, from: string): string | undefined {
+  const path = posix.join(posix.dirname(file), from);
+  return [`${path}.ts`, `${path}.tsx`, `${path}/index.ts`, `${path}/index.tsx`].find((name) => sourceOf.has(name));
+}
+
+/** The names `text` imports or re-exports from the client's own files, each to its file and its name there. */
+function importsOf(file: string): Map<string, { file: string; name: string }> {
+  const found = new Map<string, { file: string; name: string }>();
+  for (const m of (sourceOf.get(file) ?? "").matchAll(
+    /\b(?:import|export)\s*(?:type\s*)?\{([^}]*)\}\s*from\s*"(\.[^"]*)"/g,
+  )) {
+    const target = imported(file, m[2]!);
+    if (!target) continue;
+    for (const part of m[1]!.split(",")) {
+      const [name, as] = part
+        .replace(/^\s*type\s+/, "")
+        .trim()
+        .split(/\s+as\s+/);
+      if (name) found.set(as ?? name, { file: target, name });
+    }
+  }
+  return found;
+}
+
+/**
+ * The constant `name` stands for in `file`: its own, or one it imports
+ * (through re-exports, as `../ui` re-exports Field's `controlClass`); a
+ * control's `X.className` wherever one file alone hands it on.
+ */
+function constant(file: string, name: string, depth = 0): string | undefined {
+  const own = fileConstants.get(file)?.get(name);
+  if (own !== undefined || depth > 4) return own;
+  if (name.endsWith(".className")) {
+    const handing = [...fileConstants.values()].filter((found) => found.has(name));
+    return handing.length === 1 ? handing[0]!.get(name) : undefined;
+  }
+  const from = importsOf(file).get(name);
+  return from && constant(from.file, from.name, depth + 1);
+}
 
 /** The classes a field's tag in `file` has, its constants' included: `className={cx(controlClass, "…")}`. */
 function fieldWords(file: string, tag: string): string[] {
@@ -154,7 +189,13 @@ function handingOn(): { component: string; prop: string }[] {
   const found: { component: string; prop: string }[] = [];
   for (const [, text] of sources)
     for (const { tag, at } of fieldTags(text)) {
-      const declared = [...text.slice(0, at).matchAll(/\b(?:function ([A-Z]\w*)|const ([A-Z]\w*) = (?:\(|function))/g)];
+      const declared = [
+        ...text
+          .slice(0, at)
+          .matchAll(
+            /\b(?:function ([A-Z]\w*)|const ([A-Z]\w*)\b[^=\n]*=\s*(?:(?:forwardRef|memo)\(\s*)?(?:async\s*)?(?:<[^>]*>\s*)?(?:\([^)]*\)[^=]*=>|function\b))/g,
+          ),
+      ];
       const last = declared.at(-1);
       const component = last?.[1] ?? last?.[2];
       const className = /\bclassName=\{([\s\S]*?)\}\s*(?:[\w-]+=|\/?>)/.exec(tag)?.[1] ?? "";
@@ -164,13 +205,14 @@ function handingOn(): { component: string; prop: string }[] {
 }
 
 /** What those components' callers give them there, with where. */
-function handedOn(): (readonly [string, string])[] {
-  const given: (readonly [string, string])[] = [];
+function handedOn(): { file: string; where: string; value: string }[] {
+  const given: { file: string; where: string; value: string }[] = [];
   for (const { component, prop } of handingOn())
     for (const [name, text] of sources)
       for (const tag of name.endsWith(".tsx") ? tags(text, component) : []) {
         const value = new RegExp(`\\b${prop}=(?:"([^"]*)"|\\{([\\s\\S]*?)\\}\\s*(?:[\\w-]+=|\\/?>))`).exec(tag);
-        if (value) given.push([`${name} (${component}'s ${prop})`, value[1] ?? value[2] ?? ""]);
+        if (value)
+          given.push({ file: name, where: `${name} (${component}'s ${prop})`, value: value[1] ?? value[2] ?? "" });
       }
   return given;
 }
@@ -204,7 +246,7 @@ test("a field sized by a utility the floor doesn't repeat says it's important, a
     if (!name.endsWith(".tsx")) continue;
     for (const { tag } of fieldTags(text)) onTheField(name, fieldWords(name, tag));
   }
-  for (const [name, value] of handedOn()) onTheField(name, fieldWords(name.split(" ")[0]!, value));
+  for (const { file, where, value } of handedOn()) onTheField(where, fieldWords(file, value));
   expect(sized.length).toBeGreaterThan(0);
   for (const [name, m] of sized) expect(m[6] === "!" && large(m), `${name}: ${m[0]}`).toBe(true);
 });

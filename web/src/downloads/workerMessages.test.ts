@@ -12,6 +12,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   forgetWorkerMessages();
+  vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "serviceWorker");
 });
 
@@ -52,7 +53,20 @@ describe("the service worker's messages", () => {
     send({ type: "filed" });
     expect(after).toHaveBeenCalledTimes(1);
     expect(reported).toHaveBeenCalledTimes(1);
-    vi.unstubAllGlobals();
+  });
+
+  it("go on to the others when one fails, in a browser without reportError too", () => {
+    vi.stubGlobal("reportError", undefined);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const after = vi.fn();
+    onWorkerMessage("filed", () => {
+      throw new Error("no");
+    });
+    onWorkerMessage("filed", after);
+    send({ type: "filed" });
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 
   it("does nothing where there's no worker", () => {
