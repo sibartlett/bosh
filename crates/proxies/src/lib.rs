@@ -277,9 +277,15 @@ struct Inner {
     /// The first nearby peer this run that sent forwarded headers and
     /// wasn't named then.
     noticed: OnceLock<IpAddr>,
+    /// Whether an address is on one of the home's networks, which may be
+    /// public (its global IPv6 prefix): told by places, which reads them.
+    home: OnceLock<HomeCheck>,
     /// Held while the list changes: one change at a time.
     changing: tokio::sync::Mutex<()>,
 }
+
+/// Whether an address is on one of the home's networks.
+type HomeCheck = Box<dyn Fn(IpAddr) -> bool + Send + Sync>;
 
 #[derive(Default)]
 struct Listed {
@@ -315,6 +321,7 @@ impl Default for Inner {
             set_by: None,
             listed: RwLock::default(),
             noticed: OnceLock::new(),
+            home: OnceLock::new(),
             changing: tokio::sync::Mutex::default(),
         }
     }
@@ -332,6 +339,20 @@ impl Proxies {
     pub async fn kept(context: Context, db: Db) -> Result<Self, StoreError> {
         let listed = Arc::new(Listed::of(store::list(&db).await?));
         Ok(Self(Arc::new(Inner { context, db: Some(db), listed: RwLock::new(listed), ..Inner::default() })))
+    }
+
+    /// Tells the list how to know the home's networks, so a proxy there is
+    /// nearby though its address is public, as on the home's global IPv6
+    /// prefix. Set once; a second is ignored.
+    pub fn set_home(&self, home: impl Fn(IpAddr) -> bool + Send + Sync + 'static) {
+        let _ = self.0.home.set(Box::new(home));
+    }
+
+    /// Whether `ip` is where a reverse proxy the owner runs would be: this
+    /// computer, a local network or a shared space ([`nearby`]), or one of
+    /// the home's networks.
+    pub fn nearby(&self, ip: IpAddr) -> bool {
+        nearby(ip) || self.0.home.get().is_some_and(|home| home(ip.to_canonical()))
     }
 
     fn listed(&self) -> Arc<Listed> {
@@ -428,7 +449,12 @@ impl Proxies {
         // client, and Settings suggests it. Only such a peer: anyone on the
         // internet may send the headers, and the line mustn't be spent on
         // them.
-        if !named && nearby(peer) && forwards(headers) && self.0.noticed.set(peer).is_ok() {
+        if !named
+            && forwards(headers)
+            && self.0.noticed.get().is_none()
+            && self.nearby(peer)
+            && self.0.noticed.set(peer).is_ok()
+        {
             let hint = match self.set_by() {
                 Some(_) => "name it in trusted_proxies",
                 None => "trust it in Settings → Network",

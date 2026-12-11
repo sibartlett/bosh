@@ -58,6 +58,20 @@ pub struct Flags {
     /// Reverse proxies whose forwarded headers say each client's own address, separated by commas: addresses or networks holding proxies alone (`127.0.0.1,::1`); set here, Settings → Network only shows them [default: the list Settings → Network keeps, none at first]
     #[arg(long, env = TRUSTED_PROXIES_VAR, value_name = "ADDRESSES", global = true)]
     pub trusted_proxies: Option<String>,
+
+    /// Whether clap took `trusted_proxies` from `BOSH_TRUSTED_PROXIES`
+    /// rather than the flag ([`Flags::note_sources`]).
+    #[arg(skip)]
+    pub trusted_proxies_from_env: bool,
+}
+
+impl Flags {
+    /// Notes where clap found what `matches` gave: a flag, or the
+    /// environment.
+    pub fn note_sources(&mut self, matches: &clap::ArgMatches) {
+        self.trusted_proxies_from_env =
+            matches.value_source("trusted_proxies") == Some(clap::parser::ValueSource::EnvVariable);
+    }
 }
 
 /// How log lines are written.
@@ -144,6 +158,7 @@ impl Config {
         };
         let trusted_proxies = trusted_proxies(
             flags.trusted_proxies.as_deref(),
+            flags.trusted_proxies_from_env,
             std::env::var(TRUSTED_PROXIES_VAR).ok().as_deref(),
             file.trusted_proxies.as_deref(),
         )?;
@@ -166,21 +181,21 @@ impl Config {
 /// The environment variable that names the trusted proxies.
 const TRUSTED_PROXIES_VAR: &str = "BOSH_TRUSTED_PROXIES";
 
-/// The trusted proxies from `given` (a flag, or the environment's `env`
-/// that clap gave it), else the file's `listed`, and which set them; none
-/// when none names one (an empty one doesn't), for Settings to keep.
+/// The trusted proxies from `given` (a flag's, or the environment's when
+/// clap took it from there: `from_env`), else the environment's `env`,
+/// else the file's `listed`, and which set them; none when none names one
+/// (an empty one doesn't), for Settings to keep.
 fn trusted_proxies(
     given: Option<&str>,
+    from_env: bool,
     env: Option<&str>,
     listed: Option<&[String]>,
 ) -> Result<Option<(proxies::Trusted, proxies::SetBy)>, ConfigError> {
-    // clap gives the environment's value as the flag's when no flag is
-    // passed; a flag passed empty sets nothing, so the environment's does.
+    // A flag passed empty sets nothing, so the environment's does.
     let named = |list: &&str| !list.trim().is_empty();
-    let set = match (given.filter(named), env.filter(named)) {
-        (Some(given), env) if env != Some(given) => Some((given, proxies::SetBy::Flag)),
-        (_, Some(env)) => Some((env, proxies::SetBy::Environment)),
-        _ => None,
+    let set = match given.filter(named) {
+        Some(given) => Some((given, if from_env { proxies::SetBy::Environment } else { proxies::SetBy::Flag })),
+        None => env.filter(named).map(|env| (env, proxies::SetBy::Environment)),
     };
     if let Some((list, set_by)) = set {
         return Ok(Some((proxies::Trusted::parse(list)?, set_by)));
@@ -354,12 +369,17 @@ mod tests {
         let flagged = (proxies::Trusted::parse("10.0.0.0/8 ::1").unwrap(), SetBy::Flag);
         assert_eq!(Config::resolve(&flag).unwrap().trusted_proxies, Some(flagged));
         let list = proxies::Trusted::parse("::1").unwrap();
-        assert_eq!(trusted_proxies(Some("::1"), Some("::1"), None).unwrap(), Some((list, SetBy::Environment)));
-        assert_eq!(trusted_proxies(Some(" "), Some(" "), None).unwrap(), None, "an empty one names none");
-        assert_eq!(trusted_proxies(None, None, Some(&[])).unwrap(), None);
+        assert_eq!(
+            trusted_proxies(Some("::1"), true, Some("::1"), None).unwrap(),
+            Some((list.clone(), SetBy::Environment))
+        );
+        // A flag equal to the environment's is still the flag's.
+        assert_eq!(trusted_proxies(Some("::1"), false, Some("::1"), None).unwrap(), Some((list, SetBy::Flag)));
+        assert_eq!(trusted_proxies(Some(" "), true, Some(" "), None).unwrap(), None, "an empty one names none");
+        assert_eq!(trusted_proxies(None, false, None, Some(&[])).unwrap(), None);
         let env = proxies::Trusted::parse("10.0.0.2").unwrap();
         assert_eq!(
-            trusted_proxies(Some(""), Some("10.0.0.2"), None).unwrap(),
+            trusted_proxies(Some(""), false, Some("10.0.0.2"), None).unwrap(),
             Some((env, SetBy::Environment)),
             "a flag passed empty leaves the environment's"
         );

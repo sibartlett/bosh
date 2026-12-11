@@ -914,17 +914,21 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
   the client names the country in the person's language
   (`Intl.DisplayNames`), so the server keeps no names.
   - The server's own networks are its interfaces' private IPv4 networks
-    and IPv6 ones (a home's IPv6 network is public), read again each
-    minute. A public IPv4 network is a hosting provider's, shared with
-    strangers, so it isn't home.
+    and IPv6 ones (a home's IPv6 network is public), read at start and
+    again each minute in the background (a request goes on with the ones
+    it has, never waiting for the read). A public IPv4 network is a
+    hosting provider's, shared with strangers, so it isn't home. A
+    tunnel's (an interface that's point-to-point: WireGuard, OpenVPN,
+    PPP, Tailscale) is the far side's, not a network the server shares
+    with the home: its own address there is the server's, and the
+    network's other addresses are a private network's, or outside.
     An IPv6 address keeps its interface's own prefix, or takes the
     on-link network that holds it on the same interface, as Linux's
     routing table lists it (`/proc/net/ipv6_route`: up, no gateway), when
     that's wider and no wider than a LAN's /64: a home that hands out
     addresses by DHCPv6 gives each a /128 and advertises its /64 as
-    on-link, so the /64 is home. A route on another interface or a
-    tunnel's (WireGuard, PPP: where it sends, not a network it's on), or
-    one not holding the address, never counts. Elsewhere there's no
+    on-link, so the /64 is home. A route on another interface, or one
+    not holding the address, never counts. Elsewhere there's no
     such table to read, and a /128 holds only itself. A private IPv4
     network wider than its block (10.0.0.0/8, 172.16.0.0/12,
     192.168.0.0/16) is narrowed to it, and an IPv6 one wider than a site's
@@ -934,23 +938,27 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     with the /64 advertised as on-link) makes those customers home too:
     the server can't tell that /64 from a home's.
   - In a container's bridge network (Docker without the host's network,
-    its own addresses all in Docker's default bridge pools: 172.16.0.0/12,
-    or a /20 of 192.168.0.0/16, as Docker cuts it for the networks it
-    makes, a 192.168 network of another size being a home's that the
-    container is on (the host's network, or macvlan), as is one made by
-    hand in another size; pools an owner moves elsewhere, and Swarm's
-    overlays, aren't known; or Podman's,
-    10.88.0.0/16 and 10.89.0.0/16),
-    the server can't see the home's, so every private address counts as
-    home, as before places; Tailscale's are still named.
+    its own addresses all in Docker's default bridge pools as Docker cuts
+    them for the networks it makes, a /16 from 172.17.0.0/16 to
+    172.31.0.0/16 or a /20 of 192.168.0.0/16; or Podman's, 10.88.0.0/16
+    and 10.89.0.0/16), the server can't see the home's, so every private
+    address counts as home, as before places; Tailscale's are still named.
+    A network of another size there is a home's that the container is on
+    (macvlan), as is one made by hand in another size. A container that
+    sees its host's bridges (`docker0`, `br-…`) is on the host's network,
+    whatever its addresses, so a home that is itself a 192.168 /20 is
+    known there. On macvlan, a home that is a 192.168 /20 can't be told
+    from a network Docker made, nor can pools an owner moves elsewhere or
+    Swarm's overlays be known.
   - Activity's session card says home or away by the place when it's the
     home's or a country, and as playback counts it otherwise (a private
     network or no place). Playback's home is the same rule widened to
     every private address but Tailscale's
     ([playback.md](playback.md#automatic)), so what places call home
     playback counts home too. Quick Connect's bound on codes takes the
-    local rule without the server's own networks, Tailscale's addresses
-    away on both families ([jellyfin.md](jellyfin.md)).
+    same local rule (the `addresses` crate) without the server's own
+    networks, Tailscale's addresses away on both families
+    ([jellyfin.md](jellyfin.md)).
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
   4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
   guesses on free lists are often wrong and say more about a person than

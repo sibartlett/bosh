@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+addresses.workspace = true
 context.workspace = true
 db.workspace = true
 # DB-IP's list comes gzipped.

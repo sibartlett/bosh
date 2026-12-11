@@ -6,6 +6,7 @@ version = 4
 name = "accounts"
 version = "0.0.0"
 dependencies = [
+ "addresses",
  "argon2",
  "context",
  "db",
@@ -20,6 +21,10 @@ dependencies = [
  "tracing",
  "uuid",
 ]
+
+[[package]]
+name = "addresses"
+version = "0.0.0"
 
 [[package]]
 name = "adler2"
@@ -3890,6 +3895,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 name = "places"
 version = "0.0.0"
 dependencies = [
+ "addresses",
  "axum",
  "context",
  "db",

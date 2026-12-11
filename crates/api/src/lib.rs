@@ -677,8 +677,12 @@ impl Api {
 
     /// Believes the forwarded headers of the proxies `proxies` names at
     /// each request: the configuration's, or the list Settings → Network
-    /// keeps.
+    /// keeps. After [`Api::with_places`], a proxy on the home's networks
+    /// (its global IPv6 prefix among them) is suggested as a nearby one is.
     pub fn with_proxies(self, proxies: proxies::Proxies) -> Self {
+        if let Some(places) = self.state.places.get().cloned() {
+            proxies.set_home(move |ip| places.home().subnets.iter().any(|subnet| subnet.contains(ip)));
+        }
         let _ = self.state.proxies.set(proxies);
         self
     }

@@ -151,23 +151,16 @@ fn network_of(address: Option<IpAddr>) -> String {
 }
 
 /// Whether `address` is on a local network (private, link-local,
-/// unique-local) or this computer, as `places::network::local` tells it
-/// (accounts doesn't depend on places), but Tailscale's IPv6 range, away as
-/// its IPv4 one (100.64.0.0/10) is. It doesn't take the server's own
-/// networks, as playback's home does, on purpose: the server's own IPv6
-/// prefix may be a hosting provider's, shared with strangers, who mustn't
-/// get the household's exemption from the bound on codes. Through a proxy
-/// the owner hasn't named, everything looks local; through a named one,
-/// the client's own address counts (remote.md#named-proxies).
+/// unique-local) or this computer, by the rule places shares
+/// (`addresses::local`), but Tailscale's IPv6 range, away as its IPv4 one
+/// (100.64.0.0/10) is. It doesn't take the server's own networks, as
+/// playback's home does, on purpose: the server's own IPv6 prefix may be a
+/// hosting provider's, shared with strangers, who mustn't get the
+/// household's exemption from the bound on codes. Through a proxy the
+/// owner hasn't named, everything looks local; through a named one, the
+/// client's own address counts (remote.md#named-proxies).
 fn local(address: IpAddr) -> bool {
-    match address.to_canonical() {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
-        IpAddr::V6(v6) => {
-            let s = v6.segments();
-            let tailscale = s[..3] == [0xfd7a, 0x115c, 0xa1e0];
-            ((s[0] & 0xfe00) == 0xfc00 && !tailscale) || (s[0] & 0xffc0) == 0xfe80 || v6.is_loopback()
-        }
-    }
+    addresses::local(address) && !addresses::tailscale(address)
 }
 
 impl Accounts {

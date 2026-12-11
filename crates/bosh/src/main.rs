@@ -25,7 +25,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use config::{Config, ConfigError, Flags};
 use context::Context;
 use data::{DataError, DataFolder};
@@ -37,6 +37,16 @@ struct Cli {
     flags: Flags,
     #[command(subcommand)]
     command: Option<Command>,
+}
+
+impl Cli {
+    /// The command line clap parsed into `matches`, noting which values
+    /// came from the environment.
+    fn read(matches: clap::ArgMatches) -> Self {
+        let mut cli = Self::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
+        cli.flags.note_sources(&matches);
+        cli
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -131,7 +141,7 @@ const BUILT_INS_AGAIN_AT_MOST: Duration = Duration::from_secs(3600);
 const RESTART_CLOSE_WAIT: Duration = Duration::from_secs(60);
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = Cli::read(Cli::command().get_matches());
     let result = match cli.command.unwrap_or(Command::Run) {
         Command::Run => run(&cli.flags),
         Command::Backup { to } => commands::backup(&cli.flags, to.as_deref()),
@@ -1430,6 +1440,15 @@ fn tuner_discovery() -> Vec<Arc<dyn live_api::Discover>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_trusted_proxies_flag_is_the_flags_wherever_its_given() {
+        for args in [&["bosh", "--trusted-proxies", "::1"][..], &["bosh", "run", "--trusted-proxies", "::1"]] {
+            let cli = Cli::read(Cli::command().try_get_matches_from(args).unwrap());
+            assert_eq!(cli.flags.trusted_proxies.as_deref(), Some("::1"), "{args:?}");
+            assert!(!cli.flags.trusted_proxies_from_env, "{args:?}");
+        }
+    }
 
     #[test]
     fn the_setup_link_fills_in_the_code() {

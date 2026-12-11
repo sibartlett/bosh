@@ -75,24 +75,50 @@ impl Home {
 
     /// This computer's, as its network interfaces say now.
     pub fn of_this_computer() -> Self {
-        let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
-        let routes = on_link_routes();
+        let interfaces: Vec<Seen> = if_addrs::get_if_addrs()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|i| !i.is_loopback())
+            .map(|i| {
+                let (ip, prefix) = match &i.addr {
+                    if_addrs::IfAddr::V4(v4) => (IpAddr::V4(v4.ip), prefix_v4(v4.netmask)),
+                    if_addrs::IfAddr::V6(v6) => (IpAddr::V6(v6.ip), prefix_v6(v6.netmask)),
+                };
+                Seen { tunnel: i.is_p2p(), name: i.name, ip, prefix }
+            })
+            .collect();
+        let container = if std::path::Path::new("/run/.containerenv").exists() {
+            Some(Container::Podman)
+        } else if std::path::Path::new("/.dockerenv").exists() {
+            Some(Container::Docker)
+        } else {
+            None
+        };
+        Self::of(&interfaces, &on_link_routes(), container)
+    }
+
+    /// The home of a computer with `interfaces` (not loopback) and on-link
+    /// IPv6 `routes`, in a `container` or not.
+    fn of(interfaces: &[Seen], routes: &[OnLink], container: Option<Container>) -> Self {
         let mut subnets = Vec::new();
         let mut own_v4 = Vec::new();
         let mut own = Vec::new();
         let mut bridges = Vec::new();
-        for interface in interfaces.iter().filter(|i| !i.is_loopback()) {
-            own.push(interface.ip());
-            let subnet = match &interface.addr {
-                if_addrs::IfAddr::V4(v4) => {
-                    own_v4.push((v4.ip, prefix_v4(v4.netmask)));
-                    subnet_v4(v4.ip, v4.netmask)
-                }
-                if_addrs::IfAddr::V6(v6) => {
-                    let prefix = prefix_v6(v6.netmask);
-                    on_link_of(v6.ip, prefix, &interface.name, interface.is_p2p(), &routes)
-                        .or_else(|| subnet_v6(v6.ip, prefix))
-                }
+        for interface in interfaces {
+            own.push(interface.ip);
+            if let IpAddr::V4(v4) = interface.ip {
+                own_v4.push((v4, interface.prefix));
+            }
+            // A tunnel's (WireGuard, OpenVPN, PPP) network is where it
+            // sends, the far side's, not a network this computer is on with
+            // the home: its own address alone is the server's.
+            if interface.tunnel {
+                continue;
+            }
+            let subnet = match interface.ip {
+                IpAddr::V4(v4) => subnet_v4(v4, interface.prefix),
+                IpAddr::V6(v6) => on_link_of(v6, interface.prefix, &interface.name, routes)
+                    .or_else(|| subnet_v6(v6, interface.prefix)),
             };
             if let Some(subnet) = subnet {
                 if is_bridge(&interface.name) {
@@ -101,18 +127,38 @@ impl Home {
                 subnets.push(subnet);
             }
         }
-        let docker = std::path::Path::new("/.dockerenv").exists();
-        let podman = std::path::Path::new("/run/.containerenv").exists();
-        Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman), own, bridges }
+        // A container that sees its host's bridges is on the host's
+        // network, not in a bridge network of its own.
+        let hosts = interfaces.iter().any(|i| is_bridge(&i.name));
+        let bridged = container.is_some_and(|c| !hosts && bridged(&own_v4, c == Container::Podman));
+        Self { subnets, bridged, own, bridges }
     }
+}
+
+/// One of this computer's addresses, as its interfaces list it.
+#[derive(Debug, Clone)]
+struct Seen {
+    /// Its interface's name.
+    name: String,
+    ip: IpAddr,
+    /// Its network's prefix length.
+    prefix: u8,
+    /// Whether its interface is a tunnel: point-to-point.
+    tunnel: bool,
+}
+
+/// What the server runs in, when it's a container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Container {
+    Docker,
+    Podman,
 }
 
 /// The network of an interface's private IPv4 address, as the home's: none
 /// for a public one, and one wider than its private block (10.0.0.0/8,
 /// 172.16.0.0/12, 192.168.0.0/16) narrowed to it, as an interface that
 /// gives no netmask reads as /0 and would hold every address.
-fn subnet_v4(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Subnet> {
-    let prefix = prefix_v4(netmask);
+fn subnet_v4(ip: Ipv4Addr, prefix: u8) -> Option<Subnet> {
     let block = match ip.octets() {
         [10, ..] => 8,
         [172, b, ..] if (b & 0xf0) == 16 => 12,
@@ -126,8 +172,8 @@ fn subnet_v4(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Subnet> {
 /// home's: none for a link-local or Tailscale one, or one wider than a
 /// site's /48, which is a provider's (or no netmask at all).
 fn subnet_v6(ip: Ipv6Addr, prefix: u8) -> Option<Subnet> {
-    let link_local = (ip.segments()[0] & 0xffc0) == 0xfe80;
-    (!link_local && !tailscale_v6(ip) && prefix >= 48).then_some(Subnet { address: IpAddr::V6(ip), prefix })
+    let link_local = addresses::link_local_v6(ip);
+    (!link_local && !addresses::tailscale_v6(ip) && prefix >= 48).then_some(Subnet { address: IpAddr::V6(ip), prefix })
 }
 
 /// An on-link IPv6 route: a network its interface reaches directly, as a
@@ -180,14 +226,10 @@ fn on_link_v6(table: &str) -> Vec<OnLink> {
 /// wider than the address's own `prefix`, as a home handing out addresses
 /// by DHCPv6 gives each a /128 and advertises its /64 as on-link. Only a
 /// route on the same interface that holds the address counts, so a VPN's
-/// routes to other networks never make them home, nor a `tunnel`'s
-/// (WireGuard, PPP), whose routes are where it sends, not a network it's
-/// on; none wider than a LAN's /64; and no
-/// link-local or Tailscale one, as with `subnet_v6`.
-fn on_link_of(ip: Ipv6Addr, prefix: u8, interface: &str, tunnel: bool, routes: &[OnLink]) -> Option<Subnet> {
-    if tunnel {
-        return None;
-    }
+/// routes to other networks never make them home (a tunnel's interface
+/// isn't asked: it has no home network); none wider than a LAN's /64; and
+/// no link-local or Tailscale one, as with `subnet_v6`.
+fn on_link_of(ip: Ipv6Addr, prefix: u8, interface: &str, routes: &[OnLink]) -> Option<Subnet> {
     routes
         .iter()
         .filter(|route| {
@@ -213,16 +255,16 @@ fn is_bridge(name: &str) -> bool {
 
 /// Whether `own` (not loopback, each with its prefix) are all a bridge
 /// network's, as a container's are: Docker's, from its default bridge
-/// pools (172.16.0.0/12, and 192.168.0.0/16 cut into /20s, which a network
-/// it makes may take; pools an owner moves elsewhere aren't known), or, in
-/// Podman, its own (10.88.0.0/16, and 10.89.0.0/16 for networks it makes).
-/// A 192.168 network of another size is a home's, as a container on the
-/// home's network (the host's, or macvlan) has.
+/// pools (172.17.0.0/16 to 172.31.0.0/16, and 192.168.0.0/16 cut into
+/// /20s, which a network it makes may take; pools an owner moves elsewhere
+/// aren't known), or, in Podman, its own (10.88.0.0/16, and 10.89.0.0/16
+/// for networks it makes). A network of another size there is a home's,
+/// as a container on the home's network (the host's, or macvlan) has.
 fn bridged(own: &[(Ipv4Addr, u8)], podman: bool) -> bool {
     !own.is_empty()
         && own.iter().all(|&(ip, prefix)| {
             let [a, b, ..] = ip.octets();
-            (a == 172 && (b & 0xf0) == 16)
+            (a == 172 && (17..=31).contains(&b) && prefix == 16)
                 || (a == 192 && b == 168 && prefix == 20)
                 || (podman && a == 10 && (b == 88 || b == 89))
         })
@@ -236,29 +278,12 @@ fn prefix_v6(mask: Ipv6Addr) -> u8 {
     u8::try_from(u128::from(mask).leading_ones()).unwrap_or(128)
 }
 
-fn tailscale_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    a == 100 && (64..128).contains(&b)
-}
-
-fn tailscale_v6(ip: Ipv6Addr) -> bool {
-    let s = ip.segments();
-    s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0
-}
-
 /// Whether `ip` is a local network's (private, unique-local, link-local)
 /// or this computer's loopback: home whatever the server's networks, as a
 /// player through a proxy the owner hasn't named, or a container's address
-/// translation, looks (remote.md#named-proxies).
-pub fn local(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
-        IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
-        }
-    }
-}
+/// translation, looks (remote.md#named-proxies). The rule Quick Connect
+/// shares (`addresses::local`).
+pub use addresses::local;
 
 /// Whether a player at `ip` is at home, for a server on `home`: a local
 /// network's address, or one places calls home (the server's own networks,
@@ -277,13 +302,8 @@ pub fn at_home(ip: IpAddr, home: &Home) -> bool {
 /// Which network `ip` is on, for a server on `home`.
 pub fn network(ip: IpAddr, home: &Home) -> Network {
     let ip = ip.to_canonical();
-    let (link_local, loopback, tailscale, private) = match ip {
-        IpAddr::V4(v4) => (v4.is_link_local(), v4.is_loopback(), tailscale_v4(v4), v4.is_private()),
-        IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            ((first & 0xffc0) == 0xfe80, v6.is_loopback(), tailscale_v6(v6), (first & 0xfe00) == 0xfc00)
-        }
-    };
+    let (link_local, loopback, tailscale, private) =
+        (addresses::link_local(ip), ip.is_loopback(), addresses::tailscale(ip), addresses::private(ip));
     // This computer: loopback, or one of its own addresses (its Tailscale
     // or public one, reached from the computer itself).
     if loopback || link_local || home.is_own(ip) {
@@ -421,6 +441,46 @@ mod tests {
         assert!(!bridged(&[at("192.168.16.2", 20), at("192.168.1.40", 24)], false), "and both");
     }
 
+    fn seen(name: &str, a: &str, prefix: u8, tunnel: bool) -> Seen {
+        Seen { name: name.to_owned(), ip: ip(a), prefix, tunnel }
+    }
+
+    #[test]
+    fn a_tunnels_network_isnt_home_its_own_address_is() {
+        let interfaces = [
+            seen("eth0", "192.168.1.10", 24, false),
+            seen("wg0", "10.8.0.2", 24, true),
+            seen("wg0", "2001:db8:8::2", 64, true),
+        ];
+        let routes = [OnLink { interface: "wg0".to_owned(), network: "2001:db8:8::".parse().unwrap(), prefix: 64 }];
+        let home = Home::of(&interfaces, &routes, None);
+        assert_eq!(home.subnets, vec![Subnet { address: ip("192.168.1.10"), prefix: 24 }]);
+        assert!(home.is_own(ip("10.8.0.2")) && home.is_own(ip("2001:db8:8::2")));
+        assert_eq!(network(ip("10.8.0.3"), &home), Network::Private, "another on the tunnel");
+        assert!(!at_home(ip("2001:db8:8::3"), &home), "its global IPv6 prefix too");
+    }
+
+    #[test]
+    fn a_container_that_sees_its_hosts_bridges_is_on_the_hosts_network() {
+        // The host's /20 home beside Docker's bridge, with the host's network.
+        let host = [seen("docker0", "172.17.0.1", 16, false), seen("eth0", "192.168.0.5", 20, false)];
+        assert!(!Home::of(&host, &[], Some(Container::Docker)).bridged);
+        // A bridge network of its own: one `eth0` in Docker's pools.
+        let own = [seen("eth0", "192.168.16.2", 20, false)];
+        assert!(Home::of(&own, &[], Some(Container::Docker)).bridged);
+        assert!(!Home::of(&own, &[], None).bridged, "not in a container");
+        assert!(Home::of(&[seen("eth0", "10.88.0.5", 16, false)], &[], Some(Container::Podman)).bridged);
+    }
+
+    #[test]
+    fn a_172_network_is_a_bridge_only_as_dockers_pools_cut_it() {
+        assert!(bridged(&[at("172.17.0.2", 16)], false), "the default bridge");
+        assert!(bridged(&[at("172.31.0.2", 16)], false), "the pools' last");
+        assert!(!bridged(&[at("172.16.5.2", 24)], false), "a home's /24 there");
+        assert!(!bridged(&[at("172.20.0.2", 14)], false), "a /14");
+        assert!(!bridged(&[at("172.16.0.2", 16)], false), "172.16.0.0/16 isn't in the pools");
+    }
+
     #[test]
     fn on_link_routes_are_read_from_the_routing_table() {
         // `/proc/net/ipv6_route`: a router's /64 on eth0, the default
@@ -454,17 +514,16 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         };
         let routes = [route("2001:db8:1::", 64, "eth0"), route("2001:db8:2::", 64, "wg0"), route("fe80::", 64, "eth0")];
         let dhcp = "2001:db8:1::10".parse().unwrap();
-        let held = |interface: &str| on_link_of(dhcp, 128, interface, false, &routes).map(|s| s.prefix);
+        let held = |interface: &str| on_link_of(dhcp, 128, interface, &routes).map(|s| s.prefix);
         assert_eq!(held("eth0"), Some(64), "DHCPv6's /128 takes the router's /64");
         assert_eq!(held("wg0"), None, "a route on another interface never counts");
-        assert_eq!(on_link_of(dhcp, 128, "eth0", true, &routes), None, "nor a tunnel's");
-        assert_eq!(on_link_of(dhcp, 64, "eth0", false, &routes), None, "no wider than the address's own");
-        assert_eq!(on_link_of("2001:db8:9::10".parse().unwrap(), 128, "eth0", false, &routes), None, "not its network");
-        assert_eq!(on_link_of("fe80::10".parse().unwrap(), 128, "eth0", false, &routes), None, "link-local");
-        assert_eq!(on_link_of(dhcp, 128, "eth0", false, &[route("2001:db8::", 56, "eth0")]), None, "wider than a LAN");
+        assert_eq!(on_link_of(dhcp, 64, "eth0", &routes), None, "no wider than the address's own");
+        assert_eq!(on_link_of("2001:db8:9::10".parse().unwrap(), 128, "eth0", &routes), None, "not its network");
+        assert_eq!(on_link_of("fe80::10".parse().unwrap(), 128, "eth0", &routes), None, "link-local");
+        assert_eq!(on_link_of(dhcp, 128, "eth0", &[route("2001:db8::", 56, "eth0")]), None, "wider than a LAN");
         // On the home's /56, the /64 the router advertises is still taken.
         let both = [route("2001:db8::", 56, "eth0"), route("2001:db8:1::", 64, "eth0")];
-        assert_eq!(on_link_of(dhcp, 128, "eth0", false, &both).map(|s| s.prefix), Some(64));
+        assert_eq!(on_link_of(dhcp, 128, "eth0", &both).map(|s| s.prefix), Some(64));
     }
 
     #[test]
@@ -476,7 +535,7 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
 
     #[test]
     fn an_interfaces_network_is_no_wider_than_its_private_block_or_a_site() {
-        let v4 = |a: &str, m: &str| subnet_v4(a.parse().unwrap(), m.parse().unwrap()).map(|s| s.prefix);
+        let v4 = |a: &str, m: &str| subnet_v4(a.parse().unwrap(), prefix_v4(m.parse().unwrap())).map(|s| s.prefix);
         assert_eq!(v4("192.168.1.10", "255.255.255.0"), Some(24));
         assert_eq!(v4("10.1.2.3", "255.0.0.0"), Some(8));
         assert_eq!(v4("172.17.0.2", "255.240.0.0"), Some(12));

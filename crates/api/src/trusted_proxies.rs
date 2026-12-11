@@ -212,7 +212,7 @@ fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
 fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap) -> Option<IpAddr> {
     let own = client
         .address
-        .filter(|ip| client.via.is_none() && proxies::nearby(*ip) && proxies::forwards(headers))
+        .filter(|ip| client.via.is_none() && proxies.nearby(*ip) && proxies::forwards(headers))
         .filter(|ip| !proxies.trusted().contains(*ip));
     own.or_else(|| proxies.noticed())
 }
