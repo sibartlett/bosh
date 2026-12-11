@@ -192,7 +192,9 @@ pub(crate) async fn subscribe(
         p256dh: body.subscription.keys.p256dh,
         auth: body.subscription.keys.auth,
     };
-    match push.subscribe(viewer.profile, body.device, &devices, &subscription).await {
+    // It ends with this sign-in (notifications.md#downloads-by-web-push).
+    let session = state.auth.session(&headers).await;
+    match push.subscribe(viewer.profile, body.device, session, &devices, &subscription).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(&err),
     }

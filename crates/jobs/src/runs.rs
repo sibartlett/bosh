@@ -151,7 +151,8 @@ pub(crate) struct Report {
     pub summary: Option<String>,
     pub stopped_for: Option<StopWhy>,
     pub nothing: bool,
-    /// What it waits for, if it ends [`Done::Held`](crate::Done::Held).
+    /// What it waits for, if it ends [`Done::Held`](crate::Done::Held) or
+    /// [`Done::HeldInClass`](crate::Done::HeldInClass).
     pub waiting_for: Option<String>,
     /// The items it named, in the order it named them: [`ITEMS_KEPT`] of
     /// those done and of those that failed, at most.

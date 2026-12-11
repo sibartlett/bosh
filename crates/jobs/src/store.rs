@@ -13,6 +13,7 @@ pub(crate) struct Waiting {
     pub subject: String,
     pub class: Class,
     pub soon: bool,
+    pub held: bool,
     pub attempts: u32,
     /// It waits to give up ([`crate::Handler::gave_up`]), not to run.
     pub giving_up: bool,
@@ -103,6 +104,8 @@ pub(crate) async fn queue(
         "INSERT INTO jobs (id, kind, subject, class, soon, queued, class_since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
          ON CONFLICT (kind, subject) DO UPDATE SET
              again = CASE WHEN running = 1 THEN 1 ELSE again END,
+             held = CASE WHEN excluded.class < class OR excluded.class = 1 OR (running = 0 AND giving_up > 0)
+                 THEN 0 ELSE held END,
              attempts = CASE WHEN running = 0 AND giving_up > 0 THEN 0 ELSE attempts END,
              last_error = CASE WHEN running = 0 AND giving_up > 0 THEN NULL ELSE last_error END,
              checkpoint = CASE WHEN running = 0 AND giving_up > 0 THEN NULL ELSE checkpoint END,
@@ -244,7 +247,7 @@ pub(crate) async fn age(db: &Db, now: i64, new_before: i64, upkeep_before: i64) 
 /// from `offset`.
 pub(crate) async fn waiting(db: &Db, now: i64, kinds: &str, limit: i64, offset: i64) -> Result<Vec<Waiting>, DbError> {
     let rows = sqlx::query!(
-        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, attempts, giving_up FROM jobs
+        r#"SELECT id AS "id: Uuid", kind, subject, class, soon, held, attempts, giving_up FROM jobs
            WHERE running = 0 AND not_before <= ?1
                AND kind IN (SELECT value FROM json_each(?2))
                AND kind NOT IN (SELECT kind FROM job_kinds_paused)
@@ -264,6 +267,7 @@ pub(crate) async fn waiting(db: &Db, now: i64, kinds: &str, limit: i64, offset: 
             subject: r.subject,
             class: class(r.class),
             soon: r.soon != 0,
+            held: r.held != 0,
             attempts: count(r.attempts),
             giving_up: r.giving_up > 0,
         })
@@ -300,7 +304,7 @@ pub(crate) async fn mark_running(db: &Db, ids: &[(Uuid, bool)]) -> Result<Vec<(U
     let mut marked = Vec::with_capacity(ids.len());
     for (id, giving_up) in ids {
         let row = sqlx::query!(
-            "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0 AND (giving_up > 0) = ?2
+            "UPDATE jobs SET running = 1, hurried = 0, held = 0 WHERE id = ?1 AND running = 0 AND (giving_up > 0) = ?2
              RETURNING checkpoint, giving_up, last_error",
             id,
             giving_up
@@ -374,6 +378,30 @@ pub(crate) async fn gave_way(db: &Db, id: Uuid, not_before: i64) -> Result<(), D
          WHERE id = ?1",
         id,
         not_before,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A job held keeping its class ([`Done::HeldInClass`](crate::Done::HeldInClass)):
+/// [`gave_way`], and held, so it asks no running job to stop for it, unless
+/// queued again or hurried meanwhile; later, a hold ends where its wait
+/// does, hurried ([`hurry`]) or queued again to run at once ([`queue`]).
+/// Its class's age starts again at `now`, so a hold that goes on doesn't
+/// raise it.
+pub(crate) async fn held_in_class(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 OR hurried = 1 THEN 0 ELSE ?2 END,
+             held = CASE WHEN again = 1 OR hurried = 1 THEN 0 ELSE 1 END,
+             class_since = CASE WHEN again = 1 OR hurried = 1 THEN class_since ELSE ?3 END,
+             again = 0, hurried = 0, attempts = 0, last_error = NULL
+         WHERE id = ?1",
+        id,
+        not_before,
+        now,
     )
     .execute(&mut *tx)
     .await?;
@@ -475,7 +503,7 @@ pub(crate) async fn run_now(db: &Db, id: Uuid, now: i64) -> Result<Option<(Strin
 pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<Vec<String>, DbError> {
     let mut tx = db.write().await?;
     let done = sqlx::query_scalar!(
-        "UPDATE jobs SET not_before = 0
+        "UPDATE jobs SET not_before = 0, held = 0
          WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0
              AND giving_up = 0
          RETURNING subject",

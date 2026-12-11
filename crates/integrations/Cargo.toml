@@ -9,18 +9,16 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
-chacha20poly1305.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
-hkdf.workspace = true
 jobs.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 schemars.workspace = true
+seal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }

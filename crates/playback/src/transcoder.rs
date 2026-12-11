@@ -7,13 +7,16 @@ use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use bytes::Bytes;
+use integrations::Connections;
 use reqwest::{StatusCode, Url};
+use sources_api::{Locator, Reader, SourceError, SourcePath};
 use tokio::sync::watch;
 use transcoder_api::{
     API_VERSION, ConversionStatus, ErrorBody, HoldRequest, JobCreated, JobRequest, KeyframesRequest, LiveCreated,
     LiveRequest, LiveStatus, MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SubtitleRequest, TranscoderInfo,
     TrickplayInfo, TrickplayProgress, TrickplayRequest,
 };
+use uuid::Uuid;
 
 /// How long the transcoder may take to take a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -668,4 +671,31 @@ impl Transcoders {
     pub fn set(&self, transcoder: Option<Transcoder>) {
         self.current.send_replace(transcoder);
     }
+}
+
+/// Why a source's file can't be located for the transcoder.
+#[derive(Debug)]
+pub(crate) enum Unlocated {
+    /// Its connection isn't open now.
+    Closed,
+    /// Its connection isn't a source, or its root or path can't be used.
+    Unusable,
+    /// The source's own answer: the file gone (`NotFound`), the source
+    /// offline, or another error.
+    Source(SourceError),
+}
+
+/// Where the transcoder reads the file at `path` under `root` of
+/// connection `connection`: its path where its source has one, or an
+/// address.
+pub(crate) async fn locate(
+    connections: &Connections,
+    connection: Uuid,
+    root: &str,
+    path: &str,
+) -> Result<Locator, Unlocated> {
+    let open = connections.get(connection).ok_or(Unlocated::Closed)?;
+    let backend = sources_api::source_of(open.as_ref()).ok_or(Unlocated::Unusable)?;
+    let (Ok(source), Ok(path)) = (backend.at(root), SourcePath::new(path)) else { return Err(Unlocated::Unusable) };
+    source.locate(&path, Reader::Transcoder).await.map_err(Unlocated::Source)
 }

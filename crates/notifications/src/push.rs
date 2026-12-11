@@ -26,8 +26,13 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::seal::{SealKey, Sealed, TopicKey};
+use seal::{Sealed, Sealer};
 
+use crate::topic::TopicKey;
+
+/// What the key web push's secrets are sealed with is derived for: a
+/// new purpose, or a new way of sealing, gets a new name.
+const PURPOSE: &[u8] = b"bosh notifications: web push, XChaCha20-Poly1305, v1";
 /// Push subscriptions a profile may have: one a device (notifications.md#limits).
 pub const PER_PROFILE: i64 = 10;
 /// The longest endpoint taken: push services' are a few hundred characters.
@@ -257,7 +262,7 @@ pub struct Push {
 struct Inner {
     context: Context,
     db: Db,
-    seal: SealKey,
+    seal: Sealer,
     topics: TopicKey,
     transport: Arc<dyn Transport>,
     hosts: Hosts,
@@ -285,7 +290,7 @@ impl Push {
             inner: Arc::new(Inner {
                 context,
                 db,
-                seal: SealKey::derive(secret_key),
+                seal: Sealer::derive(secret_key, PURPOSE),
                 topics: TopicKey::derive(secret_key),
                 transport,
                 hosts,
@@ -297,6 +302,14 @@ impl Push {
 
     fn now(&self) -> i64 {
         self.inner.context.now_ms()
+    }
+
+    /// A session still holds if it was used since the first and began
+    /// since the second (`accounts::SESSION_IDLE`, `SESSION_AT_MOST`).
+    fn sessions_from(&self) -> (i64, i64) {
+        let ms = |d: std::time::Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
+        let now = self.now();
+        (now.saturating_sub(ms(accounts::SESSION_IDLE)), now.saturating_sub(ms(accounts::SESSION_AT_MOST)))
     }
 
     /// The server's VAPID key pair: made at first need, and kept.
@@ -371,6 +384,7 @@ impl Push {
         &self,
         profile: Uuid,
         device: Uuid,
+        session: Option<Uuid>,
         devices: &[Uuid],
         subscription: &Subscription,
     ) -> Result<(), PushError> {
@@ -378,17 +392,26 @@ impl Push {
         let plain = Zeroizing::new(serde_json::to_vec(subscription).unwrap_or_default());
         let sealed = self.inner.seal.seal(self.inner.context.random(), &bound_to(profile, device), &plain);
         let now = self.now();
+        let (idle_since, began_after) = self.sessions_from();
         let mut tx = self.inner.db.write().await?;
-        let others = sqlx::query_scalar!(
-            r#"SELECT device_id AS "device!: Uuid" FROM push_subscriptions WHERE profile_id = ?1 AND device_id <> ?2"#,
+        // Those whose session ended, its row not yet gone, go too: told
+        // nothing ([`Push::all`]), they'd hold a place for nothing.
+        let others = sqlx::query!(
+            r#"SELECT p.device_id AS "device!: Uuid",
+                      p.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id
+                          AND s.last_used >= ?3 AND s.created >= ?4) AS "ended!: bool"
+               FROM push_subscriptions p WHERE p.profile_id = ?1 AND p.device_id <> ?2"#,
             profile,
-            device
+            device,
+            idle_since,
+            began_after
         )
         .fetch_all(&mut *tx)
         .await?;
         let mut kept = 0;
-        for other in others {
-            if devices.contains(&other) {
+        for row in others {
+            let other = row.device;
+            if devices.contains(&other) && !row.ended {
                 kept += 1;
             } else {
                 sqlx::query!("DELETE FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2", profile, other)
@@ -412,14 +435,16 @@ impl Push {
                 .is_some_and(|before| before.endpoint == subscription.endpoint)
         });
         sqlx::query!(
-            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
+            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen, session_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, (SELECT id FROM sessions WHERE id = ?6))
+             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
+                 session_id = excluded.session_id",
             profile,
             device,
             sealed.nonce,
             sealed.sealed,
-            now
+            now,
+            session
         )
         .execute(&mut *tx)
         .await?;
@@ -462,8 +487,10 @@ impl Push {
         Ok(())
     }
 
-    /// `profile` checked in on `device`: what came before isn't told.
-    pub async fn checked_in(&self, profile: Uuid, device: Uuid) -> Result<(), PushError> {
+    /// `profile` checked in on `device`, with `session` where it was
+    /// that profile's own sign-in there: what came before isn't told, and
+    /// its subscription now ends with that session.
+    pub async fn checked_in(&self, profile: Uuid, device: Uuid, session: Option<Uuid>) -> Result<(), PushError> {
         // Most check-ins are of profiles with no subscription there: read
         // first, so they take no write.
         if !self.subscribed(profile, device).await? {
@@ -472,10 +499,13 @@ impl Push {
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
-            "UPDATE push_subscriptions SET seen = ?3 WHERE profile_id = ?1 AND device_id = ?2",
+            "UPDATE push_subscriptions SET seen = ?3,
+                 session_id = IFNULL((SELECT id FROM sessions WHERE id = ?4), session_id)
+             WHERE profile_id = ?1 AND device_id = ?2",
             profile,
             device,
-            now
+            now,
+            session
         )
         .execute(&mut *tx)
         .await?;
@@ -501,12 +531,20 @@ impl Push {
         .is_some())
     }
 
-    /// Every subscription, with what its device was last told.
+    /// Every subscription, with what its device was last told; but those
+    /// whose session has ended and not yet gone (its row goes at a later
+    /// sign-in), as a browser no one is signed in on is told nothing.
     pub async fn all(&self) -> Result<Vec<Subscribed>, PushError> {
+        let (idle_since, began_after) = self.sessions_from();
         Ok(sqlx::query!(
-            r#"SELECT profile_id AS "profile!: Uuid", device_id AS "device!: Uuid", seen,
-                      ready_told, failed_told, sent, nudged
-               FROM push_subscriptions ORDER BY profile_id, device_id"#
+            r#"SELECT p.profile_id AS "profile!: Uuid", p.device_id AS "device!: Uuid", p.seen,
+                      p.ready_told, p.failed_told, p.sent, p.nudged
+               FROM push_subscriptions p
+               WHERE p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id
+                   AND s.last_used >= ?1 AND s.created >= ?2)
+               ORDER BY p.profile_id, p.device_id"#,
+            idle_since,
+            began_after
         )
         .fetch_all(self.inner.db.read())
         .await?

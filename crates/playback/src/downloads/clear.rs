@@ -150,7 +150,7 @@ impl Downloads {
         let unneeded: Vec<Uuid> = sqlx::query_scalar!(
             r#"SELECT f.id AS "id!: Uuid" FROM download_files f WHERE f.kept IS NULL AND NOT EXISTS (
                    SELECT 1 FROM downloads d WHERE d.file_id = f.id
-                       AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))"#
+                       AND d.holds)"#
         )
         .fetch_all(self.db().read())
         .await?;
@@ -347,13 +347,10 @@ impl Downloads {
     /// data folder before its first file; `None` where it can't be read.
     async fn space(&self) -> Option<(u64, u64)> {
         let folder = self.inner.folder.clone();
-        let measure = self.inner.disk.get().cloned();
+        let measure = self.disk_space();
         tokio::task::spawn_blocking(move || {
             let path = folder.ancestors().find(|p| p.exists())?;
-            match measure {
-                Some(measure) => measure(path),
-                None => machine::free_and_total(path),
-            }
+            measure(path)
         })
         .await
         .ok()

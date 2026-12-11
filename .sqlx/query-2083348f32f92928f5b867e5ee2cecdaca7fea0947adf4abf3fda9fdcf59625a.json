@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.device_id AS \"device!: Uuid\", d.profile_id AS \"profile!: Uuid\", p.name AS \"name!: String\",\n                      COUNT(*) AS \"count!: i64\", IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS \"bytes!: i64\"\n               FROM downloads d JOIN profiles p ON p.id = d.profile_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.account_id = ?1 AND (?2 IS NULL OR d.profile_id = ?2) AND d.device_id IS NOT NULL\n                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')\n                      OR (d.state = 'failed' AND d.remove = 1))\n               GROUP BY d.device_id, d.profile_id\n               ORDER BY 1, d.profile_id = ?3 DESC, p.name, d.profile_id",
+  "query": "SELECT d.device_id AS \"device!: Uuid\", d.profile_id AS \"profile!: Uuid\", p.name AS \"name!: String\",\n                      COUNT(*) AS \"count!: i64\", IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS \"bytes!: i64\"\n               FROM downloads d JOIN profiles p ON p.id = d.profile_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.account_id = ?1 AND (?2 IS NULL OR d.profile_id = ?2) AND d.device_id IS NOT NULL\n                 AND (d.holds OR d.state = 'on_device'\n                      OR (d.state = 'failed' AND d.remove = 1))\n               GROUP BY d.device_id, d.profile_id\n               ORDER BY 1, d.profile_id = ?3 DESC, p.name, d.profile_id",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       false
     ]
   },
-  "hash": "f7011a884effd31bec42b33198f57f2553b4deb7273c67b9fc84fafe8fae319a"
+  "hash": "2083348f32f92928f5b867e5ee2cecdaca7fea0947adf4abf3fda9fdcf59625a"
 }

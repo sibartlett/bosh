@@ -78,6 +78,11 @@ impl Handler for Scripted {
             if job.subject.starts_with("yields") {
                 return Ok(Done::GaveWay(Duration::from_secs(60)));
             }
+            if job.subject.starts_with("waits") {
+                job.checkpoint(b"mark").await?;
+                job.waiting_for("disk_space");
+                return Ok(Done::HeldInClass(Duration::from_secs(60)));
+            }
             if job.subject.starts_with("keep") {
                 job.checkpoint(b"mark").await?;
                 return Ok(Done::Held(Duration::from_secs(60)));
@@ -558,6 +563,51 @@ async fn which_jobs_are_due_to_run() {
     // Its wait over.
     s.clock.advance(Duration::from_secs(60));
     assert!(jobs.due("test.step", &subjects).await.unwrap().contains(&"later".to_owned()));
+}
+
+#[tokio::test]
+async fn a_job_held_in_its_class_keeps_its_class_and_checkpoint_and_waits() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "waits", Class::Waiting, false).await.unwrap();
+    until("it ran, and waits", async || {
+        s.handler.log().len() == 2 && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert_eq!((job.class, job.attempts), (Class::Waiting, 0), "someone still waits for it");
+    assert!(job.not_before > 0, "it waits");
+    s.clock.advance(Duration::from_secs(60));
+    jobs.wake();
+    until("it ran again", async || s.handler.log().len() == 4).await;
+    assert_eq!(s.handler.checkpoints.lock().unwrap()["waits"].as_deref(), Some(&b"mark"[..]), "from its checkpoint");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_hold_ends_when_the_job_is_hurried_or_queued_again_at_once() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    let held = async |subject: &str| -> bool {
+        sqlx::query_scalar::<_, i64>("SELECT held FROM jobs WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+            != 0
+    };
+    jobs.queue("test.step", "waits-a", Class::Waiting, false).await.unwrap();
+    jobs.queue("test.step", "waits-b", Class::Waiting, false).await.unwrap();
+    until("both ran, and wait", async || held("waits-a").await && held("waits-b").await).await;
+    running.stop().await;
+    jobs.queue("test.step", "waits-a", Class::Upkeep, false).await.unwrap();
+    assert!(held("waits-a").await, "queued again to wait as it does: still held");
+    jobs.queue("test.step", "waits-a", Class::Waiting, false).await.unwrap();
+    assert!(!held("waits-a").await, "queued again to run at once");
+    jobs.hurry("test.step", Some("waits-b")).await.unwrap();
+    assert!(!held("waits-b").await, "hurried");
 }
 
 #[tokio::test]

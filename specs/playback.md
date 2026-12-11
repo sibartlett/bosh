@@ -1322,7 +1322,12 @@ the native apps. Jellyfin's apps only download files as they are
   show's season or a playlist can be asked for at once, as one download
   per episode. Offered are copies of one part, probed, with video, on
   this server; a copy at an address, of several parts or on another
-  server isn't (yet), and a work takes its newest copy that is.
+  server isn't (yet). A work takes a copy that can be read now, else one
+  to wait for; of those, for a size of the ladder, the smallest that
+  makes it (a download is never larger than its copy), else the largest;
+  for the original, the largest up to 1080p (what it's made at where it
+  can't be copied), of those one whose video is copied as it is, then
+  the smallest. Then the newest.
 - **The original** (`size: "original"`, decided by the owner, #490): the
   copy's video as it is, only the audio converted to stereo AAC, in the
   same MP4, ready in a minute or two where a conversion of the video
@@ -1606,7 +1611,11 @@ the native apps. Jellyfin's apps only download files as they are
     starts only if its file (guessed as above, never more than the copy's
     own size) would leave the disk above that, and a finished one is taken
     only if it does. While it waits, Activity → Tasks says what for
-    (`disk_space`, or `space_for_downloads` for the budget). A file the
+    (`disk_space`, or `space_for_downloads` for the budget), and it keeps
+    its class: a download someone sits waiting for stays in Waiting. It
+    takes the transcoder in its turn, but no running conversion is asked
+    to stop for it, as that wouldn't make room; nor does its class age
+    while it waits. A file the
     disk can't hold even with every other converted file gone would wait
     for good, holding its person's turn: once that has lasted a day, it
     fails (`no_room`), and the person's next goes ahead.

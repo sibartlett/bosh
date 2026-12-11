@@ -45,6 +45,7 @@ proxies = { path = "crates/proxies" }
 playback = { path = "crates/playback" }
 scan = { path = "crates/scan" }
 schedulesdirect = { path = "crates/schedulesdirect" }
+seal = { path = "crates/seal" }
 sources-api = { path = "crates/sources-api" }
 sources-local = { path = "crates/sources-local" }
 targets = { path = "crates/targets" }

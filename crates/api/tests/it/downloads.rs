@@ -64,6 +64,12 @@ impl Auth for ByHeader {
         };
         Box::pin(std::future::ready(Some(viewer)))
     }
+
+    /// `x-session`, a session's id, where it's sent.
+    fn session<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Uuid>> + Send + 'a>> {
+        let session = headers.get("x-session").and_then(|v| v.to_str().ok()).and_then(|v| Uuid::parse_str(v).ok());
+        Box::pin(std::future::ready(session))
+    }
 }
 
 /// A transcoder that converts each file at once, and counts them.
@@ -152,6 +158,11 @@ pub(crate) struct Server {
     pub(crate) clock: Arc<ManualClock>,
     playback: playback::Playback,
     pub(crate) downloads: playback::Downloads,
+}
+
+/// A disk with room for anything, whatever the real one has.
+fn roomy() -> playback::downloads::DiskSpace {
+    Arc::new(|_: &std::path::Path| Some((1_000_000_000_000, 2_000_000_000_000)))
 }
 
 /// A server with one film, an MKV of H.264 at 1080p with English and
@@ -248,6 +259,7 @@ pub(crate) async fn server() -> Server {
     );
     let conversions = dir.path().join("conversions");
     let downloads = playback::Downloads::new(playback.clone(), conversions.clone());
+    downloads.set_disk_space(roomy());
     let jobs = jobs::Jobs::builder(context.clone(), db.clone())
         .handler(downloads.handler())
         .capacity(playback::downloads::TRANSCODER_SLOT, playback::downloads::AT_ONCE)
@@ -277,8 +289,27 @@ impl Server {
         body: Option<Value>,
         range: Option<&str>,
     ) -> Response {
-        let mut request =
+        let request =
             Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-viewer", who);
+        self.send_built(request, body, range).await
+    }
+
+    /// As Sam, signed in with `session`.
+    pub(crate) async fn send_in(&self, session: Uuid, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "web")
+            .header("x-session", session.to_string());
+        self.send_built(request, body, None).await
+    }
+
+    async fn send_built(
+        &self,
+        mut request: axum::http::request::Builder,
+        body: Option<Value>,
+        range: Option<&str>,
+    ) -> Response {
         if let Some(range) = range {
             request = request.header(header::RANGE, range);
         }
@@ -1409,6 +1440,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
 
     // Kept across a restart: the server started again over the same data.
     let again = playback::Downloads::new(s.playback.clone(), s.conversions.clone());
+    again.set_disk_space(roomy());
     again.resume().await.unwrap();
     assert_eq!(again.clear_up().await.unwrap().files, 0);
     assert_eq!(kept(&s).await, 1);

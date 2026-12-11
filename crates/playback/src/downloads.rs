@@ -45,7 +45,7 @@ mod convert;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
 use db::DbError;
@@ -57,6 +57,7 @@ use uuid::Uuid;
 
 use crate::history::PlayRow;
 use crate::language;
+use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::sessions::Playback;
 
 pub use clear::Cleared;
@@ -179,18 +180,32 @@ impl Size {
     }
 }
 
+/// What a download's Original copies as it is: video every browser plays,
+/// H.264 in 8 bits, in SDR, as playback asks of a device
+/// ([`crate::decide::video_copies`]).
+fn original_plays() -> &'static DeviceProfile {
+    static PLAYS: OnceLock<DeviceProfile> = OnceLock::new();
+    PLAYS.get_or_init(|| DeviceProfile {
+        video: vec![VideoDecoder { codec: "h264".into(), max_bit_depth: Some(8), ..VideoDecoder::default() }],
+        ..DeviceProfile::default()
+    })
+}
+
 /// The video's bitrate, in kbit/s, of a copy whose video a download can
 /// copy as it is (playback.md#converted-downloads): one file of `bytes`
 /// (0 where unknown), its video H.264 in 8 bits, SDR, with no picture
 /// subtitle to burn in (the caller's to check). `None` where it can't.
 pub fn original_kbps(media: &MediaInfo, bytes: u64) -> Option<u32> {
     let video = media.video()?;
-    let eight_bits = video.bit_depth.is_none_or(|d| d == 8)
-        && video.pix_fmt.as_deref().is_none_or(|f| matches!(f, "yuv420p" | "yuvj420p"));
+    // 4:2:0, as browsers decode it: the bit depth may be unsaid.
+    let chroma = video.pix_fmt.as_deref().is_none_or(|f| matches!(f, "yuv420p" | "yuvj420p"));
     // A woven or turned picture is made anew (deinterlaced, turned), never
     // copied.
     let as_it_is = video.interlaced != Some(true) && video.rotation_degrees() == 0;
-    if video.codec != "h264" || !eight_bits || video.dynamic_range().is_hdr() || !as_it_is {
+    // SDR only: a Dolby Vision picture on an SDR base layer would keep its
+    // signalling, which playback may follow.
+    let sdr = !video.dynamic_range().is_hdr();
+    if !crate::decide::video_copies(video, media, original_plays()) || !chroma || !as_it_is || !sdr {
         return None;
     }
     let bps = video.bitrate.filter(|b| *b > 0).or_else(|| {
@@ -253,7 +268,8 @@ impl State {
     }
 
     /// Whether it holds something on the server: counted against
-    /// [`PER_PROFILE`], and keeping its file.
+    /// [`PER_PROFILE`], and keeping its file. The `downloads.holds` column
+    /// says the same, for queries.
     pub fn holds(self) -> bool {
         matches!(self, Self::Queued | Self::Converting | Self::Ready | Self::Collecting | Self::Waiting)
     }
@@ -644,8 +660,9 @@ struct Inner {
     /// `conversions/` in the data folder.
     folder: PathBuf,
     jobs: OnceLock<Jobs>,
-    /// How the disk `folder` is on is measured, where not by looking.
-    disk: OnceLock<DiskSpace>,
+    /// How the disk `folder` is on is measured: by looking at it, unless
+    /// replaced.
+    disk: RwLock<DiskSpace>,
     changes: broadcast::Sender<Changed>,
 }
 
@@ -671,7 +688,7 @@ impl Downloads {
                 playback,
                 folder,
                 jobs: OnceLock::new(),
-                disk: OnceLock::new(),
+                disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
                 changes: broadcast::channel(CHANGES_KEPT).0,
             }),
         }
@@ -683,10 +700,16 @@ impl Downloads {
         let _ = self.inner.jobs.set(jobs);
     }
 
-    /// Measures the data folder's disk with `measure` rather than by
-    /// looking at it: for tests, which can't fill a real disk.
+    /// Measures the data folder's disk with `measure` from now on, rather
+    /// than by looking at it: for tests, which can't fill a real disk, nor
+    /// count on one having room.
     pub fn set_disk_space(&self, measure: DiskSpace) {
-        let _ = self.inner.disk.set(measure);
+        *self.inner.disk.write().unwrap_or_else(PoisonError::into_inner) = measure;
+    }
+
+    /// How the data folder's disk is measured now.
+    fn disk_space(&self) -> DiskSpace {
+        self.inner.disk.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The handler of [`DOWNLOADS`] jobs.
@@ -804,7 +827,7 @@ impl Downloads {
             return Err(DownloadError::NotFound);
         }
         tx.commit().await?;
-        self.tell(forgotten.into_iter());
+        self.tell(forgotten);
         Ok(())
     }
 
@@ -928,7 +951,7 @@ impl Downloads {
                FROM downloads d JOIN profiles p ON p.id = d.profile_id
                LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.account_id = ?1 AND (?2 IS NULL OR d.profile_id = ?2) AND d.device_id IS NOT NULL
-                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')
+                 AND (d.holds OR d.state = 'on_device'
                       OR (d.state = 'failed' AND d.remove = 1))
                GROUP BY d.device_id, d.profile_id
                ORDER BY 1, d.profile_id = ?3 DESC, p.name, d.profile_id"#,
@@ -1277,7 +1300,7 @@ impl Downloads {
                LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
                LEFT JOIN download_files f ON f.id = d.file_id
                LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
-               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')
+               WHERE d.holds
                  AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))
                ORDER BY d.asked, d.id
                LIMIT ?2"#,
@@ -1396,7 +1419,7 @@ impl Downloads {
     async fn needed(&self, file: Uuid) -> Result<bool, DbError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT 1 AS "x!: i64" FROM downloads
-               WHERE file_id = ?1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting') LIMIT 1"#,
+               WHERE file_id = ?1 AND holds LIMIT 1"#,
             file
         )
         .fetch_optional(self.db().read())
@@ -1426,7 +1449,7 @@ impl Downloads {
             && sqlx::query!(
                 "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (
                      SELECT 1 FROM downloads WHERE file_id = ?1
-                         AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+                         AND holds)",
                 file,
                 self.now()
             )
@@ -1440,7 +1463,7 @@ impl Downloads {
             sqlx::query!(
                 r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
                        SELECT 1 FROM downloads WHERE file_id = ?1
-                           AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
+                           AND holds)
                    RETURNING subtitles, turn_of AS "turn_of?: Uuid", IFNULL(bytes, 0) AS "bytes!: i64""#,
                 file
             )
@@ -1684,7 +1707,7 @@ impl Downloads {
             r#"SELECT IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS "bytes!: i64"
                FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.account_id = ?1 AND d.profile_id != ?2 AND d.device_id = ?3
-                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')
+                 AND (d.holds OR d.state = 'on_device'
                       OR (d.state = 'failed' AND d.remove = 1))"#,
             account,
             profile,
@@ -1978,7 +2001,8 @@ impl Downloads {
     /// failed on the server since `failed_since`
     /// (notifications.md#downloads-by-web-push). Given once for each of
     /// its account's profiles, as whichever is subscribed there is told:
-    /// a device collects for every profile of its account.
+    /// a device collects for every profile of its account. None of a
+    /// disabled account's.
     pub async fn waiting_on_devices(&self, failed_since: i64) -> Result<Vec<Waiting>, DbError> {
         let rows = sqlx::query!(
             r#"SELECT p.id AS "profile!: Uuid", v.id AS "device!: Uuid",
@@ -1986,6 +2010,8 @@ impl Downloads {
                FROM downloads d
                JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
                JOIN profiles p ON p.account_id = d.account_id
+               -- A disabled account's devices are told nothing.
+               JOIN accounts a ON a.id = d.account_id AND a.disabled = 0
                LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.remove = 0
                  AND (d.state IN ('queued', 'converting', 'ready', 'collecting')
@@ -2138,12 +2164,9 @@ fn plan(
 ) -> Result<FilePlan, DownloadError> {
     let copy: &CopyToPlay = match copy {
         Some(id) => work.copies.iter().find(|c| c.id == id).ok_or(DownloadError::NotFound)?,
-        None => work
-            .copies
-            .iter()
-            .find(|c| !addressed.contains(&c.id) && offered(c).is_ok())
-            .or(work.copies.first())
-            .ok_or(DownloadError::NotOffered("no_copy"))?,
+        None => {
+            chosen(work, ask.size, addressed).or(work.copies.first()).ok_or(DownloadError::NotOffered("no_copy"))?
+        }
     };
     if addressed.contains(&copy.id) {
         return Err(DownloadError::NotOffered("at_an_address"));
@@ -2187,6 +2210,40 @@ fn plan(
     Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
 }
 
+/// The copy a download of `work` at `size` takes, where none is named,
+/// among those offered for download (playback.md#converted-downloads):
+/// one that can be read now, else one to wait for. For a size of the
+/// ladder, the smallest that makes it (a download is never made larger
+/// than its copy), else the largest; for the original, the largest up to
+/// the ladder's top (what it's made at where it can't be copied), of those
+/// one whose video is copied as it is, then the smallest. Then the newest.
+fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Option<&'a CopyToPlay> {
+    let top = i64::from(Size::P1080.lines().unwrap_or(1080));
+    work.copies
+        .iter()
+        .filter(|c| !addressed.contains(&c.id))
+        .filter_map(|copy| {
+            let media = offered(copy).ok()?;
+            // As `Size::within` sizes it: the probe's, else the scan's.
+            let (video, part) = (media.video(), copy.parts.first());
+            let width = video.and_then(|v| v.width).or(part.and_then(|p| p.width));
+            let height = video.and_then(|v| v.height).or(part.and_then(|p| p.height));
+            let lines = match (width, height) {
+                (Some(width), Some(height)) => height.max(width * 9 / 16),
+                _ => 0,
+            };
+            let rank = match size.lines() {
+                None => (false, -lines.min(top), copy_original_kbps(copy, &media).is_none(), lines),
+                Some(asked) if lines >= i64::from(asked) => (false, lines, false, 0),
+                Some(_) => (true, -lines, false, 0),
+            };
+            Some((copy, (!copy.reachable(), rank)))
+        })
+        // The first of the best: copies come newest first.
+        .min_by_key(|(_, rank)| *rank)
+        .map(|(copy, _)| copy)
+}
+
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing
 /// waiting for them on the server, and those unseen for
 /// [`FORGET_EMPTY_DEVICE_MS`] with no download at all, of `account` or of
@@ -2209,7 +2266,7 @@ async fn forget_devices(
                  AND (?1 IS NULL OR v.account_id = ?1) AND v.id IS NOT ?2 AND v.seen < ?3
                  AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = v.account_id
                      AND d.device_id = v.id
-                     AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')))
+                     AND d.holds))
            RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid""#,
         account,
         keep,
@@ -2222,7 +2279,7 @@ async fn forget_devices(
              AND seen < ?4 AND (seen < ?3 OR (chosen IS NULL AND remove_watched = 0 AND app IS NULL))
              AND NOT EXISTS (SELECT 1 FROM downloads d
                  WHERE d.account_id = download_devices.account_id AND d.device_id = download_devices.id
-                   AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting') OR download_devices.seen >= ?3))",
+                   AND (d.holds OR download_devices.seen >= ?3))",
         account,
         keep,
         unseen,
@@ -2251,7 +2308,7 @@ async fn waiting_again(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, downlo
 async fn held_in(db: &mut sqlx::SqliteConnection, profile: Uuid) -> Result<usize, DbError> {
     let n = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "n!: i64" FROM downloads
-       WHERE profile_id = ?1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')"#,
+       WHERE profile_id = ?1 AND holds"#,
         profile
     )
     .fetch_one(&mut *db)
@@ -2451,6 +2508,87 @@ mod tests {
         // Nor the file's: its size over its length.
         let bytes = 6_675_000_000_u64;
         assert_eq!(original_kbps(&media(unsaid), bytes), Some(10_000));
+    }
+
+    /// A copy of one file, `id`, of video `codec` at `width`×`height`.
+    fn copy(id: u128, codec: &str, width: i64, height: i64, reachable: bool) -> CopyToPlay {
+        let media = MediaInfo {
+            duration_ms: Some(60_000),
+            streams: vec![MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: codec.into(),
+                width: Some(width),
+                height: Some(height),
+                bitrate: Some(5_000_000),
+                ..MediaStream::default()
+            }],
+            ..MediaInfo::default()
+        };
+        let part = catalog::PartToPlay {
+            file: Uuid::from_u128(id),
+            connection: Uuid::nil(),
+            root: "/media".into(),
+            path: format!("{id}.mkv"),
+            size: 1,
+            reachable,
+            container: Some("matroska".into()),
+            width: Some(width),
+            height: Some(height),
+            probe: Some(serde_json::to_string(&media).unwrap()),
+            start: None,
+            end: None,
+            subtitles: Vec::new(),
+        };
+        CopyToPlay {
+            id: Uuid::from_u128(id),
+            edition: None,
+            edition_key: String::new(),
+            duration: Some(60_000),
+            added: 0,
+            parts: vec![part],
+        }
+    }
+
+    #[test]
+    fn a_download_takes_playbacks_choice_of_the_copies_it_can_read() {
+        // Newest first: a 4K HEVC, a 1080p H.264, a 720p H.264.
+        let work = |copies| WorkToPlay {
+            id: Uuid::nil(),
+            kind: "movie".into(),
+            title: "Heat".into(),
+            year: None,
+            original_language: None,
+            copies,
+        };
+        let film = work(vec![
+            copy(1, "hevc", 3840, 2160, true),
+            copy(2, "h264", 1920, 1080, true),
+            copy(3, "h264", 1280, 720, true),
+        ]);
+        let none = HashSet::new();
+        let id = |work: &WorkToPlay, size| chosen(work, size, &none).map(|c| c.id.as_u128());
+        assert_eq!(id(&film, Size::Original), Some(2), "of the largest the ladder makes, one copied as it is");
+        assert_eq!(id(&film, Size::P1080), Some(2), "the smallest that makes the size");
+        assert_eq!(id(&film, Size::P720), Some(3));
+        assert_eq!(id(&film, Size::P360), Some(3));
+        let large = work(vec![copy(1, "hevc", 3840, 2160, true), copy(2, "h264", 1280, 720, true)]);
+        assert_eq!(id(&large, Size::P1080), Some(1), "never one smaller than the size, where one makes it");
+        let small = work(vec![copy(1, "h264", 1280, 720, true), copy(2, "h264", 960, 540, true)]);
+        assert_eq!(id(&small, Size::P1080), Some(1), "else the largest");
+        let rip = work(vec![copy(1, "hevc", 3840, 2160, true), copy(2, "h264", 720, 480, true)]);
+        assert_eq!(id(&rip, Size::Original), Some(1), "not a small copy only because it's copied as it is");
+        let away = work(vec![copy(1, "h264", 1920, 1080, false), copy(2, "h264", 3840, 2160, true)]);
+        assert_eq!(id(&away, Size::P1080), Some(2), "one that can be read now first");
+        assert_eq!(id(&away, Size::Original), Some(2));
+        let both = work(vec![copy(1, "h264", 3840, 2160, true), copy(2, "h264", 1920, 1080, true)]);
+        assert_eq!(id(&both, Size::Original), Some(2), "of those copied as they are, the smallest that's as large");
+        let asleep = work(vec![copy(1, "h264", 1920, 1080, false)]);
+        assert_eq!(id(&asleep, Size::P720), Some(1), "else one that can't, to wait for");
+        let addressed = HashSet::from([Uuid::from_u128(2)]);
+        assert_eq!(chosen(&film, Size::P1080, &addressed).map(|c| c.id.as_u128()), Some(1), "none at an address");
+        let hevc = work(vec![copy(1, "hevc", 1920, 1080, true)]);
+        assert_eq!(id(&hevc, Size::Original), Some(1), "made at a size instead");
     }
 
     #[test]

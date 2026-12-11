@@ -18,7 +18,7 @@ use std::time::Duration;
 use catalog::Access;
 use jobs::{BoxFuture, Claim, Done, Handler, JobCx, JobError};
 use sha2::{Digest, Sha256};
-use sources_api::{Reader, SourceError, SourcePath};
+use sources_api::SourceError;
 use tokio::io::AsyncWriteExt;
 use transcoder_api::{
     AudioCodec, AudioMode, AudioRequest, ConversionState, FileContainer, JobRequest, MediaInfo, OutputRange,
@@ -27,12 +27,16 @@ use transcoder_api::{
 use uuid::Uuid;
 
 use super::clear::{Room, estimate};
-use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, TRANSCODER_SLOT, why};
+use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, State, TRANSCODER_SLOT, why};
 use crate::sidecars;
-use crate::transcoder::{Transcoder, TranscoderError};
+use crate::transcoder::{Transcoder, TranscoderError, Unlocated};
 
 /// How often a conversion is asked how far it has come.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// Looks between two reads of whether its downloads still need it, and
+/// two writes of its progress: about every 6 seconds, as the queue is
+/// shown, rather than at every look.
+const QUEUE_EVERY: u32 = 3;
 /// How long a conversion that gave way waits before it's tried again.
 const GIVE_WAY: Duration = Duration::from_secs(60);
 /// A share of progress worth telling.
@@ -188,73 +192,25 @@ impl Downloads {
             Err(err) => return Err(JobError::retry(err.to_string())),
         };
         let id = status.id;
-        self.converting(file, 0.0).await.map_err(retry)?;
-        let mut told = 0.0;
-        let mut unreachable = 0;
-        let mut looks = 0u32;
-        loop {
-            tokio::time::sleep(LOOK_EVERY).await;
-            if !self.needed(file).await.map_err(retry)? {
-                let _ = transcoder.delete_conversion(&id).await;
-                self.release(file).await.map_err(retry)?;
-                return Ok(Done::Finished);
-            }
-            if job.should_stop() || self.streams_need_it() {
-                let _ = transcoder.delete_conversion(&id).await;
-                self.queued_again(file).await.map_err(retry)?;
-                return Ok(Done::GaveWay(GIVE_WAY));
-            }
-            // The data folder's disk is nearly full: it stops.
-            looks = looks.wrapping_add(1);
-            if looks.is_multiple_of(ROOM_EVERY)
-                && let Some(stopped) = self.unless_room(job, &transcoder, &id, file, 0).await
-            {
-                return stopped;
-            }
-            let status = match transcoder.conversion(&id).await {
-                Ok(status) => {
-                    unreachable = 0;
-                    status
-                }
-                // The transcoder restarted, and forgot it: asked again.
-                Err(TranscoderError::Refused { status: 404, .. }) => {
-                    self.queued_again(file).await.map_err(retry)?;
-                    return Ok(Done::GaveWay(Duration::ZERO));
-                }
-                Err(err) => {
-                    unreachable += 1;
-                    if unreachable >= UNREACHABLE_AT_MOST {
-                        self.queued_again(file).await.map_err(retry)?;
-                        return Err(JobError::retry(err.to_string()));
-                    }
-                    continue;
-                }
-            };
-            match status.state {
-                ConversionState::Queued | ConversionState::Running => {
-                    if status.progress - told >= PROGRESS_STEP {
-                        told = status.progress;
-                        self.converting(file, status.progress.clamp(0.0, 1.0)).await.map_err(retry)?;
-                    }
-                }
-                ConversionState::Done => {
-                    // Taking it mustn't fill the disk: the transcoder's
-                    // copy is often on the same one.
-                    if let Some(stopped) = self.unless_room(job, &transcoder, &id, file, status.size.unwrap_or(0)).await
-                    {
-                        return stopped;
-                    }
-                    break;
-                }
-                ConversionState::Failed => {
-                    let message = status.error.unwrap_or_default();
-                    self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
-                    return Ok(Done::Finished);
-                }
-            }
-        }
-        let taken = self.take(&transcoder, &id, file).await;
+        // Whatever comes of following it, it's never left running in the
+        // transcoder: a database error on the way included.
+        let followed = self.follow(job, &transcoder, &id, file).await;
+        let taken = match followed {
+            Ok(None) => Some(self.take(&transcoder, &id, file).await),
+            _ => None,
+        };
         let _ = transcoder.delete_conversion(&id).await;
+        let taken = match (followed, taken) {
+            (_, Some(taken)) => taken,
+            (Ok(stopped), None) => return Ok(stopped.unwrap_or(Done::Finished)),
+            (Err(err), None) => {
+                // Back in the queue, as one that gave way is.
+                if let Err(again) = self.queued_again(file).await {
+                    tracing::warn!(%file, "a converted download that stopped can't be queued again: {again}");
+                }
+                return Err(err);
+            }
+        };
         let (bytes, chunks) = match taken {
             Ok(taken) => taken,
             Err(err) => {
@@ -269,41 +225,95 @@ impl Downloads {
         Ok(Done::Finished)
     }
 
-    /// While converting: unless the data folder's disk has room for
-    /// `adding` more bytes above nearly full, once kept files go, the
-    /// conversion stops (`Some`, how). One that can't tell stops too, so
-    /// it's never left running in the transcoder.
-    async fn unless_room(
+    /// Follows conversion `id` of `file` until it's done (`None`: its
+    /// file is to be taken) or it stops (`Some`, how). The caller removes
+    /// it from the transcoder, however it ends.
+    async fn follow(
         &self,
         job: &JobCx,
         transcoder: &Transcoder,
         id: &str,
         file: Uuid,
-        adding: u64,
-    ) -> Option<Result<Done, JobError>> {
-        match self.room_for(adding, Room::Low).await {
-            Ok((true, _)) => None,
-            Ok((false, _)) => Some(self.stopped_for_room(job, transcoder, id, file).await),
-            Err(err) => {
-                let _ = transcoder.delete_conversion(id).await;
-                Some(match self.queued_again(file).await {
-                    Ok(()) => Err(retry(err)),
-                    Err(again) => Err(retry(again)),
-                })
+    ) -> Result<Option<Done>, JobError> {
+        self.converting(file, 0.0).await.map_err(retry)?;
+        let mut told = 0.0;
+        let mut unreachable = 0;
+        let mut looks = 0u32;
+        loop {
+            tokio::time::sleep(LOOK_EVERY).await;
+            looks = looks.wrapping_add(1);
+            let queue_look = looks.is_multiple_of(QUEUE_EVERY);
+            if queue_look && self.let_go_unneeded(file).await? {
+                return Ok(Some(Done::Finished));
+            }
+            if job.should_stop() || self.streams_need_it() {
+                self.queued_again(file).await.map_err(retry)?;
+                return Ok(Some(Done::GaveWay(GIVE_WAY)));
+            }
+            // The data folder's disk is nearly full: it stops.
+            if looks.is_multiple_of(ROOM_EVERY) && !self.room_for(0, Room::Low).await.map_err(retry)?.0 {
+                return self.stopped_for_room(job, file).await.map(Some);
+            }
+            let status = match transcoder.conversion(id).await {
+                Ok(status) => {
+                    unreachable = 0;
+                    status
+                }
+                // The transcoder restarted, and forgot it: asked again.
+                Err(TranscoderError::Refused { status: 404, .. }) => {
+                    self.queued_again(file).await.map_err(retry)?;
+                    return Ok(Some(Done::GaveWay(Duration::ZERO)));
+                }
+                Err(err) => {
+                    unreachable += 1;
+                    if unreachable >= UNREACHABLE_AT_MOST {
+                        return Err(JobError::retry(err.to_string()));
+                    }
+                    continue;
+                }
+            };
+            match status.state {
+                ConversionState::Queued | ConversionState::Running => {
+                    if queue_look && status.progress - told >= PROGRESS_STEP {
+                        told = status.progress;
+                        self.converting(file, status.progress.clamp(0.0, 1.0)).await.map_err(retry)?;
+                    }
+                }
+                ConversionState::Done => {
+                    // Not taken for no one.
+                    if self.let_go_unneeded(file).await? {
+                        return Ok(Some(Done::Finished));
+                    }
+                    // Taking it mustn't fill the disk: the transcoder's
+                    // copy is often on the same one.
+                    let adding = status.size.unwrap_or(0);
+                    if !self.room_for(adding, Room::Low).await.map_err(retry)?.0 {
+                        return self.stopped_for_room(job, file).await.map(Some);
+                    }
+                    return Ok(None);
+                }
+                ConversionState::Failed => {
+                    let message = status.error.unwrap_or_default();
+                    self.failed(file, why::CONVERSION, Some(&message)).await.map_err(retry)?;
+                    return Ok(Some(Done::Finished));
+                }
             }
         }
     }
 
-    /// The data folder's disk is nearly full: the conversion stops, its
-    /// file queued again, and waits for room.
-    async fn stopped_for_room(
-        &self,
-        job: &JobCx,
-        transcoder: &Transcoder,
-        id: &str,
-        file: Uuid,
-    ) -> Result<Done, JobError> {
-        let _ = transcoder.delete_conversion(id).await;
+    /// Lets `file` go if no download needs it any more: whether it did.
+    async fn let_go_unneeded(&self, file: Uuid) -> Result<bool, JobError> {
+        if self.needed(file).await.map_err(retry)? {
+            return Ok(false);
+        }
+        self.release(file).await.map_err(retry)?;
+        Ok(true)
+    }
+
+    /// The data folder's disk is nearly full: the conversion stops (the
+    /// caller removes it from the transcoder), its file queued again, and
+    /// waits for room.
+    async fn stopped_for_room(&self, job: &JobCx, file: Uuid) -> Result<Done, JobError> {
         self.queued_again(file).await.map_err(retry)?;
         tracing::warn!(%file, "a converted download stopped: the data folder's disk is nearly full");
         job.summary("Stopped: the data folder's disk is nearly full");
@@ -311,12 +321,13 @@ impl Downloads {
     }
 
     /// The conversion waits for room, `why` (`disk_space`, or
-    /// `space_for_downloads` for the budget), and looks again later: History
+    /// `space_for_downloads` for the budget), and looks again later in its
+    /// class, so a download someone waits for still comes first: History
     /// says what it waits for.
     fn waits(&self, job: &JobCx, file: Uuid, why: &str) -> Done {
         tracing::info!(%file, why, "a converted download waits for room");
         job.waiting_for(why);
-        Done::Held(WAIT_FOR_ROOM)
+        Done::HeldInClass(WAIT_FOR_ROOM)
     }
 
     /// Whether the data folder's disk can't hold a file of about `bytes`
@@ -472,24 +483,16 @@ impl Downloads {
         let copy = work.copies.into_iter().find(|c| c.id == row.copy).ok_or(Unmade::Gone(why::COPY_GONE))?;
         let media = super::offered(&copy).map_err(|_| Unmade::Gone(why::CONVERSION))?;
         let [part] = copy.parts.as_slice() else { return Err(Unmade::Gone(why::CONVERSION)) };
-        let open = self
-            .inner
-            .playback
-            .connections()
-            .get(part.connection)
-            .ok_or_else(|| Unmade::Later("the copy's connection isn't open".into()))?;
-        let backend = sources_api::source_of(open.as_ref()).ok_or(Unmade::Gone(why::CONVERSION))?;
-        let (Ok(source), Ok(path)) = (backend.at(&part.root), SourcePath::new(&part.path)) else {
-            return Err(Unmade::Gone(why::CONVERSION));
+        let connections = self.inner.playback.connections();
+        let locator = match crate::transcoder::locate(connections, part.connection, &part.root, &part.path).await {
+            Ok(locator) => locator,
+            Err(Unlocated::Closed) => return Err(Unmade::Later("the copy's connection isn't open".into())),
+            Err(Unlocated::Unusable) => return Err(Unmade::Gone(why::CONVERSION)),
+            Err(Unlocated::Source(SourceError::NotFound)) => return Err(Unmade::Gone(why::COPY_GONE)),
+            Err(Unlocated::Source(err)) => return Err(Unmade::Later(err.to_string())),
         };
-        match source.locate(&path, Reader::Transcoder).await {
-            Ok(locator) => {
-                let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
-                Ok((input, media, u64::try_from(part.size).unwrap_or(0)))
-            }
-            Err(SourceError::NotFound) => Err(Unmade::Gone(why::COPY_GONE)),
-            Err(err) => Err(Unmade::Later(err.to_string())),
-        }
+        let input = crate::sessions::for_transcoder(locator).ok_or(Unmade::Gone(why::CONVERSION))?;
+        Ok((input, media, u64::try_from(part.size).unwrap_or(0)))
     }
 
     /// Takes a done conversion's file into `conversions/`, hashing each
@@ -570,15 +573,9 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'converting' WHERE file_id = ?1 AND state IN ('queued', 'converting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Converting, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved);
         Ok(())
     }
 
@@ -591,15 +588,9 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'queued' WHERE file_id = ?1 AND state = 'converting'
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Queued, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved);
         Ok(())
     }
 
@@ -642,21 +633,13 @@ impl Downloads {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'ready', ready = ?2
-               WHERE file_id = ?1 AND state IN ('queued', 'converting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file,
-            now
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Ready, now, None).await?;
         tx.commit().await?;
         // Every download let it go meanwhile: it isn't kept.
         if kept == 0 {
             self.remove_files(file, subtitles).await;
         }
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved);
         Ok(())
     }
 
@@ -671,18 +654,9 @@ impl Downloads {
         sqlx::query!("UPDATE download_files SET state = 'failed', error = ?2, progress = 0 WHERE id = ?1", file, why)
             .execute(&mut *tx)
             .await?;
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'failed', error = ?2, ended = ?3
-               WHERE file_id = ?1 AND state IN ('queued', 'converting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file,
-            why,
-            now
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Failed, now, Some(why)).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved);
         Ok(())
     }
 
@@ -710,7 +684,7 @@ impl Downloads {
     }
 
     /// Tells each profile of its downloads that changed.
-    pub(super) fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
+    pub(super) fn tell(&self, moved: impl IntoIterator<Item = (Uuid, Uuid)>) {
         let mut by_profile: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
         for (profile, download) in moved {
             by_profile.entry(profile).or_default().push(download);
@@ -719,6 +693,35 @@ impl Downloads {
             self.changed(profile, downloads);
         }
     }
+}
+
+/// Moves the downloads waiting on `file` (queued or converting) to `to`:
+/// `converting`, `queued` again (those converting), `ready` as of `now`, or
+/// `failed` as of `now`, with `why`. Each moved, as (profile, download),
+/// to be told once the transaction is committed.
+async fn move_downloads(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    file: Uuid,
+    to: State,
+    now: i64,
+    why: Option<&str>,
+) -> Result<Vec<(Uuid, Uuid)>, db::DbError> {
+    let to = to.as_str();
+    let moved = sqlx::query!(
+        r#"UPDATE downloads SET state = ?2,
+               ready = CASE WHEN ?2 = 'ready' THEN ?3 ELSE ready END,
+               ended = CASE WHEN ?2 = 'failed' THEN ?3 ELSE ended END,
+               error = CASE WHEN ?2 = 'failed' THEN ?4 ELSE error END
+           WHERE file_id = ?1 AND (state = 'converting' OR (state = 'queued' AND ?2 <> 'queued'))
+           RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid""#,
+        file,
+        to,
+        now,
+        why
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(moved.into_iter().map(|r| (r.profile, r.id)).collect())
 }
 
 /// Why a file can't be made now.

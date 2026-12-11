@@ -414,15 +414,108 @@ async fn another_profiles_check_in_on_the_same_browser_doesnt_stop_this_ones() {
             auth: json["keys"]["auth"].as_str().unwrap().to_owned(),
         }
     };
-    push.subscribe(robin, SAMS_PHONE, &[SAMS_PHONE], &subscription).await.unwrap();
+    push.subscribe(robin, SAMS_PHONE, None, &[SAMS_PHONE], &subscription).await.unwrap();
     ask(&s, "720p", json!(SAMS_PHONE)).await;
     s.ready("sam").await;
     s.clock.advance(MINUTE / 2);
-    push.checked_in(robin, SAMS_PHONE).await.unwrap();
+    push.checked_in(robin, SAMS_PHONE, None).await.unwrap();
     s.clock.advance(2 * MINUTE);
     assert_eq!(s.api.nudge().await, 1, "Robin's check-in leaves Sam's to tell");
     let pushed = fake.take();
     assert_eq!(pushed[0].message["profile"], crate::downloads::SAM.profile.to_string());
     let tag = pushed[0].message["tag"].as_str().unwrap();
     assert!(tag.ends_with(&crate::downloads::SAM.profile.simple().to_string()), "a tag of Sam's own: {tag}");
+}
+
+/// A session of Sam's, as the sign-in on the phone, last used `at`.
+async fn sams_session(s: &Server, id: Uuid, at: i64) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO sessions (id, token_hash, account_id, profile_id, created, last_used) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+         ON CONFLICT (id) DO UPDATE SET created = ?5, last_used = ?5",
+    )
+    .bind(id)
+    .bind(id.as_bytes().to_vec())
+    .bind(crate::downloads::SAM.account)
+    .bind(crate::downloads::SAM.profile)
+    .bind(at)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn end_session(s: &Server, id: Uuid) {
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM sessions WHERE id = ?1").bind(id).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscription_ends_with_the_sign_in_it_was_made_or_last_checked_in_with() {
+    let (s, fake) = pushing().await;
+    let (first, second) = (Uuid::from_u128(0x51), Uuid::from_u128(0x52));
+    let now = s.context.now_ms();
+    sams_session(&s, first, now).await;
+    sams_session(&s, second, now).await;
+    let body = json!({ "device": SAMS_PHONE, "subscription": fake.subscription(PHONE, 1) });
+    let answer = s.send_in(first, Method::POST, "/api/v1/notifications/push", Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    // Signed in again there: its check-ins are the new sign-in's.
+    let answer = s.send_in(second, Method::GET, &format!("/api/v1/devices/{SAMS_PHONE}/downloads"), None).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    end_session(&s, first).await;
+    assert_eq!(subscribed(&s, "sam", SAMS_PHONE).await["subscribed"], true, "the sign-in before isn't the phone's");
+    // Signed out from Account → Sessions, or expired.
+    end_session(&s, second).await;
+    assert_eq!(subscribed(&s, "sam", SAMS_PHONE).await["subscribed"], false);
+    assert_eq!(subscribed(&s, "sam", SAMS_LAPTOP).await["subscribed"], true, "one made with no session stays");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_browser_whose_sign_in_expired_is_told_nothing_before_the_session_goes() {
+    let (s, fake) = pushing().await;
+    let session = Uuid::from_u128(0x53);
+    let idle = i64::try_from(accounts::SESSION_IDLE.as_millis()).unwrap();
+    sams_session(&s, session, s.context.now_ms() - idle - 60_000).await;
+    let body = json!({ "device": SAMS_PHONE, "subscription": fake.subscription(PHONE, 1) });
+    let answer = s.send_in(session, Method::POST, "/api/v1/notifications/push", Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    ask(&s, "720p", json!(SAMS_PHONE)).await;
+    s.ready("sam").await;
+    s.clock.advance(2 * MINUTE);
+    assert_eq!(s.api.nudge().await, 0, "its session idled out, though its row is still there");
+    sams_session(&s, session, s.context.now_ms()).await;
+    assert_eq!(s.api.nudge().await, 1, "used again, it's told");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscription_whose_sign_in_ended_holds_no_place() {
+    let (s, fake) = pushing().await;
+    let push = notifications::Push::new(
+        s.context.clone(),
+        s.db.clone(),
+        &[9; 32],
+        Arc::new(fake.clone()),
+        notifications::Hosts::only(["push.test"]),
+    );
+    let ended = Uuid::from_u128(0x54);
+    let idle = i64::try_from(accounts::SESSION_IDLE.as_millis()).unwrap();
+    sams_session(&s, ended, s.context.now_ms() - idle - 60_000).await;
+    let devices: Vec<Uuid> =
+        (0..=notifications::push::PER_PROFILE).map(|n| Uuid::from_u128(0x900 + u128::try_from(n).unwrap())).collect();
+    let subscription = |n: usize| {
+        let json = fake.subscription(&format!("https://push.test/{n}"), u8::try_from(n + 10).unwrap());
+        notifications::Subscription {
+            endpoint: json["endpoint"].as_str().unwrap().to_owned(),
+            p256dh: json["keys"]["p256dh"].as_str().unwrap().to_owned(),
+            auth: json["keys"]["auth"].as_str().unwrap().to_owned(),
+        }
+    };
+    let (last, rest) = devices.split_last().unwrap();
+    for (n, device) in rest.iter().enumerate() {
+        push.subscribe(crate::downloads::SAM.profile, *device, Some(ended), &devices, &subscription(n)).await.unwrap();
+    }
+    push.subscribe(crate::downloads::SAM.profile, *last, None, &devices, &subscription(rest.len())).await.unwrap();
+    assert!(!push.subscribed(crate::downloads::SAM.profile, rest[0]).await.unwrap(), "the ended ones went");
 }

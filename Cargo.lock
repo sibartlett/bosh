@@ -640,11 +640,9 @@ dependencies = [
  "axum",
  "bytes",
  "catalog",
- "chacha20poly1305",
  "context",
  "db",
  "futures-util",
- "hkdf",
  "i18n",
  "if-addrs",
  "integrations",
@@ -660,6 +658,7 @@ dependencies = [
  "ring",
  "rustls",
  "scan",
+ "seal",
  "serde_json",
  "sha2",
  "socket2",
@@ -2221,19 +2220,17 @@ name = "integrations"
 version = "0.0.0"
 dependencies = [
  "bytes",
- "chacha20poly1305",
  "context",
  "db",
  "futures-util",
- "hkdf",
  "integrations",
  "jobs",
  "reqwest",
  "rustls",
  "schemars",
+ "seal",
  "serde",
  "serde_json",
- "sha2",
  "sqlx",
  "tempfile",
  "thiserror 2.0.21",
@@ -3485,14 +3482,14 @@ dependencies = [
 name = "notifications"
 version = "0.0.0"
 dependencies = [
+ "accounts",
  "base64 0.22.1",
- "chacha20poly1305",
  "context",
  "db",
- "hkdf",
  "hmac",
  "integrations",
  "p256",
+ "seal",
  "serde",
  "serde_json",
  "sha2",
@@ -4661,6 +4658,17 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "seal"
+version = "0.0.0"
+dependencies = [
+ "chacha20poly1305",
+ "context",
+ "hkdf",
+ "sha2",
+ "zeroize",
+]
 
 [[package]]
 name = "sec1"

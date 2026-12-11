@@ -9,11 +9,9 @@ publish.workspace = true
 
 [dependencies]
 catalog.workspace = true
-chacha20poly1305.workspace = true
 context.workspace = true
 db.workspace = true
 futures-util.workspace = true
-hkdf.workspace = true
 # This computer's network addresses: mDNS asks on each, and a server in a
 # Docker bridge network is told from one on the home network.
 if-addrs = "0.15.0"
@@ -29,6 +27,7 @@ plist = { version = "1.10.4", default-features = false }
 # (already in the tree through rustls).
 ring = "0.17.14"
 rustls.workspace = true
+seal.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 # mDNS's socket: the multicast group sent to on each network.

@@ -1052,8 +1052,12 @@ pub(crate) async fn check_in(
                     tracing::warn!("an account's profiles can't be read for its notifications: {err}");
                     vec![viewer.profile]
                 });
+                // The profile's own subscription here ends with the sign-in
+                // it checked in with.
+                let session = state.auth.session(&headers).await;
                 for profile in profiles {
-                    if let Err(err) = push.checked_in(profile, device).await {
+                    let session = session.filter(|_| profile == viewer.profile);
+                    if let Err(err) = push.checked_in(profile, device, session).await {
                         tracing::warn!("a device's check-in can't be kept for its notifications: {err}");
                     }
                 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", kind, subject, class, soon, attempts, giving_up FROM jobs\n           WHERE running = 0 AND not_before <= ?1\n               AND kind IN (SELECT value FROM json_each(?2))\n               AND kind NOT IN (SELECT kind FROM job_kinds_paused)\n           ORDER BY class, soon DESC, queued, id LIMIT ?3 OFFSET ?4",
+  "query": "SELECT id AS \"id: Uuid\", kind, subject, class, soon, held, attempts, giving_up FROM jobs\n           WHERE running = 0 AND not_before <= ?1\n               AND kind IN (SELECT value FROM json_each(?2))\n               AND kind NOT IN (SELECT kind FROM job_kinds_paused)\n           ORDER BY class, soon DESC, queued, id LIMIT ?3 OFFSET ?4",
   "describe": {
     "columns": [
       {
@@ -59,8 +59,19 @@
         }
       },
       {
-        "name": "attempts",
+        "name": "held",
         "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "held"
+          }
+        }
+      },
+      {
+        "name": "attempts",
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "giving_up",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "1a6f408ff2b191b8979e73dc6591679dc0e179f44764cc9dd386787b70dba9b9"
+  "hash": "d34af67a915a25babe214d936e4a69bf42eb073e23efc093fae55ff84efcc837"
 }

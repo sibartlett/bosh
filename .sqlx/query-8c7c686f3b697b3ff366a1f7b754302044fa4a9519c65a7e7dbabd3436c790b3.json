@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM downloads\n       WHERE profile_id = ?1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM downloads\n       WHERE profile_id = ?1 AND holds",
   "describe": {
     "columns": [
       {
@@ -17,5 +17,5 @@
       false
     ]
   },
-  "hash": "30e988495cbda3cf9c00c6511e85820285b96d84c08ebe2625804d389e53f099"
+  "hash": "8c7c686f3b697b3ff366a1f7b754302044fa4a9519c65a7e7dbabd3436c790b3"
 }

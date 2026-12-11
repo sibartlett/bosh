@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.device_id AS \"device!: Uuid\",\n                      p.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id\n                          AND s.last_used >= ?3 AND s.created >= ?4) AS \"ended!: bool\"\n               FROM push_subscriptions p WHERE p.profile_id = ?1 AND p.device_id <> ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "device!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "push_subscriptions",
+            "name": "device_id"
+          }
+        }
+      },
+      {
+        "name": "ended!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "7490728a3b981c61e82a8f3d322d2f269e0bd0847a1565387c6467568368e89a"
+}

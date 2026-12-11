@@ -420,6 +420,7 @@ interfaces settle before they're split.
 | `jobs` | The queue, its scheduler, retries, resource claims and the bounded CPU pool ([Work and the scheduler](#work-and-the-scheduler)) | `db`; every part queues jobs through it |
 | `context` | What every part is given: the clock, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: every part depends on it |
 | `addresses` | What kind of network an address is on by the address alone: a local network's, this computer's, Tailscale's ([ops.md](ops.md#places-for-addresses)) | Nothing; `places` and `accounts` (Quick Connect) share its local rule |
+| `seal` | Sealing secrets kept in the database with keys derived from `secret.key`, one per purpose, each bound to its row: web push's, connections' and AirPlay pairings' ([ops.md](ops.md#keys)) | `context`; `notifications`, `integrations` and `cast` seal with it |
 | `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api` and `jellyfin` write their words with it |
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |
@@ -584,6 +585,11 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   to ask) runs again after a long wait, keeping its checkpoint, and is
   woken when what it waits for comes; woken while it runs, it doesn't
   wait out the wait its run ends with, as it may have looked too soon.
+  One someone waits for (a download waiting for room) may keep its class
+  instead: it takes what it holds in its turn, but no running job is asked
+  to stop for it, as what it waits for isn't what they hold, and its class
+  doesn't age while it waits. The hold ends where its wait does: hurried,
+  or queued again to run at once.
 - **Restarts**: a running job starts again from its last checkpoint;
   jobs are written so running one twice does no harm.
 - **Results are checked before they're written.** A job that worked
