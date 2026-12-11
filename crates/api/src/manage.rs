@@ -517,45 +517,33 @@ pub(crate) async fn match_work(
         || crate::profile_limits::changing(&state, playback::LimitsChange::Everything),
     );
     let (fixed, changing) = fixed.await;
-    let (fixed, went) = match fixed {
-        Ok(fixed) => fixed,
-        Err(err) => {
-            // Failed once something was written (a show, say, before its
-            // seasons): what was written is told and checked all the same.
-            if let Some(changing) = changing {
-                for library in &libraries {
-                    publish(&state, library.id);
-                }
-                crate::profile_limits::end_what_isnt_seen(&state, changing).await;
-                state.search.refresh();
-            }
-            return fix_failed(&err);
+    // Something was written (all of it, or, failing after the first write,
+    // a show without its seasons, say): its libraries are told, and its
+    // rating may have changed with it, and with it who may see it, now
+    // playing too.
+    if let Some(changing) = changing {
+        for library in &libraries {
+            publish(&state, library.id);
         }
-    };
+        crate::profile_limits::end_what_isnt_seen(&state, changing).await;
+        state.search.refresh();
+    }
     let result = match fixed {
-        Fixed::Matched => MatchResult { work, merged: false, alike: went },
-        Fixed::Merged { into } => MatchResult { work: into, merged: true, alike: went },
-        Fixed::NotFound => return not_found_by_id(&request.provider, wanted),
-        Fixed::KeptApart => {
+        Ok((Fixed::Matched, went)) => MatchResult { work, merged: false, alike: went },
+        Ok((Fixed::Merged { into }, went)) => MatchResult { work: into, merged: true, alike: went },
+        Ok((Fixed::NotFound, _)) => return not_found_by_id(&request.provider, wanted),
+        Ok((Fixed::KeptApart, _)) => {
             return ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response();
         }
-        Fixed::Stale => {
+        Ok((Fixed::Stale, _)) => {
             return ApiError::new(ErrorCode::Conflict, "manage.changedMeanwhile").into_response();
         }
+        Err(err) => return fix_failed(&err),
     };
-    for library in libraries {
-        publish(&state, library.id);
-    }
-    // Its rating may have changed with the match, and with it who may see
-    // it, now playing too.
-    if let Some(changing) = changing {
-        crate::profile_limits::end_what_isnt_seen(&state, changing).await;
-    }
     // Its new pictures and people's photos.
     if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
         tracing::warn!("fetching pictures can't be queued: {err}");
     }
-    state.search.refresh();
     Json(result).into_response()
 }
 

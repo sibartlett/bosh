@@ -1226,10 +1226,7 @@ async fn a_move_brings_the_librarys_care_once() {
     let tv = s.library_named("TV").await;
     // Each library whose ratings and labels it wrote is told, so what
     // plays there is checked against them.
-    let mut told = Vec::new();
-    while let Ok(library) = ratings_written.try_recv() {
-        told.push(library);
-    }
+    let told: Vec<Uuid> = std::iter::from_fn(|| ratings_written.try_recv().ok()).collect();
     assert!(told.contains(&films) && told.contains(&tv), "{told:?}");
 
     // Collections: in Plex's order, the smart one translated, the other

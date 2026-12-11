@@ -241,7 +241,7 @@ pub async fn rematch_with(
     provider_name: &str,
     id: &str,
 ) -> Result<(Fixed, usize), FixError> {
-    rematch_alike(catalog, connections, work, alike, provider_name, id, || ()).await
+    rematch_telling(catalog, connections, work, alike, provider_name, id, || ()).await.0
 }
 
 /// As [`rematch_with`], calling `about_to_write` once what's written is
@@ -260,36 +260,24 @@ pub async fn rematch_telling<T: Send>(
     about_to_write: impl FnOnce() -> T + Send,
 ) -> (Result<(Fixed, usize), FixError>, Option<T>) {
     let mut told = None;
-    let fixed = rematch_alike(catalog, connections, work, alike, provider_name, id, || {
-        told = Some(about_to_write());
-    })
+    let tell = || told = Some(about_to_write());
+    let fixed = async {
+        let (fixed, found) = rematch_one(catalog, connections, work, provider_name, id, tell).await?;
+        let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
+            return Ok((fixed, 0));
+        };
+        let mut went = 0;
+        for &(other, revision) in alike {
+            match catalog.write_metadata(other, revision, found.0, &found.1, true).await {
+                Ok(Written::Matched | Written::Merged { .. }) => went += 1,
+                Ok(Written::KeptApart | Written::Stale) => {}
+                Err(err) => tracing::warn!(%other, "a work named alike can't be matched with the one chosen: {err}"),
+            }
+        }
+        Ok((fixed, went))
+    }
     .await;
     (fixed, told)
-}
-
-/// [`rematch_telling`]'s work.
-async fn rematch_alike(
-    catalog: &Catalog,
-    connections: &Connections,
-    work: Uuid,
-    alike: &[(Uuid, i64)],
-    provider_name: &str,
-    id: &str,
-    about_to_write: impl FnOnce() + Send,
-) -> Result<(Fixed, usize), FixError> {
-    let (fixed, found) = rematch_one(catalog, connections, work, provider_name, id, about_to_write).await?;
-    let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
-        return Ok((fixed, 0));
-    };
-    let mut went = 0;
-    for &(other, revision) in alike {
-        match catalog.write_metadata(other, revision, found.0, &found.1, true).await {
-            Ok(Written::Matched | Written::Merged { .. }) => went += 1,
-            Ok(Written::KeptApart | Written::Stale) => {}
-            Err(err) => tracing::warn!(%other, "a work named alike can't be matched with the one chosen: {err}"),
-        }
-    }
-    Ok((fixed, went))
 }
 
 /// What became of `work`, and, when it became the movie, the provider's
