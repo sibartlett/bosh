@@ -284,6 +284,15 @@ test("languages and subtitles save as they change", async () => {
   expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(3);
 });
 
+/** The one line in a select: how many options come before it. */
+function lineBefore(select: HTMLSelectElement): number {
+  const lines = select.querySelectorAll("hr");
+  expect(lines).toHaveLength(1);
+  return [...select.options].findIndex(
+    (option) => lines[0]!.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
 test("your language names what it is, and audio's and subtitles' own follow it", async () => {
   let now: Record<string, unknown> = simon;
   signedIn(
@@ -304,11 +313,9 @@ test("your language names what it is, and audio's and subtitles' own follow it",
   expect(audio.options[0]?.textContent).toBe("Your language (English)");
   expect(subtitles.options[0]?.textContent).toBe("Your language (English)");
   // A line sets the leading choices apart from the languages.
-  const afterLine = (select: HTMLSelectElement) => select.querySelector("hr")?.nextElementSibling?.textContent;
-  expect(audio.querySelectorAll("hr")).toHaveLength(1);
-  expect(afterLine(audio)).toBe(audio.options[2]?.textContent);
-  expect(subtitles.querySelectorAll("hr")).toHaveLength(1);
-  expect(afterLine(subtitles)).toBe(subtitles.options[1]?.textContent);
+  expect(lineBefore(own)).toBe(1);
+  expect(lineBefore(audio)).toBe(2);
+  expect(lineBefore(subtitles)).toBe(1);
   // In English, Bosh's own, nothing is said of it.
   expect(screen.queryByText("Bosh is shown in")).toBeNull();
   await userEvent.selectOptions(own, "de");
@@ -367,6 +374,7 @@ test("where Bosh isn't in your language, it asks which of its own to show", asyn
     const shown = (await screen.findByLabelText("Show Bosh in")) as HTMLSelectElement;
     // None chosen: the browser's, and English, the one it gives here, as well.
     expect([...shown.options].map((o) => o.textContent)).toEqual(["This browser's (English)", "English", "Deutsch"]);
+    expect(lineBefore(shown)).toBe(1);
     expect(shown.value).toBe("");
     expect(screen.getByText("Bosh isn't in Dutch yet.")).toBeTruthy();
     await userEvent.selectOptions(shown, "de");

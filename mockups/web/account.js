@@ -203,6 +203,7 @@
           ["This browser’s (English)", ...shippedLanguages],
           pr.shownIn,
           `Bosh isn’t in ${missing} yet.`,
+          1,
         );
   };
   // Your language's choices, each in itself, and the one in effect.
@@ -323,7 +324,7 @@
       <section class="pb-section" aria-labelledby="ap-lang-h">
         <div class="pb-head"><h2 id="ap-lang-h">Languages</h2>${saved("lang")}</div>
         <div class="row ap-langs">
-          ${select("ap-language", "Your language", ["The server’s (English)", ...ownLanguages], pr.language, "Bosh uses it wherever you don’t choose otherwise.")}
+          ${select("ap-language", "Your language", ["The server’s (English)", ...ownLanguages], pr.language, "Bosh uses it wherever you don’t choose otherwise.", 1)}
           ${shippedLanguages.includes(inEffect(pr)) ? "" : shownIn(pr)}
           ${select("ap-audio", "Audio", [yours(pr), "The original language", ...ownLanguages], asShown(pr, pr.audio), audioHint(pr.audio), 2)}
         </div>

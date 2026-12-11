@@ -2382,7 +2382,7 @@ Account → Profile → Languages (`index.html#account/profile`), after
 Appearance. Each field saves as it changes, under the section's Saved mark.
 
 - **Your language** first: the server's, named as it is ("The server's
-  (English)"), or a language, each named in itself. Its hint is one line:
+  (English)"), then, after a line, languages, each named in itself. Its hint is one line:
   Bosh uses it wherever you don't choose otherwise.
 - **Where Bosh has no translation for Your language**, beside it, it says
   which it's shown in instead, and comes and goes as Your language
@@ -2391,7 +2391,7 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
   "Bosh is shown in" over "English", with "Bosh isn't in Dutch yet."
   beneath. With more, it's **Show Bosh in**, a select:
   "This browser's (English)" first, each browser's own, a new profile's;
-  then the languages Bosh ships, each in itself; with "Bosh isn't in
+  then, after a line, the languages Bosh ships, each in itself; with "Bosh isn't in
   Dutch yet." beneath.
 - **Audio** next: "Your language (English)" first, the bracket naming the
   language in effect, so it changes with Your language; then The original
@@ -2400,7 +2400,8 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
 - **Subtitles** (Off, When it isn't my language, Always), and, unless
   Off, **Subtitle language**: "Your language (English)" first, as Audio's,
   then, after a line, languages.
-- **The line** is an `<hr>` in the select. Current Chrome, Safari and
+- **The line**, in every list here, sets the choices that follow
+  something apart from the languages. It is an `<hr>` in the select. Current Chrome, Safari and
   Firefox draw it; an older browser leaves it out, and the list reads as
   it did, without a stand-in.
 - The fields sit two to a row (one on phones), in the order above.

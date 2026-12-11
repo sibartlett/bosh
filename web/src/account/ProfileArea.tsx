@@ -257,7 +257,8 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
           label={t("profile.own")}
           hint={t("profile.ownHint")}
           value={shown.language ?? ""}
-          choices={withServers(languages(shown.language), serverLanguage ? ownLanguageName(serverLanguage) : undefined)}
+          leading={withServers([], serverLanguage ? ownLanguageName(serverLanguage) : undefined)}
+          choices={languages(shown.language)}
           error={refused("language")}
           onChange={(value) => save({ language: value || null })}
         />
@@ -267,10 +268,10 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
             label={t("profile.interface")}
             hint={t("profile.interfaceHint", { language: elsewhere })}
             value={supportedLanguage(shown.interface_language) ?? ""}
-            choices={[
+            leading={[
               { value: "", label: t("profile.browsers", { named: ownLanguageName(shownLanguage(null, null)) }) },
-              ...shipped.map((language) => ({ value: language, label: ownLanguageName(language) })),
             ]}
+            choices={shipped.map((language) => ({ value: language, label: ownLanguageName(language) }))}
             error={refused("interface_language")}
             onChange={(value) => save({ interface_language: value || null })}
           />
