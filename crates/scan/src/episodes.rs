@@ -37,6 +37,9 @@ pub struct EpisodeName {
     /// The show's folder, from the location's root; empty for a file that
     /// isn't in one (a flat folder of episodes).
     pub show_folder: String,
+    /// The file's own folder, from the location's root (its season's, or
+    /// the show's); empty at the root.
+    pub folder: String,
     /// The show's title and year, from its folder, else from the file's
     /// name.
     pub show: String,
@@ -150,6 +153,7 @@ pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
     });
     EpisodeName {
         show_folder: show_folder.unwrap_or_default().to_owned(),
+        folder: folders.join("/"),
         show: show.nfc().collect(),
         year,
         tmdb_id,

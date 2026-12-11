@@ -348,6 +348,53 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// Close calls kept before what a work was searched for was kept with
+    /// them: each takes it from its first file's name, as `asked` reads
+    /// one (its title and year), and one settled without the copy's
+    /// runtime by what it comes before (the year, votes, popularity, the
+    /// provider's order) waits to be decided again, as one kept since
+    /// would, once its copy's runtime is known. How many took it; those
+    /// without a file now are left until they have one.
+    pub async fn ask_old_close_calls(
+        &self,
+        asked: impl Fn(&str) -> (String, Option<i64>),
+    ) -> Result<u64, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let rows = sqlx::query!(
+            r#"SELECT c.work_id AS "work!: Uuid", c.settled,
+                      (SELECT f.path FROM copies p JOIN copy_parts cp ON cp.copy_id = p.id
+                       JOIN files f ON f.id = cp.file_id
+                       WHERE p.work_id = c.work_id ORDER BY p.added, p.id, cp.position LIMIT 1) AS path
+               FROM match_close_calls c JOIN works w ON w.id = c.work_id
+               WHERE c.asked_title IS NULL AND w.kind = 'movie'"#
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut taken = 0;
+        for row in rows {
+            let Some(path) = row.path else { continue };
+            let (title, year) = asked(&path);
+            if title.is_empty() {
+                continue;
+            }
+            let revisit = ["year", "votes", "popularity", "order"].contains(&row.settled.as_str());
+            sqlx::query!(
+                "UPDATE match_close_calls SET asked_title = ?2, asked_year = ?3, revisit = ?4 WHERE work_id = ?1",
+                row.work,
+                title,
+                year,
+                revisit
+            )
+            .execute(&mut *tx)
+            .await?;
+            taken += 1;
+        }
+        tx.commit().await?;
+        Ok(taken)
+    }
+}
+
 /// `work`'s close call stays, not decided again; of its candidates, those
 /// among `known` with a runtime take it, and whether it agrees with the
 /// copy's (not whether that ruled them out: what settled it stays).

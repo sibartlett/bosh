@@ -57,6 +57,15 @@ fn movies() -> Vec<FakeMovie> {
         FakeMovie { popularity: 3.0, votes: 300, runtime: 146, ..FakeMovie::new(1_094_473, "The Beast", "2024-02-01") },
         FakeMovie { popularity: 9.0, votes: 900, runtime: 93, ..FakeMovie::new(1_180_221, "Beast", "2024-05-01") },
         FakeMovie { popularity: 1.0, votes: 50, runtime: 101, ..FakeMovie::new(829_402, "Beast", "2016-08-11") },
+        // Mirror Lake (2020): seven namesakes of the same year, the most
+        // voted last in TMDB's order, past the runners-up kept.
+        FakeMovie { popularity: 1.0, votes: 10, runtime: 90, ..FakeMovie::new(9001, "Mirror Lake", "2020-01-01") },
+        FakeMovie { popularity: 1.0, votes: 20, runtime: 90, ..FakeMovie::new(9002, "Mirror Lake", "2020-02-01") },
+        FakeMovie { popularity: 1.0, votes: 5, runtime: 60, ..FakeMovie::new(9003, "Mirror Lake", "2020-03-01") },
+        FakeMovie { popularity: 1.0, votes: 4, runtime: 60, ..FakeMovie::new(9004, "Mirror Lake", "2020-04-01") },
+        FakeMovie { popularity: 1.0, votes: 3, runtime: 60, ..FakeMovie::new(9005, "Mirror Lake", "2020-05-01") },
+        FakeMovie { popularity: 1.0, votes: 2, runtime: 60, ..FakeMovie::new(9006, "Mirror Lake", "2020-06-01") },
+        FakeMovie { popularity: 1.0, votes: 1000, runtime: 120, ..FakeMovie::new(9007, "Mirror Lake", "2020-07-01") },
     ]
 }
 
@@ -430,6 +439,54 @@ async fn a_close_call_no_runtime_agrees_with_stays_with_what_was_learned() {
     let asked = s.fake.requests();
     assert_eq!(s.run().await, Matched::default(), "and it isn't decided again");
     assert_eq!(s.fake.requests(), asked);
+}
+
+#[tokio::test]
+async fn a_match_past_the_runners_up_kept_is_ruled_out_by_the_runtime_all_the_same() {
+    let s = setup().await;
+    let lake = s.add("Mirror Lake", Some(2020), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1);
+    assert_eq!(tmdb_of(&s, lake).await.as_deref(), Some("9007"), "by votes, for now");
+    // Two namesakes have the copy's runtime, and the one matched hasn't:
+    // the most voted of the two is taken over it, though it's past the
+    // runtimes asked for first and the runners-up kept.
+    probed(&s, lake, 90).await;
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.revisited), (1, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, lake).await.as_deref(), Some("9002"));
+    let calls = s.catalog.close_calls(None).await.unwrap();
+    assert_eq!(calls.items[0].call.settled, "votes", "of those whose runtime agrees");
+}
+
+#[tokio::test]
+async fn a_close_call_kept_before_what_was_searched_for_is_decided_again() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1);
+    // As kept before: without what it was searched for, nor to revisit.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE match_close_calls SET asked_title = NULL, asked_year = NULL, revisit = 0")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    probed(&s, wish, 13).await;
+    assert_eq!(s.run().await, Matched::default(), "not decided again as it is");
+
+    // Its file's name read at start: decided again, as one kept since.
+    let names = |path: &str| {
+        assert_eq!(path, "Wish 1.mkv");
+        ("Wish".to_owned(), Some(2023))
+    };
+    assert_eq!(s.catalog.ask_old_close_calls(names).await.unwrap(), 1);
+    assert_eq!(s.catalog.ask_old_close_calls(|_| unreachable!()).await.unwrap(), 0, "once");
+    let matched = s.run().await;
+    assert_eq!((matched.matched, matched.revisited), (1, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"), "the short film, by its runtime");
 }
 
 /// Gives the work's copies a duration, as the probe would.

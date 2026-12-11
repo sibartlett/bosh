@@ -288,6 +288,7 @@ impl Setup {
                 date: None,
                 title: None,
                 show_folder: show.into(),
+                folder: show.into(),
             }),
         };
         let facts = FileFacts { path, size: 1, modified: None, version: None, fingerprint: None };

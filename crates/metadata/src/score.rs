@@ -303,14 +303,14 @@ fn runtime_agrees(candidate: &MovieCandidate, copy: Known<'_>, runtime: &dyn Fn(
     runtime(&candidate.id).map(|minutes| copy.durations.iter().any(|ms| runtime_near(*ms, minutes)))
 }
 
-/// Whether a candidate whose runtime disagrees with the copy's was ruled
-/// out by it, as [`decide`] goes: among those that scored best, only when
-/// another's runtime agrees (when none does, they all go on to the
-/// votes); taken by the title alone ([`by_title`]), always. `agrees` is
-/// asked of every candidate, so it should know the runtimes of those
-/// [`tied`] gives alone, as matching asks for no others.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RuledOut(bool);
+/// Which candidates a runtime that disagrees with the copy's rules out, as
+/// [`decide`] goes: among those that scored best, only when another of them
+/// agrees (when none does, they all go on to the votes); with a year and
+/// none taken by its score, those with the same title, taken by it alone
+/// ([`by_title`]), always. Others weren't told apart by their runtimes, so
+/// one known for them rules nothing out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuledOut(Vec<String>);
 
 impl RuledOut {
     /// For a work titled `title`, of `year`, among `candidates`; `agrees`
@@ -322,14 +322,20 @@ impl RuledOut {
         candidates: &[MovieCandidate],
         agrees: &dyn Fn(&MovieCandidate) -> Option<bool>,
     ) -> Self {
-        let best = scored(title, year, candidates).first().map_or(i64::MIN, |s| s.score);
-        let by_title = year.is_some() && best < TAKE_AT;
-        Self(by_title || candidates.iter().any(|c| agrees(c) == Some(true)))
+        let scored = scored(title, year, candidates);
+        let best = scored.first().map_or(i64::MIN, |s| s.score);
+        let pool: Vec<&MovieCandidate> = if year.is_some() && best < TAKE_AT {
+            same_title(&scored).map(|s| s.candidate).collect()
+        } else {
+            let tied: Vec<&MovieCandidate> = scored.iter().filter(|s| s.score == best).map(|s| s.candidate).collect();
+            if tied.iter().any(|c| agrees(c) == Some(true)) { tied } else { Vec::new() }
+        };
+        Self(pool.into_iter().map(|c| c.id.clone()).collect())
     }
 
-    /// Whether a candidate whose runtime `agrees` so was ruled out.
-    pub fn rules_out(self, agrees: Option<bool>) -> bool {
-        self.0 && agrees == Some(false)
+    /// Whether `candidate`, whose runtime `agrees` so, was ruled out.
+    pub fn rules_out(&self, candidate: &MovieCandidate, agrees: Option<bool>) -> bool {
+        agrees == Some(false) && self.0.contains(&candidate.id)
     }
 }
 
@@ -817,13 +823,33 @@ mod tests {
         let agrees_with = |near: &'static str| move |c: &MovieCandidate| Some(c.id == near);
         // Tied at the top: off is ruled out when another agrees, not when
         // none does.
-        assert!(RuledOut::of("Wish", Some(2023), &wish, &agrees_with("2")).rules_out(Some(false)));
+        let [one, two] = &wish;
+        assert!(RuledOut::of("Wish", Some(2023), &wish, &agrees_with("2")).rules_out(one, Some(false)));
         let none = RuledOut::of("Wish", Some(2023), &wish, &|_| Some(false));
-        assert!(!none.rules_out(Some(false)));
+        assert!(!none.rules_out(one, Some(false)) && !none.rules_out(two, Some(false)));
         // Taken by its title alone: off is always ruled out; unknown never.
         let beast = [rated("1", "Beast", Some(2024), 900, 9.0), rated("2", "Beast", Some(2016), 50, 1.0)];
         let by_title = RuledOut::of("Beast", Some(2026), &beast, &|_| Some(false));
-        assert!(by_title.rules_out(Some(false)));
-        assert!(!by_title.rules_out(None));
+        assert!(by_title.rules_out(&beast[0], Some(false)));
+        assert!(!by_title.rules_out(&beast[0], None));
+    }
+
+    #[test]
+    fn only_those_told_apart_by_their_runtimes_are_ruled_out() {
+        // A namesake a year off scores below the two tied at the top: its
+        // runtime, known or not, took no part.
+        let wish = [
+            rated("1", "Wish", Some(2023), 2400, 4.0),
+            rated("2", "Wish", Some(2023), 3, 5.0),
+            rated("3", "Wish", Some(2022), 10, 1.0),
+        ];
+        let ruling = RuledOut::of("Wish", Some(2023), &wish, &|c| Some(c.id == "2"));
+        assert!(ruling.rules_out(&wish[0], Some(false)));
+        assert!(!ruling.rules_out(&wish[2], Some(false)));
+        // With a year and none taken by its score, only the namesakes.
+        let beast = [rated("1", "Beast", Some(2016), 900, 9.0), rated("2", "Beasts", Some(2026), 50, 1.0)];
+        let by_title = RuledOut::of("Beast", Some(2026), &beast, &|_| Some(false));
+        assert!(by_title.rules_out(&beast[0], Some(false)));
+        assert!(!by_title.rules_out(&beast[1], Some(false)));
     }
 }

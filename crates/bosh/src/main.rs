@@ -410,6 +410,18 @@ fn run_once(
         if let Err(err) = catalog.sort_box_sets().await {
             tracing::error!("box sets' sort names can't be written again: {err}");
         }
+        // Close calls kept before what their works were searched for was:
+        // decided again, as later ones are, once their runtimes are known.
+        let max_year = context::time::max_year(context.clock().now());
+        let asked = |path: &str| {
+            let name = scan::names::parse_movie(path, max_year);
+            (name.title, name.year.map(i64::from))
+        };
+        match catalog.ask_old_close_calls(asked).await {
+            Ok(0) => {}
+            Ok(calls) => tracing::info!(calls, "close calls kept before what was searched for can be decided again"),
+            Err(err) => tracing::error!("close calls kept before what was searched for can't be read: {err}"),
+        }
         // Watched dates ahead of the clock, from before it was put back:
         // they'd hold new plays out of Continue Watching until it caught up.
         match catalog.date_no_mark_ahead().await {

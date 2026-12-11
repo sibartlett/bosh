@@ -315,6 +315,7 @@ async fn titles(lib: &mut Library, size: Size) {
                         season: Some(s),
                         numbers: vec![e],
                         show_folder: name.clone(),
+                        folder: name.clone(),
                         ..EpisodeGuess::default()
                     }),
                 };

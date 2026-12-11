@@ -443,8 +443,16 @@ impl Catalog {
     /// for the work their name says; or, when none of those is the group's,
     /// for a copy of only missing files of the name, which keeps its work. One copy goes to one group;
     /// its files no group has keep their places, a missing one giving its
-    /// place up to a group's file, which takes the place of it.
-    pub async fn regroup(&self, location: Uuid, groups: &[Group]) -> Result<Regrouped, CatalogError> {
+    /// place up to a group's file, which takes the place of it. The content
+    /// ratings the NFOs of the files at `rated` (by path) give are written
+    /// in the same transaction ([`crate::local::nfo_ratings`]), so a title
+    /// placed is never left unrated.
+    pub async fn regroup(
+        &self,
+        location: Uuid,
+        groups: &[Group],
+        rated: &[(&str, &crate::LocalFields)],
+    ) -> Result<Regrouped, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
@@ -717,6 +725,7 @@ impl Catalog {
             // Pictures beside files that came or went count for it.
             local_artwork(&mut tx, &self.context, work).await?;
         }
+        crate::local::nfo_ratings(&mut tx, location, rated, seq).await?;
         tx.commit().await?;
         Ok(done)
     }

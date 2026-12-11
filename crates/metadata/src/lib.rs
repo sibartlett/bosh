@@ -196,8 +196,10 @@ pub struct Matcher {
 
 /// What the provider said of one work.
 enum Outcome {
-    /// The movie, and the close call it was, if it was one.
-    Found(Box<Movie>, Option<CloseCall>),
+    /// The movie, the close call it was, if it was one, and whether the
+    /// copy's runtime ruled out the movie the work is matched to now (one
+    /// decided again; whichever of the candidates it is).
+    Found(Box<Movie>, Option<Box<CloseCall>>, bool),
     Waiting(Vec<MatchCandidate>),
     /// Its candidates tie, and its files are yet to be probed: tried again
     /// at the next run.
@@ -361,11 +363,11 @@ impl Matcher {
                         Some(work) if held.get(&work.id).is_some_and(|(revision, ..)| *revision == work.revision) => {
                             match catalog.copy_lengths(work.id).await {
                                 Ok(lengths) if waits_for_probe(&lengths, now) => (n, Ok(Outcome::Later)),
-                                Ok(_) => (n, identify(provider, catalog, work, language, now).await),
+                                Ok(_) => (n, identify(provider, catalog, work, None, language, now).await),
                                 Err(err) => (n, Err(err.into())),
                             }
                         }
-                        Some(work) => (n, identify(provider, catalog, work, language, now).await),
+                        Some(work) => (n, identify(provider, catalog, work, None, language, now).await),
                         None => (n, Ok(Outcome::Waiting(Vec::new()))),
                     }
                 })
@@ -390,10 +392,10 @@ impl Matcher {
                     }
                 }
                 match outcome {
-                    Ok(Outcome::Found(movie, close)) => {
+                    Ok(Outcome::Found(movie, close, _)) => {
                         let found = Metadata { language: Some(detail.language.clone()), ..metadata(&movie, country) };
                         let written =
-                            self.catalog.write_match_with(work, provider.provider(), &found, close.as_ref()).await?;
+                            self.catalog.write_match_with(work, provider.provider(), &found, close.as_deref()).await?;
                         match written {
                             Written::Matched => matched.matched += 1,
                             Written::Merged { .. } => matched.merged += 1,
@@ -460,7 +462,11 @@ impl Matcher {
             let now = Now { at: self.context.now_ms(), wait: context::ms(WAIT_FOR_PROBE) };
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..calls.len())
                 .map(|n| async move {
-                    let Some(call) = calls.get(n).filter(|call| call.provider == own && call.chosen.is_some()) else {
+                    let Some((call, chosen)) = calls
+                        .get(n)
+                        .filter(|call| call.provider == own)
+                        .and_then(|call| Some((call, call.chosen.as_deref()?)))
+                    else {
                         return (n, Ok(Outcome::Unreadable));
                     };
                     // Searched for as it was, its ids from the provider
@@ -474,7 +480,7 @@ impl Matcher {
                         revision: call.revision,
                         added: 0,
                     };
-                    (n, identify(provider, catalog, &work, language, now).await)
+                    (n, identify(provider, catalog, &work, Some(chosen), language, now).await)
                 })
                 .buffer_unordered(AT_ONCE)
                 .collect()
@@ -486,13 +492,17 @@ impl Matcher {
                 let same = |movie: &Movie| movie.ids.iter().any(|(p, id)| *p == own && Some(id.as_str()) == chosen);
                 let (work, revision) = (call.work, call.revision);
                 let written = match outcome {
-                    Ok(Outcome::Found(movie, close)) if same(&movie) => {
-                        self.catalog.close_call_rechecked(work, revision, Rechecked::Confirmed(close.as_ref())).await?
+                    Ok(Outcome::Found(movie, close, _)) if same(&movie) => {
+                        self.catalog
+                            .close_call_rechecked(work, revision, Rechecked::Confirmed(close.as_deref()))
+                            .await?
                     }
                     // Another, singled out by the copy's runtime, or taken
                     // over the one matched as the runtime ruled that out: as
                     // matching would have taken it with the runtime known.
-                    Ok(Outcome::Found(movie, Some(close))) if by_runtime(&close, chosen) => {
+                    Ok(Outcome::Found(movie, Some(close), chosen_ruled_out))
+                        if by_runtime(&close, chosen_ruled_out) =>
+                    {
                         let found =
                             Metadata { language: Some(library_language.to_owned()), ..metadata(&movie, country) };
                         let asked = (call.title.as_str(), call.year);
@@ -506,7 +516,7 @@ impl Matcher {
                     // Another, but not for the runtime (the provider's votes
                     // or order moved meanwhile): that's no reason to change
                     // it. What's learned of the runtimes is kept.
-                    Ok(Outcome::Found(_, close)) => {
+                    Ok(Outcome::Found(_, close, _)) => {
                         let known: Vec<MatchCandidate> = close
                             .map(|close| std::iter::once(close.chosen).chain(close.runners_up).collect())
                             .unwrap_or_default();
@@ -647,14 +657,18 @@ pub fn provider_language(language: &str, country: &str) -> String {
 /// won't be read on the next try either: the work waits, and is tried again
 /// later, rather than holding up every work after it. Only what's wrong
 /// with the provider as a whole, or the catalog, fails the run.
+/// Which movie `work` is. `chosen` is the provider's id of the one it's
+/// matched to now, for a close call decided again: its runtime is asked
+/// for whenever it's among those tied.
 async fn identify(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,
     work: &Unmatched,
+    chosen: Option<&str>,
     language: &str,
     now: Now,
 ) -> Result<Outcome, MatchError> {
-    match find(provider, catalog, work, language, now).await {
+    match find(provider, catalog, work, chosen, language, now).await {
         Err(MatchError::Provider(ProviderError::Malformed(why))) => {
             tracing::warn!(work = %work.id, "the provider's answer can't be read: {why}");
             Ok(Outcome::Unreadable)
@@ -667,6 +681,7 @@ async fn find(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,
     work: &Unmatched,
+    chosen: Option<&str>,
     language: &str,
     now: Now,
 ) -> Result<Outcome, MatchError> {
@@ -679,12 +694,12 @@ async fn find(
         (None, Some(imdb)) => Some(provider.find_movie("imdb", imdb).await?),
         (None, None) => None,
     };
-    let (id, close, mut known) = match by_id {
-        Some(Some(id)) => (id, None, HashMap::new()),
+    let (id, close, mut known, chosen_ruled_out) = match by_id {
+        Some(Some(id)) => (id, None, HashMap::new(), false),
         // An id the provider doesn't know waits for the owner.
         Some(None) => return Ok(Outcome::Waiting(Vec::new())),
-        None => match search(provider, catalog, work, language, now).await? {
-            Searched::Found { id, close, known } => (id, close.map(|close| *close), known),
+        None => match search(provider, catalog, work, chosen, language, now).await? {
+            Searched::Found { id, close, known, chosen_ruled_out } => (id, close, known, chosen_ruled_out),
             Searched::Waiting(candidates) => return Ok(Outcome::Waiting(candidates)),
             Searched::Later => return Ok(Outcome::Later),
         },
@@ -695,7 +710,7 @@ async fn find(
         None => provider.movie(&id, language).await?,
     };
     Ok(match movie {
-        Some(movie) => Outcome::Found(Box::new(movie), close),
+        Some(movie) => Outcome::Found(Box::new(movie), close, chosen_ruled_out),
         None => Outcome::Waiting(Vec::new()),
     })
 }
@@ -719,18 +734,19 @@ fn waits_for_probe(lengths: &CopyLengths, now: Now) -> bool {
 }
 
 /// Whether deciding a close call again with the copy's runtime took
-/// another movie for the runtime: settled by it, or over `chosen`, the one
-/// matched, which the runtime ruled out.
-fn by_runtime(close: &CloseCall, chosen: Option<&str>) -> bool {
-    close.settled == score::Settled::Runtime.name()
-        || close.runners_up.iter().any(|c| Some(c.id.as_str()) == chosen && c.ruled_out)
+/// another movie for the runtime: settled by it, or over the one matched,
+/// which the runtime ruled out (`chosen_ruled_out`, known of every
+/// candidate, not only the runners-up kept).
+fn by_runtime(close: &CloseCall, chosen_ruled_out: bool) -> bool {
+    close.settled == score::Settled::Runtime.name() || chosen_ruled_out
 }
 
 /// What a search found.
 enum Searched {
     /// The provider's id of the one to take; the close call it was, if it
-    /// was one; and the movies asked for meanwhile, by id.
-    Found { id: String, close: Option<Box<CloseCall>>, known: HashMap<String, Movie> },
+    /// was one; the movies asked for meanwhile, by id; and whether the
+    /// copy's runtime ruled out the one matched now, decided again.
+    Found { id: String, close: Option<Box<CloseCall>>, known: HashMap<String, Movie>, chosen_ruled_out: bool },
     /// None can be taken: the best candidates.
     Waiting(Vec<MatchCandidate>),
     /// Candidates tie, and the probe is yet to read the copy: later.
@@ -743,11 +759,14 @@ enum Searched {
 /// and candidates that score alike are told apart by the copy's duration
 /// (asking the provider for their runtimes), their votes, popularity and
 /// order. A tie for a work with a file the probe is yet to read, whose copy
-/// arrived within the wait of `now`, waits for the probe.
+/// arrived within the wait of `now`, waits for the probe. `chosen`, the one
+/// a close call decided again is matched to, has its runtime asked for
+/// whenever it's tied, however many are.
 async fn search(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,
     work: &Unmatched,
+    chosen: Option<&str>,
     language: &str,
     now: Now,
 ) -> Result<Searched, MatchError> {
@@ -756,7 +775,12 @@ async fn search(
     let mut candidates = provider.search_movies(&search).await?;
     let unknown = |_: &str| None;
     if let Decision::Take(found) = score::decide(&work.title, year, &candidates, score::Known::default(), &unknown) {
-        return Ok(Searched::Found { id: found.id.clone(), close: None, known: HashMap::new() });
+        return Ok(Searched::Found {
+            id: found.id.clone(),
+            close: None,
+            known: HashMap::new(),
+            chosen_ruled_out: false,
+        });
     }
     // A search by the year misses a release a year off, and the namesakes
     // that make it a close call: once more without it.
@@ -778,7 +802,8 @@ async fn search(
     }
     let durations = lengths.durations;
     if !durations.is_empty() {
-        for candidate in tied.into_iter().take(RUNTIMES_AT_MOST) {
+        let past_the_most = tied.iter().skip(RUNTIMES_AT_MOST).filter(|c| Some(c.id.as_str()) == chosen);
+        for candidate in tied.iter().take(RUNTIMES_AT_MOST).chain(past_the_most) {
             match provider.movie(&candidate.id, language).await {
                 Ok(Some(movie)) => {
                     known.insert(candidate.id.clone(), movie);
@@ -801,7 +826,7 @@ async fn search(
     // out.
     let kept = |s: &score::Scored<'_>| MatchCandidate {
         runtime_agrees: agrees(s.candidate),
-        ruled_out: ruling.rules_out(agrees(s.candidate)),
+        ruled_out: ruling.rules_out(s.candidate, agrees(s.candidate)),
         ..candidate_with(s, runtime(&s.candidate.id))
     };
     let found = match score::decide(&work.title, year, &candidates, copy, &runtime) {
@@ -821,7 +846,8 @@ async fn search(
             return Ok(Searched::Waiting(scored.iter().take(CANDIDATES_KEPT).map(kept).collect()));
         }
     };
-    Ok(Searched::Found { id: found.0, close: found.1, known })
+    let chosen_ruled_out = candidates.iter().any(|c| Some(c.id.as_str()) == chosen && ruling.rules_out(c, agrees(c)));
+    Ok(Searched::Found { id: found.0, close: found.1, known, chosen_ruled_out })
 }
 
 /// A scored candidate, as the catalog keeps it for Needs a match, with its
@@ -1025,24 +1051,16 @@ impl Handler for Matcher {
 mod tests {
     use super::*;
 
-    fn candidate(id: &str, ruled_out: bool) -> MatchCandidate {
-        MatchCandidate { id: id.into(), ruled_out, ..MatchCandidate::default() }
-    }
-
     #[test]
     fn a_close_call_decided_again_takes_another_only_for_the_runtime() {
-        let call = |settled: &str, runners_up: Vec<MatchCandidate>| CloseCall {
-            settled: settled.into(),
-            chosen: candidate("new", false),
-            runners_up,
-            revisit: false,
-        };
-        assert!(by_runtime(&call("runtime", vec![candidate("old", false)]), Some("old")));
-        // The one matched was ruled out by the runtime; another won by votes.
-        assert!(by_runtime(&call("votes", vec![candidate("old", true)]), Some("old")));
+        let call = |settled: &str| CloseCall { settled: settled.into(), ..CloseCall::default() };
+        assert!(by_runtime(&call("runtime"), false));
+        // The one matched was ruled out by the runtime, kept among the
+        // runners-up or not; another won by votes.
+        assert!(by_runtime(&call("votes"), true));
         // The votes moved, and the runtime said nothing of the one matched.
-        assert!(!by_runtime(&call("votes", vec![candidate("old", false)]), Some("old")));
-        assert!(!by_runtime(&call("popularity", vec![candidate("other", true)]), Some("old")));
+        assert!(!by_runtime(&call("votes"), false));
+        assert!(!by_runtime(&call("popularity"), false));
     }
 
     #[test]

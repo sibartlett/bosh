@@ -98,7 +98,7 @@ impl Catalog {
         let work = match (known, &new.guess.episode) {
             (Some(Found::Work(work)), _) => work,
             (Some(Found::Show(show)), Some(episode)) => {
-                let episode = EpisodeGuess { show_folder: String::new(), ..episode.clone() };
+                let episode = EpisodeGuess { show_folder: String::new(), folder: String::new(), ..episode.clone() };
                 let found =
                     crate::shows::episodes_in(&mut tx, &self.context, &library, show, new.guess, &episode, seq, now)
                         .await?;

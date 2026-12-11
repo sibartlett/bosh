@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", c.settled,\n                      (SELECT f.path FROM copies p JOIN copy_parts cp ON cp.copy_id = p.id\n                       JOIN files f ON f.id = cp.file_id\n                       WHERE p.work_id = c.work_id ORDER BY p.added, p.id, cp.position LIMIT 1) AS path\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               WHERE c.asked_title IS NULL AND w.kind = 'movie'",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "settled",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "settled"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "f72570f8a1eeb96c817160904bef6100acdd5a2e0af2cfea87902853889cd6d0"
+}

@@ -1714,6 +1714,26 @@ async fn one_nfo_doesnt_take_what_anothers_gives() {
 }
 
 #[tokio::test]
+async fn a_missing_copys_nfo_keeps_what_it_gives_when_anothers_goes() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    s.file("Heat (1995)/Heat (1995) 2160p.mkv", 200_000);
+    s.text("Heat (1995)/Heat (1995) 2160p.nfo", "<movie><plot>Only a plot.</plot></movie>", OLD);
+    s.scan().await;
+    // The first copy's file is missing (its drive offline), its NFO kept.
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).mkv")).unwrap();
+    assert_eq!(s.scan().await.missing, 1);
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995) 2160p.nfo")).unwrap();
+    s.scan().await;
+    let (summary, sources, ..) = s.work_fields("Heat").await;
+    let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
+    assert_eq!(sources["summary"], "local", "the missing copy's NFO still gives it: {sources}");
+    assert!(summary.is_some());
+    assert_eq!(s.genres("Heat").await, ["Crime", "Drama"]);
+}
+
+#[tokio::test]
 async fn an_nfo_of_a_movie_another_work_has_writes_nothing_on_the_owners_choice() {
     let s = setup().await;
     s.file("Heat (1995) {tmdb-949}/Heat.mkv", 300_000);

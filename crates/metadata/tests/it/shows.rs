@@ -335,6 +335,41 @@ async fn a_show_matched_before_its_original_language_was_kept_is_asked_for_once_
 }
 
 #[tokio::test]
+async fn a_long_daily_show_is_written_in_parts_whole() {
+    let s = setup().await;
+    let count = catalog::EPISODES_PER_WRITE * 2 + 7;
+    let episodes = (1..=count)
+        .map(|n| {
+            let number = u32::try_from(n).unwrap();
+            let name: &'static str = Box::leak(format!("Day {n}").into_boxed_str());
+            let date: &'static str =
+                Box::leak(format!("2025-{:02}-{:02}", (n - 1) / 28 % 12 + 1, (n - 1) % 28 + 1).into_boxed_str());
+            FakeEpisode::new(number, name, date)
+        })
+        .collect();
+    s.fake.add_show(FakeShow {
+        seasons: vec![FakeSeason { number: 1, episodes }],
+        ..FakeShow::new(500, "The Daily Report", "2025-01-01")
+    });
+    let last = i64::try_from(count).unwrap();
+    s.numbered("The Daily Report", "The Daily Report", 1, 1).await;
+    s.numbered("The Daily Report", "The Daily Report", 1, last).await;
+    assert_eq!(s.run().await.matched, 1);
+    let written = s.count("SELECT COUNT(*) FROM works WHERE kind = 'episode'").await;
+    assert_eq!(written, last, "every episode, past each part");
+    let with_copies = s
+        .count(
+            r#"SELECT COUNT(*) FROM works e WHERE e.kind = 'episode'
+             AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id)"#,
+        )
+        .await;
+    assert_eq!(with_copies, 2, "the files' episodes keep their copies");
+    let reachable =
+        s.count("SELECT reachable FROM library_works lw JOIN works w ON w.id = lw.work_id WHERE w.kind = 'show'").await;
+    assert_eq!(reachable, 2, "the show counts both, its rows written at the end");
+}
+
+#[tokio::test]
 async fn a_show_the_provider_cant_tell_waits_with_its_episodes() {
     let s = setup().await;
     s.numbered("Nothing Like It", "Nothing Like It", 1, 3).await;
