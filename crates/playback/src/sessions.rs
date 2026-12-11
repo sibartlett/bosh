@@ -22,8 +22,8 @@
 //! profile's choice for the show or movie, else its subtitle setting,
 //! else what the file's flags show; a choice asked for is kept as the
 //! profile's. A session that replaces another on the same copy keeps a
-//! track asked for or chosen exactly; one the setting or the flags found
-//! is found again. Text subtitles beside the stream come from the
+//! track asked for or chosen exactly, unless the profile chose Off; one
+//! the setting or the flags found is found again. Text subtitles beside the stream come from the
 //! transcoder as WebVTT, at the session's address too (`subtitles.vtt`).
 
 use std::collections::{HashMap, VecDeque};

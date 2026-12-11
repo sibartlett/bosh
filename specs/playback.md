@@ -430,8 +430,10 @@ Without a track asked for, the server chooses, as Pley does:
   A player asking again after a stream failed names neither, so another
   copy may play. If the same copy plays, it has what the replaced
   session had: the subtitles asked for by name (a track, or Off), else
-  the track it showed, though another may be just like it (two untitled
-  English SubRip tracks). A profile's choice of Off still wins. A session
+  the track it showed for the profile's choice, though another may be
+  just like it (two untitled English SubRip tracks). A track the setting
+  or the file's flags found is found again, over the audio playing now.
+  A profile's choice of Off still wins. A session
   kept while its replacement got ready counts as that replacement.
   Another copy gets the track most like the choice kept. A track asked
   for is kept as the choice even where it's left out: the choice is the
