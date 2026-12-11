@@ -115,6 +115,19 @@ test("the sample series' airing is always one still to come", async () => {
   }
 });
 
+test("recording a skipped airing again brings it back rather than listing it twice", async () => {
+  const fetch = transport(createDemoClock());
+  const send = (path: string, method: string, body?: object) =>
+    fetch(url(path), { method, body: body && JSON.stringify(body) });
+  const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;
+  const [airing] = await schedule();
+  expect((await send(`/live/recordings/${airing.id}`, "DELETE")).status).toBe(204);
+  const rule = { kind: "program", channel: airing.channel, start: airing.program_start, library: "shows" };
+  expect((await (await send("/live/rules", "POST", rule)).json()).id).toBe(airing.rule);
+  expect(await schedule()).toEqual([airing]);
+  expect((await send(`/live/recordings/${airing.id}/restore`, "POST")).status).toBe(404);
+});
+
 test("a playlist can be made and reordered, and its queue follows playback", async () => {
   const fetch = transport();
   const get = async (path: string) => (await fetch(url(path))).json();
@@ -153,9 +166,13 @@ test("a playlist can be made and reordered, and its queue follows playback", asy
   const seeded = `/playback/${seed.session}/queue`;
   expect((await send(`${seeded}/playlist`, "POST")).status).toBe(422);
   await send(seeded, "POST", { works: ["sintel", "charge"] });
-  const today = new Date().toLocaleDateString("en-US", { weekday: "long" });
-  expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe(`Up next, ${today}`);
-  expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe(`Up next, ${today} 2`);
+  setSystemTime(new Date(2026, 11, 11, 12));
+  try {
+    expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe("Up next, Friday");
+    expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe("Up next, Friday 2");
+  } finally {
+    setSystemTime();
+  }
 });
 
 test("Maya's birthday limits browsing and playback without exposing the birthday to Maya", async () => {

@@ -53,14 +53,20 @@ export function demoRecordings(
   const scheduled: Recording[] = [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
-  // Airings that have ended leave; the sample series then has its next one, as the server's rules would.
+  const planned = (channelId: string, start: number) =>
+    [...scheduled, ...skipped.values()].find((r) => r.channel === channelId && r.program_start === start);
+  // Airings that have ended leave, with the one-off rules that asked for them; the sample series then has its next
+  // airing, as the server's rules would.
   const refresh = () => {
     const now = Date.now();
     for (let i = scheduled.length - 1; i >= 0; i--) if (scheduled[i]!.stop <= now) scheduled.splice(i, 1);
     for (const [key, item] of skipped) if (item.stop <= now) skipped.delete(key);
-    const pending = [...scheduled, ...skipped.values()].some((r) => r.rule === rule.id);
-    if (!rules.has(rule.id) || pending) return;
-    const coming = programs(channel.id, now, now + day).find((p) => p.start > now && p.title === rule.title);
+    const pending = (id: string) => [...scheduled, ...skipped.values()].some((r) => r.rule === id);
+    for (const [id, r] of rules) if ((r.kind === "program" || r.kind === "movie") && !pending(id)) rules.delete(id);
+    if (!rules.has(rule.id) || pending(rule.id)) return;
+    const coming = programs(channel.id, now, now + day).find(
+      (p) => p.start > now && p.title === rule.title && !planned(channel.id, p.start),
+    );
     if (!coming) return;
     scheduled.push(make(rule, channel, coming));
     scheduled.sort((a, b) => a.start - b.start);
@@ -105,9 +111,16 @@ export function demoRecordings(
         : undefined;
       if (!station || !program || program.stop <= Date.now() || !libraries.some((l) => l.id === body.library))
         return missing();
-      const existing = scheduled.find((r) => r.channel === station.id && r.program_start === program.start);
+      // An airing already planned, or skipped (which brings it back), keeps the rule it has.
+      const existing = planned(station.id, program.start);
       const existingRule = existing?.rule && rules.get(existing.rule);
-      if (existingRule) return json(ruleView(existingRule), { status: 201 });
+      if (existing && existingRule) {
+        if (skipped.delete(existing.id)) {
+          scheduled.push(existing);
+          scheduled.sort((a, b) => a.start - b.start);
+        }
+        return json(ruleView(existingRule), { status: 201 });
+      }
       const added: Rule = {
         ...owner,
         id: newUuid(),
@@ -151,9 +164,6 @@ export function demoRecordings(
       const item = skipped.get(id);
       if (!item) return missing();
       skipped.delete(id);
-      // The same airing recorded again since it was skipped: that recording stands.
-      const again = scheduled.find((r) => r.channel === item.channel && r.program_start === item.program_start);
-      if (again) return json({ recording: again } satisfies Schema["RestoredRecording"]);
       scheduled.push(item);
       scheduled.sort((a, b) => a.start - b.start);
       return json({ recording: item } satisfies Schema["RestoredRecording"]);
