@@ -1174,7 +1174,7 @@ the start-up test.
   10-bit HEVC (the RPUs after each picture) and puts it on each frame,
   matched by its timestamp. Where a start-up test sees RGA bring every
   frame of a profile 5 clip to memory with it (`rkmpp_dovi`, `showinfo`
-  naming it on each), MPP decodes Dolby Vision for OpenCL, which tone maps
+  naming it on each; run only where OpenCL tone maps), MPP decodes Dolby Vision for OpenCL, which tone maps
   it from memory by that metadata. The clip has no B-frames: a bare stream
   has no timestamps, and MPP makes them up in decoding order, so frames
   shown out of it would lose theirs. Jobs take MPP's metadata only from

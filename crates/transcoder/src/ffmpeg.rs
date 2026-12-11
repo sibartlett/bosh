@@ -1662,10 +1662,11 @@ async fn detect_gpu_pipelines(
     // Dolby Vision from Rockchip's decoder, which reads its metadata from
     // HEVC's RPUs: that RGA brings every frame to memory with it
     // (`showinfo` names it), for OpenCL's tone mapper, which reads it from
-    // there.
+    // there: only where OpenCL tone maps, the one tone mapper here that
+    // reads it.
     let rkmpp_dovi_test = async {
         let Some((_, clip)) = clips.iter().find(|(k, _)| *k == "hevc10") else { return false };
-        if !(rkmpp && filters.contains("showinfo")) {
+        if !(rkmpp && filters.contains("showinfo") && caps.tonemappers.contains(&Tonemapper::Opencl)) {
             return false;
         }
         let Some(clip) = rockchip_dolby_vision_clip(ffmpeg, clip, &dir).await else {
