@@ -15,6 +15,7 @@ export interface State {
   watch: Record<string, WatchState>;
   list: string[];
   playlists?: DemoPlaylist[];
+  ageLimit?: components["schemas"]["AgeLimit"] | null;
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
   /** Its look and whether it plays on, as Settings → Appearance and the queue set them. */

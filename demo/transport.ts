@@ -4,7 +4,7 @@ import { catalog, mediaUrl, movies, showId, showTitle, type Assets } from "./cat
 import type { LiveCasting } from "./cast-controls";
 import { serverRead } from "./admin";
 import { casting, devices } from "./devices";
-import { ageAllowsLive, createHousehold, ownerId, profileAge, serverName } from "./household";
+import { ageAllowsLive, createHousehold, ownerId, serverName } from "./household";
 import { loadDemoClock, type DemoClock } from "./clock";
 import { mediaViews } from "./media-views";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
@@ -90,10 +90,8 @@ export function createTransport(
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
-  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads } = createHousehold(
-    clock,
-    load,
-  );
+  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads, ageOfProfile, changeAge } =
+    createHousehold(clock, load, (id, ageLimit) => save({ ...load(id), ageLimit }, id));
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
   const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
@@ -102,7 +100,7 @@ export function createTransport(
   // Titles autoplay started in a row, with nothing touched: after three the next waits for "Still watching?".
   const run = { work: "", count: 0 };
   const state = load(profile);
-  let age = profileAge(profile, clock.birthday);
+  let age = ageOfProfile(profile);
   const rebuild = () => {
     const data = catalog(assets, state, age);
     return { data, views: mediaViews(data) };
@@ -222,7 +220,7 @@ export function createTransport(
     const url = new URL(request.url);
     const { method } = request;
     const path = url.pathname;
-    const ageNow = profileAge(profile, clock.birthday);
+    const ageNow = ageOfProfile(profile);
     if (age !== ageNow) {
       age = ageNow;
       ({ data, views } = rebuild());
@@ -302,6 +300,13 @@ export function createTransport(
       if (!started) return missing();
       live.watched(started.channel.id);
       return json(started);
+    }
+    if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+\/limits$/.test(path)) {
+      const viewer = profile;
+      const body: unknown = await request.json().catch(() => undefined);
+      if (profile !== viewer) return unavailable();
+      if (!isObject(body)) return badRequest("The body isn't a JSON object.");
+      return changeAge(path, viewer, body) ?? unavailable();
     }
     const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);
     if (method === "PATCH" && profilePath) {
@@ -383,6 +388,7 @@ export function createTransport(
           appearance: undefined,
           autoplay: undefined,
           playlists: undefined,
+          ageLimit: undefined,
         },
         load(profile),
       );

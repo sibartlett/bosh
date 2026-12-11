@@ -3,6 +3,7 @@ import { allMovieIds, demoUrl, movies, seesShow, showId, shows, showTitle, showY
 import { day, hour, noItems, relativeTime, type DemoClock } from "./clock";
 import { createDownloads } from "./downloads";
 import films from "./media.json";
+import { json } from "./respond";
 import { showMetadata, titleMetadata, withinAge } from "./metadata";
 import { liveLineup } from "./schedule";
 
@@ -18,15 +19,59 @@ const accountId = "demo-account";
 const guestId = "demo-guest";
 const profilePictures = demoUrl("avatars/");
 
+type AgeLimit = Schema["AgeLimit"];
+
+const ratingSystems: Schema["RatingSystems"] = {
+  items: [
+    {
+      country: "US",
+      ratings: [
+        { rating: "G", age: 0 },
+        { rating: "PG", age: 8 },
+        { rating: "PG-13", age: 13 },
+        { rating: "R", age: 17 },
+      ],
+    },
+  ],
+};
+
+const ratingAge = (country: string, rating: string) =>
+  ratingSystems.items.find((system) => system.country === country)?.ratings.find((item) => item.rating === rating)?.age;
+
+function validAge(value: unknown, now: Schema["Month"]): value is AgeLimit | null {
+  if (value === null) return true;
+  if (typeof value !== "object") return false;
+  const limit = value as AgeLimit;
+  switch (limit.how) {
+    case "age":
+      return Number.isInteger(limit.age) && limit.age >= 0 && limit.age <= 21;
+    case "rating":
+      return ratingAge(limit.country, limit.rating) !== undefined;
+    case "birthday":
+      return (
+        Number.isInteger(limit.year) &&
+        limit.year > 0 &&
+        Number.isInteger(limit.month) &&
+        limit.month >= 1 &&
+        limit.month <= 12 &&
+        (limit.year < now.year || (limit.year === now.year && limit.month <= now.month))
+      );
+    default:
+      return false;
+  }
+}
+
 function currentMonth(): Schema["Month"] {
   const now = new Date();
   return { year: now.getFullYear(), month: now.getMonth() + 1 };
 }
 
-export function profileAge(id: string, birthday: DemoClock["birthday"], now = currentMonth()) {
+export function profileAge(id: string, limit: AgeLimit | null, now = currentMonth()) {
   // As the client's birthdayAge (web/src/limits/data.ts), which can't be imported without its i18n.
-  if (id !== childId) return null;
-  const age = Math.max(0, now.year - birthday.year - Number(now.month < birthday.month));
+  if (id !== childId || !limit) return null;
+  if (limit.how === "age") return limit.age;
+  if (limit.how === "rating") return ratingAge(limit.country, limit.rating) ?? 0;
+  const age = Math.max(0, now.year - limit.year - Number(now.month < limit.month));
   return age < 21 ? age : null;
 }
 
@@ -35,9 +80,20 @@ export function ageAllowsLive(age: number | null) {
 }
 
 /** What a profile chose for itself: its look, and whether it plays on. */
-type Chosen = { appearance?: Partial<Schema["AppearanceView"]>; autoplay?: boolean };
+type Chosen = {
+  appearance?: Partial<Schema["AppearanceView"]>;
+  autoplay?: boolean;
+  ageLimit?: AgeLimit | null;
+};
 
-export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen = () => ({})) {
+export function createHousehold(
+  clock: DemoClock,
+  chosen: (id: string) => Chosen,
+  keepAge: (id: string, limit: AgeLimit | null) => void,
+) {
+  const loaded = chosen(childId).ageLimit;
+  let childLimit = loaded !== undefined && validAge(loaded, currentMonth()) ? loaded : clock.birthday;
+  const ageOfProfile = (id: string, now = currentMonth()) => profileAge(id, childLimit, now);
   const timeFrom = relativeTime(clock.startedAt);
   const created = timeFrom(-48 * day);
 
@@ -184,19 +240,7 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
       case "/api/v1/labels":
         return noItems;
       case "/api/v1/limits/ratings":
-        return {
-          items: [
-            {
-              country: "US",
-              ratings: [
-                { rating: "G", age: 0 },
-                { rating: "PG", age: 8 },
-                { rating: "PG-13", age: 13 },
-                { rating: "R", age: 17 },
-              ],
-            },
-          ],
-        } satisfies Schema["RatingSystems"];
+        return ratingSystems;
     }
     const accountPath = /^\/api\/v1\/accounts\/([^/]+)(\/sessions)?$/.exec(path);
     if (accountPath) {
@@ -208,7 +252,7 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
       const found = [...household, guest].find(({ id }) => id === profilePath[1]);
       if (!found) return;
       const month = currentMonth();
-      const age = profileAge(found.id, clock.birthday, month);
+      const age = ageOfProfile(found.id, month);
       if (current !== ownerId && ["limits", "sees", "sees/check"].includes(profilePath[2] ?? "")) return;
       switch (profilePath[2]) {
         case "libraries":
@@ -222,7 +266,7 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
             devices: downloads.limitsDevices(),
             rating_unknown: false,
             limits: {
-              age: found.id === childId ? clock.birthday : null,
+              age: found.id === childId ? childLimit : null,
               away: true,
               away_quality: "original",
               conversion: true,
@@ -288,6 +332,31 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
     }
   }
 
+  function changeAge(path: string, viewer: string, body: Record<string, unknown>): Response | undefined {
+    if (path !== `/api/v1/profiles/${childId}/limits` || viewer !== ownerId) return;
+    const before = householdRead(path, viewer, new URLSearchParams()) as Schema["ProfileLimitsInfo"];
+    const age = body.age;
+    if (!validAge(age, before.month))
+      return json(
+        {
+          code: "invalid",
+          message: "Choose a valid age limit.",
+          details: { fields: { age: "Choose a valid age limit." } },
+        },
+        { status: 422 },
+      );
+    const original: Record<string, unknown> = { ...before.limits };
+    if (
+      Object.entries(body).some(
+        ([key, value]) => key !== "age" && JSON.stringify(value) !== JSON.stringify(original[key]),
+      )
+    )
+      return json({ code: "forbidden", message: "The demo supports changes to Maya’s age limit." }, { status: 403 });
+    childLimit = age;
+    keepAge(childId, age);
+    return json(householdRead(path, viewer, new URLSearchParams()));
+  }
+
   /** A change of the profile's own look or autoplay: its view, changed. */
   function changeProfile(id: string, change: Chosen) {
     const view = householdProfile(id);
@@ -301,5 +370,5 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
     return view && { view, household: view.account === accountId };
   }
 
-  return { householdProfile, signedIn, householdRead, changeProfile, anyProfile, downloads };
+  return { householdProfile, signedIn, householdRead, changeProfile, anyProfile, downloads, ageOfProfile, changeAge };
 }

@@ -187,6 +187,33 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
   }
 });
 
+test("Alex can change Maya's age limit, which immediately changes what Maya can browse and play", async () => {
+  const fetch = transport(createDemoClock());
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (path: string, method: string, body: object) => fetch(url(path), { method, body: JSON.stringify(body) });
+  const maya = "demo-jamie";
+  const path = `/profiles/${maya}/limits`;
+  const original = (await get(path)).limits;
+  expect((await send(path, "PUT", { ...original, age: { how: "age", age: 30 } })).status).toBe(422);
+  const changed = await send(path, "PUT", { ...original, age: null });
+  expect(changed.status).toBe(200);
+  expect((await changed.json()).limits.age).toBeNull();
+  expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0].sees).toBe(true);
+
+  await send("/auth/switch", "POST", { profile: maya });
+  expect((await get("/libraries/movies/works")).total).toBe(15);
+  expect((await send("/play", "POST", { work: "sprite-fright" })).status).toBe(200);
+  expect((await fetch(url("/live/groups"))).status).toBe(200);
+  expect((await send(path, "PUT", { age: { how: "age", age: 8 } })).status).toBe(403);
+
+  await send("/auth/switch", "POST", { profile: "demo-profile" });
+  expect((await send(path, "PUT", { age: { how: "rating", country: "US", rating: "PG" } })).status).toBe(200);
+  await send("/auth/switch", "POST", { profile: maya });
+  expect((await get("/libraries/movies/works")).total).toBe(7);
+  expect((await send("/play", "POST", { work: "sprite-fright" })).status).toBe(404);
+  expect((await fetch(url("/live/groups"))).status).toBe(403);
+});
+
 test("a saved demo clock keeps history fixed while birthday limits advance", async () => {
   setSystemTime(new Date(2026, 11, 7, 12));
   try {
