@@ -257,7 +257,8 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
     assert_eq!(read, worked_out, "step {step} ({what}): read for {profile} as {access:?}");
     // The counts are the same state's.
     let counts = catalog.show_counts(access, profile, &shows).await.unwrap();
-    assert_eq!(counts, worked_out.iter().map(|(s, w)| (*s, w.counts())).collect::<HashMap<_, _>>());
+    let expected: HashMap<_, _> = worked_out.iter().map(|(s, w)| (*s, w.counts())).collect();
+    assert_eq!(counts, expected, "step {step} ({what}): counts for {profile} as {access:?}");
     // The sorts are by the same state, in a library or not, and leave out
     // no show the plain sort lists.
     for scope in [None, Some(vec![L1]), Some(vec![L2])] {
@@ -280,12 +281,21 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
             }
         }
     }
-    for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
-        let filter = WorksFilter { watch: Some((profile, status)), ..WorksFilter::default() };
-        for library in [L1, L2] {
-            if !access.sees_library(library) {
-                continue;
-            }
+    for library in [L1, L2] {
+        if !access.sees_library(library) {
+            continue;
+        }
+        // A show hidden whole by a rule isn't listed at all.
+        let listed: Vec<Uuid> = catalog
+            .library_works_filtered(access, library, None, 100, &WorksFilter::default())
+            .await
+            .unwrap()
+            .items
+            .iter()
+            .map(|w| w.id)
+            .collect();
+        for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
+            let filter = WorksFilter { watch: Some((profile, status)), ..WorksFilter::default() };
             let page = catalog.library_works_filtered(access, library, None, 100, &filter).await.unwrap();
             let mut found: Vec<Uuid> = page.items.iter().map(|w| w.id).collect();
             found.sort();
@@ -294,20 +304,14 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
                 .copied()
                 .filter(|s| worked_out.get(s).copied().unwrap_or_default().status() == status)
                 .collect();
-            // A show hidden whole by a rule isn't listed at all.
-            let mut listed: Vec<Uuid> = catalog
-                .library_works_filtered(access, library, None, 100, &WorksFilter::default())
-                .await
-                .unwrap()
-                .items
-                .iter()
-                .map(|w| w.id)
-                .collect();
-            listed.sort();
             expected.retain(|s| listed.contains(s));
             expected.sort();
             assert_eq!(found, expected, "step {step} ({what}): {status:?} in {library} for {profile} as {access:?}");
-            assert_eq!(page.total, i64::try_from(expected.len()).unwrap());
+            assert_eq!(
+                page.total,
+                i64::try_from(expected.len()).unwrap(),
+                "step {step} ({what}): {status:?} total in {library} for {profile} as {access:?}"
+            );
         }
     }
     kept.values().filter(|w| w.episodes > 0).count()
