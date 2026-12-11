@@ -11,6 +11,7 @@ import { useId, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { count } from "../format";
+import { cx } from "../ui";
 import { allEntries, change, playlistsQuery, refreshPlaylists, workPlaylistsQuery, type Playlist } from "./data";
 import { PlaylistCover, titlesCount } from "./covers";
 import { PickerMenu, PickRow, useTicks } from "./Picker";
@@ -84,7 +85,7 @@ export function PlaylistPicker(props: {
       open={props.open}
       onClose={props.onClose}
       trigger={props.trigger}
-      className={[props.onNight ? "on-night" : null, props.className].filter(Boolean).join(" ")}
+      className={cx(props.onNight && "on-night", props.className)}
       said={said}
     >
       {playlists.isPending && <p className="pick-wait">{t("picker.loading")}</p>}

@@ -14,7 +14,7 @@ import { episodeAfter, nextToPlay } from "./DownloadedRoute";
 import type { Kept, Played } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { playsFrom, type NextPlay } from "./playHere";
-import { forgetStored, keptDownload, storeKept, stored } from "./testing";
+import { forgetStored, keptDownload, storeKept, storePlayed, stored } from "./testing";
 
 // What the player finds kept here: IndexedDB and the private storage, stood in for (testing.ts); what it plays isn't noted.
 vi.mock("./kept", async (actual) => ({
@@ -278,7 +278,7 @@ describe("what plays after an episode played from its download", () => {
 
   describe("where it starts", () => {
     const at = async (state: object, played: Played[] = []) => {
-      for (const p of played) stored.played.set(`${p.profile}/${p.work}`, p);
+      storePlayed(...played);
       const { video } = await player([{ ...one, resumeMs: 5_000 }], { online: true, state });
       fireEvent(video, new Event("loadedmetadata"));
       await waitFor(() => expect(video.currentTime).toBeGreaterThan(0));

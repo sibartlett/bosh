@@ -139,7 +139,7 @@ function handingOn(): { component: string; prop: string }[] {
       const className = /\bclassName=\{([\s\S]*?)\}\s*(?:[\w-]+=|\/?>)/.exec(tag)?.[1] ?? "";
       for (const m of className.matchAll(/\bprops\.(\w+)/g)) if (component) found.push({ component, prop: m[1]! });
     }
-  return found;
+  return [...new Map(found.map((f) => [`${f.component}.${f.prop}`, f])).values()];
 }
 
 /** What those components' callers give them there, with where. */

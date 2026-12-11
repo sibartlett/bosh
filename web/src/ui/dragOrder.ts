@@ -8,8 +8,6 @@ import { useState, type DragEvent } from "react";
 export interface Dragging {
   key: string;
   order: string[];
-  /** Let go over the list: its move is on its way. */
-  dropped?: boolean;
 }
 
 export function useDragOrder() {

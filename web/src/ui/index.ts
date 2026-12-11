@@ -7,7 +7,7 @@ export { announce, useBackOut, DiscardQuestion } from "./backOut";
 export { AskFirst } from "./AskFirst";
 export { Dialog, DialogCancel, DialogFoot, useModal } from "./Dialog";
 export { showModal } from "./modal";
-export { type Dragging, inDragOrder, useDragOrder } from "./dragOrder";
+export { inDragOrder, useDragOrder } from "./dragOrder";
 export { EmptyState } from "./EmptyState";
 export { controlClass, Field, fieldsOf } from "./Field";
 export { FolderPicker } from "./FolderPicker";

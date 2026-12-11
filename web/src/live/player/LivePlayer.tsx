@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
-import { loadVolume, saveVolume, type Volume } from "../../player/prefs";
+import { useFullScreen, useVolume } from "../../player/hooks";
 import type { WatchOpened } from "../../player/store";
 import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
@@ -246,7 +246,7 @@ export default function LivePlayer(props: {
   };
 
   // The stream itself.
-  const [volume, setVolumeState] = useState<Volume>(loadVolume);
+  const { volume, setVolume, setVolumeNow } = useVolume();
   const [notice, setNotice] = useState<string | null>(null);
   const tsPaused = delivery === "ts" && paused;
   useEffect(() => {
@@ -255,7 +255,7 @@ export default function LivePlayer(props: {
     const events = {
       onWaiting: setWaiting,
       onMuted: () => {
-        setVolumeState((v) => ({ ...v, muted: true }));
+        setVolumeNow((v) => ({ ...v, muted: true }));
         setNotice(t("player:ui.soundTurnedOff"));
       },
       onFrozen: (again: "reader" | "hls") => {
@@ -332,10 +332,6 @@ export default function LivePlayer(props: {
     element.volume = volume.level / 100;
     element.muted = volume.muted || volume.level === 0;
   }, [volume]);
-  const setVolume = (to: Volume) => {
-    setVolumeState(to);
-    saveVolume(to);
-  };
 
   // What's shown of the buffer, a few times a second.
   useEffect(() => {
@@ -486,12 +482,7 @@ export default function LivePlayer(props: {
     say(muted ? t("player:ui.muted") : t("player:ui.soundOn"));
   };
   const root = useRef<HTMLElement>(null);
-  const [fullScreen, setFullScreen] = useState(false);
-  useEffect(() => {
-    const changed = () => setFullScreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", changed);
-    return () => document.removeEventListener("fullscreenchange", changed);
-  }, []);
+  const fullScreen = useFullScreen();
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     else if (root.current?.requestFullscreen) void root.current.requestFullscreen().catch(() => undefined);

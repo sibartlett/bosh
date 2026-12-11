@@ -30,7 +30,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, isAdmin, type Me, type WorkDetail, workQuery, type WorkSummary } from "../api";
+import { api, call, isAdmin, type Me, workQuery, type WorkSummary } from "../api";
 import { refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
@@ -39,8 +39,8 @@ import { markEpisodes, showQuery } from "../shows/progress";
 import { announce, Icon, Menu, UndoNote, type IconName, type Note } from "../ui";
 import { onTv } from "../shell/tv";
 import { useWaiting } from "../waiting";
-import { markWatched, refreshWatchState } from "../watchState";
-import { withMark, WorkManageDialog, WorkManageItems, type WorkDialog } from "../work";
+import { markWatched } from "../watchState";
+import { noteMark, WorkManageDialog, WorkManageItems, type WorkDialog } from "../work";
 import { mayBeLimited } from "./data";
 import { placeMenu, type Side } from "./placeMenu";
 import { useWorkListItems } from "./WorkItems";
@@ -538,13 +538,11 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
         return;
       }
       const state = await markWatched(work.id, { watched: !work.watched });
-      client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
-      void refreshWatchState(client, work.id);
+      noteMark(client, work.id, state);
       said(state.watched ? t("work:mark.watched") : t("work:mark.unwatched"), () => {
         void markWatched(work.id, { watched: state.was_watched, restore: state.undo }).then(
           (undone) => {
-            client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, undone));
-            void refreshWatchState(client, work.id);
+            noteMark(client, work.id, undone);
             said(t("work:mark.undone"));
           },
           (error: Error) => said(error.message),
@@ -587,6 +585,7 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       (error: Error) => asked.current === mine && said(error.message),
     );
   };
+  // A placeholder's card has only Choose the match (while it waits) and Scan; its page's More has them all.
   const manage = admin ? (
     <WorkManageItems
       tmdb={tmdb}

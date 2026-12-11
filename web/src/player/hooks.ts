@@ -1,4 +1,5 @@
-// What both players keep alike (Player.tsx, downloads/OfflinePlayer.tsx):
+// What the players keep alike (Player.tsx, downloads/OfflinePlayer.tsx,
+// live/player/LivePlayer.tsx):
 // the volume, kept for the next play, and whether the page is full screen.
 import { useEffect, useState } from "react";
 import { loadVolume, saveVolume, type Volume } from "./prefs";

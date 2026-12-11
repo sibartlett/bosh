@@ -3,7 +3,7 @@
 // with what it adds and the title, a checkbox row for each list, ticked
 // where the title is in it already, and a foot saying what a tick did.
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { Menu } from "../ui";
+import { cx, Menu } from "../ui";
 
 /**
  * A picker's ticks: what was ticked here, while the server catches up, one
@@ -65,7 +65,7 @@ export function PickerMenu(props: {
       open={props.open}
       onClose={props.onClose}
       trigger={props.trigger}
-      className={["pl-pick", props.className].filter(Boolean).join(" ")}
+      className={cx("pl-pick", props.className)}
     >
       <p className="menu-head pick-head">{props.title}</p>
       <p className="pick-what">

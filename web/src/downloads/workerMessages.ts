@@ -2,7 +2,7 @@
 // `OPEN` from nudges.ts): one listener on the worker, handing each message
 // to those waiting for its type.
 
-export type WorkerMessage = { type: string } & Record<string, unknown>;
+type WorkerMessage = { type: string } & Record<string, unknown>;
 type Handler = (message: WorkerMessage) => void;
 
 const waiting = new Map<string, Set<Handler>>();

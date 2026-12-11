@@ -9,7 +9,7 @@
 // choose artwork, scan its folder) and each copy's files folded at the
 // foot. My List and the profile's rating sit between Play and More.
 import { PartOf } from "./boxSets/BoxSets";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   Fragment,
   useEffect,
@@ -1202,7 +1202,7 @@ function sourceName(source: string, provider?: string | null): string {
 }
 
 /** The work as a mark left it: watched or not, and its place, resumed or held. */
-export function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
+function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
   // Its places weren't read back: what's shown stays until it's asked again.
   if (state.partial) return { ...work, watched: state.watched };
   const { resume: _resume, held: _held, ...rest } = work;
@@ -1212,6 +1212,12 @@ export function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
     ...(state.resume ? { resume: state.resume } : {}),
     ...(state.held ? { held: state.held } : {}),
   };
+}
+
+/** A mark answered: the work as it left it, at once, then its place and the lists asked again. */
+export function noteMark(client: QueryClient, work: string, state: WatchedState) {
+  client.setQueryData<WorkDetail>(["work", work], (was) => was && withMark(was, state));
+  void refreshWatchState(client, work);
 }
 
 /** What marking it does, under More's item. */
@@ -1243,8 +1249,7 @@ export function MoreMenu(props: {
   const mark = useMutation({
     mutationFn: ({ body }: { body: WatchedChange; undoing: boolean }) => markWatched(work.id, body),
     onSuccess: (state: WatchedState, { undoing }) => {
-      client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
-      void refreshWatchState(client, work.id);
+      noteMark(client, work.id, state);
       if (undoing) {
         onMarked({ text: t("mark.undone") });
         // The Undo pressed has gone: back to More.

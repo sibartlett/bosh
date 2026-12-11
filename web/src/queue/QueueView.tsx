@@ -116,6 +116,8 @@ export function QueueView(props: {
   const focusNext = useRef<string | null>(null);
   // A row being dragged, and the order it would leave.
   const { drag, setDrag, start, over } = useDragOrder();
+  // Let go over the list: its move is on its way, and the row stays where it was let go.
+  const dropped = useRef(false);
   const readOnly = queue.held_by === "app";
   const draggable = !readOnly && !onTv();
 
@@ -262,7 +264,7 @@ export function QueueView(props: {
     if (!drag) return;
     event.preventDefault();
     const { key, order } = drag;
-    setDrag({ ...drag, dropped: true });
+    dropped.current = true;
     const at = order.indexOf(key);
     const after = order[at - 1] ?? null;
     const was = entries.findIndex((e) => e.id === key);
@@ -279,7 +281,15 @@ export function QueueView(props: {
     ).finally(() => setDrag(null));
   };
   // Let go outside the list, or ended with Escape: the row goes back.
-  const dragEnd = () => setDrag((was) => (was && !was.dropped ? null : was));
+  const dragEnd = () => setDrag((was) => (was && !dropped.current ? null : was));
+  const dragStart = (event: DragEvent, entry: Entry) => {
+    dropped.current = false;
+    start(
+      event,
+      entry.id,
+      entries.map((e) => e.id),
+    );
+  };
 
   /** Save as a playlist: Up next as it is, named by the server ("Up next, Friday"); the queue stays. */
   const saveAsPlaylist = async () => {
@@ -386,16 +396,7 @@ export function QueueView(props: {
                     className={drag?.key === entry.id ? "q-row is-dragging" : "q-row"}
                     data-entry={entry.id}
                     draggable={draggable}
-                    onDragStart={
-                      draggable
-                        ? (event) =>
-                            start(
-                              event,
-                              entry.id,
-                              entries.map((e) => e.id),
-                            )
-                        : undefined
-                    }
+                    onDragStart={draggable ? (event) => dragStart(event, entry) : undefined}
                     onDragOver={draggable ? (event) => over(event, entry.id) : undefined}
                     onDragEnd={draggable ? dragEnd : undefined}
                   >

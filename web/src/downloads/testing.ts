@@ -49,6 +49,11 @@ export function storeKept(...kept: Kept[]) {
   for (const k of kept) stored.kept.set(k.id, structuredClone(k));
 }
 
+/** Notes `played` here, as plays offline would be. */
+export function storePlayed(...played: Played[]) {
+  for (const p of played) stored.played.set(`${p.profile}/${p.work}`, p);
+}
+
 export function forgetStored() {
   stored.kept.clear();
   stored.played.clear();
@@ -77,7 +82,7 @@ export function keptInMemory<T extends object>(real: T) {
       void stored.files.set(`${id}/${name}`, data),
     wholeFile: async () => new Blob(["x"]),
     playedOf: async (profile: string) => [...stored.played.values()].filter((p) => p.profile === profile),
-    notePlayed: async (p: Played) => void stored.played.set(`${p.profile}/${p.work}`, p),
+    notePlayed: async (p: Played) => storePlayed(p),
     sentPlayed: async (sent: Played[]) => {
       for (const p of sent) stored.played.delete(`${p.profile}/${p.work}`);
     },
