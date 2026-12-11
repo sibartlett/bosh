@@ -3,26 +3,30 @@ import { tmpdir } from "node:os";
 import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
-import { artworkFiles, channelLogo, installCaptureFixture } from "./fixture.mjs";
+import { offlineMark } from "../../web/src/offline/keep";
+import { artworkFiles, channelLogo, installCaptureFixture, trainEpisodes } from "./fixture.mjs";
 
 const help = `Usage: bun run screenshots [--url http://localhost:5174/demo/]
 
 By default, captures demo/dist through a temporary loopback server.
-Pass --url to capture a running demo instead. Use bun run --cwd ../demo build to prepare local media. Requires Chrome and cwebp on the machine.
+Pass --url to capture a running demo instead. Use bun run --cwd ../demo build to prepare local media.
+Use bun run --cwd ../web build to prepare the offline client. Requires Chrome and cwebp on the machine.
 Set BOSH_CHROME_PATH to use a different Chrome or Chromium executable.`;
 
 const captures = [
   { name: "library", width: 1440, height: 960, path: "", title: "Home", artwork: "lowWater" },
   { name: "home-small", width: 390, height: 720, path: "", title: "Home", artwork: "lowWater" },
-  { name: "show", width: 1440, height: 910, path: "works/caminandes", title: "The Last Train", artwork: "lastTrain" },
   {
-    name: "show-small",
-    width: 390,
+    name: "downloads",
+    width: 1024,
     height: 720,
-    path: "works/caminandes",
-    title: "The Last Train",
+    path: "downloads/other",
+    title: "Downloads",
     artwork: "lastTrain",
+    otherDevices: true,
+    clip: { x: 211, y: 80, width: 713, height: 640 },
   },
+  { name: "downloads-phone", width: 390, height: 600, path: "downloads", title: "Downloads", offline: true },
   { name: "guide", width: 1440, height: 850, path: "live", title: "Live TV" },
   { name: "guide-small", width: 390, height: 720, path: "live", title: "Live TV" },
   {
@@ -43,32 +47,58 @@ for (const capture of captures) {
   if (!/\.(?:jpg|webp)$/.test(outputFile(capture))) throw new Error(`Unsupported capture file: ${outputFile(capture)}`);
 }
 
-async function serveBuiltDemo() {
-  const root = fileURLToPath(new URL("../../demo/dist/", import.meta.url));
-  const index = Bun.file(resolve(root, "index.html"));
-  if (!(await index.exists())) throw new Error("demo/dist is missing. Run bun run --cwd ../demo build or pass --url.");
+async function serveCapture(useBuiltDemo, media) {
+  const demoRoot = fileURLToPath(new URL("../../demo/dist/", import.meta.url));
+  const demoIndex = Bun.file(resolve(demoRoot, "index.html"));
+  if (useBuiltDemo && !(await demoIndex.exists())) {
+    throw new Error("demo/dist is missing. Run bun run --cwd ../demo build or pass --url.");
+  }
+  const webRoot = fileURLToPath(new URL("../../web/dist/", import.meta.url));
+  const webIndex = Bun.file(resolve(webRoot, "index.html"));
+  if (!(await webIndex.exists())) throw new Error("web/dist is missing. Run bun run --cwd ../web build.");
+  // This is the shell the service worker would serve after losing the server.
+  const offlineHtml = (await webIndex.text()).replace(/<html\b/i, `<html ${offlineMark}=""`);
+  const seed = await Bun.build({
+    entrypoints: [fileURLToPath(new URL("./seed-downloads.ts", import.meta.url))],
+    target: "browser",
+  });
+  if (!seed.success) throw new Error("Could not build the offline screenshot fixture.");
+
   return Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
-      if (!path.startsWith("/demo/")) return new Response("Not found", { status: 404 });
-      const filePath = resolve(root, decodeURIComponent(path.slice("/demo/".length)));
+      if (path === "/capture-setup")
+        return new Response("<!doctype html><title>Capture setup</title>", {
+          headers: { "Content-Type": "text/html" },
+        });
+      if (path === "/capture-setup.js")
+        return new Response(seed.outputs[0], {
+          headers: { "Content-Type": "text/javascript" },
+        });
+      if (path === "/downloads") return new Response(offlineHtml, { headers: { "Content-Type": "text/html" } });
+      if (path.startsWith("/api/")) return new Response(null, { status: 503 });
+      if (media.has(path)) return new Response(media.get(path));
+      const inDemo = path.startsWith("/demo/");
+      const root = inDemo ? demoRoot : webRoot;
+      const filePath = resolve(root, decodeURIComponent(path.slice(inDemo ? "/demo/".length : 1)));
       if (filePath !== resolve(root)) {
         if (!filePath.startsWith(root.endsWith(sep) ? root : root + sep))
           return new Response("Not found", { status: 404 });
         const file = Bun.file(filePath);
         if (await file.exists()) return new Response(file);
       }
-      return request.headers.get("accept")?.includes("text/html")
-        ? new Response(index)
+      return inDemo && useBuiltDemo && request.headers.get("accept")?.includes("text/html")
+        ? new Response(demoIndex)
         : new Response("Not found", { status: 404 });
     },
   });
 }
 
-async function takeScreenshot(browser, demo, capture, artwork, directory, encoder) {
-  const { name, width, height, path, title, casting } = capture;
+async function takeScreenshot(browser, capture, fixture, directory, encoder) {
+  const { name, width, height, path, title, casting, otherDevices, offline, clip } = capture;
+  const base = offline ? fixture.origin : fixture.demo;
   const page = await browser.newPage({
     viewport: { width, height },
     deviceScaleFactor: 1,
@@ -77,14 +107,17 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
     colorScheme: "dark",
     reducedMotion: "reduce",
     timezoneId: "UTC",
+    userAgent: offline
+      ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
+      : undefined,
   });
   try {
     page.setDefaultTimeout(15_000);
     // Keep the guide and the demo's date-relative seed data stable across runs.
     await page.clock.setFixedTime(new Date("2026-12-07T19:25:00Z"));
     const artUrls = {};
-    for (const [key, file] of Object.entries(artwork)) {
-      const url = new URL(`capture-art/${key}.webp`, demo);
+    for (const [key, file] of Object.entries(fixture.artwork)) {
+      const url = new URL(`capture-art/${key}.webp`, base);
       artUrls[key] = url.href;
       await page.route(
         (requested) => requested.origin === url.origin && requested.pathname === url.pathname,
@@ -94,7 +127,7 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
     if (path === "live") {
       const logoPath = /^\/api\/v1\/live\/channels\/screenshot-channel-(\d+)\/logo$/;
       await page.route(
-        (requested) => requested.origin === demo.origin && logoPath.test(requested.pathname),
+        (requested) => requested.origin === base.origin && logoPath.test(requested.pathname),
         (route) => {
           const match = logoPath.exec(new URL(route.request().url()).pathname);
           const svg = channelLogo(Number(match[1]));
@@ -102,8 +135,32 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
         },
       );
     }
-    await page.addInitScript({ content: `(${installCaptureFixture.toString()})(${JSON.stringify(artUrls)})` });
-    await page.goto(new URL(path, demo).href);
+    if (offline) {
+      await page.addInitScript(
+        (usage) => {
+          Object.defineProperty(navigator, "standalone", { value: true });
+          // Keep the storage label independent of the capture machine's quota.
+          navigator.storage.estimate = async () => ({ quota: 10_800_000_000, usage });
+        },
+        fixture.downloadSizes.reduce((total, bytes) => total + bytes, 0),
+      );
+      await page.goto(new URL("capture-setup", base).href);
+      await page.evaluate(
+        async ({ episodes, artwork }) => {
+          const { seedDownloads } = await import("/capture-setup.js");
+          await seedDownloads(episodes, artwork);
+        },
+        { episodes: trainEpisodes, artwork: artUrls },
+      );
+    } else {
+      const options = {
+        artwork: artUrls,
+        episodes: trainEpisodes,
+        downloadSizes: otherDevices ? fixture.downloadSizes : undefined,
+      };
+      await page.addInitScript({ content: `(${installCaptureFixture.toString()})(${JSON.stringify(options)})` });
+    }
+    await page.goto(new URL(path, base).href);
     await page.getByRole("heading", { name: title, exact: true }).first().waitFor();
     if (casting) {
       await page.getByRole("button", { name: "Casting and remote control" }).click();
@@ -112,6 +169,17 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
     }
 
     await page.addStyleTag({ content: ".demo-tools { display: none !important; }" });
+    if (otherDevices) {
+      await page.getByRole("link", { name: "Other devices", exact: true }).waitFor();
+      await page.getByText("The Last Train · S1 E3", { exact: true }).waitFor();
+    }
+    if (offline) {
+      await page.getByText("The server can’t be reached.", { exact: true }).waitFor();
+      for (const { show } of trainEpisodes) {
+        const episode = page.getByRole("link", { name: new RegExp(`Play ${show.title} S1 E${show.number}`) });
+        await episode.locator("img").waitFor();
+      }
+    }
     if (path === "live") await page.getByText("Northline 6", { exact: true }).first().waitFor();
     if (capture.artwork) {
       await page.waitForFunction(
@@ -146,7 +214,7 @@ async function takeScreenshot(browser, demo, capture, artwork, directory, encode
     }
     const png = resolve(directory, `${name}.png`);
     const webp = resolve(directory, outputFile(capture));
-    await page.screenshot({ path: png, animations: "disabled" });
+    await page.screenshot({ path: png, animations: "disabled", clip });
     const encode = Bun.spawnSync([encoder, "-quiet", "-q", "89", png, "-o", webp], { stderr: "pipe" });
     if (!encode.success) throw new Error(encode.stderr.toString() || "cwebp failed");
     return webp;
@@ -178,15 +246,28 @@ async function main([option, value, ...extra]) {
   const assets = fileURLToPath(new URL("../public/assets/", import.meta.url));
   const directory = await mkdtemp(resolve(assets, ".capture-"));
   try {
-    if (!value) server = await serveBuiltDemo();
-    const demo = new URL(value ?? "/demo/", server?.url);
+    const media = new Map();
+    server = await serveCapture(!value, media);
+    const demo = new URL(value ?? "/demo/", server.url);
     if (!demo.pathname.endsWith("/")) demo.pathname += "/";
+    const downloadSizes = await Promise.all(
+      trainEpisodes.map(async ({ work }) => {
+        const url = new URL(`media/${work}-720p.mp4`, demo);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Could not load screenshot media at ${url}: ${response.status}`);
+        const file = await response.blob();
+        if (!file.size || !file.type.startsWith("video/")) throw new Error(`Expected a video at ${url}`);
+        media.set(`/capture-media/${work}.mp4`, file);
+        return file.size;
+      }),
+    );
+    const fixture = { artwork, demo, downloadSizes, origin: server.url };
     const executablePath = process.env.BOSH_CHROME_PATH;
     browser = await chromium.launch(executablePath ? { executablePath } : { channel: "chrome" });
 
     const outputs = [];
     for (const capture of captures) {
-      const output = await takeScreenshot(browser, demo, capture, artwork, directory, encoder);
+      const output = await takeScreenshot(browser, capture, fixture, directory, encoder);
       outputs.push([outputFile(capture), output]);
     }
     // Keep the existing set intact if any view fails to capture.
