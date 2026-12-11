@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO jobs (id, kind, subject, class, soon, queued, class_since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)\n         ON CONFLICT (kind, subject) DO UPDATE SET\n             again = CASE WHEN running = 1 THEN 1 ELSE again END,\n             attempts = CASE WHEN running = 0 AND giving_up > 0 THEN 0 ELSE attempts END,\n             last_error = CASE WHEN running = 0 AND giving_up > 0 THEN NULL ELSE last_error END,\n             checkpoint = CASE WHEN running = 0 AND giving_up > 0 THEN NULL ELSE checkpoint END,\n             queued = CASE WHEN running = 0 AND giving_up > 0 THEN excluded.queued ELSE queued END,\n             class_since = CASE WHEN running = 0 AND giving_up > 0 OR excluded.class < class\n                 THEN excluded.class_since ELSE class_since END,\n             not_before = CASE WHEN excluded.class < class OR excluded.class = 1 OR (running = 0 AND giving_up > 0)\n                 THEN 0 ELSE not_before END,\n             class = CASE WHEN running = 0 AND giving_up > 0 THEN excluded.class ELSE min(class, excluded.class) END,\n             soon = CASE WHEN running = 0 AND giving_up > 0 THEN excluded.soon ELSE max(soon, excluded.soon) END,\n             giving_up = CASE WHEN running = 1 THEN giving_up ELSE 0 END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "2d326619f843eac62b7482c02a9854c1f59e4d6c51adfd2e398d39c8b240724e"
+}

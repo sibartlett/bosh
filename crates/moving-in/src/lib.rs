@@ -223,6 +223,10 @@ struct Inner {
     /// job begun before then, still finishing a step of the run as it was
     /// stopped, writes nothing more of it, so what picking up set stands.
     picked_up: AtomicU64,
+    /// The run whose job last ran here, with the sign-in's generation as it
+    /// began: its give-up forgets the sign-in only if it's still that one,
+    /// not one made since (after a restart, say).
+    ran_with: Mutex<Option<(Uuid, u64)>>,
     /// A run whose job gave up, but whose stop couldn't be saved: stopped
     /// as the move is next read ([`MovingIn::settle`]), as it has no job
     /// left to go on with it.
@@ -295,6 +299,7 @@ impl MovingIn {
                 session: Mutex::new(Session::default()),
                 ending: tokio::sync::RwLock::new(()),
                 picked_up: AtomicU64::new(0),
+                ran_with: Mutex::new(None),
                 unended: Mutex::new(None),
                 changes,
                 ratings_written: scan::Listeners::default(),
@@ -1156,11 +1161,18 @@ impl MovingIn {
         self.ended_failed(id, stopped, false)
     }
 
-    /// Stops run `id` as failed, its job having given up, and forgets the
-    /// sign-in; not if the run was picked up again since its job began, as
-    /// its job, queued again then, goes on with it. Picking up queues the
-    /// job holding [`Inner::ending`], so this sees it under the lock.
-    pub(crate) async fn end_gave_up(&self, id: Uuid) -> Result<(), MoveError> {
+    /// Run `id`'s job begins to run, with the sign-in as it is now.
+    pub(crate) fn running(&self, id: Uuid) {
+        let generation = self.session().generation;
+        *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner) = Some((id, generation));
+    }
+
+    /// Stops run `id` as failed, its job having given up with `error`, and
+    /// forgets the sign-in it ran with; not if the run was picked up again
+    /// since its job began, as its job, queued again then, goes on with
+    /// it. Picking up queues the job holding [`Inner::ending`], so this
+    /// sees it under the lock.
+    pub(crate) async fn end_gave_up(&self, id: Uuid, error: &str) -> Result<(), MoveError> {
         let stopped = {
             let _ending = self.inner.ending.write().await;
             let again = match self.inner.jobs.get() {
@@ -1169,10 +1181,17 @@ impl MovingIn {
             };
             match again {
                 Ok(true) => return Ok(()),
-                Ok(false) => self.stop_held(id, FAILED, true).await,
+                Ok(false) => {
+                    let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
+                    let forget = ran_with == Some((id, self.session().generation));
+                    self.stop_held(id, FAILED, forget).await
+                }
                 Err(err) => Err(err),
             }
         };
+        if matches!(stopped, Ok(true)) {
+            tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
+        }
         self.ended_failed(id, stopped, false)
     }
 

@@ -494,6 +494,7 @@ async fn a_give_up_that_fails_is_tried_again_without_running_the_job() {
     let job = jobs.list(1).await.unwrap().remove(0);
     assert_eq!(job.last_error.as_deref(), Some("it isn't media"), "the job's error, kept to give up with");
     assert_eq!(job.attempts, 1);
+    assert!(jobs.queued("test.step", &["fatal-x".to_owned()]).await.unwrap().is_empty(), "it won't run again");
 
     s.clock.advance(jobs::RETRY_FIRST);
     jobs.wake();

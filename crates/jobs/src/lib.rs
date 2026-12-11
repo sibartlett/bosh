@@ -689,8 +689,9 @@ impl Jobs {
         store::failing(&self.inner.db, kind, subjects).await
     }
 
-    /// Of `subjects`, those with a job of `kind` in the queue at all: due,
-    /// running, waiting for a later time, or waiting out a failure.
+    /// Of `subjects`, those with a job of `kind` in the queue to run: due,
+    /// running, waiting for a later time, or waiting out a failure; not one
+    /// that failed for good and waits only to give up.
     pub async fn queued(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
         store::queued(&self.inner.db, kind, subjects).await
     }
@@ -748,6 +749,11 @@ impl Jobs {
                 Ok(Done::Stopped) => (Outcome::Stopped, None),
                 Ok(Done::Held(_)) => (Outcome::Waiting, None),
                 Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
+                    (Outcome::Failed, Some(err.message.clone()))
+                }
+                // Queued again while it ran, it isn't given up on: it runs
+                // again.
+                Err(err) if store::again(&self.inner.db, &ended.kind, &ended.subject).await.unwrap_or(false) => {
                     (Outcome::Failed, Some(err.message.clone()))
                 }
                 Err(err) => (Outcome::GaveUp, Some(err.message.clone())),
@@ -1376,15 +1382,16 @@ impl Jobs {
             return Ok(());
         }
 
-        let ids: Vec<Uuid> = picked.start.iter().map(|&i| waiting[i].id).collect();
+        let ids: Vec<(Uuid, bool)> = picked.start.iter().map(|&i| (waiting[i].id, waiting[i].giving_up)).collect();
         // One cancelled since it was read isn't marked, and isn't started.
         let mut marked: HashMap<Uuid, store::Marked> =
             store::mark_running(&self.inner.db, &ids).await?.into_iter().collect();
         let mut state = self.state();
         for i in picked.start {
             let (job, candidate) = (&waiting[i], &candidates[i]);
-            // Cancelled between being marked and now: its row is gone.
+            // Cancelled, or changed, since it was read: not marked.
             let Some(marked) = marked.remove(&job.id) else { continue };
+            // Cancelled between being marked and now: its row is gone.
             if state.cancelled.remove(&job.id) {
                 continue;
             }

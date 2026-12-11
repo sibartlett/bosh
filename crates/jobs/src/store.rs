@@ -97,19 +97,23 @@ pub(crate) async fn queue(
 ) -> Result<(), DbError> {
     let class = class.number();
     let mut tx = db.write().await?;
-    // Every right-hand side reads the row as it was.
+    // Every right-hand side reads the row as it was. One waiting to give
+    // up (`running = 0 AND giving_up > 0`) is made as if inserted.
     sqlx::query!(
         "INSERT INTO jobs (id, kind, subject, class, soon, queued, class_since) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
          ON CONFLICT (kind, subject) DO UPDATE SET
              again = CASE WHEN running = 1 THEN 1 ELSE again END,
              attempts = CASE WHEN running = 0 AND giving_up > 0 THEN 0 ELSE attempts END,
              last_error = CASE WHEN running = 0 AND giving_up > 0 THEN NULL ELSE last_error END,
-             giving_up = CASE WHEN running = 1 THEN giving_up ELSE 0 END,
-             class_since = CASE WHEN excluded.class < class THEN excluded.class_since ELSE class_since END,
+             checkpoint = CASE WHEN running = 0 AND giving_up > 0 THEN NULL ELSE checkpoint END,
+             queued = CASE WHEN running = 0 AND giving_up > 0 THEN excluded.queued ELSE queued END,
+             class_since = CASE WHEN running = 0 AND giving_up > 0 OR excluded.class < class
+                 THEN excluded.class_since ELSE class_since END,
              not_before = CASE WHEN excluded.class < class OR excluded.class = 1 OR (running = 0 AND giving_up > 0)
                  THEN 0 ELSE not_before END,
-             class = min(class, excluded.class),
-             soon = max(soon, excluded.soon)",
+             class = CASE WHEN running = 0 AND giving_up > 0 THEN excluded.class ELSE min(class, excluded.class) END,
+             soon = CASE WHEN running = 0 AND giving_up > 0 THEN excluded.soon ELSE max(soon, excluded.soon) END,
+             giving_up = CASE WHEN running = 1 THEN giving_up ELSE 0 END",
         id,
         kind,
         subject,
@@ -201,13 +205,14 @@ pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<
     .await?)
 }
 
-/// Of `subjects`, those with a job of `kind` in the queue at all: due,
-/// running, waiting for a later time, or waiting out a failure.
+/// Of `subjects`, those with a job of `kind` in the queue to run: due,
+/// running, waiting for a later time, or waiting out a failure; not one
+/// that failed for good and waits only to give up.
 pub(crate) async fn queued(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
     let subjects = serde_json::to_string(subjects).unwrap_or_default();
     Ok(sqlx::query_scalar!(
         "SELECT DISTINCT subject FROM jobs
-         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2)) AND giving_up = 0
          ORDER BY subject",
         kind,
         subjects,
@@ -285,16 +290,19 @@ pub(crate) async fn next_retry(db: &Db, now: i64) -> Result<Option<i64>, DbError
     Ok(next)
 }
 
-/// Marks jobs running, and returns those that were still waiting (one
-/// cancelled meanwhile isn't), each as it starts.
-pub(crate) async fn mark_running(db: &Db, ids: &[Uuid]) -> Result<Vec<(Uuid, Marked)>, DbError> {
+/// Marks jobs running, each given with whether it was read as waiting to
+/// give up, and returns those still waiting as read, each as it starts:
+/// not one cancelled meanwhile, nor one queued again since it was read
+/// waiting to give up (it's picked again, to run).
+pub(crate) async fn mark_running(db: &Db, ids: &[(Uuid, bool)]) -> Result<Vec<(Uuid, Marked)>, DbError> {
     let mut tx = db.write().await?;
     let mut marked = Vec::with_capacity(ids.len());
-    for id in ids {
+    for (id, giving_up) in ids {
         let row = sqlx::query!(
-            "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0
+            "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0 AND (giving_up > 0) = ?2
              RETURNING checkpoint, giving_up, last_error",
-            id
+            id,
+            giving_up
         )
         .fetch_optional(&mut *tx)
         .await?;

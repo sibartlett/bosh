@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0\n             RETURNING checkpoint, giving_up, last_error",
+  "query": "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0 AND (giving_up > 0) = ?2\n             RETURNING checkpoint, giving_up, last_error",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
@@ -46,5 +46,5 @@
       true
     ]
   },
-  "hash": "8b750b03a652228306610c1b1bff1d33b44a599e26da7a52e7abe69a62294cc1"
+  "hash": "3f44fcc73e6f88241aa24a8de43deea221a39c7bafb4ee0c6ae8aea8a125f8a6"
 }
