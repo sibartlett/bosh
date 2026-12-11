@@ -63,6 +63,10 @@ impl Writer {
         Self { format, from_ms: from_ms.max(0), keep_times, written: 0, begun: false }
     }
 
+    pub(crate) fn format(&self) -> Format {
+        self.format
+    }
+
     /// Whether WebVTT goes out as it comes.
     fn as_it_is(&self) -> bool {
         self.format == Format::WebVtt && self.from_ms == 0

@@ -382,7 +382,8 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
             }
             return Ok(Decision { reasons, subtitles, ..direct });
         }
-        None if reasons.is_empty() => {
+        // Subtitles named in a stream's playlist need one.
+        None if reasons.is_empty() && shown != Some(Shown::Named) => {
             let subtitles = subtitle.and_then(unburned);
             let reasons = if subtitles.is_none() { left_out().into_iter().collect() } else { Vec::new() };
             return Ok(Decision { reasons, subtitles, ..direct });
@@ -452,7 +453,7 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     // A stream carries no subtitles of the file's: they're beside it, or
     // drawn in.
     let subtitles = subtitle.and_then(|track| match shown {
-        Some(Shown::Beside) => Some(Subtitles { track: track.index, delivery: Delivery::Beside }),
+        Some(Shown::Beside | Shown::Named) => Some(Subtitles { track: track.index, delivery: Delivery::Beside }),
         Some(Shown::Burned(..)) => Some(Subtitles { track: track.index, delivery: Delivery::Burned }),
         _ => None,
     });
@@ -476,6 +477,9 @@ enum Shown {
     Embedded,
     /// Beside the stream, as WebVTT.
     Beside,
+    /// Beside a stream, as WebVTT its playlist names: the file doesn't
+    /// play as it is.
+    Named,
     /// Drawn into the video, for this reason.
     Burned(SubtitleBurnRequest, Reason),
     /// Not at all.
@@ -490,7 +494,10 @@ enum Shown {
 /// into converted video, where the transcoder can draw it, there's video
 /// to draw it on, and the device plays a stream the transcoder makes.
 /// Text is drawn in only when the person chose it (`theirs`): never for a
-/// file's flags.
+/// file's flags. A player that shows WebVTT only as its stream's playlist
+/// names it (`Hls::subtitles`) has text there rather than drawn in: a
+/// stream, copied where it can be, made for it as for drawing it in (only
+/// for the person's choice), or named in one made anyway.
 fn show(track: &MediaStream, theirs: bool, input: &Input<'_>, has_video: bool, as_it_is: bool) -> Shown {
     let profile = input.profile;
     let text = subtitles::is_text(track);
@@ -508,6 +515,17 @@ fn show(track: &MediaStream, theirs: bool, input: &Input<'_>, has_video: bool, a
     }
     let can_burn = if text { input.converter.burn_text && theirs } else { input.converter.burn_pictures };
     let streams = profile.hls.as_ref().is_some_and(|hls| any_segments(hls, input.converter).is_some());
+    let named = profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
+    let streaming = !as_it_is || input.asked == Some(Asked::Stream);
+    if text
+        && named
+        && streams
+        && input.converter.text_subtitles
+        && input.asked != Some(Asked::Direct)
+        && (theirs || streaming)
+    {
+        return Shown::Named;
+    }
     if input.asked == Some(Asked::Direct) || !can_burn || !has_video || !streams {
         return Shown::LeftOut;
     }
@@ -968,7 +986,7 @@ mod tests {
             ],
             audio_decode: vec!["aac".into(), "opus".into(), "mp3".into()],
             audio_channels: 2,
-            hls: Some(Hls { segments: vec![Segments::Ts, Segments::Fmp4], variants: true }),
+            hls: Some(Hls { segments: vec![Segments::Ts, Segments::Fmp4], variants: true, subtitles: false }),
             ..DeviceProfile::default()
         }
     }
@@ -1608,7 +1626,7 @@ mod tests {
     #[test]
     fn a_device_taking_only_fmp4_gets_no_mpeg_ts() {
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true });
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: true, subtitles: false });
         let m = media(vec![video("mpeg4", 640, 480), audio(1, "aac", 2, "eng")]);
         let without = Converter { hevc_hardware: false, fmp4_segments: false, hdr_hevc: false, ..Converter::default() };
         let input = Input {
@@ -1635,7 +1653,7 @@ mod tests {
         let mut m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng")]);
         m.bitrate = Some(20_000_000);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false });
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false });
         let d = decide(&Input {
             no_copy: NoCopy::default(),
             media: Some(&m),
@@ -1819,6 +1837,31 @@ mod tests {
     }
 
     #[test]
+    fn text_a_player_shows_only_in_a_streams_playlist_is_named_there() {
+        let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "subrip")]);
+        let mut p = browser();
+        p.hls = Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true });
+        // Chosen, a stream is made for it, copying the file.
+        let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), None).unwrap();
+        assert_eq!((d.method, d.subtitles), (Method::Remux, Some(Subtitles { track: 2, delivery: Delivery::Beside })));
+        assert!(d.reasons.is_empty(), "{:?}", d.reasons);
+        assert!(d.stream.unwrap().subtitle.is_none(), "nothing drawn in");
+        // Shown by the file's flags alone, it isn't: the file plays as it
+        // is, without them.
+        let mut forced = subtitle(2, "subrip");
+        forced.forced = true;
+        let flagged = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), forced]);
+        let d = with_subtitles(&flagged, "mp4", &p, &Wanted::Unchosen, None).unwrap();
+        assert_eq!((d.method, d.subtitles), (Method::Direct, None));
+        // In a stream made anyway, they're named.
+        let d = with_subtitles(&flagged, "mkv", &p, &Wanted::Unchosen, None).unwrap();
+        assert_eq!((d.method, d.subtitles.map(|s| s.delivery)), (Method::Remux, Some(Delivery::Beside)));
+        // Asked for as it is, it plays without them.
+        let d = with_subtitles(&m, "mp4", &p, &Wanted::Track(2), Some(Asked::Direct)).unwrap();
+        assert_eq!((d.method, d.subtitles), (Method::Direct, None));
+    }
+
+    #[test]
     fn text_is_drawn_in_only_when_chosen() {
         let mut forced = subtitle(2, "subrip");
         forced.forced = true;
@@ -1846,7 +1889,7 @@ mod tests {
     fn subtitles_arent_drawn_in_for_a_device_that_takes_no_stream_made() {
         let m = media(vec![video("h264", 1920, 1080), audio(1, "aac", 2, "eng"), subtitle(2, "hdmv_pgs_subtitle")]);
         let mut p = browser();
-        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false });
+        p.hls = Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false });
         let d = decide(&Input {
             no_copy: NoCopy::default(),
             media: Some(&m),

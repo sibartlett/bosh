@@ -29,8 +29,8 @@ use crate::airplay::pairing::tests::FakeDevice;
 use crate::airplay::tlv;
 use crate::casts::Control;
 use crate::devices::{Found, Protocol};
-use crate::subtitled::Named;
 use crate::{Cast, CastError, Caster, Casting, Listening, Look, Options};
+use playback::subtitled::Named;
 
 const TOKEN: &str = "a-token-long-enough-to-take";
 /// The owner's profile.

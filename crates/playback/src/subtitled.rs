@@ -1,9 +1,9 @@
-//! Text subtitles for an AirPlay device (casting.md#subtitles): its player
-//! shows only subtitles the stream's playlist names, so a cast that shows
-//! some gets a playlist of its own that names them beside the stream's
-//! variants, and a playlist of one segment, the session's WebVTT, for them.
-//! Both are answered at the cast's own keyed addresses, while it plays, and
-//! point at the session's keyed stream, whole.
+//! Text subtitles named in an HLS stream's playlist, for players that
+//! show only subtitles the playlist names (AVPlayer): a playlist that
+//! names them beside the stream's variants, each track as a rendition with
+//! a playlist of one segment, its WebVTT. An AirPlay cast's
+//! (casting.md#subtitles) and a Jellyfin app's (jellyfin.md#playing) are
+//! made so, at their own addresses.
 
 /// The group the subtitles are in.
 const GROUP: &str = "subs";
@@ -21,13 +21,38 @@ pub struct Named {
     pub language: Option<String>,
 }
 
+/// A subtitle track a playlist names: what it's called, the address of
+/// its playlist of one segment, and whether it shows at first. Only the
+/// one that does is picked by the player itself: the server's choice
+/// stands, Off included.
+#[derive(Debug, Clone, Copy)]
+pub struct Rendition<'a> {
+    pub named: &'a Named,
+    pub uri: &'a str,
+    pub default: bool,
+}
+
 /// The stream's playlist `playlist` (at `stream`, the address its
-/// relative addresses are of, ending in `/`), naming the subtitles at
-/// `subtitles`: its addresses made whole, the subtitles' group added, and
-/// each variant given it. A media playlist (one size, no variants) is
-/// named as the one variant of a playlist made here, at `entry`.
-pub fn playlist(playlist: &str, stream: &str, entry: &str, subtitles: &str, named: &Named) -> String {
-    let media = media_line(subtitles, named);
+/// relative addresses are of, ending in `/`; empty keeps them relative),
+/// naming the subtitles `renditions`: its addresses made whole, the
+/// subtitles' group added, and each variant given it. A media playlist
+/// (one size, no variants) is named as the one variant of a playlist made
+/// here, at `entry`.
+pub fn playlist(playlist: &str, stream: &str, entry: &str, renditions: &[Rendition<'_>]) -> String {
+    let mut media = String::new();
+    let mut names: Vec<String> = Vec::with_capacity(renditions.len());
+    for rendition in renditions {
+        // Names differ within a group.
+        let name = quoted(&rendition.named.name, 100);
+        let mut unique = name.clone();
+        let mut n = 1;
+        while names.contains(&unique) {
+            n += 1;
+            unique = format!("{name} ({n})");
+        }
+        media.push_str(&media_line(rendition, &unique));
+        names.push(unique);
+    }
     let mut out = String::with_capacity(playlist.len() + 512);
     out.push_str("#EXTM3U\n");
     if !playlist.contains("#EXT-X-STREAM-INF") {
@@ -74,13 +99,14 @@ pub fn subtitles(vtt: &str, duration_ms: i64) -> String {
     )
 }
 
-fn media_line(uri: &str, named: &Named) -> String {
-    let language = named.language.as_deref().map(|l| format!(",LANGUAGE=\"{}\"", quoted(l, 35))).unwrap_or_default();
+fn media_line(rendition: &Rendition<'_>, name: &str) -> String {
+    let language =
+        rendition.named.language.as_deref().map(|l| format!(",LANGUAGE=\"{}\"", quoted(l, 35))).unwrap_or_default();
+    let shown = if rendition.default { "YES" } else { "NO" };
     format!(
-        "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"{GROUP}\",NAME=\"{}\"{language},DEFAULT=YES,AUTOSELECT=YES,\
-         FORCED=NO,URI=\"{}\"\n",
-        quoted(&named.name, 100),
-        quoted(uri, usize::MAX)
+        "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"{GROUP}\",NAME=\"{name}\"{language},DEFAULT={shown},\
+         AUTOSELECT={shown},FORCED=NO,URI=\"{}\"\n",
+        quoted(rendition.uri, usize::MAX)
     )
 }
 
@@ -144,7 +170,7 @@ pub fn language(code: &str) -> String {
 
 /// `uri` made whole against `stream` (which ends in `/`).
 fn whole(stream: &str, uri: &str) -> String {
-    if uri.starts_with("http://") || uri.starts_with("https://") {
+    if stream.is_empty() || uri.starts_with("http://") || uri.starts_with("https://") {
         return uri.to_owned();
     }
     if let Some(rest) = uri.strip_prefix('/') {
@@ -199,13 +225,9 @@ mod tests {
             v0/index.m3u8\n\
             #EXT-X-STREAM-INF:BANDWIDTH=3000000,CODECS=\"avc1.64001f,mp4a.40.2\",SUBTITLES=\"old\"\n\
             /api/v1/streams/KEY/v1/index.m3u8\n";
-        let out = playlist(
-            master,
-            STREAM,
-            "master.m3u8",
-            "http://192.0.2.1:8096/api/v1/cast/streams/K/subtitles.m3u8",
-            &named(),
-        );
+        let named = named();
+        let uri = "http://192.0.2.1:8096/api/v1/cast/streams/K/subtitles.m3u8";
+        let out = playlist(master, STREAM, "master.m3u8", &[Rendition { named: &named, uri, default: true }]);
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "#EXTM3U");
         assert!(lines.contains(&"#EXT-X-VERSION:7"));
@@ -228,7 +250,8 @@ mod tests {
     #[test]
     fn a_media_playlist_is_named_as_the_one_variant() {
         let media = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6.0,\nseg0.ts\n";
-        let out = playlist(media, STREAM, "master.m3u8", "S", &Named { name: "Français".into(), language: None });
+        let named = Named { name: "Français".into(), language: None };
+        let out = playlist(media, STREAM, "master.m3u8", &[Rendition { named: &named, uri: "S", default: true }]);
         assert_eq!(
             out,
             "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Français\",DEFAULT=YES,AUTOSELECT=YES,\
@@ -248,7 +271,44 @@ mod tests {
     #[test]
     fn a_long_address_is_named_whole() {
         let uri = format!("http://192.0.2.1:8096/api/v1/cast/streams/{}/subtitles.m3u8", "k".repeat(64));
-        assert!(media_line(&uri, &named()).contains(&format!("URI=\"{uri}\"")));
+        let named = named();
+        let rendition = Rendition { named: &named, uri: &uri, default: true };
+        assert!(media_line(&rendition, "English").contains(&format!("URI=\"{uri}\"")));
+    }
+
+    #[test]
+    fn several_tracks_are_named_with_only_the_one_shown_picked() {
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000\nv0/index.m3u8\n";
+        let (english, again, french) = (
+            Named { name: "English".into(), language: Some("en".into()) },
+            Named { name: "English".into(), language: Some("en".into()) },
+            Named { name: "Français".into(), language: Some("fr".into()) },
+        );
+        let out = playlist(
+            master,
+            "",
+            "master.m3u8",
+            &[
+                Rendition { named: &english, uri: "subtitles-2.m3u8", default: false },
+                Rendition { named: &again, uri: "subtitles-3.m3u8", default: false },
+                Rendition { named: &french, uri: "subtitles-4.m3u8", default: true },
+            ],
+        );
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(
+            &lines[1..],
+            [
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English\",LANGUAGE=\"en\",DEFAULT=NO,AUTOSELECT=NO,\
+                 FORCED=NO,URI=\"subtitles-2.m3u8\"",
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"English (2)\",LANGUAGE=\"en\",DEFAULT=NO,\
+                 AUTOSELECT=NO,FORCED=NO,URI=\"subtitles-3.m3u8\"",
+                "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Français\",LANGUAGE=\"fr\",DEFAULT=YES,\
+                 AUTOSELECT=YES,FORCED=NO,URI=\"subtitles-4.m3u8\"",
+                "#EXT-X-STREAM-INF:BANDWIDTH=8000000,SUBTITLES=\"subs\"",
+                "v0/index.m3u8",
+            ],
+            "relative addresses stay relative"
+        );
     }
 
     #[test]

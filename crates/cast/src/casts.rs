@@ -28,8 +28,8 @@ use crate::airplay::player::Session;
 use crate::devices::{Found, Protocol};
 use crate::player::{Connected, Ended, Event, Failure, Media, Player, State as Playing, Subtitle};
 use crate::profiles::{self, Model};
-use crate::subtitled::{self, Named};
 use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, menu, store};
+use playback::subtitled::{self, Named};
 
 /// How long a cast may take to start, all its tries together: past it, it
 /// stops as one that failed does (casting.md#casting-a-title).
@@ -1043,7 +1043,8 @@ pub(crate) async fn subtitled(casting: &Casting, key: &str, file: &str) -> Optio
                 }
             }
             let playlist = String::from_utf8(read).ok()?;
-            Some(subtitled::playlist(&playlist, &stream, &subbed.entry, &subtitles, &subbed.named))
+            let rendition = subtitled::Rendition { named: &subbed.named, uri: &subtitles, default: true };
+            Some(subtitled::playlist(&playlist, &stream, &subbed.entry, &[rendition]))
         }
         _ => None,
     }

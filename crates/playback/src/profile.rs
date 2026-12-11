@@ -100,6 +100,10 @@ pub struct Hls {
     pub segments: Vec<Segments>,
     /// It moves between sizes by itself.
     pub variants: bool,
+    /// It shows WebVTT its playlists name (`#EXT-X-MEDIA` subtitles), and
+    /// only so: text subtitles go beside the stream, named in its
+    /// playlist, rather than drawn in.
+    pub subtitles: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -203,7 +207,7 @@ mod tests {
                 VideoDecoder { codec: "H264".into(), max_width: Some(0), ..VideoDecoder::default() },
                 VideoDecoder { codec: "smell-o-vision".into(), ..VideoDecoder::default() },
             ],
-            hls: Some(Hls { segments: vec![], variants: false }),
+            hls: Some(Hls { segments: vec![], variants: false, subtitles: false }),
             audio_channels: 0,
             ..DeviceProfile::default()
         }

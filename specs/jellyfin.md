@@ -584,16 +584,25 @@ slow on an Apple TV.
   the next parts' come (waiting up to four hours, apart from the hour an
   answer otherwise reads for at most); SubRip has no escapes, so every `<` and `{` of
   the cues' text (an escaped `&lt;`, or a brace) is written with a word
-  joiner after it and shows as text, not a tag) or
-  `Encode` (drawn in); the others `Embed` where the player shows them from
-  the file it plays, else `Encode`, so the app asks `PlaybackInfo` again
-  with the track, as every app does for subtitles drawn in, where the
-  transcoder could send them beside the stream or draw them in for the
-  profile's limits, or `Drop` where nothing could show them. A profile's `Embed` formats are what it
-  shows from the file, and `External` WebVTT says it takes text beside the
-  stream. `Hls` (subtitles named in the stream's playlist, AVPlayer's) isn't
-  offered: the server's streams name none, so text chosen there is drawn
-  in. Subtitle files beside a video are tracks of its media source
+  joiner after it and shows as text, not a tag), `Hls` (named in the
+  stream's playlist, below) or `Encode` (drawn in). The copy's other text
+  tracks come beside the stream the same way, `External` at their own
+  `DeliveryUrl` or `Hls`, so the player switches to one without asking
+  again, unless the one that shows is drawn in (it would show with them).
+  The rest are `Embed` where the player shows them from the file it plays,
+  else `Encode`, so the app asks `PlaybackInfo` again with the track, as
+  every app does for subtitles drawn in, where the transcoder could send
+  them beside the stream or draw them in for the profile's limits, or
+  `Drop` where nothing could show them. A profile's `Embed` formats are
+  what it shows from the file, `External` WebVTT says it takes text beside
+  the stream, and `Hls` WebVTT (AVPlayer's) that it shows text only as the
+  stream's playlist names it: text chosen there makes the play a stream
+  (copied where it can be), and the session's playlist (its
+  `TranscodingUrl`) names each text track as a subtitle rendition,
+  `subtitles-{index}.m3u8` at the same keyed address, a playlist of one
+  segment, `subtitles-{index}.vtt`, the track's WebVTT as `Stream.vtt` gives
+  it. Only the one chosen is `DEFAULT` and `AUTOSELECT`, so the player
+  picks none by itself. Subtitle files beside a video are tracks of its media source
   (`IsExternal`), numbered as playback numbers them. An app that sends no
   profile is taken to show every format from the file, and WebVTT beside
   it.
