@@ -419,7 +419,7 @@ impl Push {
         });
         sqlx::query!(
             "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen, session_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, (SELECT id FROM sessions WHERE id = ?6))
              ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
                  session_id = IFNULL(excluded.session_id, session_id)",
             profile,
@@ -482,7 +482,8 @@ impl Push {
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
-            "UPDATE push_subscriptions SET seen = ?3, session_id = IFNULL(?4, session_id)
+            "UPDATE push_subscriptions SET seen = ?3,
+                 session_id = IFNULL((SELECT id FROM sessions WHERE id = ?4), session_id)
              WHERE profile_id = ?1 AND device_id = ?2",
             profile,
             device,
@@ -513,12 +514,23 @@ impl Push {
         .is_some())
     }
 
-    /// Every subscription, with what its device was last told.
+    /// Every subscription, with what its device was last told; but those
+    /// whose session has ended and not yet gone (its row goes at a later
+    /// sign-in), as a browser no one is signed in on is told nothing.
     pub async fn all(&self) -> Result<Vec<Subscribed>, PushError> {
+        let ms = |d: std::time::Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
+        let now = self.now();
+        let (idle_since, began_after) =
+            (now.saturating_sub(ms(accounts::SESSION_IDLE)), now.saturating_sub(ms(accounts::SESSION_AT_MOST)));
         Ok(sqlx::query!(
-            r#"SELECT profile_id AS "profile!: Uuid", device_id AS "device!: Uuid", seen,
-                      ready_told, failed_told, sent, nudged
-               FROM push_subscriptions ORDER BY profile_id, device_id"#
+            r#"SELECT p.profile_id AS "profile!: Uuid", p.device_id AS "device!: Uuid", p.seen,
+                      p.ready_told, p.failed_told, p.sent, p.nudged
+               FROM push_subscriptions p
+               WHERE p.session_id IS NULL OR EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id
+                   AND s.last_used >= ?1 AND s.created >= ?2)
+               ORDER BY p.profile_id, p.device_id"#,
+            idle_since,
+            began_after
         )
         .fetch_all(self.inner.db.read())
         .await?

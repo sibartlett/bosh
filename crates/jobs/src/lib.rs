@@ -154,7 +154,9 @@ pub enum Done {
     Held(Duration),
     /// [`Done::Held`], keeping its class: what it was queued for still
     /// waits as much as it did (a download someone asked for, waiting for
-    /// room on a disk).
+    /// room on a disk). It keeps its turn, but no running job is asked to
+    /// stop for it, as what it waits for isn't what they hold; and its
+    /// class doesn't age while it's held.
     HeldInClass(Duration),
     /// It stopped to let work it was holding up go first (a scan of the
     /// disk it reads), and goes on after this long, keeping its class:
@@ -1360,6 +1362,7 @@ impl Jobs {
                     class: w.class,
                     soon: w.soon,
                     giving_up: w.giving_up,
+                    held: w.held,
                     // Giving up only writes: it holds nothing.
                     claims: handler.map(|h| if w.giving_up { Vec::new() } else { h.claims(&w.subject) }),
                 });
@@ -1510,8 +1513,9 @@ impl Jobs {
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
             Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, false).await,
             Ok(Done::Held(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, true).await,
-            Ok(Done::GaveWay(delay) | Done::HeldInClass(delay)) => {
-                store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await
+            Ok(Done::GaveWay(delay)) => store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await,
+            Ok(Done::HeldInClass(delay)) => {
+                store::held_in_class(db, ended.id, now.saturating_add(ms(*delay)), now).await
             }
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);

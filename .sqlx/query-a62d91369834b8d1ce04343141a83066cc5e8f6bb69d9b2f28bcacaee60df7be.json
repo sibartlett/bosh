@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET running = 1, hurried = 0, held = 0 WHERE id = ?1 AND running = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a62d91369834b8d1ce04343141a83066cc5e8f6bb69d9b2f28bcacaee60df7be"
+}

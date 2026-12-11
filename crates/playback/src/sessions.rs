@@ -4339,7 +4339,14 @@ fn candidates<'a>(
             asked,
             unburned_follows,
         };
-        found.push((candidate, (size.width, size.height)));
+        // Its shorter side, as the screen's: a portrait copy's width. Its
+        // size is known only by both sides, as it's named (`CopySize::lines`):
+        // one alone ranks it as a copy of unknown size.
+        let lines = match (size.width, size.height) {
+            (Some(width), Some(height)) if width > 0 && height > 0 => width.min(height),
+            _ => 0,
+        };
+        found.push((candidate, lines));
     }
     if found.is_empty() {
         if !reachable {
@@ -4357,30 +4364,11 @@ fn candidates<'a>(
     // reported upright.
     let screen = profile.screen.map(|s| s.height.min(s.width));
     // Stable: copies come newest first.
-    found.sort_by_key(|(c, (width, height))| copy_rank(c.decision.method.converts_video(), *width, *height, screen));
+    found.sort_by_key(|(c, height)| {
+        let over = screen.is_some_and(|s| *height > s);
+        (c.decision.method.converts_video(), over, if over { *height } else { -*height })
+    });
     Ok(found.into_iter().map(|(c, _)| c).chain(unburned).collect())
-}
-
-/// How a copy ranks among its work's (playback.md#choosing-a-copy), the
-/// least first: those that play without converting video, then the
-/// highest a screen of `screen` lines shows (not more; with none, the
-/// highest), then, sorted stably as copies come newest first, the newest.
-/// A copy's lines are its picture's shorter side, as the screen's: a
-/// portrait copy's width. Its size is known only by both sides, as it's
-/// named (`CopySize::lines`): one alone ranks it as a copy of unknown size.
-/// Downloads rank theirs the same ([`crate::downloads`]).
-pub(crate) fn copy_rank(
-    converts_video: bool,
-    width: Option<i64>,
-    height: Option<i64>,
-    screen: Option<i64>,
-) -> (bool, bool, i64) {
-    let lines = match (width, height) {
-        (Some(width), Some(height)) if width > 0 && height > 0 => width.min(height),
-        _ => 0,
-    };
-    let over = screen.is_some_and(|s| lines > s);
-    (converts_video, over, if over { lines } else { -lines })
 }
 
 /// The other parts of a copy of several, each decided as the first was

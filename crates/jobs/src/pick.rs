@@ -13,6 +13,10 @@ pub(crate) struct Candidate {
     pub soon: bool,
     /// It waits to give up, not to run: it waits for nothing.
     pub giving_up: bool,
+    /// Held in its class, waiting for something other than what it
+    /// claims: it takes a free resource in its turn, but no running job is
+    /// asked to stop for it.
+    pub held: bool,
     /// What it holds while it runs; None when no handler knows its kind.
     pub claims: Option<Vec<Claim>>,
 }
@@ -84,7 +88,9 @@ pub(crate) fn pick(
         } else {
             for c in claims {
                 blocked.insert(c.resource.clone());
-                picked.wanted.entry(c.resource.clone()).or_insert(candidate.class);
+                if !candidate.held {
+                    picked.wanted.entry(c.resource.clone()).or_insert(candidate.class);
+                }
             }
         }
     }
@@ -100,6 +106,7 @@ mod tests {
             class,
             soon: false,
             giving_up: false,
+            held: false,
             claims: Some(claims.iter().map(|&(r, u)| Claim::new(r, u)).collect()),
         }
     }
@@ -136,6 +143,24 @@ mod tests {
     }
 
     #[test]
+    fn a_held_job_keeps_its_turn_but_stops_no_one() {
+        // A download waiting for room: the transcoder is busy with an
+        // Upkeep one, which it doesn't ask to stop; nor may an Idle job
+        // take the transcoder before it.
+        let used = HashMap::from([("transcoder".to_owned(), 1)]);
+        let held = Candidate { held: true, ..job(Class::Waiting, &[("transcoder", 1)]) };
+        let candidates = [held, job(Class::Idle, &[("transcoder", 1)])];
+        let picked = pick(&candidates, &used, &capacity, OPEN, 10);
+        assert!(picked.start.is_empty());
+        assert_eq!(
+            picked.wanted.get("transcoder"),
+            Some(&Class::Idle),
+            "not wanted in its class: the Upkeep one goes on"
+        );
+        assert_eq!(pick(&candidates, &HashMap::new(), &capacity, OPEN, 10).start, [0], "it goes first once free");
+    }
+
+    #[test]
     fn idle_work_waits_for_playback_and_quiet_hours() {
         let soon = Candidate { soon: true, ..job(Class::Idle, &[]) };
         let later = job(Class::Idle, &[]);
@@ -157,7 +182,7 @@ mod tests {
 
     #[test]
     fn room_and_unknown_kinds() {
-        let unknown = Candidate { class: Class::Waiting, soon: false, giving_up: false, claims: None };
+        let unknown = Candidate { class: Class::Waiting, soon: false, giving_up: false, held: false, claims: None };
         let candidates = [unknown, job(Class::New, &[]), job(Class::New, &[])];
         assert_eq!(pick(&candidates, &HashMap::new(), &capacity, OPEN, 1).start, [1]);
     }

@@ -202,7 +202,10 @@ pub fn original_kbps(media: &MediaInfo, bytes: u64) -> Option<u32> {
     // A woven or turned picture is made anew (deinterlaced, turned), never
     // copied.
     let as_it_is = video.interlaced != Some(true) && video.rotation_degrees() == 0;
-    if !crate::decide::video_copies(video, media, original_plays()) || !chroma || !as_it_is {
+    // SDR only: a Dolby Vision picture on an SDR base layer would keep its
+    // signalling, which playback may follow.
+    let sdr = !video.dynamic_range().is_hdr();
+    if !crate::decide::video_copies(video, media, original_plays()) || !chroma || !as_it_is || !sdr {
         return None;
     }
     let bps = video.bitrate.filter(|b| *b > 0).or_else(|| {
@@ -2207,31 +2210,38 @@ fn plan(
     Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
 }
 
-/// The copy a download of `work` at `size` takes, where none is named:
-/// playback's choice (playback.md#choosing-a-copy) among those that can be
-/// read now and are offered for download. For the original, one whose
-/// video is copied as it is first, then the newest; for a size of the
-/// ladder, as for a screen of its lines: the highest not above it, else
-/// the smallest above, then the newest.
+/// The copy a download of `work` at `size` takes, where none is named,
+/// among those offered for download (playback.md#choosing-a-copy). For a
+/// size of the ladder, the smallest that makes it (a download is never
+/// made larger than its copy), else the largest; for the original, the
+/// largest up to the ladder's top (what it's made at where it can't be
+/// copied), and of those one whose video is copied as it is. Then one
+/// that can be read now, then the newest.
 fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Option<&'a CopyToPlay> {
-    let mut found: Vec<(&CopyToPlay, (bool, bool, i64))> = Vec::new();
-    for copy in work.copies.iter().filter(|c| c.reachable() && !addressed.contains(&c.id)) {
-        let Ok(media) = offered(copy) else { continue };
-        let rank = match size.lines() {
-            None => crate::sessions::copy_rank(copy_original_kbps(copy, &media).is_none(), None, None, None),
-            Some(screen) => {
-                // As playback sizes it: the probe's, else the scan's.
-                let (video, part) = (media.video(), copy.parts.first());
-                let width = video.and_then(|v| v.width).or(part.and_then(|p| p.width));
-                let height = video.and_then(|v| v.height).or(part.and_then(|p| p.height));
-                crate::sessions::copy_rank(false, width, height, Some(i64::from(screen)))
-            }
-        };
-        found.push((copy, rank));
-    }
-    // Stable: copies come newest first.
-    found.sort_by_key(|(_, rank)| *rank);
-    found.first().map(|(copy, _)| *copy)
+    let top = i64::from(Size::P1080.lines().unwrap_or(1080));
+    work.copies
+        .iter()
+        .filter(|c| !addressed.contains(&c.id))
+        .filter_map(|copy| {
+            let media = offered(copy).ok()?;
+            // As `Size::within` sizes it: the probe's, else the scan's.
+            let (video, part) = (media.video(), copy.parts.first());
+            let width = video.and_then(|v| v.width).or(part.and_then(|p| p.width));
+            let height = video.and_then(|v| v.height).or(part.and_then(|p| p.height));
+            let lines = match (width, height) {
+                (Some(width), Some(height)) => height.max(width * 9 / 16),
+                _ => 0,
+            };
+            let (fit, converts) = match size.lines() {
+                None => ((false, -lines.min(top)), copy_original_kbps(copy, &media).is_none()),
+                Some(asked) if lines >= i64::from(asked) => ((false, lines), false),
+                Some(_) => ((true, -lines), false),
+            };
+            Some((copy, (fit, converts, !copy.reachable())))
+        })
+        // The first of the best: copies come newest first.
+        .min_by_key(|(_, rank)| *rank)
+        .map(|(copy, _)| copy)
 }
 
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing
@@ -2557,17 +2567,25 @@ mod tests {
             copy(3, "h264", 1280, 720, true),
         ]);
         let none = HashSet::new();
-        let id = |size| chosen(&film, size, &none).map(|c| c.id.as_u128());
-        assert_eq!(id(Size::Original), Some(2), "the newest whose video is copied as it is");
-        assert_eq!(id(Size::P1080), Some(2), "the highest not above the size");
-        assert_eq!(id(Size::P720), Some(3));
-        assert_eq!(id(Size::P360), Some(3), "else the smallest above it");
-        let away = work(vec![copy(1, "h264", 1920, 1080, false), copy(2, "h264", 1280, 720, true)]);
-        assert_eq!(chosen(&away, Size::P1080, &none).map(|c| c.id.as_u128()), Some(2), "one that can be read now");
+        let id = |work: &WorkToPlay, size| chosen(work, size, &none).map(|c| c.id.as_u128());
+        assert_eq!(id(&film, Size::Original), Some(2), "of the largest the ladder makes, one copied as it is");
+        assert_eq!(id(&film, Size::P1080), Some(2), "the smallest that makes the size");
+        assert_eq!(id(&film, Size::P720), Some(3));
+        assert_eq!(id(&film, Size::P360), Some(3));
+        let large = work(vec![copy(1, "hevc", 3840, 2160, true), copy(2, "h264", 1280, 720, true)]);
+        assert_eq!(id(&large, Size::P1080), Some(1), "never one smaller than the size, where one makes it");
+        let small = work(vec![copy(1, "h264", 1280, 720, true), copy(2, "h264", 960, 540, true)]);
+        assert_eq!(id(&small, Size::P1080), Some(1), "else the largest");
+        let rip = work(vec![copy(1, "hevc", 3840, 2160, true), copy(2, "h264", 720, 480, true)]);
+        assert_eq!(id(&rip, Size::Original), Some(1), "not a small copy only because it's copied as it is");
+        let away = work(vec![copy(1, "h264", 1920, 1080, false), copy(2, "h264", 1920, 1080, true)]);
+        assert_eq!(id(&away, Size::P1080), Some(2), "of the same size, one that can be read now");
+        let asleep = work(vec![copy(1, "h264", 1920, 1080, false)]);
+        assert_eq!(id(&asleep, Size::P720), Some(1), "else one that can't, to wait for");
         let addressed = HashSet::from([Uuid::from_u128(2)]);
-        assert_eq!(chosen(&film, Size::P1080, &addressed).map(|c| c.id.as_u128()), Some(3), "none at an address");
+        assert_eq!(chosen(&film, Size::P1080, &addressed).map(|c| c.id.as_u128()), Some(1), "none at an address");
         let hevc = work(vec![copy(1, "hevc", 1920, 1080, true)]);
-        assert_eq!(chosen(&hevc, Size::Original, &none).map(|c| c.id.as_u128()), Some(1), "made at a size instead");
+        assert_eq!(id(&hevc, Size::Original), Some(1), "made at a size instead");
     }
 
     #[test]

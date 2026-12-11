@@ -585,6 +585,10 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   to ask) runs again after a long wait, keeping its checkpoint, and is
   woken when what it waits for comes; woken while it runs, it doesn't
   wait out the wait its run ends with, as it may have looked too soon.
+  One someone waits for (a download waiting for room) may keep its class
+  instead: it takes what it holds in its turn, but no running job is asked
+  to stop for it, as what it waits for isn't what they hold, and its class
+  doesn't age while it waits.
 - **Restarts**: a running job starts again from its last checkpoint;
   jobs are written so running one twice does no harm.
 - **Results are checked before they're written.** A job that worked

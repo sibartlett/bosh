@@ -3482,6 +3482,7 @@ dependencies = [
 name = "notifications"
 version = "0.0.0"
 dependencies = [
+ "accounts",
  "base64 0.22.1",
  "context",
  "db",
