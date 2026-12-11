@@ -169,7 +169,7 @@ One helper reads who each request is from, for every route of both APIs:
   (playback's quality, Activity, sessions' `home_network`), sign-in and
   code limits ([accounts.md](accounts.md#security)), Quick Connect, places
   ([ops.md](ops.md#places-for-addresses)), the sessions list, Jellyfin
-  apps' tokens, and what each answer sends, counted (at `100::`, which
+  apps' tokens and plays, and what each answer sends, counted (at `100::`, which
   stands for many, Activity joins a profile's own requests from one
   device alone). Jellyfin's public profile list
   lists no one yet, so it reads no address; it will read this one.
@@ -177,9 +177,11 @@ One helper reads who each request is from, for every route of both APIs:
   that peer is on this computer, a local network or 100.64.0.0/10, the
   log says so once a run (for the first such peer), naming
   `trusted_proxies`.
-- Not yet: PROXY protocol on a local port, for Tailscale; the guides;
-  Jellyfin apps' plays carry no address
-  ([jellyfin.md](jellyfin.md)), so their home or away isn't told yet.
+- At `100::`, an app password's sign-in never replaces another's by
+  their app and device names alone
+  ([accounts.md](accounts.md#apps-and-tools)): two installs with no
+  `DeviceId` behind it would end each other's.
+- Not yet: PROXY protocol on a local port, for Tailscale; the guides.
 
 ## The check
 

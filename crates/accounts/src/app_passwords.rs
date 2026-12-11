@@ -353,7 +353,9 @@ impl Accounts {
     /// app that signs in at each start (Home Assistant) doesn't fill the
     /// list. The device is the one its `DeviceId` names; an app that sends
     /// none is the same device when it gives the same app and device names
-    /// from the same address. With how many sign-ins it replaced; none when
+    /// from the same address, unless no address is known (a named proxy
+    /// that gave none, [`unknown_address`]): installs behind it would
+    /// replace each other's. With how many sign-ins it replaced; none when
     /// it was ended meanwhile.
     pub(crate) async fn app_password_signs_in(
         &self,
@@ -373,7 +375,9 @@ impl Accounts {
         }
         // As the token keeps them, so they match.
         let device_id = crate::jellyfin::clean_device_id(&app.device_id);
-        let replaced = if device_id.is_empty() {
+        let replaced = if device_id.is_empty() && address.is_some_and(unknown_address) {
+            0
+        } else if device_id.is_empty() {
             let (app_name, device) = (crate::jellyfin::clean(&app.app), crate::jellyfin::clean(&app.device));
             let address = address.map(|a| a.to_string()).unwrap_or_default();
             sqlx::query!(
@@ -399,6 +403,15 @@ impl Accounts {
         };
         Ok(Some((MadeBy::AppPassword { id }, replaced)))
     }
+}
+
+/// Whether `address` is the one a client is given when a named proxy
+/// gave none: RFC 6666's discard-only prefix, `100::/64`
+/// (`proxies::UNKNOWN_CLIENT`), which no device is at. As
+/// `playback::network::shared` tells it; neither crate is this one's to
+/// depend on.
+fn unknown_address(address: IpAddr) -> bool {
+    matches!(address, IpAddr::V6(v6) if v6.segments()[..4] == [0x100, 0, 0, 0])
 }
 
 /// Checks `viewer` may end what `profile` holds: its own, or anything of

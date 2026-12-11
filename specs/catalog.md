@@ -1354,7 +1354,12 @@ so what was added to a library since a number is told apart from what
 was updated by the same counter, never by the clock: a write that began
 before a number was read but was made after it adds what it holds. The
 number is one the write takes for itself, past any read before it's
-made.
+made. What leaves a library isn't kept, but the library keeps the number
+of the last time a movie, show, season or episode left it or lost a copy
+there, or a collection of it was deleted (`removed_seq`, written by the
+database on every such change,
+whichever path makes it), so a client told what changed in a library
+since a number knows to read it again.
 
 ## Access
 

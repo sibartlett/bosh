@@ -504,6 +504,9 @@ pub(crate) struct Caller {
     pub(crate) limits: limits::Effective,
     /// The app's device, among the account's devices.
     pub(crate) app_device: uuid::Uuid,
+    /// Where it asks from ([`users::Peer`]): its plays are home or away by
+    /// it.
+    pub(crate) address: Option<std::net::IpAddr>,
 }
 
 impl Caller {
@@ -582,7 +585,8 @@ impl FromRequestParts<Jellyfin> for Caller {
         playback::traffic::name(token.profile, || Some(playback::traffic::Device::from(&jellyfin.client_of(token.id))));
         let app_device = jellyfin.app_device(&token);
         jellyfin.app_device_seen(&token, app_device).await;
-        Ok(Self { token, limits, app_device })
+        let address = proxies::Client::of_request(&parts.extensions).address;
+        Ok(Self { token, limits, app_device, address })
     }
 }
 

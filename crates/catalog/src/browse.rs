@@ -20,6 +20,17 @@ pub struct LibraryChanges {
     pub updated: Vec<Uuid>,
     /// Whether more changed than are listed.
     pub more: bool,
+    /// Whether something changed that isn't listed: a movie, show, season
+    /// or episode left it or lost a copy there (what left isn't kept), or
+    /// a collection of it changed or went.
+    pub unlisted: bool,
+}
+
+impl LibraryChanges {
+    /// Whether nothing changed in it.
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.updated.is_empty() && !self.more && !self.unlisted
+    }
 }
 
 /// A movie or a show's newest playable arrival, and the library it arrived in.
@@ -298,8 +309,10 @@ impl Catalog {
     /// copy here after it (a show or a season: its first episode here) are
     /// added, the rest updated, both by the change counter, so a write
     /// begun before `since` was read but made after is told as it is.
-    /// What left the library isn't kept, so isn't among them. `more` says
-    /// whether more changed.
+    /// What left the library isn't kept, so isn't among them; `unlisted`
+    /// says whether anything left it, or lost a copy there, or a collection
+    /// of it changed or went, after `since`.
+    /// `more` says whether more changed.
     pub async fn library_changes(
         &self,
         access: &Access,
@@ -332,7 +345,17 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let mut changes = LibraryChanges::default();
+        let unlisted = sqlx::query_scalar!(
+            r#"SELECT (l.removed_seq > ?2
+                       OR EXISTS (SELECT 1 FROM collections c WHERE c.library_id = l.id AND c.seq > ?2))
+                      AS "unlisted!: bool"
+               FROM libraries l WHERE l.id = ?1"#,
+            library,
+            since
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        let mut changes = LibraryChanges { unlisted: unlisted.unwrap_or(false), ..LibraryChanges::default() };
         let listed = usize::try_from(at_most).unwrap_or(usize::MAX);
         changes.more = rows.len() > listed;
         for row in rows.into_iter().take(listed) {

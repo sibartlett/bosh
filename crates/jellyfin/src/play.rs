@@ -22,6 +22,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
+use std::net::IpAddr;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -48,6 +49,7 @@ use crate::ids::{hex, parse, same};
 use crate::items::{MediaSource, TICKS_PER_MS, media_source};
 use crate::profile::{self, device_profile};
 use crate::sessions::{AppReport, AppReported};
+use crate::users::Peer;
 use crate::{Caller, Jellyfin, JfError, JfResult, MaybeCaller, cues};
 
 /// Plays remembered at most; past that, the oldest are forgotten (their
@@ -382,6 +384,7 @@ fn direct_request(
     start_ms: Option<i64>,
     named: Option<&Play>,
     asked: Option<i64>,
+    address: Option<IpAddr>,
 ) -> PlayRequest {
     let (profile, shown) = match named {
         Some(play) => (
@@ -401,6 +404,7 @@ fn direct_request(
         asked: Some(Asked::Direct),
         replaces: None,
         direct_only: true,
+        address,
         ..original()
     }
 }
@@ -502,6 +506,7 @@ async fn playback_info(
         no_copy,
         replaces: None,
         subtitles,
+        address: caller.address,
         ..original()
     };
     let (play, played) = match start(&jellyfin, &caller.token, caller.limits.clone(), request, None).await {
@@ -668,6 +673,7 @@ async fn stream_caller(
 async fn video_file(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
+    Peer(address): Peer,
     Path((id, file)): Path<(String, String)>,
     q: Q,
     method: Method,
@@ -680,7 +686,7 @@ async fn video_file(
     if let Some(answer) = crate::live_tv::stream(&jellyfin, caller.0.as_ref(), &id, &q, &method).await? {
         return Ok(answer);
     }
-    direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
+    direct_file(&jellyfin, caller, address, &id, &q, &method, &headers).await
 }
 
 /// `/Items/{id}/Download`: the file as it is, as a direct play, for a
@@ -689,6 +695,7 @@ async fn video_file(
 async fn download(
     State(jellyfin): State<Jellyfin>,
     caller: MaybeCaller,
+    Peer(address): Peer,
     Path(id): Path<String>,
     q: Q,
     method: Method,
@@ -707,12 +714,13 @@ async fn download(
     if !downloads {
         return Err(JfError::NotFound);
     }
-    direct_file(&jellyfin, caller, &id, &q, &method, &headers).await
+    direct_file(&jellyfin, caller, address, &id, &q, &method, &headers).await
 }
 
 async fn direct_file(
     jellyfin: &Jellyfin,
     caller: MaybeCaller,
+    address: Option<IpAddr>,
     id: &str,
     q: &Q,
     method: &Method,
@@ -735,7 +743,8 @@ async fn direct_file(
     let named = named_id.and_then(|id| jellyfin.plays().named(id, token.id, Some(work)));
     let copy = copy.or(named.as_ref().map(|play| play.copy));
     let asked = q.number("SubtitleStreamIndex");
-    let request = direct_request(work, copy, named.as_ref().map(|play| play.position_ms), named.as_ref(), asked);
+    let start_ms = named.as_ref().map(|play| play.position_ms);
+    let request = direct_request(work, copy, start_ms, named.as_ref(), asked, address);
     let effective = jellyfin.limits_of(&token).await?;
     let (play, _) = match start(jellyfin, &token, effective, request, named.as_ref()).await {
         Ok(started) => started,

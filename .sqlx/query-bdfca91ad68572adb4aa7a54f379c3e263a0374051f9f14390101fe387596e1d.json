@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT work_id AS \"work!: Uuid\" FROM (\n                   SELECT work_id, seq FROM work_states WHERE profile_id = ?1 AND seq > ?2\n                   UNION ALL SELECT work_id, seq FROM progress WHERE profile_id = ?1 AND seq > ?2)\n               GROUP BY work_id HAVING (work_id, MAX(seq)) NOT IN (\n                   SELECT unhex(value ->> '$[0]'), value ->> '$[1]' FROM json_each(?4))\n               ORDER BY MAX(seq) DESC LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bdfca91ad68572adb4aa7a54f379c3e263a0374051f9f14390101fe387596e1d"
+}
