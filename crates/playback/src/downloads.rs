@@ -253,7 +253,8 @@ impl State {
     }
 
     /// Whether it holds something on the server: counted against
-    /// [`PER_PROFILE`], and keeping its file.
+    /// [`PER_PROFILE`], and keeping its file. The `downloads.holds` column
+    /// says the same, for queries.
     pub fn holds(self) -> bool {
         matches!(self, Self::Queued | Self::Converting | Self::Ready | Self::Collecting | Self::Waiting)
     }
@@ -928,7 +929,7 @@ impl Downloads {
                FROM downloads d JOIN profiles p ON p.id = d.profile_id
                LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.account_id = ?1 AND (?2 IS NULL OR d.profile_id = ?2) AND d.device_id IS NOT NULL
-                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')
+                 AND (d.holds OR d.state = 'on_device'
                       OR (d.state = 'failed' AND d.remove = 1))
                GROUP BY d.device_id, d.profile_id
                ORDER BY 1, d.profile_id = ?3 DESC, p.name, d.profile_id"#,
@@ -1277,7 +1278,7 @@ impl Downloads {
                LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
                LEFT JOIN download_files f ON f.id = d.file_id
                LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
-               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')
+               WHERE d.holds
                  AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))
                ORDER BY d.asked, d.id
                LIMIT ?2"#,
@@ -1396,7 +1397,7 @@ impl Downloads {
     async fn needed(&self, file: Uuid) -> Result<bool, DbError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT 1 AS "x!: i64" FROM downloads
-               WHERE file_id = ?1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting') LIMIT 1"#,
+               WHERE file_id = ?1 AND holds LIMIT 1"#,
             file
         )
         .fetch_optional(self.db().read())
@@ -1426,7 +1427,7 @@ impl Downloads {
             && sqlx::query!(
                 "UPDATE download_files SET kept = IFNULL(kept, ?2) WHERE id = ?1 AND state = 'ready' AND NOT EXISTS (
                      SELECT 1 FROM downloads WHERE file_id = ?1
-                         AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+                         AND holds)",
                 file,
                 self.now()
             )
@@ -1440,7 +1441,7 @@ impl Downloads {
             sqlx::query!(
                 r#"DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (
                        SELECT 1 FROM downloads WHERE file_id = ?1
-                           AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))
+                           AND holds)
                    RETURNING subtitles, turn_of AS "turn_of?: Uuid", IFNULL(bytes, 0) AS "bytes!: i64""#,
                 file
             )
@@ -1684,7 +1685,7 @@ impl Downloads {
             r#"SELECT IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS "bytes!: i64"
                FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.account_id = ?1 AND d.profile_id != ?2 AND d.device_id = ?3
-                 AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting', 'on_device')
+                 AND (d.holds OR d.state = 'on_device'
                       OR (d.state = 'failed' AND d.remove = 1))"#,
             account,
             profile,
@@ -2212,7 +2213,7 @@ async fn forget_devices(
                  AND (?1 IS NULL OR v.account_id = ?1) AND v.id IS NOT ?2 AND v.seen < ?3
                  AND NOT EXISTS (SELECT 1 FROM downloads d WHERE d.account_id = v.account_id
                      AND d.device_id = v.id
-                     AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')))
+                     AND d.holds))
            RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid""#,
         account,
         keep,
@@ -2225,7 +2226,7 @@ async fn forget_devices(
              AND seen < ?4 AND (seen < ?3 OR (chosen IS NULL AND remove_watched = 0 AND app IS NULL))
              AND NOT EXISTS (SELECT 1 FROM downloads d
                  WHERE d.account_id = download_devices.account_id AND d.device_id = download_devices.id
-                   AND (d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting') OR download_devices.seen >= ?3))",
+                   AND (d.holds OR download_devices.seen >= ?3))",
         account,
         keep,
         unseen,
@@ -2254,7 +2255,7 @@ async fn waiting_again(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, downlo
 async fn held_in(db: &mut sqlx::SqliteConnection, profile: Uuid) -> Result<usize, DbError> {
     let n = sqlx::query_scalar!(
         r#"SELECT COUNT(*) AS "n!: i64" FROM downloads
-       WHERE profile_id = ?1 AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')"#,
+       WHERE profile_id = ?1 AND holds"#,
         profile
     )
     .fetch_one(&mut *db)

@@ -27,12 +27,16 @@ use transcoder_api::{
 use uuid::Uuid;
 
 use super::clear::{Room, estimate};
-use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, TRANSCODER_SLOT, why};
+use super::{DOWNLOADS, Downloads, SUBTITLES_AT_MOST, Size, State, TRANSCODER_SLOT, why};
 use crate::sidecars;
 use crate::transcoder::{Transcoder, TranscoderError, Unlocated};
 
 /// How often a conversion is asked how far it has come.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
+/// Looks between two reads of whether its downloads still need it, and
+/// two writes of its progress: about every 6 seconds, as the queue is
+/// shown, rather than at every look.
+const QUEUE_EVERY: u32 = 3;
 /// How long a conversion that gave way waits before it's tried again.
 const GIVE_WAY: Duration = Duration::from_secs(60);
 /// A share of progress worth telling.
@@ -236,7 +240,9 @@ impl Downloads {
         let mut looks = 0u32;
         loop {
             tokio::time::sleep(LOOK_EVERY).await;
-            if !self.needed(file).await.map_err(retry)? {
+            looks = looks.wrapping_add(1);
+            let queue_look = looks.is_multiple_of(QUEUE_EVERY);
+            if queue_look && !self.needed(file).await.map_err(retry)? {
                 self.release(file).await.map_err(retry)?;
                 return Ok(Some(Done::Finished));
             }
@@ -245,7 +251,6 @@ impl Downloads {
                 return Ok(Some(Done::GaveWay(GIVE_WAY)));
             }
             // The data folder's disk is nearly full: it stops.
-            looks = looks.wrapping_add(1);
             if looks.is_multiple_of(ROOM_EVERY) && !self.room_for(0, Room::Low).await.map_err(retry)?.0 {
                 return self.stopped_for_room(job, file).await.map(Some);
             }
@@ -269,12 +274,17 @@ impl Downloads {
             };
             match status.state {
                 ConversionState::Queued | ConversionState::Running => {
-                    if status.progress - told >= PROGRESS_STEP {
+                    if queue_look && status.progress - told >= PROGRESS_STEP {
                         told = status.progress;
                         self.converting(file, status.progress.clamp(0.0, 1.0)).await.map_err(retry)?;
                     }
                 }
                 ConversionState::Done => {
+                    // Not taken for no one.
+                    if !self.needed(file).await.map_err(retry)? {
+                        self.release(file).await.map_err(retry)?;
+                        return Ok(Some(Done::Finished));
+                    }
                     // Taking it mustn't fill the disk: the transcoder's
                     // copy is often on the same one.
                     let adding = status.size.unwrap_or(0);
@@ -554,15 +564,9 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'converting' WHERE file_id = ?1 AND state IN ('queued', 'converting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Converting, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved.into_iter());
         Ok(())
     }
 
@@ -575,15 +579,9 @@ impl Downloads {
         )
         .execute(&mut *tx)
         .await?;
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'queued' WHERE file_id = ?1 AND state = 'converting'
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Queued, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved.into_iter());
         Ok(())
     }
 
@@ -626,21 +624,13 @@ impl Downloads {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'ready', ready = ?2
-               WHERE file_id = ?1 AND state IN ('queued', 'converting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file,
-            now
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Ready, now, None).await?;
         tx.commit().await?;
         // Every download let it go meanwhile: it isn't kept.
         if kept == 0 {
             self.remove_files(file, subtitles).await;
         }
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved.into_iter());
         Ok(())
     }
 
@@ -655,18 +645,9 @@ impl Downloads {
         sqlx::query!("UPDATE download_files SET state = 'failed', error = ?2, progress = 0 WHERE id = ?1", file, why)
             .execute(&mut *tx)
             .await?;
-        let moved = sqlx::query!(
-            r#"UPDATE downloads SET state = 'failed', error = ?2, ended = ?3
-               WHERE file_id = ?1 AND state IN ('queued', 'converting')
-               RETURNING id AS "id!: Uuid", profile_id AS "profile!: Uuid""#,
-            file,
-            why,
-            now
-        )
-        .fetch_all(&mut *tx)
-        .await?;
+        let moved = move_downloads(&mut tx, file, State::Failed, now, Some(why)).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter().map(|r| (r.profile, r.id)));
+        self.tell(moved.into_iter());
         Ok(())
     }
 
@@ -703,6 +684,35 @@ impl Downloads {
             self.changed(profile, downloads);
         }
     }
+}
+
+/// Moves the downloads waiting on `file` (queued or converting) to `to`:
+/// `converting`, `queued` again (those converting), `ready` as of `now`, or
+/// `failed` as of `now`, with `why`. Each moved, as (profile, download),
+/// to be told once the transaction is committed.
+async fn move_downloads(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    file: Uuid,
+    to: State,
+    now: i64,
+    why: Option<&str>,
+) -> Result<Vec<(Uuid, Uuid)>, db::DbError> {
+    let to = to.as_str();
+    let moved = sqlx::query!(
+        r#"UPDATE downloads SET state = ?2,
+               ready = CASE WHEN ?2 = 'ready' THEN ?3 ELSE ready END,
+               ended = CASE WHEN ?2 = 'failed' THEN ?3 ELSE ended END,
+               error = CASE WHEN ?2 = 'failed' THEN ?4 ELSE error END
+           WHERE file_id = ?1 AND (state = 'converting' OR (state = 'queued' AND ?2 <> 'queued'))
+           RETURNING profile_id AS "profile!: Uuid", id AS "id!: Uuid""#,
+        file,
+        to,
+        now,
+        why
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(moved.into_iter().map(|r| (r.profile, r.id)).collect())
 }
 
 /// Why a file can't be made now.

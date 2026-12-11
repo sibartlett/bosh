@@ -150,7 +150,7 @@ impl Downloads {
         let unneeded: Vec<Uuid> = sqlx::query_scalar!(
             r#"SELECT f.id AS "id!: Uuid" FROM download_files f WHERE f.kept IS NULL AND NOT EXISTS (
                    SELECT 1 FROM downloads d WHERE d.file_id = f.id
-                       AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))"#
+                       AND d.holds)"#
         )
         .fetch_all(self.db().read())
         .await?;
