@@ -1174,7 +1174,8 @@ the start-up test.
   takes them), or that it
   decodes nothing, and why: FFmpeg lacks its decoder (`-hwaccel rkmpp`)
   or RGA's scaler (`scale_rkrga`, `Capabilities::scale_rkrga`), so no
-  test ran, or no test passed. A Rockchip test that fails is tried again with no other
+  test ran, or no test passed, or frames went straight into its encoder
+  but none came to memory. A Rockchip test that fails is tried again with no other
   test running, and where it fails again the log quotes what FFmpeg said
   (its first line and its last two, without the test folder's path); one
   that didn't finish isn't tried again, which would hold up the start. A
