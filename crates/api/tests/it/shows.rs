@@ -153,6 +153,7 @@ impl Server {
                 season: Some(season),
                 numbers: numbers.to_vec(),
                 show_folder: show.into(),
+                folder: show.into(),
                 ..EpisodeGuess::default()
             }),
         };

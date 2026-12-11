@@ -128,6 +128,7 @@ fn episode_guess(name: &EpisodeName, nfo: Option<&NfoSidecar>) -> Guess {
         date: name.date.clone(),
         title: name.title.clone(),
         show_folder: name.show_folder.clone(),
+        folder: name.folder.clone(),
     };
     Guess { kind: "episode", title, year, ids, edition: None, episode: Some(episode) }
 }

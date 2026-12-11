@@ -892,7 +892,7 @@ impl Scanner {
             if groups.is_empty() {
                 continue;
             }
-            let regrouped = self.catalog.regroup(location, &groups).await?;
+            let regrouped = self.catalog.regroup(location, &groups, &[]).await?;
             let placed = groups
                 .iter()
                 .flat_map(|g| &g.parts)
@@ -1064,7 +1064,8 @@ impl Scanner {
             tracing::warn!(%location, absent, "so many files are missing that none is removed");
             scanned.holding = true;
         } else {
-            scanned.removed = self.catalog.remove_missing(location).await?;
+            let name_of = |path: &str| named(kind, path, max_year);
+            scanned.removed = self.catalog.remove_missing(location, &name_of).await?;
         }
         // Read to the end: its first scan, if it was, is done.
         self.catalog.set_scanned(location, started).await?;
@@ -1076,8 +1077,9 @@ impl Scanner {
     /// their stack keys ([`Batching::known_of`]): one call for the batch,
     /// each key's groups after the one before, as at the end, so a group
     /// finds the work the one before it made. What their NFOs rate them
-    /// is written now too, ahead of the rest of what NFOs say, which waits
-    /// for the end: a title is never shown unrated meanwhile.
+    /// is written with them, in the same transaction, ahead of the rest of
+    /// what NFOs say, which waits for the end: a title is never shown
+    /// unrated meanwhile.
     async fn place_new(
         &self,
         b: &Batching<'_>,
@@ -1126,17 +1128,17 @@ impl Scanner {
             found.sort_by_key(|g| !g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { .. })));
             groups.extend(found);
         }
-        if !groups.is_empty() {
-            let regrouped = self.catalog.regroup(b.location, &groups).await?;
-            scanned.added += regrouped.added;
-            replaced.extend(regrouped.replaced);
-        }
-        self.progresses.change(b.location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
+        // The ratings their NFOs give, with the files placed.
         let rated: Vec<(&str, &LocalFields)> = paths
             .iter()
             .filter_map(|path| Some((path.as_str(), nfos.fields(path).filter(|f| !f.content_ratings.is_empty())?)))
             .collect();
-        self.catalog.set_nfo_ratings(b.location, &rated).await?;
+        if !groups.is_empty() {
+            let regrouped = self.catalog.regroup(b.location, &groups, &rated).await?;
+            scanned.added += regrouped.added;
+            replaced.extend(regrouped.replaced);
+        }
+        self.progresses.change(b.location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
         Ok(())
     }
 }

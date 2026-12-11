@@ -443,8 +443,16 @@ impl Catalog {
     /// for the work their name says; or, when none of those is the group's,
     /// for a copy of only missing files of the name, which keeps its work. One copy goes to one group;
     /// its files no group has keep their places, a missing one giving its
-    /// place up to a group's file, which takes the place of it.
-    pub async fn regroup(&self, location: Uuid, groups: &[Group]) -> Result<Regrouped, CatalogError> {
+    /// place up to a group's file, which takes the place of it. The content
+    /// ratings the NFOs of the files at `rated` (by path) give are written
+    /// in the same transaction ([`crate::local::nfo_ratings`]), so a title
+    /// placed is never left unrated.
+    pub async fn regroup(
+        &self,
+        location: Uuid,
+        groups: &[Group],
+        rated: &[(&str, &crate::LocalFields)],
+    ) -> Result<Regrouped, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
@@ -717,6 +725,7 @@ impl Catalog {
             // Pictures beside files that came or went count for it.
             local_artwork(&mut tx, &self.context, work).await?;
         }
+        crate::local::nfo_ratings(&mut tx, location, rated, seq).await?;
         tx.commit().await?;
         Ok(done)
     }
@@ -772,12 +781,14 @@ impl Catalog {
     /// (catalog.md#when-works-go). A stack's missing disc stays while
     /// another of its parts is there, so that the copy shows it can't play
     /// whole. Returns how many files went.
-    pub async fn remove_missing(&self, location: Uuid) -> Result<u64, CatalogError> {
+    pub async fn remove_missing(&self, location: Uuid, name_of: crate::NameOf<'_>) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
         let before = now.saturating_sub(MISSING_FOR);
         let mut tx = self.db.write().await?;
-        let works = sqlx::query_scalar!(
-            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
+        // Their works, and the files among them whose NFOs gave something:
+        // once those are gone, what they gave is let go, as when an NFO goes.
+        let missing = sqlx::query!(
+            r#"SELECT DISTINCT c.work_id AS "work!: Uuid", f.id AS "file!: Uuid", f.sidecars FROM files f
                JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
                WHERE f.location_id = ?1 AND f.missing_since <= ?2"#,
             location,
@@ -785,19 +796,37 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let removed = sqlx::query!(
-            "DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
+        let mut works: Vec<Uuid> = missing.iter().map(|row| row.work).collect();
+        works.sort_unstable();
+        works.dedup();
+        let gave: Vec<(Uuid, Uuid)> = missing
+            .into_iter()
+            .filter(|row| nfo_of(&row.sidecars).is_some_and(|nfo| nfo.said || nfo.locked))
+            .map(|row| (row.work, row.file))
+            .collect();
+        let gone: HashSet<Uuid> = sqlx::query_scalar!(
+            r#"DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
                      SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
                      JOIN files g ON g.id = q.file_id
-                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))",
+                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))
+               RETURNING id AS "id!: Uuid""#,
             location,
             before
         )
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?
-        .rows_affected();
+        .into_iter()
+        .collect();
+        let removed = u64::try_from(gone.len()).unwrap_or(u64::MAX);
         if removed > 0 {
-            next_seq(&mut tx).await?;
+            let seq = next_seq(&mut tx).await?;
+            let mut forgotten: Vec<Uuid> =
+                gave.into_iter().filter(|(_, file)| gone.contains(file)).map(|(work, _)| work).collect();
+            forgotten.sort_unstable();
+            forgotten.dedup();
+            for work in forgotten {
+                crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
+            }
         }
         for work in works {
             remove_empty_copies(&mut tx, work).await?;

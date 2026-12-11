@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.work_id AS \"work!: Uuid\", b.country,\n                          (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS \"copies!: i64\"\n                   FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n                   JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id\n                   WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL\n                   ORDER BY c.id LIMIT 1",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", b.country,\n                      (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS \"copies!: i64\"\n               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n               JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id\n               WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL\n               ORDER BY c.id LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       false
     ]
   },
-  "hash": "61225cfaaf758843d4242080381fe1cba16da0dd87ea87846a4e7a60263fcc29"
+  "hash": "dc2009f7493968b47d152059e9d54049612a94a330f44747051d25e9c25b3d35"
 }

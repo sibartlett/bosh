@@ -133,6 +133,7 @@ impl AiringRow {
                 date,
                 title,
                 show_folder: String::new(),
+                folder: String::new(),
             }),
         }
     }

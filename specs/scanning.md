@@ -106,8 +106,8 @@ missing or moved file, moves, and stacks a file's NFO now groups again)
 wait until everything is read, as do missing and returned files, NFOs'
 fields (written once every file has found its work by its name),
 subtitles and pictures; but a batch writes the content rating an NFO
-gives a copy that's its work's only one, so no title shows unrated
-meanwhile. A scan stopped partway places what it has read whole first,
+gives a copy that's its work's only one, in the transaction that places
+it, so no title shows unrated meanwhile, even after a crash. A scan stopped partway places what it has read whole first,
 and keeps the copies it made; the next finds those files known. Each
 step is a job of the server's queue
 ([overview.md](overview.md#work-and-the-scheduler)): New for files that
@@ -417,7 +417,9 @@ catalog's `shows.rs`):
   (`copies.part_of`), which go with it.
 - **Identity**: a show is found by its ids (kind `show`), else by a show
   with files in the same show folder of the same location whose ids
-  don't clash, else, for a folder without ids, by a show of the same
+  don't clash (where two have, the one with files in the file's own
+  folder (without the season folders at its end) first, when that's a folder in the
+  show folder, then the one with the most), else, for a folder without ids, by a show of the same
   title (case folded) and year in the library that has no ids yet; else
   it's a new show. An episode is found by its season and number (one
   without, by its title in its season), so a file renamed or moved keeps
@@ -456,7 +458,8 @@ Read beside the file, and in its folder for the folder's work:
   providers. What was read is kept in the file's `sidecars`, so an NFO
   is read again only when its size or time changes, and one still being
   written waits as files do. When it goes, its fields are left to
-  providers, unless another copy of the work has one.
+  providers, unless another copy of the work has one, even a copy whose
+  files are missing (a drive that's offline), whose NFO still holds.
 - **Artwork**: `poster`, `folder`, `cover`, `fanart`, `backdrop`, `logo`,
   `clearlogo`, `banner`, `disc`, `landscape`, and an episode's
   `<name>-thumb`, in JPEG, PNG or WebP; season artwork as
@@ -724,11 +727,17 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   hand clears the work's. Each candidate also keeps its vote count, and
   its runtime where it was asked for, with whether it agreed with the
   copy's (`runtime_agrees`), and whether the runtime ruled it out
-  (`ruled_out`: its runtime is off, and another's agrees or it was taken
-  by the title alone). One ruled out isn't counted among those the
+  (`ruled_out`: its runtime is off, and it was among those the runtime
+  told apart: those that scored best, when another of them agrees, or
+  those of the same title, when it was taken by the title alone). One ruled out isn't counted among those the
   votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
-  the work was searched for as, to be decided again.
+  the work was searched for as, to be decided again; one kept before
+  that was, takes it at start: its title and its year each from its
+  NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
+  popularity or order. Decided again, the movie it's matched to has its
+  runtime asked for whenever it's tied, however many are, and is taken
+  over by another whenever the runtime rules it out.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on
   `/metadata/candidates`) and takes a TheTVDB id too; choosing one
   fetches the show and writes its seasons over the match before (their

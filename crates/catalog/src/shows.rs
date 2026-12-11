@@ -35,10 +35,17 @@ pub struct EpisodeGuess {
     /// The show's folder in the location ("" for files in its root): a
     /// file beside another in it is of the same show.
     pub show_folder: String,
+    /// The file's own folder in the location, without the season folders
+    /// at its end, when that's deeper than the show folder: where two shows
+    /// have files in the show folder, the one with files in it is the
+    /// file's. Empty otherwise.
+    pub folder: String,
 }
 
-/// The shows with files in the show folder `episode` names, the one with
-/// the most first, leaving out the copies of the file `except`.
+/// The shows with files in the show folder `episode` names, leaving out the
+/// copies of the file `except`: the one with the most in the file's own
+/// folder ([`EpisodeGuess::folder`]) first, then the one with the most in
+/// all.
 async fn folder_shows(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,
@@ -49,15 +56,17 @@ async fn folder_shows(
         return Ok(Vec::new());
     }
     let pattern = format!("{}/%", like_escaped(&episode.show_folder));
+    let own = format!("{}/%", like_escaped(&episode.folder));
     Ok(sqlx::query_scalar!(
         r#"SELECT w.root_id AS "w!: Uuid" FROM files f
            JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
            WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
              AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)
-           GROUP BY w.root_id ORDER BY COUNT(*) DESC, w.root_id LIMIT 4"#,
+           GROUP BY w.root_id ORDER BY SUM(f.path LIKE ?4 ESCAPE '\') DESC, COUNT(*) DESC, w.root_id LIMIT 4"#,
         library.location,
         pattern,
-        except
+        except,
+        own
     )
     .fetch_all(&mut **tx)
     .await?)
@@ -823,6 +832,20 @@ pub struct ShowToFill {
     pub revision: i64,
 }
 
+/// The most episodes [`Catalog::write_seasons`] writes in one transaction.
+pub const EPISODES_PER_WRITE: usize = 200;
+
+/// The language of `show` while it's a provider's show; `None` once it
+/// isn't (changed or gone).
+async fn provider_show(tx: &mut Transaction<'static, Sqlite>, show: Uuid) -> Result<Option<String>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT language FROM works WHERE id = ?1 AND kind = 'show' AND origin = 'provider'"#,
+        show
+    )
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 impl Catalog {
     /// Writes a matched show's seasons and episodes as `provider` lists
     /// them (catalog.md#kinds, #show-orders): each season and episode
@@ -834,7 +857,12 @@ impl Catalog {
     /// written when the show isn't a provider's (it changed or went
     /// meanwhile). With `replace` (another match, chosen by hand), the
     /// seasons' and episodes' fields take the new values even where the
-    /// provider has none, and their ids from the match before go.
+    /// provider has none, and their ids from the match before go, all in
+    /// one write. Otherwise it's written [`EPISODES_PER_WRITE`] episodes at
+    /// a time, so a long daily show doesn't hold the database for one large
+    /// write: a show that stops being a provider's between them is left
+    /// there, `false`; one cut short is written again as a fill finds its
+    /// episodes with files still unidentified, or at its next refresh.
     pub async fn write_seasons(
         &self,
         show: Uuid,
@@ -845,15 +873,10 @@ impl Catalog {
     ) -> Result<bool, CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        let Some(row) =
-            sqlx::query!(r#"SELECT language FROM works WHERE id = ?1 AND kind = 'show' AND origin = 'provider'"#, show)
-                .fetch_optional(&mut *tx)
-                .await?
-        else {
+        let Some(language) = provider_show(&mut tx, show).await? else {
             return Ok(false);
         };
-        let language = row.language;
-        let seq = next_seq(&mut tx).await?;
+        let mut seq = next_seq(&mut tx).await?;
         sqlx::query!(
             "UPDATE works SET status = ?2, episode_order = coalesce(episode_order, 'aired'), seq = ?3 WHERE id = ?1",
             show,
@@ -871,18 +894,36 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        let per_write = if replace { usize::MAX } else { EPISODES_PER_WRITE };
         let mut touched: Vec<Uuid> = Vec::new();
+        let mut written = 0;
         for season in seasons {
-            let work = season_for(&mut tx, &self.context, show, season.number, &language, seq, now).await?;
+            let mut work = season_for(&mut tx, &self.context, show, season.number, &language, seq, now).await?;
             apply(&mut tx, &self.context, work, "season", provider, &season.metadata, replace, seq, now).await?;
             for episode in &season.episodes {
-                let work = self.episode_at(&mut tx, show, work, episode, &language, seq, now).await?;
-                apply(&mut tx, &self.context, work, "episode", provider, &episode.metadata, replace, seq, now).await?;
-                set_number(&mut tx, work, "aired", Some(season.number), episode.number).await?;
-                if let Some(absolute) = episode.absolute {
-                    set_number(&mut tx, work, "absolute", None, absolute).await?;
+                if written == per_write {
+                    tx.commit().await?;
+                    tx = self.db.write().await?;
+                    if provider_show(&mut tx, show).await?.is_none() {
+                        return Ok(false);
+                    }
+                    seq = next_seq(&mut tx).await?;
+                    written = 0;
+                    // Found again, made again if a merge meanwhile took it.
+                    work = season_for(&mut tx, &self.context, show, season.number, &language, seq, now).await?;
+                    apply(&mut tx, &self.context, work, "season", provider, &season.metadata, replace, seq, now)
+                        .await?;
                 }
-                touched.push(work);
+                let episode_work = self.episode_at(&mut tx, show, work, episode, &language, seq, now).await?;
+                apply(&mut tx, &self.context, episode_work, "episode", provider, &episode.metadata, replace, seq, now)
+                    .await?;
+                set_number(&mut tx, episode_work, "aired", Some(season.number), episode.number).await?;
+                if let Some(absolute) = episode.absolute {
+                    set_number(&mut tx, episode_work, "absolute", None, absolute).await?;
+                }
+                crate::scanned::episode_availability(&mut tx, episode_work, now).await?;
+                touched.push(episode_work);
+                written += 1;
             }
         }
         // Episodes the provider doesn't list with nothing here (no copy,
@@ -922,10 +963,8 @@ impl Catalog {
         for season in empty {
             sqlx::query!("DELETE FROM works WHERE id = ?1", season).execute(&mut *tx).await?;
         }
-        // Each episode's rows, then each season's and the show's once.
-        for &work in &touched {
-            crate::scanned::episode_availability(&mut tx, work, now).await?;
-        }
+        // Each season's rows and the show's once, each episode's having
+        // been written with it.
         let seasons = sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM works WHERE parent_id = ?1 AND kind = 'season'"#,
             show

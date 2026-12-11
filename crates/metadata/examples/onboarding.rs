@@ -175,6 +175,7 @@ async fn main() {
                         season: Some(season),
                         numbers: vec![episode],
                         show_folder: format!("Series {n}"),
+                        folder: format!("Series {n}"),
                         ..EpisodeGuess::default()
                     }),
                 };

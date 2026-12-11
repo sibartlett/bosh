@@ -471,65 +471,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Writes the content rating each NFO gives on the work of its new
-    /// file in `location` (by path), at `local` rank, ahead of the rest of
-    /// what NFOs say ([`Catalog::set_nfo`], at the end of the scan), so a
-    /// title isn't shown unrated before then: the rating for the library's
-    /// country, else the United States', else another's
-    /// ([`crate::ratings::choose`]). Only where the
-    /// file's copy is its work's only one; with others, their NFOs may say
-    /// otherwise, and the end settles it. One transaction for them all.
-    pub async fn set_nfo_ratings(&self, location: Uuid, rated: &[(&str, &LocalFields)]) -> Result<(), CatalogError> {
-        if rated.is_empty() {
-            return Ok(());
-        }
-        let mut tx = self.db.write().await?;
-        let seq = next_seq(&mut tx).await?;
-        for (path, fields) in rated {
-            let row = sqlx::query!(
-                r#"SELECT c.work_id AS "work!: Uuid", b.country,
-                          (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS "copies!: i64"
-                   FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-                   JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id
-                   WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL
-                   ORDER BY c.id LIMIT 1"#,
-                location,
-                path
-            )
-            .fetch_optional(&mut *tx)
-            .await?;
-            let Some(row) = row.filter(|r| r.copies == 1) else { continue };
-            let Some((country, rating)) = choose_local(&fields.content_ratings, &row.country) else {
-                continue;
-            };
-            let current = sqlx::query_scalar!("SELECT field_sources FROM works WHERE id = ?1", row.work)
-                .fetch_one(&mut *tx)
-                .await?;
-            let mut sources = sources_of(&current);
-            let source = sources.get("content_rating").and_then(Value::as_str).unwrap_or("provider");
-            if rank(source) < rank("local") {
-                continue;
-            }
-            sources.insert("content_rating".into(), "local".into());
-            let field_sources = Value::Object(sources).to_string();
-            sqlx::query!(
-                "UPDATE works SET content_rating = ?2, rating_country = ?3, field_sources = ?4,
-                     revision = revision + 1, seq = ?5
-                 WHERE id = ?1",
-                row.work,
-                rating,
-                country,
-                field_sources,
-                seq
-            )
-            .execute(&mut *tx)
-            .await?;
-            crate::labels::rate(&mut tx, row.work).await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// Gives `at.work` the ids `nfo` names, or moves `at.copy` to the work
     /// that has them: the work they name is found, or made when `at.work`
     /// has another id of the same provider. The work the copy is in after;
@@ -750,6 +691,63 @@ impl Catalog {
     }
 }
 
+/// Writes the content rating each NFO gives on the work of its new file
+/// in `location` (by path), at `local` rank, ahead of the rest of what
+/// NFOs say ([`Catalog::set_nfo`], at the end of the scan), so a title
+/// isn't shown unrated before then: the rating for the library's country,
+/// else the United States', else another's ([`crate::ratings::choose`]).
+/// Only where the file's copy is its work's only one; with others, their
+/// NFOs may say otherwise, and the end settles it. In the transaction that
+/// placed the files ([`Catalog::regroup`]), so none is ever left unrated.
+pub(crate) async fn nfo_ratings(
+    tx: &mut Transaction<'static, Sqlite>,
+    location: Uuid,
+    rated: &[(&str, &LocalFields)],
+    seq: i64,
+) -> Result<(), CatalogError> {
+    for (path, fields) in rated {
+        let row = sqlx::query!(
+            r#"SELECT c.work_id AS "work!: Uuid", b.country,
+                      (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS "copies!: i64"
+               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id
+               WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL
+               ORDER BY c.id LIMIT 1"#,
+            location,
+            path
+        )
+        .fetch_optional(&mut **tx)
+        .await?;
+        let Some(row) = row.filter(|r| r.copies == 1) else { continue };
+        let Some((country, rating)) = choose_local(&fields.content_ratings, &row.country) else {
+            continue;
+        };
+        let current =
+            sqlx::query_scalar!("SELECT field_sources FROM works WHERE id = ?1", row.work).fetch_one(&mut **tx).await?;
+        let mut sources = sources_of(&current);
+        let source = sources.get("content_rating").and_then(Value::as_str).unwrap_or("provider");
+        if rank(source) < rank("local") {
+            continue;
+        }
+        sources.insert("content_rating".into(), "local".into());
+        let field_sources = Value::Object(sources).to_string();
+        sqlx::query!(
+            "UPDATE works SET content_rating = ?2, rating_country = ?3, field_sources = ?4,
+                 revision = revision + 1, seq = ?5
+             WHERE id = ?1",
+            row.work,
+            rating,
+            country,
+            field_sources,
+            seq
+        )
+        .execute(&mut **tx)
+        .await?;
+        crate::labels::rate(tx, row.work).await?;
+    }
+    Ok(())
+}
+
 /// The copy an NFO may move, and where it is.
 struct Moving<'a> {
     file: Uuid,
@@ -818,7 +816,8 @@ async fn held_elsewhere(
     Ok(None)
 }
 
-/// What the NFOs of `work`'s other files there say.
+/// What the NFOs of `work`'s other files say, missing ones' too: a copy on
+/// a drive that's offline keeps what its NFO gave.
 #[derive(Default)]
 struct Others {
     /// The fields they gave.
@@ -831,7 +830,7 @@ async fn others_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid, file: Uuid
     let sidecars = sqlx::query_scalar!(
         r#"SELECT f.sidecars FROM copies c JOIN copy_parts p ON p.copy_id = c.id
            JOIN files f ON f.id = p.file_id
-           WHERE c.work_id = ?1 AND f.id != ?2 AND f.missing_since IS NULL"#,
+           WHERE c.work_id = ?1 AND f.id != ?2"#,
         work,
         file
     )
@@ -843,6 +842,26 @@ async fn others_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid, file: Uuid
         others.locked |= nfo.locked;
     }
     Ok(others)
+}
+
+/// What NFOs gave `work` that its files left, removed for good, no longer
+/// give: let go to providers, as when an NFO goes, keeping what its other
+/// files' NFOs give (missing ones' too) and their lock.
+pub(crate) async fn forget_gone_nfos(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    name_of: NameOf<'_>,
+    seq: i64,
+) -> Result<(), CatalogError> {
+    let exists = sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM works WHERE id = ?1) AS "x!: bool""#, work)
+        .fetch_one(&mut **tx)
+        .await?;
+    if !exists {
+        return Ok(());
+    }
+    let others = others_of(tx, work, Uuid::nil()).await?;
+    let keep = |field: &str| others.gives.iter().any(|f| f == field);
+    forget(tx, work, &keep, !others.locked, name_of, seq).await
 }
 
 /// The kinds a [`Guess`] names, as `'static`.
@@ -1072,7 +1091,7 @@ async fn forget(
 }
 
 /// The title and year the name of `work`'s first file there gives.
-async fn named_of_work(
+pub(crate) async fn named_of_work(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     name_of: NameOf<'_>,

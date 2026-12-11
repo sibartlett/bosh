@@ -8,8 +8,9 @@ use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::local::named_of_work;
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
-use crate::{Catalog, CatalogError, Metadata, Written};
+use crate::{Catalog, CatalogError, Metadata, NameOf, Written};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
@@ -345,6 +346,59 @@ impl Catalog {
         record(&mut tx, work, provider, close, asked, now).await?;
         tx.commit().await?;
         Ok(Written::Matched)
+    }
+}
+
+impl Catalog {
+    /// Close calls kept before what a work was searched for was kept with
+    /// them: each takes it from its NFO's title and year where the work
+    /// has them (searched for so), each else from its first file's name, as
+    /// `name_of` reads one. Every one settled by what the runtime comes
+    /// before (`without_runtime` says which, by what settled it) waits to
+    /// be decided again once its copy's runtime is known, as whether it
+    /// was known then wasn't kept. How many took it; those without a file
+    /// there now are left until they have one.
+    pub async fn ask_old_close_calls(
+        &self,
+        name_of: NameOf<'_>,
+        without_runtime: impl Fn(&str) -> bool,
+    ) -> Result<u64, CatalogError> {
+        let old = sqlx::query!(
+            r#"SELECT c.work_id AS "work!: Uuid", c.settled, w.title, w.year,
+                      COALESCE(json_extract(w.field_sources, '$.title') = 'local', 0) AS "nfo_title!: bool",
+                      COALESCE(json_extract(w.field_sources, '$.year') = 'local', 0) AS "nfo_year!: bool"
+               FROM match_close_calls c JOIN works w ON w.id = c.work_id
+               WHERE c.asked_title IS NULL AND w.kind = 'movie'"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        if old.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.db.write().await?;
+        let mut taken = 0;
+        for row in old {
+            let Some(named) = named_of_work(&mut tx, row.work, name_of).await? else { continue };
+            let title = if row.nfo_title { row.title } else { named.title };
+            let year = if row.nfo_year { row.year } else { named.year.map(i64::from) };
+            if title.is_empty() {
+                continue;
+            }
+            let revisit = without_runtime(&row.settled);
+            sqlx::query!(
+                "UPDATE match_close_calls SET asked_title = ?2, asked_year = ?3, revisit = ?4
+                 WHERE work_id = ?1 AND asked_title IS NULL",
+                row.work,
+                title,
+                year,
+                revisit
+            )
+            .execute(&mut *tx)
+            .await?;
+            taken += 1;
+        }
+        tx.commit().await?;
+        Ok(taken)
     }
 }
 

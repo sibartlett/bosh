@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE match_close_calls SET asked_title = ?2, asked_year = ?3, revisit = ?4\n                 WHERE work_id = ?1 AND asked_title IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "07ff1ac7ee5f008b4b6cd489881c9135189de7a85349cda78942607602075efe"
+}
