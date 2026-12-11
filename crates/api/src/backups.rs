@@ -1009,6 +1009,11 @@ mod tests {
         };
         assert_eq!(told(backups::RestoreStage::Checking, None), serde_json::json!({ "restore": "checking" }));
         assert_eq!(
+            told(backups::RestoreStage::Unlocking, Some(true)),
+            serde_json::json!({ "restore": "unlocking", "keys": true })
+        );
+        assert_eq!(told(backups::RestoreStage::Failed, None), serde_json::json!({ "restore": "failed" }));
+        assert_eq!(
             told(backups::RestoreStage::Copying, Some(true)),
             serde_json::json!({ "restore": "copying", "keys": true })
         );

@@ -75,6 +75,27 @@ pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUs
 /// backup to hold when the passphrase sealed them.
 pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, OpenError> {
     let db = Db::open(&data.join(FILE_NAME)).await?;
+    // Why the server's zone isn't used: said at start once the database
+    // opens, or here when it doesn't.
+    let mut unsaid = None;
+    let opened = upgrade(data, context, keys, &db, &mut unsaid).await;
+    if opened.is_err()
+        && let Some(why) = unsaid
+    {
+        tracing::warn!("{why}");
+    }
+    opened.map(|()| db)
+}
+
+/// Backs up the database before migrating it, when that changes it, then
+/// migrates it.
+async fn upgrade(
+    data: &Path,
+    context: &Context,
+    keys: KeyPair,
+    db: &Db,
+    unsaid: &mut Option<ZoneNotUsed>,
+) -> Result<(), OpenError> {
     if db.schema().await? == Schema::Older {
         let catalog = Catalog::new(context.clone(), db.clone());
         // An older schema's uploads may not list: the backup goes on
@@ -89,16 +110,13 @@ pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, O
                 }))
             })
         });
-        // Said once, at start, after the migrations.
-        if let Err(why) = use_server_zone(context, &db).await {
-            tracing::debug!("{why}");
-        }
+        *unsaid = use_server_zone(context, db).await.err();
         let backups = Backups::new(context.clone(), db.clone(), data, Some(keys), lenient);
         let to: PathBuf = backups.back_up(Kind::BeforeUpgrade).await.map_err(OpenError::Backup)?;
         tracing::info!(backup = %to.display(), "Backed up the database before upgrading it");
     }
     db.migrate().await?;
-    Ok(db)
+    Ok(())
 }
 
 #[cfg(test)]
