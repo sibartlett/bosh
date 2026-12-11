@@ -38,6 +38,11 @@ const MARK_EVERY: Duration = Duration::from_secs(1);
 /// What a buffer holds once it has held this long tells the rate its feed
 /// comes at, for the room it may still take.
 const RATE_KNOWN_AFTER: Duration = Duration::from_secs(30);
+/// Marks further apart than this have a stall between them: that time
+/// isn't counted in the rate the feed comes at. An HLS feed's segments
+/// come up to 12 s or so apart; just under the tuner's own stall
+/// (`Timings::stall`, 15 s), after which a silent feed is connected again.
+const STALL_AFTER: Duration = Duration::from_secs(14);
 
 /// Where a reader starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,13 +157,16 @@ impl Buffer {
 
     /// The bytes it may still grow by before its oldest go: to its size
     /// cap, or, once it has held long enough to tell the rate its feed
-    /// comes at ([`RATE_KNOWN_AFTER`]), to what its time limit lets it
-    /// reach at half again that rate, where that's less.
+    /// comes at ([`RATE_KNOWN_AFTER`], stalls left out), to what its time
+    /// limit lets it reach at half again that rate, where that's less.
     pub fn room(&self) -> u64 {
         let state = self.state();
         let held = state.end - state.start;
-        // Up to the last write, so a feed stalled doesn't seem to slow.
-        let span = state.marks.front().map_or(Duration::ZERO, |m| state.last.saturating_sub(m.at));
+        // Up to the last write, and leaving out stalls, so a feed that
+        // stalled, or stalls now, doesn't seem to slow.
+        let between: Duration =
+            state.marks.iter().zip(state.marks.iter().skip(1)).map(|(a, b)| flowing(a.at, b.at)).sum();
+        let span = state.marks.back().map_or(Duration::ZERO, |m| between + flowing(m.at, state.last));
         let mut most = self.bytes_at_most;
         if span >= RATE_KNOWN_AFTER {
             let reach = u128::from(held) * self.held_for.as_millis() * 3 / (2 * span.as_millis());
@@ -334,6 +342,13 @@ impl Writer {
         buffer.written.send_replace(end);
         Ok(())
     }
+}
+
+/// The time from one mark to the next that counts for the feed's rate:
+/// none where it stalled between them.
+fn flowing(from: Duration, to: Duration) -> Duration {
+    let gap = to.saturating_sub(from);
+    if gap > STALL_AFTER { Duration::ZERO } else { gap }
 }
 
 /// Lets go of the oldest files past `held_for` or `bytes_at_most`, never
@@ -525,6 +540,27 @@ mod tests {
         // Its feed stalled: the rate it came at stays.
         clock.advance(Duration::from_secs(600));
         assert_eq!(buffer.room(), reach - held, "a stall doesn't slow its rate");
+    }
+
+    #[tokio::test]
+    async fn a_stall_that_ended_doesnt_slow_its_rate() {
+        let dir = tempfile::tempdir().unwrap();
+        let (context, clock) = clock();
+        let (buffer, mut writer) =
+            Buffer::new(dir.path().join("b"), context, Duration::from_secs(600), 1 << 30).await.unwrap();
+        for n in 0..20 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        // Silent a minute, then on again: the minute isn't counted.
+        clock.advance(Duration::from_secs(60));
+        for n in 20..40 {
+            writer.write(&gop(n, 5)).await.unwrap();
+            clock.advance(Duration::from_secs(1));
+        }
+        // Written over 38 s, a second a write, the stall left out.
+        let (held, span) = (buffer.bounds().bytes, 38_000);
+        assert_eq!(buffer.room(), held * 600_000 * 3 / (2 * span) - held);
     }
 
     #[tokio::test]

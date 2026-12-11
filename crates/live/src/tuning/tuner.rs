@@ -37,14 +37,15 @@ pub(crate) struct Tuner {
     /// The pull ended: its connection closed.
     pub done: watch::Sender<bool>,
     /// The transcoder's live channels, once an HLS viewer came, by the
-    /// lines their players asked for ([`super::Tuning::smaller`]): `None`
-    /// is the channel's own, which every other HLS viewer reads.
+    /// most lines they make: `None` is the channel's own, at its own size;
+    /// smaller ones are for viewers whose screen or network fits less, or
+    /// whose player asked ([`super::Tuning::smaller`]).
     pub hls: tokio::sync::Mutex<std::collections::HashMap<Option<u32>, Hls>>,
     /// One making each of those at a time, by the same key: the others'
     /// reads go on meanwhile.
     pub making: Mutex<std::collections::HashMap<Option<u32>, Arc<tokio::sync::Mutex<()>>>>,
-    /// The sessions that asked for a smaller picture, by its lines: its
-    /// channel ends with the last of them.
+    /// The sessions reading a smaller picture, by its lines: its channel
+    /// ends with the last of them.
     pub asked: Mutex<std::collections::HashMap<u32, usize>>,
 }
 
@@ -52,8 +53,9 @@ pub(crate) struct Tuner {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Hls {
     pub id: String,
-    /// The most lines it was asked to make.
-    pub max_height: Option<u32>,
+    /// When it was made, by the clock's elapsed time: it holds what came
+    /// since.
+    pub since: std::time::Duration,
 }
 
 pub(crate) struct TunerState {
@@ -87,18 +89,17 @@ pub(crate) struct TunerState {
 }
 
 impl Tuner {
-    /// The lock making its live channel for players that asked for at
-    /// most `smaller` lines.
+    /// The lock making its live channel of at most `smaller` lines.
     pub fn making(&self, smaller: Option<u32>) -> Arc<tokio::sync::Mutex<()>> {
         self.making.lock().unwrap_or_else(PoisonError::into_inner).entry(smaller).or_default().clone()
     }
 
-    /// The sessions asking for a picture of at most `lines` now.
+    /// The sessions reading a picture of at most `lines` now.
     pub fn asking(&self, lines: u32) -> usize {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner).get(&lines).copied().unwrap_or(0)
     }
 
-    /// One more session asks for `lines` (`more`), or one fewer: how many now.
+    /// One more session reads `lines` (`more`), or one fewer: how many now.
     pub fn ask(&self, lines: u32, more: bool) -> usize {
         let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
         let count = asked.entry(lines).or_default();
