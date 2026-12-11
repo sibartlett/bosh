@@ -79,17 +79,17 @@ impl Handler for Mover {
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let Ok(id) = job.subject.parse::<Uuid>() else { return Ok(Done::Finished) };
+            self.0.running(id);
             self.0.run(id, &job).await
         })
     }
 
     /// The move failed for good: it stops, saying so, and Move in again
-    /// picks it up.
-    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
+    /// picks it up. One picked up again since goes on.
+    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let Ok(id) = subject.parse::<Uuid>() else { return };
-            tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
-            let _ = self.0.end_failed(id, true).await;
+            let Ok(id) = subject.parse::<Uuid>() else { return Ok(()) };
+            self.0.end_gave_up(id, error).await.map_err(|err| err.to_string())
         })
     }
 }

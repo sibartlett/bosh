@@ -506,9 +506,12 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   where it was. If Plex can't be reached it waits, saying so and asking
   every minute, until Plex answers or the administrator stops it; **Move
   in again** picks up a stopped move. A move whose job fails for good
-  stops, saying so; if even that can't be saved, it stops when the move
-  is next read, or at the next start, which also stops a move left
-  running with no job to go on with it, never leaving it running.
+  stops, saying so, unless it was picked up again since the job began,
+  when it goes on; if even that can't be saved, it stops when the move
+  is next read, or as the queue tries again
+  ([overview.md](overview.md#work-and-the-scheduler)), or at the next
+  start, which also stops a move left running with no job to go on with
+  it, never leaving it running.
 - **Profiles whose history is coming** see one line on Home while it is
   ("What you watched on Plex is on its way"), and nothing of the move's
   workings.

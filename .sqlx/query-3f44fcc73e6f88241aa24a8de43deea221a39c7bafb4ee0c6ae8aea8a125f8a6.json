@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET running = 1, hurried = 0 WHERE id = ?1 AND running = 0 AND (giving_up > 0) = ?2\n             RETURNING checkpoint, giving_up, last_error",
+  "describe": {
+    "columns": [
+      {
+        "name": "checkpoint",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "checkpoint"
+          }
+        }
+      },
+      {
+        "name": "giving_up",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "giving_up"
+          }
+        }
+      },
+      {
+        "name": "last_error",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "last_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "3f44fcc73e6f88241aa24a8de43deea221a39c7bafb4ee0c6ae8aea8a125f8a6"
+}

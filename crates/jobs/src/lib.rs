@@ -205,10 +205,13 @@ pub trait Handler: Send + Sync + 'static {
     }
 
     /// The job failed for good: record it on its subject (a file with
-    /// problems, a connection unhealthy).
-    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
+    /// problems, a connection unhealthy). Not called for a job queued again
+    /// while it ran: it runs again instead. An error keeps the job, and
+    /// this is tried again later, with the delays a failed job waits, until
+    /// it's recorded or the job is queued again.
+    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, Result<(), String>> {
         let _ = (subject, error);
-        Box::pin(std::future::ready(()))
+        Box::pin(std::future::ready(Ok(())))
     }
 
     /// Whether an item its runs couldn't do ([`JobCx::item_failed`]) can be
@@ -496,7 +499,24 @@ struct Ended {
     kind: String,
     subject: String,
     attempts: u32,
-    result: Result<Done, JobError>,
+    end: End,
+}
+
+impl Ended {
+    /// Whether it ran and failed for good: it isn't tried again.
+    fn failed_for_good(&self) -> bool {
+        matches!(&self.end, End::Ran(Err(err)) if !(err.retry && self.attempts.saturating_add(1) < ATTEMPTS))
+    }
+}
+
+/// What a job did as it started.
+enum End {
+    /// It ran.
+    Ran(Result<Done, JobError>),
+    /// It waited to give up, and tried recording its failure again
+    /// ([`Handler::gave_up`]): how many tries failed before, the job's
+    /// error, and how this one went.
+    GaveUp { tries: u32, error: String, recorded: Result<(), String> },
 }
 
 impl Jobs {
@@ -676,10 +696,18 @@ impl Jobs {
         store::failing(&self.inner.db, kind, subjects).await
     }
 
-    /// Of `subjects`, those with a job of `kind` in the queue at all: due,
-    /// running, waiting for a later time, or waiting out a failure.
+    /// Of `subjects`, those with a job of `kind` in the queue to run: due,
+    /// running, waiting for a later time, or waiting out a failure; not one
+    /// that failed for good and waits only to give up.
     pub async fn queued(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
         store::queued(&self.inner.db, kind, subjects).await
+    }
+
+    /// Whether the job of `kind` for `subject`, running, was queued again
+    /// while it ran: a handler giving up ([`Handler::gave_up`]) leaves its
+    /// subject alone then, as the job runs again.
+    pub async fn queued_again(&self, kind: &str, subject: &str) -> Result<bool, DbError> {
+        store::again(&self.inner.db, kind, subject).await
     }
 
     /// The jobs, running first, then in the order they'll run.
@@ -714,20 +742,24 @@ impl Jobs {
     /// found nothing to do (it said so, or it's a schedule's check and
     /// said nothing), or that only waited (held, having said nothing), is
     /// kept only as its kind's last check.
-    async fn record(&self, ended: &Ended, running: &Running, cancelled: bool, now: i64) {
+    /// `again`: it failed for good, but was queued again while it ran.
+    async fn record(&self, ended: &Ended, running: &Running, cancelled: bool, again: bool, now: i64) {
+        // A try at giving up isn't a run.
+        let End::Ran(result) = &ended.end else { return };
         let report = running.report.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (outcome, error) = if cancelled {
             (Outcome::Canceled, None)
         } else {
-            match &ended.result {
+            match result {
                 // One that gave way did what it could before, as planned:
                 // not stopped by the queue.
                 Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, None),
                 Ok(Done::Stopped) => (Outcome::Stopped, None),
                 Ok(Done::Held(_)) => (Outcome::Waiting, None),
-                Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
-                    (Outcome::Failed, Some(err.message.clone()))
-                }
+                Err(err) if !ended.failed_for_good() => (Outcome::Failed, Some(err.message.clone())),
+                // Queued again while it ran, it isn't given up on: it runs
+                // again.
+                Err(err) if again => (Outcome::Failed, Some(err.message.clone())),
                 Err(err) => (Outcome::GaveUp, Some(err.message.clone())),
             }
         };
@@ -1317,10 +1349,13 @@ impl Jobs {
             let page = store::waiting(&self.inner.db, now, &self.inner.kinds, PICK_PAGE, offset).await?;
             let last_page = i64::try_from(page.len()).unwrap_or(0) < PICK_PAGE;
             for w in &page {
+                let handler = self.inner.handlers.get(w.kind.as_str());
                 candidates.push(Candidate {
                     class: w.class,
                     soon: w.soon,
-                    claims: self.inner.handlers.get(w.kind.as_str()).map(|h| h.claims(&w.subject)),
+                    giving_up: w.giving_up,
+                    // Giving up only writes: it holds nothing.
+                    claims: handler.map(|h| if w.giving_up { Vec::new() } else { h.claims(&w.subject) }),
                 });
             }
             waiting.extend(page);
@@ -1351,18 +1386,17 @@ impl Jobs {
             return Ok(());
         }
 
-        let ids: Vec<Uuid> = picked.start.iter().map(|&i| waiting[i].id).collect();
+        let ids: Vec<(Uuid, bool)> = picked.start.iter().map(|&i| (waiting[i].id, waiting[i].giving_up)).collect();
         // One cancelled since it was read isn't marked, and isn't started.
-        let marked = store::mark_running(&self.inner.db, &ids).await?;
-        let mut checkpoints = HashMap::new();
-        for id in &marked {
-            checkpoints.insert(*id, store::checkpoint(&self.inner.db, *id).await?);
-        }
+        let mut marked: HashMap<Uuid, store::Marked> =
+            store::mark_running(&self.inner.db, &ids).await?.into_iter().collect();
         let mut state = self.state();
         for i in picked.start {
             let (job, candidate) = (&waiting[i], &candidates[i]);
+            // Cancelled, or changed, since it was read: not marked.
+            let Some(marked) = marked.remove(&job.id) else { continue };
             // Cancelled between being marked and now: its row is gone.
-            if !marked.contains(&job.id) || state.cancelled.remove(&job.id) {
+            if state.cancelled.remove(&job.id) {
                 continue;
             }
             let Some(handler) = self.inner.handlers.get(job.kind.as_str()).cloned() else { continue };
@@ -1386,7 +1420,7 @@ impl Jobs {
             let cx = JobCx {
                 id: job.id,
                 subject: job.subject.clone(),
-                checkpoint: checkpoints.remove(&job.id).flatten(),
+                checkpoint: marked.checkpoint,
                 attempts: job.attempts,
                 stop,
                 report,
@@ -1402,16 +1436,27 @@ impl Jobs {
                 id = %job.id,
             );
             let (id, kind, subject, attempts) = (job.id, job.kind.clone(), job.subject.clone(), job.attempts);
+            let db = self.inner.db.clone();
             tasks.spawn(
                 async move {
-                    // The handler is called inside, so a panic before its
-                    // first await is caught too.
-                    let run = async { handler.run(cx).await };
-                    let result = AssertUnwindSafe(run)
-                        .catch_unwind()
-                        .await
-                        .unwrap_or_else(|_| Err(JobError::retry("the job panicked")));
-                    Ended { id, kind, subject, attempts, result }
+                    let end = match marked.giving_up {
+                        Some((tries, error)) => {
+                            let recorded = give_up(&db, handler.as_ref(), &kind, &subject, &error).await;
+                            End::GaveUp { tries, error, recorded }
+                        }
+                        None => {
+                            // The handler is called inside, so a panic
+                            // before its first await is caught too.
+                            let run = async { handler.run(cx).await };
+                            End::Ran(
+                                AssertUnwindSafe(run)
+                                    .catch_unwind()
+                                    .await
+                                    .unwrap_or_else(|_| Err(JobError::retry("the job panicked"))),
+                            )
+                        }
+                    };
+                    Ended { id, kind, subject, attempts, end }
                 }
                 .instrument(span),
             );
@@ -1430,16 +1475,31 @@ impl Jobs {
         };
         self.inner.wake.notify_one();
         let now = self.now();
+        let db = &self.inner.db;
+        // Whether one failing for good was queued again while it ran, for
+        // its record: read again as it's given up on, since it may be
+        // queued meanwhile.
         if let Some(running) = running {
-            self.record(&ended, &running, cancelled, now).await;
+            let again = !cancelled
+                && ended.failed_for_good()
+                && store::again(db, &ended.kind, &ended.subject).await.unwrap_or(false);
+            self.record(&ended, &running, cancelled, again, now).await;
         }
         if cancelled {
             // Its row went when it was cancelled; it has stopped running now.
             self.tell(&ended.kind, &ended.subject);
             return;
         }
-        let db = &self.inner.db;
-        let written = match &ended.result {
+        let result = match &ended.end {
+            End::Ran(result) => result,
+            End::GaveUp { recorded: Ok(()), .. } => &Ok(Done::Finished),
+            End::GaveUp { tries, error, recorded: Err(why) } => {
+                let written =
+                    self.give_up_failed(&ended, ended.attempts, tries.saturating_add(1), error, why, now).await;
+                return self.written(&ended, written);
+            }
+        };
+        let written = match result {
             Ok(Done::Finished) => store::finished(db, ended.id, now).await,
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
             Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, false).await,
@@ -1447,20 +1507,29 @@ impl Jobs {
             Ok(Done::GaveWay(delay)) => store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
-                if err.retry && attempts < ATTEMPTS {
+                if !ended.failed_for_good() {
                     let delay = retry_delay(attempts);
                     tracing::info!(kind = %ended.kind, attempts, "a job failed, and tries again in {} s: {err}", delay.as_secs());
                     store::failed(db, ended.id, attempts, now.saturating_add(ms(delay)), &err.message).await
                 } else {
                     tracing::warn!(kind = %ended.kind, attempts, "a job failed for good: {err}");
-                    if let Some(handler) = self.inner.handlers.get(ended.kind.as_str()) {
-                        handler.gave_up(&ended.subject, &err.message).await;
+                    let recorded = match self.inner.handlers.get(ended.kind.as_str()) {
+                        Some(handler) => give_up(db, handler.as_ref(), &ended.kind, &ended.subject, &err.message).await,
+                        None => Ok(()),
+                    };
+                    match recorded {
+                        // Queued again while it ran: it waits again, as new.
+                        Ok(()) => store::finished(db, ended.id, now).await,
+                        Err(why) => self.give_up_failed(&ended, attempts, 1, &err.message, &why, now).await,
                     }
-                    // Queued again while it ran: it waits again, as new.
-                    store::finished(db, ended.id, now).await
                 }
             }
         };
+        self.written(&ended, written);
+    }
+
+    /// Says when a job's end couldn't be written; tells of it when it was.
+    fn written(&self, ended: &Ended, written: Result<(), DbError>) {
         match written {
             Ok(()) => self.tell(&ended.kind, &ended.subject),
             // The row stays marked running, so the job runs again at the
@@ -1468,6 +1537,47 @@ impl Jobs {
             Err(err) => tracing::warn!(kind = %ended.kind, "can't record a job's end: {err}"),
         }
     }
+
+    /// A job's failure couldn't be recorded on its subject, `tries` times:
+    /// the job stays, to try again after a wait growing as a failed job's.
+    async fn give_up_failed(
+        &self,
+        ended: &Ended,
+        attempts: u32,
+        tries: u32,
+        error: &str,
+        why: &str,
+        now: i64,
+    ) -> Result<(), DbError> {
+        let delay = retry_delay(tries);
+        tracing::warn!(
+            kind = %ended.kind,
+            tries,
+            "a job's failure can't be recorded, and is tried again in {} s: {why}",
+            delay.as_secs()
+        );
+        store::give_up_failed(&self.inner.db, ended.id, attempts, tries, error, now.saturating_add(ms(delay)), now)
+            .await
+    }
+}
+
+/// A job failed for good: `handler` records it on its subject
+/// ([`Handler::gave_up`]), unless the job was queued again while it ran,
+/// when it runs again instead. `Ok` once there's nothing left to record.
+async fn give_up(db: &Db, handler: &dyn Handler, kind: &str, subject: &str, error: &str) -> Result<(), String> {
+    match store::again(db, kind, subject).await {
+        Ok(true) => Ok(()),
+        Ok(false) => gave_up(handler, subject, error).await,
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// [`Handler::gave_up`], a panic its error.
+async fn gave_up(handler: &dyn Handler, subject: &str, error: &str) -> Result<(), String> {
+    AssertUnwindSafe(handler.gave_up(subject, error))
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| Err("giving up panicked".to_owned()))
 }
 
 /// The queue as Activity → Tasks shows it.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jobs SET running = 0, again = 0, attempts = 0, not_before = 0, last_error = NULL,\n             giving_up = 0, checkpoint = NULL, queued = ?2, class_since = ?2\n         WHERE id = ?1 AND again = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4e0aaea4a20ff359e462d6a057b7cd83e836bf19945aec19b0c75f7bf3b4a298"
+}

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE jobs SET not_before = 0\n         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0\n         RETURNING subject",
+  "query": "SELECT DISTINCT subject FROM jobs\n         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))\n             AND (giving_up = 0 OR again = 1)\n         ORDER BY subject",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "f05e2d2c5d25b3abaf79db3ccf3ab336798734647c92eefc3db5b44bdd695985"
+  "hash": "b108c2dc17caa370b6d8095c5ceab71a9245976b820f9721c0647cd27dde3461"
 }

@@ -198,6 +198,9 @@ struct Session {
     /// Raised each time the sign-in changes, so what was started for an
     /// earlier one is dropped.
     generation: u64,
+    /// The generation the sign-in was made at: 0 while signed out. Choices
+    /// since raise [`Session::generation`], not this.
+    signed_in_at: u64,
 }
 
 struct Inner {
@@ -223,6 +226,10 @@ struct Inner {
     /// job begun before then, still finishing a step of the run as it was
     /// stopped, writes nothing more of it, so what picking up set stands.
     picked_up: AtomicU64,
+    /// The run whose job last ran here, with the sign-in as it began
+    /// ([`Session::signed_in_at`]): its give-up forgets the sign-in only if
+    /// it's still that one, not one made since (after a restart, say).
+    ran_with: Mutex<Option<(Uuid, u64)>>,
     /// A run whose job gave up, but whose stop couldn't be saved: stopped
     /// as the move is next read ([`MovingIn::settle`]), as it has no job
     /// left to go on with it.
@@ -250,8 +257,9 @@ struct Unended {
     id: Uuid,
     /// Whether stopping it forgets the sign-in: not for a run never queued.
     forget: bool,
-    /// The sign-in's generation as it failed: a sign-in since is kept.
-    generation: u64,
+    /// The sign-in as it failed ([`Session::signed_in_at`]): a sign-in
+    /// since is kept.
+    signed_in_at: u64,
 }
 
 /// What [`MovingIn::on_looked`] is told with: for tests.
@@ -295,6 +303,7 @@ impl MovingIn {
                 session: Mutex::new(Session::default()),
                 ending: tokio::sync::RwLock::new(()),
                 picked_up: AtomicU64::new(0),
+                ran_with: Mutex::new(None),
                 unended: Mutex::new(None),
                 changes,
                 ratings_written: scan::Listeners::default(),
@@ -414,7 +423,14 @@ impl MovingIn {
             let mut session = self.session();
             let generation = session.generation + 1;
             let admin = admin.or(session.admin);
-            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
+            *session = Session {
+                generation,
+                signed_in_at: generation,
+                token: Some(token),
+                account: Some(account),
+                admin,
+                ..Session::default()
+            };
         }
         self.resumed();
     }
@@ -492,7 +508,14 @@ impl MovingIn {
             }
             let generation = session.generation + 1;
             let admin = session.admin;
-            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
+            *session = Session {
+                generation,
+                signed_in_at: generation,
+                token: Some(token),
+                account: Some(account),
+                admin,
+                ..Session::default()
+            };
         }
         self.resumed();
         Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })
@@ -924,15 +947,17 @@ impl MovingIn {
                 }
                 {
                     // Its job may still be ending the step it was stopped
-                    // at: it saves nothing once this is raised.
+                    // at: it saves nothing once this is raised. Queued
+                    // under the lock, so a give-up of that job sees the run
+                    // was picked up ([`Self::end_gave_up`]).
                     let _ending = self.inner.ending.write().await;
                     if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
                         return Err(MoveError::Running);
                     }
                     self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
                     self.settled(latest.id);
+                    self.queue_held(latest.id).await?;
                 }
-                self.queue(latest.id).await?;
                 self.changed(MoveStateName::Running, Some(&step));
                 return Ok(latest.id);
             }
@@ -1104,7 +1129,7 @@ impl MovingIn {
         if !store.add_run(id, kind, server_id, server_name, address, account, profile, choices, STEPS[0], now).await? {
             return Err(MoveError::Running);
         }
-        self.queue(id).await?;
+        self.queue_held_now(id).await?;
         tracing::info!(run = %id, kind, "moving in from Plex started");
         self.changed(MoveStateName::Running, Some(STEPS[0]));
         Ok(id)
@@ -1129,8 +1154,8 @@ impl MovingIn {
         match &result {
             Ok(_) => self.settled(id),
             Err(_) if why == FAILED => {
-                let generation = self.session().generation;
-                *self.unended() = Some(Unended { id, forget, generation });
+                let signed_in_at = self.session().signed_in_at;
+                *self.unended() = Some(Unended { id, forget, signed_in_at });
             }
             Err(_) => {}
         }
@@ -1151,6 +1176,39 @@ impl MovingIn {
     /// again), and tells of it.
     pub(crate) async fn end_failed(&self, id: Uuid, forget: bool) -> Result<(), MoveError> {
         let stopped = self.stop_as(id, FAILED, forget).await;
+        self.ended_failed(id, stopped, false)
+    }
+
+    /// Run `id`'s job begins to run, with the sign-in as it is now.
+    pub(crate) fn running(&self, id: Uuid) {
+        let signed_in_at = self.session().signed_in_at;
+        *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner) = Some((id, signed_in_at));
+    }
+
+    /// Stops run `id` as failed, its job having given up with `error`, and
+    /// forgets the sign-in it ran with; not if the run was picked up again
+    /// since its job began, as its job, queued again then, goes on with
+    /// it. Picking up queues the job holding [`Inner::ending`], so this
+    /// sees it under the lock.
+    pub(crate) async fn end_gave_up(&self, id: Uuid, error: &str) -> Result<(), MoveError> {
+        let stopped = {
+            let _ending = self.inner.ending.write().await;
+            let again = match self.inner.jobs.get() {
+                Some(jobs) => jobs.queued_again(MOVE, &id.to_string()).await,
+                None => Ok(false),
+            };
+            match again {
+                Ok(true) => return Ok(()),
+                Ok(false) => {
+                    tracing::error!(run = %id, "moving in from Plex failed for good: {error}");
+                    let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
+                    let signed_in_at = self.session().signed_in_at;
+                    let forget = signed_in_at != 0 && ran_with == Some((id, signed_in_at));
+                    self.stop_held(id, FAILED, forget).await
+                }
+                Err(err) => Err(err),
+            }
+        };
         self.ended_failed(id, stopped, false)
     }
 
@@ -1186,7 +1244,8 @@ impl MovingIn {
             if *self.unended() != Some(unended) {
                 return Ok(());
             }
-            let forget = unended.forget && self.session().generation == unended.generation;
+            let signed_in_at = self.session().signed_in_at;
+            let forget = unended.forget && signed_in_at != 0 && signed_in_at == unended.signed_in_at;
             self.stop_held(unended.id, FAILED, forget).await
         };
         self.ended_failed(unended.id, stopped, true)
@@ -1217,7 +1276,7 @@ impl MovingIn {
         if run.state != store::RUNNING || !jobs.queued(MOVE, &[run.id.to_string()]).await?.is_empty() {
             return Ok(());
         }
-        tracing::warn!(run = %run.id, "a move left running with no job stops, as failed");
+        tracing::warn!(run = %run.id, "a move left running with no job to go on with it stops, as failed");
         self.end_failed(run.id, true).await
     }
 
@@ -1225,17 +1284,27 @@ impl MovingIn {
         self.inner.unended.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Queues the job of `run`, just made running. One that can't be
-    /// queued stops, as failed, rather than stay running with no job.
-    async fn queue(&self, run: Uuid) -> Result<(), MoveError> {
+    /// [`Self::queue_held`], taking [`Inner::ending`].
+    async fn queue_held_now(&self, run: Uuid) -> Result<(), MoveError> {
+        let _ending = self.inner.ending.write().await;
+        self.queue_held(run).await
+    }
+
+    /// Queues the job of `run`, just made running, [`Inner::ending`] held.
+    /// One that can't be queued stops, as failed, keeping the sign-in,
+    /// rather than stay running with no job.
+    async fn queue_held(&self, run: Uuid) -> Result<(), MoveError> {
         let queued = match self.inner.jobs.get() {
-            Some(jobs) => jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map_err(MoveError::from),
+            Some(jobs) => {
+                jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map(|_| ()).map_err(MoveError::from)
+            }
             None => Err(MoveError::Internal("the queue isn't there".into())),
         };
         if queued.is_err() {
-            let _ = self.end_failed(run, false).await;
+            let stopped = self.stop_held(run, FAILED, false).await;
+            let _ = self.ended_failed(run, stopped, false);
         }
-        queued.map(|_| ())
+        queued
     }
 
     /// The choices, from what was found and what the request says, checked.
