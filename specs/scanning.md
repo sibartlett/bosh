@@ -35,7 +35,7 @@ match, Files with problems, each library's scan as it runs, and each
 location's row, with Forget for an offline one's files
 ([Needs a match](#needs-a-match), [Progress](#progress)). Not yet: probing
 as a step of the scan itself, `season.nfo`, extras as works,
-`.plexignore`, scanning only the folders that changed, refreshing on a
+`.plexignore`, `.strm` files, scanning only the folders that changed, refreshing on a
 schedule or when asked (a change of language refreshes movies, not
 shows), other providers, and music. Seek previews are made in the
 background ([Background work](#background-work)), and TMDB's box sets
@@ -513,7 +513,8 @@ Read beside the file, and in its folder for the folder's work:
 A `.strm` file (Kodi's, also read by Jellyfin, Emby and Pley) is a small
 text file in a library's folder holding the address of the video it
 stands for. Off by default; turned on per library
-([catalog.md](catalog.md#libraries)).
+([catalog.md](catalog.md#libraries)). Not built yet: a scan skips `.strm`
+files as it skips any file that isn't media.
 
 - **Reading it**: the first non-empty line, at most 4 KiB, is the address:
   `http://` or `https://`, or a path inside one of the library's own
@@ -521,6 +522,15 @@ stands for. Off by default; turned on per library
   kept, at most 8 of them, each at most 1 KiB. Anything else (`file:`,
   `smb:`, a path outside the library, more than 4 KiB) is refused, and the
   file is listed in the library's files with problems ([Errors](#errors)).
+- **Only a path on a drive, on Windows**: a network path (`\\host\share\…`),
+  a verbatim one (`\\?\…`) or a device one (`\\.\…`) is refused, since
+  opening a network path signs in to that host as the account the server
+  runs as, which would hand its credentials to whoever wrote the file. As
+  Pley does it.
+- **Checked again before it's opened**: a path is resolved (links
+  followed) and checked again, inside the library's locations and on a
+  drive, just before the file is opened, not only when the `.strm` file is
+  read.
 - **The address is a secret**: such addresses often carry keys, so it's
   stored as connections' secrets are, never logged whole (scheme and host
   only), never in an answer or a support bundle
@@ -539,7 +549,11 @@ stands for. Off by default; turned on per library
   the address changes. Until then its `media` is unknown, and listings
   that filter by resolution or HDR leave it out.
 - **Changes**: a `.strm` file whose address changes keeps its file id and
-  its copy; its probe is dropped and made again at the next play.
+  its copy; its probe is dropped and made again at the next play. A local
+  file it names that's replaced under the same path (its size no longer
+  what was found) is probed again before it's described or served, as
+  Pley does it, so a file upgraded in place doesn't play by its old
+  codecs.
 - **Background work** (seek previews, markers, chapter pictures) is off for
   `.strm` copies, since it would read whole streams. Seek previews stay
   off for them: the transcoder reads local paths only, so the library's
@@ -883,14 +897,8 @@ Settings → Server's quiet hours, the library Edit page's switch and the
 web player's previews.
 Markers, chapter pictures and subtitle extraction follow, each adding its
 row; each library's subtitle switch is kept for that (no setting for it
-existed before, so nothing moved). What isn't built yet of what's below:
-- what's likely to be watched soon goes ahead of quiet hours only as
-  titles are opened (in Waiting); the backlog goes in
-  [the order](#the-order), but all of it in quiet hours;
-- it doesn't wait for other programs keeping the processors busy, nor
-  for a move from Plex; for scans, only those of its own storage, which
-  hold it;
-- two at once in all stands in for the transcoder's cores and memory.
+existed before, so nothing moved). What isn't built yet of what's below
+is marked where it's described.
 
 Work that reads whole files, done when it bothers no one, as Pley's
 library work is. It is the queue's Idle class, or Waiting when someone
@@ -904,17 +912,21 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 | Chapter pictures | Cut from the previews |
 | Subtitle extraction | Embedded text tracks as WebVTT, ahead of their first use |
 
-- **When**: it waits while anything plays, and for a minute after; while
-  other programs keep the processors busy; and while first scans and a
-  move from Plex run. What is likely to be watched soon goes first, at any
-  hour: shows played in the last 30 days, works begun and not finished, My
-  List, new episodes of shows people watch, the newest movies. The rest
-  waits for quiet hours, learned from when things play (Pley's rules, with
-  the four quietest hours a day always open), or hours the administrator
-  sets.
+- **When**: it waits while anything plays, and for a minute after, and
+  while a scan of the storage it reads runs. The rest waits for quiet
+  hours, learned from when things play (Pley's rules, with the four
+  quietest hours a day always open), or hours the administrator sets. A
+  title someone opens goes ahead at once, whatever the hour (in Waiting).
+- **Not built yet**: waiting while other programs keep the processors
+  busy, and while first scans and a move from Plex run; and what is likely
+  to be watched soon going first, at any hour (shows played in the last 30
+  days, works begun and not finished, My List, new episodes of shows people
+  watch, the newest movies): until then the backlog goes in [the
+  order](#the-order), all of it in quiet hours.
 - **How many at once**: one file at a time per hard disk, array or network
-  server, up to four from a solid-state disk, and only while the
-  transcoder has cores and memory free, as Pley's rules say. Library
+  server, up to four from a solid-state disk, and two at once in all. Not
+  built yet: going by whether the transcoder has cores and memory free, as
+  Pley's rules say, for which the two at once stand in. Library
   folders on the same disk or array share its turn: a NAS's Movies and TV
   Shows on one array are read one file at a time between them. A folder's
   storage is found from its mount, and those below it, at start and again
@@ -990,9 +1002,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   applies to (videos in the libraries that have it on, without `.strm`
   copies or copies in locations the transcoder doesn't read by path, and
   without metered locations unless allowed),
-  what it's doing now or why it waits (playing, the processors busy, a
-  first scan or a move from Plex, quiet hours and when they start,
-  paused in Activity), how long what's left should take at the pace of
+  what it's doing now or why it waits (playing, waiting its turn on the
+  disk or for a free slot, the transcoder away, quiet hours and when they
+  start, in line, paused in Activity), how long what's left should take at the pace of
   the last week's quiet hours, how much space it takes, the libraries
   it's off for, and the files that failed with their reasons. For administrators:
   `GET /api/v1/libraries/background` with each kind's numbers and state,

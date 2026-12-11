@@ -141,6 +141,7 @@ it takes:
 | `xtream` | `LiveProvider`, `GuideSource` |
 | `hdhomerun` | `LiveProvider`, `GuideSource` |
 | `xmltv` | `GuideSource` |
+| `schedulesdirect` | `GuideSource` |
 | `qbittorrent`, `transmission`, `sabnzbd`, `nzbget` | `DownloadClient` |
 | `torznab`, `newznab`, `prowlarr` | `Indexer` |
 | `tmdb`, `tvmaze`, `tvdb`, `fanart`, `musicbrainz`, `openlibrary`, `audnexus` | `MetadataProvider` |

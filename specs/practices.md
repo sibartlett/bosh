@@ -72,13 +72,21 @@ name:
 
 | Path | What |
 |---|---|
-| `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api` |
-| `apps/web` | The web client |
-| `apps/…` | Native apps, from phase 6, each with its own version |
-| `packaging/` | Docker, Windows, Synology, Unraid, systemd, launchd |
-| `docs/` | Docs for people who work on it; these specs move here |
-| `user-docs/` | Docs for people who run it and watch on it |
-| `tests/` | Fixture libraries, fakes, recorded answers, benchmarks |
+| `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api`; each crate's tests, fixtures, fakes and recorded answers with it |
+| `web/` | The web client |
+| `demo/` | The browser demo: the web client over a local stand-in for the API |
+| `site/` | The public website, which serves the demo |
+| `mockups/` | The design mockups ([DESIGN.md](../DESIGN.md)) and the brand |
+| `deploy/` | Docker, Synology, systemd, launchd |
+| `scripts/` | Building, packaging and the repository's own checks |
+| `tools/` | Measuring on real machines: first-impression timings, iroh's bench |
+| `bench-results/` | Results of runs on real machines, hand checks among them |
+| `specs/` | These specs |
+| `docs/` | Docs for people who work on it (the transcoder's, so far) |
+
+Not there yet: native apps (from phase 6, each with its own version),
+packaging for Windows and Unraid, and docs for people who run it and
+watch on it.
 
 **Formatting**, Bosh's own rather than Pley's "no Prettier": Prettier for
 the web client, the mockups, the scripts and the YAML, at a width of 120

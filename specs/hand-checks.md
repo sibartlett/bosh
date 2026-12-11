@@ -544,7 +544,8 @@ Against the Synology unless the results say otherwise.
   mpv, the French file shows within a few seconds, the English and PGS
   tracks from the file; choosing another track, or Off, takes no more than
   a moment's restart. With AVPlayer the English text is drawn into a
-  converted stream. Skip Intro doesn't show (no markers yet). The program
+  converted stream. Skip Intro shows only on a title with markers
+  (CLI-17 checks it). The program
   plays its channel live. Note Swiftfin's version and each player's
   delivery (the stream's details in Swiftfin's info panel).
 - Covers: [jellyfin.md: playing](jellyfin.md#playing),
@@ -664,7 +665,7 @@ Against the Synology unless the results say otherwise.
   takes the focus and OK presses it. Up next comes at the credits, and
   stopping there marks the episode watched. The file with chapters gets
   its markers from them. Swiftfin offers to skip from `/MediaSegments`.
-  Note whether Infuse does, in [jellyfin.md](jellyfin.md#apps-tested).
+  Infuse is CLI-26.
 - Covers: [playback.md: progress and
   markers](playback.md#progress-and-markers).
 
@@ -780,6 +781,23 @@ client's downloads are built)
   feed's codecs, its size before and after, and the phones' systems.
 - Covers: [live.md: recordings](live.md#recordings),
   [web.md: offline downloads](web.md#offline-downloads).
+
+**CLI-26 · Skip intro in Infuse**
+- Set up: CLI-17's episode moved in from Plex with intro and credits
+  markers, and its file with chapters named "Intro" and "End Credits";
+  Infuse on the Apple TV and on an iPhone, signed in to Bosh as a
+  Jellyfin server.
+- Do: play each from its start, and wait through the intro; then play
+  it again and seek into the intro from before it. Let one run into the
+  credits.
+- Pass: Infuse offers to skip the intro, from Bosh's `/MediaSegments`,
+  and skipping lands at the intro's end; or, if it offers nothing, note
+  that, and whether Infuse's own intro detection steps in instead. Note
+  what it does at the credits, and Infuse's version, in
+  [jellyfin.md](jellyfin.md#apps-tested).
+- Covers: [jellyfin.md: playing](jellyfin.md#playing),
+  [playback.md: progress and
+  markers](playback.md#progress-and-markers).
 
 ## Outside services
 
@@ -947,7 +965,7 @@ built:
   #236 until they're written here.
 - **Rockchip hardware transcoding**: RKM-1, which also waits for an
   RK3588 board.
-- **Moving in from Plex**: PLX-1, and CLI-17 for its markers.
+- **Moving in from Plex**: PLX-1, and CLI-17 and CLI-26 for its markers.
 - **Built ahead for phase 1c**: CLI-17 (markers), CLI-18 (collections, box sets, playlists and
   favorites), CLI-19 (resized pictures) and SYN-8 (seek previews on
   VAAPI).

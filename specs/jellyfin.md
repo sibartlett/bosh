@@ -105,16 +105,18 @@ Four ways, each giving the app a token of its own:
 | Name and password (`POST /Users/AuthenticateByName`) | Accounts without two-step sign-in, on apps that ask for them |
 | Name and an app password ([accounts.md](accounts.md#apps-and-tools)) | Apps that ask only for a name and password (Home Assistant), for any account, two-step included |
 | Quick Connect ([below](#quick-connect)) | Any account, two-step included; TVs, where typing is slow |
-| A token made in the web client (Apps and devices → New token) | Tools and scripts: activity monitors, sync tools |
+| A token made in the web client (Apps and devices → New token), not built yet | Tools and scripts: activity monitors, sync tools |
 
 - **Tokens** are Jellyfin tokens
   ([accounts.md](accounts.md#apps-and-tools)): named after the app and
   device its `Authorization` header gives ("Findroid on Pixel 8"), listed in
-  the web client's Apps and devices, and ended there. A token has scopes:
-  `library`, `play`, `lists`, `live` and `remote` always
+  the web client's Apps and devices, and ended there. A token will have
+  scopes: `library`, `play`, `lists`, `live` and `remote` always
   ([accounts.md](accounts.md#scopes)); `manage` (collections and metadata,
   administrators only) and `activity` (everyone's playback, administrators
-  only) only on tokens made in the web client.
+  only) only on tokens made in the web client. Not built yet: there are
+  no tool tokens and no scopes, so every token is an app's sign-in, with
+  what its profile may do.
 - **Name and password** go through the server's own sign-in checks: attempt
   limits per name and address, disabled accounts refused. An account with
   two-step sign-in is refused with a message that says to use Quick Connect
@@ -207,10 +209,15 @@ Jellyfin user to the apps:
   It is the same wherever the API gives a user: the sign-in answer,
   `/Users/Me`, `/Users`, `/Users/{id}` and the sessions' `UserName`.
   Apps greet the user by it, as they greet Jellyfin's by its username.
-- `/Users/Me` is the token's profile, and `/Users` lists only it, except
-  to an administrator's token, which lists every profile (for Seerr's
-  import; [Seerr](#seerr)). A user id
-  in a path (`/Users/{id}/Items`) must be the token's.
+- `/Users/Me` is the token's profile, and `/Users` lists only it, to any
+  token, an administrator's included; `/Users/{id}` answers only for it.
+  A user id in a path (`/Users/{id}/Items`) must be the token's.
+- **With tool tokens** (not built yet), as Pley does it: to a token with
+  `activity`, `/Users` lists every profile but disabled ones, sorted by
+  id, for tools that import users (LatestArr) and monitors. A profile
+  other than the token's is listed by its id, name and picture only, with
+  none of its preferences, rights, password state or dates, and
+  `/Users/{id}` answers the same for it.
 - **The profile's picture** is its user's (`PrimaryImageTag`; `/UserImage?userId=` and `/Users/{id}/Images/Primary`). With a
   token, any profile of its account's shows. Apps' image loaders send no
   token, so without one it loads with its `tag`, which is keyed for the
@@ -1254,10 +1261,11 @@ As Pley does it:
     covers. What every profile sees is safe for anyone holding the id.
     The first-work poster served without a token before took every work
     into account, which this closes.
-- Metadata and pictures are edited only with a `manage` token, each edit
-  saved as an `owner` value, so refreshes keep it
-  ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep
-  answer `400`, naming them.
+- Not built yet: editing metadata and pictures. When it comes, they are
+  edited only with a `manage` token, each edit saved as an `owner` value,
+  so refreshes keep it ([catalog.md](catalog.md#metadata)). Fields the
+  catalog doesn't keep answer `400`, naming them. Until then there's no
+  route that edits a work's details.
 - Titles are never deleted through this API.
 
 ## Box sets
@@ -1300,6 +1308,10 @@ collection view:
   first, then box sets. The view a `BoxSet` is in is its `ParentId`.
 
 ## Activity monitors
+
+Not built yet: it waits on tool tokens and the `activity` scope
+([Signing in](#signing-in)). Until then a monitor's sign-in is an app's,
+and `/Sessions` lists only its own account's sessions.
 
 Tracearr and other monitors that speak Jellyfin's API connect with a token
 made in the web client with `activity`: `GET /Sessions` lists everyone's
@@ -1375,6 +1387,9 @@ so people get it without installing anything:
 
 ## Seerr
 
+Not built yet: it waits on tool tokens, and on `/Library/VirtualFolders`,
+which answers `403` to every token now.
+
 Until the server has requests of its own (phase 8), people ask for titles
 in Seerr (Overseerr and Jellyseerr, merged), set up for a Jellyfin server.
 Seerr shows what's available from the library, takes requests with its
@@ -1394,7 +1409,7 @@ when a title arrives.
 - **What it can't see**: works a profile's limits hide are hidden from
   Seerr too, by the profile it signed in as; an administrator's token sees
   every library.
-- It is tested in CI ([Apps tested](#apps-tested)).
+- It's to be tested against a test server ([Apps tested](#apps-tested)).
 
 ## SyncPlay
 
@@ -1490,12 +1505,13 @@ the `DisplayMessage` ([Live TV](#live-tv)). The answer for each app is
 recorded here, and the error the server sends is chosen to suit most of
 them.
 
-**On emulators and in CI**, for each change to this crate where they apply:
+**In CI**, apps' calls replayed against the server in this crate's
+tests (`crates/jellyfin/tests/it/`), each answer checked field by field
+against the shapes Jellyfin's own models give (`shapes`, from Jellyfin's
+OpenAPI document, which its SDKs are generated from):
 
-- Android phone apps (Jellyfin for Android, Findroid, Streamyfin) in the
-  Android emulator;
-- Jellyfin's Kotlin and TypeScript SDKs reading every answer into their
-  models, in CI;
+- Swiftfin's and Infuse's signing in, finding the movies, playing one and
+  its progress shared both ways (`apps.rs`);
 - Swiftfin's calls for shows, replayed in CI
   (`crates/jellyfin/tests/it/swiftfin.rs`): a library to a show, its seasons
   and a season's episodes, pictures, playing an episode, Continue
@@ -1524,10 +1540,23 @@ them.
   a recording under way, a finished one listed, played and deleted like
   any item, and what a profile that doesn't record, a member and an
   administrator each see;
-- Tracearr and WatchState against a test server;
+- Home Assistant's calls, as `jellyfin-apiclient-python` makes them
+  (`home_assistant.rs`, [Home Assistant](#home-assistant));
+- Moonfin's and Swiftfin's sessions and remote control (`remote.rs`),
+  discovery over real UDP sockets (`discovery.rs`), and apps behind a
+  named proxy (`trusted_proxies.rs`).
+
+**Not built yet**, planned for each change to this crate where they apply:
+
+- Android phone apps (Jellyfin for Android, Findroid, Streamyfin) in the
+  Android emulator;
+- Jellyfin's Kotlin and TypeScript SDKs themselves reading every answer
+  into their models;
+- Tracearr and WatchState against a test server (with tool tokens);
 - Seerr against a test server: setup as an administrator, importing users,
   a full and a recent sync finding a movie and a show's seasons by their
-  TMDB and TheTVDB ids, and a person signing in;
+  TMDB and TheTVDB ids, and a person signing in (with tool tokens and
+  `/Library/VirtualFolders`);
 - Home Assistant's Jellyfin integration, in Home Assistant run in Docker,
   configured against a test server: signing in with a password and an
   app password, its media players following and controlling a session, its

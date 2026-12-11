@@ -3865,7 +3865,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "Deletes a collection; its works stay. A built-in one can be made again\nwith New collection; a box set is made again at the next match unless\nits library's \"Make collections from TMDB\" is off.",
+        "summary": "Deletes a collection; its works stay. A built-in one can be made again\nwith New collection.",
         "operationId": "remove_collection",
         "parameters": [
           {

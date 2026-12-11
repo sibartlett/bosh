@@ -233,6 +233,21 @@ whatever Plex had. So a move from Plex
   order is set in the web client.
 - `/hubs` and `/hubs/sections/{id}` answer the rows
   ([catalog.md](catalog.md#home-and-rows)), up to 30 works each.
+- **Recently added**, as Plex lists it and as Pley does, since tools that
+  read new episodes (LatestArr, Tautulli's newsletter) skip shows:
+  - `/library/sections/{id}/recentlyAdded` is newest first and paged
+    (`X-Plex-Container-Start` and `-Size`), so a tool paging back to its
+    last run reaches past the newest 50. A TV section's lists its newest
+    episodes (`viewGroup="episode"`, `mixedParents="1"`); with `type=2`
+    it lists its shows, each by its newest episode, still.
+  - `/library/recentlyAdded` lists a TV library's seasons, each by when
+    the season was added, among the other libraries' newest titles; an
+    episode added to an older season is in its section's list, not here.
+  - `/hubs/home/recentlyAdded` (`type` and `sectionID` pick a kind and a
+    section) dates a show by its newest episode and carries that
+    episode's `addedAt`, so a show with a new episode is taken in. A TV
+    section's Recently Added hub opens it with `type=2`, so the hub and
+    the list it opens hold the same shows.
 
 ## Sessions, history and notifications
 

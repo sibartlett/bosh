@@ -830,8 +830,7 @@ pub(crate) async fn change(
 }
 
 /// Deletes a collection; its works stay. A built-in one can be made again
-/// with New collection; a box set is made again at the next match unless
-/// its library's "Make collections from TMDB" is off.
+/// with New collection.
 #[utoipa::path(
     delete,
     path = "/collections/{id}",
