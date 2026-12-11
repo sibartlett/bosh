@@ -145,6 +145,15 @@
   margin: 0;
   color: var(--muted);
 }
+.feature-age-options {
+  margin-top: 0;
+}
+.feature-age-options strong {
+  color: var(--text);
+}
+.feature-age-options + p {
+  margin-top: 12px;
+}
 .feature-migration {
   --feature-rule: #6e7c56;
   background: var(--green);
