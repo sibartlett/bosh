@@ -183,12 +183,6 @@ fn home_networks(home: &places::Home) -> Vec<Network> {
         .collect()
 }
 
-/// Whether `ip` is on one of the home's networks, as Settings labels it
-/// Home.
-pub(crate) fn on_home_networks(home: &places::Home, ip: IpAddr) -> bool {
-    home_networks(home).iter().any(|network| network.contains(ip))
-}
-
 /// Where `network` is, by the rule `add` checks with: the home is the
 /// server's own networks but its containers' bridges, so what's trusted
 /// as Home is never asked about as the internet, nor the other way round.
@@ -213,12 +207,18 @@ fn address(ip: IpAddr, home: &[Network]) -> ProxyAddress {
 }
 
 /// The proxy to suggest: the one this request came through, when it's
-/// nearby, not named and sent forwarded headers (the owner's own proxy,
-/// surely); else the one noticed this run.
-fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap) -> Option<IpAddr> {
+/// nearby (or on the `home` networks, which may be public, as its global
+/// IPv6 prefix is), not named and sent forwarded headers (the owner's own
+/// proxy, surely); else the one noticed this run, which only a nearby one
+/// may be: a stranger sharing a hosting provider's /64 mustn't take it.
+fn suggested(proxies: &Proxies, client: &Client, headers: &HeaderMap, home: &[Network]) -> Option<IpAddr> {
     let own = client
         .address
-        .filter(|ip| client.via.is_none() && proxies::forwards(headers) && proxies.nearby(*ip))
+        .filter(|ip| {
+            client.via.is_none()
+                && proxies::forwards(headers)
+                && (proxies::nearby(*ip) || home.iter().any(|network| network.contains(*ip)))
+        })
         .filter(|ip| !proxies.trusted().contains(*ip));
     own.or_else(|| proxies.noticed())
 }
@@ -265,7 +265,7 @@ async fn view(state: &AppState, proxies: &Proxies, owner: bool, client: &Client,
         changes: owner && set_by.is_none(),
         owner: owner_name,
         proxies: listed,
-        suggested: suggested(proxies, client, headers).map(|ip| address(ip, &home)),
+        suggested: suggested(proxies, client, headers, &home).map(|ip| address(ip, &home)),
         you,
     })
     .into_response()

@@ -316,24 +316,25 @@ async fn a_list_the_configuration_sets_is_read_only() {
 }
 
 #[tokio::test]
-async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested() {
+async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested_to_the_owner_coming_through_it() {
     let home = places::Home {
         subnets: vec![places::Subnet { address: "2001:db8:1::10".parse().unwrap(), prefix: 64 }],
         ..places::Home::default()
     };
-    let server = server_on(None, Some(home.clone())).await;
+    let list = "/api/v1/network/proxies";
     // The owner's own request came through it, with forwarded headers.
-    let (status, list) = server.send("owner", "2001:db8:1::5", Method::GET, "/api/v1/network/proxies", None).await;
-    assert_eq!(status, StatusCode::OK, "{list}");
-    assert_eq!(list["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }));
-    // Another administrator's request through it noticed it too, for the
-    // owner to see from anywhere.
-    let server = server_on(None, Some(home)).await;
-    server.send("admin", "2001:db8:1::5", Method::GET, "/api/v1/network/proxies", None).await;
-    let (_, list) = server.send("owner", "2001:db8:2::9", Method::GET, "/api/v1/network/proxies", None).await;
-    assert_eq!(list["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }), "noticed");
+    let server = server_on(None, Some(home.clone())).await;
+    let (status, body) = server.send("owner", "2001:db8:1::5", Method::GET, list, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }));
+    // Another's request through it isn't noticed for the run: the prefix
+    // may be a hosting provider's, shared with strangers.
+    let server = server_on(None, Some(home.clone())).await;
+    server.send("admin", "2001:db8:1::5", Method::GET, list, None).await;
+    let (_, body) = server.send("owner", "2001:db8:2::9", Method::GET, list, None).await;
+    assert_eq!(body["suggested"], Value::Null, "nothing noticed");
     // Off the home's prefix, a public peer is never suggested.
-    let server = server_on(None, None).await;
-    let (_, list) = server.send("owner", "2001:db8:1::5", Method::GET, "/api/v1/network/proxies", None).await;
-    assert_eq!(list["suggested"], Value::Null);
+    let server = server_on(None, Some(home)).await;
+    let (_, body) = server.send("owner", "2001:db8:2::5", Method::GET, list, None).await;
+    assert_eq!(body["suggested"], Value::Null);
 }

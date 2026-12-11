@@ -106,14 +106,15 @@ impl Home {
         let mut bridges = Vec::new();
         for interface in interfaces {
             own.push(interface.ip);
-            if let IpAddr::V4(v4) = interface.ip {
-                own_v4.push((v4, interface.prefix));
-            }
             // A tunnel's (WireGuard, OpenVPN, PPP) network is where it
             // sends, the far side's, not a network this computer is on with
-            // the home: its own address alone is the server's.
+            // the home: its own address alone is the server's, and it says
+            // nothing of whether the container is in a bridge network.
             if interface.tunnel {
                 continue;
+            }
+            if let IpAddr::V4(v4) = interface.ip {
+                own_v4.push((v4, interface.prefix));
             }
             let subnet = match interface.ip {
                 IpAddr::V4(v4) => subnet_v4(v4, interface.prefix),
@@ -470,6 +471,10 @@ mod tests {
         assert!(Home::of(&own, &[], Some(Container::Docker)).bridged);
         assert!(!Home::of(&own, &[], None).bridged, "not in a container");
         assert!(Home::of(&[seen("eth0", "10.88.0.5", 16, false)], &[], Some(Container::Podman)).bridged);
+        // Beside a VPN's tunnel, as with a Tailscale or Gluetun container's
+        // network.
+        let vpn = [seen("eth0", "172.18.0.2", 16, false), seen("tailscale0", "100.101.1.2", 32, true)];
+        assert!(Home::of(&vpn, &[], Some(Container::Docker)).bridged);
     }
 
     #[test]

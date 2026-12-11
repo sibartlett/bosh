@@ -412,10 +412,11 @@ impl Places {
     }
 
     /// The server's networks: read again once a minute, as they change
-    /// (a new lease, a VPN coming up). A request never waits for the read:
-    /// one that finds them older than a minute starts it in the background
-    /// and goes on with the ones it has. Only the very first, when
-    /// [`Places::load`] hasn't read them yet, reads them itself.
+    /// (a new lease, a VPN coming up), by [`Places::watch`] or a request
+    /// that finds them older than a minute. A request never waits for the
+    /// read, which runs in the background, and goes on with the ones it
+    /// has. Only the very first, when [`Places::load`] hasn't read them
+    /// yet, reads them itself.
     pub fn home(&self) -> Arc<Home> {
         if let Some(home) = &self.inner.fixed_home {
             return home.clone();
@@ -651,7 +652,9 @@ impl Places {
         }
     }
 
-    /// Reads a supplied file again when it changes, until `stopping`.
+    /// Reads a supplied file again when it changes, and the server's
+    /// networks once they're a minute old, so an idle server's first
+    /// request isn't told by old ones; until `stopping`.
     pub async fn watch(self, mut stopping: tokio::sync::watch::Receiver<bool>) {
         loop {
             tokio::select! {
@@ -661,6 +664,8 @@ impl Places {
             if *stopping.borrow() {
                 return;
             }
+            // Starts the read in the background when they're stale.
+            let _ = self.home();
             self.check_file().await;
         }
     }

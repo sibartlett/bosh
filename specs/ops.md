@@ -915,13 +915,16 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
   (`Intl.DisplayNames`), so the server keeps no names.
   - The server's own networks are its interfaces' private IPv4 networks
     and IPv6 ones (a home's IPv6 network is public), read at start and
-    again each minute in the background (a request goes on with the ones
-    it has, never waiting for the read). A public IPv4 network is a
+    again in the background once they're a minute old (a request goes on
+    with the ones it has, never waiting for the read). A public IPv4 network is a
     hosting provider's, shared with strangers, so it isn't home. A
     tunnel's (an interface that's point-to-point: WireGuard, OpenVPN,
     PPP, Tailscale) is the far side's, not a network the server shares
     with the home: its own address there is the server's, and the
-    network's other addresses are a private network's, or outside.
+    network's other addresses are a private network's, or outside. On
+    Windows only PPP and tunnel adapters are known as such: WireGuard's
+    and Tailscale's (Wintun) and OpenVPN's (TAP) look like any network
+    card, so their networks still count as home there.
     An IPv6 address keeps its interface's own prefix, or takes the
     on-link network that holds it on the same interface, as Linux's
     routing table lists it (`/proc/net/ipv6_route`: up, no gateway), when

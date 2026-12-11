@@ -43,7 +43,7 @@ impl Cli {
     /// The command line clap parsed into `matches`, noting which values
     /// came from the environment.
     fn read(matches: clap::ArgMatches) -> Self {
-        let mut cli = Self::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
+        let mut cli = Self::from_arg_matches(&matches).unwrap_or_else(|err| err.format(&mut Self::command()).exit());
         cli.flags.note_sources(&matches);
         cli
     }
