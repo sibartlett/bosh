@@ -1071,7 +1071,7 @@ async fn forget(
 }
 
 /// The title and year the name of `work`'s first file there gives.
-async fn named_of_work(
+pub(crate) async fn named_of_work(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
     name_of: NameOf<'_>,

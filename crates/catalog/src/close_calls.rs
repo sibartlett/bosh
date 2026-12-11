@@ -8,8 +8,9 @@ use serde_json::Value;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
+use crate::local::named_of_work;
 use crate::matched::{CloseCall, MatchCandidate, owners_copies};
-use crate::{Catalog, CatalogError, Metadata, Written};
+use crate::{Catalog, CatalogError, Metadata, NameOf, Written};
 
 /// The most close calls the list reads; the rest are counted.
 pub const CLOSE_CALLS_AT_MOST: usize = 100;
@@ -350,39 +351,39 @@ impl Catalog {
 
 impl Catalog {
     /// Close calls kept before what a work was searched for was kept with
-    /// them: each takes it from its first file's name, as `asked` reads
-    /// one (its title and year), and one settled without the copy's
-    /// runtime by what it comes before (the year, votes, popularity, the
-    /// provider's order) waits to be decided again, as one kept since
-    /// would, once its copy's runtime is known. How many took it; those
-    /// without a file now are left until they have one.
+    /// them: each takes it from its first file's name, as `name_of` reads
+    /// one, and one settled without the copy's runtime by what it comes
+    /// before (`without_runtime` says which, by what settled it) waits to be
+    /// decided again, as one kept since would, once its copy's runtime is
+    /// known. How many took it; those without a file there now are left
+    /// until they have one.
     pub async fn ask_old_close_calls(
         &self,
-        asked: impl Fn(&str) -> (String, Option<i64>),
+        name_of: NameOf<'_>,
+        without_runtime: impl Fn(&str) -> bool,
     ) -> Result<u64, CatalogError> {
-        let mut tx = self.db.write().await?;
-        let rows = sqlx::query!(
-            r#"SELECT c.work_id AS "work!: Uuid", c.settled,
-                      (SELECT f.path FROM copies p JOIN copy_parts cp ON cp.copy_id = p.id
-                       JOIN files f ON f.id = cp.file_id
-                       WHERE p.work_id = c.work_id ORDER BY p.added, p.id, cp.position LIMIT 1) AS path
-               FROM match_close_calls c JOIN works w ON w.id = c.work_id
+        let old = sqlx::query!(
+            r#"SELECT c.work_id AS "work!: Uuid", c.settled FROM match_close_calls c JOIN works w ON w.id = c.work_id
                WHERE c.asked_title IS NULL AND w.kind = 'movie'"#
         )
-        .fetch_all(&mut *tx)
+        .fetch_all(self.db.read())
         .await?;
+        if old.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = self.db.write().await?;
         let mut taken = 0;
-        for row in rows {
-            let Some(path) = row.path else { continue };
-            let (title, year) = asked(&path);
-            if title.is_empty() {
+        for row in old {
+            let Some(named) = named_of_work(&mut tx, row.work, name_of).await? else { continue };
+            if named.title.is_empty() {
                 continue;
             }
-            let revisit = ["year", "votes", "popularity", "order"].contains(&row.settled.as_str());
+            let (year, revisit) = (named.year.map(i64::from), without_runtime(&row.settled));
             sqlx::query!(
-                "UPDATE match_close_calls SET asked_title = ?2, asked_year = ?3, revisit = ?4 WHERE work_id = ?1",
+                "UPDATE match_close_calls SET asked_title = ?2, asked_year = ?3, revisit = ?4
+                 WHERE work_id = ?1 AND asked_title IS NULL",
                 row.work,
-                title,
+                named.title,
                 year,
                 revisit
             )

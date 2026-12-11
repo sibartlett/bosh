@@ -480,10 +480,11 @@ async fn a_close_call_kept_before_what_was_searched_for_is_decided_again() {
     // Its file's name read at start: decided again, as one kept since.
     let names = |path: &str| {
         assert_eq!(path, "Wish 1.mkv");
-        ("Wish".to_owned(), Some(2023))
+        catalog::Named { title: "Wish".to_owned(), year: Some(2023) }
     };
-    assert_eq!(s.catalog.ask_old_close_calls(names).await.unwrap(), 1);
-    assert_eq!(s.catalog.ask_old_close_calls(|_| unreachable!()).await.unwrap(), 0, "once");
+    let without_runtime = |settled: &str| metadata::score::Settled::named(settled).is_some_and(|s| s.without_runtime());
+    assert_eq!(s.catalog.ask_old_close_calls(&names, without_runtime).await.unwrap(), 1);
+    assert_eq!(s.catalog.ask_old_close_calls(&names, |_| unreachable!()).await.unwrap(), 0, "once");
     let matched = s.run().await;
     assert_eq!((matched.matched, matched.revisited), (1, 1), "{matched:?}");
     assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"), "the short film, by its runtime");

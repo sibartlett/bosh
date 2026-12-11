@@ -54,7 +54,7 @@ async fn folder_shows(
         return Ok(Vec::new());
     }
     let pattern = format!("{}/%", like_escaped(&episode.show_folder));
-    let own = if episode.folder.is_empty() { pattern.clone() } else { format!("{}/%", like_escaped(&episode.folder)) };
+    let own = format!("{}/%", like_escaped(&episode.folder));
     Ok(sqlx::query_scalar!(
         r#"SELECT w.root_id AS "w!: Uuid" FROM files f
            JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id

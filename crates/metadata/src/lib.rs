@@ -826,7 +826,7 @@ async fn search(
     // out.
     let kept = |s: &score::Scored<'_>| MatchCandidate {
         runtime_agrees: agrees(s.candidate),
-        ruled_out: ruling.rules_out(s.candidate, agrees(s.candidate)),
+        ruled_out: ruling.rules_out(&s.candidate.id),
         ..candidate_with(s, runtime(&s.candidate.id))
     };
     let found = match score::decide(&work.title, year, &candidates, copy, &runtime) {
@@ -846,7 +846,7 @@ async fn search(
             return Ok(Searched::Waiting(scored.iter().take(CANDIDATES_KEPT).map(kept).collect()));
         }
     };
-    let chosen_ruled_out = candidates.iter().any(|c| Some(c.id.as_str()) == chosen && ruling.rules_out(c, agrees(c)));
+    let chosen_ruled_out = chosen.is_some_and(|chosen| ruling.rules_out(chosen));
     Ok(Searched::Found { id: found.0, close: found.1, known, chosen_ruled_out })
 }
 

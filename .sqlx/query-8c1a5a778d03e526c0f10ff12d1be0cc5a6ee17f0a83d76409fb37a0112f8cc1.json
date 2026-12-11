@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", c.settled FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               WHERE c.asked_title IS NULL AND w.kind = 'movie'",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "settled",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "match_close_calls",
+            "name": "settled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8c1a5a778d03e526c0f10ff12d1be0cc5a6ee17f0a83d76409fb37a0112f8cc1"
+}

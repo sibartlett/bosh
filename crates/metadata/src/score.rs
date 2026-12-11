@@ -154,6 +154,13 @@ impl Settled {
         matches!(self, Self::Year | Self::Votes | Self::Popularity | Self::Order)
     }
 
+    /// The one named `name`, as [`Settled::name`] gives it.
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Score, Self::Title, Self::Runtime, Self::Year, Self::Votes, Self::Popularity, Self::Order]
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
+
     /// Its name in the catalog and the API: `score`, `title`, `runtime`,
     /// `year`, `votes`, `popularity` or `order`.
     pub fn name(self) -> &'static str {
@@ -308,7 +315,8 @@ fn runtime_agrees(candidate: &MovieCandidate, copy: Known<'_>, runtime: &dyn Fn(
 /// agrees (when none does, they all go on to the votes); with a year and
 /// none taken by its score, those with the same title, taken by it alone
 /// ([`by_title`]), always. Others weren't told apart by their runtimes, so
-/// one known for them rules nothing out.
+/// one known for them rules nothing out. Only one whose runtime is known
+/// not to agree is ruled out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuledOut(Vec<String>);
 
@@ -330,12 +338,12 @@ impl RuledOut {
             let tied: Vec<&MovieCandidate> = scored.iter().filter(|s| s.score == best).map(|s| s.candidate).collect();
             if tied.iter().any(|c| agrees(c) == Some(true)) { tied } else { Vec::new() }
         };
-        Self(pool.into_iter().map(|c| c.id.clone()).collect())
+        Self(pool.into_iter().filter(|c| agrees(c) == Some(false)).map(|c| c.id.clone()).collect())
     }
 
-    /// Whether `candidate`, whose runtime `agrees` so, was ruled out.
-    pub fn rules_out(&self, candidate: &MovieCandidate, agrees: Option<bool>) -> bool {
-        agrees == Some(false) && self.0.contains(&candidate.id)
+    /// Whether the candidate of id `id` was ruled out.
+    pub fn rules_out(&self, id: &str) -> bool {
+        self.0.iter().any(|out| out == id)
     }
 }
 
@@ -823,15 +831,16 @@ mod tests {
         let agrees_with = |near: &'static str| move |c: &MovieCandidate| Some(c.id == near);
         // Tied at the top: off is ruled out when another agrees, not when
         // none does.
-        let [one, two] = &wish;
-        assert!(RuledOut::of("Wish", Some(2023), &wish, &agrees_with("2")).rules_out(one, Some(false)));
+        let ruling = RuledOut::of("Wish", Some(2023), &wish, &agrees_with("2"));
+        assert!(ruling.rules_out("1") && !ruling.rules_out("2"));
         let none = RuledOut::of("Wish", Some(2023), &wish, &|_| Some(false));
-        assert!(!none.rules_out(one, Some(false)) && !none.rules_out(two, Some(false)));
+        assert!(!none.rules_out("1") && !none.rules_out("2"));
         // Taken by its title alone: off is always ruled out; unknown never.
         let beast = [rated("1", "Beast", Some(2024), 900, 9.0), rated("2", "Beast", Some(2016), 50, 1.0)];
         let by_title = RuledOut::of("Beast", Some(2026), &beast, &|_| Some(false));
-        assert!(by_title.rules_out(&beast[0], Some(false)));
-        assert!(!by_title.rules_out(&beast[0], None));
+        assert!(by_title.rules_out("1"));
+        let unknown = RuledOut::of("Beast", Some(2026), &beast, &|_| None);
+        assert!(!unknown.rules_out("1"));
     }
 
     #[test]
@@ -844,12 +853,12 @@ mod tests {
             rated("3", "Wish", Some(2022), 10, 1.0),
         ];
         let ruling = RuledOut::of("Wish", Some(2023), &wish, &|c| Some(c.id == "2"));
-        assert!(ruling.rules_out(&wish[0], Some(false)));
-        assert!(!ruling.rules_out(&wish[2], Some(false)));
+        assert!(ruling.rules_out("1"));
+        assert!(!ruling.rules_out("3"));
         // With a year and none taken by its score, only the namesakes.
         let beast = [rated("1", "Beast", Some(2016), 900, 9.0), rated("2", "Beasts", Some(2026), 50, 1.0)];
         let by_title = RuledOut::of("Beast", Some(2026), &beast, &|_| Some(false));
-        assert!(by_title.rules_out(&beast[0], Some(false)));
-        assert!(!by_title.rules_out(&beast[1], Some(false)));
+        assert!(by_title.rules_out("1"));
+        assert!(!by_title.rules_out("2"));
     }
 }
