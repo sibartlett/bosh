@@ -907,17 +907,30 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     and IPv6 ones (a home's IPv6 network is public), read again each
     minute. A public IPv4 network is a hosting provider's, shared with
     strangers, so it isn't home.
-    An IPv6 address keeps its interface's own prefix: one given by DHCPv6
-    as a /128 holds only itself, as widening it would count a hosting
-    provider's neighbors as home. A private IPv4 network wider than its
-    block (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) is narrowed to it,
-    and an IPv6 one wider than a site's /48 isn't taken (an interface that gives no
-    netmask reads as one holding every address). A hosting provider that
-    gives its servers addresses in a /64 shared with other customers makes
-    those customers home too: the server can't tell that /64 from a
-    home's.
+    An IPv6 address keeps its interface's own prefix, or takes the
+    on-link network that holds it on the same interface, as Linux's
+    routing table lists it (`/proc/net/ipv6_route`: up, no gateway), when
+    that's wider and no wider than a LAN's /64: a home that hands out
+    addresses by DHCPv6 gives each a /128 and advertises its /64 as
+    on-link, so the /64 is home. A route on another interface or a
+    tunnel's (WireGuard, PPP: where it sends, not a network it's on), or
+    one not holding the address, never counts. Elsewhere there's no
+    such table to read, and a /128 holds only itself. A private IPv4
+    network wider than its block (10.0.0.0/8, 172.16.0.0/12,
+    192.168.0.0/16) is narrowed to it, and an IPv6 one wider than a site's
+    /48 isn't taken (an interface that gives no netmask reads as one
+    holding every address). A hosting provider that gives its servers
+    addresses in a /64 shared with other customers (by SLAAC, or by DHCPv6
+    with the /64 advertised as on-link) makes those customers home too:
+    the server can't tell that /64 from a home's.
   - In a container's bridge network (Docker without the host's network,
-    its own addresses all in 172.16.0.0/12; or Podman's, 10.88.0.0/16 and 10.89.0.0/16),
+    its own addresses all in Docker's default bridge pools: 172.16.0.0/12,
+    or a /20 of 192.168.0.0/16, as Docker cuts it for the networks it
+    makes, a 192.168 network of another size being a home's that the
+    container is on (the host's network, or macvlan), as is one made by
+    hand in another size; pools an owner moves elsewhere, and Swarm's
+    overlays, aren't known; or Podman's,
+    10.88.0.0/16 and 10.89.0.0/16),
     the server can't see the home's, so every private address counts as
     home, as before places; Tailscale's are still named.
   - Activity's session card says home or away by the place when it's the

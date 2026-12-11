@@ -71,6 +71,30 @@ its address in Settings → Network. A server listening only on its own
 computer, behind a reverse proxy, can't cast: TVs fetch the stream from
 Bosh directly, not through the proxy.
 
+## Behind a reverse proxy
+
+A reverse proxy (Caddy, nginx, Traefik, in a container or on the host)
+hands Bosh every visitor's connection from its own address, which is a
+local one: until Bosh knows it's a proxy, everyone through it looks at
+home, so players start at the original quality, and sign-in limits and
+the sessions list see one visitor
+([specs/remote.md](../../specs/remote.md#named-proxies)). Tell Bosh which
+proxy it is: open **Settings → Network → Reverse proxies** and add its
+address, which Bosh suggests there once a request has come through it.
+A proxy in a container on the same Docker network as Bosh is its address
+there: give it a fixed one first (`ipv4_address` in Compose, `--ip` with
+`docker run`), as Docker hands another container a freed address. Trust
+that address alone, not the Docker network: with Bosh's port published,
+connections to it can arrive from the network's gateway. A proxy on the
+host is `127.0.0.1` with Bosh on the host's network; on Docker's own,
+it's the Docker network's gateway, which Bosh suggests: then publish
+Bosh's port on `127.0.0.1` alone (Compose's default here), so only the
+host arrives from it. Never add the home network: with the
+host's network Bosh refuses it, but on Docker's own it can't see the
+home's to refuse it. A change takes effect at once; a `trusted_proxies`
+line in the config file, or `BOSH_TRUSTED_PROXIES`, sets the list
+instead, and Settings then only shows it.
+
 ## Jellyfin apps finding Bosh
 
 Jellyfin's apps find servers on the local network by a broadcast to UDP
