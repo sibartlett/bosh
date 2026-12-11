@@ -160,6 +160,11 @@ pub(crate) struct Server {
     pub(crate) downloads: playback::Downloads,
 }
 
+/// A disk with room for anything, whatever the real one has.
+fn roomy() -> playback::downloads::DiskSpace {
+    Arc::new(|_: &std::path::Path| Some((1_000_000_000_000, 2_000_000_000_000)))
+}
+
 /// A server with one film, an MKV of H.264 at 1080p with English and
 /// French audio and English subtitles in SubRip, scanned and probed; two
 /// accounts, Sam's and Alex's, both allowed downloads; and a fake
@@ -254,6 +259,7 @@ pub(crate) async fn server() -> Server {
     );
     let conversions = dir.path().join("conversions");
     let downloads = playback::Downloads::new(playback.clone(), conversions.clone());
+    downloads.set_disk_space(roomy());
     let jobs = jobs::Jobs::builder(context.clone(), db.clone())
         .handler(downloads.handler())
         .capacity(playback::downloads::TRANSCODER_SLOT, playback::downloads::AT_ONCE)
@@ -1432,6 +1438,7 @@ async fn a_file_kept_once_collected_goes_to_another_device_without_a_second_conv
 
     // Kept across a restart: the server started again over the same data.
     let again = playback::Downloads::new(s.playback.clone(), s.conversions.clone());
+    again.set_disk_space(roomy());
     again.resume().await.unwrap();
     assert_eq!(again.clear_up().await.unwrap().files, 0);
     assert_eq!(kept(&s).await, 1);

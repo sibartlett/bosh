@@ -45,7 +45,7 @@ mod convert;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
 use catalog::{Access, CatalogError, CopyToPlay, PlayedTo, WorkToPlay};
 use db::DbError;
@@ -645,8 +645,9 @@ struct Inner {
     /// `conversions/` in the data folder.
     folder: PathBuf,
     jobs: OnceLock<Jobs>,
-    /// How the disk `folder` is on is measured, where not by looking.
-    disk: OnceLock<DiskSpace>,
+    /// How the disk `folder` is on is measured: by looking at it, unless
+    /// replaced.
+    disk: RwLock<DiskSpace>,
     changes: broadcast::Sender<Changed>,
 }
 
@@ -672,7 +673,7 @@ impl Downloads {
                 playback,
                 folder,
                 jobs: OnceLock::new(),
-                disk: OnceLock::new(),
+                disk: RwLock::new(Arc::new(crate::machine::free_and_total)),
                 changes: broadcast::channel(CHANGES_KEPT).0,
             }),
         }
@@ -684,10 +685,16 @@ impl Downloads {
         let _ = self.inner.jobs.set(jobs);
     }
 
-    /// Measures the data folder's disk with `measure` rather than by
-    /// looking at it: for tests, which can't fill a real disk.
+    /// Measures the data folder's disk with `measure` from now on, rather
+    /// than by looking at it: for tests, which can't fill a real disk, nor
+    /// count on one having room.
     pub fn set_disk_space(&self, measure: DiskSpace) {
-        let _ = self.inner.disk.set(measure);
+        *self.inner.disk.write().unwrap_or_else(PoisonError::into_inner) = measure;
+    }
+
+    /// How the data folder's disk is measured now.
+    fn disk_space(&self) -> DiskSpace {
+        self.inner.disk.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// The handler of [`DOWNLOADS`] jobs.

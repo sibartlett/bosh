@@ -347,13 +347,10 @@ impl Downloads {
     /// data folder before its first file; `None` where it can't be read.
     async fn space(&self) -> Option<(u64, u64)> {
         let folder = self.inner.folder.clone();
-        let measure = self.inner.disk.get().cloned();
+        let measure = self.disk_space();
         tokio::task::spawn_blocking(move || {
             let path = folder.ancestors().find(|p| p.exists())?;
-            match measure {
-                Some(measure) => measure(path),
-                None => machine::free_and_total(path),
-            }
+            measure(path)
         })
         .await
         .ok()
