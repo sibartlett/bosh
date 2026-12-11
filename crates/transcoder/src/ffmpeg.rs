@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/ffmpeg.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd; Rockchip from commit f1abe05b7, #361; the device tree from commits bd4ea9478, #371, and
-// 8a060412d, #374; the automatic preset's rework from commit b1699ddf1, #301), Copyright (c) 2026 the
-// Pley authors.
+// 8a060412d, #374; the automatic preset's rework from commit b1699ddf1, #301; Rockchip's Dolby Vision
+// and turning tests from commit 20334b9a7, #498), Copyright (c) 2026 the Pley authors.
 //! Discovery of the local FFmpeg installation: version, working encoders
 //! (test-encodes, not just "compiled in"), tone mappers, throttling support and
 //! segment muxer semantics. Results are cached on disk keyed by the binaries'
@@ -28,7 +28,7 @@ use crate::devices::{self, ChipHidden};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 36;
+const DETECTION_REVISION: u32 = 37;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -258,6 +258,12 @@ fn gpu_summary(caps: &Capabilities) -> String {
             "no start-up test showed its decoder working"
         };
         parts.push(format!("Rockchip decodes nothing: {why}"));
+    }
+    if caps.rkmpp_dovi {
+        parts.push("Dolby Vision's metadata from Rockchip's decoder".to_owned());
+    }
+    if caps.rga_turns {
+        parts.push("turned pictures turned by RGA".to_owned());
     }
     parts.iter().map(|p| format!(", {p}")).collect()
 }
@@ -1203,6 +1209,8 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.qsv_tonemap = gpu.qsv_tonemap;
     caps.qsv_overlay = gpu.qsv_overlay;
     caps.qsv_opencl_dovi = gpu.qsv_opencl_dovi;
+    caps.rkmpp_dovi = gpu.rkmpp_dovi;
+    caps.rga_turns = gpu.rga_turns;
     if libplacebo && libplacebo_on_gpu {
         caps.tonemap_speed = measure_tonemap_speed(ffmpeg).await;
     }
@@ -1222,6 +1230,8 @@ struct GpuDetection {
     qsv_tonemap: bool,
     qsv_overlay: bool,
     qsv_opencl_dovi: bool,
+    rkmpp_dovi: bool,
+    rga_turns: bool,
 }
 
 /// The test clips' size on a Rockchip board, and the size its tests scale
@@ -1253,13 +1263,15 @@ struct RockchipTest<'a> {
 }
 
 impl RockchipTest<'_> {
-    async fn run(&self, args: &[String], what: &str) -> bool {
+    /// Whether the test passed: FFmpeg ran through, and `check` found what
+    /// it looks for in FFmpeg's log (most tests look for nothing).
+    async fn run(&self, args: &[String], what: &str, check: fn(&str) -> bool) -> bool {
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
         let first = {
             let _permit = self.limiter.acquire().await.ok();
             run(self.ffmpeg, &refs, self.timeout).await
         };
-        let passed = |output: &Option<Output>| matches!(output, Some(Output { success: true, .. }));
+        let passed = |output: &Option<Output>| output.as_ref().is_some_and(|o| o.success && check(&o.text));
         if passed(&first) {
             return true;
         }
@@ -1276,7 +1288,11 @@ impl RockchipTest<'_> {
             }
             again
         };
-        tracing::info!("Rockchip's test of {what} failed: {}", ffmpeg_said(failed.as_ref(), self.dir));
+        let said = match &failed {
+            Some(o) if o.success => "FFmpeg's log didn't show what the test looks for".to_owned(),
+            other => ffmpeg_said(other.as_ref(), self.dir),
+        };
+        tracing::info!("Rockchip's test of {what} failed: {said}");
         false
     }
 }
@@ -1472,14 +1488,17 @@ async fn detect_gpu_pipelines(
     };
     // Rockchip's tests, tried again alone where they fail ([`RockchipTest`]).
     let rockchip_closed = rkmpp && !devices::rockchip_devices_closed().is_empty();
-    let run_rockchip_test = |args: Vec<String>, what: String| {
+    // One that runs through passes where `check` finds what it looks for
+    // in FFmpeg's log.
+    let run_rockchip_check = |args: Vec<String>, what: String, check: fn(&str) -> bool| {
         let limiter = limiter.clone();
         let dir = &dir;
         async move {
             let test = RockchipTest { ffmpeg, limiter: &limiter, closed: rockchip_closed, dir, timeout: TEST_TIMEOUT };
-            test.run(&args, &what).await
+            test.run(&args, &what, check).await
         }
     };
+    let run_rockchip_test = |args: Vec<String>, what: String| run_rockchip_check(args, what, |_| true);
     let base = |loglevel: &str, pre: &[&str], clip: &Path| -> Vec<String> {
         let mut v: Vec<String> =
             ["-hide_banner", "-nostdin", "-loglevel", loglevel].iter().map(|s| s.to_string()).collect();
@@ -1596,22 +1615,68 @@ async fn detect_gpu_pipelines(
         }),
     );
     // Rockchip's frames brought to memory by RGA, as jobs bring them for
-    // the CPU's filters and encoders: in 8 bits from every clip, and in 10
-    // bits (P010, RGA3's alone) from the 10-bit ones, for the tone mapper.
+    // the CPU's filters and encoders: in 8 bits, and in 10 (P010, RGA3's
+    // alone) for the tone mapper, from every clip, as HDR comes in 8 bits
+    // too.
     let rkmpp_memory_tests = futures::future::join_all(clips.iter().filter(|_| rkmpp).map(|(key, clip)| {
         let download = |format: &str| {
             let mut args = base("error", &crate::plan::RKMPP_DECODE, clip);
             let vf = format!("{},hwdownload,format={format}", crate::plan::rkmpp_scale(rk_w, rk_h, format));
             args.extend(["-vf".to_string(), vf, "-f".into(), "null".into(), "-".into()]);
-            run_rockchip_test(args, format!("{key} to memory in {format}"))
+            args
         };
-        let (nv12, p010) = (download("nv12"), download("p010le"));
-        let ten_bits = MAIN10_KEYS.contains(key);
+        let nv12 = run_rockchip_test(download("nv12"), format!("{key} to memory in nv12"));
+        // An 8-bit clip's P010, for the little HDR stored in 8 bits, is
+        // tried once and not logged: RGA2 refuses every clip's.
+        let p010 = if MAIN10_KEYS.contains(key) {
+            Either::Left(run_rockchip_test(download("p010le"), format!("{key} to memory in p010le")))
+        } else {
+            Either::Right(run_test(download("p010le")))
+        };
         async move {
             let nv12 = nv12.await;
-            (key.to_string(), nv12, nv12 && ten_bits && p010.await)
+            (key.to_string(), nv12, nv12 && p010.await)
         }
     }));
+    // A picture shown turned, turned by RGA as it scales (`vpp_rkrga`'s
+    // `transpose`), the stream's display matrix set aside as jobs set it
+    // aside, so that FFmpeg doesn't turn the frames again: from H.264 in 8
+    // bits, and from 10-bit HEVC in P010 for the tone mapper, into memory.
+    let rga_turns_tests = futures::future::join_all(
+        [("h264", "nv12"), ("hevc10", "p010le")]
+            .into_iter()
+            .filter(|_| rkmpp && filters.contains("vpp_rkrga"))
+            .filter_map(|(key, format)| clips.iter().find(|(k, _)| *k == key).map(|(_, clip)| (key, format, clip)))
+            .map(|(key, format, clip)| {
+                let unturned = crate::plan::unturned(0);
+                let pre: Vec<&str> =
+                    crate::plan::RKMPP_DECODE.iter().copied().chain(unturned.iter().map(String::as_str)).collect();
+                let mut args = base("error", &pre, clip);
+                // A landscape clip shown as portrait.
+                let vf = format!("{},hwdownload,format={format}", crate::plan::rga_turn(rk_h, rk_w, format, "clock"));
+                args.extend(["-vf".to_string(), vf, "-f".into(), "null".into(), "-".into()]);
+                let test = run_rockchip_test(args, format!("{key} turned to memory in {format}"));
+                async move { (key, test.await) }
+            }),
+    );
+    // Dolby Vision from Rockchip's decoder, which reads its metadata from
+    // HEVC's RPUs: that RGA brings every frame to memory with it
+    // (`showinfo` names it), for OpenCL's tone mapper, which reads it from
+    // there.
+    let rkmpp_dovi_test = async {
+        let Some((_, clip)) = clips.iter().find(|(k, _)| *k == "hevc10") else { return false };
+        if !(rkmpp && filters.contains("showinfo")) {
+            return false;
+        }
+        let Some(clip) = rockchip_dolby_vision_clip(ffmpeg, clip, &dir).await else {
+            tracing::info!("Rockchip's Dolby Vision test didn't run: its clip couldn't be made (libx265)");
+            return false;
+        };
+        let mut args = base("info", &crate::plan::RKMPP_DECODE, &clip);
+        let vf = format!("{},hwdownload,format=p010le,showinfo", crate::plan::rkmpp_scale(rk_w, rk_h, "p010le"));
+        args.extend(["-vf".to_string(), vf, "-f".into(), "null".into(), "-".into()]);
+        run_rockchip_check(args, "Dolby Vision's metadata to memory".to_owned(), dovi_on_every_frame).await
+    };
     // Quick Sync into its H.264 encoder: what the next three tests need.
     let qsv_h264 = candidates.iter().any(|(accel, ..)| *accel == HwAccel::Qsv) && working("h264_qsv");
     // HDR10 tone mapped by Quick Sync's scaler (VAAPI's on Linux), from its
@@ -1682,9 +1747,11 @@ async fn detect_gpu_pipelines(
         pipeline_results,
         main10_results,
         rkmpp_memory_results,
+        rga_turns_results,
         qsv_tonemap,
         qsv_overlay,
         qsv_opencl_dovi,
+        rkmpp_dovi,
     ) = tokio::join!(
         vulkan_tests,
         vaapi_vulkan_tests,
@@ -1692,9 +1759,11 @@ async fn detect_gpu_pipelines(
         pipeline_tests,
         main10_tests,
         rkmpp_memory_tests,
+        rga_turns_tests,
         qsv_tonemap_test,
         qsv_overlay_test,
-        qsv_opencl_dovi_test
+        qsv_opencl_dovi_test,
+        rkmpp_dovi_test
     );
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -1704,6 +1773,10 @@ async fn detect_gpu_pipelines(
     let rkmpp_memory: Vec<String> =
         rkmpp_memory_results.iter().filter(|(_, nv12, _)| *nv12).map(|r| r.0.clone()).collect();
     let rkmpp_p010: Vec<String> = rkmpp_memory_results.iter().filter(|(.., p010)| *p010).map(|r| r.0.clone()).collect();
+    // Turned by RGA where both turns passed, in P010 only where RGA makes
+    // none for any clip.
+    let turned = |key: &str| rga_turns_results.iter().any(|(k, ok)| *k == key && *ok);
+    let rga_turns = turned("h264") && (turned("hevc10") || rkmpp_p010.is_empty());
     GpuDetection {
         vulkan_decode: ok_keys(vulkan_results),
         vaapi_vulkan_decode: ok_keys(vaapi_vulkan_results),
@@ -1734,6 +1807,8 @@ async fn detect_gpu_pipelines(
         qsv_tonemap,
         qsv_overlay,
         qsv_opencl_dovi,
+        rkmpp_dovi,
+        rga_turns,
     }
 }
 
@@ -1743,14 +1818,41 @@ async fn detect_gpu_pipelines(
 /// clip made from nothing gets its own. FFmpeg tells the profile from the
 /// RPUs where a stream has no Dolby Vision configuration.
 async fn dolby_vision_clip(ffmpeg: &Path, clip: &Path, dir: &Path) -> Option<PathBuf> {
-    let (plain, out) = (dir.join("plain.hevc"), dir.join("dolby-vision.hevc"));
+    with_test_rpus(ffmpeg, clip, dir, "dolby-vision", &["-c:v", "copy"]).await
+}
+
+/// [`dolby_vision_clip`] for Rockchip's decoder, encoded anew without
+/// B-frames. A bare stream has no timestamps, and MPP's decoder, which
+/// matches each frame's metadata to it by timestamp, makes them up in
+/// decoding order: frames shown out of that order would lose theirs.
+async fn rockchip_dolby_vision_clip(ffmpeg: &Path, clip: &Path, dir: &Path) -> Option<PathBuf> {
+    let params = format!("{HDR10_TEST_PARAMS}:bframes=0");
+    let encode = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", &params, "-pix_fmt", "yuv420p10le"];
+    with_test_rpus(ffmpeg, clip, dir, "rockchip-dolby-vision", &encode).await
+}
+
+/// `clip`'s video, copied or encoded by `video`'s options, as a bare HEVC
+/// stream `name`.hevc in `dir` with [`crate::dovi::test_rpu`] after each
+/// frame.
+async fn with_test_rpus(ffmpeg: &Path, clip: &Path, dir: &Path, name: &str, video: &[&str]) -> Option<PathBuf> {
+    let (plain, out) = (dir.join(format!("{name}-plain.hevc")), dir.join(format!("{name}.hevc")));
     let (from, to) = (clip.to_string_lossy(), plain.to_string_lossy());
-    let args = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", &from, "-c:v", "copy", "-f", "hevc", &to];
+    let mut args = vec!["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", &from];
+    args.extend(video);
+    args.extend(["-f", "hevc", &to]);
     run(ffmpeg, &args, Duration::from_secs(30)).await.filter(|o| o.success)?;
     let stream = tokio::fs::read(&plain).await.ok()?;
     let rpu = crate::dovi::test_rpu().ok()?;
     tokio::fs::write(&out, crate::dovi::with_rpus(&stream, &rpu)).await.ok()?;
     Some(out)
+}
+
+/// Whether every frame `showinfo` logged came with Dolby Vision's
+/// metadata, and one came.
+fn dovi_on_every_frame(log: &str) -> bool {
+    let frames = log.lines().filter(|l| l.contains("Parsed_showinfo") && l.contains(" pts_time:")).count();
+    let metadata = log.lines().filter(|l| l.contains("Dolby Vision Metadata")).count();
+    frames > 0 && metadata == frames
 }
 
 /// The test clips HDR comes in: 10-bit HEVC and AV1 (10 bits from SVT-AV1).
@@ -1861,8 +1963,29 @@ mod tests {
             gpu_summary(&caps),
             ", Rockchip decodes [hevc, hevc10], straight into its encoder [hevc], in 10 bits for tone mapping []"
         );
+        // Dolby Vision from its decoder, and pictures RGA turns.
+        caps.rkmpp_dovi = true;
+        caps.rga_turns = true;
+        assert!(
+            gpu_summary(&caps)
+                .ends_with(", Dolby Vision's metadata from Rockchip's decoder, turned pictures turned by RGA")
+        );
         // Elsewhere, nothing of it.
         assert_eq!(gpu_summary(&Capabilities::default()), "");
+    }
+
+    #[test]
+    fn dolby_visions_test_finds_its_metadata_on_every_frame() {
+        let frame = |n: u32| {
+            format!("[Parsed_showinfo_3 @ 0x1] n:   {n} pts:      0 pts_time:0       duration:  48000 fmt:p010le\n")
+        };
+        let metadata = "[Parsed_showinfo_3 @ 0x1]   side data - Dolby Vision Metadata: rpu_type=2\n";
+        let config = "[Parsed_showinfo_3 @ 0x1] config in time_base: 1/1200000, frame_rate: 25/1\n";
+        let every = format!("{config}{}{metadata}{}{metadata}", frame(0), frame(1));
+        assert!(dovi_on_every_frame(&every));
+        // A frame without it, or no frame at all, isn't.
+        assert!(!dovi_on_every_frame(&format!("{config}{}{metadata}{}", frame(0), frame(1))));
+        assert!(!dovi_on_every_frame(config));
     }
 
     #[test]
@@ -1979,19 +2102,30 @@ mod tests {
             timeout: Duration::from_millis(timeout),
         };
         // Passes when tried again.
-        assert!(test(&flaky, false, 5000).run(&[], "h264").await);
+        assert!(test(&flaky, false, 5000).run(&[], "h264", |_| true).await);
         assert_eq!(runs(), 2);
         // Fails twice.
         std::fs::remove_file(&count).unwrap();
-        assert!(!test(&broken, false, 5000).run(&[], "h264").await);
+        assert!(!test(&broken, false, 5000).run(&[], "h264", |_| true).await);
         assert_eq!(runs(), 2);
+        // One that runs through without what its check looks for in the
+        // log fails, and is tried again; one whose log has it passes.
+        let dovi = |log: &str| log.contains("Dolby Vision Metadata");
+        let quiet = program("quiet", "exit 0\n");
+        std::fs::remove_file(&count).unwrap();
+        assert!(!test(&quiet, false, 5000).run(&[], "dv", dovi).await);
+        assert_eq!(runs(), 2);
+        let says = program("says", "echo 'side data - Dolby Vision Metadata' >&2\nexit 0\n");
+        std::fs::remove_file(&count).unwrap();
+        assert!(test(&says, false, 5000).run(&[], "dv", dovi).await);
+        assert_eq!(runs(), 1);
         // Not tried again where Bosh may not open a device…
         std::fs::remove_file(&count).unwrap();
-        assert!(!test(&broken, true, 5000).run(&[], "h264").await);
+        assert!(!test(&broken, true, 5000).run(&[], "h264", |_| true).await);
         assert_eq!(runs(), 1);
         // …nor where it didn't finish.
         std::fs::remove_file(&count).unwrap();
-        assert!(!test(&hangs, false, 2000).run(&[], "h264").await);
+        assert!(!test(&hangs, false, 2000).run(&[], "h264", |_| true).await);
         assert_eq!(runs(), 1);
         // Every permit given back.
         assert_eq!(limiter.available_permits(), AT_ONCE as usize);

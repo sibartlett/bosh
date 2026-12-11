@@ -948,6 +948,33 @@ Rockchip's own kernel, which has `/dev/mpp_service`; the bench has none)
 - Covers: [playback.md: the transcoder](playback.md#the-transcoder),
   [deploy/docker/README.md](../deploy/docker/README.md#hardware-transcoding).
 
+**RKM-2 · Rockchip keeps Dolby Vision, turned and 8-bit HDR video on the
+chip** (needs an RK3588 board as RKM-1 does; the bench has none)
+- Set up: RKM-1's, with OpenCL working on the board's Mali GPU (the
+  `detected` line lists it among the tone mappers), and a library with a Dolby Vision profile 5 movie
+  and a profile 8.1 one in Matroska, the profile 5 one also as a bare
+  `.hevc` stream, a phone's portrait video (turned 90 or -90), a front
+  camera's mirrored portrait video, and an HDR10 movie stored in 8 bits.
+- Do: start it with `BOSH_LOG=info,transcoder=debug`, read the
+  transcoder's `detected` line, and play each in a browser at a quality
+  that needs converting.
+- Pass: the `detected` line ends with `Dolby Vision's metadata from
+  Rockchip's decoder, turned pictures turned by RGA`. Both Dolby Vision
+  movies decode with `-hwaccel rkmpp`, come to memory through
+  `scale_rkrga=…format=p010le…,hwdownload` and are tone mapped by
+  `tonemap_opencl` with the right colors (not the purple and green of
+  profile 5 read without its metadata); the bare stream is decoded on the
+  processor, its job's warning naming presentation times. The portrait
+  video plays upright, not on its side or turned twice, its command
+  setting `-display_rotation:0 0` and turning with
+  `vpp_rkrga=…:transpose=…`; the mirrored one plays as the phone showed
+  it, decoded on the processor, its warning saying it is mirrored as well
+  as turned. The 8-bit HDR movie decodes with `-hwaccel rkmpp` into P010.
+  Where a start-up test failed instead, the log says which and what
+  FFmpeg said; note the board, its kernel and its FFmpeg.
+- Covers: [playback.md: the transcoder](playback.md#the-transcoder),
+  [TRANSCODER.md: Rockchip](../docs/TRANSCODER.md#rockchip).
+
 ## Waiting
 
 Every check above but FRE-1 (which waits for someone building on
@@ -967,8 +994,8 @@ built:
   (seek previews), and the
   Quick Connect and Moonfin remote control checks held in issues #237 and
   #236 until they're written here.
-- **Rockchip hardware transcoding**: RKM-1, which also waits for an
-  RK3588 board.
+- **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait
+  for an RK3588 board.
 - **Moving in from Plex**: PLX-1, and CLI-17 and CLI-26 for its markers.
 - **Built ahead for phase 1c**: CLI-17 (markers), CLI-18 (collections, box sets, playlists and
   favorites), CLI-19 (resized pictures) and SYN-8 (seek previews on

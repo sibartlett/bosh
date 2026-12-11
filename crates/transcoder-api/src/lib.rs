@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's packages/transcoder-api (https://github.com/pley-media-server/pley,
-// commit 3eb451cce; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the
-// Pley authors, AGPL-3.0-only.
+// commit 3eb451cce; Rockchip from commit f1abe05b7, #361, and commit 20334b9a7, #498),
+// Copyright (c) 2026 the Pley authors, AGPL-3.0-only.
 
 //! Wire protocol between the Bosh media server and a Bosh transcoder node.
 //!
@@ -188,6 +188,11 @@ pub struct MediaStream {
     /// -90. Absent when not turned (and in older probes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<i64>,
+    /// Whether the display matrix that turns the picture mirrors it as
+    /// well, as some front cameras' do: its determinant is negative.
+    /// Absent when not turned, and in older probes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirrored: Option<bool>,
     /// The shape of its pixels, as ffprobe gives it: `32:27` on an
     /// anamorphic DVD, `1:1` for square ones. Absent in older probes, and
     /// where ffprobe gives none.
@@ -645,8 +650,9 @@ pub struct GpuPipeline {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub main10: Vec<String>,
     /// Those whose frames its scaler brings to memory in 10 bits (P010),
-    /// for the tone mapper. Rockchip's only, whose encoders take 8 bits:
-    /// RGA3 (RK3588) makes P010, RGA2 (RK3568 and older) doesn't.
+    /// for the tone mapper: 8-bit ones too, for HDR stored in 8 bits.
+    /// Rockchip's only, whose encoders take 8 bits: RGA3 (RK3588) makes
+    /// P010, RGA2 (RK3568 and older) doesn't.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p010: Vec<String>,
     /// Those whose frames its scaler brings to memory (NV12), for the
@@ -734,6 +740,17 @@ pub struct Capabilities {
     /// that carries the metadata.
     #[serde(default)]
     pub qsv_opencl_dovi: bool,
+    /// Rockchip's decoder reads Dolby Vision's metadata in 10-bit HEVC, as
+    /// FFmpeg's own decoder does, and RGA brings it to memory with every
+    /// frame: for OpenCL's tone mapper, which reads it. A start-up test, on
+    /// a clip that carries the metadata.
+    #[serde(default)]
+    pub rkmpp_dovi: bool,
+    /// RGA turns Rockchip's decoded frames as it scales them, a picture
+    /// shown turned (a phone's portrait video) staying on the chip. A
+    /// start-up test, in 8 bits and in 10 where RGA makes P010.
+    #[serde(default)]
+    pub rga_turns: bool,
     /// Tone mappers whose frames reach a VAAPI encoder (Linux): libplacebo
     /// on a Vulkan device and OpenCL on a device made from the VAAPI one,
     /// the frames uploaded back to it. A start-up test; zimg always does.

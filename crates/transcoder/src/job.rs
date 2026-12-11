@@ -557,15 +557,22 @@ fn crashed(status: &std::io::Result<ExitStatus>) -> bool {
     }
 }
 
-/// Whether `plan` encodes its video on Rockchip's encoder, which leaves
-/// the pixels' shape out of its stream, where FFmpeg has the bitstream
-/// filter that writes it in (`h264_metadata`, `hevc_metadata`).
+/// Whether `plan` encodes its video on Rockchip's encoder where the job
+/// needs what only the file's own probe says
+/// ([`Prober::with_rockchip_details`]): the pixels' shape, which that
+/// encoder leaves out of its stream, where FFmpeg has the bitstream filter
+/// that writes it in (`h264_metadata`, `hevc_metadata`); and whether a
+/// turned picture is mirrored too, where RGA turns pictures
+/// ([`transcoder_api::Capabilities::rga_turns`]).
 fn encodes_on_rkmpp(plan: &Plan, caps: &transcoder_api::Capabilities) -> bool {
-    let filter = |codec: VideoCodec| match codec {
-        VideoCodec::H264 => caps.h264_metadata,
-        VideoCodec::Hevc => caps.hevc_metadata,
+    let needed = |codec: VideoCodec| {
+        caps.rga_turns
+            || match codec {
+                VideoCodec::H264 => caps.h264_metadata,
+                VideoCodec::Hevc => caps.hevc_metadata,
+            }
     };
-    plan.video.as_ref().is_some_and(|v| !v.copy && filter(v.codec))
+    plan.video.as_ref().is_some_and(|v| !v.copy && needed(v.codec))
         && plan.encoder().is_some_and(|e| e.accel == transcoder_api::HwAccel::Rkmpp)
 }
 
@@ -1137,13 +1144,14 @@ impl JobManager {
         };
         let mut plan = build(&media)?;
         // Media info from before probes read the pixels' shape, which
-        // Rockchip's encoder leaves out of its stream and Bosh writes in:
-        // read for a job it encodes, or a lower rendition of one (which
-        // may fit its encoder where the job's own size doesn't), not one
-        // copied or encoded in software (#306).
-        if self.needs_pixel_shape(&req, &media, &plan) {
+        // Rockchip's encoder leaves out of its stream and Bosh writes in,
+        // and whether a turned picture is mirrored too, which RGA's turning
+        // doesn't follow: read for a job it encodes, or a lower rendition
+        // of one (which may fit its encoder where the job's own size
+        // doesn't), not one copied or encoded in software (#306).
+        if self.needs_rockchip_details(&req, &media, &plan) {
             let probing = Instant::now();
-            let said = self.prober.with_sample_aspect(&input, &media, true).await;
+            let said = self.prober.with_rockchip_details(&input, &media, true).await;
             probed += probing.elapsed();
             if said != *media {
                 media = Arc::new(said);
@@ -1310,10 +1318,10 @@ impl JobManager {
     }
 
     /// Whether the job `plan` was made for, or one of its lower
-    /// renditions, encodes on Rockchip's encoder, which leaves the pixels'
-    /// shape out ([`encodes_on_rkmpp`]): a lower one may fit its encoder
-    /// where the job's own size doesn't ([`EncoderInfo::max_sizes`]).
-    fn needs_pixel_shape(&self, req: &JobRequest, media: &MediaInfo, plan: &Plan) -> bool {
+    /// renditions, encodes on Rockchip's encoder, which needs what only the
+    /// file's probe says ([`encodes_on_rkmpp`]): a lower one may fit its
+    /// encoder where the job's own size doesn't ([`EncoderInfo::max_sizes`]).
+    fn needs_rockchip_details(&self, req: &JobRequest, media: &MediaInfo, plan: &Plan) -> bool {
         let on_rkmpp = |plan: &Plan| encodes_on_rkmpp(plan, &self.ff.caps);
         on_rkmpp(plan) || self.variant_plans(req, media, plan).iter().any(|(_, p)| on_rkmpp(p))
     }
@@ -6667,11 +6675,13 @@ mod tests {
         }
     }
 
-    /// The pixels' shape is read again only for a job Rockchip's encoder
-    /// encodes, where FFmpeg writes it in: not one copied, encoded in
-    /// software, or in a codec without the filter (#306).
+    /// The pixels' shape, and whether a turned picture is mirrored, are
+    /// read again only for a job Rockchip's encoder encodes, where FFmpeg
+    /// writes the shape in or RGA turns pictures: not one copied, encoded
+    /// in software, or in a codec without the filter where RGA turns
+    /// nothing (#306).
     #[tokio::test]
-    async fn only_jobs_rockchip_encodes_need_the_pixels_shape() {
+    async fn only_jobs_rockchip_encodes_need_its_details() {
         use transcoder_api::{Capabilities, HwAccel, StreamKind, VideoMode, VideoRequest};
         let encoder = |name: &str, codec: VideoCodec, accel: HwAccel| EncoderInfo {
             name: name.into(),
@@ -6717,6 +6727,11 @@ mod tests {
         let mut without = ff.caps.clone();
         without.h264_metadata = false;
         assert!(!encodes_on_rkmpp(&planned(h264.clone(), HwAccel::Auto), &without), "nothing would write it");
+        // Where RGA turns pictures, whether a turned one is mirrored too is
+        // read, filter or none.
+        let mut turns = without.clone();
+        turns.rga_turns = true;
+        assert!(encodes_on_rkmpp(&planned(h264.clone(), HwAccel::Auto), &turns));
         // H.264 copied as it is.
         let mut avc = media.clone();
         avc.streams[0].codec = "h264".into();
@@ -6747,9 +6762,9 @@ mod tests {
         let top = Plan::build(&req, &media, &jobs.ff, None).unwrap();
         assert_eq!(top.encoder().unwrap().name, "libx264");
         assert!(!encodes_on_rkmpp(&top, &jobs.ff.caps));
-        assert!(jobs.needs_pixel_shape(&req, &media, &top), "its lower rendition encodes there");
+        assert!(jobs.needs_rockchip_details(&req, &media, &top), "its lower rendition encodes there");
         let alone = JobRequest { variants: Vec::new(), ..req };
-        assert!(!jobs.needs_pixel_shape(&alone, &media, &top));
+        assert!(!jobs.needs_rockchip_details(&alone, &media, &top));
     }
 
     /// What FFmpeg says when its decoder fails, and when something else

@@ -851,6 +851,13 @@ them read before the play is asked for.
   It tests each acceleration's paths when it starts and uses the best
   that passed (`auto`, what the server asks for); with none, the
   processor.
+- **On a Rockchip board**, Dolby Vision in 10-bit HEVC (from Matroska,
+  MP4 and MOV, or MPEG-TS), phone video shown turned and HDR stored in 8
+  bits are decoded on the chip where its start-up tests pass
+  (`rkmpp_dovi`, `rga_turns`, RGA's 10-bit frames from 8-bit clips); a
+  picture mirrored as well as turned, and the rest, are decoded on the
+  processor, and the job says why
+  ([TRANSCODER.md](../docs/TRANSCODER.md#rockchip)).
 - **Software encodes** run at x264's `veryfast`: the server asks for no
   preset. The transcoder's automatic preset (`auto`), which goes by the
   speed it measures, is there for when the server asks for it

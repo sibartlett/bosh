@@ -223,6 +223,8 @@ before using what it names:
 | `gpu_pipelines` | GPU-only decode → scale → encode pipelines, with the codecs each passed for, and `main10`: those Quick Sync's keeps in 10 bits into its HEVC Main 10 encoder (HDR kept); `p010` and `to_memory`: those Rockchip's scaler brings to memory in 10 bits and in 8 ([Rockchip](#rockchip)) |
 | `qsv_tonemap` | Quick Sync's scaler (VAAPI's `tonemap_vaapi` on Linux) tone maps HDR10 its decoder decoded into `h264_qsv` ([Sharing the GPU](#sharing-the-gpu)) |
 | `qsv_opencl_dovi` | OpenCL tone maps Dolby Vision by its metadata between FFmpeg's decoder on Direct3D 11 and `h264_qsv`, the frames mapped rather than copied (Windows, pley-ffmpeg and jellyfin-ffmpeg; [Sharing the GPU](#sharing-the-gpu)) |
+| `rkmpp_dovi` | Rockchip's decoder brings Dolby Vision's metadata from 10-bit HEVC with every frame RGA brings to memory ([Rockchip](#rockchip)) |
+| `rga_turns` | RGA turns a picture shown turned as it scales it, from Rockchip's decoder ([Rockchip](#rockchip)) |
 | `vaapi_tonemappers` | tone mappers whose frames reach a VAAPI encoder ([VAAPI encoders](#vaapi-encoders)) |
 | `vaapi_vulkan_decode` | `vulkan_decode` on the Vulkan device made from the VAAPI one |
 | `placebo_fallback_peak` | libplacebo takes `fallback_peak` (Pley's FFmpeg): HDR10 without metadata of its brightness is tone mapped from 1000 cd/m² ([Tone mapping](#tone-mapping)) |
@@ -1155,17 +1157,43 @@ the start-up test.
 - **Into memory.** Frames for CPU filters, x264, or MPP's encoder where
   they failed the zero-copy test go through `scale_rkrga=…,hwdownload`:
   NV12 (`gpu_pipelines[].to_memory`), or P010 for the tone mapper where
-  RGA3 (RK3588) makes it (`gpu_pipelines[].p010`). MPP decodes the codecs
-  that passed these tests, whatever the zero-copy test said. Otherwise
-  10-bit video is decoded on the CPU (MPP's 10-bit frames are packed
-  NV15).
+  RGA3 (RK3588) makes it (`gpu_pipelines[].p010`). P010 is tested from
+  every clip, 8-bit ones too, as some HDR is stored in 8 bits (once, and
+  not logged: RGA2 refuses every clip's). MPP decodes the codecs that
+  passed these tests, whatever the zero-copy test said. Otherwise 10-bit
+  video is decoded on the CPU (MPP's 10-bit frames are packed NV15).
 - **Start-up tests** decode 720p clips and scale them to 360p, as jobs
   ask MPP and RGA for, where other GPUs' tests take 320x240 to 160x120.
 - **CPU decoding** for video past RGA's limits (8× scaling, under 68
-  pixels wide), interlaced video, Dolby Vision that libplacebo or OpenCL
-  reads, and HDR10+ that libplacebo reads. MPP still encodes. OpenCL reads
-  no HDR10+, only the static HDR10 metadata MPP's decoder brings too: MPP
-  decodes HDR10+ for it.
+  pixels wide), interlaced video, HDR10+ that libplacebo reads, and Dolby
+  Vision whose metadata a tone mapper reads (libplacebo's, or OpenCL's
+  where Rockchip's decoder doesn't bring it, below). MPP still encodes.
+  OpenCL reads no HDR10+, only the static HDR10 metadata MPP's decoder
+  brings too: MPP decodes HDR10+ for it.
+- **Dolby Vision.** MPP's HEVC decoder reads Dolby Vision's metadata from
+  10-bit HEVC (the RPUs after each picture) and puts it on each frame,
+  matched by its timestamp. Where a start-up test sees RGA bring every
+  frame of a profile 5 clip to memory with it (`rkmpp_dovi`, `showinfo`
+  naming it on each), MPP decodes Dolby Vision for OpenCL, which tone maps
+  it from memory by that metadata. The clip has no B-frames: a bare stream
+  has no timestamps, and MPP makes them up in decoding order, so frames
+  shown out of it would lose theirs. Jobs take MPP's metadata only from
+  files whose packets have their own (Matroska, MP4 and MOV, MPEG-TS).
+  Dolby Vision in AV1 is decoded on the CPU: MPP reads RPUs from HEVC
+  alone. Pley tone maps it on the Mali GPU too (`rkmpp_opencl_dovi`), on a
+  route Bosh doesn't have yet.
+- **Turned pictures.** Where a start-up test passes (`rga_turns`: H.264 in
+  NV12, and 10-bit HEVC in P010 where RGA makes it), RGA turns a picture
+  shown turned by a quarter or a half as it scales it
+  (`vpp_rkrga=…:transpose=clock`, `cclock` or `reversal`, its size the
+  frames' before they turn), and the stream's display matrix is set aside
+  (`-display_rotation:<index> 0`), so FFmpeg neither turns the frames
+  again nor tells players to. Not where the matrix mirrors the picture as
+  well (`MediaStream.mirrored`, which media info from before it was read
+  gets from the file, as the pixel shape below), whose mirroring only
+  FFmpeg's turning follows. Elsewhere turned video is decoded on the CPU,
+  which turns it ([Turned pictures](#turned-pictures)). RGA's limits apply
+  to the frames as decoded, before they turn.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
   for and those RGA brings to memory in 10 bits
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
@@ -1193,8 +1221,10 @@ the start-up test.
   Video under 1920 pixels wide whose media info says none (probed before
   probes read it) is probed again, for a job MPP encodes (or a lower
   rendition of one) where the output codec's metadata filter passed its
-  start-up test (not one copied or encoded in software); `probe_version` stays 1, so the server's stored
-  probes aren't all read again for it.
+  start-up test or RGA turns pictures (not one copied or encoded in
+  software); so is a turned picture whose media info doesn't say whether
+  it is mirrored. `probe_version` stays 1, so the server's stored probes
+  aren't all read again for it.
 - **Failures.** An MPP decoder failing before the first segment, FFmpeg
   saying it was decoding the video that failed (any error from the video's
   decoder, told by FFmpeg's log context, `[vist#0:0/…] [dec:…]`, from 7.0
@@ -1745,9 +1775,12 @@ Phone video is often stored landscape with a display matrix that turns it.
 
 - The probe reads the angle (`MediaStream.rotation`: 90, -90, 180), and a
   transcode is planned at the shown size (1920×1080 turned a quarter is
-  1080×1920).
+  1080×1920). It reads whether the matrix mirrors the picture too
+  (`MediaStream.mirrored`, from the matrix's determinant), which the angle
+  doesn't say.
 - FFmpeg turns only frames in system memory (`-autorotate`), so turned video
-  uses the CPU's filters (no zero-copy, Vulkan or GPU scaling).
+  uses the CPU's filters (no zero-copy, Vulkan or GPU scaling), except on
+  Rockchip, where RGA turns it ([Rockchip](#rockchip)).
 - MPEG-TS can't say a picture is turned, so a remux asked for is transcoded
   instead, with a warning.
 
