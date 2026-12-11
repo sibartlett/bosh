@@ -8,7 +8,7 @@
 /// The group the subtitles are in.
 const GROUP: &str = "subs";
 /// A stream's playlist read at most.
-pub const PLAYLIST_AT_MOST: usize = 1024 * 1024;
+const PLAYLIST_AT_MOST: usize = 1024 * 1024;
 /// What a variant is said to need when the stream's playlist has no
 /// variants to say it.
 const BANDWIDTH: u64 = 20_000_000;
@@ -19,6 +19,31 @@ pub struct Named {
     pub name: String,
     /// As BCP 47 has it, where the track says.
     pub language: Option<String>,
+}
+
+impl Named {
+    /// A track as a menu names it: its title, else its language.
+    pub fn of(track: &crate::SubtitleTrack) -> Self {
+        let name = track.title.clone().or_else(|| track.language.clone()).unwrap_or_else(|| "Subtitles".to_owned());
+        Self { name, language: track.language.as_deref().map(language) }
+    }
+}
+
+/// A stream's playlist read whole, [`PLAYLIST_AT_MOST`] at most; `None`
+/// past that, unread or not text.
+pub async fn read_playlist(
+    body: futures_util::stream::BoxStream<'static, Result<bytes::Bytes, std::io::Error>>,
+) -> Option<String> {
+    use futures_util::StreamExt;
+    let mut body = body;
+    let mut read: Vec<u8> = Vec::new();
+    while let Some(chunk) = body.next().await {
+        read.extend_from_slice(&chunk.ok()?);
+        if read.len() > PLAYLIST_AT_MOST {
+            return None;
+        }
+    }
+    String::from_utf8(read).ok()
 }
 
 /// A subtitle track a playlist names: what it's called, the address of

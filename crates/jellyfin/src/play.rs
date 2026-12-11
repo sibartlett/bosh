@@ -134,12 +134,13 @@ pub(crate) struct Play {
     subtitles: Option<PlayedSubtitles>,
     shows: Vec<String>,
     /// The text tracks the session sends beside its stream when asked
-    /// ([`Played::beside`]), by stream index.
+    /// ([`Played::beside`]), by stream index: none when the one shown is
+    /// drawn in, which would show with them.
     beside: Vec<i64>,
     /// The text subtitles named in the stream's playlist, for an app that
     /// shows only those (`Hls`): what each is called, by stream index. Empty
     /// for a play of the file as it is, or one whose subtitles are drawn in.
-    named: Vec<(i64, playback::subtitled::Named)>,
+    named: Vec<(i64, subtitled::Named)>,
     /// How long the copy is, for its subtitles' playlists.
     duration_ms: Option<i64>,
     start_ms: i64,
@@ -328,7 +329,7 @@ async fn start(
         direct: played.method == playback::Method::Direct,
         subtitles: played.subtitles.clone(),
         shows,
-        beside: played.beside.clone(),
+        beside: if burned_in(&played) { Vec::new() } else { played.beside.clone() },
         named: if names && played.method.is_stream() { named_subtitles(&played) } else { Vec::new() },
         duration_ms: played.duration_ms,
         start_ms: played.start_ms,
@@ -342,25 +343,25 @@ async fn start(
     Ok((play, played))
 }
 
+/// Whether the subtitles that show are drawn in.
+fn burned_in(played: &Played) -> bool {
+    played.subtitles.as_ref().is_some_and(|s| s.delivery == Delivery::Burned)
+}
+
 /// The text tracks a stream's playlist names, for an app that shows only
 /// those: the one shown beside the stream and the others sent beside it,
 /// in the copy's order; none when the one shown is drawn in, which would
 /// show with them.
-fn named_subtitles(played: &Played) -> Vec<(i64, playback::subtitled::Named)> {
-    let shown = played.subtitles.as_ref();
-    if shown.is_some_and(|s| s.delivery == Delivery::Burned) {
+fn named_subtitles(played: &Played) -> Vec<(i64, subtitled::Named)> {
+    if burned_in(played) {
         return Vec::new();
     }
-    let shown = shown.filter(|s| s.delivery == Delivery::Beside).map(|s| s.track);
+    let shown = played.subtitles.as_ref().filter(|s| s.delivery == Delivery::Beside).map(|s| s.track);
     played
         .subtitle_tracks
         .iter()
         .filter(|t| Some(t.index) == shown || played.beside.contains(&t.index))
-        .map(|t| {
-            let language = t.language.as_deref().map(playback::subtitled::language);
-            let name = t.title.clone().or_else(|| t.language.clone()).unwrap_or_else(|| "Subtitles".to_owned());
-            (t.index, playback::subtitled::Named { name, language })
-        })
+        .map(|t| (t.index, subtitled::Named::of(t)))
         .collect()
 }
 
@@ -627,23 +628,22 @@ fn deliver_subtitles(
     showable: Showable,
 ) {
     let shown = played.subtitles.as_ref();
-    let burned_in = shown.is_some_and(|s| s.delivery == Delivery::Burned);
     let source_id = source.id.clone();
     let url = |index: i64| format!("/Videos/{}/{source_id}/Subtitles/{index}/0/Stream.vtt", hex(work));
+    let streams = profile.hls.as_ref().is_some_and(|hls| {
+        hls.segments.contains(&playback::profile::Segments::Ts)
+            || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
+    });
+    let names = profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
     for stream in source.media_streams.iter_mut().filter(|s| s.kind == "Subtitle") {
         let text = stream.is_text_subtitle_stream;
-        let streams = profile.hls.as_ref().is_some_and(|hls| {
-            hls.segments.contains(&playback::profile::Segments::Ts)
-                || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
-        });
         // Beside a stream the app takes, as playback decides it, were it
         // chosen.
-        let names = profile.hls.as_ref().is_some_and(|hls| hls.subtitles);
         let beside = text && showable.beside && (profile.shows_subtitles("webvtt") || (names && streams));
         // Drawn into a stream the app takes, as playback decides it.
         let burned = streams && if text { showable.burn_text } else { showable.burn_pictures };
         let named = play.named.iter().any(|(index, _)| *index == stream.index);
-        let sent = !burned_in && showable.beside && play.beside.contains(&stream.index);
+        let sent = showable.beside && play.beside.contains(&stream.index);
         let (method, url) = match shown.filter(|s| s.track == stream.index).map(|s| s.delivery) {
             Some(Delivery::Embedded) => ("Embed", None),
             Some(Delivery::Beside) if named => ("Hls", None),
@@ -882,19 +882,20 @@ async fn hls(
 ) -> JfResult<Response> {
     let play = jellyfin.plays().by_key(&key).ok_or(JfError::NotFound)?;
     jellyfin.inner.accounts.jellyfin_token_by_id(play.token).await?.ok_or(JfError::NotFound)?;
-    if !play.named.is_empty() {
-        if let Some(index) = named_file(&file, ".m3u8").filter(|i| play.named.iter().any(|(n, _)| n == i)) {
+    if let Some((index, extension)) = named_file(&file).filter(|(i, _)| play.named.iter().any(|(n, _)| n == i)) {
+        if extension == "m3u8" {
             let vtt = format!("subtitles-{index}.vtt");
             return Ok(playlist_response(subtitled::subtitles(&vtt, play.duration_ms.unwrap_or(0)), &method));
         }
-        if let Some(index) = named_file(&file, ".vtt").filter(|i| play.named.iter().any(|(n, _)| n == i)) {
-            let writer = cues::Writer::new(cues::Format::WebVtt, 0, false);
-            return send_subtitles(&jellyfin, play.key, index, writer, &method).await;
-        }
+        let writer = cues::Writer::new(cues::Format::WebVtt, 0, false);
+        return send_subtitles(&jellyfin, play.key, index, writer, &method).await;
     }
     match jellyfin.inner.playback.stream(&play.key, &file).await {
         Ok(StreamAnswer::Hls { body, .. }) if !play.named.is_empty() && file.eq_ignore_ascii_case(&play.entry) => {
-            let playlist = read_playlist(body).await?;
+            let playlist = subtitled::read_playlist(body).await.ok_or_else(|| {
+                tracing::warn!("a stream's playlist can't be read whole");
+                JfError::Unavailable("play.streamNotMade".into())
+            })?;
             // The transcoder's entry names its variants; one that doesn't
             // (a media playlist) would name itself as one: it's as it is.
             if !playlist.contains("#EXT-X-STREAM-INF") {
@@ -920,32 +921,17 @@ async fn hls(
     }
 }
 
-/// The track a file named for subtitles in a stream's playlist is for:
-/// `subtitles-{index}{extension}`.
-fn named_file(file: &str, extension: &str) -> Option<i64> {
-    let index = file.strip_prefix("subtitles-")?.strip_suffix(extension)?;
-    if index.is_empty() || index.len() > 18 || !index.bytes().all(|b| b.is_ascii_digit()) {
+/// The track a file named for subtitles in a stream's playlist is for,
+/// and which file: `subtitles-{index}.m3u8` or `subtitles-{index}.vtt`.
+fn named_file(file: &str) -> Option<(i64, &str)> {
+    let (index, extension) = file.strip_prefix("subtitles-")?.split_once('.')?;
+    if !matches!(extension, "m3u8" | "vtt") || index.is_empty() || index.len() > 18 {
         return None;
     }
-    index.parse().ok()
-}
-
-/// A stream's playlist, whole: [`subtitled::PLAYLIST_AT_MOST`] at most.
-async fn read_playlist(body: futures_util::stream::BoxStream<'static, Result<Bytes, io::Error>>) -> JfResult<String> {
-    let mut body = body;
-    let mut read: Vec<u8> = Vec::new();
-    while let Some(chunk) = body.next().await {
-        let chunk = chunk.map_err(|err| {
-            tracing::warn!("a stream's playlist can't be read: {err}");
-            JfError::Unavailable("play.streamNotMade".into())
-        })?;
-        read.extend_from_slice(&chunk);
-        if read.len() > subtitled::PLAYLIST_AT_MOST {
-            tracing::warn!("a stream's playlist is longer than {} bytes", subtitled::PLAYLIST_AT_MOST);
-            return Err(JfError::Unavailable("play.streamNotMade".into()));
-        }
+    if !index.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
-    String::from_utf8(read).map_err(|_| JfError::Unavailable("play.streamNotMade".into()))
+    Some((index.parse().ok()?, extension))
 }
 
 /// A playlist made here.

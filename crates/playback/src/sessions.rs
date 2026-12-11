@@ -2262,18 +2262,25 @@ impl Playback {
                 Some(sidecar) => subtitle_file_for_transcoder(source.as_ref(), sidecar, copy.id).await,
                 None => None,
             };
-            let mut part_texts = Vec::with_capacity(owns.len());
-            for (copy_track, own) in owns {
-                let file = match sidecars::path_of(&part.subtitles, own) {
-                    Some(_) if Some(own) == track => subtitle_file.clone(),
-                    Some(sidecar) => subtitle_file_for_transcoder(source.as_ref(), sidecar, copy.id).await,
-                    None => None,
-                };
-                let readable = if own >= sidecars::FIRST_INDEX { file.is_some() } else { input.is_some() };
-                if readable {
-                    part_texts.push(PartText { track: copy_track, own, file });
+            // The subtitle files beside it located at once, not one by one.
+            let files = futures_util::future::join_all(owns.iter().map(|(_, own)| {
+                let (own, shown_file) = (*own, subtitle_file.clone());
+                let source = source.as_ref();
+                async move {
+                    match sidecars::path_of(&part.subtitles, own) {
+                        Some(_) if Some(own) == track => shown_file,
+                        Some(sidecar) => subtitle_file_for_transcoder(source, sidecar, copy.id).await,
+                        None => None,
+                    }
                 }
-            }
+            }))
+            .await;
+            let part_texts: Vec<PartText> = owns
+                .into_iter()
+                .zip(files)
+                .filter(|((_, own), file)| if *own >= sidecars::FIRST_INDEX { file.is_some() } else { input.is_some() })
+                .map(|((copy_track, own), file)| PartText { track: copy_track, own, file })
+                .collect();
             sidecars.push(sidecar.is_some());
             parts.push(SessionPart {
                 file: Some(part.file),
@@ -4756,9 +4763,6 @@ fn body_of(response: reqwest::Response) -> BoxStream<'static, Result<Bytes, io::
     }))
 }
 
-/// Where the transcoder reads a file it's been located at: a path, or an
-/// address of plain HTTP; `None` for the read proxy, which isn't built, as
-/// no backend needs it yet.
 /// A subtitle file beside a copy's file as the transcoder reads it: from
 /// disk only.
 async fn subtitle_file_for_transcoder(source: &dyn Source, sidecar: &str, copy: Uuid) -> Option<String> {
@@ -4773,6 +4777,9 @@ async fn subtitle_file_for_transcoder(source: &dyn Source, sidecar: &str, copy: 
     }
 }
 
+/// Where the transcoder reads a file it's been located at: a path, or an
+/// address of plain HTTP; `None` for the read proxy, which isn't built, as
+/// no backend needs it yet.
 pub(crate) fn for_transcoder(locator: Locator) -> Option<String> {
     match locator {
         Locator::Path(path) => path.into_os_string().into_string().ok(),
