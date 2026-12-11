@@ -304,6 +304,14 @@ impl Push {
         self.inner.context.now_ms()
     }
 
+    /// A session still holds if it was used since the first and began
+    /// since the second (`accounts::SESSION_IDLE`, `SESSION_AT_MOST`).
+    fn sessions_from(&self) -> (i64, i64) {
+        let ms = |d: std::time::Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
+        let now = self.now();
+        (now.saturating_sub(ms(accounts::SESSION_IDLE)), now.saturating_sub(ms(accounts::SESSION_AT_MOST)))
+    }
+
     /// The server's VAPID key pair: made at first need, and kept.
     async fn vapid(&self) -> Result<&Vapid, PushError> {
         self.inner.vapid.get_or_try_init(|| self.load_or_make_vapid()).await
@@ -384,17 +392,26 @@ impl Push {
         let plain = Zeroizing::new(serde_json::to_vec(subscription).unwrap_or_default());
         let sealed = self.inner.seal.seal(self.inner.context.random(), &bound_to(profile, device), &plain);
         let now = self.now();
+        let (idle_since, began_after) = self.sessions_from();
         let mut tx = self.inner.db.write().await?;
-        let others = sqlx::query_scalar!(
-            r#"SELECT device_id AS "device!: Uuid" FROM push_subscriptions WHERE profile_id = ?1 AND device_id <> ?2"#,
+        // Those whose session ended, its row not yet gone, go too: told
+        // nothing ([`Push::all`]), they'd hold a place for nothing.
+        let others = sqlx::query!(
+            r#"SELECT p.device_id AS "device!: Uuid",
+                      p.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.id = p.session_id
+                          AND s.last_used >= ?3 AND s.created >= ?4) AS "ended!: bool"
+               FROM push_subscriptions p WHERE p.profile_id = ?1 AND p.device_id <> ?2"#,
             profile,
-            device
+            device,
+            idle_since,
+            began_after
         )
         .fetch_all(&mut *tx)
         .await?;
         let mut kept = 0;
-        for other in others {
-            if devices.contains(&other) {
+        for row in others {
+            let other = row.device;
+            if devices.contains(&other) && !row.ended {
                 kept += 1;
             } else {
                 sqlx::query!("DELETE FROM push_subscriptions WHERE profile_id = ?1 AND device_id = ?2", profile, other)
@@ -518,10 +535,7 @@ impl Push {
     /// whose session has ended and not yet gone (its row goes at a later
     /// sign-in), as a browser no one is signed in on is told nothing.
     pub async fn all(&self) -> Result<Vec<Subscribed>, PushError> {
-        let ms = |d: std::time::Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
-        let now = self.now();
-        let (idle_since, began_after) =
-            (now.saturating_sub(ms(accounts::SESSION_IDLE)), now.saturating_sub(ms(accounts::SESSION_AT_MOST)));
+        let (idle_since, began_after) = self.sessions_from();
         Ok(sqlx::query!(
             r#"SELECT p.profile_id AS "profile!: Uuid", p.device_id AS "device!: Uuid", p.seen,
                       p.ready_told, p.failed_told, p.sent, p.nudged

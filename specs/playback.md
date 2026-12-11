@@ -1322,11 +1322,12 @@ the native apps. Jellyfin's apps only download files as they are
   show's season or a playlist can be asked for at once, as one download
   per episode. Offered are copies of one part, probed, with video, on
   this server; a copy at an address, of several parts or on another
-  server isn't (yet). A work takes, for a size of the ladder, the
-  smallest copy that makes it (a download is never larger than its copy),
-  else the largest; for the original, the largest up to 1080p (what it's
-  made at where it can't be copied), and of those one whose video is
-  copied as it is. Then one that can be read now, then the newest.
+  server isn't (yet). A work takes a copy that can be read now, else one
+  to wait for; of those, for a size of the ladder, the smallest that
+  makes it (a download is never larger than its copy), else the largest;
+  for the original, the largest up to 1080p (what it's made at where it
+  can't be copied), of those one whose video is copied as it is, then
+  the smallest. Then the newest.
 - **The original** (`size: "original"`, decided by the owner, #490): the
   copy's video as it is, only the audio converted to stereo AAC, in the
   same MP4, ready in a minute or two where a conversion of the video

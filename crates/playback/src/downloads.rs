@@ -2211,12 +2211,12 @@ fn plan(
 }
 
 /// The copy a download of `work` at `size` takes, where none is named,
-/// among those offered for download (playback.md#choosing-a-copy). For a
-/// size of the ladder, the smallest that makes it (a download is never
-/// made larger than its copy), else the largest; for the original, the
-/// largest up to the ladder's top (what it's made at where it can't be
-/// copied), and of those one whose video is copied as it is. Then one
-/// that can be read now, then the newest.
+/// among those offered for download (playback.md#converted-downloads):
+/// one that can be read now, else one to wait for. For a size of the
+/// ladder, the smallest that makes it (a download is never made larger
+/// than its copy), else the largest; for the original, the largest up to
+/// the ladder's top (what it's made at where it can't be copied), of those
+/// one whose video is copied as it is, then the smallest. Then the newest.
 fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Option<&'a CopyToPlay> {
     let top = i64::from(Size::P1080.lines().unwrap_or(1080));
     work.copies
@@ -2232,12 +2232,12 @@ fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Op
                 (Some(width), Some(height)) => height.max(width * 9 / 16),
                 _ => 0,
             };
-            let (fit, converts) = match size.lines() {
-                None => ((false, -lines.min(top)), copy_original_kbps(copy, &media).is_none()),
-                Some(asked) if lines >= i64::from(asked) => ((false, lines), false),
-                Some(_) => ((true, -lines), false),
+            let rank = match size.lines() {
+                None => (false, -lines.min(top), copy_original_kbps(copy, &media).is_none(), lines),
+                Some(asked) if lines >= i64::from(asked) => (false, lines, false, 0),
+                Some(_) => (true, -lines, false, 0),
             };
-            Some((copy, (fit, converts, !copy.reachable())))
+            Some((copy, (!copy.reachable(), rank)))
         })
         // The first of the best: copies come newest first.
         .min_by_key(|(_, rank)| *rank)
@@ -2578,8 +2578,11 @@ mod tests {
         assert_eq!(id(&small, Size::P1080), Some(1), "else the largest");
         let rip = work(vec![copy(1, "hevc", 3840, 2160, true), copy(2, "h264", 720, 480, true)]);
         assert_eq!(id(&rip, Size::Original), Some(1), "not a small copy only because it's copied as it is");
-        let away = work(vec![copy(1, "h264", 1920, 1080, false), copy(2, "h264", 1920, 1080, true)]);
-        assert_eq!(id(&away, Size::P1080), Some(2), "of the same size, one that can be read now");
+        let away = work(vec![copy(1, "h264", 1920, 1080, false), copy(2, "h264", 3840, 2160, true)]);
+        assert_eq!(id(&away, Size::P1080), Some(2), "one that can be read now first");
+        assert_eq!(id(&away, Size::Original), Some(2));
+        let both = work(vec![copy(1, "h264", 3840, 2160, true), copy(2, "h264", 1920, 1080, true)]);
+        assert_eq!(id(&both, Size::Original), Some(2), "of those copied as they are, the smallest that's as large");
         let asleep = work(vec![copy(1, "h264", 1920, 1080, false)]);
         assert_eq!(id(&asleep, Size::P720), Some(1), "else one that can't, to wait for");
         let addressed = HashSet::from([Uuid::from_u128(2)]);
