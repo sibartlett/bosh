@@ -193,6 +193,15 @@ pub enum EventType {
     /// `activity_session`: their ids, `downloads`. Activity asks for its
     /// queue again.
     ActivityDownloads,
+    /// Rows on Home or a library's home changed, other than by their works
+    /// changing (which `works_changed` tells): a collection on one of them
+    /// changed (works added, taken out or moved, its title or rule, or it
+    /// went), or the library's rows were arranged, for those who see its
+    /// `library`; or Home's rows were arranged (or changes were too many to
+    /// tell one by one), for everyone, without `library`. Home, and that library's home, are asked
+    /// for again. At most one every ten seconds for each library, and for
+    /// Home's rows (catalog.md#rows-and-changes).
+    HomeChanged,
 }
 
 impl EventType {
@@ -220,6 +229,7 @@ impl EventType {
             Self::PreviewsReady => "previews_ready",
             Self::ConversionChanged => "conversion_changed",
             Self::ActivityDownloads => "activity_downloads",
+            Self::HomeChanged => "home_changed",
         }
     }
 }
@@ -344,11 +354,18 @@ impl Event {
         Some(Self::new(EventType::WorksChanged, audience, data))
     }
 
-    /// Works in any library may have changed (a collection's rules took
-    /// some in or left some out): `works_changed` with no `libraries`,
-    /// everyone's, saying nothing of what changed.
-    pub fn works_changed_anywhere() -> Self {
-        Self::new(EventType::WorksChanged, Audience::Everyone, Map::new())
+    /// Rows of Home or `library`'s home changed: `home_changed`, for those
+    /// who see the library; without one, Home's rows were arranged (or
+    /// changes were missed), for everyone. Sent through [`Hub::home_changed`], which keeps them apart.
+    fn home_changed(library: Option<Uuid>) -> Self {
+        match library {
+            Some(library) => {
+                let mut data = Map::new();
+                data.insert("library".to_owned(), Value::from(library.to_string()));
+                Self::new(EventType::HomeChanged, Audience::Library(library), data)
+            }
+            None => Self::new(EventType::HomeChanged, Audience::Everyone, Map::new()),
+        }
     }
 
     /// A box set changed: `box_set_changed`, for everyone (a box set is
@@ -540,7 +557,15 @@ pub struct Hub {
     context: Context,
     ring: Arc<Mutex<Ring>>,
     latest: Arc<watch::Sender<u64>>,
+    /// When `home_changed` was last sent, or is to be sent next, by library
+    /// (`None`: Home's rows).
+    homes: Arc<Mutex<HashMap<Option<Uuid>, Duration>>>,
 }
+
+/// How often `home_changed` is sent at most, for one library (or Home's
+/// rows): an administrator arranging a collection sends several changes in
+/// a row, and each would have every client ask for Home again.
+pub const HOME_CHANGED_EVERY: Duration = Duration::from_secs(10);
 
 /// What a client missed since the number it gave.
 enum Since {
@@ -561,6 +586,42 @@ impl Hub {
             context,
             ring: Arc::new(Mutex::new(Ring { events: VecDeque::new(), next: first, scanning: HashMap::new() })),
             latest: Arc::new(watch::Sender::new(first - 1)),
+            homes: Arc::default(),
+        }
+    }
+
+    /// Tells those who see `library` (everyone, for `None`: Home's rows)
+    /// that Home's rows, and the library's home, changed: at once, unless
+    /// one was sent less than [`HOME_CHANGED_EVERY`] ago, when one more is
+    /// sent once that's passed, however many changes come meanwhile.
+    pub fn home_changed(&self, library: Option<Uuid>) {
+        // As the clock's time since the start: it only moves on.
+        let now = self.context.clock().elapsed();
+        let mut homes = self.homes.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = match homes.get(&library) {
+            // One is to be sent already, and tells of this too.
+            Some(next) if *next > now => return,
+            Some(last) if *last + HOME_CHANGED_EVERY > now => *last + HOME_CHANGED_EVERY,
+            _ => now,
+        };
+        homes.insert(library, at);
+        drop(homes);
+        if at == now {
+            self.publish(Event::home_changed(library));
+        } else {
+            let hub = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(at - now).await;
+                // Sent now, by the clock, which may not have reached `at`;
+                // unless another is waiting already, to be sent after this.
+                let sent = hub.context.clock().elapsed();
+                let mut homes = hub.homes.lock().unwrap_or_else(PoisonError::into_inner);
+                if homes.get(&library) == Some(&at) {
+                    homes.insert(library, sent);
+                }
+                drop(homes);
+                hub.publish(Event::home_changed(library));
+            });
         }
     }
 
@@ -914,6 +975,47 @@ mod tests {
         let c = hub.publish(event(Audience::Everyone));
         assert_eq!(seqs(hub.since(b)), Some(vec![c]), "what's kept still follows on from b");
         assert_eq!(seqs(hub.since(a)), None, "b is gone, so a's reader missed too much");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn home_changed_is_sent_at_most_once_every_ten_seconds_for_each_library() {
+        let (clock, hub) = hub();
+        let library = Uuid::from_u128(7);
+        let sent = |since: u64| match hub.since(since) {
+            Since::Events(events) => events
+                .iter()
+                .map(|e| {
+                    assert_eq!(e.kind, EventType::HomeChanged);
+                    e.audience.clone()
+                })
+                .collect::<Vec<_>>(),
+            Since::TooMuch { .. } => panic!("all kept"),
+        };
+        let before = hub.latest();
+        hub.home_changed(Some(library));
+        hub.home_changed(None);
+        assert_eq!(sent(before), [Audience::Library(library), Audience::Everyone], "the first of each at once");
+
+        // Those within ten seconds, as one, once they've passed.
+        let first = hub.latest();
+        clock.advance(Duration::from_secs(4));
+        hub.home_changed(Some(library));
+        clock.advance(Duration::from_secs(1));
+        hub.home_changed(Some(library));
+        tokio::time::sleep(Duration::from_secs(6) - Duration::from_millis(1)).await;
+        assert_eq!(sent(first), []);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        tokio::task::yield_now().await;
+        assert_eq!(sent(first), [Audience::Library(library)]);
+        let after = hub.latest();
+        clock.advance(HOME_CHANGED_EVERY);
+        tokio::time::sleep(HOME_CHANGED_EVERY * 2).await;
+        assert_eq!(sent(after), [], "and nothing more after it");
+
+        // Ten seconds after that one, the next is sent at once.
+        let second = hub.latest();
+        hub.home_changed(Some(library));
+        assert_eq!(sent(second), [Audience::Library(library)]);
     }
 
     #[test]

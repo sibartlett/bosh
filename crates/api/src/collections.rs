@@ -1229,11 +1229,10 @@ async fn set_rows_of(
         Ok(false) => return ApiError::invalid("collections", "catalog.collections.notARow").into_response(),
         Err(err) => return failed(&err),
     }
-    match place {
-        RowPlace::Library(library) => crate::libraries::publish(state, library),
-        RowPlace::Home => {
-            state.hub.publish(crate::events::Event::works_changed_anywhere());
-        }
+    // Home's rows are told by the catalog (`home_changed`), a library's
+    // with the library too, for its settings.
+    if let RowPlace::Library(library) = place {
+        crate::libraries::publish(state, library);
     }
     rows_of(state, language, viewer, place).await
 }

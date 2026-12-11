@@ -218,6 +218,25 @@ export const change = {
   count: (body: components["schemas"]["CountRequest"]) => call(api.POST("/api/v1/rules/count", { body })),
 };
 
+/** How many arrangements of rows this page is saving now. */
+let rowsBeingSaved = 0;
+
+/**
+ * Whether this page is saving an arrangement of rows: what it shows is
+ * newer than the server's, and its last save's answer brings the rest.
+ */
+export function savingRows(): boolean {
+  return rowsBeingSaved > 0;
+}
+
+/** Counts `saving` among the arrangements of rows being saved, until it's done. */
+export function whileSavingRows<T>(saving: Promise<T>): Promise<T> {
+  rowsBeingSaved += 1;
+  return saving.finally(() => {
+    rowsBeingSaved -= 1;
+  });
+}
+
 /** What shows collections: the tab, their pages, a work's shelf, the rows, Home. */
 export function refreshCollections(client: QueryClient): Promise<unknown> {
   return Promise.all([

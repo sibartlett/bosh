@@ -284,6 +284,7 @@ fn run_once(
             });
         }
         let people_changes = catalog.people_changes();
+        let rows_changes = catalog.rows_changes();
         // Integrations register here as they're built.
         let mut registry = integrations::Registry::new();
         for integration in built_integrations(&context) {
@@ -741,6 +742,7 @@ fn run_once(
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(api.send_scans_queued());
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
+        tokio::spawn(send_rows_changes(rows_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, moving_in.ratings_written(), api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
@@ -1133,6 +1135,24 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
             }
             // Changes missed in a burst: clients read them next time they ask.
             Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} changes to people's data weren't sent"),
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+/// Tells the event stream of rows changed (`home_changed`), however they
+/// were changed: the web client, a tool through the Jellyfin-compatible
+/// API, or a move from Plex.
+async fn send_rows_changes(mut changes: tokio::sync::broadcast::Receiver<Option<uuid::Uuid>>, hub: api::Hub) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match changes.recv().await {
+            Ok(rows) => hub.home_changed(rows),
+            // Missed in a burst: everyone asks for every home again.
+            Err(RecvError::Lagged(missed)) => {
+                tracing::warn!("{missed} changes to rows were told as one");
+                hub.home_changed(None);
+            }
             Err(RecvError::Closed) => return,
         }
     }

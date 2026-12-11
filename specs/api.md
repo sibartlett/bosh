@@ -511,8 +511,16 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   change ([catalog.md](catalog.md#changes)). A play moving on sends one
   with `progress` alone each time its place moves; a client asks again
   for that at most every half minute, the last one after the wait.
-  `home_changed` isn't sent yet: a client asks for Home again on
-  `work_changed`.
+  A client asks for Home again on `work_changed`.
+- When a collection on Home or on a library's home changes (works added,
+  taken out or moved, its title or rule, or it's deleted) or a library's
+  rows are arranged, from any client, a tool or a move from Plex, those
+  who see the library get `home_changed`, with the `library`; when Home's
+  rows are arranged, or changes were too many to tell one by one,
+  everyone gets it, without one. At most one is sent every 10 seconds for each library, and for
+  Home's rows: changes meanwhile are told by one more once that's passed
+  ([catalog.md](catalog.md#rows-and-changes)). Clients ask for Home, and
+  that library's home, again.
 - When a profile changes its theme, font set or text size, or its
   picture is set or removed, that profile alone gets `profile_changed`,
   with the `profile` and what changed: its whole `appearance`, or its
@@ -545,8 +553,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   client ignores types it doesn't know.
 - A comment line every 30 seconds keeps proxies from closing the stream.
 
-Families of events: library and work changes, people's data (per profile;
-`home_changed` when its rows change isn't built yet,
+Families of events: library and work changes, people's data (per
+profile), Home's rows (`home_changed`,
 [catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
 (connections, taken over, taken back), automation (`want_changed`,
 `calendar_changed`; Radarr and Sonarr progress from phase 7; requests from

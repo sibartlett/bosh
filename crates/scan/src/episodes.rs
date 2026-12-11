@@ -92,21 +92,11 @@ static EPISODE_WORD: LazyLock<Regex> =
 static DASH_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"(?i) - (\d{1,4})(?:v\d)?(?:$|[^0-9a-z])"));
 /// A name that starts with its number: `01`, `01 - Pilot`, `01. Pilot`.
 static LEADING_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"^(\d{1,3})(?:$|[ ._-])"));
-/// A season's folder: `Season 01`, `Series 2`, `S03`, `Staffel 1`.
-static SEASON_FOLDER: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)^(?:season|series|staffel|saison|temporada|stagione)[ ._-]*(\d{1,4})$|^s(\d{1,4})$"));
 /// TheTVDB's id in a name: `{tvdb-81189}`, `[tvdbid-81189]`.
 static TVDB_ID: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[\[{(]tvdb(?:id)?[-= ](\d+)[\]})]"));
 
-/// The season a folder named `name` is: `Season 01` is 1, `Specials` 0.
-pub fn season_folder(name: &str) -> Option<u32> {
-    let name = name.trim();
-    if name.eq_ignore_ascii_case("specials") {
-        return Some(0);
-    }
-    let caps = SEASON_FOLDER.captures(name)?;
-    caps.get(1).or_else(|| caps.get(2))?.as_str().parse().ok()
-}
+/// The catalog's, which also ranks shows sharing a folder.
+pub use catalog::season_folder;
 
 /// What an episode at `path` (from its location's root) is called. Years
 /// after `max_year` are taken for part of a title.
@@ -437,7 +427,6 @@ mod tests {
             &EPISODE_WORD,
             &DASH_NUMBER,
             &LEADING_NUMBER,
-            &SEASON_FOLDER,
             &TVDB_ID,
         ] {
             LazyLock::force(pattern);

@@ -133,7 +133,9 @@ pub use scanned::{
 };
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
-pub use shows::{EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_title};
+pub use shows::{
+    EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_folder, season_title,
+};
 pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
 pub use wants::{NewWant, WANT_STATES, WantMade};
 pub use watch_state::{
@@ -279,6 +281,8 @@ pub struct Catalog {
     pub(crate) db: Db,
     /// Each change to a profile's data on a work, for the event stream.
     pub(crate) changes: tokio::sync::broadcast::Sender<PeopleChange>,
+    /// Each change to rows, for the event stream ([`Catalog::rows_changes`]).
+    pub(crate) rows: tokio::sync::broadcast::Sender<Option<Uuid>>,
     /// Each library's collections' cover works, kept a minute
     /// (catalog.md#a-collections-cover).
     pub(crate) cover_picks: std::sync::Arc<covers::Picks>,
@@ -287,7 +291,8 @@ pub struct Catalog {
 impl Catalog {
     pub fn new(context: Context, db: Db) -> Self {
         let (changes, _) = tokio::sync::broadcast::channel(watched::CHANGES_KEPT);
-        Self { context, db, changes, cover_picks: std::sync::Arc::default() }
+        let (rows, _) = tokio::sync::broadcast::channel(collections::ROWS_KEPT);
+        Self { context, db, changes, rows, cover_picks: std::sync::Arc::default() }
     }
 
     /// Every library, in the shared order. Which ones a profile may see,

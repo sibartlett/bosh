@@ -138,8 +138,7 @@ impl<'a> RatingsTold<'a> {
         Self { moving_in, library, written: std::sync::atomic::AtomicBool::new(false) }
     }
 
-    /// A rating, a field beside it or a label was written (or, for a
-    /// rating's country, is about to be).
+    /// A rating, a field beside it, its country or a label was written.
     fn writing(&self) {
         self.written.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1522,9 +1521,9 @@ impl MovingIn {
                     // Its country too, should it have been missed.
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                        && catalog.set_rating_country(work, country).await?
                     {
                         told.writing();
-                        catalog.set_rating_country(work, country).await?;
                     }
                     if by_this_move {
                         run.progress.care.edits.fields += 1;
@@ -1555,6 +1554,7 @@ impl MovingIn {
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
                     {
+                        // Told already, by the edit.
                         catalog.set_rating_country(work, country).await?;
                     }
                     run.progress.care.edits.fields += 1;

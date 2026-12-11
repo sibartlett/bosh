@@ -248,8 +248,9 @@ pub async fn rematch_with(
 /// fetched, just before anything is written (as limits are told of a
 /// rating about to change, accounts.md#limits), and giving back what it
 /// gave beside the outcome: `None` when it wasn't called, as nothing was to
-/// be written. It's given back when the fix fails too, as what was written
-/// before the failure (a show, say, its seasons not) stays written.
+/// be written. It's given back when the fix fails too, for what plays to be
+/// checked all the same; a failed write (a show with its seasons, as one)
+/// leaves the work as it was.
 pub async fn rematch_telling<T: Send>(
     catalog: &Catalog,
     connections: &Connections,
@@ -330,19 +331,19 @@ async fn rematch_one(
     };
     let found = catalog::Metadata { language: Some(language.clone()), ..found };
     about_to_write();
-    let fixed = match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
+    // A show with its seasons, in one write.
+    let written = match &show {
+        Some(show) => {
+            let (facts, seasons) = crate::shows::to_write(show, &language);
+            catalog.rematch_show(work, revision, provider.provider(), &found, &facts, &seasons).await?
+        }
+        None => catalog.write_metadata(work, revision, provider.provider(), &found, true).await?,
+    };
+    let fixed = match written {
         Written::Matched => Fixed::Matched,
         Written::Merged { into } => Fixed::Merged { into },
         Written::KeptApart => Fixed::KeptApart,
         Written::Stale => Fixed::Stale,
     };
-    let target = match fixed {
-        Fixed::Matched => Some(work),
-        Fixed::Merged { into } => Some(into),
-        _ => None,
-    };
-    if let (Some(target), Some(show)) = (target, &show) {
-        crate::shows::write_seasons_of(catalog, provider.provider(), target, show, &language, true).await?;
-    }
     Ok((fixed, Some((provider.provider(), found))))
 }

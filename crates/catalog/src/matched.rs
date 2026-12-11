@@ -534,11 +534,31 @@ impl Catalog {
         found: &Metadata,
         rematch: bool,
     ) -> Result<Written, CatalogError> {
-        let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
+        let written = self.metadata_in(&mut tx, work, revision, provider, found, rematch).await?;
+        // A match kept apart is undone: it took the work's ids before it
+        // found the other. A refresh kept apart wrote what it could.
+        if !(rematch && written == Written::KeptApart) {
+            tx.commit().await?;
+        }
+        Ok(written)
+    }
+
+    /// [`Catalog::write_metadata`]'s writes, in `tx`, left to the caller to
+    /// commit.
+    pub(crate) async fn metadata_in(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        work: Uuid,
+        revision: i64,
+        provider: &str,
+        found: &Metadata,
+        rematch: bool,
+    ) -> Result<Written, CatalogError> {
+        let now = self.context.now_ms();
         let Some(row) =
             sqlx::query!(r#"SELECT kind, origin FROM works WHERE id = ?1 AND revision = ?2"#, work, revision)
-                .fetch_optional(&mut *tx)
+                .fetch_optional(&mut **tx)
                 .await?
         else {
             return Ok(Written::Stale);
@@ -548,9 +568,9 @@ impl Catalog {
             return Ok(Written::Stale);
         }
         if rematch {
-            sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut *tx).await?;
+            sqlx::query!("DELETE FROM work_ids WHERE work_id = ?1", work).execute(&mut **tx).await?;
             // The owner has looked: a close call is settled.
-            sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut *tx).await?;
+            sqlx::query!("DELETE FROM match_close_calls WHERE work_id = ?1", work).execute(&mut **tx).await?;
         }
         let mut other = None;
         for (id_provider, value) in &found.ids {
@@ -562,23 +582,23 @@ impl Catalog {
                 value,
                 work
             )
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
             if other.is_some() {
                 break;
             }
         }
         let written = match other {
-            Some(other) if rematch && kept_apart(&mut tx, work, other).await? => return Ok(Written::KeptApart),
+            Some(other) if rematch && kept_apart(tx, work, other).await? => return Ok(Written::KeptApart),
             // A refresh found the work another holds an id of waiting for
             // its match, and not placed by the owner: that one is this one,
             // and comes here (catalog.md#identity-and-ids), as matching
             // would bring it.
-            Some(other) if !rematch && !kept_apart(&mut tx, work, other).await? && waiting(&mut tx, other).await? => {
-                let seq = next_seq(&mut tx).await?;
-                merge(&mut tx, other, work, seq, now).await?;
-                crate::local::local_artwork(&mut tx, &self.context, work).await?;
-                apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
+            Some(other) if !rematch && !kept_apart(tx, work, other).await? && waiting(tx, other).await? => {
+                let seq = next_seq(tx).await?;
+                merge(tx, other, work, seq, now).await?;
+                crate::local::local_artwork(tx, &self.context, work).await?;
+                apply(tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
                 Written::Merged { into: work }
             }
             // Otherwise a refresh writes what it can, and the id stays the
@@ -586,39 +606,38 @@ impl Catalog {
             // owner's, are told apart by the owner, not merged by a refresh.
             Some(other) if !rematch => {
                 tracing::info!(%work, %other, "a refresh found another work holding one of its ids: kept apart");
-                let seq = next_seq(&mut tx).await?;
-                apply(&mut tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
+                let seq = next_seq(tx).await?;
+                apply(tx, &self.context, work, &row.kind, provider, found, false, seq, now).await?;
                 Written::KeptApart
             }
             // Another match, chosen by hand: the work goes there.
             Some(into) => {
-                let seq = next_seq(&mut tx).await?;
+                let seq = next_seq(tx).await?;
                 // The owner's choice goes with its copies (scanning.md#identifying).
-                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut *tx).await?;
-                merge(&mut tx, work, into, seq, now).await?;
+                sqlx::query!("UPDATE copies SET work_by_owner = 1 WHERE work_id = ?1", work).execute(&mut **tx).await?;
+                merge(tx, work, into, seq, now).await?;
                 sqlx::query!("UPDATE works SET match_by_owner = 1 WHERE id = ?1 AND kind = 'show'", into)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await?;
-                crate::local::local_artwork(&mut tx, &self.context, into).await?;
+                crate::local::local_artwork(tx, &self.context, into).await?;
                 // A work that had the id from its name but wasn't matched
                 // yet takes the provider's metadata, as matching does.
-                if origin_of(&mut tx, into).await? == "unidentified" {
-                    apply(&mut tx, &self.context, into, &row.kind, provider, found, true, seq, now).await?;
+                if origin_of(tx, into).await? == "unidentified" {
+                    apply(tx, &self.context, into, &row.kind, provider, found, true, seq, now).await?;
                 }
                 Written::Merged { into }
             }
             None => {
-                let seq = next_seq(&mut tx).await?;
-                apply(&mut tx, &self.context, work, &row.kind, provider, found, rematch, seq, now).await?;
+                let seq = next_seq(tx).await?;
+                apply(tx, &self.context, work, &row.kind, provider, found, rematch, seq, now).await?;
                 if rematch {
                     // The owner's choice is never second-guessed by matching
                     // (scanning.md#identifying).
-                    owners_copies(&mut tx, work).await?;
+                    owners_copies(tx, work).await?;
                 }
                 Written::Matched
             }
         };
-        tx.commit().await?;
         Ok(written)
     }
 

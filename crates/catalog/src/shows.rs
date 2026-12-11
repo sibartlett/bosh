@@ -7,13 +7,15 @@
 //! (`0` for specials), and its episodes theirs. An episode's numbers in each
 //! order are in `episode_numbers` (catalog.md#show-orders).
 
+use std::collections::HashMap;
+
 use context::Context;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
 use serde_json::Value;
 
-use crate::matched::{Metadata, apply};
+use crate::matched::{Metadata, Written, apply};
 use crate::scanned::{Guess, Library, sort_title};
 use crate::{Catalog, CatalogError, next_seq};
 
@@ -44,8 +46,9 @@ pub struct EpisodeGuess {
 
 /// The shows with files in the show folder `episode` names, leaving out the
 /// copies of the file `except`: the one with the most in the file's own
-/// folder ([`EpisodeGuess::folder`]) first, then the one with the most in
-/// all.
+/// folder ([`EpisodeGuess::folder`]) first, or for a file in the show
+/// folder's own season folders, the one with the most in those; then the
+/// one with the most in all.
 async fn folder_shows(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,
@@ -56,20 +59,78 @@ async fn folder_shows(
         return Ok(Vec::new());
     }
     let pattern = format!("{}/%", like_escaped(&episode.show_folder));
-    let own = format!("{}/%", like_escaped(&episode.folder));
-    Ok(sqlx::query_scalar!(
-        r#"SELECT w.root_id AS "w!: Uuid" FROM files f
+    // Each show's files, counted by the folder they're in.
+    let folders = sqlx::query!(
+        r#"SELECT w.root_id AS "show!: Uuid", rtrim(f.path, replace(f.path, '/', '')) AS "folder!: String",
+                  COUNT(*) AS "files!: i64"
+           FROM files f
            JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
            WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
              AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)
-           GROUP BY w.root_id ORDER BY SUM(f.path LIKE ?4 ESCAPE '\') DESC, COUNT(*) DESC, w.root_id LIMIT 4"#,
+           GROUP BY w.root_id, 2"#,
         library.location,
         pattern,
-        except,
-        own
+        except
     )
     .fetch_all(&mut **tx)
-    .await?)
+    .await?;
+    // `folder` (a file's own folder, as `LIKE` matches it, case aside) is
+    // `within` or in it.
+    let in_folder = |folder: &str, within: &str| {
+        folder.get(..within.len()).is_some_and(|start| start.eq_ignore_ascii_case(within))
+            && matches!(folder.as_bytes().get(within.len()), None | Some(b'/'))
+    };
+    // Each show's files: in the file's own folder (a nested show's,
+    // `Doctor Who/Torchwood`); in the show folder itself or its season
+    // folders; and in all.
+    #[derive(Default)]
+    struct Files {
+        own: i64,
+        main: i64,
+        all: i64,
+    }
+    let mut files: HashMap<Uuid, Files> = HashMap::new();
+    for row in folders {
+        let inside = row.folder.get(episode.show_folder.len() + 1..).unwrap_or_default();
+        let main = inside.split('/').filter(|f| !f.is_empty()).all(|f| season_folder(f).is_some());
+        let own = !episode.folder.is_empty() && in_folder(&row.folder, &episode.folder);
+        let counted = files.entry(row.show).or_default();
+        counted.own += if own { row.files } else { 0 };
+        counted.main += if main { row.files } else { 0 };
+        counted.all += row.files;
+    }
+    // A file in a folder of its own goes to the show with files there; one
+    // in the show folder's own season folders to the show with the most
+    // files in those, and of shows with as many, the one with none
+    // elsewhere (not a nested show with strays there). Then the show with
+    // the most files in the show folder.
+    let rank = |f: &Files| match episode.folder.is_empty() {
+        true => (f.main, i64::from(f.main == f.all), f.all),
+        false => (f.own, 0, f.all),
+    };
+    let mut shows: Vec<(Uuid, (i64, i64, i64))> = files.iter().map(|(show, f)| (*show, rank(f))).collect();
+    shows.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.cmp(b)));
+    Ok(shows.into_iter().take(4).map(|(show, _)| show).collect())
+}
+
+/// The season a folder named `name` is: `Season 01` and `S1` are 1,
+/// `Specials` 0 (scanning.md#names); a folder of another name is none.
+pub fn season_folder(name: &str) -> Option<u32> {
+    let name = name.trim();
+    if name.eq_ignore_ascii_case("specials") {
+        return Some(0);
+    }
+    let number = |digits: &str| {
+        (1..=4).contains(&digits.len()).then_some(())?;
+        digits.bytes().all(|b| b.is_ascii_digit()).then(|| digits.parse().ok())?
+    };
+    let lower = name.to_ascii_lowercase();
+    for word in ["season", "series", "staffel", "saison", "temporada", "stagione"] {
+        if let Some(rest) = lower.strip_prefix(word) {
+            return number(rest.trim_start_matches([' ', '.', '_', '-']));
+        }
+    }
+    lower.strip_prefix('s').and_then(number)
 }
 
 /// The show a file of `guess` is of, when there's one: one with an id
@@ -855,26 +916,73 @@ impl Catalog {
     /// provider doesn't list that have no episodes left go. The show takes
     /// its status, and the aired order where it has none. Nothing is
     /// written when the show isn't a provider's (it changed or went
-    /// meanwhile). With `replace` (another match, chosen by hand), the
-    /// seasons' and episodes' fields take the new values even where the
-    /// provider has none, and their ids from the match before go, all in
-    /// one write. Otherwise it's written [`EPISODES_PER_WRITE`] episodes at
-    /// a time, so a long daily show doesn't hold the database for one large
-    /// write: a show that stops being a provider's between them is left
-    /// there, `false`; one cut short is written again as a fill finds its
-    /// episodes with files still unidentified, or at its next refresh.
+    /// meanwhile). It's written [`EPISODES_PER_WRITE`] episodes at a time,
+    /// so a long daily show doesn't hold the database for one large write:
+    /// a show that stops being a provider's between them is left there,
+    /// `false`; one cut short is written again as a fill finds its episodes
+    /// with files still unidentified, or at its next refresh. Another match,
+    /// chosen by hand, writes its seasons with the show, in one write
+    /// ([`Catalog::rematch_show`]).
     pub async fn write_seasons(
         &self,
         show: Uuid,
         provider: &str,
         facts: &ShowFacts,
         seasons: &[SeasonFound],
-        replace: bool,
     ) -> Result<bool, CatalogError> {
-        let now = self.context.now_ms();
+        let tx = self.db.write().await?;
+        let (tx, written) = self.seasons_in(tx, show, provider, facts, seasons, false).await?;
+        tx.commit().await?;
+        Ok(written)
+    }
+
+    /// Makes `work` the show `provider` says it is, and writes its seasons
+    /// and episodes, all in one write, so a failure leaves the show as it
+    /// was rather than matched with the seasons of its match before: another
+    /// match, chosen by hand, as [`Catalog::write_metadata`] writes one with
+    /// `rematch`. A show merged into the one already chosen gives that one
+    /// the seasons. The seasons' and episodes' fields take the new values
+    /// even where the provider has none, and their ids from the match
+    /// before go. Nothing is written unless the show is matched or merged.
+    pub async fn rematch_show(
+        &self,
+        work: Uuid,
+        revision: i64,
+        provider: &str,
+        found: &Metadata,
+        facts: &ShowFacts,
+        seasons: &[SeasonFound],
+    ) -> Result<Written, CatalogError> {
         let mut tx = self.db.write().await?;
+        let written = self.metadata_in(&mut tx, work, revision, provider, found, true).await?;
+        let target = match written {
+            Written::Matched => work,
+            Written::Merged { into } => into,
+            // Undone: a match kept apart took the work's ids before it found the other.
+            Written::KeptApart | Written::Stale => return Ok(written),
+        };
+        let (tx, _) = self.seasons_in(tx, target, provider, facts, seasons, true).await?;
+        tx.commit().await?;
+        Ok(written)
+    }
+
+    /// [`Catalog::write_seasons`]'s writes, in `tx`, given back with whether
+    /// the show was a provider's to write; with `replace`, all in `tx` and
+    /// over the match before, otherwise committed a few episodes at a time,
+    /// the last of them left to the caller.
+    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+    async fn seasons_in(
+        &self,
+        mut tx: Transaction<'static, Sqlite>,
+        show: Uuid,
+        provider: &str,
+        facts: &ShowFacts,
+        seasons: &[SeasonFound],
+        replace: bool,
+    ) -> Result<(Transaction<'static, Sqlite>, bool), CatalogError> {
+        let now = self.context.now_ms();
         let Some(language) = provider_show(&mut tx, show).await? else {
-            return Ok(false);
+            return Ok((tx, false));
         };
         let mut seq = next_seq(&mut tx).await?;
         sqlx::query!(
@@ -905,7 +1013,7 @@ impl Catalog {
                     tx.commit().await?;
                     tx = self.db.write().await?;
                     if provider_show(&mut tx, show).await?.is_none() {
-                        return Ok(false);
+                        return Ok((tx, false));
                     }
                     seq = next_seq(&mut tx).await?;
                     written = 0;
@@ -976,8 +1084,7 @@ impl Catalog {
         }
         tree_availability(&mut tx, show, now).await?;
         crate::local::local_artwork(&mut tx, &self.context, show).await?;
-        tx.commit().await?;
-        Ok(true)
+        Ok((tx, true))
     }
 
     /// The episode of `show` the provider lists as `episode` of `season`:
@@ -1107,6 +1214,21 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn season_folders() {
+        assert_eq!(season_folder("Season 00"), Some(0));
+        assert_eq!(season_folder("season_12"), Some(12));
+        assert_eq!(season_folder("Series 2"), Some(2));
+        assert_eq!(season_folder("Staffel-3"), Some(3));
+        assert_eq!(season_folder("S03"), Some(3));
+        assert_eq!(season_folder(" Specials "), Some(0));
+        assert_eq!(season_folder("Season 12345"), None);
+        assert_eq!(season_folder("Seasonal"), None);
+        assert_eq!(season_folder("Season"), None);
+        assert_eq!(season_folder("Torchwood"), None);
+        assert_eq!(season_folder("S"), None);
+    }
 
     #[test]
     fn like_patterns_escape_their_wildcards() {

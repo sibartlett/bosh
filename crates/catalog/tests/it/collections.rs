@@ -347,6 +347,47 @@ async fn a_manual_collection_keeps_its_order() {
     assert_eq!(f.catalog.collections_of_work(&all, up).await.unwrap(), vec![late.id]);
 }
 
+/// A row changing, however it's changed, tells its library's listeners,
+/// and Home's rows arranged tell everyone's; a collection on no row tells
+/// no one.
+#[tokio::test]
+async fn a_rows_works_changing_is_told() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    let new = |title: &str| NewCollection {
+        library: MOVIES,
+        title: title.into(),
+        summary: None,
+        rule: None,
+        works: vec![heat],
+        builtin: None,
+        kept_by: None,
+    };
+    let row = f.catalog.add_collection(new("On Home")).await.unwrap();
+    let off = f.catalog.add_collection(new("Off Home")).await.unwrap();
+    assert!(f.catalog.set_rows(RowPlace::Home, &[row.id]).await.unwrap());
+    let mut told = f.catalog.rows_changes();
+    f.catalog.add_to_collection(off.id, &[up], None).await.unwrap();
+    f.catalog.add_to_collection(row.id, &[inception], None).await.unwrap();
+    f.catalog.add_to_collection(row.id, &[inception], None).await.unwrap();
+    f.catalog.move_in_collection(row.id, inception, MoveTo::Index(0)).await.unwrap().unwrap();
+    // Moved where it is, in its own order already: nothing changes.
+    f.catalog.move_in_collection(row.id, inception, MoveTo::Index(0)).await.unwrap().unwrap();
+    f.catalog.remove_from_collection(row.id, &[heat], None).await.unwrap();
+    let renamed = CollectionChange { title: Some("Still on Home".into()), ..CollectionChange::default() };
+    f.catalog.change_collection(row.id, renamed).await.unwrap().unwrap();
+    let summary = CollectionChange { summary: Some(Some("Not on the row".into())), ..CollectionChange::default() };
+    f.catalog.change_collection(row.id, summary).await.unwrap().unwrap();
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[off.id]).await.unwrap());
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[off.id]).await.unwrap());
+    assert!(f.catalog.set_rows(RowPlace::Home, &[off.id, row.id]).await.unwrap());
+    assert!(f.catalog.remove_collection(row.id).await.unwrap());
+    let told: Vec<Option<Uuid>> = std::iter::from_fn(|| told.try_recv().ok()).collect();
+    // Added, moved, taken out, renamed, a library's rows arranged, Home's
+    // arranged, and a row deleted; adding what's there, a summary a row
+    // doesn't show, or rows arranged as they were, changes nothing.
+    assert_eq!(told, [Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), None, Some(MOVIES)]);
+}
+
 #[tokio::test]
 async fn rows_are_set_in_order() {
     let (f, _) = movies().await;

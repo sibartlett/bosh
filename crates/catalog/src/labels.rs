@@ -331,9 +331,10 @@ impl Catalog {
     }
 
     /// Says which country `work`'s rating was given in (Plex's `gb/15` is
-    /// Britain's), as an edit brought it, and works out its age again. A
-    /// work gone is nothing.
-    pub async fn set_rating_country(&self, work: Uuid, country: &str) -> Result<(), CatalogError> {
+    /// Britain's), as an edit brought it, and works out its age again.
+    /// Whether it changed anything: false for a work gone, or one whose
+    /// rating was given in that country already.
+    pub async fn set_rating_country(&self, work: Uuid, country: &str) -> Result<bool, CatalogError> {
         let country = country.to_ascii_uppercase();
         let mut tx = self.db.write().await?;
         let seq = next_seq(&mut tx).await?;
@@ -348,11 +349,11 @@ impl Catalog {
         .await?
         .rows_affected();
         if changed == 0 {
-            return Ok(());
+            return Ok(false);
         }
         rate(&mut tx, work).await?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     /// Gives a rating to the movies and shows matched without one, or with

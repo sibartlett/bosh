@@ -18,6 +18,21 @@ use uuid::Uuid;
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
+/// How many changes to rows are kept for a listener that's behind.
+pub(crate) const ROWS_KEPT: usize = 256;
+
+/// The library of the collection `id`, when it's a row: on Home or its
+/// library's home.
+async fn row_of(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, id: Uuid) -> Result<Option<Uuid>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT library_id AS "library!: Uuid" FROM collections
+           WHERE id = ?1 AND (home_position IS NOT NULL OR library_position IS NOT NULL)"#,
+        id
+    )
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 /// A collection's title, in characters.
 pub const TITLE_AT_MOST: usize = 200;
 /// A collection's summary, in characters.
@@ -607,6 +622,16 @@ impl Catalog {
             RowPlace::Home => None,
             RowPlace::Library(id) => Some(id),
         };
+        // As they were, so arranging them as they are tells no one.
+        let before = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM collections
+               WHERE CASE WHEN ?1 IS NULL THEN home_position ELSE library_position END IS NOT NULL
+                 AND (?1 IS NULL OR library_id = ?1)
+               ORDER BY CASE WHEN ?1 IS NULL THEN home_position ELSE library_position END"#,
+            library
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         let found = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM collections
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 IS NULL OR library_id = ?2)"#,
@@ -652,6 +677,7 @@ impl Catalog {
             }
         }
         tx.commit().await?;
+        self.rows_changed((before != collections).then_some(library));
         Ok(true)
     }
 
@@ -716,6 +742,7 @@ impl Catalog {
                 .await?;
         }
         tx.commit().await?;
+        self.rows_changed(Some(library));
         Ok(Some(true))
     }
 
@@ -839,16 +866,17 @@ impl Catalog {
             }
             _ => Vec::new(),
         };
-        // Only what changes counts for "Recently updated": not a pin, the
-        // tool that keeps it, or a save with nothing new.
-        let changed = title.as_ref().is_some_and(|t| *t != before.title)
-            || summary.as_ref().is_some_and(|s| *s != before.summary)
+        // What a row shows changes: its title, its works or their order.
+        let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
             || match &change.rule {
                 Some(Some(rule)) => before.rule.as_ref() != Some(rule),
                 Some(None) => before.kind == CollectionKind::Smart,
                 None => false,
             };
+        // Only what changes counts for "Recently updated": not a pin, the
+        // tool that keeps it, or a save with nothing new.
+        let changed = shown || summary.as_ref().is_some_and(|s| *s != before.summary);
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if let Some(Some(rule)) = &change.rule {
@@ -918,13 +946,16 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        let row = if shown { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         self.collection(id).await
     }
 
     /// Deletes a collection; its works stay. Whether it was there.
     pub async fn remove_collection(&self, id: Uuid) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
+        let row = row_of(&mut tx, id).await?;
         let removed =
             sqlx::query!("DELETE FROM collections WHERE id = ?1", id).execute(&mut *tx).await?.rows_affected();
         if removed > 0 {
@@ -934,6 +965,7 @@ impl Catalog {
             next_seq(&mut tx).await?;
         }
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         Ok(removed > 0)
     }
 
@@ -993,7 +1025,9 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        let row = if added > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         Ok(Some(added))
     }
 
@@ -1057,7 +1091,9 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        let row = if removed > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
     }
 
@@ -1127,8 +1163,28 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // Its order changes when the work moved, or when it listed in another.
+        let row = if changed || found.sort != "custom" { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         Ok(Some(()))
+    }
+
+    /// Each change to rows from now on, however it was made
+    /// (catalog.md#rows-and-changes): `Some(library)` when a collection on
+    /// Home or that library's home changed (its works, their order, its
+    /// title or rule; or it went), or that library's rows were arranged;
+    /// `None` when Home's were.
+    pub fn rows_changes(&self) -> tokio::sync::broadcast::Receiver<Option<Uuid>> {
+        self.rows.subscribe()
+    }
+
+    /// Tells of rows changed, when `rows` names some: [`Catalog::rows_changes`].
+    fn rows_changed(&self, rows: Option<Option<Uuid>>) {
+        if let Some(rows) = rows {
+            // No one listening (a tool, a test) is nothing to tell.
+            let _ = self.rows.send(rows);
+        }
     }
 
     /// The works of a collection that `access` sees, in its order, for

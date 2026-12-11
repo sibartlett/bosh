@@ -837,9 +837,12 @@ async fn others_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid, file: Uuid
     .fetch_all(&mut **tx)
     .await?;
     let mut others = Others::default();
-    for nfo in sidecars.iter().filter_map(|s| nfo_of(s)).filter(|nfo| nfo.said) {
-        others.gives.extend(nfo.gives);
+    for nfo in sidecars.iter().filter_map(|s| nfo_of(s)) {
+        // One that only links to the work gives no fields, but may lock it.
         others.locked |= nfo.locked;
+        if nfo.said {
+            others.gives.extend(nfo.gives);
+        }
     }
     Ok(others)
 }

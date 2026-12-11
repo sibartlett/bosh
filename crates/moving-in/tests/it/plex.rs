@@ -1590,6 +1590,33 @@ async fn moving_in_again_brings_edits_left_behind() {
     assert_eq!(report["care"]["edits"]["kept_here"], 1);
 }
 
+/// A move again that finds the ratings, their countries and the labels as
+/// the last one left them writes nothing, so what plays isn't checked again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_again_that_changes_no_rating_tells_no_library() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.channel().await;
+    let request = || StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, request()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+
+    let mut ratings_written = s.moving_in.ratings_written();
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, request()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let told: Vec<Uuid> = std::iter::from_fn(|| ratings_written.try_recv().ok()).collect();
+    assert!(told.is_empty(), "nothing changed: {told:?}");
+}
+
 /// A move halted between making a collection or playlist and keeping what
 /// it became (moving-in.md#the-librarys-care) finds it by its title and
 /// finishes it, rather than taking it for one found again.

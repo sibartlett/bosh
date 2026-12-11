@@ -449,6 +449,40 @@ async fn a_new_file_in_a_folder_two_shows_share_is_the_shows_with_files_beside_i
 }
 
 #[tokio::test]
+async fn a_new_file_in_a_show_folders_own_season_is_the_main_shows_though_a_nested_one_has_more() {
+    let s = setup().await;
+    s.file("Doctor Who/Season 1/Doctor Who - S01E01.mkv");
+    s.file("Doctor Who/Season 1/Doctor Who - S01E02.mkv");
+    for episode in 1..=4 {
+        s.file(&format!("Torchwood/Season 1/Torchwood - S01E0{episode}.mkv"));
+    }
+    s.scan().await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE works SET match_by_owner = 1 WHERE kind = 'show' AND title = 'Torchwood'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // Torchwood, nested in Doctor Who's folder, has more files there, two
+    // of them strays in a season folder of Doctor Who's: as many as Doctor
+    // Who has.
+    for episode in 1..=4 {
+        let to = if episode <= 2 { "Doctor Who/Torchwood/Season 1" } else { "Doctor Who/Season 2" };
+        s.rename(
+            &format!("Torchwood/Season 1/Torchwood - S01E0{episode}.mkv"),
+            &format!("{to}/Torchwood - S01E0{episode}.mkv"),
+        );
+    }
+    s.scan().await;
+    // A new one in Doctor Who's own season folder is still Doctor Who's.
+    s.file("Doctor Who/Season 1/Doctor Who - S01E03.mkv");
+    s.scan().await;
+    let episodes = s.episodes().await;
+    assert!(episodes.contains(&"Doctor Who | Season 1 | E3 Episode 3: 1".to_owned()), "{episodes:?}");
+    assert_eq!(episodes.iter().filter(|e| e.starts_with("Torchwood")).count(), 4, "{episodes:?}");
+}
+
+#[tokio::test]
 async fn a_tvshow_nfo_found_later_gives_its_show_its_ids() {
     let s = setup().await;
     s.file("Severance/Season 1/Severance - S01E01.mkv");
