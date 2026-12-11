@@ -3,6 +3,7 @@ import "../styles/site.css";
 
 const { title, description, image, imageAlt, structuredData } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const onFeatures = /^\/features\/?$/.test(Astro.url.pathname);
 const imageUrl = image && new URL(image, Astro.site).href;
 // JSON.stringify leaves "<" alone, which could close the script element early.
 const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", "\\u003c");
@@ -44,7 +45,7 @@ const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", 
 <header class="top">
   <div class="shell">
     <a href="/"><img src="/assets/bosh-logo.svg" width="291" height="68" alt="Bosh home"></a>
-    <nav aria-label="Site"><a href="/#offline">Features</a><a href="/demo/">Try Bosh</a></nav>
+    <nav aria-label="Site"><a href="/features/" aria-current={onFeatures ? "page" : undefined}>Features</a><a href="/demo/">Try Bosh</a></nav>
   </div>
 </header>
 <slot />

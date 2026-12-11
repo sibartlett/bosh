@@ -5,20 +5,23 @@ import { execFileSync } from "node:child_process";
 const unshipped = ["**/*.test.*", "**/testing.*", "**/testSetup.*", "**/*.md", "demo/prepare-media.ts"].map(
   (pattern) => `:(top,exclude,glob)${pattern}`,
 );
+const siteSources = [
+  "site/src/layouts",
+  "site/src/styles/site.css",
+  "site/public/assets",
+  "site/public/favicon.ico",
+  "site/astro.config.mjs",
+  "site/package.json",
+  "site/bun.lock",
+];
 const pages = [
   {
     path: "/",
-    sources: [
-      "site/src/pages/index.astro",
-      "site/src/layouts",
-      "site/src/scripts",
-      "site/src/styles",
-      "site/public/assets",
-      "site/public/favicon.ico",
-      "site/astro.config.mjs",
-      "site/package.json",
-      "site/bun.lock",
-    ],
+    sources: ["site/src/pages/index.astro", "site/src/scripts", ...siteSources],
+  },
+  {
+    path: "/features/",
+    sources: ["site/src/pages/features.astro", "site/src/styles/features.css", ...siteSources],
   },
   {
     path: "/demo/",
