@@ -30,7 +30,7 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { api, call, isAdmin, type Me, workQuery, type WorkSummary } from "../api";
+import { api, call, isAdmin, type Me, type WorkDetail, workQuery, type WorkSummary } from "../api";
 import { refreshList, setListed, starShort, starWords } from "../myList/myList";
 import { RatingStars, useRatingWriter } from "../myList/actions";
 import { usePlayWhere } from "../play";
@@ -40,7 +40,7 @@ import { announce, Icon, Menu, UndoNote, type IconName, type Note } from "../ui"
 import { onTv } from "../shell/tv";
 import { useWaiting } from "../waiting";
 import { markWatched, refreshWatchState } from "../watchState";
-import { WorkManageDialog } from "../work";
+import { withMark, WorkManageDialog, WorkManageItems, type WorkDialog } from "../work";
 import { mayBeLimited } from "./data";
 import { placeMenu, type Side } from "./placeMenu";
 import { useWorkListItems } from "./WorkItems";
@@ -446,8 +446,6 @@ export function focusAfterLeaving(grid: Element | null, at: number, fallbacks: s
 
 /* ---- A film's or a show's card ---- */
 
-type WorkDialog = "fix" | "edit" | "art";
-
 /**
  * A film's or a show's menu, as its page's More: Play next and Add to
  * queue while something plays, Play or Resume, My List, Rate, Add to a
@@ -540,10 +538,12 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
         return;
       }
       const state = await markWatched(work.id, { watched: !work.watched });
+      client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
       void refreshWatchState(client, work.id);
       said(state.watched ? t("work:mark.watched") : t("work:mark.unwatched"), () => {
         void markWatched(work.id, { watched: state.was_watched, restore: state.undo }).then(
-          () => {
+          (undone) => {
+            client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, undone));
             void refreshWatchState(client, work.id);
             said(t("work:mark.undone"));
           },
@@ -587,50 +587,15 @@ export function WorkCardMenu({ work, more, onDone }: CardMenuProps & { work: Wor
       (error: Error) => asked.current === mine && said(error.message),
     );
   };
-  const dialog = (which: WorkDialog) => () => once(() => setView(which));
-  const matchItem = (
-    <button type="button" onClick={dialog("fix")}>
-      <Icon name="match" />
-      <span>
-        {tmdb ? t("work:more.fixMatch") : t("work:more.chooseMatch")}
-        <small>{tmdb ? t("work:more.matchedTo", { id: tmdb }) : t("work:more.notMatched")}</small>
-      </span>
-    </button>
-  );
-  const scanItem = (
-    <button type="button" onClick={() => void scan()}>
-      <Icon name="scan" />
-      <span>
-        {t("work:more.scan")}
-        <small>{t("work:more.scanHint")}</small>
-      </span>
-    </button>
-  );
-  const manage = !admin ? undefined : unidentified ? (
-    <>
-      {waiting && matchItem}
-      {scanItem}
-    </>
-  ) : (
-    <>
-      {matchItem}
-      <button type="button" onClick={dialog("edit")}>
-        <Icon name="pencil" />
-        <span>
-          {t("work:edit.title")}
-          <small>{t("work:more.editHint")}</small>
-        </span>
-      </button>
-      <button type="button" onClick={dialog("art")}>
-        <Icon name="image" />
-        <span>
-          {t("work:art.title")}
-          <small>{t("work:more.artHint")}</small>
-        </span>
-      </button>
-      {scanItem}
-    </>
-  );
+  const manage = admin ? (
+    <WorkManageItems
+      tmdb={tmdb}
+      match={!unidentified || waiting}
+      details={!unidentified}
+      onOpen={(which) => once(() => setView(which))}
+      onScan={() => void scan()}
+    />
+  ) : undefined;
   return (
     <CardMenu
       title={work.title}

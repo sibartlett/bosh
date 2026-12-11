@@ -4,7 +4,7 @@
 // hardware's defaults, or numbers set here), video conversion on or off,
 // what's done with picture subtitles a player can't draw, and the space
 // converted downloads may take. Each saves when it changes; none needs a restart.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -13,7 +13,7 @@ import { count, size as bytesWords } from "../format";
 import { locale, t } from "../i18n";
 import type { components } from "../schema";
 import { Badge, Button, controlClass, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
-import { aboutFields, AreaHead, asError, fieldError, Section, useEdited, useSay } from "./common";
+import { aboutFields, AreaHead, asError, fieldError, Section, useEdited, useSaving } from "./common";
 import { LimitStepper as Stepper } from "./limits";
 import { playbackQuery } from "./playback";
 
@@ -46,29 +46,25 @@ export function PlaybackArea() {
  * own error and its own "Saved", cleared as a change starts. */
 function usePart(words = t("settings:playback.saidSaved")) {
   const client = useQueryClient();
-  const say = useSay();
-  const [saved, setSaved] = useState(false);
   // Each field's failures, so what shows it shows what's saved again.
   const [failures, setFailures] = useState<Record<string, number>>({});
-  const save = useMutation({
+  const save = useSaving({
     scope: { id: "playback-settings" },
     mutationFn: ({ change }: { change: Change; said?: string }) =>
       call(api.PATCH("/api/v1/playback/settings", { body: change })),
-    onMutate: () => setSaved(false),
     onError: (_error, { change }) =>
       setFailures((was) => {
         const now = { ...was };
         for (const field of Object.keys(change)) now[field] = (now[field] ?? 0) + 1;
         return now;
       }),
-    onSuccess: (answer, { said }) => {
+    said: (answer, { said }) => {
       client.setQueryData(playbackQuery.queryKey, answer);
-      setSaved(true);
-      say(said ?? words);
+      return said ?? words;
     },
   });
   return {
-    saved: saved && !save.isPending,
+    saved: save.saved,
     error: save.error,
     failures,
     change: (change: Change, said?: string) => save.mutate({ change, said }),

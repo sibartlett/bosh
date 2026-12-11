@@ -5,11 +5,11 @@
 // its picker by More; and after the credits, the collections it's in, as
 // a shelf of their posters ("In a collection" or "In collections").
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState, type RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Shelf } from "../browse";
 import { count } from "../format";
-import { Icon, Menu } from "../ui";
+import { Icon } from "../ui";
 import { CollectionCard, CollectionCover, worksWord } from "./covers";
 import {
   change,
@@ -20,6 +20,7 @@ import {
   workPlaylistsQuery,
   type Collection,
 } from "./data";
+import { PickerMenu, PickRow, useTicks } from "./Picker";
 import { PlaylistPicker } from "./PlaylistPicker";
 import "./collections.css";
 
@@ -127,67 +128,47 @@ function CollectionPicker(props: {
   const client = useQueryClient();
   const list = useQuery(libraryCollectionsQuery(props.library));
   const inThem = useQuery(workCollectionsQuery(props.work));
-  const [ticked, setTicked] = useState<Record<string, boolean>>({});
-  const [said, setSaid] = useState("");
-  const busy = useRef(new Set<string>());
   const manual = (list.data?.items ?? []).filter((c) => c.made?.kind === "manual");
-  const isIn = (c: Collection) => ticked[c.id] ?? inThem.data?.some((i) => i.id === c.id) ?? false;
-  const toggle = async (collection: Collection) => {
-    if (busy.current.has(collection.id)) return;
-    busy.current.add(collection.id);
-    const to = !isIn(collection);
-    setTicked((was) => ({ ...was, [collection.id]: to }));
-    try {
+  const { isIn, toggle, said } = useTicks<Collection>({
+    held: (c) => inThem.data?.some((i) => i.id === c.id) ?? false,
+    change: async (collection, to) => {
       if (to) await change.addWorks(collection.id, [props.work]);
       else await change.removeWork(collection.id, props.work);
-      setSaid(to ? t("work.addedTo", { name: collection.title }) : t("work.takenOut", { name: collection.title }));
       void refreshCollections(client);
-    } catch (error) {
-      setTicked((was) => ({ ...was, [collection.id]: !to }));
-      setSaid((error as Error).message);
-    } finally {
-      busy.current.delete(collection.id);
-    }
-  };
+      return to ? t("work.addedTo", { name: collection.title }) : t("work.takenOut", { name: collection.title });
+    },
+  });
   return (
-    <Menu
+    <PickerMenu
       label={t("work.pickCollection", { title: props.title })}
       title={t("work.addToCollection")}
+      what={props.title}
       open
       onClose={props.onClose}
       trigger={props.trigger}
-      className={["pl-pick", props.className].filter(Boolean).join(" ")}
+      className={props.className}
+      said={said}
     >
-      <p className="menu-head pick-head">{t("work.addToCollection")}</p>
-      <p className="pick-what">
-        <bdi>{props.title}</bdi>
-      </p>
       {!list.data && !list.error && <p className="pick-wait">{t("picker.loading")}</p>}
       {list.error && <p className="pick-err">{list.error.message}</p>}
       {list.data && manual.length === 0 && <p className="pick-wait">{t("work.noManual")}</p>}
       {manual.length > 0 && (
         <div className="pick-list" role="group" aria-label={t("work.addToCollection")}>
           {manual.map((collection) => (
-            <label key={collection.id} className="pick-row">
-              <input type="checkbox" checked={isIn(collection)} onChange={() => void toggle(collection)} />
-              <CollectionCover collection={collection} libraryKind={props.libraryKind} className="pick-art tall" />
-              <span>
-                <strong>
-                  <bdi>{collection.title}</bdi>
-                </strong>
-                <small>{worksWord(props.libraryKind, collection.count)}</small>
-              </span>
-              <svg className="pick-tick" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
-              </svg>
-            </label>
+            <PickRow
+              key={collection.id}
+              checked={isIn(collection)}
+              onToggle={() => void toggle(collection)}
+              art={
+                <CollectionCover collection={collection} libraryKind={props.libraryKind} className="pick-art tall" />
+              }
+              name={collection.title}
+              line={worksWord(props.libraryKind, collection.count)}
+            />
           ))}
         </div>
       )}
-      <p className="pick-said" role="status">
-        {said}
-      </p>
-    </Menu>
+    </PickerMenu>
   );
 }
 

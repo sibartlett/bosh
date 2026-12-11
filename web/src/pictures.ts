@@ -12,6 +12,9 @@ export const cardWidths: readonly number[] = [240, 480];
 /** A wide picture's widths (a backdrop across the page), among the server's. */
 export const wideWidths: readonly number[] = [720, 1080, 1280, 1920];
 
+/** A resume card's widths (a film's backdrop, an episode's still): wider than a poster's card. */
+export const resumeWidths: readonly number[] = [240, 480, 720, 1080];
+
 /**
  * A card's laid-out width: the browser's own for a lazy picture (`auto`),
  * else a grid's or row's column, half a phone's width.

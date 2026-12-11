@@ -17,7 +17,7 @@ import { count } from "../format";
 import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
 import { sized } from "../pictures";
-import { Icon, kindIcon, VirtualList } from "../ui";
+import { Icon, inDragOrder, kindIcon, useDragOrder, VirtualList } from "../ui";
 import { onTv } from "../shell/tv";
 import { MissingArt } from "../browse";
 
@@ -91,7 +91,7 @@ export function OrderedList(props: {
   const root = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
-  const [drag, setDrag] = useState<{ key: string; order: string[] } | null>(null);
+  const { drag, setDrag, start, over } = useDragOrder();
   // A drag ends wherever it does, its row still drawn or not: its end
   // goes to the row, drawn or gone; the mouse moving again says it ended.
   const dragging = drag !== null;
@@ -140,24 +140,12 @@ export function OrderedList(props: {
   };
 
   const dragStart = (event: DragEvent, row: Row) => {
-    setDrag({ key: row.key, order: rows.map((r) => r.key) });
+    start(
+      event,
+      row.key,
+      rows.map((r) => r.key),
+    );
     event.currentTarget.addEventListener("dragend", () => setDrag(null), { once: true });
-    event.dataTransfer.effectAllowed = "move";
-    try {
-      event.dataTransfer.setData("text/plain", row.key);
-    } catch {
-      // A browser that won't carry it still drags.
-    }
-  };
-  const dragOver = (event: DragEvent, over: Row) => {
-    if (!drag) return;
-    event.preventDefault();
-    if (over.key === drag.key) return;
-    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const before = event.clientY < box.top + box.height / 2;
-    const order = drag.order.filter((key) => key !== drag.key);
-    order.splice(order.indexOf(over.key) + (before ? 0 : 1), 0, drag.key);
-    if (order.join() !== drag.order.join()) setDrag({ ...drag, order });
   };
   const drop = (event: DragEvent) => {
     if (!drag || !props.onMove) return;
@@ -170,7 +158,7 @@ export function OrderedList(props: {
     focusNext.current = `[data-row="${key}"] .ord-main`;
     void props.onMove(key, to).then(() => props.say(t("ordered.moved", { at: count(to + 1), of: count(rows.length) })));
   };
-  const ordered = drag ? drag.order.map((key) => rows.find((r) => r.key === key)).filter((r): r is Row => !!r) : rows;
+  const ordered = inDragOrder(rows, drag, (row) => row.key);
 
   return (
     <div ref={root}>
@@ -209,7 +197,7 @@ export function OrderedList(props: {
               data-row={row.key}
               draggable={draggable}
               onDragStart={draggable ? (event) => dragStart(event, row) : undefined}
-              onDragOver={draggable ? (event) => dragOver(event, row) : undefined}
+              onDragOver={draggable ? (event) => over(event, row.key) : undefined}
               onDragEnd={() => setDrag(null)}
             >
               {!props.fixed && (
