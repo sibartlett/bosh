@@ -38,7 +38,8 @@ pub fn web_address(text: &str) -> Option<Url> {
     (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
 }
 
-/// A web address a provider lists (a channel's, a logo's): of at most
+/// A web address a provider lists (a channel's, a logo's, a guide's a
+/// playlist names): of at most
 /// [`ADDRESS_AT_MOST`] bytes, as many are kept.
 pub fn listed_address(text: &str) -> Option<Url> {
     // Too long already, it isn't parsed; parsed, it's measured as written.

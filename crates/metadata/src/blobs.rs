@@ -269,8 +269,8 @@ impl Blobs {
 
     /// Removes the blob with `hash`, if it's there: only for one nothing
     /// refers to, as a composed cover no longer named (its copies at other
-    /// sizes leave the picture cache in their turn). A damaged one, found
-    /// as it's served, goes by [`remove_damaged`].
+    /// sizes leave the picture cache in their turn). A damaged one goes as
+    /// it's served ([`Blobs::serve`]), checked first.
     pub async fn remove(&self, hash: &str) -> io::Result<()> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(());
@@ -331,22 +331,24 @@ pub(crate) fn hash_of(bytes: &[u8]) -> String {
 fn remove_damaged(root: &Path, hash: &str) -> io::Result<bool> {
     let Some(path) = path_of(root, hash) else { return Ok(false) };
     let Some(folder) = path.parent().filter(|_| path.exists()) else { return Ok(false) };
+    // A name of its own beside it, kept: nothing is removed unless checked.
     let aside = match tempfile::Builder::new().prefix(".damaged-").tempfile_in(folder) {
-        Ok(file) => file.into_temp_path(),
+        Ok(file) => file.into_temp_path().keep().map_err(|err| err.error)?,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(err) => return Err(err),
     };
-    match std::fs::rename(&path, &aside) {
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
-        other => other?,
+    if let Err(err) = std::fs::rename(&path, &aside) {
+        let _ = std::fs::remove_file(&aside);
+        return if err.kind() == io::ErrorKind::NotFound { Ok(false) } else { Err(err) };
     }
-    if hash_of(&std::fs::read(&aside)?) == hash {
-        // Stored whole meanwhile: back in place. (A copy stored since is
-        // the same bytes.)
-        aside.persist(&path).map_err(|err| err.error)?;
-        return Ok(false);
+    let whole = std::fs::read(&aside).map(|bytes| hash_of(&bytes) == hash);
+    if !matches!(whole, Ok(false)) {
+        // Stored whole meanwhile, or not read: back in place. (A copy
+        // stored since is the same bytes.)
+        std::fs::rename(&aside, &path)?;
+        return whole.map(|_| false);
     }
-    // Dropped, the damaged copy goes.
+    std::fs::remove_file(&aside)?;
     Ok(true)
 }
 

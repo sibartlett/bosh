@@ -432,7 +432,12 @@ async fn a_collections_cover_is_composed_or_chosen() {
     assert_eq!((picture.width(), picture.height()), (960, 1440));
     // Damaged in the store, it's gone at once, and made again when next
     // asked for.
-    let made: String = sqlx::query_scalar("SELECT blob FROM composed_covers").fetch_one(s.db.read()).await.unwrap();
+    let key = address.rsplit_once("?v=").unwrap().1;
+    let made: String = sqlx::query_scalar("SELECT blob FROM composed_covers WHERE key = ?1")
+        .bind(key)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
     let made = made.trim_start_matches("blob:").to_owned();
     std::fs::write(s._dir.path().join("blobs").join(&made[..2]).join(&made), b"cut short").unwrap();
     assert_eq!(s.send("sam", Method::GET, &address, None).await.status(), StatusCode::NOT_FOUND);
