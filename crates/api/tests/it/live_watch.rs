@@ -3,8 +3,9 @@
 //! channel outside them; No connection free, saying what holds each, and
 //! taking one over; Recently watched and Watched most; a profile's streams limit; a session
 //! ended once its profile's groups no longer have its channel; a player
-//! saying it's in the small player; the providers' connections in use; and
-//! a provider's address never sent.
+//! saying it's in the small player; the providers' connections in use; a
+//! raw stream read twice, as a TV's player opens it, and ended with its
+//! session; and a provider's address never sent.
 
 #![allow(clippy::unwrap_used)]
 
@@ -174,6 +175,24 @@ impl Server {
         self.json(who, Method::POST, &format!("/api/v1/live/channels/{channel}/watch"), Some(body)).await
     }
 
+    /// A read of `stream`, its first bytes come.
+    async fn read(&self, stream: &str) -> Body {
+        let response = self.response("nobody", Method::GET, stream, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let mut body = response.into_body();
+        assert!(body.frame().await.unwrap().unwrap().is_data());
+        body
+    }
+
+    /// Whether `who`'s session is read: a raw stream's is `playing` while
+    /// any of its reads is open, and `paused` once none is.
+    async fn read_now(&self, who: &str, session: &Value) -> bool {
+        let uri = format!("/api/v1/live/sessions/{}", session.as_str().unwrap());
+        let (status, state) = self.json(who, Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{state}");
+        state["state"] == "playing"
+    }
+
     async fn report(&self, who: &str, session: &Value) -> (StatusCode, Value) {
         let uri = format!("/api/v1/live/sessions/{}/report", session.as_str().unwrap());
         self.json(who, Method::POST, &uri, Some(json!({ "state": "playing" }))).await
@@ -242,6 +261,49 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
     assert_eq!((status, &ended["details"]["reason"]), (StatusCode::GONE, &serde_json::json!("left")));
     let response = s.response("nobody", Method::GET, stream, None).await;
     assert_eq!(response.status(), StatusCode::GONE);
+}
+
+#[tokio::test]
+async fn a_stream_read_twice_stays_watched_while_either_is_read() {
+    let s = server().await;
+    let news = s.channel("News 24").await;
+
+    // As a TV's player starts: the stream opened twice, one read on, the
+    // other let go; either may be the one kept.
+    for keep_first in [true, false] {
+        let (status, watching) = s.watch("sam", &news, 1, None).await;
+        assert_eq!(status, StatusCode::CREATED, "{watching}");
+        let (session, stream) = (&watching["session"], watching["stream"].as_str().unwrap());
+        let (first, second) = (s.read(stream).await, s.read(stream).await);
+        let (mut kept, other) = if keep_first { (first, second) } else { (second, first) };
+        drop(other);
+        assert!(s.read_now("sam", session).await, "keep_first: {keep_first}");
+        assert!(kept.frame().await.unwrap().unwrap().is_data());
+        drop(kept);
+        assert!(!s.read_now("sam", session).await);
+    }
+}
+
+#[tokio::test]
+async fn a_raw_stream_ends_with_its_session() {
+    let s = server().await;
+    let news = s.channel("News 24").await;
+    let (_, watching) = s.watch("sam", &news, 1, None).await;
+    let mut reading = s.read(watching["stream"].as_str().unwrap()).await;
+
+    // The device asks for the channel again: its new session takes the
+    // tuner on, and what the old one read ends rather than play on
+    // uncounted.
+    let (status, again) = s.watch("sam", &news, 1, None).await;
+    assert_eq!(status, StatusCode::CREATED, "{again}");
+    let mut new = s.read(again["stream"].as_str().unwrap()).await;
+    let ended = tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(frame) = reading.frame().await {
+            frame.unwrap();
+        }
+    });
+    assert!(ended.await.is_ok(), "the replaced session's stream ended");
+    assert!(new.frame().await.unwrap().unwrap().is_data(), "the new one plays on");
 }
 
 #[tokio::test]

@@ -1,8 +1,9 @@
 //! Tuning against M3U playlists and streams served locally, its clock
 //! moved on by hand: a tuner shared, connections counted and taken over,
 //! the reserve, failing over, a stall, an HLS feed with its sound apart,
-//! the pause buffer, a tuner lingering or stopping at once, and two changes
-//! of channel at once on a device.
+//! the pause buffer, a tuner lingering or stopping at once, two changes of
+//! channel at once on a device, and a raw stream read twice, as a TV's
+//! player opens it, and ended with its session.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -23,7 +24,7 @@ use integrations::{
     BoxFuture, Config, Connection, ConnectionContext, Health, Integration, OpenError, Opened, Role, RoleHandle, Secrets,
 };
 use live::tuning::{
-    Allowed, Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching,
+    Allowed, Delivery, EndReason, Gone, LiveStream, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching,
 };
 use live::{ConnectionHolder, ConnectionUse, Filter, Live, ProviderChange, Seeing};
 use live_api::ts::{self, fake};
@@ -362,6 +363,11 @@ fn watch(who: &Viewer, channel: Uuid, device: u128) -> Watch {
 
 fn viewer(n: u128, admin: bool, name: &str) -> Viewer {
     Viewer { account: Uuid::from_u128(n), profile: Uuid::from_u128(100 + n), admin, name: name.into() }
+}
+
+/// Whether `stream` ends within a few seconds: its response closes.
+async fn ends(stream: &mut LiveStream) -> bool {
+    tokio::time::timeout(Duration::from_secs(3), async { while stream.next().await.is_some() {} }).await.is_ok()
 }
 
 /// Waits until `check` holds, for a few seconds at most.
@@ -741,6 +747,67 @@ async fn changing_channel_ends_the_last_and_a_film_ends_the_channel() {
 }
 
 #[tokio::test]
+async fn a_stream_read_twice_stays_watched_while_either_is_read() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+
+    // As a TV's player starts: the stream opened twice, one read on, the
+    // other let go; either may be the one kept.
+    for keep_first in [true, false] {
+        let watching = s.watch(&sam, news, 1).await.unwrap();
+        let mut first = s.tuning.stream(&watching.key, None).unwrap();
+        let mut second = s.tuning.stream(&watching.key, None).unwrap();
+        assert!(first.next().await.is_some() && second.next().await.is_some());
+        let (mut kept, other) = if keep_first { (first, second) } else { (second, first) };
+        drop(other);
+        // The read kept holds the session, and with it the connection,
+        // with no report, long past when a quiet one ends.
+        s.later(Duration::from_secs(60)).await;
+        let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
+        assert_eq!(state.state, PlayState::Playing, "keep_first: {keep_first}");
+        assert!(kept.next().await.is_some());
+        assert_eq!(s.open("News"), 1);
+        drop(kept);
+        s.later(Duration::from_secs(21)).await;
+        assert!(matches!(s.tuning.state_of(sam.profile, watching.session), Err(Gone::Ended(EndReason::Gone))));
+    }
+}
+
+#[tokio::test]
+async fn asking_to_watch_ends_what_the_device_watched_before() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 3, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kid) = (viewer(1, false, "Sam"), viewer(2, false, "Kid"));
+    let tv = s.watch(&sam, news, 1).await.unwrap();
+    let phone = s.watch(&sam, news, 2).await.unwrap();
+    let kids = s.watch(&kid, news, 1).await.unwrap();
+    let mut tv_reading = s.tuning.stream(&tv.key, None).unwrap();
+    let mut phone_reading = s.tuning.stream(&phone.key, None).unwrap();
+    let mut kids_reading = s.tuning.stream(&kids.key, None).unwrap();
+
+    // The TV changes channel: what it read ends with its session, though
+    // others still watch the channel, rather than play on uncounted. The
+    // phone's and another profile's on a device of the same id stay.
+    let changed = s.watch(&sam, films, 1).await.unwrap();
+    assert!(matches!(s.tuning.state_of(sam.profile, tv.session), Err(Gone::Ended(EndReason::Replaced))));
+    assert!(ends(&mut tv_reading).await);
+    assert!(phone_reading.next().await.is_some());
+    assert!(kids_reading.next().await.is_some());
+    assert!(s.tuning.state_of(sam.profile, changed.session).is_ok());
+
+    // Stopped from Activity, the phone's read ends too.
+    let note = playback::StopNote { by: "Owner".into(), message: None };
+    assert!(s.tuning.stop(phone.session, note));
+    assert!(ends(&mut phone_reading).await);
+    assert!(kids_reading.next().await.is_some(), "the kid's goes on");
+}
+
+#[tokio::test]
 async fn a_zap_that_fails_leaves_the_channel_playing() {
     let s = setup().await;
     let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
@@ -1115,7 +1182,7 @@ async fn a_session_its_profile_may_no_longer_watch_ends_though_its_player_never_
     let sams = s.watch(&sam, news, 1).await.unwrap();
     let kids = s.watch(&kid, news, 2).await.unwrap();
     // Read, never reported.
-    let _reading = s.tuning.stream(&sams.key, None).unwrap();
+    let mut reading = s.tuning.stream(&sams.key, None).unwrap();
     assert_eq!(s.tuning.end_revoked().await, 0, "both allowed");
 
     // Unreadable, it goes on: a limit that can't be read isn't revoked.
@@ -1126,6 +1193,8 @@ async fn a_session_its_profile_may_no_longer_watch_ends_though_its_player_never_
     assert_eq!(s.tuning.end_revoked().await, 1);
     assert!(matches!(s.tuning.stream(&sams.key, None), Err(Gone::Ended(EndReason::NotAllowed))));
     assert!(s.tuning.state_of(kid.profile, kids.session).is_ok());
+    // What Sam was reading ends too, though the kid keeps the channel.
+    assert!(ends(&mut reading).await);
     // The channel's group no longer the kid's.
     access.0.lock().unwrap().insert(kid.profile, Ok(Some(Seeing { profile: kid.profile, groups: Some(Vec::new()) })));
     assert_eq!(s.tuning.end_revoked().await, 1);

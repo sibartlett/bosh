@@ -433,6 +433,10 @@ struct Session {
     /// raw stream opened or closed.
     last_read: Duration,
     readers: usize,
+    /// Dropped with the session, which ends its raw streams' responses: a
+    /// reader left going would play uncounted, past its profile's streams
+    /// limit or its access, for as long as anyone else watched the channel.
+    ends: watch::Sender<()>,
     /// Where its last reader is, in bytes.
     position: Arc<AtomicU64>,
     state: PlayState,
@@ -755,6 +759,7 @@ impl Tuning {
             last_seen: now,
             last_read: now,
             readers: 0,
+            ends: watch::channel(()).0,
             position: Arc::new(AtomicU64::new(0)),
             state: PlayState::Buffering,
             reported_behind: 0,
@@ -810,7 +815,9 @@ impl Tuning {
     }
 
     /// The raw stream of the session with `key`, from live or `behind`
-    /// milliseconds behind it. Reading it keeps the session.
+    /// milliseconds behind it. Reading it keeps the session; each read
+    /// counts apart (a TV's player opens it twice as it starts, and keeps
+    /// either), and every one ends as the session does.
     pub fn stream(&self, key: &str, behind_ms: Option<u64>) -> Result<LiveStream, Gone> {
         let inner = &self.0;
         let mut state = inner.state();
@@ -836,6 +843,7 @@ impl Tuning {
         session.position.store(reader.position(), Ordering::Relaxed);
         Ok(LiveStream {
             reader,
+            ended: session.ends.subscribe(),
             guard: ReadGuard { inner: self.0.clone(), session: session.id, position: session.position.clone() },
         })
     }
@@ -1593,14 +1601,21 @@ impl playback::OtherStreams for Tuning {
 /// A raw stream being read: dropped, its session's reader closes.
 pub struct LiveStream {
     reader: Reader,
+    /// Closed as its session ends.
+    ended: watch::Receiver<()>,
     guard: ReadGuard,
 }
 
 impl LiveStream {
     /// The next bytes; `None` once the tuner stopped and everything was
-    /// read.
+    /// read, or once its session ended.
     pub async fn next(&mut self) -> Option<std::io::Result<Bytes>> {
-        let next = self.reader.next().await;
+        // Nothing is ever sent: only its session going wakes this.
+        let next = tokio::select! {
+            biased;
+            _ = self.ended.changed() => None,
+            next = self.reader.next() => next,
+        };
         self.guard.position.store(self.reader.position(), Ordering::Relaxed);
         next
     }

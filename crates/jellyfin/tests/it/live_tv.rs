@@ -4,7 +4,8 @@
 //! the channels a page at a time with their logos and what's on, the
 //! guide by channels and time, recommended programs, playing a channel
 //! (opened by `PlaybackInfo` or by `/LiveStreams/Open`) and stopping it,
-//! which frees its connection at once, no connection free, a connection
+//! which frees its connection at once, its stream read twice as LG's app
+//! does, no connection free, a connection
 //! taken over, a limited profile's channels, the setting for which
 //! channels apps list, and a lineup of 25,000 channels paged.
 //!
@@ -44,6 +45,7 @@ use uuid::Uuid;
 const PASSWORD: &str = "correct horse battery";
 const SWIFTFIN: &str = r#"MediaBrowser Client="Swiftfin iOS", Device="iPhone", DeviceId="iphone-1", Version="1.3.0""#;
 const WEB: &str = r#"MediaBrowser Client="Jellyfin Web", Device="Firefox", DeviceId="firefox-1", Version="10.11.0""#;
+const LG: &str = r#"MediaBrowser Client="Jellyfin webOS", Device="LG Smart TV", DeviceId="webos-1", Version="1.2.2""#;
 /// The clock's now: 2027-01-15, 08:00 UTC.
 const NOW_SECS: u64 = 1_800_000_000;
 /// A one-pixel PNG, the channels' logo.
@@ -686,6 +688,43 @@ async fn a_channel_plays_and_stopping_frees_its_connection_at_once() {
     shapes::check("PlaybackInfoResponse", &info);
     assert_eq!(info["ErrorCode"], "NoCompatibleStream");
     assert_eq!(s.tuning.sessions(), 0, "nothing playing: the connection lingers, unwatched, as tuning's do");
+}
+
+/// Whether the one live session is read: a raw stream's plays while any of
+/// its reads is open, and is paused once none is.
+async fn stream_read(s: &Server) -> bool {
+    let sessions = s.tuning.activity().await;
+    assert_eq!(sessions.len(), 1);
+    sessions[0].state == playback::PlayState::Playing
+}
+
+#[tokio::test]
+async fn a_stream_read_twice_as_lgs_app_does_stays_watched_while_either_is_read() {
+    let s = server().await;
+    let (token, user) = s.sign_in(LG).await;
+    let bbc = s.channel("BBC One").await;
+
+    // LG's player opens the stream twice as it starts, reads one on and
+    // lets the other go; either may be the one kept.
+    for keep_first in [true, false] {
+        let info = s.play(LG, &token, &user, &bbc).await;
+        let live_stream = info["MediaSources"][0]["LiveStreamId"].as_str().unwrap();
+        let uri = format!("/Videos/{bbc}/stream.ts?Static=true&api_key={token}&LiveStreamId={live_stream}");
+        let mut reads = Vec::new();
+        for _ in 0..2 {
+            let answer = s.send(LG, None, Method::GET, &uri, None).await;
+            assert_eq!(answer.status(), StatusCode::OK);
+            let mut body = answer.into_body().into_data_stream();
+            tokio::time::timeout(Duration::from_secs(5), body.next()).await.unwrap().unwrap().unwrap();
+            reads.push(body);
+        }
+        let mut kept = reads.remove(usize::from(!keep_first));
+        drop(reads);
+        assert!(stream_read(&s).await, "keep_first: {keep_first}");
+        assert!(tokio::time::timeout(Duration::from_secs(5), kept.next()).await.unwrap().is_some());
+        drop(kept);
+        assert!(!stream_read(&s).await);
+    }
 }
 
 #[tokio::test]
