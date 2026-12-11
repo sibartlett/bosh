@@ -115,7 +115,7 @@ test("the sample series' airing is always one still to come", async () => {
   }
 });
 
-test("recording a skipped airing again brings it back rather than listing it twice", async () => {
+test("a skipped airing recorded again is listed once, and undoing the skip keeps that recording", async () => {
   const fetch = transport(createDemoClock());
   const send = (path: string, method: string, body?: object) =>
     fetch(url(path), { method, body: body && JSON.stringify(body) });
@@ -123,9 +123,15 @@ test("recording a skipped airing again brings it back rather than listing it twi
   const [airing] = await schedule();
   expect((await send(`/live/recordings/${airing.id}`, "DELETE")).status).toBe(204);
   const rule = { kind: "program", channel: airing.channel, start: airing.program_start, library: "shows" };
-  expect((await (await send("/live/rules", "POST", rule)).json()).id).toBe(airing.rule);
-  expect(await schedule()).toEqual([airing]);
-  expect((await send(`/live/recordings/${airing.id}/restore`, "POST")).status).toBe(404);
+  const once = await (await send("/live/rules", "POST", rule)).json();
+  expect(once.kind).toBe("program");
+  const [again] = await schedule();
+  expect(again).toMatchObject({ rule: once.id, program_start: airing.program_start });
+  const restored = await send(`/live/recordings/${airing.id}/restore`, "POST");
+  expect(restored.status).toBe(200);
+  expect((await restored.json()).recording.id).toBe(again.id);
+  const same = (await schedule()).filter((r: { program_start: number }) => r.program_start === airing.program_start);
+  expect(same).toEqual([again]);
 });
 
 test("a playlist can be made and reordered, and its queue follows playback", async () => {
