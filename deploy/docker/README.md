@@ -82,11 +82,18 @@ the sessions list see one visitor
 proxy it is: open **Settings → Network → Reverse proxies** and add its
 address, which Bosh suggests there once a request has come through it.
 A proxy in a container on the same Docker network as Bosh is its address
-there (`172.18.0.3`, say), or that Docker network whole; one on the host,
-with Bosh on the host's network, is `127.0.0.1`. Never the whole home
-network, which Bosh refuses. A change takes effect at once; a
-`trusted_proxies` line in the config file, or `BOSH_TRUSTED_PROXIES`, sets
-the list instead, and Settings then only shows it.
+there: give it a fixed one first (`ipv4_address` in Compose, `--ip` with
+`docker run`), as Docker hands another container a freed address. Trust
+that address alone, not the Docker network: with Bosh's port published,
+connections to it can arrive from the network's gateway. A proxy on the
+host is `127.0.0.1` with Bosh on the host's network; on Docker's own,
+it's the Docker network's gateway, which Bosh suggests: then publish
+Bosh's port on `127.0.0.1` alone (Compose's default here), so only the
+host arrives from it. Never add the home network: with the
+host's network Bosh refuses it, but on Docker's own it can't see the
+home's to refuse it. A change takes effect at once; a `trusted_proxies`
+line in the config file, or `BOSH_TRUSTED_PROXIES`, sets the list
+instead, and Settings then only shows it.
 
 ## Jellyfin apps finding Bosh
 

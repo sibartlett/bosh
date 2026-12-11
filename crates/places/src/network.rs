@@ -76,7 +76,7 @@ impl Home {
     /// This computer's, as its network interfaces say now.
     pub fn of_this_computer() -> Self {
         let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
-        let routes = std::fs::read_to_string("/proc/net/ipv6_route").map(|t| on_link_v6(&t)).unwrap_or_default();
+        let routes = on_link_routes();
         let mut subnets = Vec::new();
         let mut own_v4 = Vec::new();
         let mut own = Vec::new();
@@ -90,7 +90,10 @@ impl Home {
                 }
                 if_addrs::IfAddr::V6(v6) => {
                     let prefix = prefix_v6(v6.netmask);
-                    on_link_of(v6.ip, prefix, &interface.name, &routes).or_else(|| subnet_v6(v6.ip, prefix))
+                    // A tunnel's (WireGuard, PPP) routes are where it sends,
+                    // not a network it's on.
+                    let on_link = (!interface.is_p2p()).then(|| on_link_of(v6.ip, prefix, &interface.name, &routes));
+                    on_link.flatten().or_else(|| subnet_v6(v6.ip, prefix))
                 }
             };
             if let Some(subnet) = subnet {
@@ -138,9 +141,18 @@ struct OnLink {
     prefix: u8,
 }
 
+/// This computer's on-link IPv6 routes: Linux's, from its routing table;
+/// none elsewhere, where an address keeps its own prefix.
+fn on_link_routes() -> Vec<OnLink> {
+    if cfg!(target_os = "linux") {
+        std::fs::read_to_string("/proc/net/ipv6_route").map(|table| on_link_v6(&table)).unwrap_or_default()
+    } else {
+        Vec::new()
+    }
+}
+
 /// The on-link IPv6 routes in Linux's routing table, as
 /// `/proc/net/ipv6_route` lists them: up, with no gateway, not rejecting.
-/// Elsewhere there's no such file, and an address keeps its own prefix.
 fn on_link_v6(table: &str) -> Vec<OnLink> {
     const UP: u32 = 0x1;
     const GATEWAY: u32 = 0x2;
@@ -170,14 +182,14 @@ fn on_link_v6(table: &str) -> Vec<OnLink> {
 /// wider than the address's own `prefix`, as a home handing out addresses
 /// by DHCPv6 gives each a /128 and advertises its /64 as on-link. Only a
 /// route on the same interface that holds the address counts, so a VPN's
-/// routes to other networks never make them home; and none wider than a
-/// site's /48, nor a link-local or Tailscale one, as with `subnet_v6`.
+/// routes to other networks never make them home; none wider than a LAN's
+/// /64; and no link-local or Tailscale one, as with `subnet_v6`.
 fn on_link_of(ip: Ipv6Addr, prefix: u8, interface: &str, routes: &[OnLink]) -> Option<Subnet> {
     routes
         .iter()
         .filter(|route| {
             route.interface == interface
-                && route.prefix < prefix
+                && (64..prefix).contains(&route.prefix)
                 && Subnet { address: IpAddr::V6(route.network), prefix: route.prefix }.contains(IpAddr::V6(ip))
         })
         .map(|route| route.prefix)
@@ -197,18 +209,18 @@ fn is_bridge(name: &str) -> bool {
 }
 
 /// Whether `own` (not loopback, each with its prefix) are all a bridge
-/// network's, as a container's are: Docker's, from its default pools
-/// (172.16.0.0/12, and 192.168.0.0/16 cut into /20s, which a network it
-/// makes may take; pools an owner moves elsewhere aren't known), or,
-/// in Podman, its own (10.88.0.0/16, and 10.89.0.0/16 for networks it
-/// makes). A 192.168 network narrower than /20 is a home's, as a container
-/// on the home's network (macvlan) has.
+/// network's, as a container's are: Docker's, from its default bridge
+/// pools (172.16.0.0/12, and 192.168.0.0/16 cut into /20s, which a network
+/// it makes may take; pools an owner moves elsewhere aren't known), or, in
+/// Podman, its own (10.88.0.0/16, and 10.89.0.0/16 for networks it makes).
+/// A 192.168 network of another size is a home's, as a container on the
+/// home's network (the host's, or macvlan) has.
 fn bridged(own: &[(Ipv4Addr, u8)], podman: bool) -> bool {
     !own.is_empty()
         && own.iter().all(|&(ip, prefix)| {
             let [a, b, ..] = ip.octets();
             (a == 172 && (b & 0xf0) == 16)
-                || (a == 192 && b == 168 && prefix <= 20)
+                || (a == 192 && b == 168 && prefix == 20)
                 || (podman && a == 10 && (b == 88 || b == 89))
         })
 }
@@ -399,6 +411,7 @@ mod tests {
         assert!(bridged(&[at("192.168.16.2", 20)], false), "a network Docker made");
         assert!(bridged(&[at("172.18.0.2", 16), at("192.168.32.2", 20)], false), "two of them");
         assert!(!bridged(&[at("192.168.1.40", 24)], false), "the home's, by macvlan");
+        assert!(!bridged(&[at("172.17.0.1", 16), at("192.168.0.5", 16)], false), "the host's, a /16 home");
         assert!(!bridged(&[at("192.168.16.2", 20), at("192.168.1.40", 24)], false), "and both");
     }
 
@@ -441,7 +454,7 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         assert_eq!(on_link_of(dhcp, 64, "eth0", &routes), None, "no wider than the address's own");
         assert_eq!(on_link_of("2001:db8:9::10".parse().unwrap(), 128, "eth0", &routes), None, "not its network");
         assert_eq!(on_link_of("fe80::10".parse().unwrap(), 128, "eth0", &routes), None, "link-local");
-        assert_eq!(on_link_of(dhcp, 128, "eth0", &[route("2001:db8::", 32, "eth0")]), None, "wider than a site");
+        assert_eq!(on_link_of(dhcp, 128, "eth0", &[route("2001:db8::", 56, "eth0")]), None, "wider than a LAN");
     }
 
     #[test]
