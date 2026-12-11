@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (\n                       SELECT 1 FROM downloads WHERE file_id = ?1\n                           AND state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))\n                   RETURNING subtitles, turn_of AS \"turn_of?: Uuid\", IFNULL(bytes, 0) AS \"bytes!: i64\"",
+  "query": "DELETE FROM download_files WHERE id = ?1 AND NOT EXISTS (\n                       SELECT 1 FROM downloads WHERE file_id = ?1\n                           AND holds)\n                   RETURNING subtitles, turn_of AS \"turn_of?: Uuid\", IFNULL(bytes, 0) AS \"bytes!: i64\"",
   "describe": {
     "columns": [
       {
@@ -41,5 +41,5 @@
       null
     ]
   },
-  "hash": "021422a18a4e0c9b46c72a8afd1cf70d0a1c9853e1900c720df69b0f37bcdd55"
+  "hash": "68af2c2a698fc5f601bf46bd17c77a992e77312929c0c6c87f48333f93bed579"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE push_subscriptions SET seen = ?3, session_id = IFNULL(?4, session_id)\n             WHERE profile_id = ?1 AND device_id = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "0854a48247ed50d914e8ac3c9275e07be8b666d051cb85cd230d10770420a2aa"
+}

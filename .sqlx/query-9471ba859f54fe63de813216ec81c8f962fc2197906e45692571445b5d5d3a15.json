@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE downloads SET state = ?2,\n               ready = CASE WHEN ?2 = 'ready' THEN ?3 ELSE ready END,\n               ended = CASE WHEN ?2 = 'failed' THEN ?3 ELSE ended END,\n               error = CASE WHEN ?2 = 'failed' THEN ?4 ELSE error END\n           WHERE file_id = ?1 AND (state = 'converting' OR (state = 'queued' AND ?2 <> 'queued'))\n           RETURNING profile_id AS \"profile!: Uuid\", id AS \"id!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "downloads",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9471ba859f54fe63de813216ec81c8f962fc2197906e45692571445b5d5d3a15"
+}

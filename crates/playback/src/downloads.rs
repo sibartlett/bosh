@@ -56,8 +56,8 @@ use transcoder_api::{MediaInfo, StreamKind};
 use uuid::Uuid;
 
 use crate::history::PlayRow;
-use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::language;
+use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::sessions::Playback;
 
 pub use clear::Cleared;
@@ -2162,9 +2162,9 @@ fn plan(
 ) -> Result<FilePlan, DownloadError> {
     let copy: &CopyToPlay = match copy {
         Some(id) => work.copies.iter().find(|c| c.id == id).ok_or(DownloadError::NotFound)?,
-        None => chosen(work, ask.size, addressed)
-            .or(work.copies.first())
-            .ok_or(DownloadError::NotOffered("no_copy"))?,
+        None => {
+            chosen(work, ask.size, addressed).or(work.copies.first()).ok_or(DownloadError::NotOffered("no_copy"))?
+        }
     };
     if addressed.contains(&copy.id) {
         return Err(DownloadError::NotOffered("at_an_address"));

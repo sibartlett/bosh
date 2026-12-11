@@ -106,10 +106,12 @@ async fn a_download_holds_something_on_the_server_until_its_on_its_device_or_end
     let db = migrate(&dir.path().join("bosh.db")).await;
     let mut tx = db.write().await.unwrap();
     sqlx::query("INSERT INTO accounts (id, name, created) VALUES (x'01', 'sam', 0)").execute(&mut *tx).await.unwrap();
-    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (x'02', x'01', 'sam', 3, 1, 0)")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (x'02', x'01', 'sam', 3, 1, 0)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let states = ["queued", "converting", "ready", "collecting", "on_device", "waiting", "failed"];
     for (n, state) in states.into_iter().enumerate() {
         sqlx::query(

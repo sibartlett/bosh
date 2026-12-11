@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\" FROM download_files f WHERE f.kept IS NULL AND NOT EXISTS (\n                   SELECT 1 FROM downloads d WHERE d.file_id = f.id\n                       AND d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting'))",
+  "query": "SELECT f.id AS \"id!: Uuid\" FROM download_files f WHERE f.kept IS NULL AND NOT EXISTS (\n                   SELECT 1 FROM downloads d WHERE d.file_id = f.id\n                       AND d.holds)",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "b7a2aaeee8a536bbd1177872460b2109b6ef2bd81b3488d29a167e7555d3d79e"
+  "hash": "88a0dbf9e51af16e04e367e86af35189d58cbb1c16b9ebf02e16b6d4271196b2"
 }

@@ -438,7 +438,8 @@ impl Prober {
     /// when only through the read proxy, which comes with the first backend
     /// that needs it (integrations.md#locators-and-the-read-proxy).
     async fn input(&self, file: &ToProbe) -> Input {
-        let locator = match crate::transcoder::locate(&self.connections, file.connection, &file.root, &file.path).await {
+        let locator = match crate::transcoder::locate(&self.connections, file.connection, &file.root, &file.path).await
+        {
             Ok(locator) => locator,
             Err(Unlocated::Closed | Unlocated::Unusable) => return Input::NotNow,
             Err(Unlocated::Source(SourceError::NotFound | SourceError::Offline(_))) => return Input::NotNow,

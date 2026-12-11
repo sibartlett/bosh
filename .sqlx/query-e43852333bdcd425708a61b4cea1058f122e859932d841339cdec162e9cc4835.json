@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT IFNULL(SUM(IFNULL(d.bytes, f.bytes)), 0) AS \"bytes!: i64\"\n               FROM downloads d LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.account_id = ?1 AND d.profile_id != ?2 AND d.device_id = ?3\n                 AND (d.holds OR d.state = 'on_device'\n                      OR (d.state = 'failed' AND d.remove = 1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "bytes!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e43852333bdcd425708a61b4cea1058f122e859932d841339cdec162e9cc4835"
+}

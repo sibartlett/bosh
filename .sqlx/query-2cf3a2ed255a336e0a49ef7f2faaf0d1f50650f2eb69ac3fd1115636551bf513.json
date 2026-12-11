@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM download_devices WHERE (?1 IS NULL OR account_id = ?1) AND id IS NOT ?2\n             AND seen < ?4 AND (seen < ?3 OR (chosen IS NULL AND remove_watched = 0 AND app IS NULL))\n             AND NOT EXISTS (SELECT 1 FROM downloads d\n                 WHERE d.account_id = download_devices.account_id AND d.device_id = download_devices.id\n                   AND (d.holds OR download_devices.seen >= ?3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "2cf3a2ed255a336e0a49ef7f2faaf0d1f50650f2eb69ac3fd1115636551bf513"
+}

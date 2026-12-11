@@ -60,7 +60,6 @@ fn bound_to(id: Uuid, name: &str) -> Vec<u8> {
     aad
 }
 
-
 /// A secret couldn't be opened: it was sealed with another `secret.key`, or
 /// it was changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

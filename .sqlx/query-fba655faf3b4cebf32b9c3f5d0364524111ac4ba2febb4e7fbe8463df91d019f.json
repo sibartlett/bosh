@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", r.title AS \"show?: String\",\n                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS \"device?: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"device_name?: String\", v.seen AS \"device_seen?: i64\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               WHERE d.state IN ('queued', 'converting', 'ready', 'collecting', 'waiting')\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.profile_id AS \"profile!: Uuid\", d.work_id AS \"work!: Uuid\",\n                      IFNULL(w.title, '') AS \"title!: String\", r.title AS \"show?: String\",\n                      d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS \"device?: Uuid\",\n                      IFNULL(v.chosen, v.name) AS \"device_name?: String\", v.seen AS \"device_seen?: i64\",\n                      f.progress AS \"progress?: f64\", f.bytes AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'\n               LEFT JOIN download_files f ON f.id = d.file_id\n               LEFT JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id\n               WHERE d.holds\n                 AND d.profile_id IN (SELECT unhex(value) FROM json_each(?1))\n               ORDER BY d.asked, d.id\n               LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -180,5 +180,5 @@
       true
     ]
   },
-  "hash": "857f3235389e50c7a0d678b9596884ec9aef26460bfe7b4bec2db4e4f040f5db"
+  "hash": "fba655faf3b4cebf32b9c3f5d0364524111ac4ba2febb4e7fbe8463df91d019f"
 }
