@@ -330,7 +330,8 @@ async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested_to_the_owner_comin
     // Another's request through it isn't noticed for the run: the prefix
     // may be a hosting provider's, shared with strangers.
     let server = server_on(None, Some(home.clone())).await;
-    server.send("admin", "2001:db8:1::5", Method::GET, list, None).await;
+    let (_, body) = server.send("admin", "2001:db8:1::5", Method::GET, list, None).await;
+    assert_eq!(body["suggested"], Value::Null, "the owner's alone");
     let (_, body) = server.send("owner", "2001:db8:2::9", Method::GET, list, None).await;
     assert_eq!(body["suggested"], Value::Null, "nothing noticed");
     // Off the home's prefix, a public peer is never suggested.

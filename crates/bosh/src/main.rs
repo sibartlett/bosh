@@ -723,7 +723,8 @@ fn run_once(
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
         let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
         let mut tuned = tokio::spawn(tuning.clone().run(playback_stopping.clone()));
-        // A supplied country list is read again when it changes.
+        // A supplied country list is read again when it changes, and the
+        // server's networks each minute.
         tokio::spawn(places.clone().watch(playback_stopping.clone()));
         let mut recorded = tokio::spawn(recordings.clone().run(playback_stopping.clone()));
         // Background work waits for quiet hours, and while anyone watches

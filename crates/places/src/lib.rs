@@ -421,9 +421,15 @@ impl Places {
         if let Some(home) = &self.inner.fixed_home {
             return home.clone();
         }
-        let kept = self.inner.home.read().unwrap_or_else(PoisonError::into_inner).clone();
-        let Some((at, home)) = kept else { return self.read_home() };
-        if self.inner.context.clock().elapsed().saturating_sub(at) >= HOME_KEPT {
+        self.home_kept_for(HOME_KEPT)
+    }
+
+    /// The server's networks, read again in the background when they're
+    /// `kept` old.
+    fn home_kept_for(&self, kept: Duration) -> Arc<Home> {
+        let read = self.inner.home.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let Some((at, home)) = read else { return self.read_home() };
+        if self.inner.context.clock().elapsed().saturating_sub(at) >= kept {
             self.read_home_again();
         }
         home
@@ -653,8 +659,8 @@ impl Places {
     }
 
     /// Reads a supplied file again when it changes, and the server's
-    /// networks once they're a minute old, so an idle server's first
-    /// request isn't told by old ones; until `stopping`.
+    /// networks so they're never more than a minute old, so an idle
+    /// server's first request isn't told by old ones; until `stopping`.
     pub async fn watch(self, mut stopping: tokio::sync::watch::Receiver<bool>) {
         loop {
             tokio::select! {
@@ -664,8 +670,11 @@ impl Places {
             if *stopping.borrow() {
                 return;
             }
-            // Starts the read in the background when they're stale.
-            let _ = self.home();
+            // Read again by the time they're a minute old, a tick early,
+            // as the next tick may come past it.
+            if self.inner.fixed_home.is_none() {
+                let _ = self.home_kept_for(HOME_KEPT.saturating_sub(FILE_CHECK_EVERY));
+            }
             self.check_file().await;
         }
     }
