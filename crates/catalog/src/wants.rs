@@ -244,7 +244,7 @@ impl Catalog {
 
     /// Of `works`, those `profile` has watched.
     pub async fn watched_of(&self, profile: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
-        let ids = crate::played::as_json(works);
+        let ids = crate::ids_json(works);
         let rows = sqlx::query_scalar!(
             r#"SELECT work_id AS "w!: Uuid" FROM work_states
                WHERE profile_id = ?1 AND watched = 1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,

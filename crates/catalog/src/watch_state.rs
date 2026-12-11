@@ -33,7 +33,7 @@ use std::time::Duration;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
-use crate::played::as_json;
+use crate::ids_json;
 use crate::ranks::ProfileAccess;
 use crate::{Access, Catalog, CatalogError, ShowCounts, WatchStatus};
 
@@ -282,7 +282,7 @@ impl Catalog {
             let Some(last) = shows.last().copied() else { break };
             let more = shows.len() < candidates.len()
                 || i64::try_from(candidates.len()).unwrap_or(i64::MAX) >= SHOWS_PER_WRITE;
-            let wanted = as_json(&shows);
+            let wanted = ids_json(&shows);
             let mut tx = self.db.write().await?;
             // What a reader would have used, to tell what changes.
             let before = if everything {
@@ -515,7 +515,7 @@ async fn show_watch_in(
     shows: &[Uuid],
     today: i64,
 ) -> Result<HashMap<Uuid, ShowWatch>, CatalogError> {
-    let wanted = as_json(shows);
+    let wanted = ids_json(shows);
     let (libraries, rules) = (access.libraries_json(), access.rules_json());
     Ok(sqlx::query!(
         r#"WITH watch_shows AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),

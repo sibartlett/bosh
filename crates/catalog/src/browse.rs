@@ -171,7 +171,7 @@ impl Catalog {
         access: &Access,
         works: &[Uuid],
     ) -> Result<HashMap<Uuid, WorkSummary>, CatalogError> {
-        let wanted = crate::played::as_json(works);
+        let wanted = crate::ids_json(works);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let mut found: HashMap<Uuid, WorkSummary> = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year,
@@ -228,7 +228,7 @@ impl Catalog {
             return Ok(());
         }
         let ids: Vec<Uuid> = shows.iter().map(|w| w.id).collect();
-        let (wanted, libraries) = (crate::played::as_json(&ids), access.libraries_json());
+        let (wanted, libraries) = (crate::ids_json(&ids), access.libraries_json());
         let rules = Some(rules);
         let counts: HashMap<Uuid, (i64, i64)> = sqlx::query!(
             r#"SELECT v.root_id AS "show!: Uuid", SUM(v.copies > 0) AS "copies!: i64",

@@ -218,7 +218,7 @@ impl Catalog {
 
     /// How many works `access` sees each of `people` is credited in.
     pub async fn people_counts(&self, access: &Access, people: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        let wanted = crate::played::as_json(people);
+        let wanted = crate::ids_json(people);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
             r#"SELECT c.person_id AS "person!: Uuid", COUNT(DISTINCT c.work_id) AS "works!: i64"

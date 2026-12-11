@@ -32,7 +32,7 @@ use url::Url;
 
 pub use integrations::Locator;
 pub use names::{is_divider, local_file, quality_in};
-pub use origin::{Origin, origin, web_address};
+pub use origin::{Origin, listed_address, origin, web_address};
 
 /// The longest name, number or group kept, in characters.
 pub const NAME_AT_MOST: usize = 200;
@@ -52,6 +52,9 @@ pub const PLAYLIST_AT_MOST: usize = 64 * 1024 * 1024;
 pub const GUIDE_AT_MOST: u64 = 512 * 1024 * 1024;
 /// The most feeds read from one provider (live.md#limits).
 pub const FEEDS_AT_MOST: usize = 50_000;
+/// The longest web address a provider lists that's kept, a channel's, a
+/// picture's or a guide's a playlist names, in bytes (live.md#limits).
+pub const ADDRESS_AT_MOST: usize = 4096;
 /// The largest logo or program picture fetched.
 pub const PICTURE_AT_MOST: usize = 1024 * 1024;
 

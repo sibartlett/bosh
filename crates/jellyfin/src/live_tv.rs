@@ -1550,7 +1550,7 @@ async fn open(
         tracing::error!("a profile's limits can't be read for its streams: {err}");
         NotOpened::Err(JfError::Internal)
     })?;
-    let streams = usize::try_from(effective.playing.streams).unwrap_or(usize::MAX);
+    let streams = effective.playing.streams_at_once();
     let watch = Watch {
         viewer: Viewer {
             account: token.account,

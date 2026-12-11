@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
-use crate::watched::{failed, from_undo, undo};
+use crate::watched::{failed, from_undo, undo, undo_unreadable};
 use crate::works::internal;
 
 /// Episodes one mark, and so one Undo, may cover: more than any show has,
@@ -75,8 +75,8 @@ pub(crate) struct EpisodesMarked {
     request_body = EpisodesChange,
     responses(
         (status = 200, description = "Marked", body = EpisodesMarked),
-        (status = 400, description = "The body isn't a mark, its `restore` can't be read, or it covers too many episodes", body = ApiError),
-        (status = 422, description = "The `restore` is out of date, or doesn't name what it would put back", body = ApiError),
+        (status = 400, description = "The body isn't a mark, or it covers too many episodes", body = ApiError),
+        (status = 422, description = "The `restore` can't be read, is out of date, or doesn't name what it would put back", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such show", body = ApiError),
     ),
@@ -110,8 +110,8 @@ pub(crate) async fn mark_show(
     request_body = EpisodesChange,
     responses(
         (status = 200, description = "Marked", body = EpisodesMarked),
-        (status = 400, description = "The body isn't a mark, its `restore` can't be read, or it covers too many episodes", body = ApiError),
-        (status = 422, description = "The `restore` is out of date, or doesn't name what it would put back", body = ApiError),
+        (status = 400, description = "The body isn't a mark, or it covers too many episodes", body = ApiError),
+        (status = 422, description = "The `restore` can't be read, is out of date, or doesn't name what it would put back", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such show or season", body = ApiError),
     ),
@@ -167,7 +167,7 @@ async fn mark(
         }
         Some(token) => {
             let Some(restores) = from_token(token) else {
-                return ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
+                return undo_unreadable();
             };
             // Only episodes of the show (and season) it sees.
             let seen: HashSet<Uuid> = match state.catalog.show_episodes(access, viewer.profile, show).await {

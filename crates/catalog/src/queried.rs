@@ -16,7 +16,7 @@ use sqlx::sqlite::{Sqlite, SqliteTypeInfo, SqliteValueRef};
 use sqlx::{Decode, TypeInfo, ValueRef};
 use uuid::Uuid;
 
-use crate::played::as_json;
+use crate::ids_json;
 use crate::{Access, Catalog, CatalogError};
 
 /// The most works one query answers with.
@@ -310,7 +310,7 @@ impl Catalog {
     /// id, for the caller to shuffle.
     pub async fn query_works(&self, access: &Access, query: &WorksQuery) -> Result<QueriedPage, CatalogError> {
         let kinds = serde_json::Value::from(query.kinds.clone()).to_string();
-        let scope = query.libraries.as_deref().map(as_json);
+        let scope = query.libraries.as_deref().map(ids_json);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let people = (!query.people.is_empty()).then(|| {
             serde_json::Value::Array(
@@ -329,8 +329,8 @@ impl Catalog {
         let ratings = list_json(&query.ratings);
         let audio = list_json(&query.audio_languages);
         let subtitles = list_json(&query.subtitle_languages);
-        let except = (!query.except.is_empty()).then(|| as_json(&query.except));
-        let only = query.only.as_deref().map(as_json);
+        let except = (!query.except.is_empty()).then(|| ids_json(&query.except));
+        let only = query.only.as_deref().map(ids_json);
         // Each word of the search starting a word of a name, by FTS5.
         let words = query.search.as_deref().map(crate::search::fold).unwrap_or_default();
         let matching = (!words.is_empty())
@@ -679,7 +679,7 @@ watch AS MATERIALIZED (
         libraries: Option<&[Uuid]>,
     ) -> Result<QueryFilters, CatalogError> {
         let kinds = serde_json::Value::from(kinds.to_vec()).to_string();
-        let scope = libraries.map(as_json);
+        let scope = libraries.map(ids_json);
         let (seen, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"WITH found AS (
@@ -861,7 +861,7 @@ watch AS MATERIALIZED (
     /// The tagline, audience rating and studios of `works`, by id; a work
     /// with none of them is left out.
     pub async fn work_details(&self, works: &[Uuid]) -> Result<HashMap<Uuid, WorkDetails>, CatalogError> {
-        let wanted = as_json(works);
+        let wanted = ids_json(works);
         let mut read = self.db.read().begin().await?;
         let mut found: HashMap<Uuid, WorkDetails> = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", tagline, audience_rating FROM works

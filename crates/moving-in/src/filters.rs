@@ -690,13 +690,14 @@ fn date_condition(part: &str, ours: &str, op: Op, value: &str, any: bool) -> Res
 }
 
 /// A day as `YYYY-MM-DD`, from Plex's: the same, or seconds since 1970.
+/// One that isn't a day (the 31st of February), or isn't between 1800
+/// and 3000, isn't kept.
 fn day_of(value: &str) -> Option<String> {
     let value = value.trim();
     if value.len() == 10 && value.as_bytes()[4] == b'-' && value.as_bytes()[7] == b'-' {
-        let (y, m, d) =
-            (value[..4].parse::<i32>().ok()?, value[5..7].parse::<u8>().ok()?, value[8..].parse::<u8>().ok()?);
-        return ((1..=12).contains(&m) && (1..=31).contains(&d) && (1800..=3000).contains(&y))
-            .then(|| value.to_owned());
+        // As the catalog checks a rule's.
+        context::time::day_number(value)?;
+        return ("1800".."3001").contains(&&value[..4]).then(|| value.to_owned());
     }
     let days = value.parse::<i64>().ok()?.div_euclid(86_400);
     let date = context::time::date_of(days);
@@ -778,7 +779,9 @@ mod tests {
     fn days_are_read_from_seconds() {
         assert_eq!(day_of("0").as_deref(), Some("1970-01-01"));
         assert_eq!(day_of("1700000000").as_deref(), Some("2023-11-14"));
-        assert_eq!(day_of("2024-02-30").as_deref(), Some("2024-02-30"), "the catalog checks the day");
+        assert_eq!(day_of("2024-02-29").as_deref(), Some("2024-02-29"));
+        assert_eq!(day_of("2024-02-30"), None, "not a day");
+        assert_eq!(day_of("2023-13-01"), None);
         assert_eq!(day_of("soon"), None);
     }
 

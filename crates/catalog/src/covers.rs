@@ -259,7 +259,7 @@ pub(crate) fn composed(works: Vec<Uuid>, posters: &HashMap<Uuid, Picture>) -> Op
 impl Catalog {
     /// Each of `collections`' chosen artwork, and what Plex brought.
     pub async fn collection_art(&self, collections: &[Uuid]) -> Result<HashMap<Uuid, CollectionArt>, CatalogError> {
-        let ids = crate::played::as_json(collections);
+        let ids = crate::ids_json(collections);
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", poster_choice, backdrop_choice, plex_poster, plex_backdrop FROM collections
                WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,

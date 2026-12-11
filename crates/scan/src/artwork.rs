@@ -352,20 +352,18 @@ impl metadata::blobs::Repair for BlobRepair {
                     return false;
                 }
             };
-            // A provider's picture is chosen meanwhile, and may need
-            // fetching too. Either not queued, it's tried again.
-            let mut queued = true;
+            // Queued now to be quick; should that fail, the schedules
+            // catch up: pictures not fetched are looked for every few
+            // minutes, and the catalog made the locations' walks due.
             if missing.works > 0
                 && let Err(err) = metadata::artwork::queue(&self.jobs, jobs::Class::New).await
             {
                 tracing::warn!("fetching pictures can't be queued: {err}");
-                queued = false;
             }
             if let Err(err) = crate::queue(&self.jobs, &missing.to_scan, jobs::Class::New).await {
                 tracing::warn!("scans can't be queued: {err}");
-                queued = false;
             }
-            queued
+            true
         })
     }
 }

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::played::as_json;
+use crate::ids_json;
 use crate::{Catalog, CatalogError, next_seq};
 
 /// The marker kinds moving in brings (playback.md#progress-and-markers).
@@ -36,7 +36,7 @@ impl Catalog {
     pub async fn work_parents(&self, works: &[Uuid]) -> Result<HashMap<Uuid, (Option<Uuid>, Uuid)>, CatalogError> {
         let mut out = HashMap::new();
         for chunk in works.chunks(500) {
-            let ids = as_json(chunk);
+            let ids = ids_json(chunk);
             let rows = sqlx::query!(
                 r#"SELECT id AS "id!: Uuid", parent_id AS "parent: Uuid", root_id AS "root!: Uuid" FROM works
                    WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
@@ -54,7 +54,7 @@ impl Catalog {
     pub async fn works_in_library(&self, library: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
         let mut out = HashSet::new();
         for chunk in works.chunks(500) {
-            let ids = as_json(chunk);
+            let ids = ids_json(chunk);
             let rows = sqlx::query_scalar!(
                 r#"SELECT DISTINCT lw.work_id AS "w!: Uuid" FROM library_works lw JOIN works w ON w.id = lw.work_id
                    WHERE lw.library_id = ?1 AND w.kind IN ('movie', 'show', 'episode')

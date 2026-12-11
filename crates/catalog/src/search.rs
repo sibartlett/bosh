@@ -643,7 +643,7 @@ impl Catalog {
         profile: Uuid,
         access: &Access,
     ) -> Result<Vec<NameRow>, CatalogError> {
-        let wanted = Value::Array(ids.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let wanted = crate::ids_json(ids);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query_as!(
             NameRow,

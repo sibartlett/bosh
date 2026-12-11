@@ -815,7 +815,7 @@ impl Reader {
             Ok(effective) => effective.access,
             Err(err) => {
                 tracing::warn!("the events stream can't read a profile's limits: {err}");
-                catalog::Access::new(Some(Vec::new()), Vec::new())
+                catalog::Access::nothing()
             }
         })
     }
@@ -1065,7 +1065,7 @@ mod tests {
         );
         let kids = Uuid::from_u128(7);
         let only_kids = catalog::Access::new(Some(vec![kids]), Vec::new());
-        let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+        let none = catalog::Access::nothing();
         assert!(Audience::Library(kids).includes(&alex, Some(&only_kids)));
         assert!(!Audience::Library(kids).includes(&alex, Some(&none)), "a library a profile doesn't see");
         assert!(Audience::Library(kids).includes(&sam, Some(&none)), "an administrator sees every library");
@@ -1085,7 +1085,7 @@ mod tests {
         let (sam, alex) = (viewer(true), Viewer { profile: Uuid::from_u128(3), ..viewer(false) });
         let (kids, films) = (Uuid::from_u128(7), Uuid::from_u128(8));
         let only_kids = catalog::Access::new(Some(vec![kids]), Vec::new());
-        let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+        let none = catalog::Access::nothing();
         assert!(Event::works_changed(&[], false).is_none(), "nothing to tell");
 
         let both = Event::works_changed(&[kids, films], false).unwrap();

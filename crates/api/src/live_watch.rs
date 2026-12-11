@@ -351,7 +351,7 @@ pub(crate) async fn watch(
     // Its channels and plays count together against its streams, but the
     // film on the device, which this ends.
     let effective = take!(crate::profile_limits::effective(&state, &caller).await);
-    let streams = usize::try_from(effective.playing.streams).unwrap_or(usize::MAX);
+    let streams = effective.playing.streams_at_once();
     if let Err(err) = tuning.fits(caller.profile, body.device, streams) {
         return tune_error(err, &caller);
     }

@@ -4,7 +4,7 @@
 
 use std::time::SystemTime;
 
-use jiff::civil::{Date, DateTime};
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 
@@ -32,6 +32,18 @@ pub fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
     Some(days_of(civil_date(year, month, day)?))
 }
 
+/// The days from 1970-01-01 to a `YYYY-MM-DD` date, `None` when it isn't
+/// one (written otherwise, or the 31st of February).
+pub fn day_number(date: &str) -> Option<i64> {
+    let bytes = date.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let number =
+        |range: std::ops::Range<usize>| date.get(range).filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?.parse().ok();
+    days_from_civil(number(0..4)?, number(5..7)?, number(8..10)?)
+}
+
 /// The date `days` after 1970-01-01, as `YYYY-MM-DD`.
 pub fn date(days: i64) -> String {
     let date = date_of(days);
@@ -41,11 +53,15 @@ pub fn date(days: i64) -> String {
 /// A time of day on a date in UTC, as milliseconds since 1970; `None` when
 /// the date isn't one or the time is past its day's (hour 24, minute 60;
 /// `jiff` has no leap seconds).
+///
+/// Counted from the date's days, so every hour of `jiff`'s years is one
+/// (its timestamps stop short of 9999-12-31's last hours).
 pub fn utc_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> Option<i64> {
-    let small = |n: i64| i8::try_from(n).ok();
-    let time = jiff::civil::Time::new(small(hour)?, small(minute)?, small(second)?, 0).ok()?;
-    let at = TimeZone::UTC.to_timestamp(DateTime::from_parts(civil_date(year, month, day)?, time)).ok()?;
-    Some(at.as_millisecond())
+    if !((0..24).contains(&hour) && (0..60).contains(&minute) && (0..60).contains(&second)) {
+        return None;
+    }
+    let days = days_from_civil(year, month, day)?;
+    Some((days * DAY_SECS + hour * 3600 + minute * 60 + second) * 1000)
 }
 
 fn civil_date(year: i64, month: i64, day: i64) -> Option<Date> {
@@ -55,28 +71,31 @@ fn civil_date(year: i64, month: i64, day: i64) -> Option<Date> {
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC, to the second:
 /// `2026-11-22T19:04:11Z`.
 pub fn rfc3339(ms: i64) -> String {
-    stamp(ms, "")
+    stamp(ms, false)
 }
 
 /// `ms` milliseconds since 1970 as RFC 3339 in UTC with seven digits of
 /// fractions, as .NET writes times: `2026-11-22T19:04:11.1230000Z`.
 pub fn rfc3339_ticks(ms: i64) -> String {
-    stamp(ms, &format!(".{:07}", ms.rem_euclid(1000) * 10_000))
+    stamp(ms, true)
 }
 
-/// `ms` as RFC 3339, `fraction` after its seconds; past the years `jiff`
-/// takes, its first or last second.
-fn stamp(ms: i64, fraction: &str) -> String {
-    let at = Timestamp::from_millisecond(ms).unwrap_or(if ms < 0 { Timestamp::MIN } else { Timestamp::MAX });
-    let t = TimeZone::UTC.to_datetime(at);
+/// `ms` as RFC 3339, with its `ticks` of fractions or none; past the
+/// years `jiff` takes, its first or last millisecond.
+fn stamp(ms: i64, ticks: bool) -> String {
+    const DAY_MS: i64 = DAY_SECS * 1000;
+    let ms = ms.clamp(days_of(Date::MIN) * DAY_MS, (days_of(Date::MAX) + 1) * DAY_MS - 1);
+    let date = date_of(ms.div_euclid(DAY_MS));
+    let secs = ms.rem_euclid(DAY_MS) / 1000;
+    let fraction = if ticks { format!(".{:07}", ms.rem_euclid(1000) * 10_000) } else { String::new() };
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{fraction}Z",
-        t.year(),
-        t.month(),
-        t.day(),
-        t.hour(),
-        t.minute(),
-        t.second()
+        date.year(),
+        date.month(),
+        date.day(),
+        secs / 3600,
+        secs / 60 % 60,
+        secs % 60
     )
 }
 
@@ -114,6 +133,11 @@ mod tests {
         assert_eq!(days_from_civil(2026, 0, 1), None);
         assert_eq!(days_from_civil(2026, 4, 31), None);
         assert_eq!(days_from_civil(40_000, 1, 1), None);
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_number("2024-02-29"), Some(19_782));
+        for bad in ["2023-02-29", "2024-13-01", "2024-1-01", "+024-01-01", "2024/01/01", ""] {
+            assert_eq!(day_number(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -125,6 +149,9 @@ mod tests {
         assert_eq!(utc_ms(2026, 11, 26, 23, 59, 60), None);
         assert_eq!(utc_ms(2026, 11, 26, -1, 0, 0), None);
         assert_eq!(utc_ms(2026, 2, 30, 0, 0, 0), None);
+        // Every hour of the calendar's first and last days.
+        assert_eq!(utc_ms(9999, 12, 31, 23, 59, 59).map(rfc3339).as_deref(), Some("9999-12-31T23:59:59Z"));
+        assert_eq!(utc_ms(-9999, 1, 1, 0, 0, 0).map(rfc3339).as_deref(), Some("-9999-01-01T00:00:00Z"));
     }
 
     #[test]
@@ -135,6 +162,10 @@ mod tests {
         assert_eq!(rfc3339(-1000), "1969-12-31T23:59:59Z");
         assert_eq!(rfc3339_ticks(1_795_000_000_123), "2026-11-18T11:06:40.1230000Z");
         assert_eq!(rfc3339_ticks(-1), "1969-12-31T23:59:59.9990000Z");
+        assert_eq!(rfc3339(i64::MAX), "9999-12-31T23:59:59Z");
+        assert_eq!(rfc3339(i64::MIN), "-9999-01-01T00:00:00Z");
+        assert_eq!(rfc3339_ticks(i64::MAX), "9999-12-31T23:59:59.9990000Z");
+        assert_eq!(rfc3339_ticks(i64::MIN), "-9999-01-01T00:00:00.0000000Z");
     }
 
     #[test]

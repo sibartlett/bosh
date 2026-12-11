@@ -157,6 +157,11 @@ impl Access {
         Self::default()
     }
 
+    /// No library: nothing is seen.
+    pub fn nothing() -> Self {
+        Self { libraries: Some(Vec::new()), rules: Vec::new() }
+    }
+
     /// `libraries` (`None` for all) and `rules`, each of which must allow a
     /// work for it to be seen.
     pub fn new(libraries: Option<Vec<Uuid>>, rules: Vec<Rule>) -> Self {
@@ -220,7 +225,7 @@ impl Access {
 
     /// The libraries, bound to a query: NULL for every library.
     pub(crate) fn libraries_json(&self) -> Option<String> {
-        self.libraries.as_deref().map(crate::played::as_json)
+        self.libraries.as_deref().map(crate::ids_json)
     }
 
     /// The rules, bound to a query: NULL for none.
@@ -305,7 +310,7 @@ mod tests {
         assert!(Access::new(None, vec![rule(None, true, &[], &["Family"], false)]).is_everything());
         // "Only" with no labels is no "only".
         assert!(Access::new(None, vec![rule(None, false, &[], &[], true)]).is_everything());
-        assert!(!Access::new(Some(vec![]), vec![]).is_everything());
+        assert!(!Access::nothing().is_everything());
     }
 
     #[test]

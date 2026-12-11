@@ -465,7 +465,7 @@ impl Catalog {
         if files.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = crate::played::as_json(files);
+        let ids = crate::ids_json(files);
         let rows = sqlx::query!(
             r#"SELECT f.id AS "file!: Uuid", p.fingerprint AS "fingerprint!: Vec<u8>", p.size, p.made,
                       p.width AS "width!: i64", p.height AS "height!: i64", p.interval_ms AS "interval_ms!: i64",
@@ -504,7 +504,7 @@ impl Catalog {
         if files.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = crate::played::as_json(files);
+        let ids = crate::ids_json(files);
         let rows = sqlx::query!(
             r#"SELECT f.id AS "file!: Uuid", l.id AS "location!: Uuid", l.connection_id AS "connection!: Uuid",
                       l.root, f.strm_address IS NOT NULL AS "strm!: bool", lib.id AS "library!: Uuid",
@@ -562,7 +562,7 @@ impl Catalog {
     /// can't have them: not folders the transcoder reads) left out.
     pub async fn preview_counts(&self, version: u32, without: &[Uuid]) -> Result<PreviewCounts, CatalogError> {
         let version = i64::from(version);
-        let without = crate::played::as_json(without);
+        let without = crate::ids_json(without);
         let row = sqlx::query!(
             r#"SELECT COUNT(*) AS "files!: i64",
                       COALESCE(SUM(p.error_code IS NULL AND p.sheets > 0), 0) AS "made!: i64",
@@ -994,7 +994,7 @@ impl Catalog {
         if files.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = crate::played::as_json(files);
+        let ids = crate::ids_json(files);
         let rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", f.path AS "path!", lib.name AS "library!",
                       (SELECT CASE WHEN s.title IS NOT NULL THEN s.title || ': ' || w.title

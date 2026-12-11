@@ -549,16 +549,7 @@ fn check(field: &str, edit: &Edit) -> Result<(&'static str, Edit), CatalogError>
 
 /// A `YYYY-MM-DD` date that's on a calendar.
 fn is_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return false;
-    }
-    let num =
-        |r: std::ops::Range<usize>| s.get(r).filter(|p| p.bytes().all(|c| c.is_ascii_digit()))?.parse::<i64>().ok();
-    let (Some(year), Some(month), Some(day)) = (num(0..4), num(5..7), num(8..10)) else {
-        return false;
-    };
-    (1000..=9999).contains(&year) && context::time::days_from_civil(year, month, day).is_some()
+    context::time::day_number(s).is_some() && &s[..4] >= "1000"
 }
 
 async fn fields_of(

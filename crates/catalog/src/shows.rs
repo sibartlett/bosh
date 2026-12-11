@@ -660,7 +660,7 @@ pub(crate) async fn follow_copy(
         .fetch_one(&mut **tx)
         .await?;
     let others: Vec<Uuid> = others.iter().copied().filter(|w| *w != main.work).collect();
-    let others_json = crate::played::as_json(&others);
+    let others_json = crate::ids_json(&others);
     sqlx::query!(
         "DELETE FROM copies WHERE part_of = ?1 AND work_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
         copy,
@@ -838,7 +838,7 @@ pub(crate) async fn tree_availability(
         .await?;
     }
     crate::scanned::stamp_added(tx, work).await?;
-    let libraries = crate::played::as_json(&rows.iter().map(|r| r.library).collect::<Vec<_>>());
+    let libraries = crate::ids_json(&rows.iter().map(|r| r.library).collect::<Vec<_>>());
     sqlx::query!(
         "DELETE FROM library_works WHERE work_id = ?1 AND library_id NOT IN (SELECT unhex(value) FROM json_each(?2))",
         work,
@@ -1037,7 +1037,7 @@ impl Catalog {
         // Episodes the provider doesn't list with nothing here (no copy,
         // nobody's place or history in them) go: those a show merged in
         // brought from its own provider's listing.
-        let kept = crate::played::as_json(&touched);
+        let kept = crate::ids_json(&touched);
         let unlisted = sqlx::query_scalar!(
             r#"SELECT e.id AS "id!: Uuid" FROM works e
                WHERE e.root_id = ?1 AND e.kind = 'episode'

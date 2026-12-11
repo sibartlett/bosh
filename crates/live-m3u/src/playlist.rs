@@ -15,7 +15,7 @@
 
 use std::collections::HashSet;
 
-use live_api::{FEEDS_AT_MOST, FeedId, NAME_AT_MOST, bounded};
+use live_api::{FEEDS_AT_MOST, FeedId, NAME_AT_MOST, bounded, listed_address};
 use sha2::{Digest, Sha256};
 use url::Url;
 
@@ -73,7 +73,7 @@ pub fn parse(text: &str) -> Playlist {
             playlist.guide = ["url-tvg", "x-tvg-url", "tvg-url"]
                 .iter()
                 .filter_map(|k| attr(&attrs, k))
-                .find_map(|urls| urls.split(',').find_map(web_address));
+                .find_map(|urls| urls.split(',').find_map(listed_address));
         } else if let Some(info) = line.strip_prefix("#EXTINF:") {
             pending = Some(extinf(info));
         } else if let Some(group) = line.strip_prefix("#EXTGRP:") {
@@ -118,7 +118,7 @@ pub fn parse(text: &str) -> Playlist {
                 name,
                 number: entry.number,
                 group: entry.group,
-                logo: entry.logo.as_deref().and_then(web_address),
+                logo: entry.logo.as_deref().and_then(listed_address),
                 guide_id: entry.guide_id,
                 url,
                 user_agent: entry.user_agent,
@@ -140,15 +140,10 @@ fn user_agent(text: &str) -> Option<String> {
     (!text.is_empty() && text.len() <= 200 && text.bytes().all(|b| (0x20..0x7f).contains(&b))).then(|| text.to_owned())
 }
 
-/// A web address ([`live_api::web_address`]) of at most 4096 bytes.
-fn web_address(text: &str) -> Option<Url> {
-    live_api::web_address(text).filter(|url| url.as_str().len() <= 4096)
-}
-
 /// A channel's stream: a web address, and not one of the films or series
 /// Xtream playlists list too.
 fn channel_address(text: &str) -> Option<Url> {
-    let url = web_address(text)?;
+    let url = listed_address(text)?;
     let path = url.path().to_ascii_lowercase();
     let film = path.contains("/movie/")
         || path.contains("/series/")

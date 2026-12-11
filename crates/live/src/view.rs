@@ -22,13 +22,9 @@ pub struct Seeing {
 }
 
 impl Seeing {
-    /// The groups as SQLite's `hex()` writes their ids, as JSON, for
-    /// `json_each`; `None` for every group.
+    /// The groups as JSON ([`catalog::ids_json`]); `None` for every group.
     pub(crate) fn groups_json(&self) -> Option<String> {
-        self.groups.as_ref().map(|groups| {
-            let hex: Vec<String> = groups.iter().map(|g| g.simple().to_string().to_uppercase()).collect();
-            serde_json::to_string(&hex).unwrap_or_else(|_| "[]".into())
-        })
+        self.groups.as_ref().map(catalog::ids_json)
     }
 
     pub(crate) fn sees(&self, group: Option<Uuid>) -> bool {
@@ -267,7 +263,7 @@ impl Live {
                           AS "favorite!: bool"
                FROM live_channels c
                WHERE c.shown = 1
-                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR c.group_id = ?3)
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
@@ -299,7 +295,7 @@ impl Live {
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM live_channels c
                WHERE c.shown = 1
-                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR c.group_id = ?3)
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))

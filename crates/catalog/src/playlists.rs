@@ -322,7 +322,7 @@ impl Catalog {
             return Err(invalid("works", "catalog.playlists.smart"));
         }
         let before = entries_in_order(&mut tx, id).await?;
-        let ids = crate::played::as_json(replaced);
+        let ids = crate::ids_json(replaced);
         sqlx::query!(
             "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND id IN (SELECT unhex(value) FROM json_each(?2))",
             id,
@@ -374,7 +374,7 @@ impl Catalog {
         if !there {
             return Ok(None);
         }
-        let ids = crate::played::as_json(entries);
+        let ids = crate::ids_json(entries);
         let removed = sqlx::query!(
             "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND id IN (SELECT unhex(value) FROM json_each(?2))",
             id,

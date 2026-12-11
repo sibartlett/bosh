@@ -58,15 +58,6 @@ pub(crate) async fn viewer_and_access(
     Ok((viewer, effective.access))
 }
 
-/// What `effective` allows in playing, as playback takes it.
-pub(crate) fn play_limits(effective: Effective) -> playback::PlayLimits {
-    playback::PlayLimits {
-        access: effective.access,
-        streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
-        conversion: effective.playing.conversion,
-    }
-}
-
 /// What `access` lets a profile see, as a short fingerprint: its libraries
 /// and its rules of ages and labels (its own within its main profile's).
 /// Any change to what it may see changes it, so a client that kept screens
@@ -1057,7 +1048,7 @@ mod tests {
         let both = fingerprint(&Access::new(Some(vec![a, b]), vec![]));
         assert!(all != one && one != both && all != both);
         assert_eq!(both, fingerprint(&Access::new(Some(vec![b, a]), vec![])), "the libraries' order says nothing");
-        assert_ne!(fingerprint(&Access::new(Some(vec![]), vec![])), all, "no library isn't every library");
+        assert_ne!(fingerprint(&Access::nothing()), all, "no library isn't every library");
 
         let twelve = fingerprint(&Access::new(None, vec![rule(Some(12), &[])]));
         assert_ne!(twelve, all);

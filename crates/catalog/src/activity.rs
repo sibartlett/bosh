@@ -29,7 +29,7 @@ pub struct ActivityWork {
 impl Catalog {
     /// Each of `works` that's there, as Activity names it.
     pub async fn activity_works(&self, works: &[Uuid]) -> Result<HashMap<Uuid, ActivityWork>, CatalogError> {
-        let wanted = crate::played::as_json(works);
+        let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w."index" AS "idx: i64",
                       p."index" AS "parent_index: i64",

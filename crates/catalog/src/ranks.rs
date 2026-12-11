@@ -38,8 +38,8 @@ use std::time::Duration;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use uuid::Uuid;
 
+use crate::ids_json;
 use crate::next_up::show_place;
-use crate::played::as_json;
 use crate::{Access, Catalog, CatalogError};
 
 /// The job that ranks files again: its subject is [`RANK_CHANGED`] or
@@ -460,7 +460,7 @@ impl Catalog {
     async fn rank_titles(&self, access: &dyn ProfileAccess, roots: &[Uuid]) -> Result<u64, CatalogError> {
         // Cleared first: one marked again while they're ranked is ranked
         // again next time.
-        let wanted = as_json(roots);
+        let wanted = ids_json(roots);
         let mut tx = self.db.write().await?;
         sqlx::query!("DELETE FROM ranks_changed WHERE root_id IN (SELECT unhex(value) FROM json_each(?1))", wanted)
             .execute(&mut *tx)
@@ -511,7 +511,7 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let titles = as_json(&titles);
+        let titles = ids_json(&titles);
         let mut files: Vec<TitleFile> = sqlx::query!(
             r#"SELECT f.id AS "file!: Uuid", f.location_id AS "location!: Uuid",
                       MIN(COALESCE(f.modified, f.added), f.added) AS "appeared!: i64",

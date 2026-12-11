@@ -16,13 +16,16 @@
 //! by its `ETag` ([`CHECKED`]); and one opened by itself runs nothing
 //! ([`SANDBOX`]).
 
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
+use context::Context;
 use sha2::{Digest, Sha256};
 
 use crate::picture::Format;
@@ -47,7 +50,8 @@ pub fn cache_control(tagged: bool) -> &'static str {
 /// as it's served (ops.md#restoring): the pictures that refer to it are
 /// fetched again. A repair of the server's own state, not a change anyone
 /// asked for, so a `GET` may make it. Answers whether it was recorded: one
-/// that wasn't (the database busy) is tried again at the next request.
+/// that wasn't (the database busy) is tried again at
+/// a request for it [`RETRY_AFTER`] later.
 pub trait Repair: Send + Sync {
     fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 }
@@ -56,29 +60,61 @@ pub trait Repair: Send + Sync {
 /// forgotten, and reported again when next asked for.
 const REPORTED_AT_MOST: usize = 4096;
 
+/// How long a blob whose report failed waits to be reported again: a
+/// failure that doesn't clear is tried, and logged, once a minute, not at
+/// each request for the blob.
+pub const RETRY_AFTER: Duration = Duration::from_secs(60);
+
 /// The [`Repair`] the server set at start, and the blobs reported to it
 /// since they were last stored, shared by every copy of the store: a blob
 /// is reported once, not at each request for it (an app asks for one
 /// picture at several sizes, and one that can't be fetched again stays
-/// missing).
+/// missing). A report that failed is kept with when it may be tried again.
 #[derive(Clone, Default)]
 struct Repairs {
-    repair: Arc<OnceLock<Arc<dyn Repair>>>,
-    reported: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    repair: Arc<OnceLock<(Arc<dyn Repair>, Context)>>,
+    /// By hash, when a failed report may be tried again, as the clock's
+    /// [`elapsed`](context::Clock::elapsed) counts.
+    reported: Arc<std::sync::Mutex<HashMap<String, Option<Duration>>>>,
 }
 
 impl Repairs {
-    /// Whether `hash` is reported now: not since it was last stored.
-    fn first_report(&self, hash: &str) -> bool {
+    /// Whether `hash` is reported now: not since it was last stored, or
+    /// its report failed long enough ago.
+    fn first_report(&self, hash: &str, now: Duration) -> bool {
         let Ok(mut reported) = self.reported.lock() else { return true };
-        if reported.len() >= REPORTED_AT_MOST {
-            reported.clear();
+        if let Some(retry) = reported.get_mut(hash) {
+            return match retry {
+                Some(at) if now >= *at => {
+                    *retry = None;
+                    true
+                }
+                _ => false,
+            };
         }
-        reported.insert(hash.to_owned())
+        if reported.len() >= REPORTED_AT_MOST {
+            // Those still waiting after a failure keep waiting.
+            reported.retain(|_, retry| retry.is_some_and(|at| at > now));
+            if reported.len() >= REPORTED_AT_MOST {
+                reported.clear();
+            }
+        }
+        reported.insert(hash.to_owned(), None);
+        true
     }
 
-    /// `hash` is stored again, or its report didn't go through: it's
-    /// reported when next found missing.
+    /// `hash`'s report failed: it's tried again [`RETRY_AFTER`] from now.
+    /// (One stored meanwhile is forgotten already, and stays so.)
+    fn failed(&self, hash: &str, now: Duration) {
+        if let Ok(mut reported) = self.reported.lock()
+            && let Some(retry) = reported.get_mut(hash)
+        {
+            *retry = Some(now + RETRY_AFTER);
+        }
+    }
+
+    /// `hash` is stored again, or its request ended before its report did:
+    /// it's reported when next found missing.
     fn forget(&self, hash: &str) {
         if let Ok(mut reported) = self.reported.lock() {
             reported.remove(hash);
@@ -86,7 +122,7 @@ impl Repairs {
     }
 }
 
-/// Forgets a report on drop unless it went through.
+/// Forgets a report on drop unless it finished.
 struct Unreported<'a> {
     repairs: &'a Repairs,
     hash: Option<&'a str>,
@@ -135,9 +171,10 @@ impl Blobs {
     }
 
     /// Sets what's done about a blob found missing as it's served, for this
-    /// store and every copy of it: once, at start (later ones are left).
-    pub fn on_missing(&self, repair: Arc<dyn Repair>) {
-        let _ = self.repairs.repair.set(repair);
+    /// store and every copy of it, and the clock that times a failed
+    /// report's wait: once, at start (later ones are left).
+    pub fn on_missing(&self, repair: Arc<dyn Repair>, context: Context) {
+        let _ = self.repairs.repair.set((repair, context));
     }
 
     /// The blob `hash` as a picture, made as `ask` asks; `NotModified` when
@@ -145,7 +182,7 @@ impl Blobs {
     /// and nothing is read. One gone, damaged or that isn't a picture (only
     /// what its own bytes say counts, never what a server once said) is
     /// [`Served::Missing`], and fetched again: reported once until it's
-    /// stored again.
+    /// stored again (a failed report, again after [`RETRY_AFTER`]).
     pub async fn serve<'a>(
         &self,
         hash: &str,
@@ -158,17 +195,29 @@ impl Blobs {
         match self.made(hash, ask).await? {
             Some(Made { bytes, format: Some(format), .. }) => return Ok(Served::Picture { bytes, format }),
             Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
-            None => {}
+            // One there but damaged goes, so the store says it's gone, as
+            // it is: what's made of it (a composed cover) is made again.
+            None => {
+                let (root, damaged) = (self.root.clone(), hash.to_owned());
+                match tokio::task::spawn_blocking(move || remove_damaged(&root, &damaged)).await {
+                    Ok(Ok(true)) => tracing::warn!(hash, "a blob was damaged: it's removed and fetched again"),
+                    Ok(Ok(false)) => {}
+                    Ok(Err(err)) => tracing::warn!(hash, "a damaged blob can't be removed: {err}"),
+                    Err(err) => tracing::warn!(hash, "a damaged blob can't be removed: {err}"),
+                }
+            }
         }
-        if let Some(repair) = self.repairs.repair.get()
-            && self.repairs.first_report(hash)
+        if let Some((repair, context)) = self.repairs.repair.get()
+            && self.repairs.first_report(hash, context.clock().elapsed())
         {
-            // A repair that failed, or a request ended before it did, is
-            // tried again at the next. (One stored just as it was found
-            // missing is fetched once more, at worst.)
+            // A repair whose request ended before it did is tried again at
+            // the next; one that failed, a while later. (One stored just as
+            // it was found missing is fetched once more, at worst.)
             let mut unreported = Unreported { repairs: &self.repairs, hash: Some(hash) };
-            if repair.missing(hash).await {
-                unreported.hash = None;
+            let recorded = repair.missing(hash).await;
+            unreported.hash = None;
+            if !recorded {
+                self.repairs.failed(hash, context.clock().elapsed());
             }
         }
         Ok(Served::Missing)
@@ -220,7 +269,8 @@ impl Blobs {
 
     /// Removes the blob with `hash`, if it's there: only for one nothing
     /// refers to, as a composed cover no longer named (its copies at other
-    /// sizes leave the picture cache in their turn).
+    /// sizes leave the picture cache in their turn). A damaged one goes as
+    /// it's served ([`Blobs::serve`]), checked first.
     pub async fn remove(&self, hash: &str) -> io::Result<()> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(());
@@ -273,6 +323,33 @@ fn path_of(root: &Path, hash: &str) -> Option<PathBuf> {
 /// The SHA-256 of `bytes`, in lowercase hex.
 pub(crate) fn hash_of(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Removes the blob `hash` if what's there isn't whole: whether it did.
+/// It's moved aside before it's read, so a whole copy stored meanwhile is
+/// never what's removed; one found whole after all goes back.
+fn remove_damaged(root: &Path, hash: &str) -> io::Result<bool> {
+    let Some(path) = path_of(root, hash) else { return Ok(false) };
+    let Some(folder) = path.parent().filter(|_| path.exists()) else { return Ok(false) };
+    // A name of its own beside it, kept: nothing is removed unless checked.
+    let aside = match tempfile::Builder::new().prefix(".damaged-").tempfile_in(folder) {
+        Ok(file) => file.into_temp_path().keep().map_err(|err| err.error)?,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    if let Err(err) = std::fs::rename(&path, &aside) {
+        let _ = std::fs::remove_file(&aside);
+        return if err.kind() == io::ErrorKind::NotFound { Ok(false) } else { Err(err) };
+    }
+    let whole = std::fs::read(&aside).map(|bytes| hash_of(&bytes) == hash);
+    if !matches!(whole, Ok(false)) {
+        // Stored whole meanwhile, or not read: back in place. (A copy
+        // stored since is the same bytes.)
+        std::fs::rename(&aside, &path)?;
+        return whole.map(|_| false);
+    }
+    std::fs::remove_file(&aside)?;
+    Ok(true)
 }
 
 fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {
@@ -350,7 +427,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blobs = Blobs::new(dir.path().join("blobs"));
         let counted = Arc::new(Counted::default());
-        blobs.clone().on_missing(counted.clone());
+        blobs.clone().on_missing(counted.clone(), Context::system());
         let hash = "a".repeat(64);
         for width in [None, Some(240), Some(480)] {
             let ask = Ask { max_width: width, ..Ask::default() };
@@ -367,6 +444,19 @@ mod tests {
         assert_eq!(counted.0.lock().unwrap().len(), 3, "stored again, then gone again: reported again");
     }
 
+    #[tokio::test]
+    async fn a_damaged_blob_is_removed_as_it_is_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let blobs = Blobs::new(dir.path().join("blobs"));
+        let counted = Arc::new(Counted::default());
+        blobs.on_missing(counted.clone(), Context::system());
+        let hash = blobs.put(b"abc".to_vec()).await.unwrap();
+        std::fs::write(dir.path().join("blobs").join(&hash[..2]).join(&hash), b"ab").unwrap();
+        assert!(matches!(blobs.serve(&hash, &Ask::default(), []).await.unwrap(), Served::Missing));
+        assert!(!blobs.read_exists(&hash).await, "gone, as it is");
+        assert_eq!(*counted.0.lock().unwrap(), [hash], "and fetched again");
+    }
+
     /// A repair that can't be recorded.
     struct Failing(std::sync::atomic::AtomicUsize);
 
@@ -378,15 +468,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_repair_that_failed_is_tried_again() {
+    async fn a_repair_that_failed_is_tried_again_a_while_later() {
         let dir = tempfile::tempdir().unwrap();
         let blobs = Blobs::new(dir.path().join("blobs"));
         let failing = Arc::new(Failing(std::sync::atomic::AtomicUsize::new(0)));
-        blobs.on_missing(failing.clone());
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        blobs.on_missing(failing.clone(), Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1))));
         let hash = "b".repeat(64);
+        let tries = || failing.0.load(std::sync::atomic::Ordering::Relaxed);
         blobs.serve(&hash, &Ask::default(), []).await.unwrap();
         blobs.serve(&hash, &Ask::default(), []).await.unwrap();
-        assert_eq!(failing.0.load(std::sync::atomic::Ordering::Relaxed), 2);
+        assert_eq!(tries(), 1, "not at each request");
+        clock.advance(RETRY_AFTER);
+        blobs.serve(&hash, &Ask::default(), []).await.unwrap();
+        blobs.serve(&hash, &Ask::default(), []).await.unwrap();
+        assert_eq!(tries(), 2, "once more, a while later");
+        blobs.serve(&"d".repeat(64), &Ask::default(), []).await.unwrap();
+        assert_eq!(tries(), 3, "another blob isn't kept waiting");
     }
 
     /// A repair that never ends: its request is dropped first.
@@ -404,7 +502,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let blobs = Blobs::new(dir.path().join("blobs"));
         let endless = Arc::new(Endless(std::sync::atomic::AtomicUsize::new(0)));
-        blobs.on_missing(endless.clone());
+        blobs.on_missing(endless.clone(), Context::system());
         let (hash, ask) = ("c".repeat(64), Ask::default());
         for _ in 0..2 {
             let served = blobs.serve(&hash, &ask, []);

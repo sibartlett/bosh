@@ -2140,8 +2140,12 @@ async fn a_lost_blob_is_read_again() {
         .into_string()
         .unwrap();
     std::fs::remove_dir_all(&blobs).unwrap();
+    s.catalog.set_walked(s.location, 1_795_000_000_000).await.unwrap();
     let missing = s.catalog.blob_missing(&hash).await.unwrap();
     assert_eq!(missing.to_scan, [s.location], "to read it again");
+    let walked: Option<i64> =
+        sqlx::query_scalar("SELECT walked_at FROM locations").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(walked, None, "its walk due, should queuing its scan fail");
     assert_eq!(missing.works, 1, "its provider's to fetch");
     assert_eq!(s.artwork("Heat").await, ["poster provider 1x1*"], "the provider's meanwhile");
     assert_eq!(s.scan().await.artwork, 1);

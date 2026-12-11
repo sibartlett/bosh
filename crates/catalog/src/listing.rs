@@ -226,7 +226,7 @@ impl Catalog {
     /// Where each of `works` that's a season or an episode sits: its parent
     /// and its show.
     pub async fn parents(&self, works: &[Uuid]) -> Result<HashMap<Uuid, (Uuid, Uuid)>, CatalogError> {
-        let wanted = crate::played::as_json(works);
+        let wanted = crate::ids_json(works);
         Ok(sqlx::query!(
             r#"SELECT id AS "id!: Uuid", parent_id AS "parent!: Uuid", root_id AS "show!: Uuid" FROM works
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('season', 'episode')
@@ -249,7 +249,7 @@ impl Catalog {
         works: &[Uuid],
         library: Option<Uuid>,
     ) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        let wanted = crate::played::as_json(works);
+        let wanted = crate::ids_json(works);
         let libraries = access.libraries_json();
         Ok(sqlx::query!(
             r#"SELECT lw.work_id AS "work!: Uuid",

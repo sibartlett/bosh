@@ -410,7 +410,7 @@ fn feeds(answer: &Value, categories: &[(String, String)]) -> Vec<Feed> {
             Some(Feed {
                 id: FeedId(id.to_string()),
                 number: number(&s["num"]).filter(|n| *n > 0).map(|n| n.to_string()),
-                logo: text(&s["stream_icon"]).and_then(|l| live_api::web_address(&l)),
+                logo: text(&s["stream_icon"]).and_then(|l| live_api::listed_address(&l)),
                 guide_id: text(&s["epg_channel_id"]).and_then(|g| bounded(&g, NAME_AT_MOST)),
                 quality: quality_in(&name),
                 divider: is_divider(&name),

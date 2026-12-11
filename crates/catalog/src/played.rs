@@ -529,7 +529,7 @@ pub struct Resume {
 impl Catalog {
     /// `profile`'s watch state on each of `works` it has one for.
     pub async fn people_data(&self, profile: Uuid, works: &[Uuid]) -> Result<HashMap<Uuid, PeopleData>, CatalogError> {
-        let wanted = as_json(works);
+        let wanted = crate::ids_json(works);
         let mut read = self.db.read().begin().await?;
         let mut data: HashMap<Uuid, PeopleData> = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", watched AS "watched!: bool", times_watched, last_watched,
@@ -616,7 +616,7 @@ impl Catalog {
     /// The duration of each of `works`' newest copy that has one, in
     /// milliseconds.
     pub async fn durations(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        let wanted = as_json(works);
+        let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", duration AS "duration!: i64" FROM copies
                WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND duration > 0
@@ -631,7 +631,7 @@ impl Catalog {
     /// The runtime each of `works` is expected to have, from metadata, in
     /// milliseconds.
     pub async fn runtimes(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        let wanted = as_json(works);
+        let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT id AS "work!: Uuid", runtime AS "runtime!: i64" FROM works
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND runtime > 0"#,
@@ -644,7 +644,7 @@ impl Catalog {
 
     /// The year of each of `works` that has one.
     pub async fn years(&self, works: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        let wanted = as_json(works);
+        let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT id AS "work!: Uuid", year AS "year!: i64" FROM works
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND year IS NOT NULL"#,
@@ -654,12 +654,6 @@ impl Catalog {
         .await?;
         Ok(rows.into_iter().map(|row| (row.work, row.year)).collect())
     }
-}
-
-/// Ids as a JSON array of hex, for one query for all of them.
-pub(crate) fn as_json(ids: &[Uuid]) -> String {
-    serde_json::Value::Array(ids.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect())
-        .to_string()
 }
 
 #[cfg(test)]
