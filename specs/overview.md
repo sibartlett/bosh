@@ -588,7 +588,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   One someone waits for (a download waiting for room) may keep its class
   instead: it takes what it holds in its turn, but no running job is asked
   to stop for it, as what it waits for isn't what they hold, and its class
-  doesn't age while it waits.
+  doesn't age while it waits. The hold ends where its wait does: hurried,
+  or queued again to run at once.
 - **Restarts**: a running job starts again from its last checkpoint;
   jobs are written so running one twice does no harm.
 - **Results are checked before they're written.** A job that worked

@@ -488,3 +488,34 @@ async fn a_browser_whose_sign_in_expired_is_told_nothing_before_the_session_goes
     sams_session(&s, session, s.context.now_ms()).await;
     assert_eq!(s.api.nudge().await, 1, "used again, it's told");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscription_whose_sign_in_ended_holds_no_place() {
+    let (s, fake) = pushing().await;
+    let push = notifications::Push::new(
+        s.context.clone(),
+        s.db.clone(),
+        &[9; 32],
+        Arc::new(fake.clone()),
+        notifications::Hosts::only(["push.test"]),
+    );
+    let ended = Uuid::from_u128(0x54);
+    let idle = i64::try_from(accounts::SESSION_IDLE.as_millis()).unwrap();
+    sams_session(&s, ended, s.context.now_ms() - idle - 60_000).await;
+    let devices: Vec<Uuid> =
+        (0..=notifications::push::PER_PROFILE).map(|n| Uuid::from_u128(0x900 + u128::try_from(n).unwrap())).collect();
+    let subscription = |n: usize| {
+        let json = fake.subscription(&format!("https://push.test/{n}"), u8::try_from(n + 10).unwrap());
+        notifications::Subscription {
+            endpoint: json["endpoint"].as_str().unwrap().to_owned(),
+            p256dh: json["keys"]["p256dh"].as_str().unwrap().to_owned(),
+            auth: json["keys"]["auth"].as_str().unwrap().to_owned(),
+        }
+    };
+    let (last, rest) = devices.split_last().unwrap();
+    for (n, device) in rest.iter().enumerate() {
+        push.subscribe(crate::downloads::SAM.profile, *device, Some(ended), &devices, &subscription(n)).await.unwrap();
+    }
+    push.subscribe(crate::downloads::SAM.profile, *last, None, &devices, &subscription(rest.len())).await.unwrap();
+    assert!(!push.subscribed(crate::downloads::SAM.profile, rest[0]).await.unwrap(), "the ended ones went");
+}

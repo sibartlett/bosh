@@ -387,7 +387,8 @@ pub(crate) async fn gave_way(db: &Db, id: Uuid, not_before: i64) -> Result<(), D
 
 /// A job held keeping its class ([`Done::HeldInClass`](crate::Done::HeldInClass)):
 /// [`gave_way`], and held, so it asks no running job to stop for it, unless
-/// queued again or hurried meanwhile (or later, [`queue`] and [`hurry`]).
+/// queued again or hurried meanwhile; later, a hold ends where its wait
+/// does, hurried ([`hurry`]) or queued again to run at once ([`queue`]).
 /// Its class's age starts again at `now`, so a hold that goes on doesn't
 /// raise it.
 pub(crate) async fn held_in_class(db: &Db, id: Uuid, not_before: i64, now: i64) -> Result<(), DbError> {

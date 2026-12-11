@@ -438,7 +438,7 @@ impl Push {
             "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen, session_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?5, (SELECT id FROM sessions WHERE id = ?6))
              ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
-                 session_id = IFNULL(excluded.session_id, session_id)",
+                 session_id = excluded.session_id",
             profile,
             device,
             sealed.nonce,

@@ -132,7 +132,8 @@ themselves, except where marked:
     subscribes. Each ends with the session it was made with, or the
     profile last checked in with there: signed out there or from
     Account → Sessions, or expired, the subscription goes too, so a
-    browser no one is signed in on is told nothing. Subscriptions are never in a backup, as the devices
+    browser no one is signed in on is told nothing, nor holds a place
+    among the profile's. Subscriptions are never in a backup, as the devices
     aren't; the key is, so the
     browsers' subscriptions still hold after a restore.
   - **Push services**: an endpoint must be `https`, on the usual port, at

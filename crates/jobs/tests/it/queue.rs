@@ -586,6 +586,31 @@ async fn a_job_held_in_its_class_keeps_its_class_and_checkpoint_and_waits() {
 }
 
 #[tokio::test]
+async fn a_hold_ends_when_the_job_is_hurried_or_queued_again_at_once() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    let held = async |subject: &str| -> bool {
+        sqlx::query_scalar::<_, i64>("SELECT held FROM jobs WHERE subject = ?1")
+            .bind(subject)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap()
+            != 0
+    };
+    jobs.queue("test.step", "waits-a", Class::Waiting, false).await.unwrap();
+    jobs.queue("test.step", "waits-b", Class::Waiting, false).await.unwrap();
+    until("both ran, and wait", async || held("waits-a").await && held("waits-b").await).await;
+    running.stop().await;
+    jobs.queue("test.step", "waits-a", Class::Upkeep, false).await.unwrap();
+    assert!(held("waits-a").await, "queued again to wait as it does: still held");
+    jobs.queue("test.step", "waits-a", Class::Waiting, false).await.unwrap();
+    assert!(!held("waits-a").await, "queued again to run at once");
+    jobs.hurry("test.step", Some("waits-b")).await.unwrap();
+    assert!(!held("waits-b").await, "hurried");
+}
+
+#[tokio::test]
 async fn a_job_that_gives_way_keeps_its_class_and_waits() {
     let s = setup().await;
     let jobs = s.jobs();
