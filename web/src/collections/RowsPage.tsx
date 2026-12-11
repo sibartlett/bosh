@@ -15,7 +15,15 @@ import { NothingHere } from "../nothingHere";
 import { librariesQuery, useSetCurrentLibrary } from "../shell";
 import { Icon, Problem, Skeleton, Stale, usePageTitle } from "../ui";
 import { CollectionCover, worksWord } from "./covers";
-import { libraryCollectionsQuery, putRows, refreshCollections, rowsQuery, type Collection, type Place } from "./data";
+import {
+  libraryCollectionsQuery,
+  putRows,
+  refreshCollections,
+  rowsQuery,
+  whileSavingRows,
+  type Collection,
+  type Place,
+} from "./data";
 import { useSay } from "./say";
 import "./collections.css";
 
@@ -68,25 +76,27 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     client.setQueryData(rowsQuery(place, library).queryKey, { items: next });
     if (focus) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(focus)?.focus());
     if (words) say(words);
-    sending.current = sending.current.then(async () => {
-      try {
-        const answer = await putRows(
-          place,
-          library,
-          next.map((c) => c.id),
-        );
-        if (ticket !== latest.current) return;
-        client.setQueryData(rowsQuery(place, library).queryKey, answer);
-        void refreshCollections(client);
-        setStatus("saved");
-      } catch (error) {
-        // A newer change, sent after, says what the rows are now.
-        if (ticket !== latest.current) return;
-        setStatus(null);
-        setFailed((error as Error).message);
-        void client.invalidateQueries({ queryKey: rowsQuery(place, library).queryKey });
-      }
-    });
+    sending.current = whileSavingRows(
+      sending.current.then(async () => {
+        try {
+          const answer = await putRows(
+            place,
+            library,
+            next.map((c) => c.id),
+          );
+          if (ticket !== latest.current) return;
+          client.setQueryData(rowsQuery(place, library).queryKey, answer);
+          void refreshCollections(client);
+          setStatus("saved");
+        } catch (error) {
+          // A newer change, sent after, says what the rows are now.
+          if (ticket !== latest.current) return;
+          setStatus(null);
+          setFailed((error as Error).message);
+          void client.invalidateQueries({ queryKey: rowsQuery(place, library).queryKey });
+        }
+      }),
+    );
   };
   const move = (at: number, by: number) => {
     const to = at + by;

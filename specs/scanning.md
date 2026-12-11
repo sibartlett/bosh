@@ -365,9 +365,10 @@ Plex and Jellyfin, as Pley's parser does:
   shows have files in one show folder (one nested in a folder of its
   own, `Doctor Who/Torchwood`, as an owner's match moved it), a new file
   is the show's with files in its own folder; one in the show folder's
-  own season folders is the show's with the most files in those, so a
-  bigger nested show doesn't take a season; and otherwise the show's with
-  the most files in the show folder. A show
+  own season folders is the show's with the most files in those (of shows
+  with as many, the one with none elsewhere), so neither a bigger nested
+  show nor its strays take a season; and otherwise the show's with the
+  most files in the show folder. A show
   merged before (by an older scanner, or before a folder had its NFO) is
   split at the next scan, its episodes' people's data going with their
   files, as when files move. A scan of what changed walks the whole

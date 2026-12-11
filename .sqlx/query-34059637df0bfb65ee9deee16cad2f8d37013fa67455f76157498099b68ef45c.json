@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM collections\n               WHERE CASE WHEN ?1 IS NULL THEN home_position ELSE library_position END IS NOT NULL\n                 AND (?1 IS NULL OR library_id = ?1)\n               ORDER BY CASE WHEN ?1 IS NULL THEN home_position ELSE library_position END",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "34059637df0bfb65ee9deee16cad2f8d37013fa67455f76157498099b68ef45c"
+}

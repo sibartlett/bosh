@@ -463,10 +463,11 @@ async fn a_new_file_in_a_show_folders_own_season_is_the_main_shows_though_a_nest
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    // Torchwood, nested in Doctor Who's folder, has more files there, one
-    // of them a stray in a season folder of Doctor Who's.
+    // Torchwood, nested in Doctor Who's folder, has more files there, two
+    // of them strays in a season folder of Doctor Who's: as many as Doctor
+    // Who has.
     for episode in 1..=4 {
-        let to = if episode <= 3 { "Doctor Who/Torchwood/Season 1" } else { "Doctor Who/Season 2" };
+        let to = if episode <= 2 { "Doctor Who/Torchwood/Season 1" } else { "Doctor Who/Season 2" };
         s.rename(
             &format!("Torchwood/Season 1/Torchwood - S01E0{episode}.mkv"),
             &format!("{to}/Torchwood - S01E0{episode}.mkv"),

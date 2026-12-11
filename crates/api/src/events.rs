@@ -612,9 +612,14 @@ impl Hub {
             let hub = self.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(at - now).await;
-                // Sent now, by the clock, which may not have reached `at`.
+                // Sent now, by the clock, which may not have reached `at`;
+                // unless another is waiting already, to be sent after this.
                 let sent = hub.context.clock().elapsed();
-                hub.homes.lock().unwrap_or_else(PoisonError::into_inner).insert(library, sent);
+                let mut homes = hub.homes.lock().unwrap_or_else(PoisonError::into_inner);
+                if homes.get(&library) == Some(&at) {
+                    homes.insert(library, sent);
+                }
+                drop(homes);
                 hub.publish(Event::home_changed(library));
             });
         }

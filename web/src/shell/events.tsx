@@ -41,6 +41,7 @@ import { LIVE_ENDED_EVENT } from "../live/watch";
 import { noteCastStopped, type CastStopped } from "../live/cast";
 import { known } from "./look";
 import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
+import { savingRows } from "../collections/data";
 
 /** How long after the stream drops it's opened again, at first. */
 export const reopenAfter = 5000;
@@ -235,13 +236,15 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         }
         case "home_changed":
           // A collection on Home, or on the library's home, changed (its
-          // works, their order, its title), or rows were arranged. The rows
-          // administrators arrange aren't asked for again: one being
-          // arranged here keeps its own order while its saves go.
+          // works, their order, its title), or rows were arranged: the homes,
+          // and the rows administrators arrange, so a save starts from them;
+          // but not while this page saves an arrangement, which keeps its own
+          // order until its last save's answer brings the server's.
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({
             queryKey: typeof library === "string" ? ["library-home", library] : ["library-home"],
           });
+          if (!savingRows()) void client.invalidateQueries({ queryKey: ["rows"] });
           return;
         case "box_set_changed":
           // Its page, the lists and a film's page that show it, and search.

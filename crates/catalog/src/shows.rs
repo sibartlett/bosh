@@ -101,10 +101,14 @@ async fn folder_shows(
     }
     // A file in a folder of its own goes to the show with files there; one
     // in the show folder's own season folders to the show with the most
-    // files in those, not a nested show with more files in all. Then the
-    // show with the most files in the show folder.
-    let rank = |f: &Files| (if episode.folder.is_empty() { f.main } else { f.own }, f.all);
-    let mut shows: Vec<(Uuid, (i64, i64))> = files.iter().map(|(show, f)| (*show, rank(f))).collect();
+    // files in those, and of shows with as many, the one with none
+    // elsewhere (not a nested show with strays there). Then the show with
+    // the most files in the show folder.
+    let rank = |f: &Files| match episode.folder.is_empty() {
+        true => (f.main, i64::from(f.main == f.all), f.all),
+        false => (f.own, 0, f.all),
+    };
+    let mut shows: Vec<(Uuid, (i64, i64, i64))> = files.iter().map(|(show, f)| (*show, rank(f))).collect();
     shows.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.cmp(b)));
     Ok(shows.into_iter().take(4).map(|(show, _)| show).collect())
 }

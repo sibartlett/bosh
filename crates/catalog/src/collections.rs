@@ -616,14 +616,22 @@ impl Catalog {
         if !collections.iter().all(|c| seen.insert(*c)) {
             return Err(invalid("collections", "catalog.collections.rowTwice"));
         }
-        // As they were, so arranging them as they are tells no one.
-        let before: Vec<Uuid> = self.row_collections(place).await?.iter().map(|c| c.id).collect();
         let mut tx = self.db.write().await?;
         let ids = crate::played::as_json(collections);
         let library = match place {
             RowPlace::Home => None,
             RowPlace::Library(id) => Some(id),
         };
+        // As they were, so arranging them as they are tells no one.
+        let before = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM collections
+               WHERE CASE WHEN ?1 IS NULL THEN home_position ELSE library_position END IS NOT NULL
+                 AND (?1 IS NULL OR library_id = ?1)
+               ORDER BY CASE WHEN ?1 IS NULL THEN home_position ELSE library_position END"#,
+            library
+        )
+        .fetch_all(&mut *tx)
+        .await?;
         let found = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM collections
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 IS NULL OR library_id = ?2)"#,
