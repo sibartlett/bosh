@@ -238,6 +238,12 @@ select[size]:not([size="1"]) {
   padding-inline-end: 0.75rem;
   background-image: none;
 }
+/* The line setting a select's leading choices apart (DESIGN.md#languages),
+   in the divider colour that only groups, with room either side. */
+select hr {
+  margin-block: 0.25rem;
+  border-color: var(--color-line-strong);
+}
 
 /* A field's text is 16px at least on a touch screen
    (DESIGN.md#form-fields-and-errors): Safari on an iPhone zooms the page in

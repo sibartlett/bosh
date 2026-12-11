@@ -1468,7 +1468,18 @@ Under the profile's picture → Account:
 - **Profile**: name, picture; **Appearance**: the theme and font set, each
   shown in itself, and the text size (Standard, or Larger: the interface
   text 15% larger, on a TV 15% above the TV's own sizes), saved as chosen
-  and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences;
+  and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences
+  (Your language: the server's, named as it is ("The server's
+  (English)"), or a language; it's titles' and summaries', and audio's
+  and subtitles' unless they're chosen. Where Bosh has no translation for
+  Your language: with one language shipped, "Bosh is shown in English",
+  said, as there's nothing to choose; with more, Show Bosh in: This
+  browser's, a new profile's, or one of the languages it ships, each in
+  itself. Audio: Your language, named as it
+  is now ("Your language (English)"), a new profile's; The original
+  language; or a language; its hint says what plays when a copy hasn't
+  it, [playback.md](playback.md#audio). Subtitle language: Your language,
+  named alike, or a language);
   **Playing**: Autoplay, on by default (the next title in the queue after
   a 10-second count; [playback.md](playback.md#the-queue)); PIN; the order of its libraries, by dragging or by each one's up and
   down buttons, and which to hide from
@@ -1944,9 +1955,18 @@ confirmed web-client session:
   (`` `${name} is away` ``) or a lowercase phrase on its own; those the
   review catches. A deliberate exception says why
   (`eslint-disable-next-line bosh/no-literal-words -- encoders' names`).
-- The language is the profile's, set in one place (`setLanguage`, as
-  someone signs in; English until profiles carry one, and again on
-  signing out). The pages behind sign-in wait for it rather than drawing
+- The languages the client ships are one list (`LANGUAGES`, `i18n.ts`);
+  adding a language there, with its catalogs, is all it takes for it to
+  be offered.
+- The language shown is chosen in one place (`shownLanguage`, set by
+  `setLanguage` as someone signs in, and again on signing out), of those
+  the client ships: the profile's own language (Account → Profile → Your
+  language; the server's where it chose none); else the one it chose to
+  be shown in where Bosh isn't in its own (Show Bosh in, stored as the
+  profile's `interface_language`); else the first of the browser's
+  languages; else English. Before anyone signs in, the browser's, then
+  English. The server answers a request with a session in the same order
+  ([api.md](api.md#languages)). The pages behind sign-in wait for it rather than drawing
   in the one before, and a component reads words with
   `useTranslation`'s `t`, so it redraws when the language changes. Dates,
   numbers and durations go through it, never the browser's default, and every

@@ -1716,6 +1716,7 @@ pub(crate) async fn build(
     fields: Fields,
 ) -> JfResult<Vec<Item>> {
     let with_sources = fields.sources;
+    let mut audio = None;
     let works = places(jellyfin, caller, works).await?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
@@ -1852,7 +1853,7 @@ pub(crate) async fn build(
                 item.series_thumb_image_tag = pictures.thumb(row.show);
                 pictures.of_show(&mut item, row.show);
                 if (with_sources || fields.trickplay) && episode.here() {
-                    sources(jellyfin, caller, work.id, fields, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut audio, &mut item).await?;
                 }
             }
             _ => {
@@ -1869,7 +1870,7 @@ pub(crate) async fn build(
                 item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
                 item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
                 if with_sources || fields.trickplay {
-                    sources(jellyfin, caller, work.id, fields, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut audio, &mut item).await?;
                 }
             }
         }
@@ -1923,7 +1924,14 @@ fn insert(tags: &mut BTreeMap<&'static str, String>, kind: &'static str, tag: Op
 /// A movie's or an episode's copies as its media sources, the first's
 /// file and tracks as the item's, as `fields` asks; and their seek
 /// previews, by media source id.
-async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Fields, item: &mut Item) -> JfResult<()> {
+async fn sources(
+    jellyfin: &Jellyfin,
+    caller: &Caller,
+    work: Uuid,
+    fields: Fields,
+    audio: &mut Option<catalog::AudioWanted>,
+    item: &mut Item,
+) -> JfResult<()> {
     let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
     if fields.trickplay {
         item.trickplay = trickplay(jellyfin, caller, &full.copies).await?;
@@ -1931,8 +1939,13 @@ async fn sources(jellyfin: &Jellyfin, caller: &Caller, work: Uuid, fields: Field
     if !fields.sources {
         return Ok(());
     }
+    // The profile's audio setting, read once for the listing's items.
+    if audio.is_none() {
+        *audio = Some(jellyfin.inner.catalog.audio_wanted(caller.token.profile).await);
+    }
+    let audio = audio.as_ref().map(|a| a.languages(full.original_language.as_deref())).unwrap_or_default();
     let sources: Vec<MediaSource> =
-        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy)).collect();
+        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy, &audio)).collect();
     if let Some(first) = sources.first() {
         item.path = Some(first.path.clone());
         item.container = first.container.clone();
@@ -2051,6 +2064,7 @@ pub(crate) fn media_source(
     title: &str,
     work: Uuid,
     copy: &CopyToPlay,
+    audio_languages: &[String],
 ) -> MediaSource {
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
     jellyfin.plays().source_given(&id, caller.token.id, work, copy.id);
@@ -2097,7 +2111,11 @@ pub(crate) fn media_source(
         transcoding_sub_protocol: "http",
         transcoding_url: None,
         transcoding_container: None,
-        default_audio_stream_index: info.as_ref().and_then(|i| i.default_audio()).map(|s| s.index),
+        // The track the server plays unless asked: apps ask for it by name.
+        default_audio_stream_index: info
+            .as_ref()
+            .and_then(|i| playback::decide::audio_plays(i, audio_languages))
+            .map(|s| s.index),
         default_subtitle_stream_index: None,
     }
 }

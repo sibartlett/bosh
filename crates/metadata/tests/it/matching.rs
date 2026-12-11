@@ -174,6 +174,9 @@ async fn a_movie_is_matched_by_its_title_and_year() {
     assert_eq!(facts.summary.as_deref(), Some("A group of professional bank robbers…"));
     assert_eq!(facts.ids, vec![("imdb".into(), "tt0113277".into()), ("tmdb".into(), "949".into())]);
     assert_eq!(s.works().await, vec![("Heat".into(), Some(1995), "provider".into())]);
+    // The language it was made in, for "The original language" audio.
+    let made_in = s.catalog.work_to_play(&catalog::Access::everything(), work).await.unwrap().unwrap();
+    assert_eq!(made_in.original_language.as_deref(), Some("en"));
 
     let row = sqlx::query_as::<_, (String, String, Option<i64>, Option<String>, String)>(
         "SELECT sort_title, field_sources, runtime, date, (SELECT group_concat(value, ',') FROM work_tags

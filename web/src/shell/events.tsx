@@ -322,6 +322,9 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // What its limits let it see changed: who's signed in is asked again, and
           // what was shown under the limits before goes (screens.ts).
           if (data.limits === true) void client.invalidateQueries({ queryKey: ["me"] });
+          // Its language, or the one it's shown in, changed: who's signed in is asked
+          // again, and the page is shown in what that says (App.tsx).
+          if (data.languages === true) void client.invalidateQueries({ queryKey: ["me"] });
           return;
         }
         case "activity_session":

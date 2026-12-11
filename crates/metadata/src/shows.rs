@@ -330,6 +330,7 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
         ids: show.ids.iter().map(|(provider, id)| ((*provider).to_owned(), id.clone())).collect(),
         title: show.title.clone(),
         original_title: show.original_title.clone(),
+        original_language: show.original_language.clone(),
         summary: show.summary.clone(),
         tagline: show.tagline.clone(),
         date: show.date.clone(),

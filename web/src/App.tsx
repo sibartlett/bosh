@@ -10,7 +10,7 @@ import { pages, useFetchAhead } from "./ahead";
 import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
-import { i18n, useLanguage, withWords, type Language } from "./i18n";
+import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
@@ -334,23 +334,27 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
 }
 
 /**
- * The language someone reads Bosh in: their profile's, shown before the
- * pages behind sign-in draw (specs/web.md#languages). Profiles don't
- * carry one yet, so it's English; when they do, this is the one place
- * that changes.
+ * The language someone reads Bosh in, shown before the pages behind
+ * sign-in draw (specs/web.md#languages): their own (their profile's, else
+ * the server's) where Bosh has it, else the one they chose for that, else
+ * the browser's.
  */
-function languageOf(_me: Me): Language {
-  return "en";
+function languageOf(me: Me): Language {
+  // Left out while it couldn't be read (its own, or the server's it
+  // follows): the one shown stays, as the server's words follow that.
+  const own = me.profile.language === null ? me.server?.language : me.profile.language;
+  if (own === undefined) return currentLanguage();
+  return shownLanguage(own, me.profile.interface_language);
 }
 
 /**
- * A page of no one signed in (sign-in, an invitation), in English
- * (main.tsx): the language of whoever was signed in goes as they sign
- * out. Setup keeps the one shown: English at first, the owner's when
- * Bosh sends them back from its pages to finish it.
+ * A page of no one signed in (sign-in, an invitation), in the browser's
+ * language (mount.tsx): that of whoever was signed in goes as they sign
+ * out. Setup keeps the one shown: the browser's at first, the owner's
+ * when Bosh sends them back from its pages to finish it.
  */
 function SignedOut({ children }: { children: ReactNode }) {
-  return useLanguage("en") ? children : <Starting />;
+  return useLanguage(shownLanguage(null, null)) ? children : <Starting />;
 }
 
 /** The pages before signing in: the logo in its corner, the panel centered on the window. */

@@ -46,6 +46,9 @@ pub struct WorkToPlay {
     pub kind: String,
     pub title: String,
     pub year: Option<i64>,
+    /// The language it was made in, from its details (`en`, `ja`): its
+    /// own, else its show's or other top's (playback.md#audio).
+    pub original_language: Option<String>,
     /// Newest first.
     pub copies: Vec<CopyToPlay>,
 }
@@ -159,7 +162,12 @@ impl Catalog {
         // One snapshot, so a copy isn't read without its parts.
         let mut read = self.db.read().begin().await?;
         let Some(row) = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year FROM works w
+            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year,
+                      COALESCE(
+                          NULLIF(CASE WHEN json_valid(w.details) THEN json_extract(w.details, '$.original_language') END, ''),
+                          (SELECT NULLIF(CASE WHEN json_valid(r.details) THEN json_extract(r.details, '$.original_language') END, '')
+                           FROM works r WHERE r.id = w.root_id)) AS "original_language?: String"
+               FROM works w
                WHERE w.id = ?1
                  AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
                                             AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
@@ -228,7 +236,14 @@ impl Catalog {
                 });
             }
         }
-        Ok(Some(WorkToPlay { id: row.id, kind: row.kind, title: row.title, year: row.year, copies }))
+        Ok(Some(WorkToPlay {
+            id: row.id,
+            kind: row.kind,
+            title: row.title,
+            year: row.year,
+            original_language: row.original_language,
+            copies,
+        }))
     }
 
     /// Where `profile` was in `work`'s edition `edition_key`, if anywhere:

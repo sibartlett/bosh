@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { i18n } from "../i18n";
+import { i18n, setLanguage, shipForTests } from "../i18n";
 import { forgetShellShown } from "../shell/Shell";
 import { at, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
@@ -261,16 +261,137 @@ test("languages and subtitles save as they change", async () => {
     },
   });
   start("/account/profile");
-  await userEvent.selectOptions(await screen.findByLabelText("Audio"), "fr");
+  // A new profile's audio is in its own language; a language set says what follows.
+  const audio = (await screen.findByLabelText("Audio")) as HTMLSelectElement;
+  expect(audio.selectedOptions[0]?.textContent).toBe("Your language");
+  expect(screen.getByText("Else the file's own.")).toBeTruthy();
+  await userEvent.selectOptions(audio, "fr");
   await waitFor(() =>
     expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ audio_language: "fr" }),
   );
+  // The original language is kept as such, and says its fallback.
+  await userEvent.selectOptions(audio, "The original language");
+  await waitFor(() =>
+    expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ audio_language: "original" }),
+  );
+  expect(await screen.findByText("Else your language, then the file's own.")).toBeTruthy();
+  expect([...audio.options].filter((o) => o.value === "original")).toHaveLength(1);
   await userEvent.click(screen.getByRole("radio", { name: "Off" }));
-  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ subtitles: "off" }));
+  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[2]?.body).toEqual({ subtitles: "off" }));
   // With subtitles off, there's no language to choose for them.
   await waitFor(() => expect(screen.queryByLabelText("Subtitle language")).toBeNull());
-  await userEvent.selectOptions(screen.getByLabelText("Titles and summaries"), "");
-  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(2);
+  await userEvent.selectOptions(screen.getByLabelText("Your language"), "");
+  expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(3);
+});
+
+/** The one line in a select: how many options come before it. */
+function lineBefore(select: HTMLSelectElement): number {
+  const lines = select.querySelectorAll("hr");
+  expect(lines).toHaveLength(1);
+  return [...select.options].findIndex(
+    (option) => lines[0]!.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+}
+
+test("your language names what it is, and audio's and subtitles' own follow it", async () => {
+  let now: Record<string, unknown> = simon;
+  signedIn(
+    {
+      [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: now }),
+      [`PATCH /api/v1/profiles/${SIMON}`]: (body) => {
+        now = { ...now, ...(body as object) };
+        return { status: 200, body: now };
+      },
+    },
+    { ...mainMe, server: { language: "en" } },
+  );
+  start("/account/profile");
+  const own = (await screen.findByLabelText("Your language")) as HTMLSelectElement;
+  expect(own.selectedOptions[0]?.textContent).toBe("The server's (English)");
+  const audio = screen.getByLabelText("Audio") as HTMLSelectElement;
+  const subtitles = screen.getByLabelText("Subtitle language") as HTMLSelectElement;
+  expect(audio.options[0]?.textContent).toBe("Your language (English)");
+  expect(subtitles.options[0]?.textContent).toBe("Your language (English)");
+  // A line sets the leading choices apart from the languages.
+  expect(lineBefore(own)).toBe(1);
+  expect(lineBefore(audio)).toBe(2);
+  expect(lineBefore(subtitles)).toBe(1);
+  // In English, Bosh's own, nothing is said of it.
+  expect(screen.queryByText("Bosh is shown in")).toBeNull();
+  await userEvent.selectOptions(own, "de");
+  await waitFor(() => expect(audio.options[0]?.textContent).toBe("Your language (Deutsch)"));
+  expect(subtitles.options[0]?.textContent).toBe("Your language (Deutsch)");
+  // Bosh ships English alone: there's nothing else to show it in, so it says which it's in.
+  expect(screen.queryByLabelText("Show Bosh in")).toBeNull();
+  const said = screen.getByRole("group", { name: "Bosh is shown in" });
+  expect(within(said).getByText("English")).toBeTruthy();
+  expect(within(said).getByText("Bosh isn't in German yet.")).toBeTruthy();
+});
+
+test("Bosh is shown in the language chosen for it where it isn't in the profile's own", async () => {
+  // A second catalog, for the test alone.
+  const unship = shipForTests("de");
+  try {
+    signedIn({}, { ...mainMe, profile: { ...mainMe.profile, language: "nl", interface_language: "de" } });
+    start("/account/profile");
+    await waitFor(() => expect(i18n.language).toBe("de"));
+    expect(document.documentElement.lang).toBe("de");
+  } finally {
+    unship();
+    await act(() => setLanguage("en"));
+  }
+});
+
+test("while the server's language, which the profile follows, is unknown, the language shown stays", async () => {
+  // A second catalog, for the test alone.
+  const unship = shipForTests("de");
+  try {
+    signedIn({}, { ...mainMe, profile: { ...mainMe.profile, language: null, interface_language: "de" } });
+    start("/account/profile");
+    await screen.findByLabelText("Your language");
+    expect(i18n.language).toBe("en");
+  } finally {
+    unship();
+  }
+});
+
+test("where Bosh isn't in your language, it asks which of its own to show", async () => {
+  // A second catalog, for the test alone.
+  const unship = shipForTests("de");
+  try {
+    let now: Record<string, unknown> = { ...simon, language: "nl" };
+    const sent = signedIn(
+      {
+        [`GET /api/v1/profiles/${SIMON}`]: () => ({ status: 200, body: now }),
+        [`PATCH /api/v1/profiles/${SIMON}`]: (body) => {
+          now = { ...now, ...(body as object) };
+          return { status: 200, body: now };
+        },
+      },
+      { ...mainMe, server: { language: "en" } },
+    );
+    start("/account/profile");
+    const shown = (await screen.findByLabelText("Show Bosh in")) as HTMLSelectElement;
+    // None chosen: the browser's, and English, the one it gives here, as well.
+    expect([...shown.options].map((o) => o.textContent)).toEqual(["This browser's (English)", "English", "Deutsch"]);
+    expect(lineBefore(shown)).toBe(1);
+    expect(shown.value).toBe("");
+    expect(screen.getByText("Bosh isn't in Dutch yet.")).toBeTruthy();
+    await userEvent.selectOptions(shown, "de");
+    await waitFor(() =>
+      expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ interface_language: "de" }),
+    );
+    // And back to each browser's own.
+    await userEvent.selectOptions(shown, "");
+    await waitFor(() =>
+      expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ interface_language: null }),
+    );
+    // In a language Bosh is in, there's nothing to ask.
+    await userEvent.selectOptions(screen.getByLabelText("Your language"), "de");
+    await waitFor(() => expect(screen.queryByLabelText("Show Bosh in")).toBeNull());
+  } finally {
+    unship();
+  }
 });
 
 test("the libraries move and hide for this profile, and the sidebar follows", async () => {

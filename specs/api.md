@@ -504,7 +504,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   profile's limits let it see changes (its own limits, or its main
   profile's, which cap them), each profile touched gets `profile_changed`
   with `"limits": true`: its clients ask `/me` again, and drop what they
-  showed under the limits before ([web.md](web.md#kept-screens)).
+  showed under the limits before ([web.md](web.md#kept-screens)). When a
+  profile's language or `interface_language` changes, it gets
+  `profile_changed` with `"languages": true`: its clients ask `/me` again
+  and are shown in what it says ([web.md](web.md#languages)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).
@@ -721,12 +724,16 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 - The language for `message`s, `details.fields`, row titles, sort and
   filter names, this computer's connection and anything else the server
   writes is chosen once per request, of the languages the server has
-  (American English only until version 1): the profile's own (once
-  profiles have one), else the first of the `Accept-Language` header's
-  the server has, by weight, else the server's language (Settings →
-  Server's, the one metadata is fetched in), else English. A language
-  matches by its base (`en-GB` is `en`). The Jellyfin-compatible API
-  chooses alike, without a profile.
+  (American English only until version 1): for a request with a session
+  cookie, its profile's own language (the server's where it chose none),
+  else the one it chose to be shown in where Bosh isn't in its own
+  (`interface_language`); else the first of the `Accept-Language`
+  header's the server has, by weight; else the server's language
+  (Settings → Server's, the one metadata is fetched in), else English. A
+  language matches by its base (`en-GB` is `en`). The Jellyfin-compatible
+  API, and a request with an app's or tool's token, choose alike, without
+  a profile. A push is written in its profile's, as a request of its
+  would be without `Accept-Language`.
 - The server's words are in its catalogs, `crates/i18n/locales/<language>.json`,
   in i18next's format (nested keys, `{{name}}` for what goes in,
   `_one`/`_other` for counts), built into the binary; a word a language

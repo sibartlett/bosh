@@ -863,6 +863,54 @@ async fn a_profiles_language_is_a_tag() {
 }
 
 #[tokio::test]
+async fn a_new_profiles_audio_is_its_own_language_and_the_original_is_kept_as_such() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (jo, jo_me) = join(&s, &sam, "jo", "member").await;
+    let (_, kid) = call(&s, Method::POST, "/api/v1/account/profiles", Some(&jo), Some(json!({ "name": "Kid" }))).await;
+    // Made in setup, by joining and in Account: none, their own language.
+    for (cookie, profile) in [(&sam, sam_profile.clone()), (&jo, id(&jo_me["profile"])), (&jo, id(&kid))] {
+        let (_, body) = call(&s, Method::GET, &format!("/api/v1/profiles/{profile}"), Some(cookie), None).await;
+        assert_eq!(body["audio_language"], Value::Null, "{body}");
+    }
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "audio_language": "original" }))).await;
+    assert_eq!((status, body["audio_language"].as_str()), (StatusCode::OK, Some("original")));
+    // Subtitles have no original language.
+    let (status, _) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "subtitle_language": "original" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "audio_language": null }))).await;
+    assert_eq!(body["audio_language"], Value::Null, "back to its own");
+}
+
+#[tokio::test]
+async fn a_profiles_interface_language_is_kept_and_who_is_signed_in_carries_its_languages() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    assert_eq!(me["profile"]["language"], Value::Null, "{me}");
+    assert_eq!(me["profile"]["interface_language"], Value::Null, "{me}");
+    assert!(me["server"]["language"].is_string(), "the server's, its own when it chose none: {me}");
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let change = json!({ "language": "nl", "interface_language": "de" });
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(change)).await;
+    assert_eq!((status, body["interface_language"].as_str()), (StatusCode::OK, Some("de")), "{body}");
+    let (_, me) = call(&s, Method::GET, "/api/v1/me", Some(&sam), None).await;
+    assert_eq!(
+        (me["profile"]["language"].as_str(), me["profile"]["interface_language"].as_str()),
+        (Some("nl"), Some("de"))
+    );
+    // The server has only English: its words still come in English.
+    let (status, body) = call(&s, Method::GET, "/api/v1/nothing-here", Some(&sam), None).await;
+    assert_eq!((status, body["message"].as_str()), (StatusCode::NOT_FOUND, Some("There's nothing here.")));
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "interface_language": "x" }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body["details"]["fields"]["interface_language"].is_string(), "{body}");
+    let (_, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "interface_language": null }))).await;
+    assert_eq!(body["interface_language"], Value::Null);
+}
+
+#[tokio::test]
 async fn a_profiles_library_order_is_its_own_and_its_main_profiles() {
     let s = server().await;
     let (sam, _) = owner(&s).await;
@@ -1400,6 +1448,13 @@ async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "name": "Samuel" }))).await.0, StatusCode::OK);
     let quiet = tokio::time::timeout(Duration::from_millis(200), sams.frame()).await;
     assert!(quiet.is_err(), "nothing for a name");
+    // A change of language says so, for its clients to ask who they are again.
+    let change = json!({ "interface_language": "de" });
+    assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(change)).await.0, StatusCode::OK);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n") && sent.contains(r#""languages":true"#), "{sent}");
+    let elsewhere = tokio::time::timeout(Duration::from_millis(200), jos.frame()).await;
+    assert!(elsewhere.is_err(), "nor of Sam's language");
 }
 
 #[tokio::test]

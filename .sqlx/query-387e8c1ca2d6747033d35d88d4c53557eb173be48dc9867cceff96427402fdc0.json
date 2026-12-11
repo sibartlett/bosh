@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.audio_language,\n                      COALESCE(p.language, (SELECT language FROM catalog_defaults WHERE id = 1)) AS \"own?: String\"\n               FROM profiles p WHERE p.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "audio_language",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "audio_language"
+          }
+        }
+      },
+      {
+        "name": "own?: String",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "387e8c1ca2d6747033d35d88d4c53557eb173be48dc9867cceff96427402fdc0"
+}

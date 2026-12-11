@@ -4,10 +4,12 @@
 // (DESIGN.md#saving-on-its-own). Nothing here is about limits: a child's
 // profile never sees them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Library, type Me } from "../api";
-import { languageChoices } from "../settings/places";
+import { languageChoices, ownLanguageName, serversChoice } from "../settings/places";
+import { shippedLanguages, shownLanguage, supportedLanguage } from "../i18n";
+import { languageName } from "../names";
 import { aboutFields, asError, Choose, fieldError, Section, useEdited, useSay } from "../settings/common";
 import { librariesQuery } from "../shell";
 import { Button, Field, Icon, IconButton, kindIcon, Problem, Skeleton, Switch, Segmented } from "../ui";
@@ -19,9 +21,13 @@ import { AppearancePart } from "./AppearancePart";
 import { autoplayHint } from "../queue/Autoplay";
 import type { Appearance } from "../shell/look";
 
+/** The audio language that is each work's original (specs/playback.md#audio). */
+const ORIGINAL = "original";
+
 type Change = {
   name?: string;
   language?: string | null;
+  interface_language?: string | null;
   audio_language?: string | null;
   subtitles?: Subtitles;
   subtitle_language?: string | null;
@@ -43,7 +49,7 @@ export function ProfileArea({ me }: { me: Me }) {
           <WhoPart profile={profile.data} />
           {/* Its own for each profile: a choice still settling stays with the profile it was made for. */}
           <AppearancePart key={profile.data.id} profile={profile.data} />
-          <LanguagesPart profile={profile.data} />
+          <LanguagesPart profile={profile.data} serverLanguage={me.server?.language} />
           <PlayingPart profile={profile.data} />
           <OwnPin me={me} profile={profile.data} />
           <LibrariesPart profile={profile.data} />
@@ -202,7 +208,13 @@ function WhoPart({ profile }: { profile: Profile }) {
   );
 }
 
-function LanguagesPart({ profile }: { profile: Profile }) {
+/**
+ * Its languages: its own (titles and summaries', and audio's and
+ * subtitles' unless they're chosen), the interface's where Bosh isn't in
+ * its own, audio's and subtitles'. `serverLanguage`: the one its own is
+ * when it chose none.
+ */
+function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLanguage: string | null | undefined }) {
   const { t } = useTranslation("account");
   const say = useSay();
   const change = useProfileChange(profile.id);
@@ -225,6 +237,14 @@ function LanguagesPart({ profile }: { profile: Profile }) {
   const sending = change.isPending ? change.variables?.change : undefined;
   const shown = { ...profile, ...sending };
   const languages = (current: string | null | undefined) => languageChoices(current ?? "en");
+  const original = shown.audio_language === ORIGINAL;
+  // Its own language, as it is now: the server's where it chose none.
+  const own = shown.language ?? serverLanguage;
+  const ownNamed = own ? ownLanguageName(own) : undefined;
+  const yours = ownNamed ? t("profile.yoursNamed", { named: ownNamed }) : t("profile.yours");
+  // Bosh isn't in its own: which of those it ships it's shown in instead.
+  const shipped = shippedLanguages();
+  const elsewhere = own && !supportedLanguage(own) ? languageName(own) : undefined;
   // The server names a refused language "language", whichever it was: beside the one sent.
   const refused = (field: keyof Change) =>
     change.variables && field in change.variables.change
@@ -234,18 +254,37 @@ function LanguagesPart({ profile }: { profile: Profile }) {
     <Section id="account-languages" title={t("profile.languages")} saved={saved && !change.isPending}>
       <div className="grid max-w-[40rem] gap-4 sm:grid-cols-2">
         <Choose
-          label={t("profile.titles")}
-          hint={t("profile.titlesHint")}
+          label={t("profile.own")}
+          hint={t("profile.ownHint")}
           value={shown.language ?? ""}
-          choices={[{ value: "", label: t("profile.servers") }, ...languages(shown.language)]}
+          leading={[serversChoice(serverLanguage ? ownLanguageName(serverLanguage) : undefined)]}
+          choices={languages(shown.language)}
           error={refused("language")}
           onChange={(value) => save({ language: value || null })}
         />
+        {elsewhere && shipped.length === 1 && <OnlyLanguage missing={elsewhere} only={shipped[0]!} />}
+        {elsewhere && shipped.length > 1 && (
+          <Choose
+            label={t("profile.interface")}
+            hint={t("profile.interfaceHint", { language: elsewhere })}
+            value={supportedLanguage(shown.interface_language) ?? ""}
+            leading={[
+              { value: "", label: t("profile.browsers", { named: ownLanguageName(shownLanguage(null, null)) }) },
+            ]}
+            choices={shipped.map((language) => ({ value: language, label: ownLanguageName(language) }))}
+            error={refused("interface_language")}
+            onChange={(value) => save({ interface_language: value || null })}
+          />
+        )}
         <Choose
           label={t("profile.audio")}
-          hint={t("profile.audioHint")}
+          hint={t(original ? "profile.audioOriginalHint" : "profile.audioHint")}
           value={shown.audio_language ?? ""}
-          choices={[{ value: "", label: t("profile.original") }, ...languages(shown.audio_language)]}
+          leading={[
+            { value: "", label: yours },
+            { value: ORIGINAL, label: t("profile.original") },
+          ]}
+          choices={languages(original ? null : shown.audio_language)}
           error={refused("audio_language")}
           onChange={(value) => save({ audio_language: value || null })}
         />
@@ -265,7 +304,8 @@ function LanguagesPart({ profile }: { profile: Profile }) {
           <Choose
             label={t("profile.subtitleLanguage")}
             value={shown.subtitle_language ?? ""}
-            choices={[{ value: "", label: t("profile.subtitleYours") }, ...languages(shown.subtitle_language)]}
+            leading={[{ value: "", label: yours }]}
+            choices={languages(shown.subtitle_language)}
             error={refused("subtitle_language")}
             onChange={(value) => save({ subtitle_language: value || null })}
           />
@@ -273,10 +313,31 @@ function LanguagesPart({ profile }: { profile: Profile }) {
       )}
       <p className="text-sm text-muted">{t("profile.filmRemembers")}</p>
       {/* What no field beside it says (a refused subtitles choice among them), said here. */}
-      {change.error && !(["language", "audio_language", "subtitle_language"] as const).some((f) => refused(f)) && (
-        <Problem error={asError(change.error)} />
-      )}
+      {change.error &&
+        !(["language", "interface_language", "audio_language", "subtitle_language"] as const).some((f) =>
+          refused(f),
+        ) && <Problem error={asError(change.error)} />}
     </Section>
+  );
+}
+
+/**
+ * The one language Bosh ships, where it isn't in the profile's own
+ * (`missing`, named): said, as there's nothing to choose.
+ */
+function OnlyLanguage({ missing, only }: { missing: string; only: string }) {
+  const { t } = useTranslation("account");
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-hint`} className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm font-semibold text-ink-soft">
+        {t("profile.shownIn")}
+      </span>
+      <span className="flex h-12 items-center text-md text-ink">{ownLanguageName(only)}</span>
+      <span id={`${id}-hint`} className="text-sm text-muted">
+        {t("profile.interfaceHint", { language: missing })}
+      </span>
+    </div>
   );
 }
 

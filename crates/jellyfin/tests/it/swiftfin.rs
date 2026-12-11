@@ -2350,3 +2350,81 @@ async fn pictures_come_at_the_size_asked_for() {
     let uri = format!("/Items/{id}/Images/Logo?maxWidth=500&cropWhitespace=true");
     assert_eq!(s.send(Method::GET, &uri, None, None).await.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn the_audio_a_profile_wants_is_the_sources_default_and_what_plays() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    // A Russian dub the file marks default, then the English.
+    let audio = |index: i64, language: &str, default: bool| MediaStream {
+        index,
+        kind: StreamKind::Audio,
+        codec: "aac".into(),
+        channels: Some(2),
+        language: Some(language.into()),
+        default,
+        ..MediaStream::default()
+    };
+    let probe = MediaInfo {
+        container: Some("mp4".into()),
+        duration_ms: Some(DURATION_MS),
+        streams: vec![
+            MediaStream { index: 0, kind: StreamKind::Video, codec: "h264".into(), ..MediaStream::default() },
+            audio(1, "rus", true),
+            audio(2, "eng", false),
+        ],
+        ..MediaInfo::default()
+    };
+    let file = file_of(&s.db, first).await;
+    let set = |sql: &'static str, value: String| {
+        let db = s.db.clone();
+        async move {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(sql).bind(value).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    let made_in = |language: &str| {
+        let sql = "UPDATE works SET details = json_set(details, '$.original_language', ?1) WHERE kind = 'show'";
+        set(sql, language.to_owned())
+    };
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET probe = ?2 WHERE id = ?1")
+        .bind(file)
+        .bind(serde_json::to_string(&probe).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let item_default = || async {
+        let item = s.get(&token, &format!("/Users/{user}/Items/{}", hex(first))).await;
+        item["MediaSources"][0]["DefaultAudioStreamIndex"].as_i64()
+    };
+    let played_default = || async {
+        let uri = format!("/Items/{}/PlaybackInfo?UserId={user}", hex(first));
+        let info = json(s.send(Method::POST, &uri, Some(json!({})), Some(&token)).await).await;
+        info["MediaSources"][0]["DefaultAudioStreamIndex"].as_i64()
+    };
+
+    // A new profile's audio is its own language: the server's English.
+    assert_eq!(item_default().await, Some(2));
+    assert_eq!(played_default().await, Some(2), "and the English plays");
+
+    // The original language: the show was made in English (as TMDB says).
+    set("UPDATE profiles SET audio_language = 'original', language = ?1", "de".into()).await;
+    assert_eq!(item_default().await, Some(2));
+    assert_eq!(played_default().await, Some(2));
+    // Made in Japanese, which the file hasn't: the profile's German, which
+    // it hasn't either: the file's default.
+    made_in("ja").await;
+    assert_eq!(item_default().await, Some(1));
+    assert_eq!(played_default().await, Some(1));
+    // Made in Russian: the dub is the original.
+    made_in("ru").await;
+    assert_eq!(played_default().await, Some(1));
+    // A language set: that one.
+    set("UPDATE profiles SET audio_language = ?1", "en".into()).await;
+    assert_eq!(item_default().await, Some(2));
+    assert_eq!(played_default().await, Some(2));
+}

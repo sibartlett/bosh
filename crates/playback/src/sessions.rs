@@ -1387,7 +1387,10 @@ impl Playback {
         let wanted = self.subtitles_wanted(who, &request).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         let can_convert = request.limits.conversion && self.settings().convert_video;
-        let candidates = candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted)?;
+        // Read even with a track asked for: a copy without it goes by them.
+        let audio_languages = self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await;
+        let candidates =
+            candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted, &audio_languages)?;
         // The copy that would play: the first, as `play_counted` tries them.
         let Some(candidate) =
             candidates.iter().find(|c| request.limits.conversion || c.decision.method == Method::Direct)
@@ -1538,7 +1541,10 @@ impl Playback {
         // keeps doesn't take the Original from it.
         let can_convert =
             request.limits.conversion && self.inner.transcoders.current().is_some() && self.settings().convert_video;
-        let mut candidates = candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted)?;
+        // Read even with a track asked for: a copy without it goes by them.
+        let audio_languages = self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await;
+        let mut candidates =
+            candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted, &audio_languages)?;
         if request.direct_only {
             let (direct, streamed): (Vec<_>, Vec<_>) =
                 candidates.into_iter().partition(|c| c.decision.method == Method::Direct);
@@ -4152,6 +4158,7 @@ struct PartPlan {
 /// asked for alone; else those reachable, then those that play without
 /// converting video, then the highest the device's screen shows (not
 /// more), then the newest. A copy of several parts ranks by its first.
+#[allow(clippy::too_many_arguments, reason = "one choice's parts")]
 fn candidates<'a>(
     work: &'a WorkToPlay,
     request: &PlayRequest,
@@ -4160,6 +4167,7 @@ fn candidates<'a>(
     can_convert: bool,
     asking: &Asking,
     subtitled: &Subtitled,
+    audio_languages: &[String],
 ) -> Result<Vec<Candidate<'a>>, PlayError> {
     let mut reasons = Vec::new();
     let mut reachable = false;
@@ -4216,6 +4224,7 @@ fn candidates<'a>(
             container: part.container.as_deref(),
             profile,
             audio: request.audio,
+            audio_languages,
             asked: if joined { Some(Asked::Stream) } else { request.asked },
             no_copy: request.no_copy,
             converter,

@@ -19,9 +19,39 @@ import { useEffect } from "react";
 import { initReactI18next, useTranslation } from "react-i18next";
 import { en } from "./locales/en";
 
-/** The languages the client has: American English until version 1 (GEN-4). */
+/**
+ * The languages the client ships, the one list of them: American English
+ * until version 1 (GEN-4). A language added here, with its catalogs, is
+ * offered wherever Bosh isn't in someone's own (Account → Profile).
+ */
 export const LANGUAGES = ["en"] as const;
 export type Language = (typeof LANGUAGES)[number];
+
+/** `LANGUAGES`, widened by a test (`shipForTests`): what the rest reads. */
+let shipped: readonly Language[] = LANGUAGES;
+
+/** The languages the client ships. */
+export function shippedLanguages(): readonly Language[] {
+  return shipped;
+}
+
+/**
+ * Tests only: `language` shipped too, with no words of its own (English's
+ * stand in), until the function returned is called. Never a language
+ * shipped for real: that's `LANGUAGES`, with its catalogs.
+ */
+export function shipForTests(language: string): () => void {
+  const supported = i18next.options.supportedLngs;
+  const tags: Record<string, string> = TAGS;
+  shipped = [...LANGUAGES, language as Language];
+  tags[language] = language;
+  i18next.options.supportedLngs = [...shipped, "cimode"];
+  return () => {
+    shipped = LANGUAGES;
+    delete tags[language];
+    i18next.options.supportedLngs = supported;
+  };
+}
 
 /** Each language's built-in words, by area. */
 export const CATALOGS = { en } satisfies Record<Language, typeof en>;
@@ -60,7 +90,32 @@ const TAGS: Record<Language, string> = { en: "en-US" };
 /** The language the client has for a tag ("en-GB" → "en"), if any. */
 export function supportedLanguage(tag: string | null | undefined): Language | undefined {
   const [base] = (tag ?? "").trim().toLowerCase().split(/[-_]/);
-  return LANGUAGES.find((language) => language === base);
+  return shipped.find((language) => language === base);
+}
+
+/**
+ * The language Bosh is shown in (specs/web.md#languages): the profile's
+ * own (`own`: its language, else the server's) where the client has it;
+ * else the one it chose for when Bosh isn't in its own (`chosen`); else
+ * the first of the browser's (`browser`) the client has; else English.
+ * Before anyone signs in, the browser's alone.
+ */
+export function shownLanguage(
+  own: string | null | undefined,
+  chosen: string | null | undefined,
+  browser: readonly string[] = browserLanguages(),
+): Language {
+  for (const tag of [own, chosen, ...browser]) {
+    const language = supportedLanguage(tag);
+    if (language) return language;
+  }
+  return "en";
+}
+
+/** The browser's languages, first to last. */
+export function browserLanguages(): readonly string[] {
+  const navigator = globalThis.navigator;
+  return navigator?.languages?.length ? navigator.languages : navigator?.language ? [navigator.language] : [];
 }
 
 void i18next.use(initReactI18next).init({
@@ -162,8 +217,8 @@ export function withWords<T>(code: Promise<T>, areas: readonly LaterArea[]): Pro
 let asked = 0;
 
 /**
- * The single place the language is chosen: English until someone signs
- * in, their profile's then (`useLanguage`, App.tsx). Any later area's
+ * The single place the language is set: the browser's until someone signs
+ * in, their profile's then (`shownLanguage`, `useLanguage`, App.tsx). Any later area's
  * words already wanted are fetched in it first, so nothing shows half
  * in one language; until then, the one before stays. Words that don't
  * come (the network's down) don't hold it back: English's stand in, as

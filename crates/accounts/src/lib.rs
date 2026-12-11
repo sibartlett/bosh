@@ -488,6 +488,11 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// The hash a session's `token` is kept by; none for what can't be one.
+fn session_hash(token: &str) -> Option<Vec<u8>> {
+    (token.len() == TOKEN_LEN * 2 && token.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash_token(token))
+}
+
 fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
@@ -926,10 +931,7 @@ impl Accounts {
     }
 
     async fn find_session(&self, token: &str, touch: bool) -> Result<Option<SessionViewer>, AccountsError> {
-        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(None);
-        }
-        let hash = hash_token(token);
+        let Some(hash) = session_hash(token) else { return Ok(None) };
         // Before the row: a use written meanwhile is in one or the other.
         let pending = self.touched().get(&hash).copied();
         let row = sqlx::query!(
@@ -1101,10 +1103,7 @@ impl Accounts {
     /// person signing out and would still be good otherwise: for a request
     /// whose session opens nothing.
     pub async fn ended_why(&self, token: &str) -> Result<Option<Ended>, AccountsError> {
-        if token.len() != TOKEN_LEN * 2 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Ok(None);
-        }
-        let hash = hash_token(token);
+        let Some(hash) = session_hash(token) else { return Ok(None) };
         let row = sqlx::query!("SELECT reason, created, last_used FROM ended_sessions WHERE token_hash = ?1", hash)
             .fetch_optional(self.inner.db.read())
             .await?;

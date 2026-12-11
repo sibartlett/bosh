@@ -45,6 +45,10 @@ pub struct Metadata {
     pub ids: Vec<(String, String)>,
     pub title: String,
     pub original_title: Option<String>,
+    /// The language it was made in (`en`, `ja`), kept in its details: the
+    /// audio a profile on "The original language" hears
+    /// (playback.md#audio).
+    pub original_language: Option<String>,
     pub summary: Option<String>,
     pub tagline: Option<String>,
     /// `YYYY-MM-DD`.
@@ -1229,6 +1233,18 @@ pub(crate) async fn apply(
         let ratings: Map<String, Value> =
             found.content_ratings.iter().map(|(country, rating)| (country.clone(), rating.clone().into())).collect();
         details.insert("content_ratings".into(), Value::Object(ratings));
+    }
+    // A refresh without one keeps what was kept; another match, its own.
+    // Asked and not known is '', so a show matched before it was kept
+    // isn't asked again for it (`Catalog::shows_to_fill`).
+    match &found.original_language {
+        Some(language) => {
+            details.insert("original_language".into(), Value::String(language.clone()));
+        }
+        None if replace || !details.contains_key("original_language") => {
+            details.insert("original_language".into(), Value::String(String::new()));
+        }
+        None => {}
     }
     if !replaced.is_empty() {
         details.insert("replaced".into(), Value::Object(replaced));

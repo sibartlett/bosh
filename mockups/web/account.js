@@ -132,9 +132,11 @@
   const prefsOf = (id) =>
     (S.prefs[id] ||= {
       language: "The server’s (English)",
-      audio: "The original language",
+      // Kept as which it is ("yours"), so its words follow Your language.
+      audio: "yours",
       subs: id === "kids" ? "always" : "foreign",
-      subLang: "English",
+      subLang: "yours",
+      shownIn: "This browser’s (English)",
       pic: false,
     });
   const libOrder = () => (S.order ||= serverSample.libraries.map((l) => ({ id: l.id, shown: true })));
@@ -180,8 +182,44 @@
   const head = (title, line, back = ["#account", "Account"], extra = "") =>
     `<header class="area-head"><a class="area-back phone-only" href="${back[0]}">${svg("left")}${back[1]}</a><div class="area-title"><h1 tabindex="-1">${esc(title)}</h1>${extra}</div>${line ? `<p class="area-line">${line}</p>` : ""}</header>${S.flash ? `<p class="notice done flash" role="status">${svg("check")}<span>${S.flash}</span></p>` : ""}`;
   const saved = (key) => `<span class="saved-note" id="saved-acc-${key}" hidden>${svg("check")}Saved</span>`;
-  const select = (id, label, options, value, hint) =>
-    `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"${hint ? ` aria-describedby="${id}-hint"` : ""}>${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
+  // `apart`: how many options lead, set apart from the rest by a line.
+  const select = (id, label, options, value, hint, apart) =>
+    `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"${hint ? ` aria-describedby="${id}-hint"` : ""}>${options.map((o, i) => `${i > 0 && i === apart ? "<hr>" : ""}<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div>${hint ? `<p class="hint" id="${id}-hint">${hint}</p>` : ""}</div>`;
+  // What plays when a copy hasn't the audio's language (playback.md#audio).
+  const audioHint = (audio) =>
+    audio === "The original language" ? "Else your language, then the file’s own." : "Else the file’s own.";
+  // The languages Bosh's own words come in (web.md#languages): English
+  // alone today, so where Bosh isn't in Your language it says so, with
+  // nothing to choose. With more, it's "Show Bosh in", a select of them.
+  const shippedLanguages = ["English"];
+  // Where Bosh isn't in Your language: which it's shown in.
+  const shownIn = (pr) => {
+    const missing = namedHere[inEffect(pr)] ?? inEffect(pr);
+    return shippedLanguages.length === 1
+      ? `<div class="field" role="group" aria-labelledby="ap-shown-in-l" aria-describedby="ap-shown-in-hint"><label id="ap-shown-in-l">Bosh is shown in</label><p class="ap-only">${shippedLanguages[0]}</p><p class="hint" id="ap-shown-in-hint">Bosh isn’t in ${missing} yet.</p></div>`
+      : select(
+          "ap-shown-in",
+          "Show Bosh in",
+          ["This browser’s (English)", ...shippedLanguages],
+          pr.shownIn,
+          `Bosh isn’t in ${missing} yet.`,
+          1,
+        );
+  };
+  // Your language's choices, each in itself, and the one in effect.
+  const ownLanguages = ["Deutsch", "English", "Español", "Français", "Nederlands", "日本語"];
+  const inEffect = (pr) => (pr.language.startsWith("The server") ? "English" : pr.language);
+  // Dutch, Japanese…: the language named in the one Bosh is shown in.
+  const namedHere = {
+    Deutsch: "German",
+    Nederlands: "Dutch",
+    日本語: "Japanese",
+    Español: "Spanish",
+    Français: "French",
+  };
+  // A choice that follows Your language, named as it is now.
+  const yours = (pr) => `Your language (${inEffect(pr)})`;
+  const asShown = (pr, value) => (value === "yours" ? yours(pr) : value);
   const avatarBig = (p) => `<span class="hh-avatar big tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
 
   /* ---------- Profile ---------- */
@@ -286,8 +324,9 @@
       <section class="pb-section" aria-labelledby="ap-lang-h">
         <div class="pb-head"><h2 id="ap-lang-h">Languages</h2>${saved("lang")}</div>
         <div class="row ap-langs">
-          ${select("ap-language", "Titles and summaries", ["The server’s (English)", "Deutsch", "Español", "Français", "日本語"], pr.language, "Where a work has them in this language.")}
-          ${select("ap-audio", "Audio", ["The original language", "English", "Deutsch", "Español", "Français"], pr.audio, "Picked first when a copy has it.")}
+          ${select("ap-language", "Your language", ["The server’s (English)", ...ownLanguages], pr.language, "Bosh uses it wherever you don’t choose otherwise.", 1)}
+          ${shippedLanguages.includes(inEffect(pr)) ? "" : shownIn(pr)}
+          ${select("ap-audio", "Audio", [yours(pr), "The original language", ...ownLanguages], asShown(pr, pr.audio), audioHint(pr.audio), 2)}
         </div>
         <fieldset class="seg ap-subs"><legend>Subtitles</legend><div class="seg-track">${[
           ["off", "Off"],
@@ -299,7 +338,7 @@
               `<label><input type="radio" name="ap-subs" value="${v}"${pr.subs === v ? " checked" : ""}><span>${t}</span></label>`,
           )
           .join("")}</div></fieldset>
-        ${pr.subs !== "off" ? select("ap-sublang", "Subtitle language", ["English", "Deutsch", "Español", "Français"], pr.subLang) : ""}
+        ${pr.subs !== "off" ? select("ap-sublang", "Subtitle language", [yours(pr), ...ownLanguages], asShown(pr, pr.subLang), undefined, 1) : ""}
         <p class="hint">A film remembers what you choose in How it plays, for that film.</p>
       </section>
       <section class="pb-section" aria-labelledby="ap-play-h">
@@ -690,12 +729,21 @@
     }
     if (t.id === "ap-language") {
       pr.language = t.value;
+      // Audio's and subtitles' own follow it, and "Show Bosh in" comes or goes.
+      rerender("#ap-language");
+      mark("lang");
+      A.say("Saved.");
+      return;
+    }
+    if (t.id === "ap-shown-in") {
+      pr.shownIn = t.value;
       mark("lang");
       A.say("Saved.");
       return;
     }
     if (t.id === "ap-audio") {
-      pr.audio = t.value;
+      pr.audio = t.value.startsWith("Your language") ? "yours" : t.value;
+      document.getElementById("ap-audio-hint").textContent = audioHint(t.value);
       mark("lang");
       A.say("Saved.");
       return;
@@ -708,7 +756,7 @@
       return;
     }
     if (t.id === "ap-sublang") {
-      pr.subLang = t.value;
+      pr.subLang = t.value.startsWith("Your language") ? "yours" : t.value;
       mark("lang");
       A.say("Saved.");
       return;

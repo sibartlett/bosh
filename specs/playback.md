@@ -312,9 +312,29 @@ The method is the first of these that works:
 
 Without a track asked for, the server chooses, as Pley does:
 
-- **Language**: the one the profile chose for this show or movie, else its
-  preferred audio language, else the file's default track's. Undetermined
-  languages are never swapped for one another. Languages are compared as
+- **Language**: the track asked for (a choice kept for the show or
+  movie, as subtitles' is, is to come); else the profile's audio language
+  (Account → Profile → Languages), the first of its languages a main
+  track has (a language only a commentary has is passed over); else the
+  file's default track's. The setting is one of:
+  - **Your language** (stored as none), a new profile's: the profile's
+    own language (Account → Profile → Your language), the server's where
+    it chose none.
+  - **The original language** (`original`): the work's original
+    language, from its details (TMDB's, for a film or a show; an episode
+    or extra takes its show's or film's); then the profile's own
+    language. A work whose original language isn't known goes straight to
+    the profile's own; one matched before Bosh kept it is asked of its
+    provider once more by the next match run, as movies matched before
+    credits are, unless it's locked against refreshes
+    ([catalog.md](catalog.md#refreshing)). Profiles left on the old empty value, which
+    played the file's default, moved to this.
+  - **A language**: that one.
+
+  The work's page offers the same track as the one that plays, and so do
+  a download's usual audio and the Jellyfin-compatible API's
+  `DefaultAudioStreamIndex`. Undetermined languages are never swapped
+  for one another, nor taken for a language. Languages are compared as
   subtitles' are: one code whichever the file gives (`eng`, `en`), and a
   region or script looked up a subtag at a time
   ([Subtitles](#subtitles)).
@@ -1247,7 +1267,9 @@ the native apps. Jellyfin's apps only download files as they are
   plays, at a size from the ladder in [Several sizes](#several-sizes)
   (1080p, 720p, 540p, 360p; never bigger than the copy), with HDR tone
   mapped to SDR. The audio track and subtitles are the person's choice,
-  by language (else the copy's default audio): a text subtitle comes
+  by language (its commentary where that's all the language has; else
+  the profile's audio language, as
+  [Audio](#audio) chooses, else the copy's default audio): a text subtitle comes
   as WebVTT beside the file, made from the copy's embedded track as
   streaming makes it; a picture subtitle is burned in, one at most. A
   show's season or a playlist can be asked for at once, as one download

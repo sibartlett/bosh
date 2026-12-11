@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT language, interface_language FROM profiles WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "language",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "language"
+          }
+        }
+      },
+      {
+        "name": "interface_language",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "interface_language"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "5a403ac9bf7275c0762fe0156bc3c94ce2580f0e9d58846390288a6788c9fdb8"
+}

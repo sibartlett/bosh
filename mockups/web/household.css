@@ -1251,6 +1251,13 @@ a.prof-row:hover .nav-go {
 .ap-subs {
   margin-top: 20px;
 }
+/* Which language Bosh is shown in, where there's one alone: said, at a select's height. */
+.ap-only {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+}
 .ap-subs + .field {
   max-width: 300px;
   margin-top: 12px;

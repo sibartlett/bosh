@@ -390,13 +390,13 @@ impl crate::Api {
         sent
     }
 
-    /// The language words for `profile` are written in: its own, else the
-    /// server's.
+    /// The language words for `profile` are written in, as a request of
+    /// its would be without a device's languages.
     async fn language_of(&self, profile: Uuid) -> &'static str {
-        let own = self.state.accounts.language_of(profile).await.ok().flatten();
-        match i18n::asked(own.as_deref(), None) {
-            Some(language) => language,
-            None => crate::language::server_language(&self.state).await,
-        }
+        let languages = self.state.accounts.languages(profile).await.unwrap_or_else(|err| {
+            tracing::warn!("a profile's languages can't be read, so the server's is used: {err}");
+            None
+        });
+        crate::language::for_profile(&self.state, languages.as_ref(), None).await
     }
 }

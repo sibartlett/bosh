@@ -1007,14 +1007,26 @@ impl Catalog {
     pub async fn show_filled(&self, show: Uuid) -> Result<(), CatalogError> {
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
-        sqlx::query!("UPDATE works SET refreshed = ?2 WHERE id = ?1", show, now).execute(&mut *tx).await?;
+        // Its original language unknown: kept as asked ('').
+        sqlx::query!(
+            "UPDATE works SET refreshed = ?2,
+                 details = CASE WHEN json_valid(details) AND json_extract(details, '$.original_language') IS NULL
+                           THEN json_set(details, '$.original_language', '') ELSE details END
+             WHERE id = ?1",
+            show,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Matched shows in `library` with an episode a file brought, not yet
-    /// identified, since the provider was last asked: their episodes are
-    /// asked for again. In the order of their ids, after `after`.
+    /// identified, since the provider was last asked; or matched before
+    /// their original language was kept, by a library of the show's text's
+    /// language: they're asked for again. In the order of their ids, after
+    /// `after`.
     pub async fn shows_to_fill(
         &self,
         library: Uuid,
@@ -1026,10 +1038,16 @@ impl Catalog {
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id!: Uuid", s.revision FROM works s
                WHERE s.kind = 'show' AND s.origin = 'provider' AND s.refresh_locked = 0
-                 AND EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
-                             WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
-                               AND e.origin = 'unidentified' AND lw.copies > 0
-                               AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
+                 AND (EXISTS (SELECT 1 FROM library_works lw JOIN works e ON e.id = lw.work_id
+                              WHERE lw.library_id = ?1 AND lw.root_id = s.id AND e.kind = 'episode'
+                                AND e.origin = 'unidentified' AND lw.copies > 0
+                                AND COALESCE(lw.added, 0) >= COALESCE(s.refreshed, 0))
+                      -- Matched before its original language was kept: by
+                      -- a library of its text's language, which a fill
+                      -- rewrites. Once: one found without it keeps ''.
+                      OR (json_valid(s.details) AND json_extract(s.details, '$.original_language') IS NULL
+                          AND s.language = (SELECT language FROM libraries WHERE id = ?1)
+                          AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.library_id = ?1 AND lw.root_id = s.id)))
                  AND (?2 IS NULL OR s.id > ?2)
                ORDER BY s.id LIMIT ?3"#,
             library,

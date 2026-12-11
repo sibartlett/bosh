@@ -42,7 +42,8 @@ approval](#quick-connect-approval) · [Apps and devices](#apps-and-devices) ·
 - An **account** is a way in: a sign-in name, a password or an identity
   from a [single sign-on provider](#single-sign-on) (or both), and two-step
   sign-in where it's on. It belongs to a person or a household.
-- A **profile** is who is watching: a name, a picture, a language, a PIN if
+- A **profile** is who is watching: a name, a picture, a language (and
+  one to show Bosh in where Bosh isn't in its own, [web.md](web.md#languages)), a PIN if
   it has one, its limits, and its own data (progress, watched, ratings, My
   List, history, playlists). Every account has a **main profile**, its
   holder's, and as many more as the household needs (at most 50 in all, a

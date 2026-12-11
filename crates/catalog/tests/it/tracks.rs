@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use catalog::{Catalog, SubtitleChoice, TrackLike};
+use catalog::{AudioSetting, AudioWanted, Catalog, SubtitleChoice, TrackLike};
 use context::{Context, ManualClock, SeededRandom};
 use uuid::Uuid;
 
@@ -98,4 +98,47 @@ async fn other_track_choices_are_kept_as_they_are() {
     let tracks: serde_json::Value = serde_json::from_str(&tracks).unwrap();
     assert_eq!(tracks["audio"]["language"], "jpn");
     assert_eq!(tracks["subtitles"]["off"], true);
+}
+
+#[tokio::test]
+async fn the_audio_wanted_follows_the_profile_and_the_works_original_language() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'sam', 0)")
+        .bind(Uuid::from_u128(100))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    // Sam on the original language with French titles; Alex new, with
+    // no language of their own: the server's.
+    for (profile, language, audio) in [(SAM, Some("fr"), Some("original")), (ALEX, None, None)] {
+        sqlx::query(
+            "INSERT INTO profiles (id, account_id, name, role, main, created, language, audio_language)
+             VALUES (?1, ?2, 'p', 3, 0, 0, ?3, ?4)",
+        )
+        .bind(profile)
+        .bind(Uuid::from_u128(100))
+        .bind(language)
+        .bind(audio)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    // The show was made in Japanese; the movie's language isn't known.
+    sqlx::query(r#"UPDATE works SET details = '{"original_language":"ja"}' WHERE id = ?1"#)
+        .bind(SHOW)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let all = catalog::Access::everything();
+    for (work, language) in [(EPISODE, Some("ja")), (SHOW, Some("ja")), (MOVIE, None)] {
+        let found = catalog.work_to_play(&all, work).await.unwrap().unwrap();
+        assert_eq!(found.original_language.as_deref(), language, "an episode takes its show's");
+    }
+
+    let wanted = |setting, own: &str| AudioWanted { setting, own: Some(own.into()) };
+    assert_eq!(catalog.audio_wanted(SAM).await, wanted(AudioSetting::Original, "fr"));
+    assert_eq!(catalog.audio_wanted(ALEX).await, wanted(AudioSetting::Own, "en"), "new: its own, the server's");
+    assert_eq!(catalog.audio_wanted(Uuid::from_u128(99)).await, AudioWanted::default(), "no profile");
 }
