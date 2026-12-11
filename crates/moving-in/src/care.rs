@@ -125,6 +125,18 @@ macro_rules! halted {
     };
 }
 
+/// Tells [`MovingIn::ratings_written`] of a library as it's dropped.
+struct RatingsTold<'a> {
+    moving_in: &'a MovingIn,
+    library: Uuid,
+}
+
+impl Drop for RatingsTold<'_> {
+    fn drop(&mut self) {
+        self.moving_in.tell_ratings_written(self.library);
+    }
+}
+
 /// The titles found, by Plex's rating keys: movies, episodes and tracks by
 /// their own, and shows and seasons through their episodes.
 pub(crate) struct Found {
@@ -1350,6 +1362,10 @@ impl MovingIn {
             }
             let before = run.progress.clone();
             if here.kind == "movies" || here.kind == "shows" {
+                // Its ratings and labels, written below, change who may
+                // play its works: told as the library is done, or the step
+                // halts or fails, however far it got.
+                let _told = RatingsTold { moving_in: self, library: here.library };
                 let mut edited: HashSet<Uuid> = HashSet::new();
                 if fields_too {
                     let types: &[u8] = if here.kind == "movies" { &[1] } else { &[2, 3, 4] };

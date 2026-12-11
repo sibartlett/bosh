@@ -516,9 +516,21 @@ pub(crate) async fn match_work(
         given,
         || crate::profile_limits::changing(&state, playback::LimitsChange::Everything),
     );
-    let (fixed, went, changing) = match fixed.await {
+    let (fixed, changing) = fixed.await;
+    let (fixed, went) = match fixed {
         Ok(fixed) => fixed,
-        Err(err) => return fix_failed(&err),
+        Err(err) => {
+            // Failed once something was written (a show, say, before its
+            // seasons): what was written is told and checked all the same.
+            if let Some(changing) = changing {
+                for library in &libraries {
+                    publish(&state, library.id);
+                }
+                crate::profile_limits::end_what_isnt_seen(&state, changing).await;
+                state.search.refresh();
+            }
+            return fix_failed(&err);
+        }
     };
     let result = match fixed {
         Fixed::Matched => MatchResult { work, merged: false, alike: went },

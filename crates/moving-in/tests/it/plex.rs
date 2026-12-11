@@ -1212,6 +1212,7 @@ async fn a_move_brings_the_librarys_care_once() {
     s.channel().await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
+    let mut ratings_written = s.moving_in.ratings_written();
     let request = StartRequest {
         people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
         ..StartRequest::default()
@@ -1223,6 +1224,13 @@ async fn a_move_brings_the_librarys_care_once() {
     assert!(!text.contains("Kometa"), "the report never names the tool: {text}");
     let films = s.library_named("Films").await;
     let tv = s.library_named("TV").await;
+    // Each library whose ratings and labels it wrote is told, so what
+    // plays there is checked against them.
+    let mut told = Vec::new();
+    while let Ok(library) = ratings_written.try_recv() {
+        told.push(library);
+    }
+    assert!(told.contains(&films) && told.contains(&tv), "{told:?}");
 
     // Collections: in Plex's order, the smart one translated, the other
     // as Plex lists it with why; the tool's marked, with its sort title,

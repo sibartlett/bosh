@@ -222,6 +222,9 @@ struct Inner {
     /// stopped, writes nothing more of it, so what picking up set stands.
     picked_up: AtomicU64,
     changes: broadcast::Sender<Change>,
+    /// Told of each library whose works' ratings and labels the move may
+    /// have written ([`MovingIn::ratings_written`]).
+    ratings_written: Mutex<Vec<tokio::sync::mpsc::UnboundedSender<Uuid>>>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
     bases: Option<Vec<PathBuf>>,
@@ -277,6 +280,7 @@ impl MovingIn {
                 ending: tokio::sync::RwLock::new(()),
                 picked_up: AtomicU64::new(0),
                 changes,
+                ratings_written: Mutex::default(),
                 bases: None,
                 blobs: OnceLock::new(),
                 recordings: OnceLock::new(),
@@ -329,6 +333,22 @@ impl MovingIn {
     /// Each change to the move from now on.
     pub fn changes(&self) -> broadcast::Receiver<Change> {
         self.inner.changes.subscribe()
+    }
+
+    /// Each library whose works' ratings or labels the move may have
+    /// written from now on, as soon as it has written them: what plays is
+    /// checked against them (accounts.md#limits), as for a scan's.
+    pub fn ratings_written(&self) -> tokio::sync::mpsc::UnboundedReceiver<Uuid> {
+        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+        self.inner.ratings_written.lock().unwrap_or_else(PoisonError::into_inner).push(sender);
+        receiver
+    }
+
+    /// Tells [`MovingIn::ratings_written`] of `library`.
+    fn tell_ratings_written(&self, library: Uuid) {
+        let mut listeners = self.inner.ratings_written.lock().unwrap_or_else(PoisonError::into_inner);
+        // One that's gone is let go.
+        listeners.retain(|listener| listener.send(library).is_ok());
     }
 
     fn changed(&self, state: MoveStateName, step: Option<&str>) {
