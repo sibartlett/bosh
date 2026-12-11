@@ -9,6 +9,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { caseless } from "../caseless";
 import { count } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
@@ -729,9 +730,7 @@ function EditChannel(props: {
   const many = props.groups.length > 200;
   const groupList = many
     ? props.groups
-        .filter(
-          (g) => g.id === group || (groupFind.trim() && g.name.toLowerCase().includes(groupFind.trim().toLowerCase())),
-        )
+        .filter((g) => g.id === group || (groupFind.trim() && caseless(g.name).includes(caseless(groupFind.trim()))))
         .slice(0, 200)
     : props.groups;
   if (releasing) {

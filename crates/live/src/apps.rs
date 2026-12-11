@@ -120,7 +120,7 @@ impl Kind {
     /// The kinds of a group named `name`, by its words: every kind that
     /// matches ("Kids Movies" is Kids and Movies), none for most groups.
     pub fn of_group(name: &str) -> Vec<Self> {
-        let lower = name.to_lowercase();
+        let lower = catalog::alike(name);
         let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
         GROUP_WORDS
             .iter()
@@ -141,7 +141,7 @@ impl Kind {
     /// Whether a program's categories say it's of this kind.
     pub fn of_categories(self, categories: &[String]) -> bool {
         categories.iter().any(|c| {
-            let c = c.to_lowercase();
+            let c = catalog::alike(c);
             self.patterns().iter().any(|p| c.contains(p.trim_matches('%')))
         })
     }

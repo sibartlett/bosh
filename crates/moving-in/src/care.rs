@@ -478,11 +478,12 @@ impl MovingIn {
         Ok(tags)
     }
 
-    /// A library's collections here, by their titles in lower case: their
+    /// A library's collections here, by their titles alike
+    /// ([`catalog::alike`]): their
     /// ids, for a filter's `collection` conditions.
     async fn collections_by_title(&self, library: Uuid) -> Result<Collections, JobError> {
         let here = self.inner.catalog.library_collections(library).await.map_err(failed)?;
-        Ok(here.into_iter().map(|c| (c.title.to_lowercase(), c.id.simple().to_string())).collect())
+        Ok(here.into_iter().map(|c| (catalog::alike(&c.title), c.id.simple().to_string())).collect())
     }
 
     // collections ---------------------------------------------------------------
@@ -575,8 +576,8 @@ impl MovingIn {
             }
         }
         let here = catalog.library_collections(library).await?;
-        let lower = title.to_lowercase();
-        Ok(here.into_iter().find(|c| c.title.to_lowercase() == lower).map_or(Here::None, Here::Found))
+        let lower = catalog::alike(title);
+        Ok(here.into_iter().find(|c| catalog::alike(&c.title) == lower).map_or(Here::None, Here::Found))
     }
 
     /// Adds `works` to a collection, those it lacks, in chunks: false if
@@ -671,12 +672,12 @@ impl MovingIn {
                 Some(id) => catalog.collection(id).await?,
                 // Halted as it was made: the one with its title, if it was.
                 None => {
-                    let lower = title.to_lowercase();
+                    let lower = catalog::alike(&title);
                     catalog
                         .library_collections(here.library)
                         .await?
                         .into_iter()
-                        .find(|c| c.title.to_lowercase() == lower)
+                        .find(|c| catalog::alike(&c.title) == lower)
                 }
             };
             // Halted before it was made smart in place: as if found again,
@@ -1205,8 +1206,8 @@ impl MovingIn {
                 Some(id) => catalog.playlist(profile, id).await?,
                 // Halted as it was made: the one with its title, if it was.
                 None => {
-                    let lower = title.to_lowercase();
-                    catalog.playlists(profile).await?.into_iter().find(|p| p.title.to_lowercase() == lower)
+                    let lower = catalog::alike(&title);
+                    catalog.playlists(profile).await?.into_iter().find(|p| catalog::alike(&p.title) == lower)
                 }
             };
             if let Some(playlist) = playlist {
@@ -1239,8 +1240,8 @@ impl MovingIn {
             }
         }
         if earlier.is_none() {
-            let lower = title.to_lowercase();
-            earlier = catalog.playlists(profile).await?.into_iter().find(|p| p.title.to_lowercase() == lower);
+            let lower = catalog::alike(&title);
+            earlier = catalog.playlists(profile).await?.into_iter().find(|p| catalog::alike(&p.title) == lower);
         }
         if let Some(earlier) = earlier {
             outcome.playlist = Some(earlier.id);

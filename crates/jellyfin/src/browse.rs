@@ -628,7 +628,7 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     }
     let start = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
     let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
-    let term = q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
+    let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
     let Some(term) = term else {
         return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response()));
     };

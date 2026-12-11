@@ -1267,10 +1267,10 @@ pub fn edition_key(edition: Option<&str>) -> String {
     edition.unwrap_or_default().nfc().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
-/// The key a title sorts by: lower case, without a leading English article,
-/// so "The Matrix" sorts under M.
+/// The key a title sorts by: lower case ([`crate::alike`]), without a
+/// leading English article, so "The Matrix" sorts under M.
 pub fn sort_title(title: &str) -> String {
-    let lower = title.trim().to_lowercase();
+    let lower = crate::alike(title.trim());
     for article in ["the ", "a ", "an "] {
         if let Some(rest) = lower.strip_prefix(article)
             && !rest.trim().is_empty()
@@ -1300,5 +1300,7 @@ mod tests {
         assert_eq!(sort_title("A"), "a");
         assert_eq!(sort_title("The "), "the");
         assert_eq!(sort_title("Anatomy"), "anatomy");
+        // Turkish's dotted capital İ sorts as an i, not an i with a dot above.
+        assert_eq!(sort_title("İSTANBUL"), "istanbul");
     }
 }

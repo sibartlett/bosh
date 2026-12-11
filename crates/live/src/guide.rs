@@ -303,7 +303,7 @@ impl Live {
             let (season, episode, year) = (p.season.map(i64::from), p.episode.map(i64::from), p.year.map(i64::from));
             let air_date = p.original_air_date.map(|d| d.to_string());
             let rating = p.ratings.first().map(|r| r.code.as_str());
-            let search_title = p.title.to_lowercase();
+            let search_title = catalog::alike(&p.title);
             written += sqlx::query!(
                 "INSERT INTO live_programs (guide, channel, start, stop, title, subtitle, description, categories,
                      season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen,

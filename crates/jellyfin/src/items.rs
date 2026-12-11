@@ -1108,15 +1108,15 @@ async fn gathered(
         let missing = q.flag("IsMissing") == Some(true);
         works.retain(|w| shows::is_virtual(w) == missing);
     }
-    if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
+    if let Some(term) = q.get("SearchTerm").map(catalog::alike) {
         // A double file's episode by its second's title too.
-        let others = |w: &Listed| w.episode.iter().flat_map(|e| &e.others).any(|t| t.to_lowercase().contains(&term));
-        works.retain(|w| w.title.to_lowercase().contains(&term) || others(w));
+        let others = |w: &Listed| w.episode.iter().flat_map(|e| &e.others).any(|t| catalog::alike(t).contains(&term));
+        works.retain(|w| catalog::alike(&w.title).contains(&term) || others(w));
     }
     // By the sort name, as Jellyfin does: "The Matrix" is under M, and a
     // movie or show its owner filed under another letter is under that.
     let name = |w: &Listed| match w.kind.as_str() {
-        "movie" | "show" => w.sort_title.to_lowercase(),
+        "movie" | "show" => catalog::alike(&w.sort_title),
         _ => catalog::sort_title(&w.title),
     };
     if let Some(start) = q.get("NameStartsWith").map(catalog::sort_title) {

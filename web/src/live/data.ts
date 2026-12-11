@@ -3,6 +3,7 @@
 // share: the queries, the large-lineup rule, regions' names, and the
 // server's keys (a test's facts, a refresh's error) in words.
 import { api, call } from "../api";
+import { caseless } from "../caseless";
 import { count } from "../format";
 import { i18n, locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -293,12 +294,15 @@ export function byRegion<G extends { region?: string | null }>(
   return keys.map((region) => ({ region, groups: out.get(region) ?? [] }));
 }
 
-/** Whether a region, or a group in it, answers what was typed: a region by its name or tag, a group by its name. */
+/**
+ * Whether a region, or a group in it, answers what was typed: a region by its name or tag, a group by its name,
+ * whatever their case, Turkish's dotted and dotless i alike ("türkiye" finds "TÜRKİYE").
+ */
 export function finds(find: string, region: string, name?: string): boolean {
-  const q = find.trim().toLowerCase();
+  const q = caseless(find.trim());
   if (!q) return true;
-  if (name !== undefined) return name.toLowerCase().includes(q);
-  return regionName(region).toLowerCase().includes(q) || region.toLowerCase() === q;
+  if (name !== undefined) return caseless(name).includes(q);
+  return caseless(regionName(region)).includes(q) || caseless(region) === q;
 }
 
 /** A channel's initials, for a logo missing or not loaded yet. */

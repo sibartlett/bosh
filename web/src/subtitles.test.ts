@@ -24,6 +24,8 @@ test("a subtitle file beside the video says so", () => {
 test("a track is named by its language, then its title and flags, said once", () => {
   expect(subtitleLabel(track({ language: "eng" }))).toBe("English");
   expect(subtitleLabel(track({ language: "eng", title: "English" }))).toBe("English");
+  // A title in capitals made in Turkish, its i a dotted İ, names its language too.
+  expect(subtitleLabel(track({ language: "eng", title: "ENGLİSH" }))).toBe("English");
   expect(subtitleLabel(track({ language: "eng", title: "Commentary" }))).toBe("English · Commentary");
   expect(subtitleLabel(track({ language: "eng", title: "English SDH", hearing_impaired: true }))).toBe(
     "English · English SDH",

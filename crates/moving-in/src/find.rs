@@ -341,7 +341,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
             Some((_, profile)) => mi.inner.accounts.profile_by_id(profile).await?.map(|p| (p.id, p.name)),
             None => None,
         };
-        let same_name = own_profiles.iter().find(|(_, n)| n.to_lowercase() == name.to_lowercase()).cloned();
+        let same_name = own_profiles.iter().find(|(_, n)| catalog::alike(n) == catalog::alike(&name)).cloned();
         let (becomes, profile) = match (&earlier, &same_name, owner) {
             (_, _, true) => (Becomes::Profile, None),
             (Some(p), _, _) => (Becomes::Profile, Some(p.clone())),

@@ -240,7 +240,7 @@ impl<'a> Bound<'a> {
             Some(q) => {
                 let q: String = q.chars().take(100).collect();
                 let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-                (Some(format!("%{}%", escaped.to_lowercase())), Some(q))
+                (Some(format!("%{}%", catalog::alike(&escaped))), Some(q))
             }
             None => (None, None),
         };
@@ -729,7 +729,7 @@ impl Live {
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(LiveError::NotFound("feed"))?;
-        let search_name = name.to_lowercase();
+        let search_name = catalog::alike(&name);
         let (cleaned, region) = crate::names::clean_channel(&name);
         let name = if cleaned.is_empty() { name } else { cleaned };
         sqlx::query!(

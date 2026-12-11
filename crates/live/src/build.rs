@@ -278,7 +278,7 @@ impl GuideNames {
                 found.push((c.id.as_str(), c.with_programs, weighed_key(&c.name)));
             }
             if c.with_programs {
-                names.as_written.entry(c.name.trim().to_lowercase()).or_insert_with(|| c.id.clone());
+                names.as_written.entry(catalog::alike(c.name.trim())).or_insert_with(|| c.id.clone());
                 let tagged = tagged_key(&c.name);
                 if !tagged.is_empty() {
                     names.tagged.entry(tagged).or_insert_with(|| c.id.clone());
@@ -336,7 +336,7 @@ pub(crate) struct NameKeys {
 impl NameKeys {
     pub fn of(name: &str) -> Self {
         Self {
-            written: name.trim().to_lowercase(),
+            written: catalog::alike(name.trim()),
             tagged: tagged_key(name),
             key: match_key(name),
             weighed: weighed_key(name),
@@ -614,11 +614,11 @@ impl Live {
             // An administrator's name is kept as it is; the provider's is
             // cleaned of its region, when that's a country.
             let (name, region, search_name) = match before.and_then(|b| b.set_name.clone()) {
-                Some(set) => (set.clone(), None, set.to_lowercase()),
+                Some(set) => (set.clone(), None, catalog::alike(&set)),
                 None => {
                     let (name, region) = clean_channel(&first.name);
                     let name = if name.is_empty() { first.name.clone() } else { name };
-                    (name, region, first.name.to_lowercase())
+                    (name, region, catalog::alike(&first.name))
                 }
             };
             let logo = counted.iter().find_map(|m| m.logo.clone().map(|l| (m.provider, l)));
@@ -665,7 +665,12 @@ impl Live {
         made.sort_by(|a, b| {
             let rank = |m: &Made| m.group.and_then(|g| group_rank.get(&g).copied()).unwrap_or(i64::MAX);
             let number = |m: &Made| number_key(m.number.as_deref()).unwrap_or(i64::MAX);
-            (rank(a), number(a), a.name.to_lowercase(), a.id).cmp(&(rank(b), number(b), b.name.to_lowercase(), b.id))
+            (rank(a), number(a), catalog::alike(&a.name), a.id).cmp(&(
+                rank(b),
+                number(b),
+                catalog::alike(&b.name),
+                b.id,
+            ))
         });
 
         let twins = twins(made.iter().filter(|m| m.shown).map(|m| (m.name.as_str(), m.region.as_deref())));
@@ -679,7 +684,7 @@ impl Live {
             let (guide, guide_channel) = m.guide.clone().unzip();
             let shown = i64::from(m.shown);
             let offline = i64::from(m.offline);
-            let twin = m.shown && m.region.is_some() && twins.contains(&m.name.to_lowercase());
+            let twin = m.shown && m.region.is_some() && twins.contains(&catalog::alike(&m.name));
             if !existing.contains_key(&m.id) {
                 sqlx::query!("INSERT INTO live_channels (id, name, created) VALUES (?1, ?2, ?3)", m.id, m.name, now)
                     .execute(&mut *tx)
@@ -759,7 +764,7 @@ fn twins<'a>(shown: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> HashSet
     let mut regions: HashMap<String, HashSet<Option<String>>> = HashMap::new();
     for (name, region) in shown {
         let region = region.map(|r| country_of(r).map_or_else(|| r.to_ascii_uppercase(), str::to_owned));
-        regions.entry(name.to_lowercase()).or_default().insert(region);
+        regions.entry(catalog::alike(name)).or_default().insert(region);
     }
     regions.into_iter().filter(|(_, regions)| regions.len() > 1).map(|(name, _)| name).collect()
 }

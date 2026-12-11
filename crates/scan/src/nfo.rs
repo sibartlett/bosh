@@ -744,7 +744,7 @@ fn genres(raw: &[String]) -> Vec<String> {
         if genres.len() == MAX_GENRES {
             break;
         }
-        if !genres.iter().any(|g| g.to_lowercase() == genre.to_lowercase()) {
+        if !genres.iter().any(|g| catalog::alike(g) == catalog::alike(&genre)) {
             genres.push(genre);
         }
     }
