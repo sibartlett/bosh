@@ -521,6 +521,7 @@ async fn a_match_fix_failing_after_its_first_write_still_gives_back_what_it_told
     assert_eq!(s.run().await.matched, 1);
     let show: Uuid =
         sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
     // The show is written; its seasons, after it, are refused.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
@@ -534,5 +535,6 @@ async fn a_match_fix_failing_after_its_first_write_still_gives_back_what_it_told
     let (fixed, told) =
         metadata::fix::rematch_telling(&s.catalog, &s.connections, show, &[], "tmdb", "95396", || "told").await;
     assert!(fixed.is_err(), "{fixed:?}");
-    assert_eq!(told, Some("told"), "the show was written, so what was told is given back to be checked");
+    assert_ne!(s.catalog.work_revision(show).await.unwrap(), Some(revision), "the show was written");
+    assert_eq!(told, Some("told"), "so what was told is given back to be checked");
 }
