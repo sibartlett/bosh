@@ -287,6 +287,9 @@ describe("what plays after an episode played from its download", () => {
       expect(found).toBeTruthy();
       return found!;
     });
+    // The video shows once its file is read, outside act(): the effects that
+    // listen to it are let run, so an event fired next isn't missed.
+    await act(async () => {});
     return { video, onStream, onStreamNext, leave };
   }
   const one = kept("e1", { title: "One", show: slowHorses(1, 1) });
@@ -332,8 +335,11 @@ describe("what plays after an episode played from its download", () => {
   it("with nothing more kept and Bosh out of reach, stops, saying so", async () => {
     const { video } = await player([one], { online: false });
     fireEvent(video, new Event("ended"));
-    expect((await screen.findByRole("status")).textContent).toBe(
-      "Nothing more of Slow Horses is downloaded here, and Bosh can’t be reached.",
+    // The status is in the page, empty, from the start: it fills once it stops.
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Nothing more of Slow Horses is downloaded here, and Bosh can’t be reached.",
+      ),
     );
   });
 
@@ -362,7 +368,11 @@ describe("what plays after an episode played from its download", () => {
   it("when Bosh doesn't answer after all, stops as offline", async () => {
     const { video } = await player([one], { online: true, whatNext: async () => "unreached" });
     fireEvent(video, new Event("ended"));
-    expect((await screen.findByRole("status")).textContent).toContain("Bosh can’t be reached.");
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "Nothing more of Slow Horses is downloaded here, and Bosh can’t be reached.",
+      ),
+    );
   });
 
   it("left while the next is looked up, plays nothing", async () => {
