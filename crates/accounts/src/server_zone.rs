@@ -19,9 +19,9 @@ pub enum SavedZone {
 
 impl SavedZone {
     /// The zone the server runs in: the one set, else the host's.
-    pub fn zone(self) -> Zone {
+    pub fn zone(&self) -> Zone {
         match self {
-            Self::Set(zone) => zone,
+            Self::Set(zone) => zone.clone(),
             Self::Host | Self::Unknown(_) => Zone::host(),
         }
     }
@@ -37,15 +37,6 @@ impl Accounts {
         Ok(match name {
             None => SavedZone::Host,
             Some(name) => Zone::named(&name).map_or(SavedZone::Unknown(name), SavedZone::Set),
-        })
-    }
-
-    /// The time zone set, if one was; a name the time zone database no
-    /// longer knows counts as none ([`Accounts::saved_time_zone`] tells it).
-    pub async fn time_zone_set(&self) -> Result<Option<Zone>, AccountsError> {
-        Ok(match self.saved_time_zone().await? {
-            SavedZone::Set(zone) => Some(zone),
-            SavedZone::Host | SavedZone::Unknown(_) => None,
         })
     }
 

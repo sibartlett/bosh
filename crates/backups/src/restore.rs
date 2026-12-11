@@ -125,7 +125,7 @@ impl Backups {
     /// backup running from the start: its rotation can't remove the file
     /// between the check and the copy. Answers what it was, and the backup
     /// made first. Each stage is told as it's reached
-    /// ([`Backups::restore_stage`]), and `Failed` when it stops part-way.
+    /// ([`Backups::restoring`]), and `Failed` when it stops part-way.
     pub async fn check_and_prepare_restore(
         &self,
         from: &Path,

@@ -508,14 +508,9 @@ impl Backups {
         *self.stage_lock()
     }
 
-    /// Where a restore is: while one is prepared, and once it's ready, until
-    /// the restart. `None` when none is, or the last stopped part-way.
-    pub fn restore_stage(&self) -> Option<RestoreStage> {
-        self.restoring().map(|r| r.stage)
-    }
-
-    /// Where a restore is, as [`Backups::restore_stage`], and what it does
-    /// with the keys.
+    /// Where a restore is, and what it does with the keys: while one is
+    /// prepared, and once it's ready, until the restart. `None` when none
+    /// is, or the last stopped part-way.
     pub fn restoring(&self) -> Option<Restoring> {
         *self.inner.restoring.lock().unwrap_or_else(PoisonError::into_inner)
     }

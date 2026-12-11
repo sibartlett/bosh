@@ -351,8 +351,9 @@ Two places, each for its own kind of setting:
   a `TZ` that isn't an IANA name is UTC. The time zone database is bundled
   with the server, so a name is known whatever the host has. A saved name
   it doesn't know (one a later release of the database dropped) is the
-  host's too, and the log says so at start, as `bosh backup` and
-  `bosh restore` do.
+  host's too: the log says so at start, as `bosh backup` and
+  `bosh restore` do, and the server's settings give the name as
+  `unknown_time_zone`.
 - The daily backup's time ([Backups](#backups)) and birthdays' months for
   age limits ([accounts.md](accounts.md#limits)) are read in it. A change
   applies at once, without a restart. The log says the zone at start.

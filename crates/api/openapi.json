@@ -40421,6 +40421,13 @@
           "time_zone_set": {
             "type": "boolean",
             "description": "Whether `time_zone` was set, rather than the host's followed."
+          },
+          "unknown_time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A time zone saved that this version's time zone database doesn't\nknow (one a later release of it dropped): the host's is followed in\nits place, and `time_zone_set` is false. Left out otherwise."
           }
         }
       },

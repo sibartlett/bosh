@@ -37,18 +37,18 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
 /// place.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ZoneNotUsed {
-    #[error("the server's time zone can't be read, so backups rotate by the host's: {0}")]
+    #[error("the server's time zone can't be read, so it's the host's: {0}")]
     Unreadable(String),
-    #[error("the server's time zone, {0}, isn't one this version knows, so backups rotate by the host's")]
+    #[error("the server's time zone, {0}, isn't one this version knows, so it's the host's")]
     Unknown(String),
 }
 
-/// Gives `context` the server's time zone as the server reads it at start
-/// (the one set, else the host's), for a backup made before the server
-/// has (or without it: `bosh backup`, `bosh restore`): its rotation keeps
-/// the server's days and weeks. A database whose schema has no zone yet
-/// is the host's. Answers why the zone set isn't used, when it isn't
-/// (the host's is given then), for the caller to say.
+/// Gives `context` the server's time zone as saved (the one set, else the
+/// host's): at start, and for a backup made before the server has (or
+/// without it: `bosh backup`, `bosh restore`), whose rotation keeps the
+/// server's days and weeks. A database whose schema has no zone yet is the
+/// host's. Answers why the zone set isn't used, when it isn't (the host's
+/// is given then), for the caller to say.
 pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUsed> {
     let has_zone: Result<bool, sqlx::Error> = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_time_zone')",
@@ -63,19 +63,10 @@ pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUs
             .map_err(|err| ZoneNotUsed::Unreadable(err.to_string())),
         Err(err) => Err(ZoneNotUsed::Unreadable(err.to_string())),
     };
-    match saved {
-        Ok(accounts::SavedZone::Unknown(name)) => {
-            context.set_zone(context::Zone::host());
-            Err(ZoneNotUsed::Unknown(name))
-        }
-        Ok(saved) => {
-            context.set_zone(saved.zone());
-            Ok(())
-        }
-        Err(err) => {
-            context.set_zone(context::Zone::host());
-            Err(err)
-        }
+    context.set_zone(saved.as_ref().map_or_else(|_| context::Zone::host(), accounts::SavedZone::zone));
+    match saved? {
+        accounts::SavedZone::Unknown(name) => Err(ZoneNotUsed::Unknown(name)),
+        accounts::SavedZone::Host | accounts::SavedZone::Set(_) => Ok(()),
     }
 }
 
