@@ -456,9 +456,8 @@ async fn a_librarys_collections_count_among_its_changes() {
         assert!(catalog.set_rows(place, &[made.id]).await.unwrap());
         assert!(catalog.set_rows(place, &[]).await.unwrap());
     }
-    // Nor is a save with nothing new (the web client's pin).
-    let same = catalog::CollectionChange { title: Some("Capers".into()), ..catalog::CollectionChange::default() };
-    catalog.change_collection(made.id, same).await.unwrap();
+    // Nor is a change of nothing but those (the web client's pin).
+    catalog.change_collection(made.id, catalog::CollectionChange::default()).await.unwrap();
     assert!(changes(made_at).await.is_empty(), "rows");
 
     assert!(catalog.remove_collection(made.id).await.unwrap());

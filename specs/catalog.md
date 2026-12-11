@@ -1349,8 +1349,7 @@ From Pley's search, which finds what people mean through slips.
 
 Every change to works, copies, collections and people's data takes the next
 number of one catalog counter (`catalog_seq`), but for a collection's place
-among Home's or its library's rows, or the tool that keeps it, which no app
-lists, so that:
+among Home's or its library's rows, which no app lists, so that:
 
 - the event stream can tell clients what changed since the number they
   last saw, and a client that was away can catch up rather than reload;

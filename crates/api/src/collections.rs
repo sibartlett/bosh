@@ -1021,8 +1021,10 @@ pub(crate) async fn move_work(
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
     };
     match state.catalog.move_in_collection(id, work, to).await {
-        Ok(Some(())) => {
-            publish_of(&state, id).await;
+        Ok(Some(moved)) => {
+            if moved {
+                publish_of(&state, id).await;
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),

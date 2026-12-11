@@ -887,9 +887,14 @@ impl Catalog {
                 })));
             }
         }
-        // Only a change apps list takes a number: not a pin, the tool that
-        // keeps it, or a save with nothing new.
-        let seq = if changed { Some(next_seq(&mut tx).await?) } else { None };
+        // Only a change apps list takes a number: a pin alone writes none
+        // of its fields.
+        let written = title.is_some()
+            || summary.is_some()
+            || change.sort.is_some()
+            || change.rule.is_some()
+            || change.kept_by.is_some();
+        let seq = if written { Some(next_seq(&mut tx).await?) } else { None };
         if let Some(title) = &title {
             let sort_title = crate::sort_title(title);
             sqlx::query!(
@@ -1099,7 +1104,9 @@ impl Catalog {
     /// collection, or the work isn't in it. One listed in another order (by
     /// title, say) takes the order it's listed in as its own first, so the
     /// move is from what was shown; until a move, its order is left as is.
-    pub async fn move_in_collection(&self, id: Uuid, work: Uuid, to: MoveTo) -> Result<Option<()>, CatalogError> {
+    /// Whether its order changed (a work dropped where it was, in its own
+    /// order already, changes nothing, and takes no change number).
+    pub async fn move_in_collection(&self, id: Uuid, work: Uuid, to: MoveTo) -> Result<Option<bool>, CatalogError> {
         let mut tx = self.db.write().await?;
         let Some(found) =
             sqlx::query!("SELECT kind, sort FROM collections WHERE id = ?1", id).fetch_optional(&mut *tx).await?
@@ -1145,10 +1152,13 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
-        let seq = next_seq(&mut tx).await?;
         // Its order changes if the work moved, or if it listed in another.
-        let now = self.context.now_ms();
         let changed = to != at;
+        if !changed && found.sort == "custom" {
+            return Ok(Some(false));
+        }
+        let seq = next_seq(&mut tx).await?;
+        let now = self.context.now_ms();
         sqlx::query!(
             "UPDATE collections SET sort = 'custom', seq = ?2,
                                     updated = CASE WHEN ?4 OR sort != 'custom' THEN ?3 ELSE updated END
@@ -1164,7 +1174,7 @@ impl Catalog {
         let row = if changed || found.sort != "custom" { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
         self.rows_changed(row.map(Some));
-        Ok(Some(()))
+        Ok(Some(true))
     }
 
     /// Each change to rows from now on, however it was made
