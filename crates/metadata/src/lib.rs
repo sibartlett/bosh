@@ -656,10 +656,9 @@ pub fn provider_language(language: &str, country: &str) -> String {
 /// about this work alone that can't be read (or a request refused for it)
 /// won't be read on the next try either: the work waits, and is tried again
 /// later, rather than holding up every work after it. Only what's wrong
-/// with the provider as a whole, or the catalog, fails the run.
-/// Which movie `work` is. `chosen` is the provider's id of the one it's
-/// matched to now, for a close call decided again: its runtime is asked
-/// for whenever it's among those tied.
+/// with the provider as a whole, or the catalog, fails the run. `chosen` is
+/// the provider's id of the one it's matched to now, for a close call
+/// decided again: its runtime is asked for whenever it's among those tied.
 async fn identify(
     provider: &dyn MetadataProvider,
     catalog: &Catalog,

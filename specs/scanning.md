@@ -418,7 +418,8 @@ catalog's `shows.rs`):
 - **Identity**: a show is found by its ids (kind `show`), else by a show
   with files in the same show folder of the same location whose ids
   don't clash (where two have, the one with files in the file's own
-  folder, a season's, first, then the one with the most), else, for a folder without ids, by a show of the same
+  folder first, when that's a folder in the show folder that isn't a
+  season's, then the one with the most), else, for a folder without ids, by a show of the same
   title (case folded) and year in the library that has no ids yet; else
   it's a new show. An episode is found by its season and number (one
   without, by its title in its season), so a file renamed or moved keeps
@@ -726,11 +727,17 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   hand clears the work's. Each candidate also keeps its vote count, and
   its runtime where it was asked for, with whether it agreed with the
   copy's (`runtime_agrees`), and whether the runtime ruled it out
-  (`ruled_out`: its runtime is off, and another's agrees or it was taken
-  by the title alone). One ruled out isn't counted among those the
+  (`ruled_out`: its runtime is off, and it was among those the runtime
+  told apart: those that scored best, when another of them agrees, or
+  those of the same title, when it was taken by the title alone). One ruled out isn't counted among those the
   votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
-  the work was searched for as, to be decided again.
+  the work was searched for as, to be decided again; one kept before
+  that was, takes it at start from its NFO's title and year, else its
+  first file's name, and is decided again if settled by the year, votes,
+  popularity or order. Decided again, the movie it's matched to has its
+  runtime asked for whenever it's tied, however many are, and is taken
+  over by another whenever the runtime rules it out.
 - **Shows**: Fix the match searches TMDB's shows (`kind=show` on
   `/metadata/candidates`) and takes a TheTVDB id too; choosing one
   fetches the show and writes its seasons over the match before (their

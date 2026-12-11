@@ -35,15 +35,17 @@ pub struct EpisodeGuess {
     /// The show's folder in the location ("" for files in its root): a
     /// file beside another in it is of the same show.
     pub show_folder: String,
-    /// The file's own folder in the location (its season's, or the show
-    /// folder): where two shows have files in the show folder, the one
-    /// with files in it is the file's.
+    /// The file's own folder in the location, when it's a folder in the
+    /// show folder that isn't a season's: where two shows have files in
+    /// the show folder, the one with files in it is the file's. Empty
+    /// otherwise.
     pub folder: String,
 }
 
 /// The shows with files in the show folder `episode` names, leaving out the
 /// copies of the file `except`: the one with the most in the file's own
-/// folder (a season's) first, then the one with the most in all.
+/// folder (one in the show folder that isn't a season's) first, then the
+/// one with the most in all.
 async fn folder_shows(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,
@@ -855,10 +857,12 @@ impl Catalog {
     /// written when the show isn't a provider's (it changed or went
     /// meanwhile). With `replace` (another match, chosen by hand), the
     /// seasons' and episodes' fields take the new values even where the
-    /// provider has none, and their ids from the match before go. Written
-    /// [`EPISODES_PER_WRITE`] episodes at a time, so a long daily show
-    /// doesn't hold the database for one large write: a show that stops
-    /// being a provider's between them is left there, `false`.
+    /// provider has none, and their ids from the match before go, all in
+    /// one write. Otherwise it's written [`EPISODES_PER_WRITE`] episodes at
+    /// a time, so a long daily show doesn't hold the database for one large
+    /// write: a show that stops being a provider's between them is left
+    /// there, `false`; one cut short is written again as a fill finds its
+    /// episodes with files still unidentified, or at its next refresh.
     pub async fn write_seasons(
         &self,
         show: Uuid,
@@ -890,13 +894,14 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        let per_write = if replace { usize::MAX } else { EPISODES_PER_WRITE };
         let mut touched: Vec<Uuid> = Vec::new();
         let mut written = 0;
         for season in seasons {
             let mut work = season_for(&mut tx, &self.context, show, season.number, &language, seq, now).await?;
             apply(&mut tx, &self.context, work, "season", provider, &season.metadata, replace, seq, now).await?;
             for episode in &season.episodes {
-                if written == EPISODES_PER_WRITE {
+                if written == per_write {
                     tx.commit().await?;
                     tx = self.db.write().await?;
                     if provider_show(&mut tx, show).await?.is_none() {
@@ -904,8 +909,10 @@ impl Catalog {
                     }
                     seq = next_seq(&mut tx).await?;
                     written = 0;
-                    // Found again: a merge meanwhile may have taken it.
+                    // Found again, made again if a merge meanwhile took it.
                     work = season_for(&mut tx, &self.context, show, season.number, &language, seq, now).await?;
+                    apply(&mut tx, &self.context, work, "season", provider, &season.metadata, replace, seq, now)
+                        .await?;
                 }
                 let episode_work = self.episode_at(&mut tx, show, work, episode, &language, seq, now).await?;
                 apply(&mut tx, &self.context, episode_work, "episode", provider, &episode.metadata, replace, seq, now)

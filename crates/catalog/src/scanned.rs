@@ -781,10 +781,28 @@ impl Catalog {
     /// (catalog.md#when-works-go). A stack's missing disc stays while
     /// another of its parts is there, so that the copy shows it can't play
     /// whole. Returns how many files went.
-    pub async fn remove_missing(&self, location: Uuid) -> Result<u64, CatalogError> {
+    pub async fn remove_missing(&self, location: Uuid, name_of: crate::NameOf<'_>) -> Result<u64, CatalogError> {
         let now = self.context.now_ms();
         let before = now.saturating_sub(MISSING_FOR);
         let mut tx = self.db.write().await?;
+        // The works whose NFOs go with them: what those gave is let go,
+        // as when an NFO goes, once their files are.
+        let with_nfos = sqlx::query!(
+            r#"SELECT DISTINCT c.work_id AS "work!: Uuid", f.sidecars FROM files f
+               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               WHERE f.location_id = ?1 AND f.missing_since <= ?2"#,
+            location,
+            before
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut gave: Vec<Uuid> = with_nfos
+            .into_iter()
+            .filter(|row| nfo_of(&row.sidecars).is_some_and(|nfo| nfo.said || nfo.locked))
+            .map(|row| row.work)
+            .collect();
+        gave.sort_unstable();
+        gave.dedup();
         let works = sqlx::query_scalar!(
             r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
                JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
@@ -806,7 +824,10 @@ impl Catalog {
         .await?
         .rows_affected();
         if removed > 0 {
-            next_seq(&mut tx).await?;
+            let seq = next_seq(&mut tx).await?;
+            for &work in &gave {
+                crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
+            }
         }
         for work in works {
             remove_empty_copies(&mut tx, work).await?;

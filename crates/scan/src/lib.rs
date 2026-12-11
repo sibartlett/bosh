@@ -1064,7 +1064,8 @@ impl Scanner {
             tracing::warn!(%location, absent, "so many files are missing that none is removed");
             scanned.holding = true;
         } else {
-            scanned.removed = self.catalog.remove_missing(location).await?;
+            let name_of = |path: &str| named(kind, path, max_year);
+            scanned.removed = self.catalog.remove_missing(location, &name_of).await?;
         }
         // Read to the end: its first scan, if it was, is done.
         self.catalog.set_scanned(location, started).await?;

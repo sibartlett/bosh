@@ -37,8 +37,9 @@ pub struct EpisodeName {
     /// The show's folder, from the location's root; empty for a file that
     /// isn't in one (a flat folder of episodes).
     pub show_folder: String,
-    /// The file's own folder, from the location's root (its season's, or
-    /// the show's); empty at the root.
+    /// The file's own folder, from the location's root, when it's one of
+    /// the show folder's that isn't a season's (`Doctor Who/Torchwood`):
+    /// another show's files may be kept there. Empty otherwise.
     pub folder: String,
     /// The show's title and year, from its folder, else from the file's
     /// name.
@@ -153,7 +154,10 @@ pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
     });
     EpisodeName {
         show_folder: show_folder.unwrap_or_default().to_owned(),
-        folder: folders.join("/"),
+        folder: match folders {
+            [_, .., own] if season_folder(own).is_none() => folders.join("/"),
+            _ => String::new(),
+        },
         show: show.nfc().collect(),
         year,
         tmdb_id,
@@ -406,6 +410,13 @@ mod tests {
 
     fn episode(path: &str) -> EpisodeName {
         parse_episode(path, MAX_YEAR)
+    }
+
+    #[test]
+    fn a_folder_in_the_show_folder_that_isnt_a_seasons_is_kept() {
+        assert_eq!(episode("Doctor Who/Torchwood/Torchwood - S01E01.mkv").folder, "Doctor Who/Torchwood");
+        assert_eq!(episode("Doctor Who/Season 2/Doctor Who - S02E01.mkv").folder, "");
+        assert_eq!(episode("Doctor Who/Doctor Who - S02E01.mkv").folder, "");
     }
 
     #[test]

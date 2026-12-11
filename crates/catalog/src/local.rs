@@ -844,6 +844,26 @@ async fn others_of(tx: &mut Transaction<'static, Sqlite>, work: Uuid, file: Uuid
     Ok(others)
 }
 
+/// What NFOs gave `work` that its files left, removed for good, no longer
+/// give: let go to providers, as when an NFO goes, keeping what its other
+/// files' NFOs give (missing ones' too) and their lock.
+pub(crate) async fn forget_gone_nfos(
+    tx: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    name_of: NameOf<'_>,
+    seq: i64,
+) -> Result<(), CatalogError> {
+    let exists = sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM works WHERE id = ?1) AS "x!: bool""#, work)
+        .fetch_one(&mut **tx)
+        .await?;
+    if !exists {
+        return Ok(());
+    }
+    let others = others_of(tx, work, Uuid::nil()).await?;
+    let keep = |field: &str| others.gives.iter().any(|f| f == field);
+    forget(tx, work, &keep, !others.locked, name_of, seq).await
+}
+
 /// The kinds a [`Guess`] names, as `'static`.
 fn guess_kind(kind: &str) -> &'static str {
     match kind {

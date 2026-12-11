@@ -412,6 +412,7 @@ async fn a_new_file_in_a_folder_two_shows_share_is_the_shows_with_files_beside_i
     s.file("Doctor Who/Season 1/Doctor Who - S01E02.mkv");
     s.file("Doctor Who/Season 1/Doctor Who - S01E03.mkv");
     s.file("Torchwood/Season 1/Torchwood - S01E01.mkv");
+    s.file("Torchwood/Season 1/Torchwood - S01E03.mkv");
     s.scan().await;
     // The owner matched Torchwood by hand: its episode keeps it, moved
     // into Doctor Who's folder.
@@ -422,11 +423,15 @@ async fn a_new_file_in_a_folder_two_shows_share_is_the_shows_with_files_beside_i
         .unwrap();
     tx.commit().await.unwrap();
     s.rename("Torchwood/Season 1/Torchwood - S01E01.mkv", "Doctor Who/Torchwood/Torchwood - S01E01.mkv");
+    // One left in a season folder of Doctor Who's doesn't take that season.
+    s.rename("Torchwood/Season 1/Torchwood - S01E03.mkv", "Doctor Who/Season 2/Torchwood - S01E03.mkv");
     s.scan().await;
     // A new one beside it is Torchwood's, though Doctor Who has more files
-    // in the show folder; one beside Doctor Who's is Doctor Who's.
+    // in the show folder; those in Doctor Who's season folders are Doctor
+    // Who's.
     s.file("Doctor Who/Torchwood/Torchwood - S01E02.mkv");
     s.file("Doctor Who/Season 1/Doctor Who - S01E04.mkv");
+    s.file("Doctor Who/Season 2/Doctor Who - S02E01.mkv");
     s.scan().await;
     assert_eq!(
         s.episodes().await,
@@ -435,8 +440,10 @@ async fn a_new_file_in_a_folder_two_shows_share_is_the_shows_with_files_beside_i
             "Doctor Who | Season 1 | E2 Episode 2: 1",
             "Doctor Who | Season 1 | E3 Episode 3: 1",
             "Doctor Who | Season 1 | E4 Episode 4: 1",
+            "Doctor Who | Season 2 | E1 Episode 1: 1",
             "Torchwood | Season 1 | E1 Episode 1: 1",
             "Torchwood | Season 1 | E2 Episode 2: 1",
+            "Torchwood | Season 1 | E3 Episode 3: 1",
         ]
     );
 }

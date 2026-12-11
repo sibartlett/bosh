@@ -1731,6 +1731,13 @@ async fn a_missing_copys_nfo_keeps_what_it_gives_when_anothers_goes() {
     assert_eq!(sources["summary"], "local", "the missing copy's NFO still gives it: {sources}");
     assert!(summary.is_some());
     assert_eq!(s.genres("Heat").await, ["Crime", "Drama"]);
+
+    // Gone for good: what its NFO gave goes with it.
+    s.clock.advance(Duration::from_secs(24 * 60 * 60));
+    assert_eq!(s.scan().await.removed, 1);
+    let (_, sources, ..) = s.work_fields("Heat").await;
+    let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
+    assert!(sources.get("summary").is_none(), "{sources}");
 }
 
 #[tokio::test]
