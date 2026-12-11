@@ -99,7 +99,7 @@ pub(crate) struct AppsView {
     app_passwords: Vec<AppPasswordView>,
 }
 
-fn jellyfin_view(state: &AppState, app: JellyfinApp) -> JellyfinAppView {
+fn jellyfin_view(state: &AppState, home: &places::Home, app: JellyfinApp) -> JellyfinAppView {
     let signed_in_by = match app.signed_in_by {
         SignedInBy::Password => SignedInByView::Password,
         SignedInBy::QuickConnect { approved_by } => {
@@ -111,7 +111,7 @@ fn jellyfin_view(state: &AppState, app: JellyfinApp) -> JellyfinAppView {
     };
     JellyfinAppView {
         id: app.id,
-        home_network: on_home_network(&app.address),
+        home_network: on_home_network(home, &app.address),
         place: place_of(state, &app.address),
         app: app.app,
         device: app.device,
@@ -151,11 +151,14 @@ fn app_password_view(p: AppPassword) -> AppPasswordView {
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let viewer = with_session!(state, headers);
     match state.accounts.apps(&viewer).await {
-        Ok(apps) => Json(AppsView {
-            jellyfin: apps.jellyfin.into_iter().map(|app| jellyfin_view(&state, app)).collect(),
-            app_passwords: apps.app_passwords.into_iter().map(app_password_view).collect(),
-        })
-        .into_response(),
+        Ok(apps) => {
+            let home = crate::places::home(&state);
+            Json(AppsView {
+                jellyfin: apps.jellyfin.into_iter().map(|app| jellyfin_view(&state, &home, app)).collect(),
+                app_passwords: apps.app_passwords.into_iter().map(app_password_view).collect(),
+            })
+            .into_response()
+        }
         Err(err) => error(err),
     }
 }

@@ -478,6 +478,10 @@ fn run_once(
         if let Err(err) = places.load().await {
             tracing::error!("the settings for places can't be read, so places are off for now: {err}");
         }
+        // Home or away is told by the server's own networks, as places read
+        // them, for playing and what's sent as for Activity's places.
+        playback.set_places(places.clone());
+        machine.traffic().set_places(places.clone());
         // The order per-file background work goes in (scanning.md#the-order).
         let [rank_changed, rank_all] = catalog::Ranks::schedules();
         let [watch_changed, watch_all] = catalog::WatchStates::schedules();

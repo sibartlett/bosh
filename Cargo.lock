@@ -3924,6 +3924,7 @@ dependencies = [
  "integrations",
  "jiff",
  "jobs",
+ "places",
  "reqwest",
  "rustix",
  "rustls",

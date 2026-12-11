@@ -1,7 +1,7 @@
 //! What Bosh sends its clients ([ops.md](../../../specs/ops.md#metrics)),
 //! for Activity's network chart and its list of who Bosh is sending to:
 //! each answer's body, counted as it goes out, by who asked for it and
-//! whether that's at home or away (`network::home`).
+//! whether that's at home or away (`network::home`, by the server's places).
 //!
 //! Who asked is the profile and device a request signed in as, which the
 //! sign-in names in its request's [`Slot`] (the web client's session, a
@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use uuid::Uuid;
 
@@ -68,14 +68,6 @@ pub struct Client {
     pub device: Option<Device>,
     /// Where the request came from.
     pub address: Option<IpAddr>,
-}
-
-impl Client {
-    /// Whether it's on the home network: an answer with no address (a
-    /// test's) counts as at home.
-    pub fn home(&self) -> bool {
-        self.address.is_none_or(crate::network::home)
-    }
 }
 
 /// Who a request signed in as, once its sign-in is read: opened for each
@@ -186,11 +178,19 @@ pub struct Traffic {
     clients: Mutex<HashMap<Client, Arc<AtomicU64>>>,
     others: Arc<Others>,
     hasher: RandomState,
+    /// The server's places, which tell home from away once set.
+    places: OnceLock<places::Places>,
 }
 
 impl Traffic {
     pub fn new() -> Arc<Self> {
         Arc::default()
+    }
+
+    /// Tells home from away by `places` from now on: the server's own
+    /// networks count as home. Set once; a second is ignored.
+    pub fn set_places(&self, places: places::Places) {
+        let _ = self.places.set(places);
     }
 
     /// Bytes sent so far, at home and away.
@@ -210,7 +210,9 @@ impl Traffic {
 
     /// The counter of `client`'s answers.
     pub fn counter(&self, client: Client) -> Counter {
-        let total = if client.home() { self.home.clone() } else { self.away.clone() };
+        // An answer with no address (a test's) counts as at home.
+        let home = client.address.is_none_or(|ip| crate::network::home(self.places.get(), ip));
+        let total = if home { self.home.clone() } else { self.away.clone() };
         let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
         // Clients with no sign-in take half the room at most, so that a
         // crowd of them can't leave the signed in nameless.
@@ -372,6 +374,34 @@ mod tests {
         assert_eq!(traffic.clients(&clients), HashMap::from([(bare, 5)]));
         drop(stranger);
         assert!(traffic.clients(&clients).is_empty());
+    }
+
+    #[tokio::test]
+    async fn once_places_are_set_the_servers_own_networks_count_at_home() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.expect("a database");
+        let clock = std::sync::Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = context::Context::new(clock, std::sync::Arc::new(context::SeededRandom::new(1)));
+        let http = integrations::OutsideClient::new(
+            context.clone(),
+            integrations::Reach::Public,
+            integrations::Budget::new(context.clone(), integrations::Limits::default()),
+            integrations::Redactor::default(),
+        )
+        .expect("a client");
+        let home = places::Home {
+            subnets: vec![places::Subnet { address: "2001:db8:1::10".parse().expect("an address"), prefix: 64 }],
+            ..places::Home::default()
+        };
+        let options = places::Options { home: Some(home), ..places::Options::new(dir.path().join("places")) };
+        let traffic = Traffic::new();
+        // Before places are set, a global IPv6 address is away.
+        traffic.counter(Client { address: at("2001:db8:1::77"), ..Client::default() }).add(1);
+        assert_eq!(traffic.sent(), (0, 1));
+        traffic.set_places(places::Places::new(context, db, http, options));
+        traffic.counter(Client { address: at("2001:db8:1::77"), ..Client::default() }).add(10);
+        traffic.counter(Client { address: at("2001:db8:2::77"), ..Client::default() }).add(100);
+        assert_eq!(traffic.sent(), (10, 101), "the server's own prefix at home, another away");
     }
 
     #[test]

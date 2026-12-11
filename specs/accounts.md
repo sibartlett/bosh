@@ -594,7 +594,9 @@ The web client's sign-ins:
   often is, browsers drop a `Secure` cookie.
 - A session lasts 30 days from its last use, and a year at most.
 - Each session is one device: its browser and system, its address,
-  whether that address is a local network's (`home_network`; behind a
+  whether that address is at home, as playback tells it
+  (`home_network`: a local network's, or one of the server's own
+  networks', [playback.md](playback.md#automatic); behind a
   proxy the owner hasn't named, or a container's address translation
   such as Docker Desktop's, every session looks local;
   [remote.md](remote.md#named-proxies)),

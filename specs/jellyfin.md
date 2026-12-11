@@ -164,8 +164,10 @@ Rules:
   codes is limited per address (an IPv6 address's /64 counted as one):
   20 in 10 minutes. At most 100 wait at once from one network (an IPv4
   address's /24, an IPv6 address's /48), and at most 10,000 from away
-  from home in all; codes asked from a local network don't count toward
-  the second bound, so the household's own apps get theirs whatever floods
+  from home in all; codes asked from a local network (private,
+  link-local, unique-local or this computer's, but Tailscale's on both
+  families, and not the server's own global networks, which may be a
+  hosting provider's) don't count toward the second bound, so the household's own apps get theirs whatever floods
   in from outside.
 - The token remembers it came by Quick Connect and which profile
   approved it, for [Apps and devices](accounts.md#apps-and-devices).

@@ -298,15 +298,16 @@ pub(crate) struct SessionView {
     current: bool,
 }
 
-/// Whether `address`, as a session keeps it, is a local network's.
-pub(crate) fn on_home_network(address: &str) -> bool {
-    address.parse::<std::net::IpAddr>().is_ok_and(playback::network::home)
+/// Whether `address`, as a session keeps it, is at home on a server on
+/// `home` (`places::network::at_home`).
+pub(crate) fn on_home_network(home: &places::Home, address: &str) -> bool {
+    address.parse::<std::net::IpAddr>().is_ok_and(|ip| places::network::at_home(ip, home))
 }
 
-fn session_view(state: &AppState, s: Session, current: Uuid) -> SessionView {
+fn session_view(state: &AppState, home: &places::Home, s: Session, current: Uuid) -> SessionView {
     SessionView {
         current: s.id == current,
-        home_network: on_home_network(&s.address),
+        home_network: on_home_network(home, &s.address),
         place: place_of(state, &s.address),
         id: s.id,
         profile: SessionProfile { id: s.profile, name: s.profile_name },
@@ -449,7 +450,8 @@ pub(crate) async fn own_sessions(State(state): State<AppState>, headers: HeaderM
 
 async fn sessions_of(state: &AppState, viewer: &SessionViewer, account: Uuid) -> Response {
     answer(state.accounts.sessions(viewer, account).await, |sessions| {
-        sessions.into_iter().map(|s| session_view(state, s, viewer.session)).collect::<Vec<_>>()
+        let home = crate::places::home(state);
+        sessions.into_iter().map(|s| session_view(state, &home, s, viewer.session)).collect::<Vec<_>>()
     })
 }
 
@@ -1513,10 +1515,10 @@ mod tests {
             "fe80::1",
             "::ffff:192.168.1.20",
         ] {
-            assert!(on_home_network(local), "{local}");
+            assert!(on_home_network(&places::Home::default(), local), "{local}");
         }
         for away in ["8.8.8.8", "2001:db8::1", "::ffff:8.8.8.8", "", "not an address"] {
-            assert!(!on_home_network(away), "{away}");
+            assert!(!on_home_network(&places::Home::default(), away), "{away}");
         }
     }
 }
