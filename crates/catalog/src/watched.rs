@@ -176,15 +176,14 @@ impl Catalog {
         told: &[(Uuid, i64)],
         at_most: u32,
     ) -> Result<Vec<Uuid>, CatalogError> {
-        // As SQLite's `hex()` writes the work, and its number.
-        let told: Vec<String> =
-            told.iter().map(|(work, seq)| format!("{}:{seq}", work.simple().to_string().to_uppercase())).collect();
+        let told: Vec<(String, i64)> = told.iter().map(|(work, seq)| (work.simple().to_string(), *seq)).collect();
         let told = serde_json::to_string(&told).unwrap_or_else(|_| "[]".into());
         Ok(sqlx::query_scalar!(
             r#"SELECT work_id AS "work!: Uuid" FROM (
                    SELECT work_id, seq FROM work_states WHERE profile_id = ?1 AND seq > ?2
                    UNION ALL SELECT work_id, seq FROM progress WHERE profile_id = ?1 AND seq > ?2)
-               GROUP BY work_id HAVING hex(work_id) || ':' || MAX(seq) NOT IN (SELECT value FROM json_each(?4))
+               GROUP BY work_id HAVING (work_id, MAX(seq)) NOT IN (
+                   SELECT unhex(value ->> '$[0]'), value ->> '$[1]' FROM json_each(?4))
                ORDER BY MAX(seq) DESC LIMIT ?3"#,
             profile,
             since,

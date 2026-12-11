@@ -412,3 +412,39 @@ async fn home_features_what_the_profile_may_play_past_newer_arrivals_it_may_not(
     assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [family]);
     assert_eq!(featured[0].library, library);
 }
+
+/// A library's changes count what isn't listed: a collection of it made,
+/// changed or deleted.
+#[tokio::test]
+async fn a_librarys_collections_count_among_its_changes() {
+    let (_dir, catalog) = catalog().await;
+    let library = catalog.add_library(movies(&["/media/movies"])).await.unwrap().library.id;
+    let everything = catalog::Access::everything();
+    let changes = |since| {
+        let (catalog, everything) = (catalog.clone(), everything.clone());
+        async move { catalog.library_changes(&everything, library, since, 10).await.unwrap() }
+    };
+    let before = catalog.change_number().await.unwrap();
+    assert!(changes(before).await.is_empty());
+
+    let made = catalog
+        .add_collection(catalog::NewCollection {
+            library,
+            title: "Heists".into(),
+            summary: None,
+            rule: None,
+            works: Vec::new(),
+            builtin: None,
+            kept_by: None,
+        })
+        .await
+        .unwrap();
+    assert!(changes(before).await.unlisted, "made");
+    let made_at = catalog.change_number().await.unwrap();
+    assert!(changes(made_at).await.is_empty());
+
+    assert!(catalog.remove_collection(made.id).await.unwrap());
+    assert!(changes(made_at).await.unlisted, "deleted");
+    let deleted_at = catalog.change_number().await.unwrap();
+    assert!(changes(deleted_at).await.is_empty());
+}

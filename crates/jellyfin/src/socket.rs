@@ -541,7 +541,7 @@ impl Socket {
         };
         let next = if works.is_empty() { Some(Next::Carry) } else { self.user_data(works).await };
         // Counted from now only once told: what couldn't be is read again
-        // the next time.
+        // the next time the socket falls behind.
         if next.is_some() {
             if let Some(now) = now {
                 // Each told was written, so numbered, before `now` was read.
