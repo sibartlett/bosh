@@ -151,7 +151,7 @@ function Pages() {
           events of the stream held above both: who stopped it, a channel
           ended, seek previews made. */}
       <Route path="/play/:work" element={<SignedIn>{() => <PlayerRoute />}</SignedIn>} />
-      {/* A download kept here, played: Play while Bosh can't be reached, or its ▾. */}
+      {/* A download kept here, played: Play while Bosh can't be reached or away from home, or its ▾. */}
       <Route
         path="/play/:work/downloaded"
         element={<SignedIn>{(me) => <DownloadedRoute profile={me.profile.id} />}</SignedIn>}

@@ -11,16 +11,17 @@ import { noteLost } from "../shell/serverReach";
 import { serve } from "../testing";
 import { forgetCollecting, seeHere } from "./collector";
 import { episodeAfter, nextToPlay } from "./DownloadedRoute";
-import type { Kept } from "./kept";
+import type { Kept, Played } from "./kept";
 import { OfflinePlayer } from "./OfflinePlayer";
 import { playsFrom, type NextPlay } from "./playHere";
 
 // What the player finds kept here: IndexedDB and the private storage, stood in for.
 let keptList: Kept[] = [];
+let playedList: Played[] = [];
 vi.mock("./kept", async (actual) => ({
   ...(await actual<typeof import("./kept")>()),
   keptOf: async () => keptList,
-  playedOf: async () => [],
+  playedOf: async () => playedList,
   notePlayed: async () => undefined,
   wholeFile: async () => new Blob(["x"]),
 }));
@@ -59,6 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  playedList = [];
   forgetCollecting();
   noteLost(false);
   vi.restoreAllMocks();
@@ -66,19 +68,21 @@ afterEach(() => {
 });
 
 describe("which way Play plays", () => {
-  // Away from home with Bosh answering streams too: the client can't tell
-  // home from away, so the ▾ offers the download there.
+  const here = { kept: true, casting: false, reachable: true, away: false };
   it("streams at home, with Bosh answering, though a download is kept", () => {
-    expect(playsFrom({ kept: true, casting: false, reachable: true })).toBe("stream");
+    expect(playsFrom(here)).toBe("stream");
   });
   it("plays the download offline, or with the server out of reach", () => {
-    expect(playsFrom({ kept: true, casting: false, reachable: false })).toBe("downloaded");
+    expect(playsFrom({ ...here, reachable: false })).toBe("downloaded");
+  });
+  it("plays the download away from home, with Bosh answering", () => {
+    expect(playsFrom({ ...here, away: true })).toBe("downloaded");
   });
   it("streams with no download kept here", () => {
-    expect(playsFrom({ kept: false, casting: false, reachable: false })).toBe("stream");
+    expect(playsFrom({ ...here, kept: false, reachable: false, away: true })).toBe("stream");
   });
   it("streams when it casts, always", () => {
-    expect(playsFrom({ kept: true, casting: true, reachable: false })).toBe("stream");
+    expect(playsFrom({ ...here, casting: true, reachable: false, away: true })).toBe("stream");
   });
 });
 
@@ -92,9 +96,12 @@ function Opened() {
   );
 }
 
-function draw(props: Partial<Parameters<typeof PlayButton>[0]> = {}) {
+function draw(props: Partial<Parameters<typeof PlayButton>[0]> = {}, home?: boolean) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Who's signed in, as `/me` says: at home or away.
+  if (home !== undefined) client.setQueryData(["me"], { server: { home } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/works/w1"]}>
         <Routes>
           <Route path="/works/:id" element={<PlayButton work="w1" title="Heat" available {...props} />} />
@@ -127,10 +134,11 @@ describe("Play on a work's page", () => {
     const other = screen.getByRole("button", { name: /Resume the downloaded copy/ });
     expect(other.textContent).toContain("Downloaded · 720p");
     await userEvent.click(other);
-    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"back":true}');
+    // From where the page says it got to.
+    expect(opened()).toBe('/play/w1/downloaded {"fromStart":false,"fromMs":30000,"back":true}');
   });
 
-  it("offline, plays the download, saying so, and its ▾ offers the stream", async () => {
+  it("offline, plays the download, saying so, and its ▾ offers no stream", async () => {
     onLine = false;
     seeHere([kept("w1")]);
     draw({ resume: { position_ms: 30_000, duration_ms: 60_000 } });
@@ -139,8 +147,40 @@ describe("Play on a work's page", () => {
     expect(screen.queryByRole("button", { name: /downloaded copy/ })).toBeNull();
     // From the start plays the download from the start.
     expect(screen.getByRole("button", { name: /From the start/ }).textContent).toContain("Here, downloaded");
+    expect(screen.queryByRole("button", { name: /^Stream/ })).toBeNull();
+  });
+
+  it("away from home, plays the download, and its ▾ offers the stream", async () => {
+    seeHere([kept("w1")]);
+    draw({ resume: { position_ms: 30_000, duration_ms: 60_000 } }, false);
+    expect(play().textContent).toBe("Resume · downloaded");
+    await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    expect(screen.queryByRole("button", { name: /downloaded copy/ })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^Stream/ }));
     expect(opened()).toBe('/play/w1 {"title":"Heat","resume":true}');
+  });
+
+  it("away from home with no copy the server can reach, its ▾ offers no stream", async () => {
+    seeHere([kept("w1")]);
+    draw({ available: false }, false);
+    expect(play().textContent).toBe("Play · downloaded");
+    await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    expect(screen.queryByRole("button", { name: /^Stream/ })).toBeNull();
+  });
+
+  it("at home as the server says, streams", () => {
+    seeHere([kept("w1")]);
+    draw({}, true);
+    expect(play().textContent).toBe("Play");
+  });
+
+  it("away from home and then out of reach, its ▾ drops the stream", async () => {
+    seeHere([kept("w1")]);
+    draw({}, false);
+    await userEvent.click(screen.getByRole("button", { name: "More ways to play" }));
+    expect(screen.getByRole("button", { name: /^Stream/ })).toBeTruthy();
+    act(() => noteLost(true));
+    expect(screen.queryByRole("button", { name: /^Stream/ })).toBeNull();
   });
 
   it("with the server out of reach, plays the download from where it got to", async () => {
@@ -194,7 +234,7 @@ describe("Play on a work's page", () => {
     draw({ work: "e2", title: "Slow Horses S1 E2", code: "S1 E2", resume: { position_ms: 1, duration_ms: 60_000 } });
     expect(play().textContent).toBe("Resume S1 E2 · downloaded");
     await userEvent.click(play());
-    expect(opened()).toBe('/play/e2/downloaded {"fromStart":false,"back":true}');
+    expect(opened()).toBe('/play/e2/downloaded {"fromStart":false,"fromMs":1,"back":true}');
   });
 });
 
@@ -210,14 +250,18 @@ describe("what plays after an episode played from its download", () => {
 
   async function player(
     list: Kept[],
-    props: { online: boolean; whatNext?: (k: Kept, next: Kept | null) => Promise<NextPlay | "unreached"> },
+    props: {
+      online: boolean;
+      whatNext?: (k: Kept, next: Kept | null) => Promise<NextPlay | "unreached">;
+      state?: object;
+    },
   ) {
     keptList = list;
     const onStream = vi.fn();
     const onStreamNext = vi.fn();
     const leave = vi.fn();
     render(
-      <MemoryRouter initialEntries={["/play/e1/downloaded"]}>
+      <MemoryRouter initialEntries={[{ pathname: "/play/e1/downloaded", state: props.state ?? null }]}>
         <Routes>
           <Route
             path="/play/:work/downloaded"
@@ -246,6 +290,38 @@ describe("what plays after an episode played from its download", () => {
     return { video, onStream, onStreamNext, leave };
   }
   const one = kept("e1", { title: "One", show: slowHorses(1, 1) });
+
+  describe("where it starts", () => {
+    const at = async (state: object, played: Played[] = []) => {
+      playedList = played;
+      const { video } = await player([{ ...one, resumeMs: 5_000 }], { online: true, state });
+      fireEvent(video, new Event("loadedmetadata"));
+      await waitFor(() => expect(video.currentTime).toBeGreaterThan(0));
+      return video.currentTime;
+    };
+    const unsent = (positionMs: number): Played => ({
+      profile: "p",
+      work: "e1",
+      copy: "c-e1",
+      positionMs,
+      playedMs: 1,
+      at: 1,
+    });
+
+    it("from where the page said it got to, watched elsewhere since", async () => {
+      expect(await at({ fromMs: 20_000 })).toBe(20);
+    });
+    it("from this device's unsent play, the newest it did", async () => {
+      expect(await at({ fromMs: 10_000 }, [unsent(15_000)])).toBe(15);
+      cleanup();
+      expect(await at({ fromMs: 20_000 }, [unsent(3_000)])).toBe(3);
+    });
+    it("from where it got to when kept, where that's later", async () => {
+      expect(await at({})).toBe(5);
+      cleanup();
+      expect(await at({ fromMs: 1_000 })).toBe(5);
+    });
+  });
 
   it("plays the next episode's download, kept here", async () => {
     const { video } = await player([one, kept("e2", { title: "Two", show: slowHorses(1, 2) })], { online: false });

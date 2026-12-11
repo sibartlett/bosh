@@ -543,22 +543,26 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   where this device keeps a download of what Play plays (a film, or the
   episode a show's or a season's Play starts), and it plays (not past its
   offline limit), Play on the work's page plays it while Bosh can't be
-  reached: the browser offline, or the server bar saying the server is
-  out of reach. Then Play says so, "Play · downloaded" ("Resume S5 E4 ·
-  downloaded"), and plays the download from where it got to here (From
-  the start, from the start), even where the server last said no copy
-  could be reached. With Bosh reachable it streams, as before. The ▾
+  reached (the browser offline, or the server bar saying the server is
+  out of reach) and away from home (built, DL12): who is signed in says
+  whether the request came from the home network (`server.home`,
+  [api.md](api.md)), and is asked again on a return to the window, on
+  coming back online and when the server answers again after it was
+  lost, so a change of network is noticed without a reload. Then Play
+  says so, "Play · downloaded" ("Resume S5 E4 · downloaded"), and plays
+  the download from where this device got to where it hasn't sent that
+  yet, else from the later of where it got to here and where the page
+  says it got to (watched on another device since it was downloaded; the
+  server's place doesn't say when), or from the start (From the start),
+  even where the server last said no copy could be reached. At home with Bosh reachable it streams, as before;
+  where home or away isn't known (the offline app), as at home. The ▾
   offers the other: "Play the downloaded copy" (or "Resume…", with its
   size, "Downloaded · 720p") where Play streams, "Stream" where Play
-  plays the download. Casting always streams: Play going to a device
-  never plays the download. A TV keeps nothing, so its Play is
-  unchanged. **Away from home** would choose the download too, but the
-  client can't tell home from away: nothing the server sends a
-  signed-in profile says whether its request came from the home network
-  (a session's `home_network` is the address it signed in from, and
-  Activity's `home` is administrators'), so away from home with Bosh
-  reachable, Play streams and the ▾ offers the download. Downloads' rows
-  follow the same rule. The download plays at `/play/{work}/downloaded`,
+  plays the download, Bosh can be reached and a copy there plays (the
+  owner's choice: while Bosh can't be reached, the ▾ offers no Stream). Casting always streams: Play going
+  to a device never plays the download. A TV keeps nothing, so its Play
+  is unchanged. Downloads' rows follow the same rule, playing from where
+  it got to here. The download plays at `/play/{work}/downloaded`,
   in the player for downloads ("Playing offline", below), which stops
   whatever streamed; leaving goes back to where it was opened from.
   While Bosh answers (`/api/v1/server`, asked every 10 seconds), its
@@ -854,7 +858,8 @@ What it shows and in what order comes with the work from the server:
   title and time left beneath. Once the profile is caught up, the button
   plays from the start and the line beneath says when the next episode
   arrives. Where this device keeps a download of what Play plays, Play
-  plays it while Bosh can't be reached, and its ▾ offers the other way
+  plays it while Bosh can't be reached or away from home, and its ▾
+  offers the other way
   ([Play and a download](#offline-downloads)).
 - **Play next** and **Add to queue**, first in the page's More, while
   something plays where Play goes (this browser, or the device chosen in

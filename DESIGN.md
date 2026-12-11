@@ -579,14 +579,16 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   changes nothing else. On a TV, which has no ▾, From the start is a
   quiet button of its own after Play.
   **A download kept here** (`?state=offline#title/film-1538251548`, with
-  Heat downloaded to this device in the mockup's Downloads): while Bosh
-  can't be reached, Play plays it and says so after the verb, "Play ·
-  downloaded", "Resume S5 E4 · downloaded" (the same filled button; the
+  Heat downloaded to this device in the mockup's Downloads; States →
+  Away from home for away): while Bosh can't be reached, and away from
+  home, Play plays it and says so after the verb, "Play · downloaded",
+  "Resume S5 E4 · downloaded" (the same filled button; the
   word, not an icon, so it reads the same on art and paper and to a
-  screen reader). Its ▾ then offers **Stream** ("From the server", the
-  online icon) after From the start, whose line reads "Here, downloaded".
-  While Bosh is reachable Play streams, and the ▾ offers **Play the
-  downloaded copy** (or Resume…, the downloaded icon, its size beneath:
+  screen reader). From the start's line then reads "Here, downloaded";
+  away from home, with Bosh reachable, the ▾ offers **Stream** ("From the
+  server", the online icon) after it, and while Bosh can't be reached it
+  doesn't. At home with Bosh reachable Play streams, and the ▾ offers
+  **Play the downloaded copy** (or Resume…, the downloaded icon, its size beneath:
   "Downloaded · 720p") in the same place. Play going to a device always
   streams, so says nothing of the download. A TV keeps nothing: its Play
   is unchanged.

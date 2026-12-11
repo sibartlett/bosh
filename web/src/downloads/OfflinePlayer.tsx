@@ -74,9 +74,10 @@ export function OfflinePlayer(props: {
   const location = useLocation();
   const opened = location.state as DownloadedChoice | null;
   const navigate = useNavigate();
-  // Asked to play from the start (Play's From the start), not from where it
-  // got to: once, so a reload or coming back here goes on from there.
-  const fromStart = useRef(opened?.fromStart === true);
+  // Where it was asked to start (Play's From the start, or the page's
+  // place): once, and for the work it was asked for, so a reload, coming
+  // back here or the next episode goes on from where it got to.
+  const asked = useRef({ work: props.work, fromStart: opened?.fromStart === true, fromMs: opened?.fromMs });
   const [found, setFound] = useState<{ kept: Kept | null; next: Kept | null } | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -158,10 +159,17 @@ export function OfflinePlayer(props: {
     const start = () =>
       void playedOf(props.profile).then((plays) => {
         if (gone) return;
-        const at = fromStart.current ? 0 : (plays.find((p) => p.work === kept.work)?.positionMs ?? kept.resumeMs ?? 0);
-        if (fromStart.current) {
-          fromStart.current = false;
-          void navigate(location.pathname, { replace: true, state: { ...opened, fromStart: false } });
+        const wanted = asked.current.work === kept.work ? asked.current : { fromStart: false, fromMs: undefined };
+        // This device's unsent play, the newest it did; else the later of where
+        // it got to when kept or last sent and where the page said it got to
+        // (watched elsewhere since), as the server's place says not when.
+        const unsent = plays.find((p) => p.work === kept.work)?.positionMs;
+        const here = unsent ?? Math.max(kept.resumeMs ?? 0, wanted.fromMs ?? 0);
+        const at = wanted.fromStart ? 0 : here;
+        if (wanted.fromStart || wanted.fromMs !== undefined) {
+          asked.current = { work: kept.work, fromStart: false, fromMs: undefined };
+          const { fromMs: _, ...rest } = opened ?? {};
+          void navigate(location.pathname, { replace: true, state: { ...rest, fromStart: false } });
         }
         const length = Number.isFinite(v.duration) ? v.duration * 1000 : (kept.durationMs ?? 0);
         if (at > 0 && at < length - NEAR_END_MS) v.currentTime = at / 1000;

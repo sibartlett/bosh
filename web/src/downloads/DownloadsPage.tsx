@@ -53,7 +53,7 @@ import { apple, deviceName, lastHere } from "./device";
 import { install, putTipAway, useInstallHow } from "./install";
 import { ART, limitOf, locked, readFile, SHOW_ART, type Kept } from "./kept";
 import { allowPush, pushBlocked, pushPossible, refusePush, usePushAnswer, usePushRefusal } from "./push";
-import { downloadedPath, useReachable } from "./playHere";
+import { downloadedPath, playsFrom, useAway, useReachable } from "./playHere";
 import { elsewhereWords, wordsOf } from "./words";
 import "./downloads.css";
 
@@ -424,6 +424,7 @@ function whoseCounts(rows: { profile: string; name: string; count: number }[], m
 /** The page itself: online in the shell, or as the whole app opened offline. */
 export function Downloads(props: { online: boolean; back?: boolean; profile?: string }) {
   const inReach = useReachable();
+  const away = useAway();
   const { t } = useTranslation("downloads");
   const client = useQueryClient();
   const access = useAccess();
@@ -558,6 +559,7 @@ export function Downloads(props: { online: boolean; back?: boolean; profile?: st
                     me={everyone ? me : null}
                     online={props.online}
                     inReach={inReach}
+                    away={away}
                     onRemove={removing}
                   />
                 ))}
@@ -676,8 +678,10 @@ function HereRow(props: {
   owner: Owner | null;
   me: { id: string; name: string } | null;
   online: boolean;
-  /** Whether Bosh answers now: online, its play streams while it does. */
+  /** Whether Bosh answers now: online, its play streams while it does, at home. */
   inReach: boolean;
+  /** Whether the server says this device is away from home: its play plays the download then. */
+  away: boolean;
   onRemove: (k: Kept, info: RowInfo) => void;
 }) {
   const { t } = useTranslation("downloads");
@@ -686,8 +690,9 @@ function HereRow(props: {
   const held = locked(k);
   // Only the profile's own play: another's may be a title it doesn't see.
   const plays = !held && !props.owner;
-  // Online, as Play does: the stream while Bosh answers, else the download (playHere.ts).
-  const path = props.online && !props.inReach ? downloadedPath(k.work) : `/play/${k.work}`;
+  // Online, as Play does (playHere.ts): the stream while Bosh answers at home, else the download.
+  const from = playsFrom({ kept: true, casting: false, reachable: props.inReach, away: props.away });
+  const path = props.online && from === "downloaded" ? downloadedPath(k.work) : `/play/${k.work}`;
   const name = named(info, props.owner);
   return (
     <Row

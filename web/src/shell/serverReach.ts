@@ -90,12 +90,18 @@ export function useServerReach() {
     };
   }, [lose, server.refetch]);
 
-  // An answer after it was lost: back, and what failed is asked again.
+  // An answer after it was lost: back, and what failed is asked again, and
+  // who's signed in, which says whether this device is home or away now: a
+  // lost server is often a change of network (specs/web.md#offline-downloads).
   useEffect(() => {
     if (lostAt === null || server.dataUpdatedAt <= lostAt) return;
     setLostAt(null);
     setBack(true);
-    void client.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
+    void client.refetchQueries({
+      type: "active",
+      predicate: (query) =>
+        query.state.status === "error" || (query.queryKey[0] === "me" && query.queryKey.length === 1),
+    });
   }, [client, lostAt, server.dataUpdatedAt]);
   useEffect(() => {
     if (!back) return;

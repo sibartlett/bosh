@@ -8,8 +8,8 @@
 // been removed, with Try again (mockups/web/states.js, the unavailable
 // notice): trouble, not a problem, with the offline icon, and who can
 // bring it back. Where this device keeps a download of it, Play plays
-// that when Bosh can't be reached, and says so ("Play · downloaded"); the
-// ▾ offers the other (downloads/playHere.ts).
+// that when Bosh can't be reached or away from home, and says so ("Play ·
+// downloaded"); the ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -20,7 +20,7 @@ import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { sizeWords } from "./downloads/data";
 import type { Kept } from "./downloads/kept";
-import { downloadedPath, playsFrom, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
+import { downloadedPath, playsFrom, useAway, useKeptHere, useReachable, type PlaysFrom } from "./downloads/playHere";
 import { readAhead } from "./player/ahead";
 import { closePlayer } from "./player/store";
 import { CastPin } from "./remote/CastPin";
@@ -48,7 +48,11 @@ export function usePlay(work: string) {
     if (downloaded) closePlayer();
     return downloaded
       ? navigate(downloadedPath(work), {
-          state: { fromStart: choice.start_ms === 0, back: true } satisfies DownloadedChoice,
+          state: {
+            fromStart: choice.start_ms === 0,
+            ...(choice.start_ms ? { fromMs: choice.start_ms } : {}),
+            back: true,
+          } satisfies DownloadedChoice,
         })
       : navigate(`/play/${work}`, { state: choice });
   };
@@ -58,6 +62,11 @@ export function usePlay(work: string) {
 export interface DownloadedChoice {
   /** From the start, else from where it got to. */
   fromStart?: boolean;
+  /**
+   * Where the server last said it got to, as the page showed it: played
+   * from there where that's later than where it got to on this device.
+   */
+  fromMs?: number;
   /** Opened from a page here: leaving goes back there, else to the work's page. */
   back?: boolean;
 }
@@ -75,8 +84,12 @@ export function usePlayWhere(props: {
   choice?: Omit<PlayChoice, "title" | "start_ms">;
   /** Says why when it can't play: for a start with no Unavailable notice beside it. */
   sayWhy?: boolean;
-  /** Plays a download kept here while Bosh can't be reached: Play on a work's page, which says so. */
-  downloads?: boolean;
+  /**
+   * Plays a download kept here while Bosh can't be reached or away from
+   * home (`away`, as the server says): Play on a work's page, which says
+   * so. `resumeMs`: where the page says it got to.
+   */
+  downloads?: { away: boolean; resumeMs?: number };
 }) {
   // Drawn again as the language changes: what's said is worded as it's drawn.
   useTranslation("player");
@@ -87,10 +100,11 @@ export function usePlayWhere(props: {
   const missing = awayName(remote);
   const why = away(remote);
   const where = on?.name ?? missing;
-  // A download kept here plays here when Bosh can't be reached; casting always streams.
+  // A download kept here plays here when Bosh can't be reached or away from home; casting always streams.
   const kept = useKeptHere(props.work);
   const reachable = useReachable();
-  const from = props.downloads ? playsFrom({ kept: !!kept, casting: !!where, reachable }) : "stream";
+  const downloads = props.downloads;
+  const from = downloads ? playsFrom({ kept: !!kept, casting: !!where, reachable, away: downloads.away }) : "stream";
   // What became of Play sent to another player, said while it's still
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
@@ -112,7 +126,8 @@ export function usePlayWhere(props: {
   const start = (start_ms?: number, here = false, way: PlaysFrom = from) => {
     if (way === "downloaded" && kept) {
       setSaid(null);
-      play({ title: props.title, ...(start_ms === 0 ? { start_ms } : {}) }, true);
+      const at = start_ms ?? downloads?.resumeMs;
+      play({ title: props.title, ...(at === undefined ? {} : { start_ms: at }) }, true);
       return;
     }
     if (way !== from) here = true;
@@ -186,7 +201,7 @@ export function usePlayWhere(props: {
       )}
     </>
   );
-  return { start, where, status, kept, from };
+  return { start, where, status, kept, from, reachable };
 }
 
 /**
@@ -225,7 +240,11 @@ export function PlayButton(props: {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
-  const { start, where, status, kept, from } = usePlayWhere({ ...props, downloads: true });
+  const away = useAway();
+  const { start, where, status, kept, from, reachable } = usePlayWhere({
+    ...props,
+    downloads: { away, resumeMs: props.resume?.position_ms },
+  });
   const downloaded = from === "downloaded";
   // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.
   const plays = props.available || downloaded;
@@ -308,7 +327,8 @@ export function PlayButton(props: {
             </span>
           </button>
         )}
-        {kept && (
+        {/* Stream only while Bosh can be reached, and a copy there plays. */}
+        {kept && (!downloaded || (reachable && props.available)) && (
           <OtherWay
             kept={kept}
             downloaded={downloaded}

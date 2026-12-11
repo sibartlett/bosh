@@ -33,6 +33,7 @@ afterEach(() => {
   forgetPageVersion();
   forgetShellShown();
   delete document.documentElement.dataset.theme;
+  vi.restoreAllMocks();
 });
 
 test("the shell leads to Home, the libraries and Settings, and the page takes focus after moving", async () => {
@@ -134,8 +135,14 @@ test("a server out of reach says so, keeps the page, and says when it's back", a
   expect(screen.getByText("Nothing here yet")).toBeTruthy();
 
   down = false;
+  // As when the browser stays online and the server alone was lost: nothing paused, nothing reconnecting.
+  vi.spyOn(onlineManager, "isOnline").mockReturnValue(true);
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/me").length;
+  const before = asked();
   await user.click(screen.getByRole("button", { name: "Try now" }));
   expect(await screen.findByText("Connected again.")).toBeTruthy();
+  // Back: who's signed in is asked again, for whether it's home or away now.
+  await vi.waitFor(() => expect(asked()).toBe(before + 1));
 });
 
 test("a newer server offers to reload, or not for now", async () => {

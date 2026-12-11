@@ -101,7 +101,7 @@ export function createHousehold(clock: DemoClock, chosen: (id: string) => Chosen
       account: { id: accountId, name: "alex", password_change_needed: false },
       // Downloads show, with a sample of each profile's; the demo converts nothing, so none moves on.
       profile: { ...(householdProfile(id) ?? household[0]!), downloads: true },
-      server: { owner: "Alex", country: "CA" },
+      server: { owner: "Alex", country: "CA", home: true },
     };
   }
 

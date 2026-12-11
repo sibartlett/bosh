@@ -33180,6 +33180,9 @@
       "MeServer": {
         "type": "object",
         "description": "The server, as someone signed in to it sees it.",
+        "required": [
+          "home"
+        ],
         "properties": {
           "country": {
             "type": [
@@ -33187,6 +33190,10 @@
               "null"
             ],
             "description": "The server's ISO 3166 country (Settings → Server's), where age\nratings' countries start. Left out while it can't be read."
+          },
+          "home": {
+            "type": "boolean",
+            "description": "Whether this request came from the home network, as playing tells\nhome from away (playback.md#automatic): away from home, the web\nclient plays a download kept on the device (web.md#offline-downloads)."
           },
           "owner": {
             "type": [
