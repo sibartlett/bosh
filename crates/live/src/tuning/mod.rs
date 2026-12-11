@@ -703,7 +703,15 @@ impl Tuning {
             let reading = inner.choose_hls(&tuner, transcoder, fits).await;
             match inner.read_hls(&tuner, transcoder, reading.hls).await {
                 Ok(made) => {
-                    let since = made.map_or_else(|| inner.now(), |(made, _)| made.since);
+                    let since = made.map_or_else(
+                        || inner.now(),
+                        |(made, fresh)| {
+                            if fresh {
+                                inner.made_again(&tuner, reading.hls, made.since);
+                            }
+                            made.since
+                        },
+                    );
                     hls = Some((reading, since));
                 }
                 Err(err) => {
@@ -860,13 +868,17 @@ impl Tuning {
                 }
             }
         };
+        let mut retried = false;
         let (made, fresh) = loop {
             match self.0.read_hls(&tuner, &transcoder, hls).await {
                 Ok(Some(made)) => break made,
                 // No one reads it now: its session ended, or moved to a
-                // smaller one meanwhile, which it reads instead.
+                // smaller one meanwhile (once a session), read instead.
                 Ok(None) => match self.0.state().sessions.get(&id).and_then(|session| session.hls) {
-                    Some(now) if now != hls => hls = now,
+                    Some(now) if now != hls && !retried => {
+                        hls = now;
+                        retried = true;
+                    }
                     _ => return Err(Gone::NotFound),
                 },
                 Err(err) => {
@@ -876,16 +888,11 @@ impl Tuning {
             }
         };
         // A channel holds what came since it was made: its readers are told
-        // as it's made again, and a session as it chooses it. A later bound
-        // (the feed it moved to) stays.
-        if fresh || just_chosen {
-            let mut state = self.0.state();
-            let told = state.sessions.values_mut().filter(|session| {
-                session.tuner.id == tuner.id && session.hls == Some(hls) && (fresh || session.id == id)
-            });
-            for session in told {
-                session.held_from = session.held_from.max(Some(made.since));
-            }
+        // as it's made again, and a session as it chooses it.
+        if fresh {
+            self.0.made_again(&tuner, hls, made.since);
+        } else if just_chosen && let Some(session) = self.0.state().sessions.get_mut(&id) {
+            session.held_from = session.held_from.max(Some(made.since));
         }
         Ok((transcoder, made.id))
     }
@@ -1784,11 +1791,11 @@ impl Drop for Orphan {
 
 /// The lines a session's screen and network fit, a rung down the ladder
 /// of sizes live channels are made at (480, 720, 1080, 1440, 2160): so
-/// screens of nearly the same size share one. Off the ladder (under 480,
-/// over 2160), as it is.
+/// screens of nearly the same size share one; 480 at least (a size the
+/// encoders take), and over 2160 as it is.
 fn rung(lines: u32) -> u32 {
     const RUNGS: [u32; 5] = [480, 720, 1080, 1440, 2160];
-    if lines > 2160 { lines } else { RUNGS.iter().rev().copied().find(|rung| *rung <= lines).unwrap_or(lines) }
+    if lines > 2160 { lines } else { RUNGS.iter().rev().copied().find(|rung| *rung <= lines).unwrap_or(480) }
 }
 
 /// Ends every live channel the transcoder makes of the tuner.
@@ -1939,6 +1946,16 @@ impl Inner {
             tuner.ask(lines, true);
         }
         Reading { inner: self, tuner: tuner.clone(), hls, kept: false }
+    }
+
+    /// The tuner's live channel of at most `hls` lines was made (again)
+    /// at `since`: its readers hold no more than came since. A later bound
+    /// (the feed a session's tuner moved to) stays.
+    fn made_again(&self, tuner: &Tuner, hls: Option<u32>, since: Duration) {
+        let mut state = self.state();
+        for session in state.sessions.values_mut().filter(|s| s.tuner.id == tuner.id && s.hls == Some(hls)) {
+            session.held_from = session.held_from.max(Some(since));
+        }
     }
 
     /// One fewer session reads the tuner's live channel of at most `hls`
@@ -2528,8 +2545,11 @@ impl Inner {
         let unread = smaller.is_some_and(|lines| tuner.asking(lines) == 0);
         if !tuner.is_live() || unread {
             drop(hls);
-            // Ended in the background, should this read be dropped too.
-            drop(orphan);
+            // Ended before another's made in its place.
+            if let Err(err) = transcoder.delete_live(&created.id).await {
+                tracing::warn!("the transcoder's live channel can't be ended: {err}");
+            }
+            orphan.keep();
             // No one asking isn't a failure: the read finds none, as its session ended.
             return if unread { Ok(None) } else { Err(HlsError::Stopped) };
         }
@@ -2738,7 +2758,7 @@ mod tests {
     fn a_screen_is_taken_a_rung_down_the_ladder() {
         assert_eq!(
             [300, 480, 768, 900, 1080, 1350, 1600, 2160, 4320].map(rung),
-            [300, 480, 720, 720, 1080, 1080, 1440, 2160, 4320]
+            [480, 480, 720, 720, 1080, 1080, 1440, 2160, 4320]
         );
     }
 
