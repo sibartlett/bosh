@@ -430,6 +430,15 @@ async fn a_collections_cover_is_composed_or_chosen() {
     assert_eq!(answer.status(), StatusCode::OK);
     let picture = image::load_from_memory(&bytes(answer).await).unwrap();
     assert_eq!((picture.width(), picture.height()), (960, 1440));
+    // Damaged in the store, it's gone at once, and made again when next
+    // asked for.
+    let made: String = sqlx::query_scalar("SELECT blob FROM composed_covers").fetch_one(s.db.read()).await.unwrap();
+    let made = made.trim_start_matches("blob:").to_owned();
+    std::fs::write(s._dir.path().join("blobs").join(&made[..2]).join(&made), b"cut short").unwrap();
+    assert_eq!(s.send("sam", Method::GET, &address, None).await.status(), StatusCode::NOT_FOUND);
+    let again = s.send("sam", Method::GET, &address, None).await;
+    assert_eq!(again.status(), StatusCode::OK, "composed again");
+    assert!(s.blobs.read(&made).await.unwrap().is_some(), "and whole");
 
     // The choices, for administrators only.
     let choices = format!("/api/v1/collections/{id}/artwork");

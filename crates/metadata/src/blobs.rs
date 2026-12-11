@@ -93,8 +93,8 @@ impl Repairs {
             };
         }
         if reported.len() >= REPORTED_AT_MOST {
-            // Those waiting after a failure keep waiting.
-            reported.retain(|_, retry| retry.is_some());
+            // Those still waiting after a failure keep waiting.
+            reported.retain(|_, retry| retry.is_some_and(|at| at > now));
             if reported.len() >= REPORTED_AT_MOST {
                 reported.clear();
             }
@@ -197,14 +197,15 @@ impl Blobs {
             Some(Made { format: None, .. }) => tracing::error!(hash, "a blob isn't a picture: it's fetched again"),
             // One there but damaged goes, so the store says it's gone, as
             // it is: what's made of it (a composed cover) is made again.
-            // (Stored again just now, it's fetched once more, at worst.)
-            None if self.read_exists(hash).await => {
-                tracing::warn!(hash, "a blob is damaged: it's removed and fetched again");
-                if let Err(err) = self.remove(hash).await {
-                    tracing::warn!(hash, "a damaged blob can't be removed: {err}");
+            None => {
+                let (root, damaged) = (self.root.clone(), hash.to_owned());
+                match tokio::task::spawn_blocking(move || remove_damaged(&root, &damaged)).await {
+                    Ok(Ok(true)) => tracing::warn!(hash, "a blob was damaged: it's removed and fetched again"),
+                    Ok(Ok(false)) => {}
+                    Ok(Err(err)) => tracing::warn!(hash, "a damaged blob can't be removed: {err}"),
+                    Err(err) => tracing::warn!(hash, "a damaged blob can't be removed: {err}"),
                 }
             }
-            None => {}
         }
         if let Some((repair, context)) = self.repairs.repair.get()
             && self.repairs.first_report(hash, context.clock().elapsed())
@@ -268,7 +269,8 @@ impl Blobs {
 
     /// Removes the blob with `hash`, if it's there: only for one nothing
     /// refers to, as a composed cover no longer named (its copies at other
-    /// sizes leave the picture cache in their turn).
+    /// sizes leave the picture cache in their turn). A damaged one, found
+    /// as it's served, goes by [`remove_damaged`].
     pub async fn remove(&self, hash: &str) -> io::Result<()> {
         let Some(path) = path_of(&self.root, hash) else {
             return Ok(());
@@ -321,6 +323,31 @@ fn path_of(root: &Path, hash: &str) -> Option<PathBuf> {
 /// The SHA-256 of `bytes`, in lowercase hex.
 pub(crate) fn hash_of(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Removes the blob `hash` if what's there isn't whole: whether it did.
+/// It's moved aside before it's read, so a whole copy stored meanwhile is
+/// never what's removed; one found whole after all goes back.
+fn remove_damaged(root: &Path, hash: &str) -> io::Result<bool> {
+    let Some(path) = path_of(root, hash) else { return Ok(false) };
+    let Some(folder) = path.parent().filter(|_| path.exists()) else { return Ok(false) };
+    let aside = match tempfile::Builder::new().prefix(".damaged-").tempfile_in(folder) {
+        Ok(file) => file.into_temp_path(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(err) => return Err(err),
+    };
+    match std::fs::rename(&path, &aside) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
+        other => other?,
+    }
+    if hash_of(&std::fs::read(&aside)?) == hash {
+        // Stored whole meanwhile: back in place. (A copy stored since is
+        // the same bytes.)
+        aside.persist(&path).map_err(|err| err.error)?;
+        return Ok(false);
+    }
+    // Dropped, the damaged copy goes.
+    Ok(true)
 }
 
 fn put(root: &Path, bytes: &[u8]) -> io::Result<String> {

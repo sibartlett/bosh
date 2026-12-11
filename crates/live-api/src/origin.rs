@@ -77,6 +77,7 @@ mod tests {
     fn a_web_address_is_http_with_a_host_and_a_listed_one_not_too_long() {
         assert!(web_address(" https://tv.example/list.m3u ").is_some());
         assert!(web_address("file:///etc/passwd").is_none());
+        assert!(web_address("smb://nas/tv.m3u").is_none());
         assert!(listed_address("smb://nas/tv.m3u").is_none());
         let long = |n: usize| format!("https://tv.example/{}", "a".repeat(n - "https://tv.example/".len()));
         assert!(listed_address(&long(ADDRESS_AT_MOST)).is_some());
