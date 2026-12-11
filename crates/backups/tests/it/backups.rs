@@ -640,13 +640,19 @@ async fn backups_made_together_rotate_as_one() {
 
 /// The restore stages told since `changes` began.
 fn restore_stages(changes: &mut tokio::sync::broadcast::Receiver<backups::Change>) -> Vec<&'static str> {
-    let mut stages = Vec::new();
+    restore_changes(changes).into_iter().map(|r| r.stage.as_str()).collect()
+}
+
+/// The restore stages told since `changes` began, with what each said of
+/// the keys.
+fn restore_changes(changes: &mut tokio::sync::broadcast::Receiver<backups::Change>) -> Vec<backups::Restoring> {
+    let mut told = Vec::new();
     while let Ok(change) = changes.try_recv() {
-        if let backups::Change::Restore(stage) = change {
-            stages.push(stage.as_str());
+        if let backups::Change::Restore(restoring) = change {
+            told.push(restoring);
         }
     }
-    stages
+    told
 }
 
 #[tokio::test]
@@ -665,21 +671,36 @@ async fn a_restore_tells_each_stage_it_reaches() {
 
     let right = Some(Passphrase::new(PASSPHRASE.into()));
     s.backups.check_and_prepare_restore(&made, right, false, true).await.unwrap();
-    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "copying", "backing_up", "ready"]);
+    // Whether it puts the keys in place is said from the unlocking on, for
+    // a screen that opens part-way.
+    let keys: Vec<_> = restore_changes(&mut changes).into_iter().map(|r| (r.stage.as_str(), r.keys)).collect();
+    assert_eq!(
+        keys,
+        [
+            ("checking", None),
+            ("unlocking", Some(true)),
+            ("copying", Some(true)),
+            ("backing_up", Some(true)),
+            ("ready", Some(true))
+        ]
+    );
     assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready), "until the restart");
 
-    // Another that fails meanwhile: the one ready still happens, and says so.
+    // Another that fails meanwhile: the one ready still happens, and says
+    // so, with its keys.
     let wrong = Some(Passphrase::new("not the passphrase".into()));
     assert!(s.backups.check_and_prepare_restore(&made, wrong, false, true).await.is_err());
     assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "failed", "ready"]);
-    assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready));
+    let ready = backups::Restoring { stage: backups::RestoreStage::Ready, keys: Some(true) };
+    assert_eq!(s.backups.restoring(), Some(ready));
 
     // Without keys to open, and without backing up first (a new server's).
     let other = server().await;
     let made = other.backups.back_up(Kind::Daily).await.unwrap();
     let mut changes = other.backups.changes();
     other.backups.check_and_prepare_restore(&made, None, false, false).await.unwrap();
-    assert_eq!(restore_stages(&mut changes), ["checking", "copying", "ready"]);
+    let keys: Vec<_> = restore_changes(&mut changes).into_iter().map(|r| (r.stage.as_str(), r.keys)).collect();
+    assert_eq!(keys, [("checking", None), ("copying", Some(false)), ("ready", Some(false))]);
 }
 
 #[tokio::test]

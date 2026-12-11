@@ -45,6 +45,7 @@ pub use profile_limits::{
     AGE_AT_MOST, AgeLimit, InvitationLimits, LABEL_AT_MOST, LABELS_AT_MOST, LimitsFuture, NoLimits, ProfileLimitsSink,
     ShowMode,
 };
+pub use server_zone::SavedZone;
 pub use setup_progress::{SetupProgress, SetupStep};
 
 /// A session ends this long after it was last used...

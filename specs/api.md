@@ -534,9 +534,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   made or why it failed (`reason` and `reason_values`, as the list's
   failures have them, and `error`), the restore's stage as `restore` (`checking`,
   `unlocking`, `copying`, `backing_up`, `ready`, or `failed` when it
-  stopped part-way), or none of them for settings
+  stopped part-way) with `keys` once it's known whether the restore puts
+  the backup's keys in place, or none of them for settings
   ([ops.md](ops.md#backups)). The list (`GET /server/backups`) says the
-  same as `running` and `restoring`, and `watching`, how many people are
+  same as `running`, `restoring` and `restoring_keys`, and `watching`, how many people are
   watching now, for the restore's warning: a count, never who.
 - A profile sees only events about what it may see: its own data, its
   libraries, its sessions; administrators also server events.

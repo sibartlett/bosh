@@ -33,33 +33,48 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
     })
 }
 
+/// Why the server's time zone isn't the one used: the host's is, in its
+/// place.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ZoneNotUsed {
+    #[error("the server's time zone can't be read, so backups rotate by the host's: {0}")]
+    Unreadable(String),
+    #[error("the server's time zone, {0}, isn't one this version knows, so backups rotate by the host's")]
+    Unknown(String),
+}
+
 /// Gives `context` the server's time zone as the server reads it at start
 /// (the one set, else the host's), for a backup made before the server
 /// has (or without it: `bosh backup`, `bosh restore`): its rotation keeps
 /// the server's days and weeks. A database whose schema has no zone yet
-/// is the host's. Answers why the zone couldn't be read, when it couldn't
+/// is the host's. Answers why the zone set isn't used, when it isn't
 /// (the host's is given then), for the caller to say.
-pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), String> {
+pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUsed> {
     let has_zone: Result<bool, sqlx::Error> = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_time_zone')",
     )
     .fetch_one(db.read())
     .await;
-    let zone = match has_zone {
-        Ok(false) => Ok(context::Zone::host()),
-        Ok(true) => {
-            accounts::Accounts::new(context.clone(), db.clone()).time_zone().await.map_err(|err| err.to_string())
-        }
-        Err(err) => Err(err.to_string()),
+    let saved = match has_zone {
+        Ok(false) => Ok(accounts::SavedZone::Host),
+        Ok(true) => accounts::Accounts::new(context.clone(), db.clone())
+            .saved_time_zone()
+            .await
+            .map_err(|err| ZoneNotUsed::Unreadable(err.to_string())),
+        Err(err) => Err(ZoneNotUsed::Unreadable(err.to_string())),
     };
-    match zone {
-        Ok(zone) => {
-            context.set_zone(zone);
+    match saved {
+        Ok(accounts::SavedZone::Unknown(name)) => {
+            context.set_zone(context::Zone::host());
+            Err(ZoneNotUsed::Unknown(name))
+        }
+        Ok(saved) => {
+            context.set_zone(saved.zone());
             Ok(())
         }
         Err(err) => {
             context.set_zone(context::Zone::host());
-            Err(format!("the server's time zone can't be read, so backups rotate by the host's: {err}"))
+            Err(err)
         }
     }
 }
@@ -126,6 +141,15 @@ mod tests {
         tx.commit().await.unwrap();
         assert_eq!(use_server_zone(&context, &db).await, Ok(()));
         assert_eq!(context.zone().name(), set);
+        // A name the time zone database doesn't know: the host's, and why.
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE server_time_zone SET name = 'Mars/Olympus_Mons' WHERE id = 1")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(use_server_zone(&context, &db).await, Err(ZoneNotUsed::Unknown("Mars/Olympus_Mons".to_owned())));
+        assert_eq!(context.zone().name(), context::Zone::host().name());
         db.close().await;
     }
 }

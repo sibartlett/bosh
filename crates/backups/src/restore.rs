@@ -34,7 +34,7 @@ use context::Random;
 
 use crate::file::{self, Checked, FileError};
 use crate::keys::{self, Bundle, KeyPair, Passphrase, WrongPassphrase};
-use crate::{BackupError, Backups, Kind, RestoreStage};
+use crate::{BackupError, Backups, Kind, RestoreStage, Restoring};
 
 /// The database's file in the data folder.
 pub const DATABASE: &str = "bosh.db";
@@ -112,7 +112,7 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
         let running = self.try_lock()?;
-        let before = self.restore_stage();
+        let before = self.restoring();
         let result = self.prepare_locked(running, from, checked, keys, back_up_first).await;
         if result.is_err() {
             self.restore_failed(before);
@@ -134,12 +134,12 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<(Checked, Option<PathBuf>), RestoreError> {
         let running = self.try_lock()?;
-        let before = self.restore_stage();
+        let before = self.restoring();
         let result = async {
-            self.set_restore_stage(RestoreStage::Checking);
+            self.set_restoring(Restoring { stage: RestoreStage::Checking, keys: None });
             let checked = file::check(from, true).await?;
             if checked.bundle.is_some() && passphrase.is_some() {
-                self.set_restore_stage(RestoreStage::Unlocking);
+                self.set_restoring(Restoring { stage: RestoreStage::Unlocking, keys: Some(true) });
             }
             let keys = check_passphrase(&checked, passphrase, without_keys).await?;
             let before = self.prepare_locked(running, from, &checked, keys, back_up_first).await?;
@@ -161,10 +161,11 @@ impl Backups {
         back_up_first: bool,
     ) -> Result<Option<PathBuf>, RestoreError> {
         let data = self.data();
-        self.set_restore_stage(RestoreStage::Copying);
+        let unlocks = Some(matches!(keys, KeysChoice::Unlock(_)));
+        self.set_restoring(Restoring { stage: RestoreStage::Copying, keys: unlocks });
         let staged = stage_pending(data, from, keys).await;
         if staged.is_ok() && back_up_first {
-            self.set_restore_stage(RestoreStage::BackingUp);
+            self.set_restoring(Restoring { stage: RestoreStage::BackingUp, keys: unlocks });
         }
         let before = match staged {
             Ok(()) if back_up_first => match self.back_up_locked(Kind::BeforeRestore).await {
@@ -182,7 +183,7 @@ impl Backups {
             }
         };
         make_ready(data).await?;
-        self.set_restore_stage(RestoreStage::Ready);
+        self.set_restoring(Restoring { stage: RestoreStage::Ready, keys: unlocks });
         tracing::info!(
             made = checked.info.made,
             version = checked.info.version.as_deref().unwrap_or("unknown"),
@@ -220,14 +221,16 @@ async fn stage_pending(data: &Path, from: &Path, keys: KeysChoice) -> Result<(),
 }
 
 impl Backups {
-    /// A restore stopped part-way: `failed` is told, then `ready` again when
-    /// a restore prepared before it is still there, as it still happens
-    /// (put aside, it's still what the next start finds).
-    pub(crate) fn restore_failed(&self, before: Option<RestoreStage>) {
-        self.set_restore_stage(RestoreStage::Failed);
+    /// A restore stopped part-way: `failed` is told, then `ready` again (with
+    /// its keys) when a restore prepared before it is still there, as it
+    /// still happens (put aside, it's still what the next start finds).
+    pub(crate) fn restore_failed(&self, before: Option<Restoring>) {
+        self.set_restoring(Restoring { stage: RestoreStage::Failed, keys: None });
         let data = self.data();
-        if before == Some(RestoreStage::Ready) && (data.join(READY).is_dir() || data.join(READY_BEFORE).is_dir()) {
-            self.set_restore_stage(RestoreStage::Ready);
+        if let Some(ready) = before.filter(|b| b.stage == RestoreStage::Ready)
+            && (data.join(READY).is_dir() || data.join(READY_BEFORE).is_dir())
+        {
+            self.set_restoring(ready);
         }
     }
 }

@@ -25684,6 +25684,13 @@
             ],
             "description": "While a restore is prepared, where it is: `checking` the backup,\n`unlocking` its keys, `copying` it into place, `backing_up` the\nserver first (with `running` saying that backup's stage), then\n`ready` as the server restarts on it. Left out when none is (or the\nlast stopped part-way: its answer says why). `backups_changed`\nevents carry each as `restore`, with `failed` for one that stopped.\nMore may come."
           },
+          "restoring_keys": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "With `restoring` from `unlocking` or `copying` on: whether the\nrestore puts the backup's keys in place (`true`), or the server\nkeeps its own (`false`). Left out before that's known."
+          },
           "running": {
             "type": [
               "string",
