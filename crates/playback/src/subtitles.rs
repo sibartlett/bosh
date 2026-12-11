@@ -1,22 +1,24 @@
 //! Choosing subtitles (playback.md#subtitles): the track asked for; else
 //! the one like the profile's choice for the show or movie; else, with no
-//! choice yet, a forced track in the audio's language, or one the file
-//! marks to show.
+//! choice yet, by the profile's setting (Off, When it isn't my language,
+//! Always) a track of its subtitle language; else a forced track in the
+//! audio's language, or one the file marks to show.
 //!
 //! Tracks are a file's subtitle streams, each named by its stream index as
 //! audio tracks are: those embedded in it, and the subtitle files beside
 //! it, joined as streams of their own (`crate::sidecars`). Nothing here
 //! depends on where a track is; how it shows does (`crate::decide`).
 
-use catalog::{SubtitleChoice, TrackLike};
+use catalog::{Catalog, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec};
+use uuid::Uuid;
 
 use crate::probe::names_hearing_impaired;
 
 /// What a play request wants of the subtitles.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum Wanted {
-    /// None asked for: the profile's choice, else the file's flags.
+    /// None asked for, and no profile's setting known: the file's flags.
     #[default]
     Unchosen,
     /// None.
@@ -25,17 +27,41 @@ pub enum Wanted {
     Track(i64),
     /// One like this, as the profile chose before.
     Like(TrackLike),
+    /// None chosen for the work: as the profile's setting has them.
+    Setting(SubtitlesWanted),
 }
 
 impl Wanted {
-    /// What a choice the profile kept wants.
-    pub fn kept(choice: Option<SubtitleChoice>) -> Self {
-        match choice {
-            None => Self::Unchosen,
-            Some(SubtitleChoice::Off) => Self::Off,
-            Some(SubtitleChoice::Like(like)) => Self::Like(like),
+    /// What a choice the profile kept wants; with none, its `setting`.
+    pub fn kept(choice: Option<SubtitleChoice>, setting: Option<SubtitlesWanted>) -> Self {
+        match (choice, setting) {
+            (Some(SubtitleChoice::Off), _) => Self::Off,
+            (Some(SubtitleChoice::Like(like)), _) => Self::Like(like),
+            (None, Some(setting)) => Self::Setting(setting),
+            (None, None) => Self::Unchosen,
         }
     }
+}
+
+/// What `profile` wants of `work`'s subtitles with none asked for: its
+/// choice for the show or movie, else its `setting`
+/// ([`Catalog::tracks_wanted`]). A choice that can't be read goes by the
+/// setting.
+pub async fn wanted(catalog: &Catalog, profile: Uuid, work: Uuid, setting: Option<SubtitlesWanted>) -> Wanted {
+    let chosen = catalog.subtitles_chosen(profile, work).await.unwrap_or_else(|err| {
+        tracing::warn!(%work, "the subtitles chosen can't be read: {err}");
+        None
+    });
+    Wanted::kept(chosen, setting)
+}
+
+/// The subtitle track chosen, and whether the person chose it (a track
+/// asked for, one like their choice, or of their setting's language)
+/// rather than the file's flags: only theirs are drawn in as text.
+#[derive(Debug, Clone, Copy)]
+pub struct Chosen<'a> {
+    pub track: &'a MediaStream,
+    pub theirs: bool,
 }
 
 /// The file's subtitle tracks, in order.
@@ -80,12 +106,54 @@ pub fn like(track: &MediaStream) -> TrackLike {
 /// The subtitle track that shows, given the audio's language (as
 /// [`language`] gives it), if any.
 pub fn choose<'a>(media: &'a MediaInfo, wanted: &Wanted, audio_language: Option<&str>) -> Option<&'a MediaStream> {
+    chosen(media, wanted, audio_language).map(|c| c.track)
+}
+
+/// The subtitle track that shows, as [`choose`] has it, and whose choice
+/// it is.
+pub fn chosen<'a>(media: &'a MediaInfo, wanted: &Wanted, audio_language: Option<&str>) -> Option<Chosen<'a>> {
+    let theirs = |track| Chosen { track, theirs: true };
+    let flags = |track| Chosen { track, theirs: false };
     match wanted {
         Wanted::Off => None,
-        Wanted::Track(index) => tracks(media).find(|t| t.index == *index),
-        Wanted::Like(like) => most_like(media, like),
-        Wanted::Unchosen => by_flags(media, audio_language),
+        Wanted::Track(index) => tracks(media).find(|t| t.index == *index).map(theirs),
+        Wanted::Like(like) => most_like(media, like).map(theirs),
+        Wanted::Unchosen => by_flags(media, audio_language).map(flags),
+        Wanted::Setting(setting) => {
+            if !shows(setting, audio_language) {
+                return forced_in(media, audio_language?).map(flags);
+            }
+            of_language(media, setting.language.as_deref())
+                .map(theirs)
+                .or_else(|| by_flags(media, audio_language).map(flags))
+        }
     }
+}
+
+/// Whether the profile's setting shows subtitles over audio in
+/// `audio_language`: Always does; When it isn't my language, where the
+/// audio's language and the profile's own are known and differ; Off never.
+fn shows(setting: &SubtitlesWanted, audio_language: Option<&str>) -> bool {
+    match setting.show {
+        SubtitlesShow::Off => false,
+        SubtitlesShow::Always => true,
+        SubtitlesShow::Foreign => {
+            let own = setting.own.as_deref().and_then(crate::language::normalized);
+            matches!((audio_language, own), (Some(audio), Some(own)) if audio != own)
+        }
+    }
+}
+
+/// The track of `wanted`'s language for the whole film, as a setting asks:
+/// not forced before forced; the closest to the tag by RFC 4647 lookup;
+/// not for the hearing impaired; text over pictures; the default; the
+/// first. None for no language.
+fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a MediaStream> {
+    let wanted = crate::language::tag(wanted?)?;
+    tracks(media)
+        .filter_map(|t| Some((t, crate::language::closeness(Some(&wanted), t.language.as_deref())?)))
+        .max_by_key(|(t, close)| (!t.forced, *close, !is_hearing_impaired(t), is_text(t), t.default, -t.index))
+        .map(|(t, _)| t)
 }
 
 /// The track most like the one chosen before: of its language (an
@@ -124,11 +192,19 @@ fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStre
 /// tracks default unless told otherwise.
 fn by_flags<'a>(media: &'a MediaInfo, audio_language: Option<&str>) -> Option<&'a MediaStream> {
     let audio = audio_language?;
-    let best = |t: &&MediaStream| (is_text(t), -t.index);
-    if let Some(forced) = tracks(media).filter(|t| t.forced && language(t).as_deref() == Some(audio)).max_by_key(best) {
-        return Some(forced);
-    }
-    tracks(media).filter(|t| t.default && language(t).is_some_and(|l| l != audio)).max_by_key(best)
+    forced_in(media, audio).or_else(|| {
+        tracks(media).filter(|t| t.default && language(t).is_some_and(|l| l != audio)).max_by_key(|t| best(t))
+    })
+}
+
+/// A forced track in the audio's language: the parts spoken in another,
+/// translated. Text over pictures, then the first.
+fn forced_in<'a>(media: &'a MediaInfo, audio: &str) -> Option<&'a MediaStream> {
+    tracks(media).filter(|t| t.forced && language(t).as_deref() == Some(audio)).max_by_key(|t| best(t))
+}
+
+fn best(track: &MediaStream) -> (bool, i64) {
+    (is_text(track), -track.index)
 }
 
 #[cfg(test)]
@@ -181,6 +257,49 @@ mod tests {
         undetermined.default = true;
         assert_eq!(chosen(&media(vec![undetermined]), &Wanted::Unchosen, Some("eng")), None, "Matroska's default");
         assert_eq!(chosen(&media(vec![subtitle(1, "subrip", "eng")]), &Wanted::Unchosen, Some("jpn")), None);
+    }
+
+    fn setting(show: SubtitlesShow, language: &str, own: &str) -> Wanted {
+        Wanted::Setting(SubtitlesWanted { show, language: Some(language.into()), own: Some(own.into()) })
+    }
+
+    #[test]
+    fn with_no_choice_the_profiles_setting_chooses() {
+        let mut forced = subtitle(1, "subrip", "jpn");
+        forced.forced = true;
+        let mut sdh = subtitle(2, "subrip", "en-US");
+        sdh.title = Some("English SDH".into());
+        let pictures = subtitle(3, "hdmv_pgs_subtitle", "eng");
+        let text = subtitle(4, "subrip", "eng");
+        let mut forced_english = subtitle(5, "subrip", "eng");
+        forced_english.forced = true;
+        let m = media(vec![forced, sdh, pictures, text, forced_english]);
+        let (off, foreign, always) = (SubtitlesShow::Off, SubtitlesShow::Foreign, SubtitlesShow::Always);
+        assert_eq!(
+            chosen(&m, &setting(always, "en", "en"), Some("eng")),
+            Some(4),
+            "text, not for the hearing impaired"
+        );
+        assert_eq!(chosen(&m, &setting(always, "en-US", "en"), Some("eng")), Some(2), "its region first");
+        assert_eq!(chosen(&m, &setting(foreign, "en", "en"), Some("jpn")), Some(4), "Japanese isn't English");
+        assert_eq!(chosen(&m, &setting(foreign, "en", "en"), Some("eng")), Some(5), "English is: forced only");
+        assert_eq!(chosen(&m, &setting(foreign, "en", "en"), None), None, "the audio's language isn't known");
+        assert_eq!(chosen(&m, &setting(off, "en", "en"), Some("jpn")), Some(1), "off: forced in the audio's language");
+        assert_eq!(chosen(&m, &setting(off, "en", "en"), Some("fra")), None);
+        assert_eq!(chosen(&m, &Wanted::Off, Some("jpn")), None, "off chosen for the work hides forced ones too");
+        let like_text = Wanted::kept(Some(SubtitleChoice::Like(like(&m.streams[2]))), None);
+        assert_eq!(chosen(&m, &like_text, Some("eng")), Some(3), "a choice for the work wins");
+
+        // No track of the language: the file's flags.
+        let mut french = subtitle(6, "subrip", "fre");
+        french.default = true;
+        let flagged = media(vec![french]);
+        assert_eq!(chosen(&flagged, &setting(always, "de", "de"), Some("jpn")), Some(6));
+        assert_eq!(chosen(&flagged, &setting(always, "de", "de"), Some("fra")), None);
+        // A setting's track is the person's; the flags' isn't.
+        assert!(super::chosen(&m, &setting(always, "en", "en"), Some("eng")).unwrap().theirs);
+        assert!(!super::chosen(&m, &setting(off, "en", "en"), Some("jpn")).unwrap().theirs);
+        assert!(!super::chosen(&flagged, &setting(always, "de", "de"), Some("jpn")).unwrap().theirs);
     }
 
     #[test]

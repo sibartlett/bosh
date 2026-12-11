@@ -134,7 +134,7 @@ pub use scanned::{
 pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
 pub use show_pages::{EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_title};
-pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, TrackLike};
+pub use tracks::{AudioSetting, AudioWanted, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike, TracksWanted};
 pub use wants::{NewWant, WANT_STATES, WantMade};
 pub use watch_state::{
     ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,

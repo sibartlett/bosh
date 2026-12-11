@@ -649,15 +649,16 @@ async fn detail(
         return Ok(None);
     };
     let data = catalog.people_data(profile, &[id]).await?.remove(&id).unwrap_or_default();
-    let chosen = catalog.subtitles_chosen(profile, id).await?;
-    let audio_languages = catalog.audio_languages(profile, work.original_language.as_deref()).await;
+    let settings = catalog.tracks_wanted(profile).await;
+    let subtitles = playback::subtitles::wanted(catalog, profile, id, settings.subtitles).await;
+    let audio_languages = settings.audio.languages(work.original_language.as_deref());
     let library = catalog.libraries_of(access, id).await?.into_iter().next();
     let labels = if with_labels { catalog.work_labels(id).await? } else { Vec::new() };
     let copies: Vec<CopyInfo> = work
         .copies
         .iter()
         .map(|copy| {
-            let offer = playback::offered::offer(copy, chosen.clone(), &audio_languages);
+            let offer = playback::offered::offer(copy, &subtitles, &audio_languages);
             CopyInfo {
                 id: copy.id,
                 edition: copy.edition.clone(),

@@ -1716,7 +1716,7 @@ pub(crate) async fn build(
     fields: Fields,
 ) -> JfResult<Vec<Item>> {
     let with_sources = fields.sources;
-    let mut audio = None;
+    let mut settings = None;
     let works = places(jellyfin, caller, works).await?;
     let catalog = &jellyfin.inner.catalog;
     let access = &caller.limits.access;
@@ -1853,7 +1853,7 @@ pub(crate) async fn build(
                 item.series_thumb_image_tag = pictures.thumb(row.show);
                 pictures.of_show(&mut item, row.show);
                 if (with_sources || fields.trickplay) && episode.here() {
-                    sources(jellyfin, caller, work.id, fields, &mut audio, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut settings, &mut item).await?;
                 }
             }
             _ => {
@@ -1870,7 +1870,7 @@ pub(crate) async fn build(
                 item.backdrop_image_tags = pictures.backdrop(work.id).into_iter().collect();
                 item.primary_image_aspect_ratio = aspect(pictures.posters.get(&work.id));
                 if with_sources || fields.trickplay {
-                    sources(jellyfin, caller, work.id, fields, &mut audio, &mut item).await?;
+                    sources(jellyfin, caller, work.id, fields, &mut settings, &mut item).await?;
                 }
             }
         }
@@ -1929,7 +1929,7 @@ async fn sources(
     caller: &Caller,
     work: Uuid,
     fields: Fields,
-    audio: &mut Option<catalog::AudioWanted>,
+    settings: &mut Option<catalog::TracksWanted>,
     item: &mut Item,
 ) -> JfResult<()> {
     let Some(full) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else { return Ok(()) };
@@ -1939,13 +1939,20 @@ async fn sources(
     if !fields.sources {
         return Ok(());
     }
-    // The profile's audio setting, read once for the listing's items.
-    if audio.is_none() {
-        *audio = Some(jellyfin.inner.catalog.audio_wanted(caller.token.profile).await);
-    }
-    let audio = audio.as_ref().map(|a| a.languages(full.original_language.as_deref())).unwrap_or_default();
-    let sources: Vec<MediaSource> =
-        full.copies.iter().map(|copy| media_source(jellyfin, caller, &full.title, work, copy, &audio)).collect();
+    // The profile's audio and subtitle settings, read once for the
+    // listing's items.
+    let settings = match settings {
+        Some(settings) => settings,
+        None => settings.insert(jellyfin.inner.catalog.tracks_wanted(caller.token.profile).await),
+    };
+    let audio = settings.audio.languages(full.original_language.as_deref());
+    let catalog = &jellyfin.inner.catalog;
+    let subtitles = playback::subtitles::wanted(catalog, caller.token.profile, work, settings.subtitles.clone()).await;
+    let sources: Vec<MediaSource> = full
+        .copies
+        .iter()
+        .map(|copy| media_source(jellyfin, caller, &full.title, work, copy, &audio, &subtitles))
+        .collect();
     if let Some(first) = sources.first() {
         item.path = Some(first.path.clone());
         item.container = first.container.clone();
@@ -2065,6 +2072,7 @@ pub(crate) fn media_source(
     work: Uuid,
     copy: &CopyToPlay,
     audio_languages: &[String],
+    subtitles: &playback::subtitles::Wanted,
 ) -> MediaSource {
     let id = jellyfin.inner.keys.media_source(caller.token.id, copy.id);
     jellyfin.plays().source_given(&id, caller.token.id, work, copy.id);
@@ -2076,6 +2084,8 @@ pub(crate) fn media_source(
         playback::sidecars::join(info, &part.subtitles);
     }
     let streams = info.as_ref().map(|i| i.streams.iter().map(stream).collect()).unwrap_or_default();
+    let (audio, subtitle) =
+        info.as_ref().map(|i| playback::offered::defaults(i, subtitles, audio_languages)).unwrap_or_default();
     let file_name = part.and_then(|p| p.path.rsplit('/').next()).unwrap_or(title).to_owned();
     let stem = file_name.rsplit_once('.').map_or(file_name.as_str(), |(stem, _)| stem).to_owned();
     let one_file = copy.parts.len() <= 1;
@@ -2111,12 +2121,10 @@ pub(crate) fn media_source(
         transcoding_sub_protocol: "http",
         transcoding_url: None,
         transcoding_container: None,
-        // The track the server plays unless asked: apps ask for it by name.
-        default_audio_stream_index: info
-            .as_ref()
-            .and_then(|i| playback::decide::audio_plays(i, audio_languages))
-            .map(|s| s.index),
-        default_subtitle_stream_index: None,
+        // The tracks the server plays unless asked: apps ask for them by
+        // name.
+        default_audio_stream_index: audio.map(|s| s.index),
+        default_subtitle_stream_index: subtitle.map(|s| s.index),
     }
 }
 

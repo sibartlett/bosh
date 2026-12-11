@@ -135,37 +135,81 @@ impl AudioWanted {
     }
 }
 
+/// When a profile's subtitles show (playback.md#subtitles), with no
+/// choice made for the work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SubtitlesShow {
+    /// None, but forced ones in the audio's language.
+    Off,
+    /// When the audio isn't in the profile's own language: a new
+    /// profile's.
+    #[default]
+    Foreign,
+    Always,
+}
+
+impl SubtitlesShow {
+    /// As `profiles.subtitles` keeps it; anything else as a new profile's.
+    fn stored(value: &str) -> Self {
+        match value {
+            "off" => Self::Off,
+            "always" => Self::Always,
+            _ => Self::Foreign,
+        }
+    }
+}
+
+/// A profile's subtitle setting (playback.md#subtitles), as it plays.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubtitlesWanted {
+    pub show: SubtitlesShow,
+    /// The language they show in: the one set, else the profile's own.
+    pub language: Option<String>,
+    /// The profile's own language, which the audio is compared with.
+    pub own: Option<String>,
+}
+
+/// A profile's audio and subtitle settings, read at once.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TracksWanted {
+    pub audio: AudioWanted,
+    /// `None` for a profile that isn't one, or whose settings can't be
+    /// read: the file's flags choose.
+    pub subtitles: Option<SubtitlesWanted>,
+}
+
 impl Catalog {
-    /// `profile`'s audio language, and its own (its titles', else the
-    /// server's): read once for several works. A profile that isn't one,
-    /// or whose setting can't be read, wants none: the file's default
-    /// plays.
-    pub async fn audio_wanted(&self, profile: Uuid) -> AudioWanted {
-        self.read_audio_wanted(profile).await.unwrap_or_else(|err| {
-            tracing::warn!(%profile, "the profile's audio language can't be read: {err}");
-            AudioWanted::default()
+    /// `profile`'s audio and subtitle settings, and its own language (its
+    /// titles', else the server's): read once for several works. A
+    /// profile that isn't one, or whose settings can't be read, wants
+    /// none: the file's default audio plays, and its flags choose the
+    /// subtitles.
+    pub async fn tracks_wanted(&self, profile: Uuid) -> TracksWanted {
+        self.read_tracks_wanted(profile).await.unwrap_or_else(|err| {
+            tracing::warn!(%profile, "the profile's track settings can't be read: {err}");
+            TracksWanted::default()
         })
     }
 
-    /// The audio's languages `profile` wants in a work made in `original`,
-    /// most wanted first ([`AudioWanted::languages`]).
-    pub async fn audio_languages(&self, profile: Uuid, original: Option<&str>) -> Vec<String> {
-        self.audio_wanted(profile).await.languages(original)
-    }
-
-    async fn read_audio_wanted(&self, profile: Uuid) -> Result<AudioWanted, CatalogError> {
+    async fn read_tracks_wanted(&self, profile: Uuid) -> Result<TracksWanted, CatalogError> {
         let row = sqlx::query!(
-            r#"SELECT p.audio_language,
+            r#"SELECT p.audio_language, p.subtitles, p.subtitle_language,
                       COALESCE(p.language, (SELECT language FROM catalog_defaults WHERE id = 1)) AS "own?: String"
                FROM profiles p WHERE p.id = ?1"#,
             profile
         )
         .fetch_optional(self.db.read())
         .await?;
-        Ok(row.map_or_else(AudioWanted::default, |row| AudioWanted {
-            setting: AudioSetting::stored(row.audio_language.as_deref()),
-            own: row.own,
-        }))
+        let Some(row) = row else { return Ok(TracksWanted::default()) };
+        let set = row.subtitle_language.map(|l| l.trim().to_owned()).filter(|l| !l.is_empty());
+        Ok(TracksWanted {
+            audio: AudioWanted { setting: AudioSetting::stored(row.audio_language.as_deref()), own: row.own.clone() },
+            subtitles: Some(SubtitlesWanted {
+                show: SubtitlesShow::stored(&row.subtitles),
+                language: set.or_else(|| row.own.clone()),
+                own: row.own,
+            }),
+        })
     }
 
     /// The subtitles `profile` chose for `work`: on its show for an

@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, WorkToPlay};
+use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, SubtitlesWanted, WorkToPlay};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -1384,11 +1384,13 @@ impl Playback {
             request.copy = None;
         }
         let asking = self.asking(who, &request).await;
-        let wanted = self.subtitles_wanted(who, &request).await;
+        // The profile's audio and subtitle settings, read at once.
+        let settings = self.inner.catalog.tracks_wanted(who.profile).await;
+        let wanted = self.subtitles_wanted(who, &request, settings.subtitles).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         let can_convert = request.limits.conversion && self.settings().convert_video;
         // Read even with a track asked for: a copy without it goes by them.
-        let audio_languages = self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await;
+        let audio_languages = settings.audio.languages(work.original_language.as_deref());
         let candidates =
             candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted, &audio_languages)?;
         // The copy that would play: the first, as `play_counted` tries them.
@@ -1534,7 +1536,9 @@ impl Playback {
         }
         let converter = self.converter();
         let asking = self.asking(who, &request).await;
-        let wanted = self.subtitles_wanted(who, &request).await;
+        // The profile's audio and subtitle settings, read at once.
+        let settings = self.inner.catalog.tracks_wanted(who.profile).await;
+        let wanted = self.subtitles_wanted(who, &request, settings.subtitles).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
         // Qualities below a copy convert its video; a profile whose limits
         // allow no conversion is offered none, so a quality the device
@@ -1542,7 +1546,7 @@ impl Playback {
         let can_convert =
             request.limits.conversion && self.inner.transcoders.current().is_some() && self.settings().convert_video;
         // Read even with a track asked for: a copy without it goes by them.
-        let audio_languages = self.inner.catalog.audio_languages(who.profile, work.original_language.as_deref()).await;
+        let audio_languages = settings.audio.languages(work.original_language.as_deref());
         let mut candidates =
             candidates(&work, &request, &profile, converter, can_convert, &asking, &wanted, &audio_languages)?;
         if request.direct_only {
@@ -1860,18 +1864,12 @@ impl Playback {
     }
 
     /// The subtitles a request wants: those asked for, else the profile's
-    /// choice for the show or movie.
-    async fn subtitles_wanted(&self, who: Who, request: &PlayRequest) -> Wanted {
+    /// choice for the show or movie, else its `setting`.
+    async fn subtitles_wanted(&self, who: Who, request: &PlayRequest, setting: Option<SubtitlesWanted>) -> Wanted {
         match request.subtitles {
             SubtitlesAsked::Off => Wanted::Off,
             SubtitlesAsked::Track(index) => Wanted::Track(index),
-            SubtitlesAsked::Unasked => match self.inner.catalog.subtitles_chosen(who.profile, request.work).await {
-                Ok(chosen) => Wanted::kept(chosen),
-                Err(err) => {
-                    tracing::warn!("the subtitles chosen can't be read: {err}");
-                    Wanted::Unchosen
-                }
-            },
+            SubtitlesAsked::Unasked => subtitles::wanted(&self.inner.catalog, who.profile, request.work, setting).await,
         }
     }
 
@@ -1884,7 +1882,7 @@ impl Playback {
     /// gets ready gave its place to that one, whose track it is (the person
     /// may just have picked it).
     fn replaced_subtitles(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<Replaced> {
-        if !matches!(wanted, Wanted::Like(_) | Wanted::Unchosen) {
+        if matches!(wanted, Wanted::Off | Wanted::Track(_)) {
             return None;
         }
         let state = self.state();
