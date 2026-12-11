@@ -61,6 +61,10 @@ Browser Live TV playback needs HTTPS or localhost and an enabled service worker.
 Its playhead can differ from the program clock by a few seconds due to HLS
 buffering.
 
+As Alex, schedule or cancel a single airing from the guide and see it in
+Recordings → Coming up. The demo keeps the schedule for the visit and plays a
+sample completed recording. Newly scheduled airings stay on the sample schedule.
+
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,
 look (theme, text size and fonts) and autoplay.
@@ -84,5 +88,5 @@ Den TV (Google Cast) and Living Room Apple TV (AirPlay) simulate on-demand
 Play, Pause, Resume, and Stop for on-demand media. They also simulate tuning
 Live TV, following program changes, moving playback between devices, and
 stopping. Choose This browser or Watch here to play the actual media. Admin
-actions that would change a server, contact a service, manage accounts, or
-make recordings return a demo-only message.
+actions that would change a server, contact a service, or manage accounts
+return a demo-only message.

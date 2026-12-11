@@ -67,6 +67,39 @@ test("the demo refuses unimplemented server mutations", async () => {
   expect(response.status).toBe(403);
 });
 
+test("Alex can schedule and cancel a guide airing and play the completed sample", async () => {
+  const clock = createDemoClock();
+  const fetch = transport(clock);
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (path: string, method: string, body?: object) =>
+    fetch(url(path), { method, body: body && JSON.stringify(body) });
+
+  const before = await get("/live/schedule");
+  const guide = await get(`/live/guide?from=${clock.startedAt}&to=${clock.startedAt + 7_200_000}`);
+  const { channel, programs } = guide.rows[0];
+  const airing = programs.find(
+    ({ start }) => start > clock.startedAt && !before.items.some((recording) => recording.program_start === start),
+  );
+  expect(airing).toBeDefined();
+  const made = await send("/live/rules", "POST", {
+    kind: "program",
+    channel: channel.id,
+    start: airing.start,
+    library: "shows",
+  });
+  expect(made.status).toBe(201);
+  const rule = await made.json();
+  const coming = (await get("/live/schedule")).items.find((item) => item.rule === rule.id);
+  expect(coming).toMatchObject({ title: airing.title, program_start: airing.start, state: "scheduled" });
+  expect((await send(`/live/rules/${rule.id}`, "DELETE")).status).toBe(204);
+  expect(await get("/live/schedule")).toEqual(before);
+
+  const sample = (await get("/live/recordings")).items[0];
+  const playback = await send("/play", "POST", { work: sample.work, copy: sample.copy, start_ms: 0 });
+  expect(playback.status).toBe(200);
+  expect(await playback.json()).toMatchObject({ copy: sample.copy, url: "/demo/media/llama-drama-720p.mp4" });
+});
+
 test("Maya's birthday limits browsing and playback without exposing the birthday to Maya", async () => {
   setSystemTime(new Date(2026, 11, 7, 12));
   try {

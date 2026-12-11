@@ -10,6 +10,7 @@ import { mediaViews } from "./media-views";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
+import { demoRecordings } from "./recordings";
 import { json } from "./respond";
 import { load, save, selectedProfile, selectProfile } from "./state";
 
@@ -106,6 +107,7 @@ export function createTransport(
   };
   let { data, views } = rebuild();
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
+  const recording = demoRecordings(clock.startedAt, live.programmes, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, string>();
   const entry = (id: string): Schema["EntryAnswer"] => {
@@ -176,6 +178,8 @@ export function createTransport(
     }
     const download = await downloads.request(request, url, profile);
     if (download) return download;
+    const dvr = await recording(request, url, profile);
+    if (dvr) return dvr;
     if (method === "GET") {
       const log = logs(url);
       if (log) return log;
