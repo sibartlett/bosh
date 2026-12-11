@@ -63,7 +63,7 @@ pub struct Home {
     pub own: Vec<IpAddr>,
     /// Those of `subnets` that are this computer's bridges for containers
     /// and virtual machines (`docker0`, `br-…`, `virbr0`), which hold no
-    /// one's home: a proxy's network among them may be trusted whole.
+    /// one's home, so naming a proxy there isn't refused as the home's.
     pub bridges: Vec<Subnet>,
 }
 
@@ -90,10 +90,8 @@ impl Home {
                 }
                 if_addrs::IfAddr::V6(v6) => {
                     let prefix = prefix_v6(v6.netmask);
-                    // A tunnel's (WireGuard, PPP) routes are where it sends,
-                    // not a network it's on.
-                    let on_link = (!interface.is_p2p()).then(|| on_link_of(v6.ip, prefix, &interface.name, &routes));
-                    on_link.flatten().or_else(|| subnet_v6(v6.ip, prefix))
+                    let tunnel = interface.is_p2p();
+                    on_link_of(v6.ip, prefix, (&interface.name, tunnel), &routes).or_else(|| subnet_v6(v6.ip, prefix))
                 }
             };
             if let Some(subnet) = subnet {
@@ -182,9 +180,14 @@ fn on_link_v6(table: &str) -> Vec<OnLink> {
 /// wider than the address's own `prefix`, as a home handing out addresses
 /// by DHCPv6 gives each a /128 and advertises its /64 as on-link. Only a
 /// route on the same interface that holds the address counts, so a VPN's
-/// routes to other networks never make them home; none wider than a LAN's
-/// /64; and no link-local or Tailscale one, as with `subnet_v6`.
-fn on_link_of(ip: Ipv6Addr, prefix: u8, interface: &str, routes: &[OnLink]) -> Option<Subnet> {
+/// routes to other networks never make them home, nor a tunnel's
+/// (WireGuard, PPP; `interface`'s second half), whose routes are where it
+/// sends, not a network it's on; none wider than a LAN's /64; and no
+/// link-local or Tailscale one, as with `subnet_v6`.
+fn on_link_of(ip: Ipv6Addr, prefix: u8, (interface, tunnel): (&str, bool), routes: &[OnLink]) -> Option<Subnet> {
+    if tunnel {
+        return None;
+    }
     routes
         .iter()
         .filter(|route| {
@@ -412,6 +415,9 @@ mod tests {
         assert!(bridged(&[at("172.18.0.2", 16), at("192.168.32.2", 20)], false), "two of them");
         assert!(!bridged(&[at("192.168.1.40", 24)], false), "the home's, by macvlan");
         assert!(!bridged(&[at("172.17.0.1", 16), at("192.168.0.5", 16)], false), "the host's, a /16 home");
+        // So a network made 192.168.0.0/16 by hand reads as the home's too:
+        // Docker's own pools cut it in /20s.
+        assert!(!bridged(&[at("192.168.0.2", 16)], false));
         assert!(!bridged(&[at("192.168.16.2", 20), at("192.168.1.40", 24)], false), "and both");
     }
 
@@ -448,13 +454,25 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         };
         let routes = [route("2001:db8:1::", 64, "eth0"), route("2001:db8:2::", 64, "wg0"), route("fe80::", 64, "eth0")];
         let dhcp = "2001:db8:1::10".parse().unwrap();
-        let held = |interface: &str| on_link_of(dhcp, 128, interface, &routes).map(|s| s.prefix);
+        let held = |interface: &str| on_link_of(dhcp, 128, (interface, false), &routes).map(|s| s.prefix);
         assert_eq!(held("eth0"), Some(64), "DHCPv6's /128 takes the router's /64");
         assert_eq!(held("wg0"), None, "a route on another interface never counts");
-        assert_eq!(on_link_of(dhcp, 64, "eth0", &routes), None, "no wider than the address's own");
-        assert_eq!(on_link_of("2001:db8:9::10".parse().unwrap(), 128, "eth0", &routes), None, "not its network");
-        assert_eq!(on_link_of("fe80::10".parse().unwrap(), 128, "eth0", &routes), None, "link-local");
-        assert_eq!(on_link_of(dhcp, 128, "eth0", &[route("2001:db8::", 56, "eth0")]), None, "wider than a LAN");
+        assert_eq!(on_link_of(dhcp, 128, ("eth0", true), &routes), None, "nor a tunnel's");
+        assert_eq!(on_link_of(dhcp, 64, ("eth0", false), &routes), None, "no wider than the address's own");
+        assert_eq!(
+            on_link_of("2001:db8:9::10".parse().unwrap(), 128, ("eth0", false), &routes),
+            None,
+            "not its network"
+        );
+        assert_eq!(on_link_of("fe80::10".parse().unwrap(), 128, ("eth0", false), &routes), None, "link-local");
+        assert_eq!(
+            on_link_of(dhcp, 128, ("eth0", false), &[route("2001:db8::", 56, "eth0")]),
+            None,
+            "wider than a LAN"
+        );
+        // On the home's /56, the /64 the router advertises is still taken.
+        let both = [route("2001:db8::", 56, "eth0"), route("2001:db8:1::", 64, "eth0")];
+        assert_eq!(on_link_of(dhcp, 128, ("eth0", false), &both).map(|s| s.prefix), Some(64));
     }
 
     #[test]

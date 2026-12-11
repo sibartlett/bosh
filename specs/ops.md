@@ -914,16 +914,16 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     addresses by DHCPv6 gives each a /128 and advertises its /64 as
     on-link, so the /64 is home. A route on another interface or a
     tunnel's (WireGuard, PPP: where it sends, not a network it's on), or
-    one not holding the address, never counts. Elsewhere there's no such
-    table to read, and a /128 holds only itself. A hosting provider that
-    hands out /128s by DHCPv6 in a /64 it advertises as on-link and shares
-    with other customers makes them home too, as below. A private IPv4 network wider than its
-    block (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) is narrowed to it,
-    and an IPv6 one wider than a site's /48 isn't taken (an interface that gives no
-    netmask reads as one holding every address). A hosting provider that
-    gives its servers addresses in a /64 shared with other customers makes
-    those customers home too: the server can't tell that /64 from a
-    home's.
+    one not holding the address, never counts; nor one wider than /64
+    (a /56 on-link holds only the server's /128). Elsewhere there's no
+    such table to read, and a /128 holds only itself. A private IPv4
+    network wider than its block (10.0.0.0/8, 172.16.0.0/12,
+    192.168.0.0/16) is narrowed to it, and an IPv6 one wider than a site's
+    /48 isn't taken (an interface that gives no netmask reads as one
+    holding every address). A hosting provider that gives its servers
+    addresses in a /64 shared with other customers (by SLAAC, or by DHCPv6
+    with the /64 advertised as on-link) makes those customers home too:
+    the server can't tell that /64 from a home's.
   - In a container's bridge network (Docker without the host's network,
     its own addresses all in Docker's default bridge pools: 172.16.0.0/12,
     or a /20 of 192.168.0.0/16, as Docker cuts it for the networks it

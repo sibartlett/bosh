@@ -170,7 +170,7 @@ async fn owners(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>
 /// The home's networks, which no entry may hold: the server's own private
 /// networks, but its containers' and virtual machines' bridges. None when
 /// it runs in a container's bridge network, where the home can't be seen
-/// (and a Docker network holding the proxy is what's trusted).
+/// (and the proxy's address on a Docker network is what's trusted).
 fn home_networks(home: &places::Home) -> Vec<Network> {
     if home.bridged {
         return Vec::new();
