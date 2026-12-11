@@ -56,9 +56,10 @@ services:
     ports:
       # 127.0.0.1: only this computer (a reverse proxy here) reaches Bosh.
       # Docker's port rules go around host firewalls such as ufw, so publish
-      # it on every address (0.0.0.0:2674) only on purpose, and not while a
-      # proxy on this computer is trusted by the Docker network's gateway:
-      # others' connections can arrive from it too (README.md).
+      # it on every address (0.0.0.0:2674) only on purpose, and not while
+      # the Docker network's gateway is trusted as a proxy on this computer:
+      # every connection from this computer, and others' through the
+      # gateway, arrives from it (README.md).
       - "${BOSH_PUBLISH:-127.0.0.1:2674}:2674"
 
     # Casting to TVs (Settings → Network) needs the host's network: on

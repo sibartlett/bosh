@@ -914,8 +914,7 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     addresses by DHCPv6 gives each a /128 and advertises its /64 as
     on-link, so the /64 is home. A route on another interface or a
     tunnel's (WireGuard, PPP: where it sends, not a network it's on), or
-    one not holding the address, never counts; nor one wider than /64
-    (a /56 on-link holds only the server's /128). Elsewhere there's no
+    one not holding the address, never counts. Elsewhere there's no
     such table to read, and a /128 holds only itself. A private IPv4
     network wider than its block (10.0.0.0/8, 172.16.0.0/12,
     192.168.0.0/16) is narrowed to it, and an IPv6 one wider than a site's
@@ -928,8 +927,9 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     its own addresses all in Docker's default bridge pools: 172.16.0.0/12,
     or a /20 of 192.168.0.0/16, as Docker cuts it for the networks it
     makes, a 192.168 network of another size being a home's that the
-    container is on (the host's network, or macvlan); pools an owner moves
-    elsewhere, and Swarm's overlays, aren't known; or Podman's,
+    container is on (the host's network, or macvlan), as is one made by
+    hand in another size; pools an owner moves elsewhere, and Swarm's
+    overlays, aren't known; or Podman's,
     10.88.0.0/16 and 10.89.0.0/16),
     the server can't see the home's, so every private address counts as
     home, as before places; Tailscale's are still named.
