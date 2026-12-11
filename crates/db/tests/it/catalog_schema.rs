@@ -753,17 +753,39 @@ async fn sort_titles_hold_turkish_dotted_and_dotless_i_as_an_i() {
     for (n, title, sort) in [
         (1, "İstanbul", "i\u{307}stanbul"),
         (2, "Işık", "işık"),
-        // An owner's sort title, lowered by SQLite (ASCII only).
+        // Owners' sort titles, lowered by SQLite (ASCII only) and by Rust.
         (3, "Anything", "İzmir"),
-        // A dot above as typed, not from an İ, stays.
-        (4, "i\u{307}stas", "i\u{307}stas"),
-        (5, "Heat", "heat"),
+        (4, "Other", "i\u{307}zmit"),
+        // Already as alike makes it: left as it was.
+        (5, "Işık", "işik"),
+        (6, "Heat", "heat"),
     ] {
         sqlx::query(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
              VALUES (?1, 'movie', ?1, 'tr', ?2, ?3, 'provider', 1)",
         )
         .bind(id(n))
+        .bind(title)
+        .bind(sort)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Movies', 'movies', 1, 'tr', 'TR', 0, 1)",
+    )
+    .bind(id(1))
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (n, title, sort) in [(7, "İzmir Films", "i\u{307}zmir films"), (8, "Heat", "heat")] {
+        sqlx::query(
+            "INSERT INTO collections (id, library_id, title, sort_title, kind, created, seq)
+             VALUES (?1, ?2, ?3, ?4, 'manual', 0, 1)",
+        )
+        .bind(id(n))
+        .bind(id(1))
         .bind(title)
         .bind(sort)
         .execute(&pool)
@@ -777,8 +799,11 @@ async fn sort_titles_hold_turkish_dotted_and_dotless_i_as_an_i() {
     db.migrate().await.unwrap();
     let sorts: Vec<String> =
         sqlx::query_scalar("SELECT sort_title FROM works ORDER BY id").fetch_all(db.read()).await.unwrap();
-    assert_eq!(sorts, ["istanbul", "işik", "izmir", "i\u{307}stas", "heat"]);
+    assert_eq!(sorts, ["istanbul", "işik", "izmir", "izmit", "işik", "heat"]);
     let changed: Vec<i64> = sqlx::query_scalar("SELECT seq FROM works ORDER BY id").fetch_all(db.read()).await.unwrap();
-    assert_eq!(changed, [6, 6, 6, 1, 1]);
+    assert_eq!(changed, [6, 6, 6, 6, 1, 1]);
+    let collections: Vec<(String, i64)> =
+        sqlx::query_as("SELECT sort_title, seq FROM collections ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(collections, [("izmir films".to_owned(), 6), ("heat".to_owned(), 1)]);
     db.close().await;
 }
