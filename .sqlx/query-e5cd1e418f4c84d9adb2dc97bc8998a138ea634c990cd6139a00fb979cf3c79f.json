@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT channel FROM live_guide_channels WHERE guide = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "channel",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_guide_channels",
+            "name": "channel"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e5cd1e418f4c84d9adb2dc97bc8998a138ea634c990cd6139a00fb979cf3c79f"
+}

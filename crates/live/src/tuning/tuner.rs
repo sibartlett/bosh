@@ -50,9 +50,12 @@ pub(crate) struct Tuner {
 }
 
 /// A live channel the transcoder makes of a tuner's buffer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Hls {
     pub id: String,
+    /// The transcoder that makes it: it's ended there, whether or not it's
+    /// the one connected now.
+    pub transcoder: playback::Transcoder,
     /// When it was made, by the clock's elapsed time: it holds what came
     /// since.
     pub since: std::time::Duration,
@@ -86,12 +89,33 @@ pub(crate) struct TunerState {
     /// The provider of the feed it was moved off, whose connection the pull
     /// still holds until it leaves it: counted as held there till then.
     pub leaving: Option<Uuid>,
+    /// The lines of the channel's picture, once one of its live channels
+    /// read it ([`super::Inner::picture`]): asked again once it moves to
+    /// another feed.
+    pub picture: Option<i64>,
+    /// How often it moved to another feed: a picture read before a move
+    /// isn't kept after it.
+    pub moves: u64,
+}
+
+impl TunerState {
+    /// It moves to the feed at `index`: the picture is read again.
+    pub fn moved_to(&mut self, index: usize) {
+        self.feed = index;
+        self.picture = None;
+        self.moves += 1;
+    }
 }
 
 impl Tuner {
     /// The lock making its live channel of at most `smaller` lines.
     pub fn making(&self, smaller: Option<u32>) -> Arc<tokio::sync::Mutex<()>> {
         self.making.lock().unwrap_or_else(PoisonError::into_inner).entry(smaller).or_default().clone()
+    }
+
+    /// Whether one of its live channels is being made.
+    pub fn is_making(&self) -> bool {
+        self.making.lock().unwrap_or_else(PoisonError::into_inner).values().any(|m| m.try_lock().is_err())
     }
 
     /// The sessions reading a picture of at most `lines` now.

@@ -337,7 +337,12 @@ pub fn read<R: BufRead>(
     }
     // The rest read, unparsed, so a gzipped stream's check is made: data
     // damaged on its way is refused.
-    std::io::copy(&mut reader.into_inner(), &mut std::io::sink()).map_err(|err| io_error(&err))?;
+    let mut after = AfterEnd::default();
+    std::io::copy(&mut reader.into_inner(), &mut after).map_err(|err| io_error(&err))?;
+    if after.more {
+        // Two guides joined in one file, say: only the first is read.
+        tracing::warn!("the guide goes on after its </tv>: what follows is left out");
+    }
     if bad_times > 0 {
         tracing::warn!(programs = bad_times, "programs whose times aren't real times were left out of the guide");
     }
@@ -348,6 +353,24 @@ pub fn read<R: BufRead>(
 }
 
 const HOUR: Millis = 3_600_000;
+
+/// What follows a guide's `</tv>`, read to its end: whether it's more than
+/// whitespace.
+#[derive(Default)]
+struct AfterEnd {
+    more: bool,
+}
+
+impl std::io::Write for AfterEnd {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.more = self.more || !buf.iter().all(u8::is_ascii_whitespace);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 
 fn io_error(err: &std::io::Error) -> ReadError {
     match err.kind() {
@@ -628,6 +651,21 @@ mod tests {
         assert_eq!(programs.len(), 2);
         let cut = &nested[..nested.rfind("</tv>").unwrap()];
         assert!(matches!(read_all(cut.as_bytes(), window(), &["bbc1.uk"]), Err(ReadError::CutOff)));
+    }
+
+    #[test]
+    fn two_guides_joined_are_read_to_the_first_end_and_said_to_go_on() {
+        let joined = format!("{GUIDE}\n{}", GUIDE.replace("bbc1.uk", "itv1.uk"));
+        let (channels, programs) = read_all(joined.as_bytes(), window(), &["bbc1.uk", "itv1.uk"]).unwrap();
+        assert!(channels.iter().all(|c| c.id.0 != "itv1.uk"), "the second's channels aren't read");
+        assert!(programs.iter().all(|p| p.channel.0 == "bbc1.uk"));
+        let after = |text: &str| {
+            let mut after = AfterEnd::default();
+            std::io::copy(&mut text.as_bytes(), &mut after).unwrap();
+            after.more
+        };
+        assert!(!after(" \r\n\t"), "whitespace alone is nothing more");
+        assert!(after("\n<tv>"));
     }
 
     #[test]

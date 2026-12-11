@@ -146,6 +146,20 @@ and feeds of the same channel become one channel.
   same guide channel: the one the administrator set, else the provider's
   `tvg-id` or Xtream EPG id, else one matched by name in the guide. A feed
   whose guide channel is uncertain stays a channel of its own.
+- **Names compared with a guide's**, as Pley compares them: accents and
+  letters written otherwise folded (`ᴴᴰ` is `HD`), case and punctuation
+  aside, quality words left out (`HD`, `1080p`, `HEVC`, and `(HD+)`, a
+  quality's own plus), and bracketed tags (`[LIVE]`, `[Backup]`, `[Multi
+  Audio]`). Brackets that say which channel it is stay: a feed (`(East)`),
+  a shift (`(+1)`, `(+1 hour)`), the word Plus (`AMC (Plus)` is `AMC+`),
+  and a region (`Sky Sports (UK)` is `UK| Sky Sports`, never another
+  country's). A guide's channel is found by its name as written first, then
+  with its bracketed words (`BBC One (Scotland)` finds `BBC One Scotland`),
+  then compared, one with programs before one without. Guide channels
+  named alike only without their brackets (`ITV (London)`, `ITV
+  (Granada)`) are a guess, and a name finds neither, unless one is named
+  without them; a provider's streams of a channel (`[Backup]`, `[VIP]`,
+  `[Multi Audio]`, its qualities) are one channel.
 - **Ids shared by different channels.** Providers give East and West, or a
   channel and its +1, one id. Feeds whose names differ by a time-shift
   marker (`+1`, `East`, `West`, `Pacific`) are never merged automatically.
@@ -430,7 +444,11 @@ Wave 1 settled these:
   shows two programs at once nor keeps its past for ever. Its channels
   come first, so a guide cut among them is refused as it's opened or its
   channels read. Only the root's own `</tv>` ends it; what follows isn't
-  parsed, but a gzipped guide is read to its stream's end for its check.
+  parsed, but a gzipped guide is read to its stream's end for its check,
+  and the read logs a warning where more than whitespace follows (two
+  guides joined in one file: only the first is read). A read that fails
+  after the guide's channels changed matches the lineup's channels to them
+  again, as a whole read does.
 - A lone `&` (a provider's `Tom & Jerry`) is read as written, not as a
   reason to refuse the guide.
 - Days kept ahead: 1 to 14, default 7.
@@ -727,12 +745,20 @@ Wave 2 settled these:
   2160 (480 at least; over 2160 as it is), fits fewer lines than the picture reads a smaller channel of that
   many lines instead, shared by the sessions of that size and ended with
   the last of them. A session's state holds only what its channel came
-  to hold since it was made (or made again). The picture's size is read from a live
-  channel the tuner has already; before there's one, the first session's
-  channel is made at its own size, and a later one whose screen fits the
-  whole picture reads the channel's own where it's made, else that one,
-  rather than another. A raw stream's session falling back to HLS is
-  sized as it first reads it. Where there's a
+  to hold since it was made (or made again), every reader of it told as
+  it's made again. The picture's size is read from a live channel the
+  tuner has already, and kept on the tuner till it moves to another feed
+  (a failover, its own 1080p feed); before there's one, the first
+  session's channel is made at its own size, and a later one waits for the
+  picture, 5 s at most, while one is made or being made, then one whose
+  screen fits the whole picture reads the channel's own where it's made,
+  else that one, rather than another. A smaller channel the transcoder
+  can't make (its slots all busy) gives way to the channel's own where
+  that's made, but not for a player that asked for a smaller picture. A
+  raw stream's session falling back to HLS is sized as it first reads it.
+  A live channel being made when its request is cancelled is ended once
+  made, and a smaller one ends on the transcoder that made it, whether or
+  not one is connected now. Where there's a
   transcoder, the HLS address comes too, as the raw stream's fallback.
   With no transcoder, a device that can't play the raw stream is refused
   `not_playable`; where one of the PMT's codecs is what it lacks, the

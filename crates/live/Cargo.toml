@@ -36,6 +36,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }
 tracing.workspace = true
 transcoder-api.workspace = true
+unicode-normalization.workspace = true
 url.workspace = true
 utoipa.workspace = true
 uuid = { workspace = true, features = ["serde"] }

@@ -10,7 +10,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::names::{loose_id, match_key};
+use crate::names::{loose_id, match_key, tagged_key};
 use crate::{Live, LiveError};
 
 /// Programs before now kept, for what's on.
@@ -119,7 +119,9 @@ impl Live {
         .fetch_all(self.0.db.read())
         .await?;
         let ids: HashSet<String> = feeds.iter().filter_map(|f| f.guide_id.as_deref().map(loose_id)).collect();
-        let names: HashSet<String> = feeds.iter().map(|f| match_key(&f.name)).collect();
+        // A feed's name, and with its bracketed words: `BBC One (Scotland)`
+        // finds `BBC One Scotland` before `BBC One`.
+        let names: HashSet<String> = feeds.iter().flat_map(|f| [match_key(&f.name), tagged_key(&f.name)]).collect();
         // A tuner's channels, matched to the guide's stations by number,
         // then call sign (Schedules Direct's, a tuner's own guide).
         let mut stations: HashSet<String> = HashSet::new();
@@ -150,6 +152,17 @@ impl Live {
             .collect();
 
         let mut tx = self.0.db.write().await?;
+        // Whether the guide's channels changed, for a read that fails after:
+        // the lineup's channels are matched to them again.
+        let before: HashSet<String> =
+            sqlx::query_scalar!("SELECT channel FROM live_guide_channels WHERE guide = ?1", id)
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect();
+        let after: HashSet<&str> = channels.iter().map(|c| c.id.0.as_str()).collect();
+        let channels_changed = before.len() != after.len() || after.iter().any(|c| !before.contains(*c));
+        drop((before, after));
         sqlx::query!("DELETE FROM live_guide_channels WHERE guide = ?1", id).execute(&mut *tx).await?;
         for channel in &channels {
             let key = match_key(&channel.name);
@@ -216,6 +229,11 @@ impl Live {
         // the programs it had: those it didn't see go only after a whole read.
         if let Some(err) = failed {
             self.after_part_read(id, now, now - KEPT_BEHIND).await;
+            // Its channels were written whole: the lineup's are matched to
+            // them again, as after a whole read.
+            if channels_changed && let Err(err) = self.rebuild().await {
+                tracing::warn!(guide = %id, "channels can't be matched to a guide read part way: {err}");
+            }
             return Err(err);
         }
 

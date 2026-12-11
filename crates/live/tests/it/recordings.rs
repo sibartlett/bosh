@@ -19,7 +19,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, NewPart};
 use context::{Clock, Context, ManualClock, SystemRandom};
-use integrations::{Connections, Registry, Role, SecretKey};
 use live::recordings::{
     Asker, Keep, NewRule, Priority, RULE_EXISTS, RecordTimings, RecordingChange, RecordingState, RecordingView,
     Recordings, RuleChange, RuleKind, RuleReason,
@@ -28,6 +27,8 @@ use live::tuning::{Timings, Tuning};
 use live::{Filter, Live, ProviderChange, Seeing};
 use live_api::ts::fake;
 use uuid::Uuid;
+
+use crate::common::{Home, connect, serve};
 
 /// The clock's start: 2027-01-15 08:00 UTC.
 const T0: i64 = 1_800_000_000_000;
@@ -95,27 +96,24 @@ fn xmltv_time(ms: i64) -> String {
 }
 
 async fn setup() -> Setup {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
     let served = Shared::default();
     *served.guide.lock().unwrap() = "<?xml version=\"1.0\"?><tv></tv>".into();
-    let app = Router::new()
-        .route("/{name}", get(list))
-        .route("/g/guide.xml", get(guide))
-        .route("/s/{name}", get(stream))
-        .with_state(served.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
-    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let base = serve(|_| {
+        Router::new()
+            .route("/{name}", get(list))
+            .route("/g/guide.xml", get(guide))
+            .route("/s/{name}", get(stream))
+            .with_state(served.clone())
+    })
+    .await;
     let clock = Arc::new(ManualClock::at_unix_secs(u64::try_from(T0 / 1000).unwrap()));
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
-    let connections =
-        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    let home = Home::new(
+        context.clone(),
+        vec![Arc::new(live_m3u::M3u), Arc::new(live_xmltv::Xmltv), Arc::new(sources_local::Local)],
+    )
+    .await;
+    let Home { dir, db, connections } = home;
     let live = Live::new(context.clone(), db.clone(), connections.clone());
     let timings = Timings {
         tune_wait: Duration::from_secs(3),
@@ -205,16 +203,12 @@ impl Setup {
             let _ = writeln!(text, "#EXTINF:-1 tvg-id=\"{id}\" group-title=\"All\",{feed}\n{}/s/{key}.ts", self.base);
         }
         self.served.lists.lock().unwrap().insert(name.into(), text);
-        let connections = self.live.connections();
-        let m3u = connections.registry().get("m3u").unwrap().clone();
-        let settings = serde_json::json!({ "address": format!("{}/{name}.m3u", self.base) });
-        let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
-        connections.open(info.id).await.unwrap();
+        let id = connect(&self.live, "m3u", name, &format!("{}/{name}.m3u", self.base)).await;
         self.live.adopt().await.unwrap();
-        self.live.refresh(info.id).await.unwrap();
+        self.live.refresh(id).await.unwrap();
         let change = ProviderChange { connection_limit: Some(limit), reserve: Some(0), ..Default::default() };
-        self.live.change_provider(info.id, change).await.unwrap();
-        info.id
+        self.live.change_provider(id, change).await.unwrap();
+        id
     }
 
     /// Serves `programs` as the guide and reads every guide again.

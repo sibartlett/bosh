@@ -131,17 +131,36 @@ pub fn base_name(name: &str) -> String {
         .collect()
 }
 
-/// A name as compared with a guide's: lower case, letters and digits only,
-/// and a trailing quality said or not (Pley's `normalize`).
+/// A name as compared with a guide's (Pley's `normalize`): accents and
+/// compatibility letters folded (`ᴴᴰ` is `HD`), lower case, bracketed tags
+/// (`[LIVE]`, `(backup)`, `[Multi Audio]`, but not a feed: `(East)`,
+/// `(+1)`) and [`QUALITY_WORDS`] left out, then [`LAST_QUALITY_WORDS`] at
+/// the end, then letters and digits only, and a trailing quality said or
+/// not (`BBCOneHD`). A `+` against a number is the feed that much later
+/// (`+1` is `plus1`, never the channel numbered 1), and one ending the name
+/// is the word (`AMC+` isn't `AMC`, and `AMC (Plus)` is `AMC+`; `(HD+)` is a
+/// quality). A region before the name (`ES|`, `UK:`) stays, and one in
+/// brackets (`(UK)`, of [`REGION_CODES`]) goes before it, so that a name
+/// never finds another country's channel. A name of nothing but tags and
+/// quality words stays as it is.
 pub fn match_key(name: &str) -> String {
-    let mut s: String = name.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == '+').collect();
-    for suffix in ["uhd", "fhd", "hd", "sd", "4k"] {
-        if s.len() > suffix.len() + 1 && s.ends_with(suffix) {
-            s.truncate(s.len() - suffix.len());
-            break;
-        }
-    }
-    s
+    compared_name(name, Brackets::Drop)
+}
+
+/// A name as [`match_key`] compares it, but with every bracketed word kept
+/// where it is: `BBC One (Scotland)` is `BBC One Scotland`, and only `BBC
+/// One` once compared without its tags.
+pub fn tagged_key(name: &str) -> String {
+    compared_name(name, Brackets::Keep)
+}
+
+/// A guide channel's name as two named alike once their brackets are left
+/// out are weighed as one channel or two: with every bracketed word but a
+/// provider's stream's (`[Backup]`, `[Multi Audio]`), a region before the
+/// name. Alike, they're streams of one channel; else (`ITV (London)`, `ITV
+/// (Granada)`) a guess between them.
+pub fn weighed_key(name: &str) -> String {
+    compared_name(name, Brackets::Weigh)
 }
 
 /// A guide id as compared: lower case, letters and digits only, a separator
@@ -160,6 +179,218 @@ pub fn loose_id(id: &str) -> String {
         }
     }
     loose
+}
+
+/// Words saying a stream's quality, not which channel it is: left out of a
+/// name wherever they are (`ES| MTV HD`, `Sky Sports F1 1080p 50fps`).
+const QUALITY_WORDS: &[&str] = &[
+    "uhd", "fhd", "hd", "4k", "8k", "3840p", "2160p", "1080p", "1080i", "720p", "576p", "h264", "h265", "hevc",
+    "50fps", "60fps",
+];
+
+/// Quality words that are words too (`Raw TV`, `SD Live`): left out only at
+/// the end of a name, once the others are.
+const LAST_QUALITY_WORDS: &[&str] = &["sd", "raw", "lq", "hq"];
+
+/// Bracketed words that say which feed of a channel it is, not a tag:
+/// kept, as numbers and `+` are (`HBO (East)`, `Channel 4 (+1)`).
+const FEED_WORDS: &[&str] = &["east", "west", "pacific", "mountain", "central", "atlantic", "north", "south"];
+
+/// Bracketed words saying which of a provider's streams of a channel it is,
+/// not which channel: two guide channels named alike but for them
+/// (`[Backup]`, `(VIP)`) are one when a name is matched.
+const STREAM_WORDS: &[&str] = &["backup", "vip", "alt", "multi"];
+
+/// Words that say more of a stream beside [`STREAM_WORDS`] (`[Multi Audio]`,
+/// `(Multi-Sub)`), never alone.
+const STREAM_DETAILS: &[&str] = &["audio", "sub", "subs"];
+
+/// Countries and regions as providers write them in brackets (`Sky Sports
+/// (UK)`): taken as the region written before a name (`UK| Sky Sports`), so a
+/// name in brackets never finds another country's channel either. A closed
+/// list, as most bracketed words are tags; `TV`, `FM` and the like are words
+/// there, not the countries they could be.
+const REGION_CODES: &[&str] = &[
+    "uk", "us", "usa", "ca", "mx", "br", "ar", "cl", "co", "pe", "ve", "lat", "de", "at", "ch", "fr", "be", "nl", "lu",
+    "es", "pt", "it", "pl", "ro", "gr", "tr", "cy", "ie", "se", "no", "dk", "fi", "is", "cz", "sk", "hu", "hr", "rs",
+    "ba", "si", "mk", "al", "bg", "ua", "ru", "lt", "lv", "ee", "exyu", "au", "nz", "za", "ng", "eg", "ma", "dz", "tn",
+    "sa", "ae", "qa", "kw", "il", "iq", "ir", "arb", "pk", "in", "bd", "ph", "id", "my", "th", "vn", "cn", "hk", "tw",
+    "jp", "kr", "sg",
+];
+
+/// What a compared name keeps of the words in its brackets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Brackets {
+    /// A feed's, a shift's and Plus, as [`match_key`] compares a name; a
+    /// region goes before the name.
+    Drop,
+    /// Every one, where it is, as [`tagged_key`] compares a name.
+    Keep,
+    /// Every one but those of [`STREAM_WORDS`] alone (`[Backup 2]`), a
+    /// region before the name, as [`weighed_key`] compares a name.
+    Weigh,
+}
+
+fn compared_name(name: &str, brackets: Brackets) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    use unicode_normalization::char::is_combining_mark;
+    // Greek's sigma is written otherwise at a word's end, in small letters only.
+    let folded: String = name
+        .nfkd()
+        .filter(|c| !is_combining_mark(*c))
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .collect();
+    // A `+` is a word of its own, and with the number it is written against,
+    // the channel that much later (`+1`, `+24`).
+    let mut spaced = String::with_capacity(folded.len() + 8);
+    let mut chars = folded.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '+' if chars.peek().is_some_and(char::is_ascii_digit) => spaced.push_str(" plus"),
+            '+' => spaced.push_str(" + "),
+            c => spaced.push(c),
+        }
+    }
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric() && c != '+').filter(|w| !w.is_empty()).map(str::to_owned).collect()
+    };
+    let (untagged, region) = without_tags(&spaced, brackets);
+    let named = words(&untagged);
+    let mut kept: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < named.len() {
+        // Written as two: `Full HD`, `H.265`.
+        let pair = named.get(i + 1).map(|next| format!("{}{next}", named[i]));
+        if matches!(pair.as_deref(), Some("fullhd" | "h264" | "h265")) {
+            i += 2;
+            continue;
+        }
+        if !QUALITY_WORDS.contains(&named[i].as_str()) {
+            kept.push(&named[i]);
+        } else if named.get(i + 1).is_some_and(|next| next == "+") {
+            // `4K+`: the quality's own.
+            i += 1;
+        }
+        i += 1;
+    }
+    while kept.last().is_some_and(|w| LAST_QUALITY_WORDS.contains(w)) {
+        // `WWE Raw` is a name.
+        if kept.ends_with(&["wwe", "raw"]) {
+            break;
+        }
+        kept.pop();
+    }
+    // A `+` that ends the name is part of it (`AMC+` isn't `AMC`), as the
+    // word is (`Sport1+`, `Sport 1 Plus`); within it, it only joins words
+    // (`M+ Acción`, `Crime+Investigation`).
+    let ends_with_plus = kept.len() > 1 && kept.last() == Some(&"+");
+    kept.retain(|w| *w != "+");
+    if ends_with_plus {
+        kept.push("plus");
+    }
+    // A region in brackets comes first, as one written before the name does,
+    // unless the name begins with it already (`UK: Sky One (UK)`).
+    if let Some(region) = region.filter(|r| kept.first() != Some(r)) {
+        kept.insert(0, region);
+    }
+    let mut s = kept.concat();
+    if s.is_empty() {
+        s = words(&folded).concat().replace('+', "");
+    }
+    for suffix in ["uhd", "fhd", "hd", "sd", "4k"] {
+        if s.len() > suffix.len() + 1 && s.ends_with(suffix) {
+            s.truncate(s.len() - suffix.len());
+            break;
+        }
+    }
+    s
+}
+
+/// `text` without what is between `[` and `]` or `(` and `)`, unless it
+/// names a feed (a number alone, a shift such as `+1`, one of [`FEED_WORDS`]);
+/// a bracket that isn't closed stays. With the first region in brackets, one
+/// of [`REGION_CODES`], taken out of its place. [`Brackets`] says which
+/// brackets' words stay where they are instead.
+fn without_tags(text: &str, brackets: Brackets) -> (String, Option<&str>) {
+    let mut region = None;
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(['[', '(']) {
+        let close = if rest[at..].starts_with('[') { ']' } else { ')' };
+        out.push_str(&rest[..at]);
+        match rest[at..].find(close) {
+            Some(end) => {
+                let inside = &rest[at + 1..at + end];
+                // A number alone (`[2]`), a shift (`(+1)`, by now `plus1`) or a
+                // feed word; any other digit is a tag's (`(Backup 1)`, a date).
+                let inner = inside.trim();
+                let number = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
+                // A shift said with more words (`(+1 hour)`, `(Plus 1)`) is the
+                // shift; `(+4K)` isn't one.
+                let hours = inner.strip_prefix("plus").map(str::trim_start).and_then(|after| {
+                    let digits = after.find(|c: char| !c.is_ascii_digit()).unwrap_or(after.len());
+                    let whole = !after[digits..].starts_with(char::is_alphanumeric);
+                    (digits > 0 && whole).then(|| &after[..digits])
+                });
+                let feed =
+                    number(inner) || inside.split(|c: char| !c.is_alphanumeric()).any(|w| FEED_WORDS.contains(&w));
+                // The word alone, a quality aside (`(Plus)`, `[+ HD]`), but not
+                // a quality's own (`(HD+)`, `[4K+]`).
+                let words: Vec<&str> =
+                    inner.split(|c: char| !c.is_alphanumeric() && c != '+').filter(|w| !w.is_empty()).collect();
+                let said: Vec<&str> = words
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, w)| {
+                        let after_quality = i > 0 && QUALITY_WORDS.contains(&words[i - 1]);
+                        // `Full HD`, written as two.
+                        let full_hd = *w == "full" && words.get(i + 1) == Some(&"hd");
+                        !QUALITY_WORDS.contains(w) && !(*w == "+" && after_quality) && !full_hd
+                    })
+                    .map(|(_, w)| *w)
+                    .collect();
+                let plus = matches!(said.as_slice(), ["plus" | "+"]);
+                if brackets != Brackets::Drop && out.trim_end().ends_with('+') {
+                    // A `+` ending the name before its bracket is still the word
+                    // (`AMC+ (US)` isn't `AMC (US)`).
+                    out.truncate(out.trim_end().len() - 1);
+                    out.push_str("plus");
+                }
+                // Words of a provider's stream alone, and a number or what
+                // more they say of it with them.
+                let stream = words.iter().any(|w| STREAM_WORDS.contains(w))
+                    && words.iter().all(|w| number(w) || STREAM_WORDS.contains(w) || STREAM_DETAILS.contains(w));
+                out.push(' ');
+                if feed {
+                    out.push_str(inside);
+                    out.push(' ');
+                } else if brackets != Brackets::Keep && region.is_none() && REGION_CODES.contains(&inner) {
+                    region = Some(inner);
+                } else if brackets == Brackets::Weigh && stream {
+                    // Left out: a stream of the channel, as its quality is.
+                } else if let Some(hours) = hours {
+                    // The shift alone, however it's said (`(+1 hour)`).
+                    out.push_str("plus");
+                    out.push_str(hours);
+                    out.push(' ');
+                } else if brackets != Brackets::Drop {
+                    out.push_str(inside);
+                    out.push(' ');
+                } else if plus {
+                    // The word, said in brackets: `AMC (Plus)` is `AMC+`.
+                    out.push_str("plus ");
+                }
+                rest = &rest[at + end + 1..];
+            }
+            None => {
+                out.push_str(&rest[at..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    (out, region)
 }
 
 /// A channel number to sort by: `5.1` is 5,001; one that isn't a number
@@ -261,5 +492,222 @@ mod tests {
         assert!(number_key(Some("9")) < number_key(Some("10")));
         assert!(number_key(Some("5.1")) < number_key(Some("5.2")));
         assert_eq!(number_key(Some("abc")), None);
+    }
+
+    #[test]
+    fn names_compared_as_pley_does() {
+        assert_eq!(match_key("BBC One HD"), match_key("bbc one"));
+        assert_eq!(match_key("Sky Sports F1 FHD"), "skysportsf1");
+        assert_eq!(match_key("HD"), "hd");
+        // Quality words and tags wherever they are, and letters folded; the
+        // region stays.
+        assert_eq!(match_key("UK: BBC One 1080p 50fps"), "ukbbcone");
+        assert_eq!(match_key("ES| M.DEPORTES 3 SD [LIVEEVENT]"), "esmdeportes3");
+        assert_eq!(match_key("STC| BLIPPI AND FRIENDS ʰᵉᵛᶜ"), "stcblippiandfriends");
+        assert_eq!(match_key("NL| Discovery Full HD (backup)"), "nldiscovery");
+        assert_eq!(match_key("Sky Cinema H.265"), "skycinema");
+        assert_eq!(match_key("Télé Sud"), "telesud");
+        assert_ne!(match_key("PT| DISCOVERY HD"), match_key("PL| DISCOVERY HD"));
+        assert_ne!(match_key("ESPN Plus"), match_key("ESPN"));
+        // A bracket left open stays; one of nothing else too.
+        assert_eq!(match_key("Sport (live"), "sportlive");
+        assert_eq!(match_key("[HD]"), "hd");
+        // A feed in brackets stays: another channel's programs.
+        assert_ne!(match_key("HBO (East)"), match_key("HBO (West)"));
+        assert_ne!(match_key("Channel 4 (+1)"), match_key("Channel 4 HD"));
+        assert_eq!(match_key("US| ABC [2] HD"), "usabc2");
+        // Quality words that are words too, only at the end.
+        assert_eq!(match_key("Raw TV"), "rawtv");
+        assert_eq!(match_key("SD Live HD"), "sdlive");
+        assert_eq!(match_key("ES| MTV SD RAW"), "esmtv");
+    }
+
+    #[test]
+    fn names_with_odd_brackets_are_compared() {
+        // Nested, crossed, unclosed and empty: what is outside them stays.
+        assert_eq!(match_key("Sport [HD (backup)] 1"), "sport1");
+        assert_eq!(match_key("Sport (live (HD)) 1"), "sport1");
+        assert_eq!(match_key("Sport (HD] 1"), "sport1");
+        assert_eq!(match_key("Sport ) HD ( 1"), "sport1");
+        assert_eq!(match_key("HBO ()"), "hbo");
+        assert_eq!(match_key("HBO [] ( )"), "hbo");
+        assert_eq!(match_key("HBO (East"), "hboeast");
+        assert_eq!(match_key("HBO East)"), "hboeast");
+        // A feed in brackets is the feed said without them, wherever it is.
+        for name in ["HBO (East)", "HBO [EAST]", "HBO ((East))", "HBO [(East)]", "HBO (East) HD", "HBO HD (East)"] {
+            assert_eq!(match_key(name), match_key("HBO East"), "{name}");
+        }
+        assert_eq!(match_key("HBO (Pacific)"), match_key("HBO Pacific HD"));
+        assert_eq!(match_key("Channel 4 (+1)"), match_key("Channel 4 +1"));
+        assert_ne!(match_key("HBO (West)"), match_key("HBO"));
+        assert_ne!(match_key("HBO (West)"), match_key("HBO (Pacific)"));
+        // Brackets written wide are brackets; other pairs aren't tags.
+        assert_eq!(match_key("HBO （West） ＨＤ"), match_key("HBO (West)"));
+        assert_eq!(match_key("HBO （backup）"), "hbo");
+        assert_eq!(match_key("BBC One {HD}"), "bbcone");
+        assert_eq!(match_key("BBC One <backup>"), "bbconebackup");
+        // A quality in brackets, with digits or without, goes as outside them.
+        for name in
+            ["Sky Cinema (1080p)", "Sky Cinema [4K]", "Sky Cinema (UHD/4K)", "Sky Cinema (H.265)", "Sky Cinema [FHD]"]
+        {
+            assert_eq!(match_key(name), "skycinema", "{name}");
+        }
+        // Nothing but brackets: nothing to compare.
+        for name in ["()", "[]", "[]()", "(((", ")))", "( [ ) ]"] {
+            assert_eq!(match_key(name), "", "{name}");
+        }
+    }
+
+    #[test]
+    fn names_of_nothing_or_of_quality_words_alone_are_compared() {
+        for name in ["", " ", "\t\n", "|||", "###", "-- ** --", "\u{200b}", "🇬🇧"] {
+            assert_eq!(match_key(name), "", "{name:?}");
+        }
+        // A name of quality words alone stays one, and stays apart from the others.
+        let alone =
+            ["HD", "FHD", "UHD", "4K", "8K", "SD", "RAW", "LQ", "HQ", "HEVC", "1080p", "H.265", "Full HD", "ᴴᴰ"];
+        for name in alone {
+            assert!(!match_key(name).is_empty(), "{name}");
+        }
+        assert_eq!(match_key("HD"), match_key("[HD]"));
+        assert_eq!(match_key("HD"), match_key("ᴴᴰ"));
+        assert_ne!(match_key("HD"), match_key("SD"));
+        assert_ne!(match_key("4K"), match_key("HD"));
+        // After a region, only the region is left.
+        assert_eq!(match_key("ES| HD"), "es");
+        assert_eq!(match_key("ES| SD RAW"), "es");
+    }
+
+    #[test]
+    fn names_in_other_scripts_and_letters_are_compared() {
+        assert_eq!(match_key("Первый канал HD"), match_key("первый канал"));
+        assert_eq!(match_key("الجزيرة HD"), match_key("الجزيرة"));
+        // Arabic's vowel marks are left out as accents are.
+        assert_eq!(match_key("الجَزِيرَة"), match_key("الجزيرة"));
+        assert_eq!(match_key("CCTV-1 综合 HD"), "cctv1综合");
+        assert_eq!(match_key("ΕΡΤ1 HD"), match_key("ερτ1"));
+        assert_eq!(match_key("TRT İZLE"), match_key("trt izle"));
+        assert_eq!(match_key("Ａｒｔｅ　ＨＤ"), "arte");
+        assert_eq!(match_key("BBC\u{a0}One\u{200b}HD"), "bbcone");
+        assert_eq!(match_key("🇬🇧 BBC One ⭐"), "bbcone");
+        assert_eq!(match_key("Canal ﬁlm"), "canalfilm");
+        assert_eq!(match_key("ČT1 ᴿᴬᵂ"), match_key("CT 1 HEVC"));
+        assert_eq!(match_key("Ñandú Señal Ö Å Ø"), "nandusenaloaø");
+        // Small letters written above the line are the quality they spell.
+        for name in ["MTV ᴴᴰ", "MTV ᶠᴴᴰ", "MTV ᵁᴴᴰ", "MTV ⁴ᴷ", "MTV ʰᵉᵛᶜ", "MTV ᴴᴰ ᴿᴬᵂ"]
+        {
+            assert_eq!(match_key(name), "mtv", "{name}");
+        }
+        // A region in another script stays, as one in Latin letters does.
+        assert_ne!(match_key("РФ| Первый"), match_key("УКР| Первый"));
+    }
+
+    #[test]
+    fn very_long_names_are_compared() {
+        let long = format!("{} HD", "a".repeat(1_000_000));
+        assert_eq!(match_key(&long).len(), 1_000_000);
+        assert_eq!(match_key(&format!("{}BBC", "(x)".repeat(200_000))), "bbc");
+        assert_eq!(match_key(&format!("BBC{}", "(".repeat(500_000))), "bbc");
+        assert_eq!(match_key(&format!("BBC{}", "[(".repeat(250_000))), "bbc");
+        assert_eq!(match_key(&format!("BBC{})", "( ".repeat(250_000))), "bbc");
+        assert_eq!(match_key(&format!("BBC {}", "HD ".repeat(200_000))), "bbc");
+        assert_eq!(match_key(&format!("BBC {}", "(1) ".repeat(100_000))).len(), 3 + 100_000);
+        assert_eq!(loose_id(&"A.".repeat(500_000)).len(), 500_000);
+    }
+
+    #[test]
+    fn a_shift_said_with_a_plus_is_not_a_number() {
+        // `+1` is the channel an hour later, not the channel numbered 1.
+        assert_ne!(match_key("UK| ITV +1 GRANADA"), match_key("UK| ITV 1 Granada FHD"));
+        assert_ne!(match_key("Channel 4 +1"), match_key("Channel 41"));
+        assert_ne!(match_key("ITV (+1)"), match_key("ITV1 HD"));
+        // Said in brackets or not, it is one feed.
+        assert_eq!(match_key("Channel 4 (+1)"), match_key("Channel 4 +1 HD"));
+        // A number after a + set apart from it is the channel's number.
+        assert_eq!(match_key("FR| LIGUE 1+ 1 HD"), match_key("FR| LIGUE1 + 1"));
+    }
+
+    #[test]
+    fn a_plus_ending_a_name_is_part_of_it() {
+        assert_ne!(match_key("US| AMC +"), match_key("US| AMC HD"));
+        assert_ne!(match_key("US| BET+"), match_key("US| BET HD"));
+        assert_ne!(match_key("US| MGM+ HD"), match_key("US| MGM HD"));
+        // Said as a word, it is the same channel.
+        assert_eq!(match_key("DE| SPORT 1 PLUS HD"), match_key("DE| SPORT1+ FHD"));
+        // Within a name it only joins its words.
+        assert_eq!(match_key("ES| M+ ACCIÓN FHD"), match_key("ES| M.ACCION HD"));
+        assert_eq!(match_key("BE| CRIME+INVESTIGATION"), match_key("BE| CRIME INVESTIGATION"));
+        // In brackets, it is still the word.
+        assert_eq!(match_key("US| AMC (Plus)"), match_key("US| AMC+"));
+        assert_eq!(match_key("ESPN [+]"), match_key("ESPN Plus"));
+        assert_ne!(match_key("AMC (Plus)"), match_key("AMC"));
+        assert_eq!(match_key("AMC (Plus HD)"), match_key("AMC+"));
+        assert_eq!(match_key("AMC [+ FHD]"), match_key("AMC+"));
+        assert_eq!(match_key("AMC (Plus Full HD)"), match_key("AMC+"));
+        // A quality's own plus is the quality's.
+        assert_eq!(match_key("DE| RTL (HD+)"), match_key("DE| RTL HD"));
+        assert_eq!(match_key("Sky Sports [4K+]"), "skysports");
+    }
+
+    #[test]
+    fn greek_names_are_compared_whatever_their_case() {
+        // A capital sigma is a small one wherever it stands in its word.
+        assert_eq!(match_key("ΕΛΛΗΝΙΚΟΣ FM"), match_key("Ελληνικός FM"));
+    }
+
+    #[test]
+    fn a_region_in_brackets_is_the_region_before_the_name() {
+        assert_eq!(match_key("Sky Sports (UK)"), match_key("UK| Sky Sports HD"));
+        assert_eq!(match_key("Sky Sports [UK] FHD"), "ukskysports");
+        assert_ne!(match_key("Sky Sports (UK)"), match_key("Sky Sports (DE)"));
+        assert_ne!(match_key("Sky Sports (UK)"), match_key("Sky Sports"));
+        // Said twice, it is said once.
+        assert_eq!(match_key("UK: Sky One (UK)"), match_key("UK: Sky One"));
+        // Other words in brackets are tags, a country's code within more words too.
+        assert_eq!(match_key("Disney (Kids)"), "disney");
+        assert_eq!(match_key("Sky News (TV)"), "skynews");
+        assert_eq!(match_key("Sky News (UK backup)"), "skynews");
+        // A feed comes before a region, which a name of nothing else keeps.
+        assert_ne!(match_key("HBO (US) (East)"), match_key("HBO (US)"));
+        assert_eq!(match_key("(UK)"), "uk");
+    }
+
+    #[test]
+    fn raw_after_wwe_is_its_name() {
+        assert_ne!(match_key("US| WWE Raw"), match_key("US| WWE HD"));
+        assert_eq!(match_key("US| WWE RAW FHD"), match_key("US| WWE Raw"));
+        // Anywhere else at a name's end it is the stream's quality.
+        assert_eq!(match_key("PL-VIP| AXN RAW"), match_key("PL-VIP| AXN HD"));
+        assert_eq!(match_key("ES| MTV HD ᴿᴬᵂ"), "esmtv");
+    }
+
+    #[test]
+    fn a_bracket_holding_a_digit_is_a_tag_unless_a_number_or_a_shift() {
+        assert_eq!(match_key("GR| NOVASPORTS 1 (B1)"), match_key("GR| NOVASPORTS 1 HD"));
+        assert_eq!(match_key("Sky Sport (Backup 1)"), "skysport");
+        assert_eq!(match_key("Sky Sport [VIP 24/7]"), "skysport");
+        assert_eq!(match_key("Sky Sport (2026-12-12 11:55:00)"), "skysport");
+        assert_eq!(match_key("US (ESPN+ 289) | Football"), "usfootball");
+        // A number alone, a shift and a feed stay.
+        assert_eq!(match_key("US| ABC [2] HD"), "usabc2");
+        assert_ne!(match_key("Channel 4 (+1)"), match_key("Channel 4"));
+        assert_ne!(match_key("Sky Cinema (+24)"), match_key("Sky Cinema"));
+        assert_ne!(match_key("HBO (West)"), match_key("HBO"));
+    }
+
+    #[test]
+    fn names_with_their_brackets_and_weighed() {
+        assert_eq!(tagged_key("BBC One (Scotland)"), match_key("BBC One Scotland"));
+        assert_eq!(match_key("BBC One (Scotland)"), match_key("BBC One"));
+        assert_eq!(match_key("Channel 5 (+1 hour)"), match_key("Channel 5 +1"));
+        assert_eq!(match_key("ITV (+1 North)"), match_key("ITV +1 North"));
+        assert_eq!(match_key("Sky Cinema (+4K)"), "skycinema");
+        // A provider's streams weigh as the channel; other brackets don't.
+        assert_eq!(weighed_key("UK| BBC One [Backup]"), weighed_key("UK| BBC One HD"));
+        assert_eq!(weighed_key("US| ESPN [Multi Audio]"), weighed_key("US| ESPN (Multi-Sub)"));
+        assert_eq!(weighed_key("BBC One ［Backup］"), weighed_key("BBC One"));
+        assert_ne!(weighed_key("ITV (London)"), weighed_key("ITV (Wales)"));
+        assert_ne!(weighed_key("ES| CUATRO [LIVEEVENT]"), weighed_key("ES| CUATRO"));
+        assert_eq!(weighed_key("BBC One (UK)"), match_key("UK| BBC One"), "a region goes before the name");
     }
 }
