@@ -77,6 +77,9 @@ On the first visit, the demo saves a birthday that makes Maya eight in the
 browser's local calendar. The birthday advances the age limit on
 the first of that month each year. Maya's library and playback follow the age
 limit, and Live TV is off while the lineup is above it.
+Alex can edit Maya's age limit under Settings → Users → Maya → What Maya sees.
+Switch to Maya to see how the change affects her library and Live TV. Reset
+demo restores her original birthday-based limit.
 
 Downloads opens on Other devices, where Alex's iPhone and iPad show titles in
 several download states. You can queue a title for a sample device and rename or
