@@ -56,6 +56,7 @@ use transcoder_api::{MediaInfo, StreamKind};
 use uuid::Uuid;
 
 use crate::history::PlayRow;
+use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::language;
 use crate::sessions::Playback;
 
@@ -179,18 +180,30 @@ impl Size {
     }
 }
 
+/// What a download's Original copies as it is: video every browser plays,
+/// H.264 in 8 bits, in SDR, as playback asks of a device
+/// ([`crate::decide::video_copies`]).
+fn original_plays() -> &'static DeviceProfile {
+    static PLAYS: OnceLock<DeviceProfile> = OnceLock::new();
+    PLAYS.get_or_init(|| DeviceProfile {
+        containers: vec!["mp4".into()],
+        video: vec![VideoDecoder { codec: "h264".into(), max_bit_depth: Some(8), ..VideoDecoder::default() }],
+        ..DeviceProfile::default()
+    })
+}
+
 /// The video's bitrate, in kbit/s, of a copy whose video a download can
 /// copy as it is (playback.md#converted-downloads): one file of `bytes`
 /// (0 where unknown), its video H.264 in 8 bits, SDR, with no picture
 /// subtitle to burn in (the caller's to check). `None` where it can't.
 pub fn original_kbps(media: &MediaInfo, bytes: u64) -> Option<u32> {
     let video = media.video()?;
-    let eight_bits = video.bit_depth.is_none_or(|d| d == 8)
-        && video.pix_fmt.as_deref().is_none_or(|f| matches!(f, "yuv420p" | "yuvj420p"));
+    // 4:2:0, as browsers decode it: the bit depth may be unsaid.
+    let chroma = video.pix_fmt.as_deref().is_none_or(|f| matches!(f, "yuv420p" | "yuvj420p"));
     // A woven or turned picture is made anew (deinterlaced, turned), never
     // copied.
     let as_it_is = video.interlaced != Some(true) && video.rotation_degrees() == 0;
-    if video.codec != "h264" || !eight_bits || video.dynamic_range().is_hdr() || !as_it_is {
+    if !crate::decide::video_copies(video, media, original_plays()) || !chroma || !as_it_is {
         return None;
     }
     let bps = video.bitrate.filter(|b| *b > 0).or_else(|| {
@@ -2149,10 +2162,7 @@ fn plan(
 ) -> Result<FilePlan, DownloadError> {
     let copy: &CopyToPlay = match copy {
         Some(id) => work.copies.iter().find(|c| c.id == id).ok_or(DownloadError::NotFound)?,
-        None => work
-            .copies
-            .iter()
-            .find(|c| !addressed.contains(&c.id) && offered(c).is_ok())
+        None => chosen(work, ask.size, addressed)
             .or(work.copies.first())
             .ok_or(DownloadError::NotOffered("no_copy"))?,
     };
@@ -2196,6 +2206,34 @@ fn plan(
         size => size.within(width, height),
     };
     Ok(FilePlan { copy: copy.id, size, audio, burned, subtitles })
+}
+
+/// The copy a download of `work` at `size` takes, where none is named:
+/// playback's choice (playback.md#choosing-a-copy) among those that can be
+/// read now and are offered for download. For the original, one whose
+/// video is copied as it is first, then the newest; for a size of the
+/// ladder, as for a screen of its lines: the highest not above it, else
+/// the smallest above, then the newest.
+fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Option<&'a CopyToPlay> {
+    let mut found: Vec<(&CopyToPlay, (bool, bool, i64))> = Vec::new();
+    for copy in work.copies.iter().filter(|c| c.reachable() && !addressed.contains(&c.id)) {
+        let Ok(media) = offered(copy) else { continue };
+        let rank = match size.lines() {
+            None => crate::sessions::copy_rank(copy_original_kbps(copy, &media).is_none(), 0, None),
+            Some(screen) => {
+                let video = media.video();
+                let lines = match (video.and_then(|v| v.width), video.and_then(|v| v.height)) {
+                    (Some(width), Some(height)) if width > 0 && height > 0 => width.min(height),
+                    _ => 0,
+                };
+                crate::sessions::copy_rank(false, lines, Some(i64::from(screen)))
+            }
+        };
+        found.push((copy, rank));
+    }
+    // Stable: copies come newest first.
+    found.sort_by_key(|(_, rank)| *rank);
+    found.first().map(|(copy, _)| *copy)
 }
 
 /// Forgets the devices unseen for [`FORGET_DEVICE_MS`] with nothing
@@ -2462,6 +2500,76 @@ mod tests {
         // Nor the file's: its size over its length.
         let bytes = 6_675_000_000_u64;
         assert_eq!(original_kbps(&media(unsaid), bytes), Some(10_000));
+    }
+
+    /// A copy of one file, `id`, of video `codec` at `width`×`height`.
+    fn copy(id: u128, codec: &str, width: i64, height: i64, reachable: bool) -> CopyToPlay {
+        let media = MediaInfo {
+            duration_ms: Some(60_000),
+            streams: vec![MediaStream {
+                index: 0,
+                kind: StreamKind::Video,
+                codec: codec.into(),
+                width: Some(width),
+                height: Some(height),
+                bitrate: Some(5_000_000),
+                ..MediaStream::default()
+            }],
+            ..MediaInfo::default()
+        };
+        let part = catalog::PartToPlay {
+            file: Uuid::from_u128(id),
+            connection: Uuid::nil(),
+            root: "/media".into(),
+            path: format!("{id}.mkv"),
+            size: 1,
+            reachable,
+            container: Some("matroska".into()),
+            width: Some(width),
+            height: Some(height),
+            probe: Some(serde_json::to_string(&media).unwrap()),
+            start: None,
+            end: None,
+            subtitles: Vec::new(),
+        };
+        CopyToPlay {
+            id: Uuid::from_u128(id),
+            edition: None,
+            edition_key: String::new(),
+            duration: Some(60_000),
+            added: 0,
+            parts: vec![part],
+        }
+    }
+
+    #[test]
+    fn a_download_takes_playbacks_choice_of_the_copies_it_can_read() {
+        // Newest first: a 4K HEVC, a 1080p H.264, a 720p H.264.
+        let work = |copies| WorkToPlay {
+            id: Uuid::nil(),
+            kind: "movie".into(),
+            title: "Heat".into(),
+            year: None,
+            original_language: None,
+            copies,
+        };
+        let film = work(vec![
+            copy(1, "hevc", 3840, 2160, true),
+            copy(2, "h264", 1920, 1080, true),
+            copy(3, "h264", 1280, 720, true),
+        ]);
+        let none = HashSet::new();
+        let id = |size| chosen(&film, size, &none).map(|c| c.id.as_u128());
+        assert_eq!(id(Size::Original), Some(2), "the newest whose video is copied as it is");
+        assert_eq!(id(Size::P1080), Some(2), "the highest not above the size");
+        assert_eq!(id(Size::P720), Some(3));
+        assert_eq!(id(Size::P360), Some(3), "else the smallest above it");
+        let away = work(vec![copy(1, "h264", 1920, 1080, false), copy(2, "h264", 1280, 720, true)]);
+        assert_eq!(chosen(&away, Size::P1080, &none).map(|c| c.id.as_u128()), Some(2), "one that can be read now");
+        let addressed = HashSet::from([Uuid::from_u128(2)]);
+        assert_eq!(chosen(&film, Size::P1080, &addressed).map(|c| c.id.as_u128()), Some(3), "none at an address");
+        let hevc = work(vec![copy(1, "hevc", 1920, 1080, true)]);
+        assert_eq!(chosen(&hevc, Size::Original, &none).map(|c| c.id.as_u128()), Some(1), "made at a size instead");
     }
 
     #[test]

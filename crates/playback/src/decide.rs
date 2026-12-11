@@ -581,6 +581,14 @@ fn any_segments(hls: &Hls, converter: Converter) -> Option<SegmentFormat> {
     }
 }
 
+/// Whether the device takes video `v` as it is, rather than converted:
+/// one of its decoders takes it, and its screen shows its range. A
+/// download's Original asks the same of what every browser plays
+/// ([`crate::downloads::original_kbps`]).
+pub(crate) fn video_copies(v: &MediaStream, media: &MediaInfo, profile: &DeviceProfile) -> bool {
+    video_fits(v, media, profile).is_ok() && shows_range(v, profile)
+}
+
 /// Whether one of the device's decoders takes the video; else why the
 /// nearest one doesn't (the codec, when none decodes it).
 fn video_fits(v: &MediaStream, media: &MediaInfo, profile: &DeviceProfile) -> Result<(), Reason> {

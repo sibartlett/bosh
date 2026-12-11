@@ -4364,11 +4364,19 @@ fn candidates<'a>(
     // reported upright.
     let screen = profile.screen.map(|s| s.height.min(s.width));
     // Stable: copies come newest first.
-    found.sort_by_key(|(c, height)| {
-        let over = screen.is_some_and(|s| *height > s);
-        (c.decision.method.converts_video(), over, if over { *height } else { -*height })
-    });
+    found.sort_by_key(|(c, height)| copy_rank(c.decision.method.converts_video(), *height, screen));
     Ok(found.into_iter().map(|(c, _)| c).chain(unburned).collect())
+}
+
+/// How a copy ranks among its work's (playback.md#choosing-a-copy), the
+/// least first: those that play without converting video, then the
+/// highest a screen of `screen` lines shows (not more; with none, the
+/// highest), then, sorted stably as copies come newest first, the newest.
+/// `lines` is its shorter side, 0 where it isn't known. Downloads rank
+/// theirs the same ([`crate::downloads`]).
+pub(crate) fn copy_rank(converts_video: bool, lines: i64, screen: Option<i64>) -> (bool, bool, i64) {
+    let over = screen.is_some_and(|s| lines > s);
+    (converts_video, over, if over { lines } else { -lines })
 }
 
 /// The other parts of a copy of several, each decided as the first was
