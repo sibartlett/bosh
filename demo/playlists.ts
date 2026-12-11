@@ -157,7 +157,8 @@ export function createPlaylist(
 ): Response {
   const today = `Up next, ${new Date().toLocaleDateString("en-US", { weekday: "long" })}`;
   let name = title == null ? today : typeof title === "string" ? title.trim() : "";
-  if (title == null) for (let n = 2; nameTaken(lists, name); n++) name = `${today} ${n}`;
+  // As the server: 50 numbered names are tried before the name is refused.
+  if (title == null) for (let n = 2; n <= 50 && nameTaken(lists, name); n++) name = `${today} ${n}`;
   if (!name || name.length > 200 || nameTaken(lists, name)) return bad(nameRefused);
   const added = entriesOf(works, data);
   if (!added) return bad("Choose titles you can see.");
