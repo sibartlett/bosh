@@ -3,7 +3,7 @@ import { newUuid } from "../web/src/profile";
 import { day } from "./clock";
 import { libraries, ownerId } from "./household";
 import { channel } from "./live";
-import { json } from "./respond";
+import { json, noContent as empty, notFound } from "./respond";
 import { lineup } from "./schedule";
 
 type Schema = components["schemas"];
@@ -56,8 +56,7 @@ export function demoRecordings(
   const scheduled: Recording[] = coming ? [{ ...make(rule, channel, coming), id: "demo-next-recording" }] : [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
-  const empty = () => new Response(null, { status: 204 });
-  const missing = () => json({ code: "not_found", message: "There’s nothing here." }, { status: 404 });
+  const missing = () => notFound("There’s nothing here.");
 
   return async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
     const match = /^\/api\/v1\/live\/(schedule|recordings|rules)(?:\/([^/]+)(\/restore)?)?$/.exec(url.pathname);
