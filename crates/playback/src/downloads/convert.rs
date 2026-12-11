@@ -194,14 +194,16 @@ impl Downloads {
         let id = status.id;
         // Whatever comes of following it, it's never left running in the
         // transcoder: a database error on the way included.
-        let taken = match self.follow(job, &transcoder, &id, file).await {
-            Ok(None) => self.take(&transcoder, &id, file).await,
-            Ok(Some(done)) => {
-                let _ = transcoder.delete_conversion(&id).await;
-                return Ok(done);
-            }
-            Err(err) => {
-                let _ = transcoder.delete_conversion(&id).await;
+        let followed = self.follow(job, &transcoder, &id, file).await;
+        let taken = match followed {
+            Ok(None) => Some(self.take(&transcoder, &id, file).await),
+            _ => None,
+        };
+        let _ = transcoder.delete_conversion(&id).await;
+        let taken = match (followed, taken) {
+            (_, Some(taken)) => taken,
+            (Ok(stopped), None) => return Ok(stopped.unwrap_or(Done::Finished)),
+            (Err(err), None) => {
                 // Back in the queue, as one that gave way is.
                 if let Err(again) = self.queued_again(file).await {
                     tracing::warn!(%file, "a converted download that stopped can't be queued again: {again}");
@@ -209,7 +211,6 @@ impl Downloads {
                 return Err(err);
             }
         };
-        let _ = transcoder.delete_conversion(&id).await;
         let (bytes, chunks) = match taken {
             Ok(taken) => taken,
             Err(err) => {
@@ -242,8 +243,7 @@ impl Downloads {
             tokio::time::sleep(LOOK_EVERY).await;
             looks = looks.wrapping_add(1);
             let queue_look = looks.is_multiple_of(QUEUE_EVERY);
-            if queue_look && !self.needed(file).await.map_err(retry)? {
-                self.release(file).await.map_err(retry)?;
+            if queue_look && self.let_go_unneeded(file).await? {
                 return Ok(Some(Done::Finished));
             }
             if job.should_stop() || self.streams_need_it() {
@@ -281,8 +281,7 @@ impl Downloads {
                 }
                 ConversionState::Done => {
                     // Not taken for no one.
-                    if !self.needed(file).await.map_err(retry)? {
-                        self.release(file).await.map_err(retry)?;
+                    if self.let_go_unneeded(file).await? {
                         return Ok(Some(Done::Finished));
                     }
                     // Taking it mustn't fill the disk: the transcoder's
@@ -300,6 +299,15 @@ impl Downloads {
                 }
             }
         }
+    }
+
+    /// Lets `file` go if no download needs it any more: whether it did.
+    async fn let_go_unneeded(&self, file: Uuid) -> Result<bool, JobError> {
+        if self.needed(file).await.map_err(retry)? {
+            return Ok(false);
+        }
+        self.release(file).await.map_err(retry)?;
+        Ok(true)
     }
 
     /// The data folder's disk is nearly full: the conversion stops (the
@@ -567,7 +575,7 @@ impl Downloads {
         .await?;
         let moved = move_downloads(&mut tx, file, State::Converting, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter());
+        self.tell(moved);
         Ok(())
     }
 
@@ -582,7 +590,7 @@ impl Downloads {
         .await?;
         let moved = move_downloads(&mut tx, file, State::Queued, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter());
+        self.tell(moved);
         Ok(())
     }
 
@@ -631,7 +639,7 @@ impl Downloads {
         if kept == 0 {
             self.remove_files(file, subtitles).await;
         }
-        self.tell(moved.into_iter());
+        self.tell(moved);
         Ok(())
     }
 
@@ -648,7 +656,7 @@ impl Downloads {
             .await?;
         let moved = move_downloads(&mut tx, file, State::Failed, now, Some(why)).await?;
         tx.commit().await?;
-        self.tell(moved.into_iter());
+        self.tell(moved);
         Ok(())
     }
 
@@ -676,7 +684,7 @@ impl Downloads {
     }
 
     /// Tells each profile of its downloads that changed.
-    pub(super) fn tell(&self, moved: impl Iterator<Item = (Uuid, Uuid)>) {
+    pub(super) fn tell(&self, moved: impl IntoIterator<Item = (Uuid, Uuid)>) {
         let mut by_profile: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
         for (profile, download) in moved {
             by_profile.entry(profile).or_default().push(download);

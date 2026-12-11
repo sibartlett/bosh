@@ -13,7 +13,6 @@ publish.workspace = true
 base64 = "0.22.1"
 context.workspace = true
 db.workspace = true
-hkdf.workspace = true
 hmac = { version = "0.13.0", default-features = false }
 integrations.workspace = true
 # The VAPID key pair and its ES256 signatures (RFC 8292), the curve the

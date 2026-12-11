@@ -1,10 +1,9 @@
 //! Web push topics: each profile's named by an HMAC keyed from the data
 //! folder's `secret.key` (ops.md#keys), telling push services nothing of
-//! it. Web push's secrets are sealed with the `seal` crate.
+//! it. Its key, and web push's secrets', come from the `seal` crate.
 
 use std::fmt;
 
-use hkdf::Hkdf;
 use hmac::Hmac;
 use sha2::Sha256;
 use zeroize::Zeroizing;
@@ -18,9 +17,7 @@ pub(crate) struct TopicKey(Zeroizing<[u8; 32]>);
 
 impl TopicKey {
     pub(crate) fn derive(secret_key: &[u8; 32]) -> Self {
-        let mut key = Zeroizing::new([0; 32]);
-        let _ = Hkdf::<Sha256>::new(None, secret_key).expand(TOPIC_PURPOSE, key.as_mut());
-        Self(key)
+        Self(seal::derive_key(secret_key, TOPIC_PURPOSE))
     }
 
     /// A push topic for `id` (RFC 8030's `Topic`, 32 base64url characters

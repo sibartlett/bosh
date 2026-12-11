@@ -186,7 +186,6 @@ impl Size {
 fn original_plays() -> &'static DeviceProfile {
     static PLAYS: OnceLock<DeviceProfile> = OnceLock::new();
     PLAYS.get_or_init(|| DeviceProfile {
-        containers: vec!["mp4".into()],
         video: vec![VideoDecoder { codec: "h264".into(), max_bit_depth: Some(8), ..VideoDecoder::default() }],
         ..DeviceProfile::default()
     })
@@ -825,7 +824,7 @@ impl Downloads {
             return Err(DownloadError::NotFound);
         }
         tx.commit().await?;
-        self.tell(forgotten.into_iter());
+        self.tell(forgotten);
         Ok(())
     }
 
@@ -2219,14 +2218,13 @@ fn chosen<'a>(work: &'a WorkToPlay, size: Size, addressed: &HashSet<Uuid>) -> Op
     for copy in work.copies.iter().filter(|c| c.reachable() && !addressed.contains(&c.id)) {
         let Ok(media) = offered(copy) else { continue };
         let rank = match size.lines() {
-            None => crate::sessions::copy_rank(copy_original_kbps(copy, &media).is_none(), 0, None),
+            None => crate::sessions::copy_rank(copy_original_kbps(copy, &media).is_none(), None, None, None),
             Some(screen) => {
-                let video = media.video();
-                let lines = match (video.and_then(|v| v.width), video.and_then(|v| v.height)) {
-                    (Some(width), Some(height)) if width > 0 && height > 0 => width.min(height),
-                    _ => 0,
-                };
-                crate::sessions::copy_rank(false, lines, Some(i64::from(screen)))
+                // As playback sizes it: the probe's, else the scan's.
+                let (video, part) = (media.video(), copy.parts.first());
+                let width = video.and_then(|v| v.width).or(part.and_then(|p| p.width));
+                let height = video.and_then(|v| v.height).or(part.and_then(|p| p.height));
+                crate::sessions::copy_rank(false, width, height, Some(i64::from(screen)))
             }
         };
         found.push((copy, rank));

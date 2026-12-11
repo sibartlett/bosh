@@ -17,6 +17,16 @@ use zeroize::Zeroizing;
 /// A nonce's length: XChaCha20's, long enough to be drawn at random.
 pub const NONCE_LEN: usize = 24;
 
+/// A key for `purpose` derived from `secret.key`'s `secret_key` (HKDF with
+/// SHA-256), wiped when dropped: what [`Sealer`] seals with, and what
+/// another key of the server's (an HMAC's) is made from.
+pub fn derive_key(secret_key: &[u8; 32], purpose: &[u8]) -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0; 32]);
+    // HKDF's expand fails only for an output longer than 255 hashes.
+    let _ = Hkdf::<Sha256>::new(None, secret_key).expand(purpose, key.as_mut());
+    key
+}
+
 /// A key secrets are sealed with, with XChaCha20-Poly1305. Never printed,
 /// and wiped when dropped.
 pub struct Sealer(Zeroizing<[u8; 32]>);
@@ -26,10 +36,7 @@ impl Sealer {
     /// `secret_key`. A new purpose, or a new way of sealing, gets a new
     /// name: "bosh cast: airplay pairings, XChaCha20-Poly1305, v1".
     pub fn derive(secret_key: &[u8; 32], purpose: &[u8]) -> Self {
-        let mut key = Zeroizing::new([0; 32]);
-        // HKDF's expand fails only for an output longer than 255 hashes.
-        let _ = Hkdf::<Sha256>::new(None, secret_key).expand(purpose, key.as_mut());
-        Self(key)
+        Self(derive_key(secret_key, purpose))
     }
 
     fn cipher(&self) -> XChaCha20Poly1305 {

@@ -289,28 +289,30 @@ impl Server {
         body: Option<Value>,
         range: Option<&str>,
     ) -> Response {
-        let mut request =
+        let request =
             Request::builder().method(method).uri(uri).header("x-requested-with", "web").header("x-viewer", who);
-        if let Some(range) = range {
-            request = request.header(header::RANGE, range);
-        }
-        let body = match body {
-            Some(body) => {
-                request = request.header("content-type", "application/json");
-                Body::from(body.to_string())
-            }
-            None => Body::empty(),
-        };
-        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+        self.send_built(request, body, range).await
     }
 
     /// As Sam, signed in with `session`.
     pub(crate) async fn send_in(&self, session: Uuid, method: Method, uri: &str, body: Option<Value>) -> Response {
-        let mut request = Request::builder()
+        let request = Request::builder()
             .method(method)
             .uri(uri)
             .header("x-requested-with", "web")
             .header("x-session", session.to_string());
+        self.send_built(request, body, None).await
+    }
+
+    async fn send_built(
+        &self,
+        mut request: axum::http::request::Builder,
+        body: Option<Value>,
+        range: Option<&str>,
+    ) -> Response {
+        if let Some(range) = range {
+            request = request.header(header::RANGE, range);
+        }
         let body = match body {
             Some(body) => {
                 request = request.header("content-type", "application/json");
