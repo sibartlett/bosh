@@ -158,11 +158,14 @@ jobs:
       # doc tests. (RUSTFLAGS, if ever set, would override this.)
       - if: runner.os == 'Linux' && runner.arch == 'ARM64'
         run: |
-          gcc_ld="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin/gcc-ld"
-          if [ ! -x "$gcc_ld/ld.lld" ] || [ ! -x "$gcc_ld/../rust-lld" ]; then
-            echo "::error::The toolchain has no rust-lld (or its wrapper for gcc) at $gcc_ld/.."
-            exit 1
-          fi
+          bin="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin"
+          gcc_ld="$bin/gcc-ld"
+          for tool in "$bin/rust-lld" "$gcc_ld/ld.lld"; do
+            if [ ! -x "$tool" ]; then
+              echo "::error::The toolchain has no $tool"
+              exit 1
+            fi
+          done
           flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
@@ -185,16 +188,22 @@ jobs:
       # tests know the build passed.
       - id: build
         run: cargo nextest run --profile ci --locked --no-run
-      # The tests on ARM64 Linux were linked with rust-lld, not GNU ld: one
-      # test program stands for the rest (the doc tests aren't checked).
+      # The test programs on ARM64 Linux were linked with rust-lld, not GNU
+      # ld (the doc tests aren't checked).
       - name: Linked with rust-lld
         if: runner.os == 'Linux' && runner.arch == 'ARM64'
         run: |
-          test=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'it-*' -print -quit)
-          if ! readelf -p .comment "$test" | grep -q 'Linker: LLD'; then
-            echo "::error::The tests weren't linked with rust-lld (${test:-none found})"
+          tests=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'it-*' || true)
+          if [ -z "$tests" ]; then
+            echo "::error::No test programs found to check the linker of"
             exit 1
           fi
+          for test in $tests; do
+            if ! readelf -p .comment "$test" | grep -q 'Linker: LLD'; then
+              echo "::error::$test wasn't linked with rust-lld"
+              exit 1
+            fi
+          done
       - run: cargo nextest run --profile ci --locked
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.
