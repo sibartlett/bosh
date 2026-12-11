@@ -432,12 +432,10 @@ struct Session {
     /// ([`Plays::fits_lines`]), for the HLS it reads.
     fits: Option<u32>,
     /// The live channel its HLS reads, by the most lines it makes
-    /// ([`Tuner::hls`]): `None` the channel's own. Chosen as it first
-    /// reads HLS ([`Inner::hls_key`]), and again when its player asks for
-    /// a smaller picture.
-    hls: Option<u32>,
-    /// `hls` was chosen.
-    hls_chosen: bool,
+    /// ([`Tuner::hls`]): `Some(None)` the channel's own; `None` not chosen
+    /// yet. Chosen as it first reads HLS ([`Inner::choose_hls`]), and again
+    /// when its player asks for a smaller picture.
+    hls: Option<Option<u32>>,
     /// Its player asked for a smaller picture and was given one
     /// ([`Tuning::smaller`]): asked again, it has it.
     asked_smaller: bool,
@@ -698,13 +696,9 @@ impl Tuning {
         if delivery == Delivery::Hls
             && let Some(transcoder) = &transcoder
         {
-            let key = inner.hls_key(&tuner, transcoder, fits).await;
-            // Counted before it's made, so it isn't ended as no one's.
-            if let Some(lines) = key {
-                tuner.ask(lines, true);
-            }
+            let key = inner.choose_hls(&tuner, transcoder, fits).await;
             match inner.read_hls(&tuner, transcoder, key).await {
-                Ok(since) => hls = Some((key, since)),
+                Ok(made) => hls = Some((key, made.map_or_else(|| inner.now(), |(made, _)| made.since))),
                 Err(err) => {
                     tracing::warn!(channel = %channel.id, "the transcoder can't make the channel's HLS: {err}");
                     inner.let_go(&tuner, key);
@@ -740,12 +734,11 @@ impl Tuning {
             state: PlayState::Buffering,
             reported_behind: 0,
             fits,
-            hls: hls.and_then(|(key, _)| key),
-            hls_chosen: hls.is_some(),
+            hls: hls.map(|(key, _)| key),
             asked_smaller: false,
             replaces: watch.replaces,
             zap,
-            held_from: hls.and_then(|(key, since)| key.map(|_| since)),
+            held_from: hls.and_then(|(key, since)| key.is_some().then_some(since)),
             own_smaller: false,
         };
         let (profile, device) = (watch.viewer.profile, watch.device);
@@ -833,7 +826,7 @@ impl Tuning {
                     playback::traffic::name(session.viewer.profile, || {
                         Some(playback::traffic::Device::from(&session.client))
                     });
-                    (session.id, session.tuner.clone(), session.fits, session.hls_chosen.then_some(session.hls))
+                    (session.id, session.tuner.clone(), session.fits, session.hls)
                 }
                 None => return Err(gone_by_key(&state, key)),
             }
@@ -841,47 +834,46 @@ impl Tuning {
         let transcoder = self.0.transcoder().ok_or(Gone::NotFound)?;
         // A raw stream's session falling back to HLS: its channel is chosen
         // now, as a session sent HLS has its chosen as it starts.
-        let hls = match chosen {
-            Some(hls) => hls,
+        let (hls, just_chosen) = match chosen {
+            Some(hls) => (hls, false),
             None => {
-                let hls = self.0.hls_key(&tuner, &transcoder, fits).await;
-                if let Some(lines) = hls {
-                    tuner.ask(lines, true);
-                }
+                let hls = self.0.choose_hls(&tuner, &transcoder, fits).await;
                 let mut state = self.0.state();
                 match state.sessions.get_mut(&id) {
-                    Some(session) if !session.hls_chosen => {
-                        session.hls = hls;
-                        session.hls_chosen = true;
-                        hls
+                    Some(session) if session.hls.is_none() => {
+                        session.hls = Some(hls);
+                        (hls, true)
                     }
                     // Chosen meanwhile, by another read or its player asking
                     // for a smaller picture; or it ended.
                     other => {
-                        let chosen = other.map(|session| session.hls);
+                        let chosen = other.and_then(|session| session.hls);
                         drop(state);
                         self.0.let_go(&tuner, hls);
-                        chosen.ok_or(Gone::NotFound)?
+                        (chosen.ok_or(Gone::NotFound)?, false)
                     }
                 }
             }
         };
-        let since = match self.0.read_hls(&tuner, &transcoder, hls).await {
-            Ok(since) => since,
+        let (made, fresh) = match self.0.read_hls(&tuner, &transcoder, hls).await {
+            Ok(Some(made)) => made,
+            // Its session ended meanwhile.
+            Ok(None) => return Err(Gone::NotFound),
             Err(err) => {
                 tracing::warn!(channel = %tuner.channel.id, "the transcoder can't make the channel's HLS: {err}");
                 return Err(Gone::NotFound);
             }
         };
-        // A smaller channel holds what came since it was made.
+        // A smaller channel holds what came since it was made: told as it's
+        // chosen or made again.
         if hls.is_some()
+            && (fresh || just_chosen)
             && let Some(session) = self.0.state().sessions.get_mut(&id)
-            && session.hls == hls
+            && session.hls == Some(hls)
         {
-            session.held_from = session.held_from.max(Some(since));
+            session.held_from = session.held_from.max(Some(made.since));
         }
-        let made = tuner.hls.lock().await.get(&hls).map(|made| made.id.clone());
-        made.map(|made| (transcoder, made)).ok_or(Gone::NotFound)
+        Ok((transcoder, made.id))
     }
 
     /// `profile`'s session `id`'s player can't show the channel's picture
@@ -902,7 +894,7 @@ impl Tuning {
                         let feed = session.tuner.state().feed;
                         session.tuner.feeds.get(feed).is_some_and(|f| f.quality == Some(Quality::Fhd))
                     };
-                    (session.tuner.clone(), session.asked_smaller || on_own, session.fits, session.hls)
+                    (session.tuner.clone(), session.asked_smaller || on_own, session.fits, session.hls.flatten())
                 }
                 None => return Err(gone_by_id(&state, profile, id)),
             }
@@ -914,10 +906,11 @@ impl Tuning {
         }
         // The lines of the picture it reads: the channel's, or fewer where
         // its channel is smaller.
-        let made = self.0.picture(&tuner, &transcoder).await.map(|picture| match reads {
-            Some(lines) => picture.min(i64::from(lines)),
-            None => picture,
-        });
+        let made = self
+            .0
+            .picture(&tuner, &transcoder)
+            .await
+            .map(|picture| reads.map_or(picture, |lines| picture.min(i64::from(lines))));
         // At most 1080 lines, fewer where its screen or network fits fewer.
         let lines = fits.map_or(SMALLER, |fits| fits.min(SMALLER));
         if !made.is_some_and(|made| made > i64::from(lines)) {
@@ -941,9 +934,7 @@ impl Tuning {
         let mut state = self.0.state();
         let left = match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
             Some(session) if !session.asked_smaller => {
-                let left = session.hls_chosen.then_some(session.hls);
-                session.hls = Some(lines);
-                session.hls_chosen = true;
+                let left = session.hls.replace(Some(lines));
                 session.asked_smaller = true;
                 // Its channel holds only what comes from now.
                 session.held_from = Some(now);
@@ -1721,6 +1712,17 @@ fn picture_of(plan: &transcoder_api::LivePlan) -> Option<i64> {
     if plan.video == "none" { Some(0) } else { plan.height }
 }
 
+/// Ends every live channel the transcoder makes of the tuner.
+async fn end_hls(tuner: &Tuner, transcoder: Option<&Transcoder>) {
+    let made: Vec<Hls> = tuner.hls.lock().await.drain().map(|(_, made)| made).collect();
+    let Some(transcoder) = transcoder else { return };
+    for made in made {
+        if let Err(err) = transcoder.delete_live(&made.id).await {
+            tracing::warn!("the transcoder's live channel can't be ended: {err}");
+        }
+    }
+}
+
 /// 256 random bits, as hex.
 fn stream_key(context: &Context) -> String {
     let mut bytes = [0u8; 32];
@@ -1826,8 +1828,8 @@ impl Inner {
             let Some(session) = state.sessions.remove(&id) else { return false };
             // The last of the sessions reading a smaller picture: its
             // channel goes, while the channel's own stays for the others.
-            if session.hls_chosen {
-                self.let_go(&session.tuner, session.hls);
+            if let Some(hls) = session.hls {
+                self.let_go(&session.tuner, hls);
             }
             if session.due(now) && state.to_count.len() < TO_COUNT_AT_MOST {
                 state.to_count.push(Played::of(&session.tuner));
@@ -1845,6 +1847,18 @@ impl Inner {
         let _ = self.changes.send(LiveChange::Ended { session: id, profile });
         let _ = self.endings.send(Ending { session: id, profile, reason });
         true
+    }
+
+    /// Which of the tuner's live channels a session reads whose screen and
+    /// network fit `fits` lines ([`Inner::hls_key`]), counted as read by
+    /// it before it's made, so it isn't ended as no one's: given back with
+    /// [`Inner::let_go`].
+    async fn choose_hls(&self, tuner: &Tuner, transcoder: &Transcoder, fits: Option<u32>) -> Option<u32> {
+        let hls = self.hls_key(tuner, transcoder, fits).await;
+        if let Some(lines) = hls {
+            tuner.ask(lines, true);
+        }
+        hls
     }
 
     /// One fewer session reads the tuner's live channel of at most `hls`
@@ -2342,13 +2356,8 @@ impl Inner {
     pub(crate) async fn take_away(&self, tuner: &Tuner) {
         self.state().tuners.remove(&tuner.id);
         tuner.buffer.remove().await;
-        let made: Vec<Hls> = tuner.hls.lock().await.drain().map(|(_, hls)| hls).collect();
-        let Some(transcoder) = self.transcoder() else { return };
-        for hls in made {
-            if let Err(err) = transcoder.delete_live(&hls.id).await {
-                tracing::warn!("the transcoder's live channel can't be ended: {err}");
-            }
-        }
+        let transcoder = self.transcoder();
+        end_hls(tuner, transcoder.as_ref()).await;
     }
 
     /// Which of the tuner's live channels a session reads whose screen and
@@ -2359,10 +2368,14 @@ impl Inner {
     async fn hls_key(&self, tuner: &Tuner, transcoder: &Transcoder, fits: Option<u32>) -> Option<u32> {
         match (fits, self.picture(tuner, transcoder).await) {
             (Some(fits), Some(picture)) if i64::from(fits) < picture => Some(fits),
-            (_, Some(picture)) => {
-                let made: Vec<Option<u32>> = tuner.hls.lock().await.keys().copied().collect();
-                made.into_iter().find(|made| made.is_none_or(|lines| i64::from(lines) >= picture)).flatten()
-            }
+            (_, Some(picture)) => tuner
+                .hls
+                .lock()
+                .await
+                .keys()
+                .copied()
+                .find(|made| made.is_none_or(|l| i64::from(l) >= picture))
+                .flatten(),
             (fits, None) => fits,
         }
     }
@@ -2392,20 +2405,21 @@ impl Inner {
     }
 
     /// The transcoder's live channel of a tuner of at most `smaller` lines
-    /// (`None`: the channel's own, at its own size), made the first time:
-    /// when it was made.
+    /// (`None`: the channel's own, at its own size), made the first time,
+    /// and whether it was made now; none where no session reads it any
+    /// more.
     async fn read_hls(
         &self,
         tuner: &Arc<Tuner>,
         transcoder: &Transcoder,
         smaller: Option<u32>,
-    ) -> Result<Duration, HlsError> {
+    ) -> Result<Option<(Hls, bool)>, HlsError> {
         // Made one at a time for each key; the map isn't held meanwhile,
         // so every other viewer's reads go on.
         let making = tuner.making(smaller);
         let _making = making.lock().await;
         if let Some(made) = tuner.hls.lock().await.get(&smaller) {
-            return Ok(made.since);
+            return Ok(Some((made.clone(), false)));
         }
         // Never over a buffer no longer written: nothing would end it.
         if !tuner.is_live() {
@@ -2429,7 +2443,7 @@ impl Inner {
                 tracing::warn!("the transcoder's live channel can't be ended: {err}");
             }
             // No one asking isn't a failure: the read finds none, as its session ended.
-            return if unread { Ok(self.now()) } else { Err(HlsError::Stopped) };
+            return if unread { Ok(None) } else { Err(HlsError::Stopped) };
         }
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });
@@ -2453,9 +2467,9 @@ impl Inner {
                 }
             }
         });
-        let since = self.now();
-        hls.insert(smaller, Hls { id: created.id, since });
-        Ok(since)
+        let made = Hls { id: created.id, since: self.now() };
+        hls.insert(smaller, made.clone());
+        Ok(Some((made, true)))
     }
 
     // What the tuner's pull tells.
@@ -2570,12 +2584,7 @@ impl Inner {
         if !self.alone(&self.state(), tuner, id) {
             return true;
         }
-        let made: Vec<Hls> = tuner.hls.lock().await.drain().map(|(_, made)| made).collect();
-        for made in made {
-            if let Err(err) = transcoder.delete_live(&made.id).await {
-                tracing::warn!("the transcoder's live channel can't be ended: {err}");
-            }
-        }
+        end_hls(tuner, Some(transcoder)).await;
         true
     }
 
