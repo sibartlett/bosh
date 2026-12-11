@@ -909,9 +909,9 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     strangers, so it isn't home.
     An IPv6 address keeps its interface's own prefix: one given by DHCPv6
     as a /128 holds only itself, as widening it would count a hosting
-    provider's neighbors as home. A network wider than its private block
-    (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), or an IPv6 one wider
-    than a site's /48, isn't taken (an interface that gives no
+    provider's neighbors as home. A private IPv4 network wider than its
+    block (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) is narrowed to it,
+    and an IPv6 one wider than a site's /48 isn't taken (an interface that gives no
     netmask reads as one holding every address). A hosting provider that
     gives its servers addresses in a /64 shared with other customers makes
     those customers home too: the server can't tell that /64 from a
@@ -925,8 +925,9 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     network or no place). Playback's home is the same rule widened to
     every private address but Tailscale's
     ([playback.md](playback.md#automatic)), so what places call home
-    playback counts home too. Quick Connect's bound on codes keeps the
-    narrower local rule ([jellyfin.md](jellyfin.md)).
+    playback counts home too. Quick Connect's bound on codes takes the
+    local rule without the server's own networks, Tailscale's addresses
+    away on both families ([jellyfin.md](jellyfin.md)).
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
   4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
   guesses on free lists are often wrong and say more about a person than

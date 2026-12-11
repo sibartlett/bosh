@@ -51,8 +51,8 @@ impl Subnet {
 pub struct Home {
     /// The networks of this computer's own addresses: private IPv4 ones
     /// (a public one is a hosting provider's, shared with strangers) no
-    /// wider than their private block, and IPv6 ones but link-local and
-    /// Tailscale's (a home's IPv6 network is public) no wider than /48.
+    /// wider than their private block, and IPv6 ones (a home's IPv6
+    /// network is public) but link-local and Tailscale's, no wider than /48.
     pub subnets: Vec<Subnet>,
     /// The server runs in a container's bridge network, where it can't
     /// see the home's: any private address counts as home, as before
@@ -103,9 +103,9 @@ impl Home {
 }
 
 /// The network of an interface's private IPv4 address, as the home's: none
-/// for a public one, or one wider than its private block (10.0.0.0/8,
-/// 172.16.0.0/12, 192.168.0.0/16), as an interface that gives no netmask
-/// reads as /0 and would hold every address.
+/// for a public one, and one wider than its private block (10.0.0.0/8,
+/// 172.16.0.0/12, 192.168.0.0/16) narrowed to it, as an interface that
+/// gives no netmask reads as /0 and would hold every address.
 fn subnet_v4(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Subnet> {
     let prefix = prefix_v4(netmask);
     let block = match ip.octets() {
@@ -114,7 +114,7 @@ fn subnet_v4(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Subnet> {
         [192, 168, ..] => 16,
         _ => return None,
     };
-    (prefix >= block).then_some(Subnet { address: IpAddr::V4(ip), prefix })
+    Some(Subnet { address: IpAddr::V4(ip), prefix: prefix.max(block) })
 }
 
 /// The network of an interface's IPv6 address, as the home's: none for a
@@ -333,14 +333,14 @@ mod tests {
     }
 
     #[test]
-    fn an_interfaces_network_is_taken_no_wider_than_its_private_block_or_a_site() {
+    fn an_interfaces_network_is_no_wider_than_its_private_block_or_a_site() {
         let v4 = |a: &str, m: &str| subnet_v4(a.parse().unwrap(), m.parse().unwrap()).map(|s| s.prefix);
         assert_eq!(v4("192.168.1.10", "255.255.255.0"), Some(24));
         assert_eq!(v4("10.1.2.3", "255.0.0.0"), Some(8));
         assert_eq!(v4("172.17.0.2", "255.240.0.0"), Some(12));
-        assert_eq!(v4("172.17.0.2", "255.0.0.0"), None, "wider than 172.16.0.0/12");
-        assert_eq!(v4("192.168.1.10", "255.0.0.0"), None, "wider than 192.168.0.0/16");
-        assert_eq!(v4("10.1.2.3", "0.0.0.0"), None, "no netmask");
+        assert_eq!(v4("172.17.0.2", "255.0.0.0"), Some(12), "no wider than 172.16.0.0/12");
+        assert_eq!(v4("192.168.1.10", "255.254.0.0"), Some(16), "no wider than 192.168.0.0/16");
+        assert_eq!(v4("10.1.2.3", "0.0.0.0"), Some(8), "no netmask");
         assert_eq!(v4("203.0.113.5", "255.255.255.0"), None, "public");
         let v6 = |a: &str, m: &str| subnet_v6(a.parse().unwrap(), m.parse().unwrap()).map(|s| s.prefix);
         assert_eq!(v6("2001:db8:1::10", "ffff:ffff:ffff:ffff::"), Some(64));
