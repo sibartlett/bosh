@@ -128,6 +128,22 @@ impl Auth for SessionAuth {
         })
     }
 
+    fn session<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<Uuid>> + Send + 'a>> {
+        Box::pin(async move {
+            let token = session_token(headers)?;
+            match find(&self.0, token).await {
+                Ok(found) => found.map(|s| s.session),
+                Err(err) => {
+                    tracing::error!("can't read a session: {err}");
+                    None
+                }
+            }
+        })
+    }
+
     fn confirmed<'a>(
         &'a self,
         headers: &'a HeaderMap,

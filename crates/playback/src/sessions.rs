@@ -1430,12 +1430,10 @@ impl Playback {
             None => (0, 0),
         };
         let Some(part) = copy.parts.get(index) else { return Ok(false) };
-        let Some(open) = self.inner.connections.get(part.connection) else { return Ok(false) };
-        let Some(backend) = sources_api::source_of(open.as_ref()) else { return Ok(false) };
-        let (Ok(source), Ok(path)) = (backend.at(&part.root), SourcePath::new(&part.path)) else { return Ok(false) };
         // A file on the transcoder's disks only: an address is read as it
         // plays.
-        let Ok(Locator::Path(path)) = source.locate(&path, Reader::Transcoder).await else { return Ok(false) };
+        let located = crate::transcoder::locate(&self.inner.connections, part.connection, &part.root, &part.path).await;
+        let Ok(Locator::Path(path)) = located else { return Ok(false) };
         let Ok(path) = path.into_os_string().into_string() else { return Ok(false) };
         // Within ten seconds is the same place: a read covers more.
         let what = format!("{}@{}", path, offset / 10_000);

@@ -26,11 +26,11 @@ use catalog::{
 use futures_util::StreamExt;
 use integrations::Connections;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule, StorageClaims};
-use sources_api::{Locator, Reader, SourceError, SourcePath};
+use sources_api::{Locator, SourceError};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
-use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
+use crate::transcoder::{Transcoder, TranscoderError, Transcoders, Unlocated};
 
 /// The job that probes files; its subject is a location's id,
 /// `{location}/{file}` for one file whose title someone opened
@@ -438,15 +438,11 @@ impl Prober {
     /// when only through the read proxy, which comes with the first backend
     /// that needs it (integrations.md#locators-and-the-read-proxy).
     async fn input(&self, file: &ToProbe) -> Input {
-        let Some(open) = self.connections.get(file.connection) else { return Input::NotNow };
-        let Some(backend) = sources_api::source_of(open.as_ref()) else { return Input::NotNow };
-        let (Ok(source), Ok(path)) = (backend.at(&file.root), SourcePath::new(&file.path)) else {
-            return Input::NotNow;
-        };
-        let locator = match source.locate(&path, Reader::Transcoder).await {
+        let locator = match crate::transcoder::locate(&self.connections, file.connection, &file.root, &file.path).await {
             Ok(locator) => locator,
-            Err(SourceError::NotFound | SourceError::Offline(_)) => return Input::NotNow,
-            Err(err) => {
+            Err(Unlocated::Closed | Unlocated::Unusable) => return Input::NotNow,
+            Err(Unlocated::Source(SourceError::NotFound | SourceError::Offline(_))) => return Input::NotNow,
+            Err(Unlocated::Source(err)) => {
                 tracing::warn!(file = %file.id, "a file can't be located for the transcoder: {err}");
                 return Input::NotNow;
             }

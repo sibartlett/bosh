@@ -64,6 +64,12 @@ impl Auth for ByHeader {
         };
         Box::pin(std::future::ready(Some(viewer)))
     }
+
+    /// `x-session`, a session's id, where it's sent.
+    fn session<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Uuid>> + Send + 'a>> {
+        let session = headers.get("x-session").and_then(|v| v.to_str().ok()).and_then(|v| Uuid::parse_str(v).ok());
+        Box::pin(std::future::ready(session))
+    }
 }
 
 /// A transcoder that converts each file at once, and counts them.
@@ -282,6 +288,23 @@ impl Server {
         if let Some(range) = range {
             request = request.header(header::RANGE, range);
         }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// As Sam, signed in with `session`.
+    pub(crate) async fn send_in(&self, session: Uuid, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("x-requested-with", "web")
+            .header("x-session", session.to_string());
         let body = match body {
             Some(body) => {
                 request = request.header("content-type", "application/json");

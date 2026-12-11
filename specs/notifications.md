@@ -129,7 +129,10 @@ themselves, except where marked:
     pair. Subscribing again on a device replaces its subscription. A
     device that's forgotten has nothing waiting, so nothing is sent to
     it, and the profile's subscriptions on it are dropped when it next
-    subscribes. Subscriptions are never in a backup, as the devices
+    subscribes. Each ends with the session it was made with, or the
+    profile last checked in with there: signed out there or from
+    Account → Sessions, or expired, the subscription goes too, so a
+    browser no one is signed in on is told nothing. Subscriptions are never in a backup, as the devices
     aren't; the key is, so the
     browsers' subscriptions still hold after a restore.
   - **Push services**: an endpoint must be `https`, on the usual port, at
@@ -228,7 +231,7 @@ The message's shape is in [api.md](api.md#web-push-messages).
   first subscribing there), so once Bosh opens there, nothing before is
   told or nudged: that check-in collects every profile's.
 - **The device's alone**: a download is for one device and tells only
-  that device. Never another account's.
+  that device. Never another account's, nor a disabled account's.
 - **Words**: the device's name, as Downloads names it, and never a title,
   which a locked screen would show. In the profile's language, else the
   server's.

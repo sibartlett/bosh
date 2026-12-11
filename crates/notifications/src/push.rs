@@ -376,6 +376,7 @@ impl Push {
         &self,
         profile: Uuid,
         device: Uuid,
+        session: Option<Uuid>,
         devices: &[Uuid],
         subscription: &Subscription,
     ) -> Result<(), PushError> {
@@ -417,14 +418,16 @@ impl Push {
                 .is_some_and(|before| before.endpoint == subscription.endpoint)
         });
         sqlx::query!(
-            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)
-             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed",
+            "INSERT INTO push_subscriptions (profile_id, device_id, nonce, sealed, created, seen, session_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6)
+             ON CONFLICT (profile_id, device_id) DO UPDATE SET nonce = excluded.nonce, sealed = excluded.sealed,
+                 session_id = IFNULL(excluded.session_id, session_id)",
             profile,
             device,
             sealed.nonce,
             sealed.sealed,
-            now
+            now,
+            session
         )
         .execute(&mut *tx)
         .await?;
@@ -467,8 +470,10 @@ impl Push {
         Ok(())
     }
 
-    /// `profile` checked in on `device`: what came before isn't told.
-    pub async fn checked_in(&self, profile: Uuid, device: Uuid) -> Result<(), PushError> {
+    /// `profile` checked in on `device`, with `session` where it was
+    /// that profile's own sign-in there: what came before isn't told, and
+    /// its subscription now ends with that session.
+    pub async fn checked_in(&self, profile: Uuid, device: Uuid, session: Option<Uuid>) -> Result<(), PushError> {
         // Most check-ins are of profiles with no subscription there: read
         // first, so they take no write.
         if !self.subscribed(profile, device).await? {
@@ -477,10 +482,12 @@ impl Push {
         let now = self.now();
         let mut tx = self.inner.db.write().await?;
         sqlx::query!(
-            "UPDATE push_subscriptions SET seen = ?3 WHERE profile_id = ?1 AND device_id = ?2",
+            "UPDATE push_subscriptions SET seen = ?3, session_id = IFNULL(?4, session_id)
+             WHERE profile_id = ?1 AND device_id = ?2",
             profile,
             device,
-            now
+            now,
+            session
         )
         .execute(&mut *tx)
         .await?;

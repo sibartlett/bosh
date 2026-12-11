@@ -181,6 +181,13 @@ pub trait Auth: Send + Sync + 'static {
         Box::pin(async move { Ok(self.confirmed(headers).await) })
     }
 
+    /// The session the request's sign-in is, for what ends with it (a
+    /// push subscription); `None` for a token, or a stand-in's sign-in.
+    fn session<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Uuid>> + Send + 'a>> {
+        let _ = headers;
+        Box::pin(std::future::ready(None))
+    }
+
     /// Who the request's sign-in is for now, for a connection that checks
     /// it still holds (the remote socket): counting as its use when `used`
     /// (the client asked for something), else not, so an idle connection

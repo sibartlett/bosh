@@ -63,12 +63,12 @@ use db::{Db, DbError};
 use disks::{Disk, Disks, Source};
 use integrations::Connections;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule, StopWhy};
-use sources_api::{Locator, Reader, SourceError, SourcePath};
+use sources_api::{Locator, SourceError};
 use tokio::sync::{Semaphore, broadcast};
 use transcoder_api::TrickplayInfo;
 use uuid::Uuid;
 
-use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
+use crate::transcoder::{Transcoder, TranscoderError, Transcoders, Unlocated};
 
 /// The job that makes seek previews; its subject is [`EVERY_LOCATION`], a
 /// location's id, or `{location}/{file}`.
@@ -1096,14 +1096,11 @@ impl Previews {
     /// makes previews only from files it can open, so a file it reads
     /// through an address (a `.strm` copy, a source server's) gets none yet.
     async fn input(&self, file: &ToPreview) -> Option<String> {
-        let open = self.connections.get(file.connection)?;
-        let backend = sources_api::source_of(open.as_ref())?;
-        let (Ok(source), Ok(path)) = (backend.at(&file.root), SourcePath::new(&file.path)) else { return None };
-        match source.locate(&path, Reader::Transcoder).await {
+        match crate::transcoder::locate(&self.connections, file.connection, &file.root, &file.path).await {
             Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
-            Ok(_) => None,
-            Err(SourceError::NotFound | SourceError::Offline(_)) => None,
-            Err(err) => {
+            Ok(_) | Err(Unlocated::Closed | Unlocated::Unusable) => None,
+            Err(Unlocated::Source(SourceError::NotFound | SourceError::Offline(_))) => None,
+            Err(Unlocated::Source(err)) => {
                 tracing::warn!(file = %file.id, "a file can't be located for the transcoder: {err}");
                 None
             }

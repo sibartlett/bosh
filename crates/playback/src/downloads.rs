@@ -1978,7 +1978,8 @@ impl Downloads {
     /// failed on the server since `failed_since`
     /// (notifications.md#downloads-by-web-push). Given once for each of
     /// its account's profiles, as whichever is subscribed there is told:
-    /// a device collects for every profile of its account.
+    /// a device collects for every profile of its account. None of a
+    /// disabled account's.
     pub async fn waiting_on_devices(&self, failed_since: i64) -> Result<Vec<Waiting>, DbError> {
         let rows = sqlx::query!(
             r#"SELECT p.id AS "profile!: Uuid", v.id AS "device!: Uuid",
@@ -1986,6 +1987,8 @@ impl Downloads {
                FROM downloads d
                JOIN download_devices v ON v.account_id = d.account_id AND v.id = d.device_id
                JOIN profiles p ON p.account_id = d.account_id
+               -- A disabled account's devices are told nothing.
+               JOIN accounts a ON a.id = d.account_id AND a.disabled = 0
                LEFT JOIN download_files f ON f.id = d.file_id
                WHERE d.remove = 0
                  AND (d.state IN ('queued', 'converting', 'ready', 'collecting')
