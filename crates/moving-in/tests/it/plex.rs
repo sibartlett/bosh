@@ -2216,6 +2216,36 @@ async fn a_move_that_gave_up_unsaved_stops_when_next_read() {
     assert!(!state.signed_in, "a failed move forgets the sign-in");
 }
 
+/// A failed move Stop stops, its own stop unsaved, is picked up by Move in
+/// again and goes on: not stopped again as failed as the move is read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_move_stopped_and_picked_up_goes_on() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+
+    // Only a failed stop can't be saved.
+    s.execute(
+        "CREATE TRIGGER refuse_failed BEFORE UPDATE ON moving_in_runs WHEN NEW.why = 'failed'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await;
+    s.moving_in.stop().await.unwrap();
+    assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().why.as_deref(), Some("stopped"));
+    s.execute("DROP TRIGGER refuse_failed").await;
+
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..without_sam() }).await.unwrap();
+    let state = s.moving_in.state().await.unwrap();
+    assert_ne!(state.state, MoveStateName::Stopped, "{state:?}");
+    assert!(state.run.unwrap().why.is_none());
+}
+
 /// At start, a move left running with no job to go on with it stops, as
 /// failed; one with its job stays running.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -2229,14 +2259,14 @@ async fn a_move_left_running_with_no_job_stops_at_start() {
     s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::WaitingForPlex).await;
 
-    s.moving_in.end_orphaned().await.unwrap();
+    s.moving_in.recover().await.unwrap();
     assert_eq!(s.moving_in.state().await.unwrap().state, MoveStateName::WaitingForPlex, "its job is queued");
 
     // Its job goes, the run left running.
     for job in s.jobs.list(50).await.unwrap().into_iter().filter(|j| j.kind == moving_in::MOVE) {
         s.jobs.cancel(job.id).await.unwrap();
     }
-    s.moving_in.end_orphaned().await.unwrap();
+    s.moving_in.recover().await.unwrap();
     let state = s.moving_in.state().await.unwrap();
     assert_eq!(state.state, MoveStateName::Stopped);
     assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));

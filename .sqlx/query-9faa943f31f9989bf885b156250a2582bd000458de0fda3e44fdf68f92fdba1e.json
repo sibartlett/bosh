@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM moving_in_titles WHERE run_id IN (SELECT id FROM moving_in_runs WHERE state = 'finished')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "9faa943f31f9989bf885b156250a2582bd000458de0fda3e44fdf68f92fdba1e"
+}

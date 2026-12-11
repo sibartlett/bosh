@@ -559,7 +559,7 @@ fn run_once(
             }
         });
         moving_in.set_jobs(jobs.clone());
-        if let Err(err) = moving_in.end_orphaned().await {
+        if let Err(err) = moving_in.recover().await {
             tracing::error!("a move left running with no job can't be stopped yet: {err}");
         }
         places.set_jobs(jobs.clone());
