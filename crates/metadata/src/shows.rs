@@ -158,6 +158,11 @@ impl Matcher {
             after = Some(last.id);
             for show in &shows {
                 let Some((_, id)) = show.ids.iter().find(|(p, _)| p == own) else { continue };
+                // One no library of its text's language holds is asked for
+                // in that language, so its text stays in it.
+                let own_language = show.language.as_deref().map(|l| (provider_language(l, country), l));
+                let (asked_in, language) =
+                    own_language.as_ref().map_or((asked_in, language), |(a, l)| (a.as_str(), *l));
                 let found = match fetch(provider, id, asked_in).await {
                     Ok(Some(found)) => found,
                     // Not asked again until a file brings another episode,

@@ -322,12 +322,19 @@ async fn a_show_matched_before_its_original_language_was_kept_is_asked_for_once_
     let asked = s.fake.requests();
     s.run().await;
     assert_eq!(s.fake.requests(), asked);
-    // Not by a library of another language, which would rewrite its text.
+    // Held only by a library of another language: asked for all the
+    // same, in its text's language, which stays as it is.
     sql("UPDATE works SET details = '{}' WHERE kind = 'show'").await;
     sql("UPDATE libraries SET language = 'de'").await;
+    assert_eq!(s.run().await.credited, 1);
+    assert_eq!(original().await.as_deref(), Some("en"));
+    let language = "SELECT language FROM works WHERE kind = 'show'";
+    assert_eq!(sqlx::query_scalar::<_, String>(language).fetch_one(s.db.read()).await.unwrap(), "en");
+    // Not by a library of another language where one of its own holds it,
+    // as that one asks.
+    let asked = s.fake.requests();
     s.run().await;
-    assert_eq!(s.fake.requests(), asked);
-    assert_eq!(original().await, None);
+    assert_eq!(s.fake.requests(), asked, "once");
     // A new episode is filled all the same.
     let mut show = severance();
     show.seasons.push(FakeSeason { number: 3, episodes: vec![FakeEpisode::new(1, "Season Three", "2027-01-01")] });

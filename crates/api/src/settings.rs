@@ -245,14 +245,26 @@ pub(crate) async fn change_server(
     // The words people read follow the server's language too, and Live
     // TV's groups sorted A to Z its rules.
     crate::language::forget_server_language(&state);
-    if change.language.as_deref().is_some_and(|l| old_language.as_deref() != Some(l))
-        && let Some(live) = state.live.get().cloned()
-    {
-        tokio::spawn(async move {
-            if let Err(err) = live.rebuild().await {
-                tracing::warn!("Live TV's groups can't be sorted by the new language yet: {err}");
+    if change.language.as_deref().is_some_and(|l| old_language.as_deref() != Some(l)) {
+        // Profiles whose own language is the server's are told, as when
+        // their own changes, so their open clients are shown in it; and
+        // remotes choose theirs again, as any may fall back to it.
+        state.hub.server_language_changed();
+        match state.accounts.following_server_language().await {
+            Ok(profiles) => {
+                for profile in profiles {
+                    state.hub.publish(crate::Event::languages_changed(profile));
+                }
             }
-        });
+            Err(err) => tracing::warn!("the profiles following the server's language can't be told: {err}"),
+        }
+        if let Some(live) = state.live.get().cloned() {
+            tokio::spawn(async move {
+                if let Err(err) = live.rebuild().await {
+                    tracing::warn!("Live TV's groups can't be sorted by the new language yet: {err}");
+                }
+            });
+        }
     }
     // Who may see works, now playing too, may have changed.
     if let Some(changing) = changing {

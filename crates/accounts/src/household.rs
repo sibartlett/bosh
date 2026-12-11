@@ -360,6 +360,14 @@ impl Accounts {
         Ok(row.map(|row| Languages { own: row.language, interface: row.interface_language }))
     }
 
+    /// The profiles whose own language is the server's (none set): told
+    /// when the server's changes, as their own has.
+    pub async fn following_server_language(&self) -> Result<Vec<Uuid>, AccountsError> {
+        Ok(sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM profiles WHERE language IS NULL ORDER BY id"#)
+            .fetch_all(self.inner.db.read())
+            .await?)
+    }
+
     /// The languages of the profile the session `token` opens, without
     /// counting as its use: for choosing the language a request is
     /// answered in, before the request is checked (a session that has

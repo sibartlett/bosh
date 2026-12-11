@@ -6,6 +6,8 @@
 //! Kept as JSON in `work_states.tracks`, an object whose `subtitles` this
 //! writes; other keys (the audio, later) are kept as they are.
 
+use std::collections::HashMap;
+
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -149,8 +151,10 @@ pub enum SubtitlesShow {
 }
 
 impl SubtitlesShow {
-    /// As `profiles.subtitles` keeps it; anything else as a new profile's.
-    fn stored(value: &str) -> Self {
+    /// As `profiles.subtitles` keeps it (the names
+    /// `accounts::Subtitles::name` writes); anything else as a new
+    /// profile's.
+    pub fn stored(value: &str) -> Self {
         match value {
             "off" => Self::Off,
             "always" => Self::Always,
@@ -215,25 +219,39 @@ impl Catalog {
     /// The subtitles `profile` chose for `work`: on its show for an
     /// episode, else on the work itself. `None` when it chose none yet.
     pub async fn subtitles_chosen(&self, profile: Uuid, work: Uuid) -> Result<Option<SubtitleChoice>, CatalogError> {
-        let tracks = sqlx::query_scalar!(
-            "SELECT s.tracks FROM works w
-             JOIN work_states s ON s.work_id = CASE WHEN w.kind IN ('season', 'episode') THEN w.root_id ELSE w.id END
-             WHERE w.id = ?1 AND s.profile_id = ?2",
-            work,
+        Ok(self.subtitles_chosen_of(profile, &[work]).await?.remove(&work))
+    }
+
+    /// The subtitles `profile` chose for each of `works`, as
+    /// [`Self::subtitles_chosen`] has them, read at once for a listing:
+    /// only those it chose for.
+    pub async fn subtitles_chosen_of(
+        &self,
+        profile: Uuid,
+        works: &[Uuid],
+    ) -> Result<HashMap<Uuid, SubtitleChoice>, CatalogError> {
+        let wanted = crate::ids_json(works);
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "work!: Uuid", s.tracks AS "tracks!: String" FROM works w
+               JOIN work_states s ON s.work_id = CASE WHEN w.kind IN ('season', 'episode') THEN w.root_id ELSE w.id END
+               WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND s.profile_id = ?2
+                 AND s.tracks IS NOT NULL"#,
+            wanted,
             profile
         )
-        .fetch_optional(self.db.read())
-        .await?
-        .flatten();
-        let Some(tracks) = tracks else { return Ok(None) };
-        let parsed: Value = match serde_json::from_str(&tracks) {
-            Ok(parsed) => parsed,
-            Err(err) => {
-                tracing::warn!(%work, "a profile's track choices can't be read: {err}");
-                return Ok(None);
-            }
-        };
-        Ok(parsed.get("subtitles").and_then(SubtitleChoice::from_json))
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| {
+                let parsed: Value = serde_json::from_str(&row.tracks)
+                    .inspect_err(
+                        |err| tracing::warn!(work = %row.work, "a profile's track choices can't be read: {err}"),
+                    )
+                    .ok()?;
+                Some((row.work, parsed.get("subtitles").and_then(SubtitleChoice::from_json)?))
+            })
+            .collect())
     }
 
     /// Keeps `choice` as the subtitles `profile` chose for `work`'s show,

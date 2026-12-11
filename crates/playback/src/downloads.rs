@@ -59,6 +59,7 @@ use crate::history::PlayRow;
 use crate::language;
 use crate::profile::{DeviceProfile, VideoDecoder};
 use crate::sessions::Playback;
+use crate::subtitles::Wanted;
 
 pub use clear::Cleared;
 
@@ -305,8 +306,12 @@ pub struct Ask {
     /// profile's (playback.md#audio), else the copy's default track.
     pub audio: Option<String>,
     /// Subtitles' languages: a text track beside the file as WebVTT, a
-    /// picture one burned in (the first asked for).
-    pub subtitles: Vec<String>,
+    /// picture one burned in (the first asked for). `None`: for each work,
+    /// the track of the file's that shows as it plays, as the profile's
+    /// choice, its setting or the file's flags find it
+    /// (playback.md#subtitles), so a season's or a send's several follow
+    /// the profile, work by work.
+    pub subtitles: Option<Vec<String>>,
     /// The device it's for.
     pub device: Uuid,
     /// The device asking, as it says: asking for itself takes only the
@@ -1142,13 +1147,19 @@ impl Downloads {
         }
         let catalog = self.inner.playback.catalog();
         // Read once for every work.
-        let wanted = catalog.tracks_wanted(asker.profile).await.audio;
+        let wanted = catalog.tracks_wanted(asker.profile).await;
+        // The subtitles chosen for each, where none are asked for.
+        let chosen = match ask.subtitles {
+            Some(_) => HashMap::new(),
+            None => crate::subtitles::chosen_of(catalog, asker.profile, &works).await,
+        };
         let mut plans = Vec::with_capacity(works.len());
         for work in &works {
             let found = catalog.work_to_play(&asker.access, *work).await?.ok_or(DownloadError::NotFound)?;
             let addressed = self.at_an_address(&found).await?;
-            let audio = wanted.languages(found.original_language.as_deref());
-            plans.push((found.id, plan(&found, ask.copy, &ask, &audio, &addressed)?));
+            let audio = wanted.audio.languages(found.original_language.as_deref());
+            let subtitles = Wanted::kept(chosen.get(work).cloned(), wanted.subtitles.clone());
+            plans.push((found.id, plan(&found, ask.copy, &ask, &audio, &subtitles, &addressed)?));
         }
         let now = self.now();
         let mut made = Vec::with_capacity(plans.len());
@@ -2200,6 +2211,7 @@ fn plan(
     copy: Option<Uuid>,
     ask: &Ask,
     audio_languages: &[String],
+    subtitles_wanted: &Wanted,
     addressed: &HashSet<Uuid>,
 ) -> Result<FilePlan, DownloadError> {
     let copy: &CopyToPlay = match copy {
@@ -2218,28 +2230,51 @@ fn plan(
         .audio
         .as_deref()
         .and_then(|asked| crate::decide::audio_of_language(&media, asked))
-        .or_else(|| crate::decide::audio_plays(&media, audio_languages))
-        .map_or(-1, |s| s.index);
+        .or_else(|| crate::decide::audio_plays(&media, audio_languages));
     let mut subtitles = Vec::new();
     let mut burned = -1;
-    for wanted in ask.subtitles.iter().filter_map(|l| language::normalized(l)) {
-        let tracks = media.streams.iter().filter(|s| {
-            s.kind == StreamKind::Subtitle
-                && s.language.as_deref().and_then(language::normalized).as_deref() == Some(&*wanted)
-        });
-        // The full track before a forced one, in each kind.
-        let mut tracks: Vec<_> = tracks.collect();
-        tracks.sort_by_key(|s| s.forced);
-        if let Some(text) = tracks.iter().find(|s| crate::subtitles::is_text(s)) {
-            if !subtitles.contains(&text.index) && subtitles.len() < SUBTITLES_AT_MOST {
-                subtitles.push(text.index);
+    match &ask.subtitles {
+        // None named: the very track that shows as it plays, over its audio
+        // (playback.md#subtitles), files beside it too; if it's in the
+        // file, which is all a download carries: text beside it, pictures
+        // burned in.
+        None => {
+            let heard = audio.and_then(crate::subtitles::language);
+            let mut beside = media.clone();
+            if let Some(part) = copy.parts.first() {
+                crate::sidecars::join(&mut beside, &part.subtitles);
             }
-        } else if let Some(picture) = tracks.first()
-            && burned < 0
-        {
-            burned = picture.index;
+            let shown = crate::subtitles::choose(&beside, subtitles_wanted, heard.as_deref()).filter(|t| !t.external);
+            if let Some(track) = shown {
+                if crate::subtitles::is_text(track) {
+                    subtitles.push(track.index);
+                } else {
+                    burned = track.index;
+                }
+            }
+        }
+        Some(asked) => {
+            for wanted in asked.iter().filter_map(|l| language::normalized(l)) {
+                let tracks = media.streams.iter().filter(|s| {
+                    s.kind == StreamKind::Subtitle
+                        && s.language.as_deref().and_then(language::normalized).as_deref() == Some(&*wanted)
+                });
+                // The full track before a forced one, in each kind.
+                let mut tracks: Vec<_> = tracks.collect();
+                tracks.sort_by_key(|s| s.forced);
+                if let Some(text) = tracks.iter().find(|s| crate::subtitles::is_text(s)) {
+                    if !subtitles.contains(&text.index) && subtitles.len() < SUBTITLES_AT_MOST {
+                        subtitles.push(text.index);
+                    }
+                } else if let Some(picture) = tracks.first()
+                    && burned < 0
+                {
+                    burned = picture.index;
+                }
+            }
         }
     }
+    let audio = audio.map_or(-1, |s| s.index);
     // The copy's own video only where it can be copied: else (a season's
     // HEVC or HDR episode, say) the ladder's largest within it.
     let size = match ask.size {

@@ -15,6 +15,18 @@ pub fn normalized(code: &str) -> Option<String> {
     Some(if GROUPED.contains(&(first, language.as_str())) { format!("{language}-{first}") } else { language })
 }
 
+/// Whether audio in one language, as [`normalized`] gives it, is heard as
+/// the other: the same language, or a group's code and the language it
+/// means when no other is named (Mandarin, `zho-cmn`, for Chinese, `zho`;
+/// Iranian Persian for Persian). Another of the group's (Cantonese) is
+/// another language.
+pub fn same_spoken(one: &str, other: &str) -> bool {
+    let meant = |group: &str, language: &str| {
+        MEANT.iter().any(|(g, l)| *g == group && language.strip_prefix(g).and_then(|r| r.strip_prefix('-')) == Some(l))
+    };
+    one == other || meant(one, other) || meant(other, one)
+}
+
 /// A language code as [`normalized`] gives it, with any region or script
 /// after it in lower case (`por-br`, `zho-hant`).
 pub fn tag(code: &str) -> Option<String> {
@@ -215,6 +227,10 @@ const GROUPED: &[(&str, &str)] = &[
     ("kmr", "kur"),
 ];
 
+/// The language a group's code means when no other is named, of those in
+/// [`GROUPED`]: as a file or a profile says `zh` for Mandarin.
+const MEANT: &[(&str, &str)] = &[("zho", "cmn"), ("fas", "pes")];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +314,19 @@ mod tests {
         // for those asked for besides.
         let most = std::time::Duration::from_secs(5 + cases.saturating_sub(3000) / 1000);
         assert!(started.elapsed() < most, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_groups_code_is_heard_as_the_language_it_means() {
+        let heard = |a: &str, b: &str| same_spoken(&normalized(a).unwrap(), &normalized(b).unwrap());
+        assert!(heard("cmn", "zh"), "Mandarin is what zh means");
+        assert!(heard("zh-Hans", "cmn"));
+        assert!(heard("pes", "fa"));
+        assert!(heard("fre", "fr"));
+        assert!(!heard("yue", "zh"), "Cantonese isn't");
+        assert!(!heard("yue", "cmn"));
+        assert!(!heard("prs", "fa"), "nor Dari");
+        assert!(!heard("en", "zh"));
     }
 
     #[test]

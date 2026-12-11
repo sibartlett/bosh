@@ -9,6 +9,8 @@
 //! it, joined as streams of their own (`crate::sidecars`). Nothing here
 //! depends on where a track is; how it shows does (`crate::decide`).
 
+use std::collections::HashMap;
+
 use catalog::{Catalog, SubtitleChoice, SubtitlesShow, SubtitlesWanted, TrackLike};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind, is_text_subtitle_codec};
 use uuid::Uuid;
@@ -53,6 +55,16 @@ pub async fn wanted(catalog: &Catalog, profile: Uuid, work: Uuid, setting: Optio
         None
     });
     Wanted::kept(chosen, setting)
+}
+
+/// The subtitles `profile` chose for each of `works`, read at once for
+/// several (a listing, a season's downloads): those it chose for. Choices
+/// that can't be read go by the setting, as [`wanted`]'s do.
+pub async fn chosen_of(catalog: &Catalog, profile: Uuid, works: &[Uuid]) -> HashMap<Uuid, SubtitleChoice> {
+    catalog.subtitles_chosen_of(profile, works).await.unwrap_or_else(|err| {
+        tracing::warn!(%profile, "the subtitles chosen can't be read: {err}");
+        HashMap::new()
+    })
 }
 
 /// The subtitle track chosen, and whether the person chose it (a track
@@ -140,7 +152,7 @@ fn shows(setting: &SubtitlesWanted, audio_language: Option<&str>) -> bool {
         SubtitlesShow::Always => true,
         SubtitlesShow::Foreign => {
             let own = setting.own.as_deref().and_then(crate::language::normalized);
-            matches!((audio_language, own), (Some(audio), Some(own)) if audio != own)
+            matches!((audio_language, own), (Some(audio), Some(own)) if !crate::language::same_spoken(audio, &own))
         }
     }
 }
@@ -194,14 +206,18 @@ fn most_like<'a>(media: &'a MediaInfo, like: &TrackLike) -> Option<&'a MediaStre
 fn by_flags<'a>(media: &'a MediaInfo, audio_language: Option<&str>) -> Option<&'a MediaStream> {
     let audio = audio_language?;
     forced_in(media, audio).or_else(|| {
-        tracks(media).filter(|t| t.default && language(t).is_some_and(|l| l != audio)).max_by_key(|t| best(t))
+        tracks(media)
+            .filter(|t| t.default && language(t).is_some_and(|l| !crate::language::same_spoken(&l, audio)))
+            .max_by_key(|t| best(t))
     })
 }
 
 /// A forced track in the audio's language: the parts spoken in another,
 /// translated. Text over pictures, then the first.
 fn forced_in<'a>(media: &'a MediaInfo, audio: &str) -> Option<&'a MediaStream> {
-    tracks(media).filter(|t| t.forced && language(t).as_deref() == Some(audio)).max_by_key(|t| best(t))
+    tracks(media)
+        .filter(|t| t.forced && language(t).is_some_and(|l| crate::language::same_spoken(&l, audio)))
+        .max_by_key(|t| best(t))
 }
 
 fn best(track: &MediaStream) -> (bool, i64) {
@@ -301,6 +317,10 @@ mod tests {
         assert!(super::chosen(&m, &setting(always, "en", "en"), Some("eng")).unwrap().theirs);
         assert!(!super::chosen(&m, &setting(off, "en", "en"), Some("jpn")).unwrap().theirs);
         assert!(!super::chosen(&flagged, &setting(always, "de", "de"), Some("jpn")).unwrap().theirs);
+        // Mandarin audio, tagged `cmn`, is a `zh` profile's own language; Cantonese isn't.
+        let chinese = media(vec![subtitle(10, "subrip", "chi")]);
+        assert_eq!(chosen(&chinese, &setting(foreign, "zh", "zh"), Some("zho-cmn")), None);
+        assert_eq!(chosen(&chinese, &setting(foreign, "zh", "zh"), Some("zho-yue")), Some(10));
         // The setting's language has only a forced track: it shows, but as the file's.
         let mut forced_german = subtitle(7, "subrip", "ger");
         forced_german.forced = true;

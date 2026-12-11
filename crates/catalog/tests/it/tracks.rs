@@ -73,6 +73,15 @@ async fn an_episodes_choice_is_the_shows_and_a_movies_its_own() {
     // An extra keeps its own: the movie's stays as it was.
     catalog.choose_subtitles(SAM, TRAILER, &SubtitleChoice::Like(TrackLike::default())).await.unwrap();
     assert_eq!(catalog.subtitles_chosen(SAM, MOVIE).await.unwrap(), Some(SubtitleChoice::Off));
+
+    // A listing's, read at once: each work's as it is alone, those with none left out.
+    let listed = catalog.subtitles_chosen_of(SAM, &[EPISODE, NEXT, MOVIE, Uuid::from_u128(98)]).await.unwrap();
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    for work in [EPISODE, NEXT, MOVIE] {
+        assert_eq!(listed.get(&work), catalog.subtitles_chosen(SAM, work).await.unwrap().as_ref());
+    }
+    assert!(catalog.subtitles_chosen_of(ALEX, &[EPISODE, MOVIE]).await.unwrap().is_empty());
+    assert!(catalog.subtitles_chosen_of(SAM, &[]).await.unwrap().is_empty());
 }
 
 #[tokio::test]

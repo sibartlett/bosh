@@ -1464,6 +1464,23 @@ pub(crate) async fn set_hidden_libraries(
 mod tests {
     use super::*;
 
+    /// Accounts writes the Subtitles setting's names and catalog reads
+    /// them for playback: each must read back as the setting it is.
+    #[test]
+    fn the_subtitles_setting_reads_back_as_it_was_stored() {
+        use catalog::SubtitlesShow;
+        for (setting, plays) in [
+            (Subtitles::Off, SubtitlesShow::Off),
+            (Subtitles::Foreign, SubtitlesShow::Foreign),
+            (Subtitles::Always, SubtitlesShow::Always),
+        ] {
+            assert_eq!(SubtitlesShow::stored(setting.name()), plays, "{}", setting.name());
+            assert_eq!(Subtitles::from_name(setting.name()), Some(setting));
+        }
+        assert_eq!(Subtitles::default().name(), "foreign");
+        assert_eq!(SubtitlesShow::default(), SubtitlesShow::Foreign, "a new profile's, both ways");
+    }
+
     #[test]
     fn an_account_says_how_many_of_its_profiles_watch_never_what() {
         let profile = |id: u128| Profile {

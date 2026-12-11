@@ -727,11 +727,18 @@ function Chooser(props: {
     ).values(),
   ];
   const usualAudio = best?.audio_tracks.find((a) => a.id === best.audio)?.language ?? audios[0]?.language ?? "";
-  const usualSubs = best?.subtitle_tracks.find((s) => s.id === best.subtitles)?.language ?? "";
+  const usualTrack = best?.subtitle_tracks.find((s) => s.id === best.subtitles);
+  // One beside the file doesn't come with a download.
+  const usualSubs = (!usualTrack?.external && usualTrack?.language) || "";
   const [audio, setAudio] = useState<string | null>(null);
   const [subs, setSubs] = useState<string | null>(null);
-  // The copy's own video first, where it can be copied as it is: never suggested.
-  const offered: Size[] = originalOffered(best, subs ?? usualSubs) ? ["original", ...rungs] : rungs;
+  // The copy's own video first, where it can be copied as it is: never suggested. The usual subtitles
+  // are that very track, burned in if it's pictures in the file.
+  const original =
+    subs === null
+      ? Boolean(best?.original_kbps) && !(usualTrack?.picture && !usualTrack.external)
+      : originalOffered(best, subs);
+  const offered: Size[] = original ? ["original", ...rungs] : rungs;
   const [pickedSize, setPicked] = useState<Size | null>(null);
   const chosen = pickedSize && offered.includes(pickedSize) ? pickedSize : suggested;
   const [problem, setProblem] = useState<Error | null>(null);
@@ -757,8 +764,10 @@ function Chooser(props: {
           body: {
             works: subject.works,
             size: chosen,
-            audio: (audio ?? usualAudio) || null,
-            subtitles: (subs ?? usualSubs) ? [(subs ?? usualSubs)!] : [],
+            // Those picked; else left to the server, which follows the
+            // profile work by work, as the first's usual are for it.
+            audio: audio || null,
+            ...(subs === null ? { usual_subtitles: true } : { subtitles: subs ? [subs] : [] }),
             device,
             from: me,
           },
@@ -1412,7 +1421,8 @@ function SeasonEntry(props: {
   const downloadRest = async () => {
     await call(
       api.POST("/api/v1/conversions", {
-        body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId(), subtitles: [] },
+        // Their audio and subtitles as the profile has them, episode by episode.
+        body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId(), usual_subtitles: true },
       }),
     );
     // The failed ones they replace go, as Try again's do.

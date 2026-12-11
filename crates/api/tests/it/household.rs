@@ -1455,6 +1455,30 @@ async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     assert!(sent.contains("event: profile_changed\n") && sent.contains(r#""languages":true"#), "{sent}");
     let elsewhere = tokio::time::timeout(Duration::from_millis(200), jos.frame()).await;
     assert!(elsewhere.is_err(), "nor of Sam's language");
+
+    // The server's language changes: Jo, who follows it, is told; Sam,
+    // with a language of his own, isn't.
+    assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "language": "fr" }))).await.0, StatusCode::OK);
+    chunk(&mut sams).await;
+    let change = json!({ "language": "de" });
+    let (status, body) = call(&s, Method::PATCH, "/api/v1/server/settings", Some(&sam), Some(change)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let sent = loop {
+        let sent = chunk(&mut jos).await;
+        if sent.contains("event: profile_changed\n") {
+            break sent;
+        }
+    };
+    assert!(sent.contains(r#""languages":true"#), "{sent}");
+    let sams_now = tokio::time::timeout(Duration::from_millis(200), async {
+        loop {
+            if chunk(&mut sams).await.contains("profile_changed") {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(sams_now.is_err(), "Sam keeps his own");
 }
 
 #[tokio::test]

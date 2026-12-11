@@ -47,14 +47,20 @@ pub(crate) struct DownloadAskBody {
     /// `original`, the copy's video as it is, where it can be copied (else
     /// the ladder's largest within it).
     size: DownloadSize,
-    /// The audio track's language; left out or not in the copy, the
-    /// profile's audio language as playback chooses (playback.md#audio),
-    /// else the copy's default.
+    /// The audio track's language; left out or not in the copy, for each
+    /// work the profile's audio language as playback chooses
+    /// (playback.md#audio), else the copy's default.
     audio: Option<String>,
     /// Subtitles' languages: a text track comes beside the file as WebVTT,
-    /// a picture one is burned in (the first asked for).
+    /// a picture one is burned in (the first asked for). Left out, none.
     #[serde(default)]
     subtitles: Vec<String>,
+    /// In place of `subtitles` (not with any): for each work, the track that shows as it
+    /// plays, the profile's choice for it, else its subtitle setting, else
+    /// the file's flags (playback.md#subtitles), so a season's episodes
+    /// follow the profile one by one.
+    #[serde(default)]
+    usual_subtitles: bool,
     /// The device it's for, one of the account's that keeps downloads,
     /// and that the profile's limits let it download to.
     device: Uuid,
@@ -315,7 +321,7 @@ pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`details.reason`: `not_there`, the profile's limits don't let it download to the device; `not_sent`, it's for another device than the one asking, and the profile doesn't send downloads", body = ApiError),
         (status = 404, description = "No such work or device, or the profile may not download", body = ApiError),
-        (status = 422, description = "`invalid`: too many works, or a copy named for several; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why", body = ApiError),
+        (status = 422, description = "`invalid`: too many works, a copy named for several, or subtitles named as well as the usual ones asked for; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why", body = ApiError),
         (status = 429, description = "`limit_reached`: the profile has 20 downloads waiting or kept on the server", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),
@@ -332,6 +338,9 @@ pub(crate) async fn ask(
     };
     let downloads = take!(downloads_of(&state));
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
+    if body.usual_subtitles && !body.subtitles.is_empty() {
+        return ApiError::invalid("subtitles", "downloads.subtitlesTwice").into_response();
+    }
     let asker = Asker {
         account: viewer.account,
         profile: viewer.profile,
@@ -345,7 +354,7 @@ pub(crate) async fn ask(
         copy: body.copy,
         size: body.size.size(),
         audio: body.audio,
-        subtitles: body.subtitles,
+        subtitles: (!body.usual_subtitles).then_some(body.subtitles),
         device: body.device,
         from: body.from,
     };

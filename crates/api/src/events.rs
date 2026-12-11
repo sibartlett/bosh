@@ -447,9 +447,11 @@ impl Event {
     }
 
     /// A profile's own language, or the one it's shown in where Bosh isn't
-    /// in its own, changed: `profile_changed` with `"languages": true`, to
-    /// that profile alone, so its open clients ask who they are again and
-    /// are shown in it (web.md#languages).
+    /// in its own, changed, or the server's, which it follows:
+    /// `profile_changed` with `"languages": true`, to that profile alone,
+    /// so its open clients ask who they are again and are shown in it
+    /// (web.md#languages), and its remotes' sockets word what they send in
+    /// it.
     pub(crate) fn languages_changed(profile: Uuid) -> Self {
         let mut data = Map::new();
         data.insert("profile".to_owned(), Value::from(profile.to_string()));
@@ -572,6 +574,10 @@ pub struct Hub {
     /// Each library a `library_changed` was published for, for other
     /// parts of the server to tell their own clients.
     libraries: broadcast::Sender<Uuid>,
+    /// Sent as profiles' languages change ([`Event::languages_changed`]),
+    /// for what words what it sends as it goes (a remote's socket): it
+    /// chooses its language again.
+    languages: Arc<watch::Sender<()>>,
 }
 
 /// How often `home_changed` is sent at most, for one library (or Home's
@@ -600,6 +606,7 @@ impl Hub {
             latest: Arc::new(watch::Sender::new(first - 1)),
             homes: Arc::default(),
             libraries: broadcast::Sender::new(LIBRARY_CHANGES_HELD),
+            languages: Arc::new(watch::Sender::new(())),
         }
     }
 
@@ -638,6 +645,18 @@ impl Hub {
         }
     }
 
+    /// Tells what words as it goes that the server's language changed,
+    /// which a profile's words may fall back to though it has a language
+    /// of its own (one Bosh isn't in).
+    pub(crate) fn server_language_changed(&self) {
+        self.languages.send_replace(());
+    }
+
+    /// Told of changes to profiles' languages, and the server's.
+    pub(crate) fn languages_changes(&self) -> watch::Receiver<()> {
+        self.languages.subscribe()
+    }
+
     /// Publishes an event to every stream whose viewer it's for, and keeps
     /// it for those that reconnect. Returns its number.
     pub fn publish(&self, mut event: Event) -> u64 {
@@ -668,6 +687,9 @@ impl Hub {
             ring.events.pop_front();
         }
         drop(ring);
+        if event.kind == EventType::ProfileChanged && event.data.get("languages") == Some(&Value::Bool(true)) {
+            self.languages.send_replace(());
+        }
         self.latest.send_replace(seq);
         if let (EventType::LibraryChanged, Audience::Library(library)) = (event.kind, &event.audience) {
             let _ = self.libraries.send(*library);
@@ -978,6 +1000,19 @@ mod tests {
             Since::Events(events) => Some(events.iter().map(|e| e.seq).collect()),
             Since::TooMuch { .. } => None,
         }
+    }
+
+    #[test]
+    fn a_change_of_languages_is_told_to_what_words_as_it_goes() {
+        let (_, hub) = hub();
+        let mut languages = hub.languages_changes();
+        hub.publish(Event::profile_changed(Uuid::from_u128(1), None, Some(None)));
+        hub.publish(Event::limits_changed(Uuid::from_u128(1)));
+        assert!(!languages.has_changed().unwrap(), "nothing of languages");
+        hub.publish(Event::languages_changed(Uuid::from_u128(1)));
+        assert!(languages.has_changed().unwrap());
+        languages.borrow_and_update();
+        assert!(!languages.has_changed().unwrap());
     }
 
     #[test]

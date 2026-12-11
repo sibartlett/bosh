@@ -5582,7 +5582,7 @@
             }
           },
           "422": {
-            "description": "`invalid`: too many works, or a copy named for several; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why",
+            "description": "`invalid`: too many works, a copy named for several, or subtitles named as well as the usual ones asked for; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why",
             "content": {
               "application/json": {
                 "schema": {
@@ -28900,7 +28900,7 @@
               "string",
               "null"
             ],
-            "description": "The audio track's language; left out or not in the copy, the\nprofile's audio language as playback chooses (playback.md#audio),\nelse the copy's default."
+            "description": "The audio track's language; left out or not in the copy, for each\nwork the profile's audio language as playback chooses\n(playback.md#audio), else the copy's default."
           },
           "copy": {
             "type": [
@@ -28932,7 +28932,11 @@
             "items": {
               "type": "string"
             },
-            "description": "Subtitles' languages: a text track comes beside the file as WebVTT,\na picture one is burned in (the first asked for)."
+            "description": "Subtitles' languages: a text track comes beside the file as WebVTT,\na picture one is burned in (the first asked for). Left out, none."
+          },
+          "usual_subtitles": {
+            "type": "boolean",
+            "description": "In place of `subtitles` (not with any): for each work, the track that shows as it\nplays, the profile's choice for it, else its subtitle setting, else\nthe file's flags (playback.md#subtitles), so a season's episodes\nfollow the profile one by one."
           },
           "works": {
             "type": "array",
