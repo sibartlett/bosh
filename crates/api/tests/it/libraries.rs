@@ -693,6 +693,18 @@ async fn the_servers_time_zone_follows_the_hosts_until_its_set() {
         (&json!(host), &json!(false))
     );
     assert_eq!(s.context.zone().name(), host);
+    assert!(host_again["settings"].get("unknown_time_zone").is_none());
+
+    // A name saved that the time zone database doesn't know (a later
+    // release of it dropped it): the host's, and the name said.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE server_time_zone SET name = 'Mars/Olympus_Mons' WHERE id = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let unknown = json(s.send(Method::GET, "/api/v1/server/settings", None).await).await;
+    assert_eq!(
+        (&unknown["time_zone"], &unknown["time_zone_set"], &unknown["unknown_time_zone"]),
+        (&json!(host), &json!(false), &json!("Mars/Olympus_Mons"))
+    );
 }
 
 #[tokio::test]

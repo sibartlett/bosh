@@ -25684,6 +25684,13 @@
             ],
             "description": "While a restore is prepared, where it is: `checking` the backup,\n`unlocking` its keys, `copying` it into place, `backing_up` the\nserver first (with `running` saying that backup's stage), then\n`ready` as the server restarts on it. Left out when none is (or the\nlast stopped part-way: its answer says why). `backups_changed`\nevents carry each as `restore`, with `failed` for one that stopped.\nMore may come."
           },
+          "restoring_keys": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "With `restoring` from `unlocking` or `copying` on: whether the\nrestore puts the backup's keys in place (`true`), or the server\nkeeps its own (`false`). Left out before that's known."
+          },
           "running": {
             "type": [
               "string",
@@ -40414,6 +40421,13 @@
           "time_zone_set": {
             "type": "boolean",
             "description": "Whether `time_zone` was set, rather than the host's followed."
+          },
+          "unknown_time_zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A time zone saved that this version's time zone database doesn't\nknow (one a later release of it dropped): the host's is followed in\nits place, and `time_zone_set` is false. Left out otherwise."
           }
         }
       },

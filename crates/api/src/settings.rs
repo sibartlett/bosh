@@ -2,7 +2,7 @@
 //! name, language, country and time zone (Settings → Server), and how it plays
 //! (Settings → Playback). Each saves when it's sent; none needs a restart.
 
-use accounts::{Accounts, AccountsError};
+use accounts::{Accounts, AccountsError, SavedZone};
 use axum::Json;
 use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
@@ -40,6 +40,11 @@ pub(crate) struct ServerSettings {
     time_zone: String,
     /// Whether `time_zone` was set, rather than the host's followed.
     time_zone_set: bool,
+    /// A time zone saved that this version's time zone database doesn't
+    /// know (one a later release of it dropped): the host's is followed in
+    /// its place, and `time_zone_set` is false. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unknown_time_zone: Option<String>,
     /// The host's time zone: `TZ` (as Docker is given it), else the
     /// system's, else `UTC`.
     host_time_zone: String,
@@ -85,14 +90,18 @@ pub(crate) struct ServerSettingsSaved {
 async fn read(state: &AppState) -> Result<ServerSettings, Box<Response>> {
     let name = state.accounts.server_name().await.map_err(|err| Box::new(accounts_failed(&err)))?;
     let defaults = state.catalog.defaults().await.map_err(|err| Box::new(catalog_failed(&err)))?;
-    let set = state.accounts.time_zone_set().await.map_err(|err| Box::new(accounts_failed(&err)))?;
+    let saved = state.accounts.saved_time_zone().await.map_err(|err| Box::new(accounts_failed(&err)))?;
     let host = Zone::host();
     Ok(ServerSettings {
         name,
         language: defaults.language,
         country: defaults.country,
-        time_zone: set.as_ref().unwrap_or(&host).name().to_owned(),
-        time_zone_set: set.is_some(),
+        time_zone: saved.zone().name().to_owned(),
+        time_zone_set: matches!(saved, SavedZone::Set(_)),
+        unknown_time_zone: match saved {
+            SavedZone::Unknown(name) => Some(name),
+            SavedZone::Host | SavedZone::Set(_) => None,
+        },
         host_time_zone: host.name().to_owned(),
     })
 }

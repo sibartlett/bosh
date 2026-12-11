@@ -397,6 +397,7 @@ async fn restoring_on_a_running_server_backs_up_first_and_restarts() {
     assert!(dir.path().join(backups::restore::READY).join("bosh.db").exists());
     let page = json(s.send(Method::GET, "/api/v1/server/backups", None, None).await).await;
     assert_eq!(page["restoring"], "ready", "until the restart, the list says where the restore is");
+    assert_eq!(page["restoring_keys"], false, "and that the server keeps its own keys");
 
     let settings = s
         .send(

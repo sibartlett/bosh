@@ -33,34 +33,51 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
     })
 }
 
-/// Gives `context` the server's time zone as the server reads it at start
-/// (the one set, else the host's), for a backup made before the server
-/// has (or without it: `bosh backup`, `bosh restore`): its rotation keeps
-/// the server's days and weeks. A database whose schema has no zone yet
-/// is the host's. Answers why the zone couldn't be read, when it couldn't
-/// (the host's is given then), for the caller to say.
-pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), String> {
+/// Why the server's time zone isn't the one used: the host's is, in its
+/// place.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ZoneNotUsed {
+    #[error("the server's time zone can't be read ({0}), so it's the host's")]
+    Unreadable(String),
+    #[error("the server's time zone, {0}, isn't one this version knows, so it's the host's")]
+    Unknown(String),
+}
+
+impl ZoneNotUsed {
+    /// Says it in the log: an unknown name as a warning, one that can't be
+    /// read as an error.
+    pub fn log(&self) {
+        match self {
+            Self::Unknown(_) => tracing::warn!("{self}"),
+            Self::Unreadable(_) => tracing::error!("{self}"),
+        }
+    }
+}
+
+/// Gives `context` the server's time zone as saved (the one set, else the
+/// host's): at start, and for a backup made before the server has (or
+/// without it: `bosh backup`, `bosh restore`), whose rotation keeps the
+/// server's days and weeks. A database whose schema has no zone yet is the
+/// host's. Answers why the zone set isn't used, when it isn't (the host's
+/// is given then), for the caller to say.
+pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUsed> {
     let has_zone: Result<bool, sqlx::Error> = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_time_zone')",
     )
     .fetch_one(db.read())
     .await;
-    let zone = match has_zone {
-        Ok(false) => Ok(context::Zone::host()),
-        Ok(true) => {
-            accounts::Accounts::new(context.clone(), db.clone()).time_zone().await.map_err(|err| err.to_string())
-        }
-        Err(err) => Err(err.to_string()),
+    let saved = match has_zone {
+        Ok(false) => Ok(accounts::SavedZone::Host),
+        Ok(true) => accounts::Accounts::new(context.clone(), db.clone())
+            .saved_time_zone()
+            .await
+            .map_err(|err| ZoneNotUsed::Unreadable(err.to_string())),
+        Err(err) => Err(ZoneNotUsed::Unreadable(err.to_string())),
     };
-    match zone {
-        Ok(zone) => {
-            context.set_zone(zone);
-            Ok(())
-        }
-        Err(err) => {
-            context.set_zone(context::Zone::host());
-            Err(format!("the server's time zone can't be read, so backups rotate by the host's: {err}"))
-        }
+    context.set_zone(saved.as_ref().map_or_else(|_| context::Zone::host(), accounts::SavedZone::zone));
+    match saved? {
+        accounts::SavedZone::Unknown(name) => Err(ZoneNotUsed::Unknown(name)),
+        accounts::SavedZone::Host | accounts::SavedZone::Set(_) => Ok(()),
     }
 }
 
@@ -69,6 +86,28 @@ pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), String> {
 /// backup to hold when the passphrase sealed them.
 pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, OpenError> {
     let db = Db::open(&data.join(FILE_NAME)).await?;
+    // Why the server's zone isn't used: said at start once the database
+    // opens, or here when it doesn't (a stop meanwhile says neither).
+    let mut unsaid = None;
+    if let Err(err) = upgrade(data, context, keys, &db, &mut unsaid).await {
+        if let Some(why) = unsaid {
+            why.log();
+        }
+        db.close().await;
+        return Err(err);
+    }
+    Ok(db)
+}
+
+/// Backs up the database before migrating it, when that changes it, then
+/// migrates it.
+async fn upgrade(
+    data: &Path,
+    context: &Context,
+    keys: KeyPair,
+    db: &Db,
+    unsaid: &mut Option<ZoneNotUsed>,
+) -> Result<(), OpenError> {
     if db.schema().await? == Schema::Older {
         let catalog = Catalog::new(context.clone(), db.clone());
         // An older schema's uploads may not list: the backup goes on
@@ -83,15 +122,13 @@ pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, O
                 }))
             })
         });
-        if let Err(why) = use_server_zone(context, &db).await {
-            tracing::warn!("{why}");
-        }
+        *unsaid = use_server_zone(context, db).await.err();
         let backups = Backups::new(context.clone(), db.clone(), data, Some(keys), lenient);
         let to: PathBuf = backups.back_up(Kind::BeforeUpgrade).await.map_err(OpenError::Backup)?;
         tracing::info!(backup = %to.display(), "Backed up the database before upgrading it");
     }
     db.migrate().await?;
-    Ok(db)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -126,6 +163,15 @@ mod tests {
         tx.commit().await.unwrap();
         assert_eq!(use_server_zone(&context, &db).await, Ok(()));
         assert_eq!(context.zone().name(), set);
+        // A name the time zone database doesn't know: the host's, and why.
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE server_time_zone SET name = 'Mars/Olympus_Mons' WHERE id = 1")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(use_server_zone(&context, &db).await, Err(ZoneNotUsed::Unknown("Mars/Olympus_Mons".to_owned())));
+        assert_eq!(context.zone().name(), context::Zone::host().name());
         db.close().await;
     }
 }

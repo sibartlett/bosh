@@ -155,6 +155,11 @@ pub(crate) struct BackupsPage {
     /// More may come.
     #[serde(skip_serializing_if = "Option::is_none")]
     restoring: Option<&'static str>,
+    /// With `restoring` from `unlocking` or `copying` on: whether the
+    /// restore puts the backup's keys in place (`true`), or the server
+    /// keeps its own (`false`). Left out before that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restoring_keys: Option<bool>,
     /// With `restoring` at `ready`: the server can't restart itself, so the
     /// restore waits for it to be restarted by hand. Left out otherwise.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -358,6 +363,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
     let folder = backups.folder().await?;
     let listed = backups.list().await?;
     let runs = backups.runs(50).await?;
+    let restoring = backups.restoring();
     let failures = runs
         .iter()
         .take_while(|r| !r.ok)
@@ -421,8 +427,10 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         keep_weekly: settings.keep_weekly,
         passphrase: backups.passphrase().await?.map(|p| PassphraseInfo { set: rfc3339(p.set_at), current: p.current }),
         running: backups.stage().map(backups::Stage::as_str),
-        restoring: backups.restore_stage().map(backups::RestoreStage::as_str),
-        restart_by_hand: backups.restore_stage() == Some(backups::RestoreStage::Ready) && state.restart.get().is_none(),
+        restoring: restoring.map(|r| r.stage.as_str()),
+        restoring_keys: restoring.and_then(|r| r.keys),
+        restart_by_hand: restoring.is_some_and(|r| r.stage == backups::RestoreStage::Ready)
+            && state.restart.get().is_none(),
         last_good: backups.last_good().await?.map(rfc3339),
         next: rfc3339(backups::next_daily(state.context.now_ms(), settings.daily_at, &zone)),
         backups: entries,
@@ -944,8 +952,9 @@ pub(crate) async fn setup_restore(
 /// Each change on the event stream, to administrators: `backups_changed`
 /// with the `stage` a backup reached, the `file` it made, why it failed
 /// (`reason` and `reason_values`, which clients word, and `error`, in
-/// English for logs), the stage a restore reached as `restore`, or nothing when
-/// the settings changed.
+/// English for logs), the stage a restore reached as `restore` (with `keys`,
+/// whether it puts the backup's keys in place, once that's known), or
+/// nothing when the settings changed.
 pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups::Change>, hub: crate::Hub) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
@@ -954,36 +963,65 @@ pub async fn send_changes(mut changes: tokio::sync::broadcast::Receiver<backups:
             Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,
         };
-        let mut data = serde_json::Map::new();
-        match change {
-            backups::Change::Stage(stage) => {
-                data.insert("stage".into(), stage.as_str().into());
-            }
-            backups::Change::Made { file } => {
-                data.insert("file".into(), file.into());
-            }
-            backups::Change::Failed { error, reason } => {
-                data.insert("error".into(), error.into());
-                data.insert("reason".into(), reason.code.into());
-                // As the list has them: none when there are none.
-                if !reason.values.is_empty()
-                    && let Ok(values) = serde_json::to_value(reason.values)
-                {
-                    data.insert("reason_values".into(), values);
-                }
-            }
-            backups::Change::Restore(stage) => {
-                data.insert("restore".into(), stage.as_str().into());
-            }
-            backups::Change::Settings => {}
-        }
-        hub.publish(Event::new(EventType::BackupsChanged, Audience::Administrators, data));
+        hub.publish(Event::new(EventType::BackupsChanged, Audience::Administrators, change_data(change)));
     }
+}
+
+/// What a `backups_changed` event says of `change`.
+fn change_data(change: backups::Change) -> serde_json::Map<String, serde_json::Value> {
+    let mut data = serde_json::Map::new();
+    match change {
+        backups::Change::Stage(stage) => {
+            data.insert("stage".into(), stage.as_str().into());
+        }
+        backups::Change::Made { file } => {
+            data.insert("file".into(), file.into());
+        }
+        backups::Change::Failed { error, reason } => {
+            data.insert("error".into(), error.into());
+            data.insert("reason".into(), reason.code.into());
+            // As the list has them: none when there are none.
+            if !reason.values.is_empty()
+                && let Ok(values) = serde_json::to_value(reason.values)
+            {
+                data.insert("reason_values".into(), values);
+            }
+        }
+        backups::Change::Restore(restoring) => {
+            data.insert("restore".into(), restoring.stage.as_str().into());
+            if let Some(keys) = restoring.keys {
+                data.insert("keys".into(), keys.into());
+            }
+        }
+        backups::Change::Settings => {}
+    }
+    data
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restores_events_say_its_keys_once_known() {
+        let told = |stage, keys| {
+            serde_json::Value::Object(change_data(backups::Change::Restore(backups::Restoring { stage, keys })))
+        };
+        assert_eq!(told(backups::RestoreStage::Checking, None), serde_json::json!({ "restore": "checking" }));
+        assert_eq!(
+            told(backups::RestoreStage::Unlocking, Some(true)),
+            serde_json::json!({ "restore": "unlocking", "keys": true })
+        );
+        assert_eq!(told(backups::RestoreStage::Failed, None), serde_json::json!({ "restore": "failed" }));
+        assert_eq!(
+            told(backups::RestoreStage::Copying, Some(true)),
+            serde_json::json!({ "restore": "copying", "keys": true })
+        );
+        assert_eq!(
+            told(backups::RestoreStage::Ready, Some(false)),
+            serde_json::json!({ "restore": "ready", "keys": false })
+        );
+    }
 
     #[test]
     fn times_of_day() {

@@ -638,15 +638,18 @@ async fn backups_made_together_rotate_as_one() {
     assert_eq!(listed.len(), if manual.exists() { 2 } else { 1 }, "{listed:?}");
 }
 
-/// The restore stages told since `changes` began.
-fn restore_stages(changes: &mut tokio::sync::broadcast::Receiver<backups::Change>) -> Vec<&'static str> {
-    let mut stages = Vec::new();
+/// The restore stages told since `changes` began, with what each said of
+/// the keys.
+fn restore_stages(
+    changes: &mut tokio::sync::broadcast::Receiver<backups::Change>,
+) -> Vec<(&'static str, Option<bool>)> {
+    let mut told = Vec::new();
     while let Ok(change) = changes.try_recv() {
-        if let backups::Change::Restore(stage) = change {
-            stages.push(stage.as_str());
+        if let backups::Change::Restore(restoring) = change {
+            told.push((restoring.stage.as_str(), restoring.keys));
         }
     }
-    stages
+    told
 }
 
 #[tokio::test]
@@ -654,32 +657,48 @@ async fn a_restore_tells_each_stage_it_reaches() {
     let s = server().await;
     s.backups.set_passphrase(Passphrase::new(PASSPHRASE.into())).await.unwrap();
     let made = s.backups.back_up(Kind::Daily).await.unwrap();
-    assert_eq!(s.backups.restore_stage(), None);
+    assert_eq!(s.backups.restoring(), None);
 
     let mut changes = s.backups.changes();
     let wrong = Some(Passphrase::new("not the passphrase".into()));
     let refused = s.backups.check_and_prepare_restore(&made, wrong, false, true).await;
     assert!(matches!(refused, Err(RestoreError::WrongPassphrase(_))));
-    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "failed"]);
-    assert_eq!(s.backups.restore_stage(), None, "stopped part-way, with nothing changed");
+    assert_eq!(restore_stages(&mut changes), [("checking", None), ("unlocking", Some(true)), ("failed", None)]);
+    assert_eq!(s.backups.restoring(), None, "stopped part-way, with nothing changed");
 
     let right = Some(Passphrase::new(PASSPHRASE.into()));
     s.backups.check_and_prepare_restore(&made, right, false, true).await.unwrap();
-    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "copying", "backing_up", "ready"]);
-    assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready), "until the restart");
+    // Whether it puts the keys in place is said from the unlocking on, for
+    // a screen that opens part-way.
+    assert_eq!(
+        restore_stages(&mut changes),
+        [
+            ("checking", None),
+            ("unlocking", Some(true)),
+            ("copying", Some(true)),
+            ("backing_up", Some(true)),
+            ("ready", Some(true))
+        ]
+    );
+    let ready = backups::Restoring { stage: backups::RestoreStage::Ready, keys: Some(true) };
+    assert_eq!(s.backups.restoring(), Some(ready), "until the restart");
 
-    // Another that fails meanwhile: the one ready still happens, and says so.
+    // Another that fails meanwhile: the one ready still happens, and says
+    // so, with its keys.
     let wrong = Some(Passphrase::new("not the passphrase".into()));
     assert!(s.backups.check_and_prepare_restore(&made, wrong, false, true).await.is_err());
-    assert_eq!(restore_stages(&mut changes), ["checking", "unlocking", "failed", "ready"]);
-    assert_eq!(s.backups.restore_stage(), Some(backups::RestoreStage::Ready));
+    assert_eq!(
+        restore_stages(&mut changes),
+        [("checking", None), ("unlocking", Some(true)), ("failed", None), ("ready", Some(true))]
+    );
+    assert_eq!(s.backups.restoring(), Some(ready));
 
     // Without keys to open, and without backing up first (a new server's).
     let other = server().await;
     let made = other.backups.back_up(Kind::Daily).await.unwrap();
     let mut changes = other.backups.changes();
     other.backups.check_and_prepare_restore(&made, None, false, false).await.unwrap();
-    assert_eq!(restore_stages(&mut changes), ["checking", "copying", "ready"]);
+    assert_eq!(restore_stages(&mut changes), [("checking", None), ("copying", Some(false)), ("ready", Some(false))]);
 }
 
 #[tokio::test]

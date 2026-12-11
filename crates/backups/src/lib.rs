@@ -166,12 +166,22 @@ impl RestoreStage {
     }
 }
 
+/// Where a restore is, and what it does with the keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Restoring {
+    pub stage: RestoreStage,
+    /// Whether it puts the backup's keys in place (`true`) or the server
+    /// keeps its own (`false`): known from `Unlocking` or `Copying` on,
+    /// `None` before (and with `Failed`).
+    pub keys: Option<bool>,
+}
+
 /// What happened, for the event stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Stage(Stage),
     /// A restore reached a stage.
-    Restore(RestoreStage),
+    Restore(Restoring),
     Made {
         file: String,
     },
@@ -433,7 +443,7 @@ struct Inner {
     running: tokio::sync::Mutex<()>,
     stage: Mutex<Option<Stage>>,
     /// Where a restore is, while one is prepared, and once it's ready.
-    restore_stage: Mutex<Option<RestoreStage>>,
+    restoring: Mutex<Option<Restoring>>,
     changes: broadcast::Sender<Change>,
     /// What each file said of itself, by its name, size and time.
     seen: Mutex<HashMap<String, Seen>>,
@@ -464,7 +474,7 @@ impl Backups {
                 uploads,
                 running: tokio::sync::Mutex::new(()),
                 stage: Mutex::new(None),
-                restore_stage: Mutex::new(None),
+                restoring: Mutex::new(None),
                 changes: broadcast::channel(64).0,
                 seen: Mutex::new(HashMap::new()),
                 made: AtomicU64::new(0),
@@ -498,16 +508,17 @@ impl Backups {
         *self.stage_lock()
     }
 
-    /// Where a restore is: while one is prepared, and once it's ready, until
-    /// the restart. `None` when none is, or the last stopped part-way.
-    pub fn restore_stage(&self) -> Option<RestoreStage> {
-        *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner)
+    /// Where a restore is, and what it does with the keys: while one is
+    /// prepared, and once it's ready, until the restart. `None` when none
+    /// is, or the last stopped part-way.
+    pub fn restoring(&self) -> Option<Restoring> {
+        *self.inner.restoring.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn set_restore_stage(&self, stage: RestoreStage) {
-        let kept = (stage != RestoreStage::Failed).then_some(stage);
-        *self.inner.restore_stage.lock().unwrap_or_else(PoisonError::into_inner) = kept;
-        let _ = self.inner.changes.send(Change::Restore(stage));
+    pub(crate) fn set_restoring(&self, restoring: Restoring) {
+        let kept = (restoring.stage != RestoreStage::Failed).then_some(restoring);
+        *self.inner.restoring.lock().unwrap_or_else(PoisonError::into_inner) = kept;
+        let _ = self.inner.changes.send(Change::Restore(restoring));
     }
 
     /// What happens, as it happens.
