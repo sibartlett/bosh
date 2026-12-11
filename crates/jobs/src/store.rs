@@ -207,12 +207,13 @@ pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<
 
 /// Of `subjects`, those with a job of `kind` in the queue to run: due,
 /// running, waiting for a later time, or waiting out a failure; not one
-/// that failed for good and waits only to give up.
+/// that failed for good and waits only to give up (unless queued again).
 pub(crate) async fn queued(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
     let subjects = serde_json::to_string(subjects).unwrap_or_default();
     Ok(sqlx::query_scalar!(
         "SELECT DISTINCT subject FROM jobs
-         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2)) AND giving_up = 0
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))
+             AND (giving_up = 0 OR again = 1)
          ORDER BY subject",
         kind,
         subjects,

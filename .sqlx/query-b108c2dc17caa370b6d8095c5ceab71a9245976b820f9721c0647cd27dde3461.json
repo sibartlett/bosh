@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT subject FROM jobs\n         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2)) AND giving_up = 0\n         ORDER BY subject",
+  "query": "SELECT DISTINCT subject FROM jobs\n         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))\n             AND (giving_up = 0 OR again = 1)\n         ORDER BY subject",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "05bfa09fca8dce6adf41ac88879ee041b7d8bbfb1c971de0a67ad7e1bb855e19"
+  "hash": "b108c2dc17caa370b6d8095c5ceab71a9245976b820f9721c0647cd27dde3461"
 }

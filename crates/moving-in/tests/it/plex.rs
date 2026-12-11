@@ -2420,6 +2420,49 @@ async fn a_give_up_after_the_move_was_picked_up_leaves_it_going() {
     assert!(state.run.unwrap().why.is_none());
 }
 
+/// A move whose job gives up keeps a sign-in made since its job ran
+/// (after a restart, say).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_give_up_keeps_a_sign_in_made_since_its_job_ran() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+
+    // Signed in again since its job ran: kept.
+    s.moving_in.forget();
+    s.clock.advance(Duration::from_secs(1));
+    s.moving_in.start_sign_in().await.unwrap();
+    fake.allow();
+    assert!(s.moving_in.sign_in_state().await.unwrap().signed_in);
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await.unwrap();
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+    assert!(state.signed_in, "a sign-in made since is kept");
+}
+
+/// A move whose job gives up with the sign-in it ran with forgets it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_give_up_forgets_the_sign_in_its_job_ran_with() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await.unwrap();
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert!(!state.signed_in, "the sign-in it ran with is forgotten");
+}
+
 /// The move, Sam (who has a PIN) left out.
 fn without_sam() -> StartRequest {
     StartRequest {

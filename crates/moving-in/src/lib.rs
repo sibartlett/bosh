@@ -198,6 +198,9 @@ struct Session {
     /// Raised each time the sign-in changes, so what was started for an
     /// earlier one is dropped.
     generation: u64,
+    /// The generation the sign-in was made at: 0 while signed out. Choices
+    /// since raise [`Session::generation`], not this.
+    signed_in_at: u64,
 }
 
 struct Inner {
@@ -223,9 +226,9 @@ struct Inner {
     /// job begun before then, still finishing a step of the run as it was
     /// stopped, writes nothing more of it, so what picking up set stands.
     picked_up: AtomicU64,
-    /// The run whose job last ran here, with the sign-in's generation as it
-    /// began: its give-up forgets the sign-in only if it's still that one,
-    /// not one made since (after a restart, say).
+    /// The run whose job last ran here, with the sign-in as it began
+    /// ([`Session::signed_in_at`]): its give-up forgets the sign-in only if
+    /// it's still that one, not one made since (after a restart, say).
     ran_with: Mutex<Option<(Uuid, u64)>>,
     /// A run whose job gave up, but whose stop couldn't be saved: stopped
     /// as the move is next read ([`MovingIn::settle`]), as it has no job
@@ -419,7 +422,14 @@ impl MovingIn {
             let mut session = self.session();
             let generation = session.generation + 1;
             let admin = admin.or(session.admin);
-            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
+            *session = Session {
+                generation,
+                signed_in_at: generation,
+                token: Some(token),
+                account: Some(account),
+                admin,
+                ..Session::default()
+            };
         }
         self.resumed();
     }
@@ -497,7 +507,14 @@ impl MovingIn {
             }
             let generation = session.generation + 1;
             let admin = session.admin;
-            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
+            *session = Session {
+                generation,
+                signed_in_at: generation,
+                token: Some(token),
+                account: Some(account),
+                admin,
+                ..Session::default()
+            };
         }
         self.resumed();
         Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })
@@ -1163,8 +1180,8 @@ impl MovingIn {
 
     /// Run `id`'s job begins to run, with the sign-in as it is now.
     pub(crate) fn running(&self, id: Uuid) {
-        let generation = self.session().generation;
-        *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner) = Some((id, generation));
+        let signed_in_at = self.session().signed_in_at;
+        *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner) = Some((id, signed_in_at));
     }
 
     /// Stops run `id` as failed, its job having given up with `error`, and
@@ -1182,16 +1199,15 @@ impl MovingIn {
             match again {
                 Ok(true) => return Ok(()),
                 Ok(false) => {
+                    tracing::error!(run = %id, "moving in from Plex stops after failing: {error}");
                     let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
-                    let forget = ran_with == Some((id, self.session().generation));
+                    let signed_in_at = self.session().signed_in_at;
+                    let forget = signed_in_at != 0 && ran_with == Some((id, signed_in_at));
                     self.stop_held(id, FAILED, forget).await
                 }
                 Err(err) => Err(err),
             }
         };
-        if matches!(stopped, Ok(true)) {
-            tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
-        }
         self.ended_failed(id, stopped, false)
     }
 
@@ -1258,7 +1274,7 @@ impl MovingIn {
         if run.state != store::RUNNING || !jobs.queued(MOVE, &[run.id.to_string()]).await?.is_empty() {
             return Ok(());
         }
-        tracing::warn!(run = %run.id, "a move left running with no job stops, as failed");
+        tracing::warn!(run = %run.id, "a move left running with no job to go on with it stops, as failed");
         self.end_failed(run.id, true).await
     }
 

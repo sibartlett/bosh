@@ -477,6 +477,10 @@ async fn queued_again_while_it_ran_survives_being_given_up_on() {
     until("then it went", async || jobs.list(10).await.unwrap().is_empty()).await;
     // Only the run after was given up on: the first, queued again, wasn't.
     assert_eq!(*s.handler.gave_up.lock().unwrap(), ["fatal-x"]);
+    let mut outcomes: Vec<jobs::Outcome> =
+        jobs.runs(&jobs::RunFilter::default(), 10).await.unwrap().iter().map(|r| r.outcome).collect();
+    outcomes.reverse();
+    assert_eq!(outcomes, [jobs::Outcome::Failed, jobs::Outcome::GaveUp]);
     running.stop().await;
 }
 
