@@ -994,7 +994,10 @@ smaller renditions:
   never waits for FFmpeg: H.264 is `avc1…`, HEVC `hvc1…` (FFmpeg is made to
   tag it so), and VP9 and AV1, copied into fMP4 only, `vp09.PP.LL.DD` and
   `av01.P.LLM.DD` (RFC 6381; the level from the stream, or the lowest its
-  size and frame rate take).
+  size and frame rate take; the depth from the probe, or where it gave
+  none, VP9's profile's, 8 bits for 0 and 1 and 10 for 2 and 3, else 10
+  bits for HDR and 8 for SDR; VP9 over 8 bits with no profile is profile
+  2).
 - Only the rendition the player asked for last has a running process; the
   others stop, keeping what they made.
 - They expire with the job. The job's status is the playing rendition's
@@ -1146,8 +1149,8 @@ the start-up test.
   -hwaccel_output_format drm_prime`, then
   `scale_rkrga=…:format=nv12:force_original_aspect_ratio=disable` into the
   encoder. MPP's decoders have no software fallback, so this takes only
-  codecs that passed it at start-up and the test into memory below too
-  (`gpu_pipelines[].codecs`), as a software encoder standing in for MPP's
+  codecs that passed it at start-up (`gpu_pipelines[].codecs`) and the
+  test into memory below too, as a software encoder standing in for MPP's
   gets its frames that way.
 - **Into memory.** Frames for CPU filters, x264, or MPP's encoder where
   they failed the zero-copy test go through `scale_rkrga=…,hwdownload`:
@@ -1166,10 +1169,13 @@ the start-up test.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
   for and those RGA brings to memory in 10 bits
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
-  [h264, hevc, hevc10], in 10 bits for tone mapping [hevc10]`), or that it
+  [h264, hevc, hevc10], in 10 bits for tone mapping [hevc10]`; straight
+  into its encoder only those that reached memory too, as the planner
+  takes them), or that it
   decodes nothing, and why: FFmpeg lacks its decoder (`-hwaccel rkmpp`)
   or RGA's scaler (`scale_rkrga`, `Capabilities::scale_rkrga`), so no
-  test ran, or no test passed. A Rockchip test that fails is tried again with no other
+  test ran, or no test passed, or frames went straight into its encoder
+  but none came to memory. A Rockchip test that fails is tried again with no other
   test running, and where it fails again the log quotes what FFmpeg said
   (its first line and its last two, without the test folder's path); one
   that didn't finish isn't tried again, which would hold up the start. A
@@ -1303,7 +1309,17 @@ the start-up test.
   H.264, 4:4:4, 12 bits) stays off the GPU pipelines and Vulkan decoding,
   decoded by `d3d11va`, `vaapi`, `cuda` or `videotoolbox`, which hand what
   the GPU can't decode to the CPU. For example, Intel's decoders fail on
-  4:2:2 H.264.
+  4:2:2 H.264. A video's depth is its probe's; where ffprobe couldn't
+  say it (it gives no pixel format for a stream whose decoder it couldn't
+  open), HEVC, whose 10-bit clip is a start-up test of its own, is 10 bits
+  for `Main 10`, and for HDR with no profile either; other video is 8
+  bits, as is HEVC otherwise. The server's playback decisions, the depth
+  the Jellyfin-compatible API gives, HLS's name for HEVC and the probe's
+  rule that untagged 10-bit BT.2020 is HDR10 all start from this depth.
+  A file probed before keeps its stored range until it is probed again.
+  A Rockchip job whose HDR goes by a key RGA's 10-bit test doesn't run
+  for (8-bit or 4:2:2 HEVC, H.264, VP9) says the test runs for `hevc10`
+  and `av1` alone.
 - **Vulkan decoding** (into libplacebo) counts for a codec only when the
   start-up test's frames reach the filters in Vulkan memory. GPUs whose
   driver lacks Vulkan video decoding (AMD's for Vega graphics on Windows,

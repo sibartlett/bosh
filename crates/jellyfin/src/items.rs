@@ -2248,7 +2248,10 @@ fn stream(s: &MediaStream) -> Stream {
         width: s.width,
         height: s.height,
         bit_rate: s.bitrate,
-        bit_depth: s.bit_depth,
+        // The depth the server decides by, where the probe gave none: apps
+        // decide (which version plays as it is, what a download takes) and
+        // label by this field.
+        bit_depth: if video { s.video_bit_depth() } else { s.bit_depth },
         real_frame_rate: s.frame_rate,
         average_frame_rate: s.frame_rate,
         pixel_format: s.pix_fmt.clone(),
@@ -2402,6 +2405,27 @@ mod tests {
     use catalog::Resume;
 
     use super::*;
+
+    #[test]
+    fn apps_get_the_depth_the_server_decides_by() {
+        // HDR HEVC ffprobe gave no depth or profile for: 10 bits to the
+        // server ([`MediaStream::video_bit_depth`]), so to the apps too,
+        // which decide and label by `BitDepth`.
+        let video = |codec: &str, depth: Option<i64>| MediaStream {
+            kind: StreamKind::Video,
+            codec: codec.into(),
+            bit_depth: depth,
+            dynamic_range: Some(DynamicRange::DolbyVision),
+            ..Default::default()
+        };
+        assert_eq!(stream(&video("hevc", None)).bit_depth, Some(10));
+        // The probe's depth stands, and other codecs and streams get none
+        // made up.
+        assert_eq!(stream(&video("hevc", Some(8))).bit_depth, Some(8));
+        assert_eq!(stream(&video("h264", None)).bit_depth, None);
+        let audio = MediaStream { kind: StreamKind::Audio, ..video("hevc", None) };
+        assert_eq!(stream(&audio).bit_depth, None);
+    }
 
     #[test]
     fn the_watch_state_reads_as_apps_read_it() {

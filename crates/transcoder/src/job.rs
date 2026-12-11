@@ -351,7 +351,7 @@ pub struct JobManager {
     /// until their speeds are measured beside each other, nothing is
     /// learned from them.
     tonemapping_settled: Mutex<share::Settled>,
-    /// The videos ([`transcoder_api::decode_key`]) FFmpeg's own
+    /// The videos ([`transcoder_api::MediaStream::decode_key`]) FFmpeg's own
     /// hardware decoder failed on, of jobs Quick Sync could decode in its
     /// place ([`Plan::quick_sync_would_decode`]): the next ones start there.
     /// OpenCL takes none of them, which needs that decoder's frames

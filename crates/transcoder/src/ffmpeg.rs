@@ -231,11 +231,17 @@ fn gpu_summary(caps: &Capabilities) -> String {
     // What Rockchip's decoder takes, which nothing else says: a codec
     // missing here is decoded on the CPU, and HDR in 10 bits is tone mapped
     // from its decoder only where RGA brings it in P010.
-    if let Some(p) = caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp) {
+    // Frames straight into its encoder alone aren't decoding it does: the
+    // planner takes none of them where none reach memory.
+    let rkmpp = caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp);
+    if let Some(p) = rkmpp.filter(|p| !p.to_memory.is_empty()) {
+        // Straight into its encoder only what reaches memory too, as the
+        // planner has it (a software encoder standing in gets it that way).
+        let zero_copy: Vec<&str> = p.codecs.iter().filter(|c| p.to_memory.contains(c)).map(String::as_str).collect();
         parts.push(format!(
             "Rockchip decodes [{}], straight into its encoder [{}], in 10 bits for tone mapping [{}]",
             p.to_memory.join(", "),
-            p.codecs.join(", "),
+            zero_copy.join(", "),
             p.p010.join(", ")
         ));
     } else if caps.encoders.iter().any(|e| e.hardware && e.accel == HwAccel::Rkmpp) {
@@ -246,6 +252,8 @@ fn gpu_summary(caps: &Capabilities) -> String {
             "FFmpeg lacks its decoder (`-hwaccel rkmpp`)"
         } else if !caps.scale_rkrga {
             "FFmpeg lacks RGA's scaler (`scale_rkrga`), which its decoder sends frames through"
+        } else if rkmpp.is_some() {
+            "no start-up test showed RGA bringing its frames to memory"
         } else {
             "no start-up test showed its decoder working"
         };
@@ -1703,7 +1711,7 @@ async fn detect_gpu_pipelines(
         pipelines: pipeline_results
             .into_iter()
             .map(|(accel, results)| {
-                let mut codecs = ok_keys(results);
+                let codecs = ok_keys(results);
                 let main10 = match accel {
                     HwAccel::Qsv => main10.iter().filter(|k| codecs.contains(k)).cloned().collect(),
                     _ => Vec::new(),
@@ -1712,12 +1720,9 @@ async fn detect_gpu_pipelines(
                 // that isn't zero-copy, the CPU's tone mapping and OpenCL's
                 // among them: tested apart, so that a codec its decoder
                 // takes to memory is decoded on the chip even where it
-                // failed the test straight into the encoder. Zero-copy
-                // counts only where they come to memory too, for a
-                // software encoder standing in for MPP's.
-                if accel == HwAccel::Rkmpp {
-                    codecs.retain(|k| rkmpp_memory.contains(k));
-                }
+                // failed the test straight into the encoder. The planner
+                // counts zero-copy only where they come to memory too, for
+                // a software encoder standing in for MPP's.
                 let (to_memory, p010) = match accel {
                     HwAccel::Rkmpp => (rkmpp_memory.clone(), rkmpp_p010.clone()),
                     _ => (Vec::new(), Vec::new()),
@@ -1749,7 +1754,7 @@ async fn dolby_vision_clip(ffmpeg: &Path, clip: &Path, dir: &Path) -> Option<Pat
 }
 
 /// The test clips HDR comes in: 10-bit HEVC and AV1 (10 bits from SVT-AV1).
-const MAIN10_KEYS: [&str; 2] = ["hevc10", "av1"];
+pub(crate) const MAIN10_KEYS: [&str; 2] = ["hevc10", "av1"];
 
 /// Whether every frame came to the filters in `format`, by an FFmpeg log at
 /// `-loglevel verbose` (each filter graph input names its frames' format as
@@ -1827,6 +1832,13 @@ mod tests {
         // Every test of its decoder failed: said, rather than left out.
         caps.scale_rkrga = true;
         assert_eq!(gpu_summary(&caps), ", Rockchip decodes nothing: no start-up test showed its decoder working");
+        // Straight into its encoder alone: nothing the planner takes.
+        caps.gpu_pipelines =
+            vec![GpuPipeline { accel: HwAccel::Rkmpp, codecs: vec!["hevc".into()], ..Default::default() }];
+        assert_eq!(
+            gpu_summary(&caps),
+            ", Rockchip decodes nothing: no start-up test showed RGA bringing its frames to memory"
+        );
         caps.gpu_pipelines = vec![GpuPipeline {
             accel: HwAccel::Rkmpp,
             codecs: vec!["hevc".into()],
@@ -1839,6 +1851,10 @@ mod tests {
             ", Rockchip decodes [hevc, hevc10], straight into its encoder [hevc], in 10 bits for tone mapping \
              [hevc10]"
         );
+        // A codec that reached its encoder and not memory isn't listed.
+        caps.gpu_pipelines[0].codecs.push("vp9".into());
+        assert!(gpu_summary(&caps).contains("straight into its encoder [hevc],"));
+        caps.gpu_pipelines[0].codecs.pop();
         // RGA2 makes no P010.
         caps.gpu_pipelines[0].p010.clear();
         assert_eq!(
