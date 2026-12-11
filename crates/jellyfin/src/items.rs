@@ -2124,7 +2124,9 @@ pub(crate) fn media_source(
         // The tracks the server plays unless asked: apps ask for them by
         // name.
         default_audio_stream_index: audio.map(|s| s.index),
-        default_subtitle_stream_index: subtitle.map(|s| s.index),
+        // Only the person's: apps send it back as the track asked for,
+        // which a forced or flagged track isn't.
+        default_subtitle_stream_index: subtitle.filter(|s| s.theirs).map(|s| s.track.index),
     }
 }
 

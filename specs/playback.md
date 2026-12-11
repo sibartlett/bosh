@@ -369,17 +369,23 @@ Without a track asked for, the server chooses, as Pley does:
   - The Subtitle language "Your language" is the profile's own, the
     server's where it chose none, as audio's is
     ([Audio](#audio)). Of that language, a full track before a forced
-    one, then the closest to its tag, one not for the hearing impaired,
-    text before pictures, the file's default, the first.
+    one, then the closest to its tag, text before pictures (which may
+    not show), one not for the hearing impaired, the file's default, the
+    first.
   - Where the copy has no track in that language, the file's flags
     choose (below), as with no setting: a film made to be shown with
     subtitles still shows its own, and a forced track still shows.
   - The track the setting finds counts as the person's choice: text may
-    be burned in for it. Forced or flagged ones never are.
+    be burned in for it. Forced or flagged ones never are, nor a forced
+    track the setting found where its language has no other.
+  - A session that replaces another on its copy finds the setting's
+    track again, over the audio it plays now, rather than keeping the
+    one shown (a choice for the work keeps it exactly).
   - The work's page (the subtitles that show), a download's usual
     subtitles (taken from it), and the Jellyfin-compatible API's
-    `DefaultSubtitleStreamIndex`, in listings and in `PlaybackInfo`,
-    follow the same rule.
+    `DefaultSubtitleStreamIndex` in `PlaybackInfo` follow the same rule.
+    An item's media sources in listings give only the person's (a choice,
+    or the setting's track): apps send it back as the track asked for.
   - A choice is kept by what the track is like (its language, title,
     forced, for the hearing impaired, its format), so it carries to the
     next episode and other copies: the track most like it plays, of its

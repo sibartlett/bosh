@@ -542,7 +542,8 @@ pub(crate) struct CopyInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     audio: Option<i64>,
     /// The subtitles that show unless others are asked for: the profile's
-    /// choice for the work, else the file's flags. Null for none.
+    /// choice for the work, else its subtitle setting, else the file's
+    /// flags. Null for none.
     subtitles: Option<i64>,
     /// Its files, in the order it plays them: for administrators only,
     /// and empty for everyone else.

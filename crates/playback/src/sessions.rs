@@ -19,8 +19,8 @@
 //! Automatic on.
 //!
 //! Its subtitles (playback.md#subtitles) are the ones asked for, else the
-//! profile's choice for the show or movie, else what the file's flags
-//! show; a choice asked for is kept as the profile's. A session that
+//! profile's choice for the show or movie, else its subtitle setting,
+//! else what the file's flags show; a choice asked for is kept as the profile's. A session that
 //! replaces another on the same copy keeps its track exactly. Text subtitles
 //! beside the stream come from the transcoder as WebVTT, at the session's
 //! address too (`subtitles.vtt`).
@@ -588,7 +588,8 @@ impl Default for PlayLimits {
 /// The subtitles a play request asks for (playback.md#asking-to-play).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SubtitlesAsked {
-    /// None named: the profile's choice, else what the file's flags show.
+    /// None named: the profile's choice, else its subtitle setting, else
+    /// what the file's flags show.
     #[default]
     Unasked,
     /// None.
@@ -1875,10 +1876,12 @@ impl Playback {
 
     /// What the session a request replaces had on its copy, when the
     /// request names no subtitles and the profile hasn't chosen Off: the
-    /// subtitles it was asked for by name, else the track it showed. On
-    /// that copy they show again, rather than another track as like the
-    /// choice (two untitled English SubRip tracks); another copy gets the
-    /// one most like the choice. A session kept while another of the work
+    /// subtitles it was asked for by name, else the track it showed for
+    /// the profile's choice. On that copy they show again, rather than
+    /// another track as like the choice (two untitled English SubRip
+    /// tracks); another copy gets the one most like the choice. A track
+    /// the setting or the file's flags found is found again, over the
+    /// audio now asked for. A session kept while another of the work
     /// gets ready gave its place to that one, whose track it is (the person
     /// may just have picked it).
     fn replaced_subtitles(&self, who: Who, request: &PlayRequest, wanted: &Wanted) -> Option<Replaced> {
@@ -1896,7 +1899,8 @@ impl Playback {
         let had = match replaced.subtitles_asked {
             Some(Some(track)) => Wanted::Track(track),
             Some(None) => Wanted::Off,
-            None => Wanted::Track(replaced.subtitles.as_ref()?.track),
+            None if matches!(wanted, Wanted::Like(_)) => Wanted::Track(replaced.subtitles.as_ref()?.track),
+            None => return None,
         };
         Some(Replaced { copy: replaced.copy, had, asked: replaced.subtitles_asked })
     }

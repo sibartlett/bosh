@@ -28138,7 +28138,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "The subtitles that show unless others are asked for: the profile's\nchoice for the work, else the file's flags. Null for none."
+            "description": "The subtitles that show unless others are asked for: the profile's\nchoice for the work, else its subtitle setting, else the file's\nflags. Null for none."
           },
           "video_codec": {
             "type": [

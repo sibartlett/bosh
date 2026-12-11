@@ -544,9 +544,11 @@ slow on an Apple TV.
   the track `SubtitleStreamIndex` names (`-1`, none; left out, the
   server's choice, given back as `DefaultSubtitleStreamIndex`) shows as
   playback decides for the profile's `SubtitleProfiles`. An item's media
-  sources give the same choice as their `DefaultSubtitleStreamIndex`:
-  the profile's for the work, else its subtitle setting, else the file's
-  flags, as `DefaultAudioStreamIndex` gives the audio. Each track's
+  sources give the person's as their `DefaultSubtitleStreamIndex`: the
+  profile's for the work, else the track its subtitle setting finds, as
+  `DefaultAudioStreamIndex` gives the audio. A forced or flagged track
+  isn't given there: apps send it back as asked for, which would make it
+  a choice. Each track's
   `DeliveryMethod` says how it comes: the one that shows `Embed` (from the
   file played as it is), `External` (beside the stream, as WebVTT at its
   `DeliveryUrl`, `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/0/Stream.vtt`,

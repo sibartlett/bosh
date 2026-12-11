@@ -123,8 +123,9 @@ pub fn chosen<'a>(media: &'a MediaInfo, wanted: &Wanted, audio_language: Option<
             if !shows(setting, audio_language) {
                 return forced_in(media, audio_language?).map(flags);
             }
+            // A forced track is the file's, never drawn in for the setting.
             of_language(media, setting.language.as_deref())
-                .map(theirs)
+                .map(|track| Chosen { track, theirs: !track.forced })
                 .or_else(|| by_flags(media, audio_language).map(flags))
         }
     }
@@ -146,13 +147,13 @@ fn shows(setting: &SubtitlesWanted, audio_language: Option<&str>) -> bool {
 
 /// The track of `wanted`'s language for the whole film, as a setting asks:
 /// not forced before forced; the closest to the tag by RFC 4647 lookup;
-/// not for the hearing impaired; text over pictures; the default; the
-/// first. None for no language.
+/// text over pictures, which may not show; not for the hearing impaired;
+/// the default; the first. None for no language.
 fn of_language<'a>(media: &'a MediaInfo, wanted: Option<&str>) -> Option<&'a MediaStream> {
     let wanted = crate::language::tag(wanted?)?;
     tracks(media)
         .filter_map(|t| Some((t, crate::language::closeness(Some(&wanted), t.language.as_deref())?)))
-        .max_by_key(|(t, close)| (!t.forced, *close, !is_hearing_impaired(t), is_text(t), t.default, -t.index))
+        .max_by_key(|(t, close)| (!t.forced, *close, is_text(t), !is_hearing_impaired(t), t.default, -t.index))
         .map(|(t, _)| t)
 }
 
@@ -300,6 +301,17 @@ mod tests {
         assert!(super::chosen(&m, &setting(always, "en", "en"), Some("eng")).unwrap().theirs);
         assert!(!super::chosen(&m, &setting(off, "en", "en"), Some("jpn")).unwrap().theirs);
         assert!(!super::chosen(&flagged, &setting(always, "de", "de"), Some("jpn")).unwrap().theirs);
+        // The setting's language has only a forced track: it shows, but as the file's.
+        let mut forced_german = subtitle(7, "subrip", "ger");
+        forced_german.forced = true;
+        let only_forced = media(vec![forced_german]);
+        let found = super::chosen(&only_forced, &setting(always, "de", "de"), Some("deu")).unwrap();
+        assert_eq!((found.track.index, found.theirs), (7, false));
+        // Text that shows before pictures that may not, though it's for the hearing impaired.
+        let mut sdh_text = subtitle(8, "subrip", "eng");
+        sdh_text.title = Some("SDH".into());
+        let pgs = media(vec![subtitle(9, "hdmv_pgs_subtitle", "eng"), sdh_text]);
+        assert_eq!(chosen(&pgs, &setting(always, "en", "en"), Some("eng")), Some(8));
     }
 
     #[test]

@@ -2985,6 +2985,17 @@ async fn with_no_choice_for_the_work_the_profiles_subtitle_setting_chooses() {
     sam_watches_in(&s, "en", "always", Some("de")).await;
     assert_eq!(shown(&s).await, None, "no German: the file's flags, which mark none");
 
+    // A session replaced on its copy finds the setting's track again,
+    // rather than keeping the one it showed (picked over other audio).
+    sam_watches_in(&s, "fr", "foreign", Some("en")).await;
+    s.later(1);
+    let before = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(before.subtitles.map(|t| t.track), Some(2));
+    sam_watches_in(&s, "en", "foreign", None).await;
+    let again = PlayRequest { copy: Some(before.copy), replaces: Some(before.session), ..s.request(shows_webvtt()) };
+    s.later(1);
+    assert_eq!(s.playback.play(sam_on(TV), again).await.unwrap().subtitles, None, "English is Sam's now");
+
     // A choice for the work still wins.
     sam_watches_in(&s, "en", "always", None).await;
     let off = PlayRequest { subtitles: SubtitlesAsked::Off, choose_subtitles: true, ..s.request(shows_webvtt()) };

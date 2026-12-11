@@ -67,6 +67,7 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String]) -> 
     crate::sidecars::join(&mut media, &part.subtitles);
     let video = media.video();
     let (audio_plays, shown) = defaults(&media, wanted, audio_languages);
+    let shown = shown.map(|c| c.track);
     Offer {
         width: video.and_then(|v| v.width).or(part.width),
         height: video.and_then(|v| v.height).or(part.height),
@@ -83,15 +84,15 @@ pub fn offer(copy: &CopyToPlay, wanted: &Wanted, audio_languages: &[String]) -> 
 /// The audio that plays and the subtitles that show unless others are
 /// asked for, whatever the device: the audio of `audio_languages`
 /// ([`crate::decide::audio_plays`]), and the subtitles `wanted` finds over
-/// it ([`subtitles::choose`]).
+/// it, and whose choice they are ([`subtitles::chosen`]).
 pub fn defaults<'a>(
     media: &'a MediaInfo,
     wanted: &Wanted,
     audio_languages: &[String],
-) -> (Option<&'a MediaStream>, Option<&'a MediaStream>) {
+) -> (Option<&'a MediaStream>, Option<subtitles::Chosen<'a>>) {
     let audio = crate::decide::audio_plays(media, audio_languages);
     let language = audio.and_then(subtitles::language);
-    (audio, subtitles::choose(media, wanted, language.as_deref()))
+    (audio, subtitles::chosen(media, wanted, language.as_deref()))
 }
 
 fn audio_track(stream: &MediaStream) -> AudioTrack {
