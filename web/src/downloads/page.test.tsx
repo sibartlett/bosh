@@ -1,6 +1,6 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import * as api from "../api";
 import { forgetShellShown } from "../shell/Shell";
 import { serve, start, type Handler } from "../testing";
@@ -177,8 +177,15 @@ test("demo navigation opens on Other devices and stays current when switching ta
 });
 
 test("canceling another device's download goes through the API transport when leaving Downloads", async () => {
-  vi.spyOn(api, "usesServerTransport").mockReturnValue(false);
   const sent = signedIn(alexMe, { "DELETE /api/v1/conversions/x1": () => ({ status: 204 }) });
+  // The demo's transport, standing in for the server: the cancel must reach it.
+  const routed: string[] = [];
+  api.setApiTransport((input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    routed.push(`${request.method} ${new URL(request.url).pathname}`);
+    return globalThis.fetch(request);
+  });
+  onTestFinished(() => api.setApiTransport(undefined!));
   start("/downloads/other");
   const cancel = await screen.findByRole("button", { name: /Cancel Arrival for iPhone/ });
   expect(screen.queryByRole("heading", { name: "This browser can’t keep downloads" })).toBeNull();
@@ -187,7 +194,7 @@ test("canceling another device's download goes through the API transport when le
   expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
   const sidebar = within(screen.getByRole("navigation", { name: "Main navigation" }));
   await userEvent.click(sidebar.getByRole("link", { name: "Home" }));
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/conversions/x1")).toBe(true));
+  await waitFor(() => expect(routed).toContain("DELETE /api/v1/conversions/x1"));
 });
 
 test("devices whose names and last openings match are numbered, the same each time and listed in order, the time said once", async () => {

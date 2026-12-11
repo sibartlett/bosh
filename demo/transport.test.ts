@@ -100,6 +100,21 @@ test("Alex can schedule and cancel a guide airing and play the completed sample"
   expect(await playback.json()).toMatchObject({ copy: sample.copy, url: "/demo/media/llama-drama-720p.mp4" });
 });
 
+test("the sample series' airing is always one still to come", async () => {
+  const fetch = transport(createDemoClock());
+  const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;
+  const [first] = await schedule();
+  expect(first.start).toBeGreaterThan(Date.now());
+  setSystemTime(new Date(first.stop + 60_000));
+  try {
+    const [next] = await schedule();
+    expect(next.start).toBeGreaterThan(first.stop);
+    expect(next.rule).toBe(first.rule);
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("a playlist can be made and reordered, and its queue follows playback", async () => {
   const fetch = transport();
   const get = async (path: string) => (await fetch(url(path))).json();
@@ -133,6 +148,14 @@ test("a playlist can be made and reordered, and its queue follows playback", asy
 
   const seed = await play({ work: "coffee-run", from: { kind: "playlist", id: "demo-animation", at: 0 } });
   expect((await get(`/playback/${seed.session}/queue`)).source.next[0].work).toBe("wing-it");
+
+  // Up next saved without a name is named for today, numbered when made again; an empty Up next isn't saved.
+  const seeded = `/playback/${seed.session}/queue`;
+  expect((await send(`${seeded}/playlist`, "POST")).status).toBe(422);
+  await send(seeded, "POST", { works: ["sintel", "charge"] });
+  const today = new Date().toLocaleDateString("en-US", { weekday: "long" });
+  expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe(`Up next, ${today}`);
+  expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe(`Up next, ${today} 2`);
 });
 
 test("Maya's birthday limits browsing and playback without exposing the birthday to Maya", async () => {

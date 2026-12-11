@@ -106,7 +106,7 @@ export function createTransport(
   };
   let { data, views } = rebuild();
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
-  const recording = demoRecordings(clock.startedAt, live.programmes, assets["llama-drama"]?.duration ?? 0);
+  const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, DemoQueue>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
@@ -217,7 +217,14 @@ export function createTransport(
   /** A request's JSON object body (none reads as `{}`), or the answer refusing it. */
   async function readObject(request: Request): Promise<Record<string, unknown> | Response> {
     const viewer = profile;
-    const body: unknown = request.body ? await request.json().catch(() => undefined) : {};
+    // Read as text: Firefox has no `Request.body` to tell an empty body by.
+    const text = await request.text().catch(() => undefined);
+    let body: unknown;
+    try {
+      body = text ? JSON.parse(text) : text === "" ? {} : undefined;
+    } catch {
+      body = undefined;
+    }
     // The profile was switched while the body was read: the request was meant for the one before.
     if (profile !== viewer) return unavailable();
     return isObject(body) ? body : badRequest("The body isn't a JSON object.");
@@ -262,6 +269,11 @@ export function createTransport(
         if (session === "demo-activity-session") return unavailable();
         if (method === "POST" && queue[2] === "playlist" && !queue[3]) {
           const works = found.next.map(({ work }) => work);
+          if (!works.length)
+            return json(
+              { code: "invalid", message: "Up next is empty.", details: { fields: { works: "Up next is empty." } } },
+              { status: 422 },
+            );
           return createPlaylist(lists(), body.title, works, data, () => save(state, profile));
         }
         const answer = changeQueue(found, queue, method, body, autoplaying(), queueEntry);
