@@ -512,11 +512,12 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   with `progress` alone each time its place moves; a client asks again
   for that at most every half minute, the last one after the wait.
   A client asks for Home again on `work_changed`.
-- When a collection on Home or on a library's home has works added,
-  taken out or moved (from any client, a tool or a move from Plex), those
-  who see its library get `home_changed`, with
-  the `library`; when Home's rows are arranged, everyone gets it, without
-  one. At most one is sent every 10 seconds for each library, and for
+- When a collection on Home or on a library's home changes (works added,
+  taken out or moved, its title or rule, or it's deleted) or a library's
+  rows are arranged, from any client, a tool or a move from Plex, those
+  who see the library get `home_changed`, with the `library`; when Home's
+  rows are arranged, or changes were too many to tell one by one,
+  everyone gets it, without one. At most one is sent every 10 seconds for each library, and for
   Home's rows: changes meanwhile are told by one more once that's passed
   ([catalog.md](catalog.md#rows-and-changes)). Clients ask for Home, and
   that library's home, again.

@@ -248,8 +248,9 @@ pub async fn rematch_with(
 /// fetched, just before anything is written (as limits are told of a
 /// rating about to change, accounts.md#limits), and giving back what it
 /// gave beside the outcome: `None` when it wasn't called, as nothing was to
-/// be written. It's given back when the fix fails too, as what was written
-/// before the failure (a show, say, its seasons not) stays written.
+/// be written. It's given back when the fix fails too, for what plays to be
+/// checked all the same; a failed write (a show with its seasons, as one)
+/// leaves the work as it was.
 pub async fn rematch_telling<T: Send>(
     catalog: &Catalog,
     connections: &Connections,

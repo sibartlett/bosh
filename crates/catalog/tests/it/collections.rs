@@ -347,8 +347,9 @@ async fn a_manual_collection_keeps_its_order() {
     assert_eq!(f.catalog.collections_of_work(&all, up).await.unwrap(), vec![late.id]);
 }
 
-/// A row's works changing, however it's changed, tells its library's
-/// listeners; a collection on no row tells no one.
+/// A row changing, however it's changed, tells its library's listeners,
+/// and Home's rows arranged tell everyone's; a collection on no row tells
+/// no one.
 #[tokio::test]
 async fn a_rows_works_changing_is_told() {
     let (f, [inception, heat, up, _]) = movies().await;
@@ -369,9 +370,19 @@ async fn a_rows_works_changing_is_told() {
     f.catalog.add_to_collection(row.id, &[inception], None).await.unwrap();
     f.catalog.add_to_collection(row.id, &[inception], None).await.unwrap();
     f.catalog.move_in_collection(row.id, inception, MoveTo::Index(0)).await.unwrap().unwrap();
+    // Moved where it is, in its own order already: nothing changes.
+    f.catalog.move_in_collection(row.id, inception, MoveTo::Index(0)).await.unwrap().unwrap();
     f.catalog.remove_from_collection(row.id, &[heat], None).await.unwrap();
-    let libraries: Vec<Uuid> = std::iter::from_fn(|| told.try_recv().ok()).collect();
-    assert_eq!(libraries, [MOVIES; 3], "added, moved and taken out; adding what's there changes nothing");
+    let renamed = CollectionChange { title: Some("Still on Home".into()), ..CollectionChange::default() };
+    f.catalog.change_collection(row.id, renamed).await.unwrap().unwrap();
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[off.id]).await.unwrap());
+    assert!(f.catalog.remove_collection(row.id).await.unwrap());
+    assert!(f.catalog.set_rows(RowPlace::Home, &[]).await.unwrap());
+    let told: Vec<Option<Uuid>> = std::iter::from_fn(|| told.try_recv().ok()).collect();
+    // Added, moved, taken out, renamed, a library's rows arranged, a row
+    // deleted, and Home's rows arranged; adding what's there changes
+    // nothing.
+    assert_eq!(told, [Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), None]);
 }
 
 #[tokio::test]

@@ -1140,16 +1140,19 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
     }
 }
 
-/// Tells the event stream of each library whose rows' collections changed
-/// (`home_changed`), however they were changed: the web client, a tool
-/// through the Jellyfin-compatible API, or a move from Plex.
-async fn send_rows_changes(mut changes: tokio::sync::broadcast::Receiver<uuid::Uuid>, hub: api::Hub) {
+/// Tells the event stream of rows changed (`home_changed`), however they
+/// were changed: the web client, a tool through the Jellyfin-compatible
+/// API, or a move from Plex.
+async fn send_rows_changes(mut changes: tokio::sync::broadcast::Receiver<Option<uuid::Uuid>>, hub: api::Hub) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
         match changes.recv().await {
-            Ok(library) => hub.home_changed(Some(library)),
-            // Missed in a burst: those it would tell ask for Home next time.
-            Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} changes to Home's rows weren't sent"),
+            Ok(rows) => hub.home_changed(rows),
+            // Missed in a burst: everyone asks for every home again.
+            Err(RecvError::Lagged(missed)) => {
+                tracing::warn!("{missed} changes to rows were told as one");
+                hub.home_changed(None);
+            }
             Err(RecvError::Closed) => return,
         }
     }

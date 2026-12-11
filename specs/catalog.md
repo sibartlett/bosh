@@ -1258,8 +1258,9 @@ From Pley's rules:
   (`work_changed` for the profile's progress and marks, `works_changed` and
   `library_changed` for new arrivals and collections edited), rather than
   polling, and on `home_changed`: a collection on Home or a library's
-  home had works added, taken out or moved, sent to those who see its
-  library, or Home's rows were arranged, sent to everyone; at most once
+  home changed (works added, taken out or moved, its title or rule, or
+  it went), or that library's rows were arranged, sent to those who see
+  the library; or Home's rows were arranged, sent to everyone; at most once
   every 10 seconds for each library, and for Home's rows
   ([api.md](api.md#events)). However the works changed (the web client, a
   tool through the Jellyfin-compatible API, a move from Plex), the

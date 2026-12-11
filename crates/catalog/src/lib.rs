@@ -281,9 +281,8 @@ pub struct Catalog {
     pub(crate) db: Db,
     /// Each change to a profile's data on a work, for the event stream.
     pub(crate) changes: tokio::sync::broadcast::Sender<PeopleChange>,
-    /// Each library whose rows' collections had works added, taken out or
-    /// moved, for the event stream ([`Catalog::rows_changes`]).
-    pub(crate) rows: tokio::sync::broadcast::Sender<Uuid>,
+    /// Each change to rows, for the event stream ([`Catalog::rows_changes`]).
+    pub(crate) rows: tokio::sync::broadcast::Sender<Option<Uuid>>,
     /// Each library's collections' cover works, kept a minute
     /// (catalog.md#a-collections-cover).
     pub(crate) cover_picks: std::sync::Arc<covers::Picks>,

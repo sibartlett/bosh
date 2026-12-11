@@ -667,6 +667,7 @@ impl Catalog {
             }
         }
         tx.commit().await?;
+        self.rows_changed(Some(library));
         Ok(true)
     }
 
@@ -731,6 +732,7 @@ impl Catalog {
                 .await?;
         }
         tx.commit().await?;
+        self.rows_changed(Some(library));
         Ok(Some(true))
     }
 
@@ -933,13 +935,17 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // What a row shows: its title, its works and their order.
+        let row = if changed { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         self.collection(id).await
     }
 
     /// Deletes a collection; its works stay. Whether it was there.
     pub async fn remove_collection(&self, id: Uuid) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
+        let row = row_of(&mut tx, id).await?;
         let removed =
             sqlx::query!("DELETE FROM collections WHERE id = ?1", id).execute(&mut *tx).await?.rows_affected();
         if removed > 0 {
@@ -949,6 +955,7 @@ impl Catalog {
             next_seq(&mut tx).await?;
         }
         tx.commit().await?;
+        self.rows_changed(row.map(Some));
         Ok(removed > 0)
     }
 
@@ -1010,7 +1017,7 @@ impl Catalog {
         }
         let row = if added > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
-        self.rows_changed(row);
+        self.rows_changed(row.map(Some));
         Ok(Some(added))
     }
 
@@ -1076,7 +1083,7 @@ impl Catalog {
         }
         let row = if removed > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
-        self.rows_changed(row);
+        self.rows_changed(row.map(Some));
         Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
     }
 
@@ -1146,25 +1153,27 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // Its order may change though the work stays: it lists in its own now.
-        let row = row_of(&mut tx, id).await?;
+        // Its order changes when the work moved, or when it listed in another.
+        let row = if changed || found.sort != "custom" { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
-        self.rows_changed(row);
+        self.rows_changed(row.map(Some));
         Ok(Some(()))
     }
 
-    /// Each library whose collections on Home or its library's home had
-    /// works added, taken out or moved, from now on: Home's rows changed for
-    /// those who see it (catalog.md#rows-and-changes), however the change
-    /// was made.
-    pub fn rows_changes(&self) -> tokio::sync::broadcast::Receiver<Uuid> {
+    /// Each change to rows from now on, however it was made
+    /// (catalog.md#rows-and-changes): `Some(library)` when a collection on
+    /// Home or that library's home changed (its works, their order, its
+    /// title or rule; or it went), or that library's rows were arranged;
+    /// `None` when Home's were.
+    pub fn rows_changes(&self) -> tokio::sync::broadcast::Receiver<Option<Uuid>> {
         self.rows.subscribe()
     }
 
-    fn rows_changed(&self, library: Option<Uuid>) {
-        if let Some(library) = library {
+    /// Tells of rows changed, when `rows` names some: [`Catalog::rows_changes`].
+    fn rows_changed(&self, rows: Option<Option<Uuid>>) {
+        if let Some(rows) = rows {
             // No one listening (a tool, a test) is nothing to tell.
-            let _ = self.rows.send(library);
+            let _ = self.rows.send(rows);
         }
     }
 

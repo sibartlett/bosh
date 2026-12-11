@@ -138,8 +138,7 @@ impl<'a> RatingsTold<'a> {
         Self { moving_in, library, written: std::sync::atomic::AtomicBool::new(false) }
     }
 
-    /// A rating, a field beside it or a label was written (or, for a
-    /// rating's country, is about to be).
+    /// A rating, a field beside it, its country or a label was written.
     fn writing(&self) {
         self.written.store(true, std::sync::atomic::Ordering::Relaxed);
     }
