@@ -418,7 +418,7 @@ catalog's `shows.rs`):
 - **Identity**: a show is found by its ids (kind `show`), else by a show
   with files in the same show folder of the same location whose ids
   don't clash (where two have, the one with files in the file's own
-  folder (without its season folders) first, when that's a folder in the
+  folder (without the season folders at its end) first, when that's a folder in the
   show folder, then the one with the most), else, for a folder without ids, by a show of the same
   title (case folded) and year in the library that has no ids yet; else
   it's a new show. An episode is found by its season and number (one
@@ -733,8 +733,8 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
   the work was searched for as, to be decided again; one kept before
-  that was, takes it at start from its NFO's title and year, else its
-  first file's name, and is decided again if settled by the year, votes,
+  that was, takes it at start: its title and its year each from its
+  NFO where that gave it, else from its first file's name, and is decided again if settled by the year, votes,
   popularity or order. Decided again, the movie it's matched to has its
   runtime asked for whenever it's tied, however many are, and is taken
   over by another whenever the runtime rules it out.

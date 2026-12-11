@@ -804,29 +804,28 @@ impl Catalog {
             .filter(|row| nfo_of(&row.sidecars).is_some_and(|nfo| nfo.said || nfo.locked))
             .map(|row| (row.work, row.file))
             .collect();
-        let removed = sqlx::query!(
-            "DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
+        let gone: HashSet<Uuid> = sqlx::query_scalar!(
+            r#"DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
                      SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
                      JOIN files g ON g.id = q.file_id
-                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))",
+                     WHERE p.file_id = files.id AND (g.missing_since IS NULL OR g.missing_since > ?2))
+               RETURNING id AS "id!: Uuid""#,
             location,
             before
         )
-        .execute(&mut *tx)
+        .fetch_all(&mut *tx)
         .await?
-        .rows_affected();
+        .into_iter()
+        .collect();
+        let removed = u64::try_from(gone.len()).unwrap_or(u64::MAX);
         if removed > 0 {
             let seq = next_seq(&mut tx).await?;
-            let mut forgotten: Vec<Uuid> = Vec::new();
-            for &(work, file) in &gave {
-                let gone =
-                    sqlx::query_scalar!(r#"SELECT NOT EXISTS (SELECT 1 FROM files WHERE id = ?1) AS "x!: bool""#, file)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                if gone && !forgotten.contains(&work) {
-                    forgotten.push(work);
-                    crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
-                }
+            let mut forgotten: Vec<Uuid> =
+                gave.into_iter().filter(|(_, file)| gone.contains(file)).map(|(work, _)| work).collect();
+            forgotten.sort_unstable();
+            forgotten.dedup();
+            for work in forgotten {
+                crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
             }
         }
         for work in works {

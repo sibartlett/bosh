@@ -38,7 +38,7 @@ pub struct EpisodeName {
     /// isn't in one (a flat folder of episodes).
     pub show_folder: String,
     /// The file's own folder, from the location's root, without the season
-    /// folders it's in, when that's deeper than the show folder
+    /// folders at its end, when that's deeper than the show folder
     /// (`Doctor Who/Torchwood` for `Doctor Who/Torchwood/Season 1/…`):
     /// another show's files may be kept there. Empty otherwise.
     pub folder: String,

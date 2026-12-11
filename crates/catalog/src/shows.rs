@@ -36,7 +36,7 @@ pub struct EpisodeGuess {
     /// file beside another in it is of the same show.
     pub show_folder: String,
     /// The file's own folder in the location, without the season folders
-    /// it's in, when that's deeper than the show folder: where two shows
+    /// at its end, when that's deeper than the show folder: where two shows
     /// have files in the show folder, the one with files in it is the
     /// file's. Empty otherwise.
     pub folder: String,

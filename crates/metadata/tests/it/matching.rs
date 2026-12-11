@@ -490,6 +490,32 @@ async fn a_close_call_kept_before_what_was_searched_for_is_decided_again() {
     assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"), "the short film, by its runtime");
 }
 
+#[tokio::test]
+async fn an_old_close_calls_title_and_year_each_come_from_where_they_came() {
+    let s = setup().await;
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE);
+    assert_eq!(s.run().await.matched, 1);
+    // Its title from an NFO, its year from the match: as kept before.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE match_close_calls SET asked_title = NULL, asked_year = NULL, revisit = 0")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE works SET field_sources = json_set(field_sources, '$.title', 'local') WHERE id = ?1")
+        .bind(wish)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let names = |_: &str| catalog::Named { title: "Wish (file)".to_owned(), year: Some(2021) };
+    assert_eq!(s.catalog.ask_old_close_calls(&names, |_| true).await.unwrap(), 1);
+    let asked: (String, Option<i64>) =
+        sqlx::query_as("SELECT asked_title, asked_year FROM match_close_calls").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(asked, ("Wish".to_owned(), Some(2021)), "the NFO's title, the name's year");
+}
+
 /// Gives the work's copies a duration, as the probe would.
 async fn probed(s: &Setup, work: Uuid, minutes: i64) {
     let mut tx = s.db.write().await.unwrap();
