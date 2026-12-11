@@ -922,7 +922,7 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     those customers home too: the server can't tell that /64 from a
     home's.
   - In a container's bridge network (Docker without the host's network,
-    its own addresses all in Docker's pools: 172.16.0.0/12, or
+    its own addresses all in Docker's default pools: 172.16.0.0/12, or
     192.168.0.0/16 in networks of /20 or wider, as Docker cuts it for the
     networks it makes, a narrower 192.168 network being a home's that a
     container joined (macvlan); or Podman's, 10.88.0.0/16 and 10.89.0.0/16),

@@ -83,22 +83,17 @@ impl Home {
         let mut bridges = Vec::new();
         for interface in interfaces.iter().filter(|i| !i.is_loopback()) {
             own.push(interface.ip());
-            let found = match &interface.addr {
+            let subnet = match &interface.addr {
                 if_addrs::IfAddr::V4(v4) => {
                     own_v4.push((v4.ip, prefix_v4(v4.netmask)));
-                    subnet_v4(v4.ip, v4.netmask).into_iter().collect()
+                    subnet_v4(v4.ip, v4.netmask)
                 }
                 if_addrs::IfAddr::V6(v6) => {
                     let prefix = prefix_v6(v6.netmask);
-                    let on_link = on_link_of(v6.ip, prefix, &interface.name, &routes);
-                    let subnet = subnet_v6(v6.ip, prefix);
-                    subnet.into_iter().chain(on_link).collect::<Vec<_>>()
+                    on_link_of(v6.ip, prefix, &interface.name, &routes).or_else(|| subnet_v6(v6.ip, prefix))
                 }
             };
-            for subnet in found {
-                if subnets.contains(&subnet) {
-                    continue;
-                }
+            if let Some(subnet) = subnet {
                 if is_bridge(&interface.name) {
                     bridges.push(subnet);
                 }
@@ -180,8 +175,11 @@ fn on_link_v6(table: &str) -> Vec<OnLink> {
 fn on_link_of(ip: Ipv6Addr, prefix: u8, interface: &str, routes: &[OnLink]) -> Option<Subnet> {
     routes
         .iter()
-        .filter(|route| route.interface == interface && (48..prefix).contains(&route.prefix))
-        .filter(|route| Subnet { address: IpAddr::V6(route.network), prefix: route.prefix }.contains(IpAddr::V6(ip)))
+        .filter(|route| {
+            route.interface == interface
+                && route.prefix < prefix
+                && Subnet { address: IpAddr::V6(route.network), prefix: route.prefix }.contains(IpAddr::V6(ip))
+        })
         .map(|route| route.prefix)
         .max()
         .and_then(|prefix| subnet_v6(ip, prefix))
@@ -199,8 +197,9 @@ fn is_bridge(name: &str) -> bool {
 }
 
 /// Whether `own` (not loopback, each with its prefix) are all a bridge
-/// network's, as a container's are: Docker's, from its pools (172.16.0.0/12,
-/// and 192.168.0.0/16 cut into /20s, which a network it makes may take), or,
+/// network's, as a container's are: Docker's, from its default pools
+/// (172.16.0.0/12, and 192.168.0.0/16 cut into /20s, which a network it
+/// makes may take; pools an owner moves elsewhere aren't known), or,
 /// in Podman, its own (10.88.0.0/16, and 10.89.0.0/16 for networks it
 /// makes). A 192.168 network narrower than /20 is a home's, as a container
 /// on the home's network (macvlan) has.
@@ -384,8 +383,11 @@ mod tests {
         assert!(bridged_check());
     }
 
+    fn at(a: &str, prefix: u8) -> (Ipv4Addr, u8) {
+        (a.parse().unwrap(), prefix)
+    }
+
     fn bridged_check() -> bool {
-        let at = |a: &str, prefix: u8| (a.parse::<Ipv4Addr>().unwrap(), prefix);
         bridged(&[at("172.17.0.2", 16)], false)
             && bridged(&[at("10.88.0.5", 16)], true)
             && !bridged(&[at("10.88.0.5", 16)], false)
@@ -394,7 +396,6 @@ mod tests {
 
     #[test]
     fn a_docker_network_from_its_192_168_pool_is_a_bridge_a_home_network_there_isnt() {
-        let at = |a: &str, prefix: u8| (a.parse::<Ipv4Addr>().unwrap(), prefix);
         assert!(bridged(&[at("192.168.16.2", 20)], false), "a network Docker made");
         assert!(bridged(&[at("172.18.0.2", 16), at("192.168.32.2", 20)], false), "two of them");
         assert!(!bridged(&[at("192.168.1.40", 24)], false), "the home's, by macvlan");
@@ -405,7 +406,7 @@ mod tests {
     fn on_link_routes_are_read_from_the_routing_table() {
         // `/proc/net/ipv6_route`: a router's /64 on eth0, the default
         // route through it, a VPN's route to another site, a rejected one,
-        // a link-local one and the server's own /128.
+        // a link-local one and the server's own /128 (a local one).
         let table = "\
 20010db8000100000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0
 00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000002 00000000 00000003     eth0
@@ -420,8 +421,19 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         assert_eq!(on("2001:db8:2::"), Some(64), "the VPN's, on its own interface");
         assert_eq!(on("::"), None, "through a gateway");
         assert_eq!(on("2001:db8:3::"), None, "rejected");
+        assert_eq!(on("2001:db8:1::10"), Some(128), "the server's own, which no address is narrower than");
+        assert_eq!(on("fe80::"), Some(64), "kept, though no address takes it");
         assert_eq!(on_link_v6("garbage\n\n"), Vec::new());
+    }
 
+    #[test]
+    fn a_dhcpv6_address_takes_the_on_link_network_holding_it_on_its_interface() {
+        let route = |network: &str, prefix: u8, interface: &str| OnLink {
+            interface: interface.to_owned(),
+            network: network.parse().unwrap(),
+            prefix,
+        };
+        let routes = [route("2001:db8:1::", 64, "eth0"), route("2001:db8:2::", 64, "wg0"), route("fe80::", 64, "eth0")];
         let dhcp = "2001:db8:1::10".parse().unwrap();
         let held = |interface: &str| on_link_of(dhcp, 128, interface, &routes).map(|s| s.prefix);
         assert_eq!(held("eth0"), Some(64), "DHCPv6's /128 takes the router's /64");
@@ -429,10 +441,7 @@ fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000
         assert_eq!(on_link_of(dhcp, 64, "eth0", &routes), None, "no wider than the address's own");
         assert_eq!(on_link_of("2001:db8:9::10".parse().unwrap(), 128, "eth0", &routes), None, "not its network");
         assert_eq!(on_link_of("fe80::10".parse().unwrap(), 128, "eth0", &routes), None, "link-local");
-        let wide = on_link_v6(
-            "20010db8000000000000000000000000 20 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001     eth0",
-        );
-        assert_eq!(on_link_of(dhcp, 128, "eth0", &wide), None, "wider than a site");
+        assert_eq!(on_link_of(dhcp, 128, "eth0", &[route("2001:db8::", 32, "eth0")]), None, "wider than a site");
     }
 
     #[test]
