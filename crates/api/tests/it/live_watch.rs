@@ -275,13 +275,8 @@ async fn a_stream_read_twice_stays_watched_while_either_is_read() {
         assert_eq!(status, StatusCode::CREATED, "{watching}");
         let (session, stream) = (&watching["session"], watching["stream"].as_str().unwrap());
         let (first, second) = (s.read(stream).await, s.read(stream).await);
-        let mut kept = if keep_first {
-            drop(second);
-            first
-        } else {
-            drop(first);
-            second
-        };
+        let (mut kept, other) = if keep_first { (first, second) } else { (second, first) };
+        drop(other);
         assert!(s.read_now("sam", session).await, "keep_first: {keep_first}");
         assert!(kept.frame().await.unwrap().unwrap().is_data());
         drop(kept);

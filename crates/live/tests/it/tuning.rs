@@ -761,13 +761,8 @@ async fn a_stream_read_twice_stays_watched_while_either_is_read() {
         let mut first = s.tuning.stream(&watching.key, None).unwrap();
         let mut second = s.tuning.stream(&watching.key, None).unwrap();
         assert!(first.next().await.is_some() && second.next().await.is_some());
-        let mut kept = if keep_first {
-            drop(second);
-            first
-        } else {
-            drop(first);
-            second
-        };
+        let (mut kept, other) = if keep_first { (first, second) } else { (second, first) };
+        drop(other);
         // The read kept holds the session, and with it the connection,
         // with no report, long past when a quiet one ends.
         s.later(Duration::from_secs(60)).await;
