@@ -760,6 +760,20 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
         s.count("SELECT (SELECT COUNT(*) FROM moving_in_titles) + (SELECT COUNT(*) FROM moving_in_states)").await,
         0
     );
+
+    // Left, as when clearing it failed, it goes at the next start.
+    let run = s.moving_in.state().await.unwrap().run.unwrap().id;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO moving_in_titles (run_id, rating_key, section, kind, title) VALUES (?1, '1', '1', 'movie', 'x')",
+    )
+    .bind(run)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.moving_in.recover().await.unwrap();
+    assert_eq!(s.count("SELECT COUNT(*) FROM moving_in_titles").await, 0);
 }
 
 /// A protected Home user's PIN (moving-in.md#people-and-limits): one not
@@ -2244,6 +2258,27 @@ async fn a_failed_move_stopped_and_picked_up_goes_on() {
     let state = s.moving_in.state().await.unwrap();
     assert_ne!(state.state, MoveStateName::Stopped, "{state:?}");
     assert!(state.run.unwrap().why.is_none());
+}
+
+/// A move whose job can't be queued stops as failed, keeping the sign-in
+/// to start again with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_whose_job_cant_be_queued_stops_signed_in() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_move BEFORE INSERT ON jobs WHEN NEW.kind = 'moving_in.plex'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    assert!(s.moving_in.start(s.account, s.profile, without_sam()).await.is_err());
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+    assert!(state.signed_in, "the sign-in is kept");
 }
 
 /// At start, a move left running with no job to go on with it stops, as
