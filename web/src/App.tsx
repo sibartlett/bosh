@@ -340,10 +340,11 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
  * the browser's.
  */
 function languageOf(me: Me): Language {
-  // Left out while they couldn't be read: the one shown stays. The
-  // server's alone unknown: on to the rest, as the server goes.
-  if (me.profile.language === undefined) return currentLanguage();
-  return shownLanguage(me.profile.language ?? me.server?.language, me.profile.interface_language);
+  // Left out while it couldn't be read (its own, or the server's it
+  // follows): the one shown stays, as the server's words follow that.
+  const own = me.profile.language === null ? me.server?.language : me.profile.language;
+  if (own === undefined) return currentLanguage();
+  return shownLanguage(own, me.profile.interface_language);
 }
 
 /**

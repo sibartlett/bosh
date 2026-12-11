@@ -59,7 +59,6 @@
     "interface": "Show Bosh in",
     "browsers": "This browser's ({{named}})",
     "shownIn": "Bosh is shown in",
-    "onlyHint": "Bosh isn't in {{language}} yet: this is its only language so far.",
     "interfaceHint": "Bosh isn't in {{language}} yet.",
     "audio": "Audio",
     "audioHint": "Else the file's own.",

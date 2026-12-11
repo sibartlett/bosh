@@ -312,7 +312,7 @@ test("your language names what it is, and audio's and subtitles' own follow it",
   expect(screen.queryByLabelText("Show Bosh in")).toBeNull();
   const said = screen.getByRole("group", { name: "Bosh is shown in" });
   expect(within(said).getByText("English")).toBeTruthy();
-  expect(within(said).getByText("Bosh isn't in German yet: this is its only language so far.")).toBeTruthy();
+  expect(within(said).getByText("Bosh isn't in German yet.")).toBeTruthy();
 });
 
 test("Bosh is shown in the language chosen for it where it isn't in the profile's own", async () => {
@@ -326,6 +326,19 @@ test("Bosh is shown in the language chosen for it where it isn't in the profile'
   } finally {
     unship();
     await act(() => setLanguage("en"));
+  }
+});
+
+test("while the server's language, which the profile follows, is unknown, the language shown stays", async () => {
+  // A second catalog, for the test alone.
+  const unship = shipForTests("de");
+  try {
+    signedIn({}, { ...mainMe, profile: { ...mainMe.profile, language: null, interface_language: "de" } });
+    start("/account/profile");
+    await screen.findByLabelText("Your language");
+    expect(i18n.language).toBe("en");
+  } finally {
+    unship();
   }
 });
 

@@ -195,7 +195,7 @@
   const shownIn = (pr) => {
     const missing = namedHere[inEffect(pr)] ?? inEffect(pr);
     return shippedLanguages.length === 1
-      ? `<div class="field" role="group" aria-labelledby="ap-shown-in-l" aria-describedby="ap-shown-in-hint"><label id="ap-shown-in-l">Bosh is shown in</label><p class="ap-only">${shippedLanguages[0]}</p><p class="hint" id="ap-shown-in-hint">Bosh isn’t in ${missing} yet: this is its only language so far.</p></div>`
+      ? `<div class="field" role="group" aria-labelledby="ap-shown-in-l" aria-describedby="ap-shown-in-hint"><label id="ap-shown-in-l">Bosh is shown in</label><p class="ap-only">${shippedLanguages[0]}</p><p class="hint" id="ap-shown-in-hint">Bosh isn’t in ${missing} yet.</p></div>`
       : select(
           "ap-shown-in",
           "Show Bosh in",
