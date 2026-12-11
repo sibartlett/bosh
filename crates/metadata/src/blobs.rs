@@ -50,8 +50,8 @@ pub fn cache_control(tagged: bool) -> &'static str {
 /// as it's served (ops.md#restoring): the pictures that refer to it are
 /// fetched again. A repair of the server's own state, not a change anyone
 /// asked for, so a `GET` may make it. Answers whether it was recorded: one
-/// that wasn't (the database busy) is tried again at a request for it
-/// [`RETRY_AFTER`] later.
+/// that wasn't (the database busy) is tried again at
+/// a request for it [`RETRY_AFTER`] later.
 pub trait Repair: Send + Sync {
     fn missing<'a>(&'a self, hash: &'a str) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 }

@@ -34,6 +34,7 @@ struct Settings {
 /// [`ADDRESS_AT_MOST`] bytes. Never a file, nor a share.
 pub fn web_address(text: &str) -> Option<Url> {
     let text = text.trim();
+    // Too long already, it isn't parsed; parsed, it's measured as written.
     if text.len() > ADDRESS_AT_MOST {
         return None;
     }

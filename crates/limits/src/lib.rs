@@ -463,6 +463,13 @@ impl Default for Playing {
     }
 }
 
+impl Playing {
+    /// Its streams at once, as sessions count them.
+    pub fn streams_at_once(&self) -> usize {
+        usize::try_from(self.streams).unwrap_or(usize::MAX)
+    }
+}
+
 /// Whether an offline limit of `own` days plays longer than `top`'s
 /// (`None`: as long as they're kept).
 fn offline_past(own: Option<u32>, top: Option<u32>) -> bool {

@@ -83,6 +83,17 @@ impl LiveLimit {
     }
 }
 
+impl From<limits::Effective> for LiveLimit {
+    fn from(effective: limits::Effective) -> Self {
+        Self {
+            watch: effective.live.watch,
+            groups: effective.live.groups,
+            streams: effective.playing.streams_at_once(),
+            conversion: effective.playing.conversion,
+        }
+    }
+}
+
 /// A profile's Live TV limits: the profiles' limits, but in tests.
 pub trait LiveRules: Send + Sync + 'static {
     fn live_limit<'a>(&'a self, profile: Uuid, admin: bool) -> Pin<Box<dyn Future<Output = LiveLimit> + Send + 'a>>;
@@ -227,18 +238,11 @@ pub(crate) struct SeerRules(pub limits::Seer);
 impl LiveRules for SeerRules {
     fn live_limit<'a>(&'a self, profile: Uuid, admin: bool) -> Pin<Box<dyn Future<Output = LiveLimit> + Send + 'a>> {
         Box::pin(async move {
-            match self.0.effective(profile, admin).await {
-                Ok(effective) => LiveLimit {
-                    watch: effective.live.watch,
-                    groups: effective.live.groups,
-                    streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
-                    conversion: effective.playing.conversion,
-                },
-                Err(err) => {
-                    tracing::warn!("casting can't read a profile's limits: {err}");
-                    LiveLimit { watch: false, groups: Some(Vec::new()), streams: 0, conversion: false }
-                }
-            }
+            let effective = self.0.effective(profile, admin).await.unwrap_or_else(|err| {
+                tracing::warn!("casting can't read a profile's limits: {err}");
+                limits::Effective::closed()
+            });
+            LiveLimit::from(effective)
         })
     }
 }

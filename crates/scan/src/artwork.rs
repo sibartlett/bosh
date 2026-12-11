@@ -15,7 +15,6 @@ use futures_util::StreamExt;
 use metadata::Blobs;
 use metadata::picture::Format;
 use sources_api::{Entry, Source, SourceError};
-use uuid::Uuid;
 
 use crate::episodes;
 use crate::kinds::Kind;
@@ -335,65 +334,36 @@ async fn read_picture(source: &dyn Source, blobs: &Blobs, entry: &Entry) -> Resu
 pub struct BlobRepair {
     catalog: catalog::Catalog,
     jobs: jobs::Jobs,
-    /// What a repair recorded but couldn't queue: queued by the next.
-    /// (The catalog has forgotten the blob by then, so a report of it
-    /// again finds nothing to queue.)
-    owed: std::sync::Mutex<Owed>,
-}
-
-/// Jobs a recorded repair still needs.
-#[derive(Default)]
-struct Owed {
-    artwork: bool,
-    scans: HashSet<Uuid>,
 }
 
 impl BlobRepair {
     pub fn new(catalog: catalog::Catalog, jobs: jobs::Jobs) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self { catalog, jobs, owed: std::sync::Mutex::default() })
-    }
-
-    /// Queues what's owed, `missing`'s jobs with it: whether it all was.
-    /// What isn't stays owed.
-    async fn queue(&self, missing: catalog::BlobMissing) -> bool {
-        let Owed { artwork, scans } = {
-            let Ok(mut owed) = self.owed.lock() else { return false };
-            owed.artwork |= missing.works > 0;
-            owed.scans.extend(missing.to_scan);
-            std::mem::take(&mut *owed)
-        };
-        let mut left = Owed::default();
-        // A provider's picture is chosen meanwhile, and may need fetching
-        // too.
-        if artwork && let Err(err) = metadata::artwork::queue(&self.jobs, jobs::Class::New).await {
-            tracing::warn!("fetching pictures can't be queued: {err}");
-            left.artwork = true;
-        }
-        for location in scans {
-            if let Err(err) = crate::queue(&self.jobs, &[location], jobs::Class::New).await {
-                tracing::warn!("a scan can't be queued: {err}");
-                left.scans.insert(location);
-            }
-        }
-        let queued = !left.artwork && left.scans.is_empty();
-        if !queued && let Ok(mut owed) = self.owed.lock() {
-            owed.artwork |= left.artwork;
-            owed.scans.extend(left.scans);
-        }
-        queued
+        std::sync::Arc::new(Self { catalog, jobs })
     }
 }
 
 impl metadata::blobs::Repair for BlobRepair {
     fn missing<'a>(&'a self, hash: &'a str) -> std::pin::Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
-            match self.catalog.blob_missing(hash).await {
-                Ok(missing) => self.queue(missing).await,
+            let missing = match self.catalog.blob_missing(hash).await {
+                Ok(missing) => missing,
                 Err(err) => {
                     tracing::error!(hash, "a missing blob can't be recorded: {err}");
-                    false
+                    return false;
                 }
+            };
+            // Queued now to be quick; should that fail, the schedules
+            // catch up: pictures not fetched are looked for every few
+            // minutes, and the catalog made the locations' walks due.
+            if missing.works > 0
+                && let Err(err) = metadata::artwork::queue(&self.jobs, jobs::Class::New).await
+            {
+                tracing::warn!("fetching pictures can't be queued: {err}");
             }
+            if let Err(err) = crate::queue(&self.jobs, &missing.to_scan, jobs::Class::New).await {
+                tracing::warn!("scans can't be queued: {err}");
+            }
+            true
         })
     }
 }

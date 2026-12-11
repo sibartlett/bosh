@@ -593,7 +593,7 @@ impl From<limits::Effective> for PlayLimits {
     fn from(effective: limits::Effective) -> Self {
         Self {
             access: effective.access,
-            streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+            streams: effective.playing.streams_at_once(),
             conversion: effective.playing.conversion,
         }
     }

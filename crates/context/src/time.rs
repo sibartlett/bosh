@@ -32,6 +32,18 @@ pub fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
     Some(days_of(civil_date(year, month, day)?))
 }
 
+/// The days from 1970-01-01 to a `YYYY-MM-DD` date, `None` when it isn't
+/// one (written otherwise, or the 31st of February).
+pub fn day_number(date: &str) -> Option<i64> {
+    let bytes = date.as_bytes();
+    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+        return None;
+    }
+    let number =
+        |range: std::ops::Range<usize>| date.get(range).filter(|p| p.bytes().all(|b| b.is_ascii_digit()))?.parse().ok();
+    days_from_civil(number(0..4)?, number(5..7)?, number(8..10)?)
+}
+
 /// The date `days` after 1970-01-01, as `YYYY-MM-DD`.
 pub fn date(days: i64) -> String {
     let date = date_of(days);
@@ -45,8 +57,9 @@ pub fn date(days: i64) -> String {
 /// Counted from the date's days, so every hour of `jiff`'s years is one
 /// (its timestamps stop short of 9999-12-31's last hours).
 pub fn utc_ms(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> Option<i64> {
-    let small = |n: i64| i8::try_from(n).ok();
-    jiff::civil::Time::new(small(hour)?, small(minute)?, small(second)?, 0).ok()?;
+    if !((0..24).contains(&hour) && (0..60).contains(&minute) && (0..60).contains(&second)) {
+        return None;
+    }
     let days = days_from_civil(year, month, day)?;
     Some((days * DAY_SECS + hour * 3600 + minute * 60 + second) * 1000)
 }
@@ -70,13 +83,10 @@ pub fn rfc3339_ticks(ms: i64) -> String {
 /// `ms` as RFC 3339, `fraction` after its seconds; past the years `jiff`
 /// takes, its first or last second.
 fn stamp(ms: i64, fraction: &str) -> String {
-    let days = ms.div_euclid(DAY_SECS * 1000);
-    let date = date_of(days);
-    let secs = match days_of(date) {
-        within if within == days => ms.rem_euclid(DAY_SECS * 1000) / 1000,
-        _ if days < 0 => 0,
-        _ => DAY_SECS - 1,
-    };
+    const DAY_MS: i64 = DAY_SECS * 1000;
+    let ms = ms.clamp(days_of(Date::MIN) * DAY_MS, (days_of(Date::MAX) + 1) * DAY_MS - 1);
+    let date = date_of(ms.div_euclid(DAY_MS));
+    let secs = ms.rem_euclid(DAY_MS) / 1000;
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{fraction}Z",
         date.year(),
@@ -122,6 +132,11 @@ mod tests {
         assert_eq!(days_from_civil(2026, 0, 1), None);
         assert_eq!(days_from_civil(2026, 4, 31), None);
         assert_eq!(days_from_civil(40_000, 1, 1), None);
+        assert_eq!(day_number("1970-01-01"), Some(0));
+        assert_eq!(day_number("2024-02-29"), Some(19_782));
+        for bad in ["2023-02-29", "2024-13-01", "2024-1-01", "+024-01-01", "2024/01/01", ""] {
+            assert_eq!(day_number(bad), None, "{bad}");
+        }
     }
 
     #[test]

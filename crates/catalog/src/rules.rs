@@ -583,7 +583,7 @@ fn check_value(spec: &FieldSpec, op: &str, value: &Value) -> Option<Value> {
         }
         Values::Date | Values::Moment => {
             let text = value.as_str()?;
-            day_number(text).map(|_| text.into())
+            context::time::day_number(text).map(|_| text.into())
         }
         Values::Choice(choices) => {
             let text = value.as_str()?.to_ascii_lowercase();
@@ -615,16 +615,6 @@ fn bad_value(at: &[usize], field: &str, value: &str) -> RuleProblem {
 
 fn missing(at: &[usize], none: bool) -> RuleProblem {
     RuleProblem::at(at, "values", Text::new(if none { "catalog.rules.valueMissing" } else { "catalog.rules.values" }))
-}
-
-/// Days since 1970-01-01 of a `YYYY-MM-DD` date, if it is one.
-pub(crate) fn day_number(date: &str) -> Option<i64> {
-    let bytes = date.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
-        return None;
-    }
-    let number = |range: std::ops::Range<usize>| date.get(range)?.parse::<i64>().ok();
-    context::time::days_from_civil(number(0..4)?, number(5..7)?, number(8..10)?)
 }
 
 const DAY_MS: i64 = 86_400_000;
@@ -1309,11 +1299,12 @@ impl Evaluation<'_> {
                 let today = catalog.context.now_ms().div_euclid(DAY_MS);
                 // As day numbers, inclusive.
                 let (from, to) = match condition.op.as_str() {
-                    "before" => (None, strings.first().and_then(|d| day_number(d)).map(|d| d - 1)),
-                    "after" => (strings.first().and_then(|d| day_number(d)).map(|d| d + 1), None),
-                    "between" => {
-                        (strings.first().and_then(|d| day_number(d)), strings.get(1).and_then(|d| day_number(d)))
-                    }
+                    "before" => (None, strings.first().and_then(|d| context::time::day_number(d)).map(|d| d - 1)),
+                    "after" => (strings.first().and_then(|d| context::time::day_number(d)).map(|d| d + 1), None),
+                    "between" => (
+                        strings.first().and_then(|d| context::time::day_number(d)),
+                        strings.get(1).and_then(|d| context::time::day_number(d)),
+                    ),
                     _ => {
                         let n = condition.values.first().and_then(Value::as_i64).unwrap_or_default();
                         let back = days_back(n, condition.unit.as_deref().unwrap_or("days"));
@@ -1625,10 +1616,10 @@ mod tests {
 
     #[test]
     fn dates_count_days_both_ways() {
-        assert_eq!(day_number("1970-01-01"), Some(0));
-        assert_eq!(day_number("2000-03-01"), Some(11_017));
-        assert_eq!(day_number("2023-02-29"), None);
-        assert_eq!(day_number("2024-02-29").map(context::time::date).as_deref(), Some("2024-02-29"));
+        assert_eq!(context::time::day_number("1970-01-01"), Some(0));
+        assert_eq!(context::time::day_number("2000-03-01"), Some(11_017));
+        assert_eq!(context::time::day_number("2023-02-29"), None);
+        assert_eq!(context::time::day_number("2024-02-29").map(context::time::date).as_deref(), Some("2024-02-29"));
         assert_eq!(context::time::date(-1), "1969-12-31");
     }
 

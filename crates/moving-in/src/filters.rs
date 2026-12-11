@@ -695,12 +695,9 @@ fn date_condition(part: &str, ours: &str, op: Op, value: &str, any: bool) -> Res
 fn day_of(value: &str) -> Option<String> {
     let value = value.trim();
     if value.len() == 10 && value.as_bytes()[4] == b'-' && value.as_bytes()[7] == b'-' {
-        let (y, m, d) =
-            (value[..4].parse::<i64>().ok()?, value[5..7].parse::<i64>().ok()?, value[8..].parse::<i64>().ok()?);
-        // A day of the calendar (never the 31st of February), as the
-        // catalog checks a rule's.
-        context::time::days_from_civil(y, m, d)?;
-        return (1800..=3000).contains(&y).then(|| value.to_owned());
+        // As the catalog checks a rule's.
+        context::time::day_number(value)?;
+        return ("1800".."3001").contains(&&value[..4]).then(|| value.to_owned());
     }
     let days = value.parse::<i64>().ok()?.div_euclid(86_400);
     let date = context::time::date_of(days);
