@@ -3,12 +3,12 @@ import Site from "../layouts/Site.astro";
 import "../styles/features.css";
 
 const description =
-  "Explore Bosh’s self-hosted media library, offline downloads, Live TV and DVR, household profiles, compatible apps, and Plex migration.";
+  "Explore Bosh’s self-hosted media library, offline downloads, Live TV and DVR, profiles with age limits, compatible apps, and Plex migration.";
 const sections = [
   ["library", "Library and playback"],
   ["offline", "Offline downloads"],
   ["live-tv", "Live TV and DVR"],
-  ["household", "Household profiles"],
+  ["household", "Profiles and age limits"],
   ["devices", "Devices and apps"],
   ["plex", "Moving from Plex"],
   ["server", "Running Bosh"],
@@ -46,14 +46,14 @@ const sections = [
             <li>Save titles to My List, organize a library with collections, or make a playlist for the evening.</li>
             <li>Choose audio and subtitles. Play the original where your device supports it, or let Bosh adjust playback quality.</li>
           </ul>
-          <a class="feature-link" href="/demo/playlists">Try playlists in the demo <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+          <a class="feature-link" href="/demo/collections/demo-open-movies">Browse the Open Movies collection <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
         <figure class="feature-figure">
           <picture>
-            <source media="(max-width:560px)" srcset="/assets/preview-features-playlist-phone.webp" width="390" height="560">
-            <img src="/assets/preview-features-playlist.webp" width="900" height="610" alt="The Animation Night playlist with artwork, playback controls, and its ordered titles" decoding="async">
+            <source media="(max-width:560px)" srcset="/assets/preview-features-collection-phone.webp" width="390" height="605">
+            <img src="/assets/preview-features-collection.webp" width="895" height="705" alt="The Open Movies collection with playback controls and a grid of movie posters" decoding="async">
           </picture>
-          <figcaption>The Animation Night playlist in the demo.</figcaption>
+          <figcaption>A collection of open movies in the demo.</figcaption>
         </figure>
       </section>
 
@@ -69,9 +69,12 @@ const sections = [
           <p>Use the installable Bosh web app for offline playback. Check progress and manage downloads across devices from the Downloads page.</p>
           <a class="feature-link" href="/demo/downloads/other">See sample downloads <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
-        <figure class="feature-figure feature-download-figure">
-          <img src="/assets/preview-features-download.webp" width="361" height="524" alt="Download options for Elephants Dream with 720p selected and the iPad as the destination" loading="lazy" decoding="async">
-          <figcaption>Choosing a download size and device.</figcaption>
+        <figure class="feature-figure">
+          <picture>
+            <source media="(max-width:560px)" srcset="/assets/preview-features-download-phone.webp" width="390" height="698">
+            <img src="/assets/preview-features-download.webp" width="880" height="704" alt="Tears of Steel artwork beside a panel showing a 1080p download queued for the iPad" loading="lazy" decoding="async">
+          </picture>
+          <figcaption>Tears of Steel is queued for Alex’s iPad.</figcaption>
         </figure>
       </section>
 
@@ -85,9 +88,12 @@ const sections = [
           </ul>
           <a class="feature-link" href="/demo/live">Open the sample TV guide <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
         </div>
-        <figure class="feature-figure feature-recording-figure">
-          <img src="/assets/preview-features-dvr.webp" width="560" height="586" alt="Blender Open Movies on Dusk, scheduled to record at 8:30 PM" loading="lazy" decoding="async">
-          <figcaption>A recording scheduled from the Live TV guide.</figcaption>
+        <figure class="feature-figure">
+          <picture>
+            <source media="(max-width:560px)" srcset="/assets/preview-features-dvr-phone.webp" width="390" height="595">
+            <img src="/assets/preview-features-dvr.webp" width="895" height="635" alt="The Live TV guide marks Blender Open Movies on Dusk with a red recording dot" loading="lazy" decoding="async">
+          </picture>
+          <figcaption>Blender Open Movies is set to record at 8:30 PM.</figcaption>
         </figure>
       </section>
 

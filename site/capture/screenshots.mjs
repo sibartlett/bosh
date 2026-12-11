@@ -46,48 +46,58 @@ const captures = [
 
 const features = [
   {
-    name: "features-playlist",
+    name: "features-collection",
     width: 1120,
-    height: 690,
-    path: "playlists/demo-animation",
-    title: "Animation Night",
-    clip: { x: 195, y: 66, width: 900, height: 610 },
+    height: 790,
+    path: "collections/demo-open-movies",
+    title: "Open Movies",
+    clip: { x: 205, y: 66, width: 895, height: 705 },
+    subject: sortCollection,
   },
   {
-    name: "features-playlist-phone",
+    name: "features-collection-phone",
     width: 390,
-    height: 620,
-    path: "playlists/demo-animation",
-    title: "Animation Night",
-    clip: { x: 0, y: 52, width: 390, height: 560 },
+    height: 720,
+    path: "collections/demo-open-movies",
+    title: "Open Movies",
+    clip: { x: 0, y: 54, width: 390, height: 605 },
+    subject: sortCollection,
   },
   {
     name: "features-download",
-    width: 1180,
-    height: 850,
-    path: "works/elephants-dream",
-    title: "Elephants Dream",
-    async subject(page) {
-      await page.getByRole("button", { name: "Download Elephants Dream", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Download Elephants Dream" });
-      await dialog.getByRole("combobox", { name: "For", exact: true }).selectOption({ label: "iPad · Bosh app" });
-      return dialog;
-    },
+    width: 1120,
+    height: 900,
+    path: "works/tears-of-steel",
+    title: "Tears of Steel",
+    clip: { x: 216, y: 68, width: 880, height: 704 },
+    subject: showQueuedDownload,
+  },
+  {
+    name: "features-download-phone",
+    width: 390,
+    height: 760,
+    path: "works/tears-of-steel",
+    title: "Tears of Steel",
+    clip: { x: 0, y: 62, width: 390, height: 698 },
+    subject: showQueuedDownload,
   },
   {
     name: "features-dvr",
-    width: 1180,
-    height: 850,
+    width: 1120,
+    height: 720,
     path: "live",
     title: "Live TV",
-    async subject(page) {
-      const cell = page.getByRole("gridcell", { name: /^Blender Open Movies,.*at 8:30 PM/ }).first();
-      await cell.click();
-      const dialog = page.getByRole("dialog");
-      await dialog.getByRole("button", { name: "Record", exact: true }).click();
-      await dialog.getByRole("button", { name: "Recording options", exact: true }).waitFor();
-      return dialog;
-    },
+    clip: { x: 205, y: 65, width: 895, height: 635 },
+    subject: scheduleGuideRecording,
+  },
+  {
+    name: "features-dvr-phone",
+    width: 390,
+    height: 720,
+    path: "live",
+    title: "Live TV",
+    clip: { x: 0, y: 61, width: 390, height: 595 },
+    subject: scheduleGuideRecording,
   },
   {
     name: "features-age",
@@ -101,6 +111,29 @@ const features = [
     },
   },
 ];
+
+async function sortCollection(page) {
+  await page.getByRole("combobox", { name: "Sort" }).selectOption("title");
+  await page.locator('main a[href$="/works/agent-327"]').first().waitFor();
+}
+
+async function showQueuedDownload(page) {
+  await page.getByText("Queued for iPad", { exact: true }).click();
+  await page.getByText("Queued on the server · 1080p", { exact: true }).waitFor();
+}
+
+async function scheduleGuideRecording(page) {
+  await page
+    .getByRole("gridcell", { name: /^Blender Open Movies,.*at 8:30 PM/ })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Record", exact: true }).click();
+  await dialog.getByRole("button", { name: "Recording options", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByRole("gridcell", { name: /^Blender Open Movies,.*Records tonight at 8:30 PM/ }).waitFor();
+}
 
 const outputFile = ({ name, file }) => file ?? `preview-${name}.webp`;
 for (const capture of captures) {

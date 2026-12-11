@@ -116,17 +116,6 @@
   color: var(--muted);
   font-size: 0.88rem;
 }
-.feature-download-figure,
-.feature-recording-figure {
-  width: 100%;
-  justify-self: center;
-}
-.feature-figure.feature-download-figure {
-  max-width: 361px;
-}
-.feature-figure.feature-recording-figure {
-  max-width: 560px;
-}
 .feature-age-figure {
   margin-top: clamp(16px, 2vw, 24px);
 }
@@ -185,10 +174,6 @@
   }
   .feature-figure {
     max-width: 620px;
-  }
-  .feature-download-figure,
-  .feature-recording-figure {
-    justify-self: start;
   }
 }
 @media (max-width: 560px) {
