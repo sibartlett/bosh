@@ -1,0 +1,49 @@
+import type { components } from "../web/src/schema";
+import { json } from "./respond";
+
+type Schema = components["schemas"];
+export type DemoQueue = Schema["QueueAnswer"];
+
+export const queuePath = /^\/api\/v1\/playback\/([^/]+)\/queue(?:\/([^/]+)(\/move)?)?$/;
+
+export function queueView(queue: DemoQueue, autoplay: boolean): DemoQueue {
+  const source = queue.source && { ...queue.source, next: queue.source.next.slice(0, 3) };
+  return { ...queue, autoplay, source };
+}
+
+export function changeQueue(
+  queue: DemoQueue,
+  match: RegExpExecArray,
+  method: string,
+  body: Record<string, unknown>,
+  makeEntry: (work: string) => Schema["EntryAnswer"] | null,
+): Response | undefined {
+  const [, , id, move] = match;
+  const bad = () => json({ code: "bad_request", message: "Choose a title or position in the queue." }, { status: 400 });
+  if (method === "POST" && !id) {
+    if (!Array.isArray(body.works) || body.works.length > 100 || !body.works.every((work) => typeof work === "string"))
+      return bad();
+    const added = body.works.flatMap((work) => makeEntry(work) ?? []);
+    queue.next.splice(body.at === "next" ? 0 : queue.next.length, 0, ...added);
+  } else if (method === "DELETE" && !id) {
+    queue.next = [];
+  } else if (method === "POST" && id === "shuffle") {
+    for (let i = queue.next.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [queue.next[i], queue.next[j]] = [queue.next[j]!, queue.next[i]!];
+    }
+  } else {
+    if (!(method === "DELETE" && !move) && !(method === "POST" && move)) return;
+    const at = queue.next.findIndex((entry) => entry.id === id);
+    if (at < 0) return bad();
+    if (move) {
+      if (body.after === id) return json(queueView(queue, queue.autoplay));
+      const after = queue.next.findIndex((entry) => entry.id === body.after);
+      if (after < 0 && body.after !== null) return bad();
+      const [moved] = queue.next.splice(at, 1);
+      queue.next.splice(after + Number(after < at), 0, moved!);
+    } else queue.next.splice(at, 1);
+  }
+  queue.version++;
+  return json(queueView(queue, queue.autoplay));
+}
