@@ -125,9 +125,13 @@ owner does.
   refuses it (`on_the_internet`, [api.md](api.md#errors)) until the request
   says the owner confirmed, and keeps who did and when.
 - **The suggestion**: the peer the owner's own request came from, when
-  it's nearby (this computer, a local network or 100.64.0.0/10), sent
+  it's nearby (this computer, a local network, 100.64.0.0/10, or one of
+  the home's own networks as places read them, its global IPv6 prefix
+  among them), sent
   forwarded headers and isn't on the list; else the first nearby peer to
-  do so this run, noticed once, as the log says. Settings suggests
+  do so this run, noticed once, as the log says (not on the home's
+  global IPv6 prefix, which a hosting provider may share with strangers:
+  only the owner's own request through it is believed to be theirs). Settings suggests
   trusting it until it's trusted; any device nearby can send the headers,
   so the owner trusts only one they know is their proxy. Each entry's
   last request is kept in memory: a restart starts it again.
@@ -177,6 +181,12 @@ One helper reads who each request is from, for every route of both APIs:
   that peer is on this computer, a local network or 100.64.0.0/10, the
   log says so once a run (for the first such peer), naming
   `trusted_proxies`.
+- **On the server's own computer**, with loopback named for a proxy
+  there, a browser opening Bosh at `localhost` reaches it from a named
+  proxy's address with no forwarded header, so it's an outside client
+  at `100::`, away: it can't be told from a proxy that forwards none,
+  whose clients from the internet must not count as this computer.
+  Opened at the computer's own network address, it's home.
 - At `100::`, an app password's sign-in never replaces another's by
   their app and device names alone
   ([accounts.md](accounts.md#apps-and-tools)): two installs with no

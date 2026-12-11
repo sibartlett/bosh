@@ -55,6 +55,11 @@ struct Server {
 }
 
 async fn server(configured: Option<proxies::SetBy>) -> Server {
+    server_on(configured, None).await
+}
+
+/// [`server`], with places that know the server's networks as `home`.
+async fn server_on(configured: Option<proxies::SetBy>, home: Option<places::Home>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
@@ -99,7 +104,21 @@ async fn server(configured: Option<proxies::SetBy>) -> Server {
         }
         None => proxies::Proxies::kept(context.clone(), db.clone()).await.unwrap(),
     };
-    let api = Api::new(context, db, accounts, catalog, connections, jobs, Arc::new(Who)).with_proxies(proxies);
+    let mut api = Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs, Arc::new(Who));
+    if let Some(home) = home {
+        let http = integrations::OutsideClient::new(
+            context.clone(),
+            integrations::Reach::Public,
+            integrations::Budget::new(context.clone(), integrations::Limits::default()),
+            integrations::Redactor::default(),
+        )
+        .unwrap();
+        let options = places::Options { home: Some(home), ..places::Options::new(dir.path().join("places")) };
+        let places = places::Places::new(context, db, http, options);
+        places.load().await.unwrap();
+        api = api.with_places(places);
+    }
+    let api = api.with_proxies(proxies);
     Server { _dir: dir, api }
 }
 
@@ -294,4 +313,30 @@ async fn a_list_the_configuration_sets_is_read_only() {
         let (status, body) = server.add("owner", "127.0.0.1", false).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::CONFLICT, Some("conflict")), "{body}");
     }
+}
+
+#[tokio::test]
+async fn a_proxy_on_the_homes_global_ipv6_prefix_is_suggested_to_the_owner_coming_through_it() {
+    let home = places::Home {
+        subnets: vec![places::Subnet { address: "2001:db8:1::10".parse().unwrap(), prefix: 64 }],
+        ..places::Home::default()
+    };
+    let list = "/api/v1/network/proxies";
+    // The owner's own request came through it, with forwarded headers.
+    let server = server_on(None, Some(home.clone())).await;
+    let (status, body) = server.send("owner", "2001:db8:1::5", Method::GET, list, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["suggested"], json!({ "address": "2001:db8:1::5", "place": "home" }));
+    // Another's request through it isn't noticed for the run: the prefix
+    // may be a hosting provider's, shared with strangers.
+    let server = server_on(None, Some(home.clone())).await;
+    let (status, body) = server.send("admin", "2001:db8:1::5", Method::GET, list, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["suggested"], Value::Null, "the owner's alone");
+    let (_, body) = server.send("owner", "2001:db8:2::9", Method::GET, list, None).await;
+    assert_eq!(body["suggested"], Value::Null, "nothing noticed");
+    // Off the home's prefix, a public peer is never suggested.
+    let server = server_on(None, Some(home)).await;
+    let (_, body) = server.send("owner", "2001:db8:2::5", Method::GET, list, None).await;
+    assert_eq!(body["suggested"], Value::Null);
 }

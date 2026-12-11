@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+addresses.workspace = true
 context.workspace = true
 db.workspace = true
 # DB-IP's list comes gzipped.
@@ -32,7 +33,7 @@ context = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
 places = { path = ".", features = ["test-util"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [features]
 # A small country list written in MaxMind DB form, for tests.

@@ -17,7 +17,7 @@ use std::fmt;
 use std::io::Read;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, SystemTime};
 
@@ -48,8 +48,12 @@ pub const FILE_CHECK_EVERY: Duration = Duration::from_secs(30);
 /// A try due this soon counts as due: the hourly check is queued a moment
 /// before the hour the last try set, and would otherwise wait an hour more.
 const DUE_WITHIN: Duration = Duration::from_secs(5 * 60);
-/// How long the server's own networks are kept before they're read again.
+/// How long the server's own networks are kept before a request has them
+/// read again.
 const HOME_KEPT: Duration = Duration::from_secs(60);
+/// How often [`Places::watch`] reads them again: half that, so they're never
+/// a minute old, however long a read takes.
+pub const HOME_READ_EVERY: Duration = Duration::from_secs(30);
 /// The downloaded list's file, in the places folder.
 const LIST_FILE: &str = "list.mmdb";
 
@@ -292,7 +296,9 @@ struct Inner {
     options: Options,
     list: RwLock<Option<Arc<List>>>,
     /// The server's networks, and when they were read (the clock's elapsed).
-    home: Mutex<Option<(Duration, Arc<Home>)>>,
+    home: RwLock<Option<(Duration, Arc<Home>)>>,
+    /// Set while they're read again, off the request path.
+    reading_home: AtomicBool,
     /// A test's networks, from [`Options::home`], which aren't read again.
     fixed_home: Option<Arc<Home>>,
     state: Mutex<Inside>,
@@ -326,7 +332,8 @@ impl Places {
                 http,
                 options,
                 list: RwLock::new(None),
-                home: Mutex::new(None),
+                home: RwLock::new(None),
+                reading_home: AtomicBool::new(false),
                 fixed_home,
                 state: Mutex::new(Inside {
                     settings: Settings::default(),
@@ -368,9 +375,14 @@ impl Places {
         self.effective(lock(&self.inner.state).settings.clone())
     }
 
-    /// Reads the settings, and the list they name: the downloaded one, or
-    /// the supplied file.
+    /// Reads the server's networks, the settings, and the list they name:
+    /// the downloaded one, or the supplied file.
     pub async fn load(&self) -> Result<(), DbError> {
+        // The server's networks, read before any request needs them.
+        if self.inner.fixed_home.is_none() {
+            let places = self.clone();
+            let _ = tokio::task::spawn_blocking(move || places.read_home()).await;
+        }
         let _changing = self.inner.changing.lock().await;
         let settings = store::read(&self.inner.db).await?;
         lock(&self.inner.state).settings = settings;
@@ -403,22 +415,57 @@ impl Places {
         self.inner.list.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// The server's networks: read again once a minute, as they change
-    /// (a new lease, a VPN coming up).
+    /// The server's networks, as they change (a new lease, a VPN coming
+    /// up): read again every half minute by [`Places::watch`], or by a
+    /// request that finds them a minute old (without it). A request never
+    /// waits for the read, which runs in the background, and goes on with
+    /// the ones it has. Only the very first, when [`Places::load`] hasn't
+    /// read them yet, reads them itself.
     pub fn home(&self) -> Arc<Home> {
         if let Some(home) = &self.inner.fixed_home {
             return home.clone();
         }
-        let now = self.inner.context.clock().elapsed();
-        let mut kept = lock(&self.inner.home);
-        if let Some((at, home)) = kept.as_ref()
-            && now.saturating_sub(*at) < HOME_KEPT
-        {
-            return home.clone();
+        let read = self.inner.home.read().unwrap_or_else(PoisonError::into_inner).clone();
+        let Some((at, home)) = read else { return self.read_home() };
+        if self.inner.context.clock().elapsed().saturating_sub(at) >= HOME_KEPT {
+            self.read_home_again();
         }
-        let home = Arc::new(Home::of_this_computer());
-        *kept = Some((now, home.clone()));
         home
+    }
+
+    /// Reads the server's networks now, and keeps them.
+    fn read_home(&self) -> Arc<Home> {
+        let home = Arc::new(Home::of_this_computer());
+        let at = self.inner.context.clock().elapsed();
+        *self.inner.home.write().unwrap_or_else(PoisonError::into_inner) = Some((at, home.clone()));
+        home
+    }
+
+    /// Starts reading the server's networks again on the blocking pool,
+    /// unless a read is already under way. Outside a runtime, reads them
+    /// at once.
+    fn read_home_again(&self) {
+        /// Lets the next read start however this one ends.
+        struct Reading(Places);
+        impl Drop for Reading {
+            fn drop(&mut self) {
+                self.0.inner.reading_home.store(false, Ordering::Release);
+            }
+        }
+        if self.inner.reading_home.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let reading = Reading(self.clone());
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => {
+                runtime.spawn_blocking(move || {
+                    reading.0.read_home();
+                });
+            }
+            Err(_) => {
+                reading.0.read_home();
+            }
+        }
     }
 
     /// Whether a player at `ip` is at home ([`network::at_home`]).
@@ -609,17 +656,31 @@ impl Places {
         }
     }
 
-    /// Reads a supplied file again when it changes, until `stopping`.
+    /// Reads a supplied file again when it changes, and the server's
+    /// networks every half minute, so an idle server's first request isn't
+    /// told by old ones; until `stopping`.
     pub async fn watch(self, mut stopping: tokio::sync::watch::Receiver<bool>) {
+        let every = |period| {
+            let mut ticks = tokio::time::interval(period);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // The first a period from now, not at once.
+            ticks.reset();
+            ticks
+        };
+        let (mut file, mut networks) = (every(FILE_CHECK_EVERY), every(HOME_READ_EVERY));
         loop {
             tokio::select! {
-                () = tokio::time::sleep(FILE_CHECK_EVERY) => {}
+                _ = file.tick() => self.check_file().await,
+                _ = networks.tick() => {
+                    if self.inner.fixed_home.is_none() {
+                        self.read_home_again();
+                    }
+                }
                 _ = stopping.changed() => return,
             }
             if *stopping.borrow() {
                 return;
             }
-            self.check_file().await;
         }
     }
 

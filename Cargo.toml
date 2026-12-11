@@ -14,6 +14,7 @@ publish = false
 
 [workspace.dependencies]
 accounts = { path = "crates/accounts" }
+addresses = { path = "crates/addresses" }
 # Its features (the integrations' own screens) are turned on by `bosh`.
 api = { path = "crates/api", default-features = false }
 backups = { path = "crates/backups" }

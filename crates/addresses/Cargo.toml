@@ -1,0 +1,11 @@
+[package]
+name = "addresses"
+description = "What kind of network an address is on, by its address alone: a local network's, this computer's, or Tailscale's"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
