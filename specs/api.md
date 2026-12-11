@@ -361,13 +361,15 @@ playlists, casting receivers) fetch media without setting headers, so
 what they fetch is reached by **keyed addresses**:
 
 - A stream, its subtitles and its seek-preview sheets are at
-  `/streams/{key}/…`, a cast's at `/cast/streams/{key}/…` and a Live TV
-  channel's at `/live/streams/{key}/…`. The key is random, made for one
-  session and held with it in memory, not signed with `secret.key`
-  ([playback.md](playback.md#streams)): it ends with the session, and a
-  restart ends them all.
+  `/streams/{key}/…`, a cast's too, since a cast is a playback session;
+  `/cast/streams/{key}/…` holds only the subtitled playlists AirPlay
+  devices fetch; a Live TV channel's stream is at `/live/streams/{key}/…`.
+  The key is random, made for one session and held with it in memory, not
+  signed with `secret.key` ([playback.md](playback.md#streams)): it ends
+  with the session, and a restart ends them all.
 - A keyed address gives only what it names, to anyone holding it, while
-  its session lasts. It never opens anything else.
+  its key lasts: a stream's with its session, a download's for 24 hours
+  (below). It never opens anything else.
 - A converted download's file and subtitles are at
   `/downloads/{key}/…`, with a random key stored only as its SHA-256,
   a new one given at each check-in of the device's, each lasting 24
@@ -376,9 +378,14 @@ what they fetch is reached by **keyed addresses**:
   ([playback.md](playback.md#converted-downloads)).
 
 **Pictures** aren't keyed: a work's, a person's, a profile's, a box set's
-or a channel's picture is fetched with the session's cookie, like any
-other route, and an `<img>` sends it by itself.
+or a collection's picture, or a channel's logo, is fetched with the
+session's cookie, like any other route, and an `<img>` sends it by
+itself.
 
+- A profile's picture and a channel's logo are cached for a day
+  (`private, max-age=86400`), whatever is asked, at their own size; a
+  changed profile picture has a new address (`?v=`). The rest are served
+  by hash, as below.
 - A picture asked for with its hash (`?v=`, as listings give it) is
   cached for a long time (`Cache-Control: private, max-age=31536000,
   immutable`); a changed picture has a new hash and so a new address. One
@@ -537,8 +544,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   client ignores types it doesn't know.
 - A comment line every 30 seconds keeps proxies from closing the stream.
 
-Families of events: library and work changes, people's data (per profile,
-with `home_changed` when its rows change;
+Families of events: library and work changes, people's data (per profile;
+`home_changed` when its rows change isn't built yet,
 [catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
 (connections, taken over, taken back), automation (`want_changed`,
 `calendar_changed`; Radarr and Sonarr progress from phase 7; requests from

@@ -170,10 +170,10 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 | Unit | Each crate's rules: decisions, matching, scoring, limits, rows | `cargo nextest run`, every change |
 | Conformance | Each role's suite (`sources_api`, `live_api`…) against every integration, and the recorded answers of the client API ([the overview's clients](overview.md#clients)) | Every change |
 | Server | A running server with a fixture library of short test files: scanning, playing direct and converted, Live TV against fakes, pairing two servers over iroh on one machine | Every change |
-| Web | Vitest, and Playwright against a running server ([web.md](web.md#testing)) | Every change to the web app or the API |
-| Other tools | Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)) | Every change to those crates, and nightly |
+| Web | Vitest; Playwright against a running server, not built yet ([web.md](web.md#testing)) | Every change to the web app or the API |
+| Other tools | Not built yet: Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates, and nightly |
 | Migrations | Upgrading from the previous release's database | Every change to the schema |
-| Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size | Nightly, and before a release; a slip of more than 10% fails |
+| Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size; not built yet (`tools/first-impression` times a real server by hand) | Nightly, and before a release; a slip of more than 10% fails |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
 
 - Parsers of what comes from outside are fuzzed in their unit tests: the

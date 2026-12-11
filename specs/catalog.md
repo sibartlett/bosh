@@ -861,8 +861,8 @@ works' posters (not yet composed by the server).
   as forgetting a cover removes only what nothing else names. A "clear
   the cache" action (none in the interface yet), a layout version bump
   and a restore all rely on this.
-- **Served as any picture**: at the collection's poster address, keyed
-  and by hash ([api.md](api.md#media-addresses)), at the widths pictures
+- **Served as any picture**: at the collection's poster address, by hash
+  ([api.md](api.md#media-addresses)), at the widths pictures
   come in. A collection's `poster` in the API is it.
 - **Made on the processor pool, when first asked for**: a listing
   records each composed cover's key and posters; the first request for

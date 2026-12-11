@@ -657,10 +657,10 @@ Against the Synology unless the results say otherwise.
 **CLI-17 · Skip intro and the credits**
 - Set up: an episode moved in from Plex with intro and credits markers,
   and a file with chapters named "Intro" and "End Credits" and no Plex
-  markers; Swiftfin and Infuse on the Apple TV.
+  markers; Swiftfin on the Apple TV.
 - Do: play each in the web player, on a computer and with `?tv=1`. Press
   Skip intro, let it run into the credits, then stop. Do the same in
-  Swiftfin and Infuse.
+  Swiftfin.
 - Pass: Skip intro shows in the intro and seeks to its end; on a TV it
   takes the focus and OK presses it. Up next comes at the credits, and
   stopping there marks the episode watched. The file with chapters gets
