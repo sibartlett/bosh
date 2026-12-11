@@ -9,6 +9,7 @@ import { Fragment, useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, type Me } from "../api";
+import { caseless } from "../caseless";
 import { useHeldOpen } from "../account/parts";
 import { Face } from "../signin/Face";
 import type { Account } from "../account/data";
@@ -52,10 +53,10 @@ export function AccountsPage({ me }: { me: Me }) {
   const more = (["away", "disabled"] as Filter[]).filter((f) => counts[f] > 0);
   // A filter that's emptied goes back to Everyone.
   const shown: Filter = [...segments, ...more].includes(filter) ? filter : "all";
-  const q = query.trim().toLowerCase();
+  const q = caseless(query.trim());
   const list = all
     .filter((a) => passes(a, shown))
-    .filter((a) => !q || a.name.toLowerCase().includes(q) || a.profiles.some((p) => p.name.toLowerCase().includes(q)))
+    .filter((a) => !q || caseless(a.name).includes(q) || a.profiles.some((p) => caseless(p.name).includes(q)))
     .sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
   const profiles = all.reduce((n, a) => n + a.profiles.length, 0);
   const names: Record<Filter, string> = {

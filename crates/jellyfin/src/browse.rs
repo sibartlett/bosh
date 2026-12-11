@@ -127,9 +127,9 @@ impl Jellyfin {
     }
 
     /// The id of a genre or a studio (`kind`) by its name, whatever its
-    /// case.
+    /// case ([`catalog::alike`]).
     pub(crate) fn name_id(&self, kind: &str, name: &str) -> String {
-        hex(self.inner.keys.name_id(kind, &name.to_lowercase()))
+        hex(self.inner.keys.name_id(kind, &catalog::alike(name)))
     }
 }
 
@@ -365,11 +365,11 @@ async fn works_query(
         audio_languages: lower("AudioLanguages"),
         subtitle_languages: lower("SubtitleLanguages"),
         name_starts_with: q.get("NameStartsWith").map(catalog::sort_title).filter(|s| !s.is_empty()),
-        name_before: q.get("NameLessThan").map(str::to_lowercase),
-        name_from: q.get("NameStartsWithOrGreater").map(str::to_lowercase),
+        name_before: q.get("NameLessThan").map(catalog::alike),
+        name_from: q.get("NameStartsWithOrGreater").map(catalog::alike),
         except: ids("ExcludeItemIds").into_iter().take(EXCLUDED_AT_MOST).collect(),
         only: None,
-        search: q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty()),
+        search: q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty()),
         profile: Some(caller.token.profile),
         sort,
         descending,
@@ -628,7 +628,7 @@ pub(crate) async fn live_search(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> 
     }
     let start = u32::try_from(q.number("StartIndex").unwrap_or(0)).unwrap_or(0);
     let limit = u32::try_from(page_limit(q)).unwrap_or(u32::MAX);
-    let term = q.get("SearchTerm").map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
+    let term = q.get("SearchTerm").map(|t| catalog::alike(t.trim())).filter(|t| !t.is_empty());
     let Some(term) = term else {
         return Ok(Some(Json(QueryResult::<Item>::new(Vec::new(), 0, 0)).into_response()));
     };

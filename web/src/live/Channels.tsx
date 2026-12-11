@@ -9,6 +9,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
+import { caseless } from "../caseless";
 import { count } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
@@ -727,12 +728,9 @@ function EditChannel(props: {
   };
   // A large lineup has thousands of groups: the select lists those matching what's typed.
   const many = props.groups.length > 200;
+  const found = caseless(groupFind.trim());
   const groupList = many
-    ? props.groups
-        .filter(
-          (g) => g.id === group || (groupFind.trim() && g.name.toLowerCase().includes(groupFind.trim().toLowerCase())),
-        )
-        .slice(0, 200)
+    ? props.groups.filter((g) => g.id === group || (found !== "" && caseless(g.name).includes(found))).slice(0, 200)
     : props.groups;
   if (releasing) {
     return (

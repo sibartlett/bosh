@@ -335,7 +335,9 @@ is paged.
     scroll of the full height and fill it as it's reached.
   - Groups come as one list, with their country and channel counts. 5,000
     groups is a small answer.
-  - Search finds channels by name or number on the server. A number gives
+  - Search finds channels by name, whatever its case
+    ([catalog.md](catalog.md#names-alike): "türkiye" finds "TÜRKİYE"), or
+    by number on the server. A number gives
     that channel's place in a view, for jumping to it. The guide also
     takes `channel=<id>` for that one channel's row, as the player reads
     it.

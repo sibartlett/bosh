@@ -620,9 +620,10 @@ async fn fields_of(
 const SORT_TITLE_TYPED: &str = "sort_title_typed";
 
 /// The key a sort title the owner typed sorts by: in lower case, as the
-/// ones made from titles are, but with any article left as typed.
+/// ones made from titles are ([`crate::alike`]), but with any article left
+/// as typed.
 pub(crate) fn owners_sort_key(typed: &str) -> String {
-    typed.trim().to_lowercase()
+    crate::alike(typed.trim())
 }
 
 /// Writes `value` as `work`'s `field`, and what follows from it: a title's

@@ -629,11 +629,11 @@ fn days_back(n: i64, unit: &str) -> i64 {
     }
 }
 
-/// How many characters apart two names are (Levenshtein's distance), for
-/// the nearest name to suggest.
+/// How many characters apart two names, already alike ([`crate::alike`]),
+/// are (Levenshtein's distance), for the nearest name to suggest.
 fn distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.to_lowercase().chars().collect();
-    let b: Vec<char> = b.to_lowercase().chars().collect();
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, ca) in a.iter().enumerate() {
         let mut previous = row[0];
@@ -650,10 +650,10 @@ fn distance(a: &str, b: &str) -> usize {
 /// The name of `names` nearest `wanted`, if one is near enough to be what
 /// was meant.
 fn nearest<'a>(wanted: &str, names: impl Iterator<Item = &'a str>) -> Option<String> {
-    let wanted_lower = wanted.to_lowercase();
+    let wanted_lower = crate::alike(wanted);
     names
         .map(|name| {
-            let lower = name.to_lowercase();
+            let lower = crate::alike(name);
             // A name that holds what was typed, or the other way, or whose
             // words start with each word typed ("Chris Nolan"), is near.
             let words: Vec<&str> = lower.split_whitespace().collect();
@@ -1266,13 +1266,13 @@ impl Evaluation<'_> {
             }
             Values::Text | Values::Choice(_) => {
                 let texts = self.texts(spec.name).await?;
-                let wanted: Vec<String> = strings.iter().map(|s| s.to_lowercase()).collect();
+                let wanted: Vec<String> = strings.iter().map(|s| crate::alike(s)).collect();
                 let contains = matches!(condition.op.as_str(), "contains" | "not_contains");
                 texts
                     .into_iter()
                     .filter(|(_, values)| {
                         values.iter().any(|v| {
-                            let v = v.to_lowercase();
+                            let v = crate::alike(v);
                             if contains { wanted.iter().any(|w| v.contains(w)) } else { wanted.contains(&v) }
                         })
                     })
@@ -1547,6 +1547,13 @@ watch AS MATERIALIZED (
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_typed_with_the_dotted_capital_i_finds_its_nearest() {
+        // Lowered with İ as an i and a dot above, "İLKER" started no word
+        // of "Ilker Aksum" and was too far from it to be suggested.
+        assert_eq!(nearest("İLKER", ["Ilker Aksum", "Dram"].into_iter()), Some("Ilker Aksum".to_owned()));
+    }
 
     #[test]
     fn a_rule_reads_back_as_it_was_kept() {

@@ -380,6 +380,17 @@ lose its edits.
 - **Aliases**: other titles a work is known by (from providers, in other
   languages, and the owner's), for matching and search.
 
+### Names alike
+
+Names compared whatever their case are lowered with Turkish's dotted İ
+and dotless ı both as an i: "DİĞER" is "Diğer", and "istanbul" finds
+"İSTANBUL". Lowering alone makes İ an i with a dot above, two characters
+a typed i doesn't match. Every name the server compares whatever its
+case is folded so, and so are the keys it keeps for them (sort titles,
+Live TV's search names: [live.md](live.md#channels-and-feeds)); the web
+client's searches of names fold the same way. Queries that lower in the
+database still lower ASCII only.
+
 ## Metadata
 
 ### Where values come from

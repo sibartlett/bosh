@@ -489,7 +489,7 @@ fn condition(
                     }
                 };
                 let value = if field == "collection" {
-                    match collections.get(&name.to_lowercase()) {
+                    match collections.get(&catalog::alike(&name)) {
                         Some(id) => id.clone(),
                         None => {
                             return Err(not_kept(

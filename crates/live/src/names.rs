@@ -98,7 +98,7 @@ pub fn region_is(region: &str, country: &str) -> bool {
 /// Whether a group is one a choice starts without: adult, shopping or
 /// radio.
 pub fn left_out_at_first(name: &str) -> bool {
-    let lower = name.to_lowercase();
+    let lower = catalog::alike(name);
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && c != '+').filter(|w| !w.is_empty()).collect();
     const LEFT_OUT: [&str; 10] =
         ["adult", "adults", "xxx", "18+", "porn", "shopping", "shop", "teleshopping", "radio", "radios"];
@@ -239,10 +239,17 @@ fn compared_name(name: &str, brackets: Brackets) -> String {
     let folded: String = if name.is_ascii() {
         name.to_ascii_lowercase()
     } else {
+        // Lowered after NFKD, which makes `ᴿᴬᵂ` capitals, so not by
+        // catalog::alike: İ is an I here once its dot is gone, and the
+        // dotless ı is mapped below.
         name.nfkd()
             .filter(|c| !is_combining_mark(*c))
             .flat_map(char::to_lowercase)
-            .map(|c| if c == 'ς' { 'σ' } else { c })
+            .map(|c| match c {
+                'ς' => 'σ',
+                'ı' => 'i',
+                c => c,
+            })
             .collect()
     };
     // A `+` is a word of its own, and with the number it is written against,
@@ -409,7 +416,7 @@ pub fn number_key(number: Option<&str>) -> Option<i64> {
 
 /// A name's words, lower case; a `+1` stays one word.
 fn words(name: &str) -> Vec<String> {
-    name.to_lowercase()
+    catalog::alike(name)
         .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | '|' | ':' | '-' | '_'))
         .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '+').to_owned())
         .filter(|w| !w.is_empty())
@@ -423,6 +430,15 @@ fn is_quality(word: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turkish_names_match_whatever_their_capitals() {
+        // The dotted İ and the dotless ı are an i, in capitals or not.
+        assert_eq!(match_key("TRT İSTANBUL"), match_key("TRT Istanbul"));
+        assert_eq!(match_key("IŞIK TV"), match_key("Işık TV"));
+        assert_eq!(weighed_key("IŞIK TV"), weighed_key("ışık tv"));
+        assert!(left_out_at_first("RADYO | RADİOS"));
+    }
 
     #[test]
     fn regions_are_two_or_three_capitals() {

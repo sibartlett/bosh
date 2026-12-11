@@ -23,6 +23,7 @@ import {
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { InCollections, useWorkListItems } from "./collections/WorkItems";
+import { caseless } from "./caseless";
 import { api, call, type CopyInfo, Failure, isAdmin, type Me, type WorkDetail, workQuery } from "./api";
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
@@ -789,9 +790,9 @@ export function Credits({ work }: { work: Pick<WorkDetail, "id" | "title" | "cre
   if (work.credits.length === 0) return null;
   const { cast, crew } = entries(work.credits);
   const total = cast.length + crew.length;
-  const lower = (text: string) => text.toLocaleLowerCase(locale());
-  const words = lower(find.trim());
-  const matches = (entry: Entry) => !words || lower(entry.name).includes(words) || lower(entry.part).includes(words);
+  const words = caseless(find.trim());
+  const matches = (entry: Entry) =>
+    !words || caseless(entry.name).includes(words) || caseless(entry.part).includes(words);
   const groups = (
     [
       [t("credits.cast"), cast.filter(matches)],

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 mod access;
 mod activity;
+mod alike;
 mod artwork;
 mod attention;
 mod box_sets;
@@ -52,6 +53,7 @@ mod watched;
 
 pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
+pub use alike::alike;
 pub use artwork::{
     ArtworkOwner, BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST,
     Picture, SHOWN_FIRST, ToFetch, fetch_again_after,

@@ -120,7 +120,7 @@ impl Kind {
     /// The kinds of a group named `name`, by its words: every kind that
     /// matches ("Kids Movies" is Kids and Movies), none for most groups.
     pub fn of_group(name: &str) -> Vec<Self> {
-        let lower = name.to_lowercase();
+        let lower = catalog::alike(name);
         let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
         GROUP_WORDS
             .iter()

@@ -1,6 +1,7 @@
 // The Subtitles menu's words (specs/web.md#the-player): the server lists a
 // copy's tracks; these name them, and fetch those shown beside the stream.
 import { fetchApi } from "./api";
+import { caseless } from "./caseless";
 import { t } from "./i18n";
 import type { components } from "./schema";
 import { languageName } from "./names";
@@ -19,7 +20,8 @@ export function subtitleLabel(track: SubtitleTrack): string {
   parts.push(
     language ?? track.title ?? (track.external ? formatName(track.codec) : t("audio.track", { id: track.id })),
   );
-  if (track.title && language && track.title.toLowerCase() !== language.toLowerCase()) parts.push(track.title);
+  // A title that is the language's name, in capitals or not ("ENGLİSH"), isn't said twice.
+  if (track.title && language && caseless(track.title) !== caseless(language)) parts.push(track.title);
   if (track.forced && !/forced/i.test(track.title ?? "")) parts.push(t("subtitles.forced"));
   if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? "")) parts.push(t("subtitles.sdh"));
   if (track.external) parts.push(t("subtitles.file"));

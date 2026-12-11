@@ -469,8 +469,8 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         if library.is_none() && asked.iter().any(|t| t == "playlist") {
             items.extend(playlist_items_of(jellyfin, caller).await?);
         }
-        if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
-            items.retain(|i| i.name().to_lowercase().contains(&term));
+        if let Some(term) = q.get("SearchTerm").map(catalog::alike) {
+            items.retain(|i| catalog::alike(i.name()).contains(&term));
         }
         return Ok(Some(paged(items, q).into_response()));
     }

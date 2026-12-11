@@ -205,11 +205,11 @@ fn offset_of(cursor: Option<&str>) -> Result<i64, LiveError> {
 }
 
 /// A search as `LIKE` reads it, and as a number.
-fn search_of(q: Option<&str>) -> (Option<String>, Option<String>) {
+pub(crate) fn search_of(q: Option<&str>) -> (Option<String>, Option<String>) {
     let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) else { return (None, None) };
     let q: String = q.chars().take(100).collect();
     let escaped = q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-    (Some(format!("%{}%", escaped.to_lowercase())), Some(q))
+    (Some(format!("%{}%", catalog::alike(&escaped))), Some(q))
 }
 
 impl Live {
@@ -593,5 +593,19 @@ impl Live {
             .await?;
         tx.commit().await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::search_of;
+
+    #[test]
+    fn a_search_finds_turkish_capitals() {
+        // As channels' search names are kept (catalog::alike): "türkiye"
+        // finds "TÜRKİYE", and "IŞIK" finds "Işıklar".
+        assert_eq!(search_of(Some(" TÜRKİYE ")).0.as_deref(), Some("%türkiye%"));
+        assert_eq!(search_of(Some("IŞIK")).0, search_of(Some("ışık")).0);
+        assert_eq!(search_of(Some("50%_off")).0.as_deref(), Some("%50\\%\\_off%"));
     }
 }

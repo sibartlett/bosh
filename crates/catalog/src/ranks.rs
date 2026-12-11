@@ -173,10 +173,11 @@ impl TitleFile {
     }
 }
 
-/// A work's sort title as a key holds it: lower case, without control
-/// characters (the key's separator is one).
+/// A work's sort title as a key holds it: lower case as sort titles are made
+/// ([`crate::alike`]), without control characters (the key's separator is
+/// one).
 fn work_title(sort_title: &str) -> String {
-    sort_title.to_lowercase().chars().filter(|c| !c.is_control()).collect()
+    crate::alike(sort_title).chars().filter(|c| !c.is_control()).collect()
 }
 
 /// A loose file's path as a key holds it: lower case as SQLite's `lower`

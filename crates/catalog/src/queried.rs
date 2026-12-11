@@ -754,7 +754,7 @@ watch AS MATERIALIZED (
         // The same genre or label written in two cases is one.
         for list in [&mut filters.genres, &mut filters.labels] {
             let mut seen = std::collections::HashSet::new();
-            list.retain(|v| seen.insert(v.to_lowercase()));
+            list.retain(|v| seen.insert(crate::alike(v)));
         }
         filters.years.sort_unstable();
         filters.years.dedup();

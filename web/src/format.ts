@@ -1,6 +1,7 @@
 // Words for what the server sends as numbers and codes: times, a copy's
 // picture, an audio track. In the language shown (specs/web.md#languages):
 // the words from its catalog, numbers and dates through its `Intl`.
+import { caseless } from "./caseless";
 import { i18n, locale, t } from "./i18n";
 import { languageName } from "./names";
 
@@ -76,7 +77,7 @@ export function audioLabel(track: {
   const first = [language ?? track.title ?? t("audio.track", { id: track.id }), channels(track.channels)]
     .filter(Boolean)
     .join(" ");
-  const titled = track.title && language && track.title.toLowerCase() !== language.toLowerCase();
+  const titled = track.title && language && caseless(track.title) !== caseless(language);
   return titled ? `${first} · ${track.title}` : first;
 }
 

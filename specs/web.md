@@ -1091,9 +1091,11 @@ reports what it sees and does what the server answers.
   skipped without asking where the profile chose that; administrators can
   move, add or remove a break from here
   ([playback.md](playback.md#ad-breaks)).
-- **Tracks**: audio and subtitles from the menu; a track the player
-  switches itself in direct play switches at once, else a new stream is
-  asked for and switched to on the old one's last picture.
+- **Tracks**: audio and subtitles from the menu, each named by its
+  language, then its title where that isn't the language's name in any
+  case ("ENGLİSH" is English, [catalog.md](catalog.md#names-alike)); a
+  track the player switches itself in direct play switches at once, else a
+  new stream is asked for and switched to on the old one's last picture.
 - **Subtitles**: text drawn by the player (WebVTT, with styling where the
   track has it and the person's size, color and background), picture
   subtitles drawn beside the stream as Pley's do
@@ -1182,7 +1184,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   pills holds a dozen groups. A lineup with more has **Groups** instead,
   first in the row, beside the profile's own channels.
   - **Groups** is a picker. It has a search across groups and regions,
-    then:
+    whatever their case ([catalog.md](catalog.md#names-alike):
+    "türkiye" finds "TÜRKİYE", "IŞIK" finds "Işıklar"), then:
     - Your channels, Favorites and Every channel, by number;
     - the profile's pinned groups;
     - groups with no region;
