@@ -151,6 +151,24 @@ jobs:
       # memory: SQLite's syncs to the runner's disk held them up (#456).
       - if: runner.os == 'Linux'
         run: echo "TMPDIR=/dev/shm" >> "$GITHUB_ENV"
+      # ARM64 Linux links with the toolchain's rust-lld, as x86_64 Linux
+      # does by default, rather than GNU ld. Stable Rust takes lld as the
+      # linker only on x86_64, so the C compiler driving the link is told
+      # to use it, as rustc tells it there; rustdoc is told too, for the
+      # doc tests. (RUSTFLAGS, if ever set, would override this.)
+      - if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        run: |
+          bin="$(rustc --print sysroot)/lib/rustlib/aarch64-unknown-linux-gnu/bin"
+          gcc_ld="$bin/gcc-ld"
+          for tool in "$bin/rust-lld" "$gcc_ld/ld.lld"; do
+            if [ ! -x "$tool" ]; then
+              echo "::error::The toolchain has no $tool"
+              exit 1
+            fi
+          done
+          flags="-Clink-arg=-B$gcc_ld -Clink-arg=-fuse-ld=lld"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=$flags" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ runner.os == 'Windows' && '. -> ../dev-drive/target' || '.' }}
@@ -170,6 +188,22 @@ jobs:
       # tests know the build passed.
       - id: build
         run: cargo nextest run --profile ci --locked --no-run
+      # The test programs on ARM64 Linux were linked with rust-lld, not GNU
+      # ld (the doc tests aren't checked).
+      - name: Linked with rust-lld
+        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+        run: |
+          tests=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'it-*' || true)
+          if [ -z "$tests" ]; then
+            echo "::error::No test programs found to check the linker of"
+            exit 1
+          fi
+          for test in $tests; do
+            if ! readelf -p .comment "$test" | grep -q 'Linker: LLD'; then
+              echo "::error::$test wasn't linked with rust-lld"
+              exit 1
+            fi
+          done
       - run: cargo nextest run --profile ci --locked
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.
