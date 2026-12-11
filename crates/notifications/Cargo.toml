@@ -11,7 +11,6 @@ publish.workspace = true
 # Web push's keys and subscriptions written as browsers give them:
 # base64url without padding (already in the tree through reqwest).
 base64 = "0.22.1"
-chacha20poly1305.workspace = true
 context.workspace = true
 db.workspace = true
 hkdf.workspace = true
@@ -20,6 +19,7 @@ integrations.workspace = true
 # The VAPID key pair and its ES256 signatures (RFC 8292), the curve the
 # Web Push standard names; RustCrypto, as web-push-native's own is.
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "std"] }
+seal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

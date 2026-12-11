@@ -420,6 +420,7 @@ interfaces settle before they're split.
 | `jobs` | The queue, its scheduler, retries, resource claims and the bounded CPU pool ([Work and the scheduler](#work-and-the-scheduler)) | `db`; every part queues jobs through it |
 | `context` | What every part is given: the clock, the source of random numbers, request ids ([practices.md](practices.md#rust)) | Nothing: every part depends on it |
 | `addresses` | What kind of network an address is on by the address alone: a local network's, this computer's, Tailscale's ([ops.md](ops.md#places-for-addresses)) | Nothing; `places` and `accounts` (Quick Connect) share its local rule |
+| `seal` | Sealing secrets kept in the database with keys derived from `secret.key`, one per purpose, each bound to its row: web push's, connections' and AirPlay pairings' ([ops.md](ops.md#keys)) | `context`; `notifications`, `integrations` and `cast` seal with it |
 | `i18n` | The server's catalogs of words (`crates/i18n/locales/<language>.json`), matching a request's language, looking words up ([api.md](api.md#languages)) | Nothing; `api` and `jellyfin` write their words with it |
 | `integrations` | The registry of integrations, connections, settings and secrets, health, budgets, outside requests, locators, the read proxy | Every part that uses an outside service |
 | role crates | `sources-api`, `live-api`, `automation-api`, `metadata-api`, `notify-api`: each role's traits, no logic | Integrations, and the parts with the rules |

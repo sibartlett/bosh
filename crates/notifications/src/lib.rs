@@ -9,7 +9,7 @@
 
 pub mod nudges;
 pub mod push;
-mod seal;
+mod topic;
 
 pub use nudges::{Due, Facts, Say, Told};
 pub use push::{Hosts, HttpTransport, Push, PushError, Sent, Subscribed, Subscription, Transport};

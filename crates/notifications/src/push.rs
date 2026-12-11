@@ -26,8 +26,13 @@ use url::Url;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::seal::{SealKey, Sealed, TopicKey};
+use seal::{Sealed, Sealer};
 
+use crate::topic::TopicKey;
+
+/// What the key web push's secrets are sealed with is derived for: a
+/// new purpose, or a new way of sealing, gets a new name.
+const PURPOSE: &[u8] = b"bosh notifications: web push, XChaCha20-Poly1305, v1";
 /// Push subscriptions a profile may have: one a device (notifications.md#limits).
 pub const PER_PROFILE: i64 = 10;
 /// The longest endpoint taken: push services' are a few hundred characters.
@@ -257,7 +262,7 @@ pub struct Push {
 struct Inner {
     context: Context,
     db: Db,
-    seal: SealKey,
+    seal: Sealer,
     topics: TopicKey,
     transport: Arc<dyn Transport>,
     hosts: Hosts,
@@ -285,7 +290,7 @@ impl Push {
             inner: Arc::new(Inner {
                 context,
                 db,
-                seal: SealKey::derive(secret_key),
+                seal: Sealer::derive(secret_key, PURPOSE),
                 topics: TopicKey::derive(secret_key),
                 transport,
                 hosts,

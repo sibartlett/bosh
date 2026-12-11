@@ -6,14 +6,10 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 
-use chacha20poly1305::aead::{Aead, Payload};
-use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use context::Random;
 use db::{Db, DbError};
-use hkdf::Hkdf;
-use sha2::Sha256;
 use uuid::Uuid;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::airplay::pairing::Paired;
 use crate::devices::{Found, Protocol};
@@ -21,7 +17,6 @@ use crate::devices::{Found, Protocol};
 /// What the key that seals pairings is derived for: a new purpose, or a new
 /// way of sealing, gets a new name, so no key is used for two.
 const PURPOSE: &[u8] = b"bosh cast: airplay pairings, XChaCha20-Poly1305, v1";
-const NONCE_LEN: usize = 24;
 /// Longest pairing id kept: a device's are a UUID or six bytes in hex.
 const PAIRING_ID_AT_MOST: usize = 64;
 /// An Ed25519 public key.
@@ -36,55 +31,36 @@ pub enum StoreError {
 }
 
 /// The key pairings are sealed with. Never printed, and wiped when dropped.
-pub struct Sealer(Zeroizing<[u8; 32]>);
+pub struct Sealer(seal::Sealer);
 
 impl Sealer {
     pub fn derive(secret_key: &[u8; 32]) -> Self {
-        let mut key = Zeroizing::new([0; 32]);
-        // HKDF's expand fails only for an output longer than 255 hashes.
-        let _ = Hkdf::<Sha256>::new(None, secret_key).expand(PURPOSE, key.as_mut());
-        Self(key)
-    }
-
-    fn cipher(&self) -> XChaCha20Poly1305 {
-        XChaCha20Poly1305::new(&(*self.0).into())
+        Self(seal::Sealer::derive(secret_key, PURPOSE))
     }
 
     /// Seals `paired` as device `device_id`'s pairing: only that device's
     /// opens again.
     fn seal(&self, random: &dyn Random, device_id: &str, paired: &Paired) -> (Vec<u8>, Vec<u8>) {
-        let mut nonce = [0; NONCE_LEN];
-        random.fill(&mut nonce);
         let mut plain = Zeroizing::new(Vec::with_capacity(1 + paired.id.len() + PUBLIC_KEY_LEN));
         // The id's length, the id, the key.
         plain.push(u8::try_from(paired.id.len()).unwrap_or(u8::MAX));
         plain.extend_from_slice(paired.id.as_bytes());
         plain.extend_from_slice(&paired.public_key);
-        // Sealing fails only for a message longer than XChaCha20 counts.
-        let sealed = self
-            .cipher()
-            .encrypt(&XNonce::from(nonce), Payload { msg: &plain, aad: device_id.as_bytes() })
-            .unwrap_or_default();
-        (nonce.to_vec(), sealed)
+        let sealed = self.0.seal(random, device_id.as_bytes(), &plain);
+        (sealed.nonce, sealed.sealed)
     }
 
     /// Opens device `device_id`'s pairing; `None` when it was sealed with
     /// another `secret.key`, changed, or moved to another device.
     fn open(&self, device_id: &str, nonce: &[u8], sealed: &[u8]) -> Option<Paired> {
-        let nonce: [u8; NONCE_LEN] = nonce.try_into().ok()?;
-        let mut plain =
-            self.cipher().decrypt(&XNonce::from(nonce), Payload { msg: sealed, aad: device_id.as_bytes() }).ok()?;
-        let paired = (|| {
-            let (&len, rest) = plain.split_first()?;
-            let len = usize::from(len);
-            if len > PAIRING_ID_AT_MOST || rest.len() != len + PUBLIC_KEY_LEN {
-                return None;
-            }
-            let id = std::str::from_utf8(&rest[..len]).ok()?.to_owned();
-            Some(Paired { id, public_key: rest[len..].to_vec() })
-        })();
-        plain.zeroize();
-        paired
+        let plain = self.0.open_parts(device_id.as_bytes(), nonce, sealed)?;
+        let (&len, rest) = plain.split_first()?;
+        let len = usize::from(len);
+        if len > PAIRING_ID_AT_MOST || rest.len() != len + PUBLIC_KEY_LEN {
+            return None;
+        }
+        let id = std::str::from_utf8(&rest[..len]).ok()?.to_owned();
+        Some(Paired { id, public_key: rest[len..].to_vec() })
     }
 }
 

@@ -9,68 +9,39 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use chacha20poly1305::aead::{Aead, Payload};
-use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use context::Random;
-use hkdf::Hkdf;
-use sha2::Sha256;
+pub(crate) use seal::Sealed;
+use seal::Sealer;
 use uuid::Uuid;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// What the key for sealing secrets is derived for: a new purpose, or a new
 /// way of sealing, gets a new name, so no key is used for two.
 const PURPOSE: &[u8] = b"bosh integrations: connection secrets, XChaCha20-Poly1305, v1";
 /// What a secret is shown as wherever it would appear.
 pub const REDACTED: &str = "[secret]";
-pub(crate) const NONCE_LEN: usize = 24;
 
 /// The key secrets are sealed with, derived from `secret.key`. Never
 /// printed, and wiped when dropped.
-pub struct SecretKey(Zeroizing<[u8; 32]>);
+pub struct SecretKey(Sealer);
 
 impl SecretKey {
     /// The sealing key for the server whose `secret.key` holds `bytes`.
     pub fn derive(secret_key: &[u8; 32]) -> Self {
-        let mut key = Zeroizing::new([0; 32]);
-        // HKDF's expand fails only for an output longer than 255 hashes.
-        let _ = Hkdf::<Sha256>::new(None, secret_key).expand(PURPOSE, key.as_mut());
-        Self(key)
-    }
-
-    fn cipher(&self) -> XChaCha20Poly1305 {
-        XChaCha20Poly1305::new(&(*self.0).into())
+        Self(Sealer::derive(secret_key, PURPOSE))
     }
 
     /// Seals `value` as connection `id`'s secret `name`: only that pair
     /// opens it again.
     pub(crate) fn seal(&self, random: &dyn Random, id: Uuid, name: &str, value: &Secret) -> Sealed {
-        let mut nonce = [0; NONCE_LEN];
-        random.fill(&mut nonce);
-        let aad = bound_to(id, name);
-        // Sealing fails only for a message longer than XChaCha20 can count
-        // (256 GiB); settings are checked far smaller than that.
-        let sealed = self
-            .cipher()
-            .encrypt(&XNonce::from(nonce), Payload { msg: value.expose().as_bytes(), aad: &aad })
-            .unwrap_or_default();
-        Sealed { nonce: nonce.to_vec(), sealed }
+        self.0.seal(random, &bound_to(id, name), value.expose().as_bytes())
     }
 
     /// Opens connection `id`'s secret `name`.
     pub(crate) fn open(&self, id: Uuid, name: &str, sealed: &Sealed) -> Result<Secret, Unreadable> {
-        let nonce: [u8; NONCE_LEN] = sealed.nonce.as_slice().try_into().map_err(|_| Unreadable)?;
-        let aad = bound_to(id, name);
-        let mut plain = self
-            .cipher()
-            .decrypt(&XNonce::from(nonce), Payload { msg: &sealed.sealed, aad: &aad })
-            .map_err(|_| Unreadable)?;
-        let value = String::from_utf8(std::mem::take(&mut plain)).map_err(|err| {
-            let mut bytes = err.into_bytes();
-            bytes.zeroize();
-            Unreadable
-        });
-        plain.zeroize();
-        value.map(Secret::new)
+        let plain = self.0.open(&bound_to(id, name), sealed).ok_or(Unreadable)?;
+        // Wiped as it's dropped; the value is copied out of it.
+        std::str::from_utf8(&plain).map(|value| Secret::new(value.to_owned())).map_err(|_| Unreadable)
     }
 }
 
@@ -89,12 +60,6 @@ fn bound_to(id: Uuid, name: &str) -> Vec<u8> {
     aad
 }
 
-/// A secret as stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Sealed {
-    pub nonce: Vec<u8>,
-    pub sealed: Vec<u8>,
-}
 
 /// A secret couldn't be opened: it was sealed with another `secret.key`, or
 /// it was changed.
