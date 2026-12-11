@@ -174,7 +174,12 @@ export function createTransport(
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
       return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
     }
-    const download = await downloads.request(request, url, profile);
+    // Activity's queue shows each work's picture as its page does.
+    const pictureOf = (work: string) => {
+      const detail = data.detail(work);
+      return detail?.backdrop ?? detail?.poster ?? null;
+    };
+    const download = await downloads.request(request, url, profile, pictureOf);
     if (download) return download;
     if (method === "GET") {
       const log = logs(url);

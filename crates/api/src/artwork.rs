@@ -49,13 +49,13 @@ impl PictureInfo {
     }
 
     pub(crate) fn new(work: Uuid, picture: Picture) -> Self {
-        Self {
-            address: format!("/api/v1/works/{work}/artwork/{}?v={}", picture.kind, picture.hash),
-            width: picture.width,
-            height: picture.height,
-            hash: picture.hash,
-        }
+        Self { address: work_address(work, &picture), width: picture.width, height: picture.height, hash: picture.hash }
     }
+}
+
+/// Where `work`'s chosen `picture` is served, its hash keeping it fresh.
+pub(crate) fn work_address(work: Uuid, picture: &Picture) -> String {
+    format!("/api/v1/works/{work}/artwork/{}?v={}", picture.kind, picture.hash)
 }
 
 /// A picture's bytes, as the OpenAPI document describes them.

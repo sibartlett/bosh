@@ -398,13 +398,18 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["activity", "jobs"] });
           return;
         case "conversion_changed":
-          // A download was queued, converted, collected or removed: the controls and Downloads ask again, and this device checks in.
+          // A download was queued, converted, collected or removed: the controls and Downloads ask again, and this device
+          // checks in. Only further on (`progress`), there's nothing to check in for.
+          if (data.progress === true) {
+            void client.invalidateQueries({ queryKey: ["downloads", "list"], exact: true });
+            return;
+          }
           void client.invalidateQueries({ queryKey: ["downloads"] });
           window.dispatchEvent(new Event(DOWNLOADS_CHANGED));
           return;
         case "activity_downloads":
-          // The download queue moved on: Activity's Downloads asks again.
-          void client.invalidateQueries({ queryKey: ["activity", "downloads"] });
+          // The download queue moved on: Activity's Downloads asks again; only further on, its count stays.
+          void client.invalidateQueries({ queryKey: ["activity", "downloads"], exact: data.progress === true });
           return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.

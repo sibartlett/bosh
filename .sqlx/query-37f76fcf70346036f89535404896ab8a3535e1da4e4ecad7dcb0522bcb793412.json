@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"id!: Uuid\", limits FROM profile_limits\n               WHERE profile_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "profile_limits",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "limits",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profile_limits",
+            "name": "limits"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "37f76fcf70346036f89535404896ab8a3535e1da4e4ecad7dcb0522bcb793412"
+}

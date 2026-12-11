@@ -1022,7 +1022,7 @@ function InstallTip() {
 
 function HerePanel({ access, server }: { access: Access; server: Server }) {
   const { t } = useTranslation("downloads");
-  const { anyDevice, names } = whereElse(server.devices);
+  const { anyDevice, names } = whereElse(server.devices, server.anyDevice);
   const listed = names.length ? orList(names) : null;
   const where = anyDevice ? t("why.anyDevice") : listed;
   const main = useMainName();

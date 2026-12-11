@@ -273,7 +273,7 @@ async function checkInOnce() {
   const kept = new Map(everyone.filter((k) => k.profile === mine.profile).map((k) => [k.id, k]));
   const told = new Set<string>();
   const toCollect: Collecting[] = [];
-  const limit = limitOf(answer.play_until ?? null);
+  const limit = limitOf(answer.play_until ?? null, answer.offline_days ?? null);
   for (const entry of answer.downloads) {
     const id = entry.download.id;
     told.add(id);
@@ -296,6 +296,7 @@ async function checkInOnce() {
           limit,
           watchedFrom: entry.watched_from ?? null,
           own: true,
+          told: { title: entry.download.title, about: entry.about ?? null },
         });
         break;
       case "keep":
@@ -328,7 +329,7 @@ async function checkInOnce() {
   const theirs = new Map(everyone.filter((k) => k.profile !== mine.profile).map((k) => [k.id, k] as const));
   for (const other of answer.others) {
     const there = theirs.get(other.id);
-    const theirLimit = limitOf(other.play_until ?? null);
+    const theirLimit = limitOf(other.play_until ?? null, other.offline_days ?? null);
     switch (other.action) {
       case "collect":
         toCollect.push({
@@ -338,6 +339,7 @@ async function checkInOnce() {
           limit: theirLimit,
           watchedFrom: other.watched_from ?? null,
           own: false,
+          told: null,
         });
         break;
       case "keep":
@@ -384,11 +386,10 @@ async function checkInOnce() {
 /**
  * Until when what's here plays: a profile's offline limit from this
  * check-in, or, without one, as long as it's kept; and the days it gives
- * at a time, to say once it's past.
+ * at a time, as the server says, to say once it's past.
  */
-function limitOf(playUntil: number | null): { until: number; days: number | null } {
-  if (playUntil === null) return { until: Number.MAX_SAFE_INTEGER, days: null };
-  return { until: playUntil, days: Math.max(1, Math.round((playUntil - Date.now()) / 86_400_000)) };
+function limitOf(playUntil: number | null, days: number | null): { until: number; days: number | null } {
+  return playUntil === null ? { until: Number.MAX_SAFE_INTEGER, days: null } : { until: playUntil, days };
 }
 
 /** A download to collect: this profile's, or another's of the account for this device. */
@@ -401,6 +402,14 @@ interface Collecting {
   watchedFrom: number | null;
   /** The profile's own, told its title; another's isn't. */
   own: boolean;
+  /** The profile's own: its title, and what's kept beside it to show it offline, as the check-in says. */
+  told: Told | null;
+}
+
+/** What the server tells of a download of the profile's own about to be collected. */
+interface Told {
+  title: string;
+  about: components["schemas"]["OfflineAboutView"] | null;
 }
 
 /** Another profile's download, as collecting needs it: no title, which this profile isn't told. */
@@ -632,7 +641,7 @@ async function describe(mine: Who, entry: Collecting, file: FileToCollect): Prom
     art: false,
     showArt: false,
   };
-  if (entry.own) await fillIn(k);
+  if (entry.own) await fillIn(k, entry.told);
   await keep(k);
   return k;
 }
@@ -644,12 +653,24 @@ async function describeAgain(k: Kept, d: Download) {
   await fillIn(k).catch(() => undefined);
 }
 
-/** A kept download's title, show, length, where it got to and pictures, from the server. */
-async function fillIn(k: Kept) {
+/** A kept download's title, show, length, where it got to and pictures: as the check-in told them, else asked for. */
+async function fillIn(k: Kept, told: Told | null = null) {
+  const about = told?.about;
+  if (told && about) {
+    k.title = told.title;
+    k.show = keptShow(about.show);
+    k.durationMs = about.duration_ms ?? null;
+    k.resumeMs = about.resume_ms ?? null;
+    [k.art, k.showArt] = await Promise.all([
+      keepPicture(k.id, ART, about.picture ?? null),
+      keepPicture(k.id, SHOW_ART, about.show_poster ?? null),
+    ]);
+    return;
+  }
   const work = await call(api.GET("/api/v1/works/{id}", { params: { path: { id: k.work } } }));
   const show = work.show ?? null;
   k.title = work.title;
-  k.show = show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null;
+  k.show = keptShow(show);
   k.durationMs = work.duration_ms ?? null;
   k.resumeMs = work.resume?.position_ms ?? null;
   // The pictures the page shows: a film's poster; an episode's still, and its show's poster.
@@ -667,6 +688,12 @@ async function fillIn(k: Kept) {
   }
   [k.art, k.showArt] = await Promise.all([keepPicture(k.id, ART, still), keepPicture(k.id, SHOW_ART, showPoster)]);
 }
+
+/** An episode's show, as kept beside it. */
+const keptShow = (
+  show: { id: string; title: string; season?: number | null; number?: number | null } | null | undefined,
+): Kept["show"] =>
+  show ? { id: show.id, title: show.title, season: show.season ?? null, number: show.number ?? null } : null;
 
 async function keepPicture(id: string, name: string, address: string | null): Promise<boolean> {
   if (!address) return false;

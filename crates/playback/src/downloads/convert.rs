@@ -564,18 +564,36 @@ impl Downloads {
     }
 
     /// The file is converting, this far: so are its downloads waiting on it.
+    /// At 0 it has just been handed to the transcoder; its rate is counted
+    /// from the first progress past that, once the transcoder runs it.
     async fn converting(&self, file: Uuid, progress: f64) -> Result<(), db::DbError> {
+        let now = self.now();
         let mut tx = self.db().write().await?;
         sqlx::query!(
-            "UPDATE download_files SET state = 'converting', progress = ?2 WHERE id = ?1 AND state IN ('queued', 'converting')",
+            "UPDATE download_files SET state = 'converting', progress = ?2,
+                    started = CASE WHEN ?2 = 0 THEN NULL WHEN started IS NULL THEN ?3 ELSE started END,
+                    started_progress = CASE WHEN ?2 = 0 THEN NULL WHEN started IS NULL THEN ?2 ELSE started_progress END
+             WHERE id = ?1 AND state IN ('queued', 'converting')",
             file,
-            progress
+            progress,
+            now
         )
         .execute(&mut *tx)
         .await?;
+        // Those that begin converting now change state; the rest only move on.
+        let began: std::collections::HashSet<Uuid> = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM downloads WHERE file_id = ?1 AND state = 'queued'"#,
+            file
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
         let moved = move_downloads(&mut tx, file, State::Converting, self.now(), None).await?;
         tx.commit().await?;
-        self.tell(moved);
+        let (began, on): (Vec<_>, Vec<_>) = moved.into_iter().partition(|(_, id)| began.contains(id));
+        self.tell(began);
+        self.tell_as(on, true);
         Ok(())
     }
 
@@ -583,7 +601,7 @@ impl Downloads {
     async fn queued_again(&self, file: Uuid) -> Result<(), db::DbError> {
         let mut tx = self.db().write().await?;
         sqlx::query!(
-            "UPDATE download_files SET state = 'queued', progress = 0 WHERE id = ?1 AND state = 'converting'",
+            "UPDATE download_files SET state = 'queued', progress = 0, started = NULL, started_progress = NULL WHERE id = ?1 AND state = 'converting'",
             file
         )
         .execute(&mut *tx)
@@ -651,7 +669,7 @@ impl Downloads {
         }
         let now = self.now();
         let mut tx = self.db().write().await?;
-        sqlx::query!("UPDATE download_files SET state = 'failed', error = ?2, progress = 0 WHERE id = ?1", file, why)
+        sqlx::query!("UPDATE download_files SET state = 'failed', error = ?2, progress = 0, started = NULL, started_progress = NULL WHERE id = ?1", file, why)
             .execute(&mut *tx)
             .await?;
         let moved = move_downloads(&mut tx, file, State::Failed, now, Some(why)).await?;
@@ -685,12 +703,17 @@ impl Downloads {
 
     /// Tells each profile of its downloads that changed.
     pub(super) fn tell(&self, moved: impl IntoIterator<Item = (Uuid, Uuid)>) {
+        self.tell_as(moved, false);
+    }
+
+    /// As [`Downloads::tell`]; with `progress`, of downloads only further on.
+    fn tell_as(&self, moved: impl IntoIterator<Item = (Uuid, Uuid)>, progress: bool) {
         let mut by_profile: std::collections::HashMap<Uuid, Vec<Uuid>> = std::collections::HashMap::new();
         for (profile, download) in moved {
             by_profile.entry(profile).or_default().push(download);
         }
         for (profile, downloads) in by_profile {
-            self.changed(profile, downloads);
+            self.send(super::Changed { profile, downloads, progress });
         }
     }
 }

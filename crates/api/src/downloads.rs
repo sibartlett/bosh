@@ -150,6 +150,10 @@ pub(crate) struct DownloadView {
     state: DownloadState,
     /// Of its conversion, 0 to 1, while converting.
     progress: Option<f64>,
+    /// About how long its conversion has left, in milliseconds, at the
+    /// rate it has gone since it first reported progress; null until
+    /// that's known (it has come 1% more).
+    left_ms: Option<i64>,
     /// The file's size in bytes, once made.
     bytes: Option<u64>,
     /// Why it failed: `conversion`; `gave_up` (its conversion was tried
@@ -180,6 +184,7 @@ impl DownloadView {
             size: DownloadSize::of(d.size),
             state: DownloadState::of(d.state),
             progress: d.progress,
+            left_ms: d.left_ms,
             bytes: d.bytes,
             error: d.error,
             removing: d.removing,
@@ -514,6 +519,9 @@ impl DownloadDeviceView {
 pub(crate) struct DownloadDevicesView {
     /// The last seen first.
     devices: Vec<DownloadDeviceView>,
+    /// Whether this profile may download on any device that keeps them,
+    /// rather than only on chosen ones: a device not listed yet among them.
+    any_device: bool,
     /// Whether this profile sends downloads to devices other than the one
     /// it's on (those `may_download` allows).
     may_send: bool,
@@ -538,25 +546,26 @@ pub(crate) struct ChosenDevicesView {
 }
 
 /// The account's profiles that download only on chosen devices, by name:
-/// those a removed device is taken from. One that can't be read is left out.
+/// those a removed device is taken from. Empty where they can't be read.
 async fn chosen_lists(state: &AppState, account: Uuid, known: &[Uuid]) -> Vec<ChosenDevicesView> {
-    let profiles = match state.accounts.profile_ids(account).await {
-        Ok(profiles) => profiles,
-        Err(err) => {
-            tracing::warn!("the account's chosen devices can't be read: {err}");
-            return Vec::new();
-        }
+    let read = async {
+        let profiles = state.accounts.profile_names_in(account).await.map_err(|err| err.to_string())?;
+        let ids: Vec<Uuid> = profiles.iter().map(|(id, _)| *id).collect();
+        let mut chosen = state.seer.limits().chosen_devices(&ids).await.map_err(|err| err.to_string())?;
+        Ok::<_, String>(
+            profiles
+                .into_iter()
+                .filter_map(|(profile, name)| {
+                    let devices = chosen.remove(&profile)?.into_iter().filter(|id| known.contains(id)).collect();
+                    Some(ChosenDevicesView { profile, name, devices })
+                })
+                .collect(),
+        )
     };
-    let mut chosen = Vec::new();
-    for profile in profiles {
-        let Ok(limits) = state.seer.limits().of(profile).await else { continue };
-        let Some(devices) = limits.download_devices.filter(|_| limits.downloads) else { continue };
-        let Ok(Some(name)) = state.accounts.profile_name(profile).await else { continue };
-        let devices = devices.into_iter().filter(|id| known.contains(id)).collect();
-        chosen.push(ChosenDevicesView { profile, name, devices });
-    }
-    chosen.sort_by(|a, b| a.name.cmp(&b.name));
-    chosen
+    read.await.unwrap_or_else(|err| {
+        tracing::warn!("the account's chosen devices can't be read: {err}");
+        Vec::new()
+    })
 }
 
 /// Whether `viewer` manages the account's downloads and devices
@@ -635,7 +644,14 @@ pub(crate) async fn devices(State(state): State<AppState>, headers: HeaderMap) -
             DownloadDeviceView::of(d, &on, may_download)
         })
         .collect();
-    Json(DownloadDevicesView { devices, may_send: effective.downloading.send, may_manage, chosen }).into_response()
+    Json(DownloadDevicesView {
+        devices,
+        any_device: allowed(&effective) && effective.downloading.devices.is_none(),
+        may_send: effective.downloading.send,
+        may_manage,
+        chosen,
+    })
+    .into_response()
 }
 
 /// Whether `effective` lets a profile download on `device`: converted
@@ -920,6 +936,90 @@ pub(crate) struct CheckedInDownloadView {
     /// milliseconds, past which it counts as watched (the credits, or most
     /// of its length). Played there past it, it's removed and reported so.
     watched_from: Option<i64>,
+    /// For `collect`: what the device keeps beside it to show it offline.
+    about: Option<OfflineAboutView>,
+}
+
+/// What a device keeps beside a download to show it offline.
+#[derive(Serialize, ToSchema, Clone)]
+pub(crate) struct OfflineAboutView {
+    /// For an episode, its show, season and number.
+    show: Option<OfflineShowView>,
+    /// Its newest copy's length, in milliseconds.
+    duration_ms: Option<i64>,
+    /// Where the profile had got to, in milliseconds.
+    resume_ms: Option<i64>,
+    /// The picture kept with it, to fetch: a film's poster; an episode's
+    /// still, else its backdrop.
+    picture: Option<String>,
+    /// For an episode, its show's poster, to fetch.
+    show_poster: Option<String>,
+}
+
+/// An episode's show, as a device keeps it.
+#[derive(Serialize, ToSchema, Clone)]
+pub(crate) struct OfflineShowView {
+    id: Uuid,
+    title: String,
+    season: Option<i64>,
+    number: Option<i64>,
+}
+
+/// What `profile`'s device keeps beside each of `works` to show it
+/// offline, by work; a work that can't be read is left out, its device
+/// keeping it untitled until it's told.
+async fn offline_about(
+    state: &AppState,
+    profile: Uuid,
+    access: &catalog::Access,
+    works: &[Uuid],
+) -> HashMap<Uuid, OfflineAboutView> {
+    if works.is_empty() {
+        return HashMap::new();
+    }
+    let catalog = &state.catalog;
+    let read = async {
+        let (shows, durations, data, posters, stills, backdrops) = tokio::try_join!(
+            catalog.episode_places(access, works),
+            catalog.durations(works),
+            catalog.people_data(profile, works),
+            catalog.chosen_pictures(works, "poster"),
+            catalog.chosen_pictures(works, "thumb"),
+            catalog.chosen_pictures(works, "backdrop"),
+        )?;
+        let show_ids: Vec<Uuid> = shows.values().map(|s| s.show).collect();
+        let show_posters = catalog.chosen_pictures(&show_ids, "poster").await?;
+        let address = crate::artwork::work_address;
+        Ok::<_, catalog::CatalogError>(
+            works
+                .iter()
+                .map(|&work| {
+                    let show = shows.get(&work);
+                    let picture = match show {
+                        None => posters.get(&work),
+                        Some(_) => stills.get(&work).or_else(|| backdrops.get(&work)),
+                    };
+                    let about = OfflineAboutView {
+                        show: show.map(|s| OfflineShowView {
+                            id: s.show,
+                            title: s.show_title.clone(),
+                            season: s.season,
+                            number: s.number,
+                        }),
+                        duration_ms: durations.get(&work).copied(),
+                        resume_ms: data.get(&work).and_then(|d| d.resume.as_ref()).map(|r| r.position),
+                        picture: picture.map(|p| address(work, p)),
+                        show_poster: show.and_then(|s| show_posters.get(&s.show).map(|p| address(s.show, p))),
+                    };
+                    (work, about)
+                })
+                .collect(),
+        )
+    };
+    read.await.unwrap_or_else(|err| {
+        tracing::warn!("what a device keeps beside its downloads can't be read: {err}");
+        HashMap::new()
+    })
 }
 
 /// Another profile's download for this device: kept here for that
@@ -938,6 +1038,9 @@ pub(crate) struct OtherCheckedInView {
     watched_from: Option<i64>,
     /// Its profile's offline limit, as `play_until` is the asker's.
     play_until: Option<i64>,
+    /// The days its profile's offline limit gives at a time, as
+    /// `offline_days` is the asker's.
+    offline_days: Option<u32>,
 }
 
 /// A device's check-in.
@@ -959,17 +1062,29 @@ pub(crate) struct CheckInView {
     /// until this (milliseconds since 1970), then not until a later
     /// check-in renews it. Null: as long as it's kept.
     play_until: Option<i64>,
+    /// The days the profile's offline limit gives at a time, that
+    /// `play_until` is counted with; null without one.
+    offline_days: Option<u32>,
     /// This device removes a download once it's watched there.
     remove_watched: bool,
 }
 
 impl CheckInView {
-    fn of(check_in: CheckIn) -> Self {
+    /// `check_in`, for `profile`, with each profile's offline limit's days,
+    /// and what its device keeps beside those it's to collect.
+    fn of(
+        check_in: CheckIn,
+        profile: Uuid,
+        holders: &HashMap<Uuid, Holder>,
+        about: HashMap<Uuid, OfflineAboutView>,
+    ) -> Self {
+        let days = |profile: &Uuid| holders.get(profile).and_then(|h| h.offline_days);
         Self {
             downloads: check_in
                 .downloads
                 .into_iter()
                 .map(|c| CheckedInDownloadView {
+                    about: c.collect.as_ref().and_then(|_| about.get(&c.download.work).cloned()),
                     download: DownloadView::of(c.download),
                     action: DownloadAction::of(c.action),
                     file: c.collect.map(DownloadFileView::of),
@@ -988,10 +1103,12 @@ impl CheckInView {
                     file: o.collect.map(DownloadFileView::of),
                     watched_from: o.watched_from,
                     play_until: o.play_until,
+                    offline_days: days(&o.profile),
                 })
                 .collect(),
             others_bytes: check_in.others_bytes,
             play_until: check_in.play_until,
+            offline_days: days(&profile),
             remove_watched: check_in.remove_watched,
         }
     }
@@ -1062,7 +1179,14 @@ pub(crate) async fn check_in(
                     }
                 }
             }
-            Json(CheckInView::of(check_in)).into_response()
+            // What the device keeps beside those it's to collect, to show them offline.
+            let collect: Vec<Uuid> =
+                check_in.downloads.iter().filter(|c| c.collect.is_some()).map(|c| c.download.work).collect();
+            let about = match holders.get(&viewer.profile) {
+                Some(own) => offline_about(&state, viewer.profile, &own.access, &collect).await,
+                None => HashMap::new(),
+            };
+            Json(CheckInView::of(check_in, viewer.profile, &holders, about)).into_response()
         }
         Err(err) => failed(&err),
     }
@@ -1306,7 +1430,7 @@ async fn serve_file(state: &AppState, method: &Method, headers: &HeaderMap, key:
             tracing::warn!("a converted download's file can't be read: {err}");
             return ApiError::new(ErrorCode::Unavailable, "play.fileUnreadable").into_response();
         }
-        if let Err(err) = downloads.fetching(&keyed, start + length).await {
+        if let Err(err) = downloads.fetching(&keyed, start, start + length).await {
             tracing::warn!("a download being collected can't be marked so: {err}");
         }
         Body::from_stream(ReaderStream::with_capacity(file.take(length), 256 * 1024))

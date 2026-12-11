@@ -334,6 +334,7 @@ describe("checking in", () => {
             { download: download({ id: "d2", state: "on_device" }), action: "remove" },
           ],
           play_until: until,
+          offline_days: 30,
           remove_watched: false,
         },
       }),
@@ -352,6 +353,8 @@ describe("checking in", () => {
     });
     expect(store.played.size).toBe(0);
     expect(store.kept.get("d1")?.keepUntil).toBe(until);
+    // The days the limit gives at a time, as the server says them.
+    expect(store.kept.get("d1")?.limitDays).toBe(30);
     expect(store.kept.has("d2")).toBe(false);
     expect(sent.find((s) => s.route.endsWith("/downloads/d2"))?.body).toEqual({ state: "removed" });
   });

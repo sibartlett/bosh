@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE download_files SET state = 'converting', progress = ?2,\n                    started = CASE WHEN ?2 = 0 THEN NULL WHEN started IS NULL THEN ?3 ELSE started END,\n                    started_progress = CASE WHEN ?2 = 0 THEN NULL WHEN started IS NULL THEN ?2 ELSE started_progress END\n             WHERE id = ?1 AND state IN ('queued', 'converting')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f22d9d6bc6f74edce7fd62c3618a310f175f456bf8de2f9faa30f3034af756d6"
+}

@@ -186,12 +186,14 @@ pub enum EventType {
     /// Some of the profile's converted downloads changed (sent to that
     /// profile alone): their ids, `downloads`. Asked for, converting, made,
     /// collected, removed or failed; the list is asked for again
-    /// (playback.md#converted-downloads).
+    /// (playback.md#converted-downloads). With `progress`, only how far
+    /// they've come (another percent converted, or fetched by their
+    /// device): there's nothing for a device to check in for.
     ConversionChanged,
     /// Converted downloads in Activity's queue changed, for administrators
     /// who see their profile in Activity (web.md#activity), as
     /// `activity_session`: their ids, `downloads`. Activity asks for its
-    /// queue again.
+    /// queue again. With `progress`, as `conversion_changed`.
     ActivityDownloads,
     /// Rows on Home or a library's home changed, other than by their works
     /// changing (which `works_changed` tells): a collection on one of them
@@ -413,11 +415,15 @@ impl Event {
         Self::downloads(EventType::ActivityDownloads, audience, changed)
     }
 
-    /// An event of downloads that changed: their ids, `downloads`.
+    /// An event of downloads that changed: their ids, `downloads`, and
+    /// `progress` where only how far they've come did.
     fn downloads(kind: EventType, audience: Audience, changed: &playback::downloads::Changed) -> Self {
         let mut data = Map::new();
         let ids: Vec<Value> = changed.downloads.iter().map(|id| Value::from(id.to_string())).collect();
         data.insert("downloads".to_owned(), Value::from(ids));
+        if changed.progress {
+            data.insert("progress".to_owned(), Value::Bool(true));
+        }
         Self::new(kind, audience, data)
     }
 

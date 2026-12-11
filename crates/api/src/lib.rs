@@ -1121,6 +1121,7 @@ fn activity() -> OpenApiRouter<AppState> {
         .routes(routes!(activity::sessions))
         .routes(routes!(activity::sending))
         .routes(routes!(activity::downloads))
+        .routes(routes!(activity::downloads_count))
         .routes(routes!(activity::stop))
         .routes(routes!(tasks::list))
         .routes(routes!(tasks::pause))

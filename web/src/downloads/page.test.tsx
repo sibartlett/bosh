@@ -194,6 +194,7 @@ test("in Safari on an iPhone, a profile that downloads only on chosen devices ge
               { profile: RILEY, name: "Riley", count: 1, bytes: 1e9 },
             ]),
           ],
+          any_device: false,
           may_send: false,
           may_manage: false,
           chosen: [],

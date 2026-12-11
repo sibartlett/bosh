@@ -3,19 +3,18 @@
 // when it was asked, what, who, which device, and where it is. Watched,
 // not changed: no actions. Its strip says how many wait, what converts,
 // and the space downloads take against their budget. Asked again on the
-// `activity_downloads` event.
+// `activity_downloads` event, which says too as each moves on.
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { api, call, workQuery } from "../api";
+import { api, call } from "../api";
 import { ago, dayKey, size as bytesWords, timeOfDay } from "../format";
 import { Face } from "../signin/Face";
-import { playbackQuery } from "../settings/playback";
 import { sized } from "../pictures";
 import { EmptyState, Icon, Problem, Skeleton } from "../ui";
 import type { components } from "../schema";
-import { fetchedPct, moving, sizeWords } from "../downloads/data";
+import { fetchedPct, sizeWords } from "../downloads/data";
 import { shortName } from "../downloads/device";
 import { useDayName } from "./History";
 
@@ -24,14 +23,17 @@ type Queued = components["schemas"]["ActivityDownload"];
 export const downloadQueueQuery = {
   queryKey: ["activity", "downloads"],
   queryFn: () => call(api.GET("/api/v1/activity/downloads")),
-  refetchInterval: (query: { state: { data?: { items: { state: string }[] } } }) =>
-    query.state.data?.items.some((d) => moving(d.state)) ? 15_000 : false,
+} as const;
+
+/** How many are in the queue, for its tab. */
+export const downloadCountQuery = {
+  queryKey: ["activity", "downloads", "count"],
+  queryFn: () => call(api.GET("/api/v1/activity/downloads/count")),
 } as const;
 
 export function DownloadQueue() {
   const { t } = useTranslation("activity");
   const queue = useQuery(downloadQueueQuery);
-  const settings = useQuery({ ...playbackQuery, retry: false });
   const dayName = useDayName();
   const list = queue.data?.items;
   // By day, and each profile's devices that share a name: once per answer, not per row.
@@ -58,8 +60,8 @@ export function DownloadQueue() {
     );
   const converting = list.find((d) => d.state === "converting");
   const people = new Set(list.map((d) => d.profile.id)).size;
-  const used = settings.data?.conversions_in_use_bytes;
-  const budget = settings.data?.conversions_budget_gb;
+  const used = queue.data?.in_use_bytes;
+  const budget = queue.data?.budget_bytes;
   // Two of one person's devices with one name are told apart by when each last opened Bosh.
   const deviceOf = (d: Queued) => {
     if (!d.device) return t("queue.deviceGone");
@@ -95,7 +97,7 @@ export function DownloadQueue() {
             <dt>{t("queue.space")}</dt>
             <dd>
               {bytesWords(used)}
-              <small>{t("queue.of", { budget: bytesWords(budget * 1e9) })}</small>
+              <small>{t("queue.of", { budget: bytesWords(budget) })}</small>
             </dd>
           </div>
         )}
@@ -156,8 +158,7 @@ function stateWords(
 
 function Row({ item: d, device }: { item: Queued; device: string }) {
   const { t } = useTranslation("activity");
-  const work = useQuery({ ...workQuery(d.work), retry: false, staleTime: 5 * 60_000 });
-  const picture = work.data?.backdrop ?? work.data?.poster ?? null;
+  const picture = d.picture;
   const short = d.device ? shortName(d.device.name) : t("queue.deviceGone");
   const about = [d.show ? d.title : null, sizeWords(d.size), d.bytes != null ? bytesWords(d.bytes) : null]
     .filter(Boolean)

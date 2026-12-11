@@ -57,6 +57,7 @@ export function useDownloads(enabled: boolean) {
     others: list.data?.others,
     devices: devices.data?.devices,
     maySend: devices.data?.may_send ?? false,
+    anyDevice: devices.data?.any_device,
     mayManage: devices.data?.may_manage ?? false,
     chosen: devices.data?.chosen ?? [],
     here,
@@ -88,13 +89,15 @@ export function targetsOf(
 export function whyNotHere(options: {
   why: CantKeep | null;
   devices: DownloadDevice[] | undefined;
+  /** The profile downloads on any device, as the server says. */
+  anyDevice: boolean | undefined;
   none: boolean;
   /** The main profile's name, who turns them on; null for the main profile itself. */
   main: string | null;
 }): string {
   const { why, devices, none } = options;
   const me = deviceId();
-  const { anyDevice, names } = whereElse(devices);
+  const { anyDevice, names } = whereElse(devices, options.anyDevice);
   const where = anyDevice ? t("downloads:why.anyDevice") : orList(names);
   const go = none && (anyDevice || names.length) ? ` ${t("downloads:why.instead", { where })}` : "";
   if (why === "tv") return `${t("downloads:why.tv")}${go}`;
@@ -695,6 +698,7 @@ function Chooser(props: {
   const device = targets.find((d) => d.id === pickedDevice)?.id ?? targets[0]?.id ?? me;
   const keeps = access.here;
   const mainName = useMainName();
+  const anyDevice = useQuery({ ...devicesQuery, enabled: false }).data?.any_device;
   const copies = (detail.data?.copies ?? []).filter((c) => c.available);
   // The sizes and tracks offered: the first reachable copy's. The server chooses the copy
   // itself, passing over one it can't convert (in parts, or behind an address).
@@ -741,7 +745,7 @@ function Chooser(props: {
       : t("free.other", { device: shortName(device, props.devices) });
   const why = access.here
     ? null
-    : whyNotHere({ why: access.why, devices: props.devices, none: !targets.length, main: mainName });
+    : whyNotHere({ why: access.why, devices: props.devices, anyDevice, none: !targets.length, main: mainName });
   const count = subject.works.length;
 
   const submit = async () => {

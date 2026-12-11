@@ -19,21 +19,22 @@ export type OtherDownload = components["schemas"]["OtherDownloadView"];
 export type DownloadDevice = components["schemas"]["DownloadDeviceView"];
 export type Devices = components["schemas"]["DownloadDevicesView"];
 
-/** A state whose progress moves without anyone asking. */
-export const moving = (state: string) => state === "converting" || state === "collecting";
+/** States that move on of themselves, quickly. */
+const moving = new Set(["converting", "collecting"]);
+/** States a download leaves without its profile doing anything, though maybe only hours later (its turn, its device). */
+const waiting = new Set(["queued", "ready", "waiting"]);
 
+/** Asked again as the stream says the profile's own moved on: each percent converted or fetched included. */
 export const downloadsQuery = {
   queryKey: ["downloads", "list"],
   queryFn: () => call(api.GET("/api/v1/conversions")),
-  // Converting and collecting move on their own: the stream says when a conversion
-  // ends, and this keeps the bars going meanwhile.
-  refetchInterval: (query: {
-    state: { data?: { downloads: { state: string }[]; others: { download: { state: string } }[] } };
-  }) =>
-    query.state.data?.downloads.some((d) => moving(d.state)) ||
-    query.state.data?.others.some((o) => moving(o.download.state))
-      ? 15_000
-      : false,
+  // Other profiles' (a manager's view) aren't told to this one: followed while one moves, and now
+  // and then while one waits to.
+  refetchInterval: (query: { state: { data?: { others: { download: { state: string } }[] } } }) => {
+    const states = query.state.data?.others.map((o) => o.download.state) ?? [];
+    if (states.some((s) => moving.has(s))) return 15_000;
+    return states.some((s) => waiting.has(s)) ? 5 * 60_000 : false;
+  },
 } as const;
 
 /** The account's devices: those that keep downloads, and Jellyfin apps' (`kind: app`). */
@@ -315,12 +316,17 @@ export function shortName(device: string, devices: DownloadDevice[] | undefined)
  * Where else the profile downloads: whether it may on every device that
  * keeps them, and the short names of the others it may, this one left out.
  */
-export function whereElse(devices: DownloadDevice[] | undefined): { anyDevice: boolean; names: string[] } {
-  const all = keepers(devices);
+export function whereElse(
+  devices: DownloadDevice[] | undefined,
+  anyDevice: boolean | undefined,
+): { anyDevice: boolean; names: string[] } {
   const me = deviceId();
   return {
-    anyDevice: all.every((d) => d.may_download),
-    names: all.filter((d) => d.id !== me && d.may_download).map((d) => shortName(d.id, devices)),
+    // Until the server says, as before it lists any.
+    anyDevice: anyDevice ?? true,
+    names: keepers(devices)
+      .filter((d) => d.id !== me && d.may_download)
+      .map((d) => shortName(d.id, devices)),
   };
 }
 

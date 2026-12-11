@@ -142,10 +142,18 @@ export function createDownloads(
     };
   };
   const empty = () => new Response(null, { status: 204 });
+  /** Those that hold something on the server: Activity's queue. */
+  const queued = () =>
+    held.filter((h) => ["queued", "converting", "ready", "collecting", "waiting"].includes(h.download.state));
   const refuse = (status: number, code: string, message: string) => json({ code, message }, { status });
 
   /** What the demo answers of downloads, for the profile signed in; undefined for anything else. */
-  async function request(request: Request, url: URL, viewer: string): Promise<Response | undefined> {
+  async function request(
+    request: Request,
+    url: URL,
+    viewer: string,
+    pictureOf: (work: string) => Schema["PictureInfo"] | null = () => null,
+  ): Promise<Response | undefined> {
     const path = url.pathname;
     const { method } = request;
     if (method === "GET" && path === "/api/v1/conversions") {
@@ -177,6 +185,7 @@ export function createDownloads(
     if (method === "GET" && path === "/api/v1/devices") {
       return json({
         devices: devices.map((d) => deviceView(d, viewer)),
+        any_device: (rights[viewer]?.to ?? "any") === "any",
         may_send: rights[viewer]?.send ?? false,
         may_manage: manages(viewer),
         chosen: manages(viewer)
@@ -197,6 +206,7 @@ export function createDownloads(
           others: [],
           others_bytes: 0,
           play_until: null,
+          offline_days: null,
           remove_watched: false,
         } satisfies Schema["CheckInView"]);
       const d = devices.find((x) => x.id === id);
@@ -218,10 +228,12 @@ export function createDownloads(
         return empty();
       }
     }
+    if (method === "GET" && path === "/api/v1/activity/downloads/count") {
+      return json({ count: queued().length } satisfies Schema["ActivityDownloadsCount"]);
+    }
     if (method === "GET" && path === "/api/v1/activity/downloads") {
       return json({
-        items: held
-          .filter((h) => ["queued", "converting", "ready", "collecting", "waiting"].includes(h.download.state))
+        items: queued()
           .sort((a, b) => a.download.asked - b.download.asked)
           .map((h) => {
             const d = devices.find((x) => x.id === h.download.device);
@@ -238,11 +250,16 @@ export function createDownloads(
               ready: h.download.ready ? new Date(h.download.ready).toISOString() : null,
               bytes: h.download.bytes ?? null,
               progress: h.download.progress ?? null,
+              left_ms: null,
+              picture: pictureOf(h.download.work),
               fetched_bytes: h.download.fetched_bytes ?? null,
               profile: { id: h.profile, name: profile?.name ?? "", picture: profile?.picture ?? null },
               device: d ? { id: d.id, name: deviceName(d), seen: new Date(d.seen).toISOString() } : null,
             } satisfies Schema["ActivityDownload"];
           }),
+        // The space isn't measured in the demo, as Settings → Playback doesn't say it.
+        in_use_bytes: null,
+        budget_bytes: 50e9,
       } satisfies Schema["ActivityDownloads"]);
     }
     return undefined;
