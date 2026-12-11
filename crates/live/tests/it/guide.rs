@@ -9,9 +9,10 @@ use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
 use context::Context;
-use integrations::{Connections, Registry, Role, SecretKey};
 use live::Live;
 use uuid::Uuid;
+
+use crate::common::{Home, connect, serve};
 
 /// The moment a test's guides are timed from: taken once, so guides built
 /// a second apart still line up.
@@ -67,45 +68,30 @@ struct Setup {
     db: db::Db,
     served: Arc<Mutex<String>>,
     guide: Uuid,
-    _dir: tempfile::TempDir,
+    _home: Home,
 }
 
 impl Setup {
     /// A playlist whose guide is `first`, read once.
     async fn new(first: String) -> Self {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
         let served = Arc::new(Mutex::new(first));
-        let app = Router::new()
-            .route("/list.m3u", get(playlist))
-            .route("/guide.xml", get(guide))
-            .with_state(Served { base: base.clone(), guide: served.clone() });
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        let dir = tempfile::tempdir().unwrap();
-        let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-        db.migrate().await.unwrap();
-        let mut registry = Registry::new();
-        registry.register(Arc::new(live_m3u::M3u)).unwrap();
-        registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
-        let connections = Connections::new(
-            Context::system(),
-            db.clone(),
-            registry,
-            SecretKey::derive(&[3; 32]),
-            dir.path().join("cache"),
-        );
-        let live = Live::new(Context::system(), db.clone(), connections.clone());
-        let m3u = connections.registry().get("m3u").unwrap().clone();
-        let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
-        let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
-        connections.open(info.id).await.unwrap();
+        let base = serve(|base| {
+            Router::new()
+                .route("/list.m3u", get(playlist))
+                .route("/guide.xml", get(guide))
+                .with_state(Served { base: base.to_owned(), guide: served.clone() })
+        })
+        .await;
+        let home = Home::new(Context::system(), vec![Arc::new(live_m3u::M3u), Arc::new(live_xmltv::Xmltv)]).await;
+        let live = Live::new(Context::system(), home.db.clone(), home.connections.clone());
+        let provider = connect(&live, "m3u", "IPTV", &format!("{base}/list.m3u")).await;
         live.adopt().await.unwrap();
-        live.refresh(info.id).await.unwrap();
+        live.refresh(provider).await.unwrap();
         let guides = live.guides().await.unwrap();
         assert_eq!(guides.len(), 1);
         let guide = guides[0].id;
         live.refresh_guide(guide).await.unwrap();
-        Self { live, db, served, guide, _dir: dir }
+        Self { live, db: home.db.clone(), served, guide, _home: home }
     }
 
     fn serve(&self, guide: String) {
@@ -115,6 +101,15 @@ impl Setup {
     async fn titles(&self) -> Vec<String> {
         sqlx::query_scalar::<_, String>("SELECT title FROM live_programs ORDER BY title")
             .fetch_all(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    /// The guide the lineup's channel `name` takes its programs from.
+    async fn guide_of(&self, name: &str) -> Option<Uuid> {
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT guide FROM live_channels WHERE name = ?1")
+            .bind(name)
+            .fetch_one(self.db.read())
             .await
             .unwrap()
     }
@@ -197,4 +192,29 @@ async fn a_guide_cut_off_after_programs_were_written_leaves_none_overlapping() {
     assert!(!titles.contains(&"Past".to_owned()), "what's long over goes");
     assert!(titles.contains(&"first.uk 0".to_owned()), "a write's worth was kept");
     assert!(titles.contains(&"second.uk 999".to_owned()), "and what was read after it");
+}
+
+#[tokio::test]
+async fn a_guide_cut_off_after_its_channels_changed_matches_the_lineup_to_them() {
+    let base = base();
+    // The second channel isn't in the guide yet: its feed has no guide.
+    let first = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+<channel id="first.uk"><display-name>First</display-name></channel>
+{}
+</tv>"#,
+        programme(base, "first.uk", 60, 120, "Morning")
+    );
+    let setup = Setup::new(first).await;
+    assert_eq!(setup.guide_of("Second").await, None);
+
+    // It's listed now, with a programme, but the guide's cut off after it.
+    let whole = guide_of(
+        &[programme(base, "second.uk", 60, 120, "Evening"), programme(base, "first.uk", 60, 120, "Morning")].concat(),
+    );
+    let at = whole.find("</programme>").unwrap() + "</programme>".len();
+    setup.serve(whole[..at].to_owned());
+    assert!(setup.live.refresh_guide(setup.guide).await.is_err());
+    assert_eq!(setup.guide_of("Second").await, Some(setup.guide), "its channel takes the guide it's in now");
 }

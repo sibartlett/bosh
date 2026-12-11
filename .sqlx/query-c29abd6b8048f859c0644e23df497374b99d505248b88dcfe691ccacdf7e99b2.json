@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT guide AS \"guide: Uuid\", channel, name, match_key, call_sign, numbers, other_keys\n               FROM live_guide_channels",
+  "query": "SELECT guide AS \"guide: Uuid\", channel, name, call_sign, numbers, other_keys\n               FROM live_guide_channels ORDER BY rowid",
   "describe": {
     "columns": [
       {
@@ -37,19 +37,8 @@
         }
       },
       {
-        "name": "match_key",
-        "ordinal": 3,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "live_guide_channels",
-            "name": "match_key"
-          }
-        }
-      },
-      {
         "name": "call_sign",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "numbers",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "other_keys",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -88,11 +77,10 @@
       false,
       false,
       false,
-      false,
       true,
       false,
       false
     ]
   },
-  "hash": "6e5794242d39825d82150fdbe5323eb64d70b14ff54ba9704c22c6c3326da0b0"
+  "hash": "c29abd6b8048f859c0644e23df497374b99d505248b88dcfe691ccacdf7e99b2"
 }

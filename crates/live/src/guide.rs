@@ -10,7 +10,7 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::names::{loose_id, match_key};
+use crate::names::{loose_id, match_key, tagged_key};
 use crate::{Live, LiveError};
 
 /// Programs before now kept, for what's on.
@@ -119,7 +119,9 @@ impl Live {
         .fetch_all(self.0.db.read())
         .await?;
         let ids: HashSet<String> = feeds.iter().filter_map(|f| f.guide_id.as_deref().map(loose_id)).collect();
-        let names: HashSet<String> = feeds.iter().map(|f| match_key(&f.name)).collect();
+        // A feed's name, and with its bracketed words: `BBC One (Scotland)`
+        // finds `BBC One Scotland` before `BBC One`.
+        let names: HashSet<String> = feeds.iter().flat_map(|f| [match_key(&f.name), tagged_key(&f.name)]).collect();
         // A tuner's channels, matched to the guide's stations by number,
         // then call sign (Schedules Direct's, a tuner's own guide).
         let mut stations: HashSet<String> = HashSet::new();
@@ -144,6 +146,8 @@ impl Live {
                     || stations.contains(&c.id.0)
                     || ids.contains(&loose_id(&c.id.0))
                     || names.contains(&match_key(&c.name))
+                    // `BBC One (Scotland)` for a feed named `BBC One Scotland`.
+                    || names.contains(&tagged_key(&c.name))
                     || c.other_names.iter().any(|n| names.contains(&match_key(n)))
             })
             .map(|c| c.id.clone())
@@ -216,6 +220,11 @@ impl Live {
         // the programs it had: those it didn't see go only after a whole read.
         if let Some(err) = failed {
             self.after_part_read(id, now, now - KEPT_BEHIND).await;
+            // Its channels were written whole, and programs with them: the
+            // lineup's are matched to them again, as after a whole read.
+            if let Err(err) = self.rebuild().await {
+                tracing::warn!(guide = %id, "channels can't be matched to a guide read part way: {err}");
+            }
             return Err(err);
         }
 

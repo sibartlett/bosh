@@ -47,15 +47,24 @@ pub(crate) struct Tuner {
     /// The sessions reading a smaller picture, by its lines: its channel
     /// ends with the last of them.
     pub asked: Mutex<std::collections::HashMap<u32, usize>>,
+    /// When the transcoder last had no slot for a smaller picture, by its
+    /// lines.
+    pub no_slot: Mutex<std::collections::HashMap<u32, Duration>>,
 }
 
 /// A live channel the transcoder makes of a tuner's buffer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Hls {
     pub id: String,
+    /// The transcoder that makes it: it's ended there, whether or not it's
+    /// the one connected now.
+    pub transcoder: playback::Transcoder,
     /// When it was made, by the clock's elapsed time: it holds what came
     /// since.
     pub since: std::time::Duration,
+    /// How often the tuner had moved to another feed when it was made
+    /// ([`TunerState::moves`]): the picture it reads is of that feed.
+    pub moves: u64,
 }
 
 pub(crate) struct TunerState {
@@ -86,12 +95,44 @@ pub(crate) struct TunerState {
     /// The provider of the feed it was moved off, whose connection the pull
     /// still holds until it leaves it: counted as held there till then.
     pub leaving: Option<Uuid>,
+    /// The lines of the channel's picture, once one of its live channels
+    /// read it ([`super::Inner::picture`]): asked again once it moves to
+    /// another feed.
+    pub picture: Option<i64>,
+    /// How often it moved to another feed: a picture read before a move
+    /// isn't kept after it.
+    pub moves: u64,
+}
+
+impl TunerState {
+    /// It moves to the feed at `index`: the picture is read again.
+    pub fn moved_to(&mut self, index: usize) {
+        self.feed = index;
+        self.picture = None;
+        self.moves += 1;
+    }
 }
 
 impl Tuner {
     /// The lock making its live channel of at most `smaller` lines.
     pub fn making(&self, smaller: Option<u32>) -> Arc<tokio::sync::Mutex<()>> {
         self.making.lock().unwrap_or_else(PoisonError::into_inner).entry(smaller).or_default().clone()
+    }
+
+    /// The transcoder had no slot for a picture of at most `lines` at `at`.
+    pub fn no_slot_for(&self, lines: u32, at: Duration) {
+        self.no_slot.lock().unwrap_or_else(PoisonError::into_inner).insert(lines, at);
+    }
+
+    /// Whether the transcoder had no slot for a picture of at most `lines`
+    /// since `since`.
+    pub fn had_no_slot(&self, lines: u32, since: Duration) -> bool {
+        self.no_slot.lock().unwrap_or_else(PoisonError::into_inner).get(&lines).is_some_and(|at| *at >= since)
+    }
+
+    /// Whether one of its live channels is being made.
+    pub fn is_making(&self) -> bool {
+        self.making.lock().unwrap_or_else(PoisonError::into_inner).values().any(|m| m.try_lock().is_err())
     }
 
     /// The sessions reading a picture of at most `lines` now.

@@ -10,9 +10,10 @@ use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
 use context::Context;
-use integrations::{Connections, Registry, Role, SecretKey};
 use live::{AppChannelQuery, Live, ProgramQuery, Seeing};
 use uuid::Uuid;
+
+use crate::common::{Home, connect, serve};
 
 /// The guide: a programme on each channel, from an hour on, as a refresh
 /// keeps only what's near.
@@ -55,33 +56,18 @@ async fn guide(State(served): State<Served>) -> ([(&'static str, &'static str); 
 
 #[tokio::test]
 async fn names_with_capitals_beyond_ascii_are_found_in_lower_case() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let app = Router::new()
-        .route("/list.m3u", get(playlist))
-        .route("/guide.xml", get(guide))
-        .with_state(Served { base: base.clone(), guide: guide_text() });
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
-    let connections = Connections::new(
-        Context::system(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[3; 32]),
-        dir.path().join("cache"),
-    );
-    let live = Live::new(Context::system(), db, connections.clone());
-    let m3u = connections.registry().get("m3u").unwrap().clone();
-    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
-    let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
-    connections.open(info.id).await.unwrap();
+    let base = serve(|base| {
+        Router::new()
+            .route("/list.m3u", get(playlist))
+            .route("/guide.xml", get(guide))
+            .with_state(Served { base: base.to_owned(), guide: guide_text() })
+    })
+    .await;
+    let home = Home::new(Context::system(), vec![Arc::new(live_m3u::M3u), Arc::new(live_xmltv::Xmltv)]).await;
+    let live = Live::new(Context::system(), home.db.clone(), home.connections.clone());
+    let provider = connect(&live, "m3u", "IPTV", &format!("{base}/list.m3u")).await;
     live.adopt().await.unwrap();
-    live.refresh(info.id).await.unwrap();
+    live.refresh(provider).await.unwrap();
     for guide in live.guides().await.unwrap() {
         live.refresh_guide(guide.id).await.unwrap();
     }

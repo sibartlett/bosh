@@ -19,10 +19,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use context::{Context, ManualClock, SystemRandom};
-use integrations::Connections;
 use integrations::{
-    BoxFuture, Config, Connection, ConnectionContext, Health, Integration, OpenError, Opened, Registry, Role,
-    RoleHandle, SecretKey, Secrets,
+    BoxFuture, Config, Connection, ConnectionContext, Health, Integration, OpenError, Opened, Role, RoleHandle, Secrets,
 };
 use live::tuning::{
     Allowed, Delivery, EndReason, Gone, Plays, Report, Timings, TuneError, Tuning, Viewer, Watch, Watching,
@@ -34,6 +32,8 @@ use live_api::{
 };
 use playback::{Client, PlayState};
 use uuid::Uuid;
+
+use crate::common::{Home, connect, serve};
 
 /// How a feed's address answers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,7 +219,7 @@ impl LiveProvider for SaysProvider {
 }
 
 struct Setup {
-    _dir: tempfile::TempDir,
+    _home: Option<Home>,
     db: db::Db,
     clock: Arc<ManualClock>,
     live: Live,
@@ -249,33 +249,21 @@ async fn setup_with(transcoders: Option<playback::Transcoders>) -> Setup {
 }
 
 async fn setup_timed(transcoders: Option<playback::Transcoders>, timings: Timings) -> Setup {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
     let feeds = Shared::default();
-    let app = Router::new()
-        .route("/{name}", get(list))
-        .route("/s/{name}", get(stream))
-        .route("/h/{name}", get(file))
-        .with_state(feeds.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    registry.register(Arc::new(Says)).unwrap();
-    let connections = Connections::new(
-        Context::system(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[3; 32]),
-        dir.path().join("cache"),
-    );
+    let base = serve(|_| {
+        Router::new()
+            .route("/{name}", get(list))
+            .route("/s/{name}", get(stream))
+            .route("/h/{name}", get(file))
+            .with_state(feeds.clone())
+    })
+    .await;
+    let home = Home::new(Context::system(), vec![Arc::new(live_m3u::M3u), Arc::new(Says)]).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
-    let live = Live::new(context, db.clone(), connections);
-    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), transcoders, timings);
-    Setup { _dir: dir, db, clock, live, tuning, feeds, base }
+    let live = Live::new(context, home.db.clone(), home.connections.clone());
+    let tuning = Tuning::new(live.clone(), home.dir.path().join("cache/live"), transcoders, timings);
+    Setup { db: home.db.clone(), _home: Some(home), clock, live, tuning, feeds, base }
 }
 
 impl Setup {
@@ -297,14 +285,10 @@ impl Setup {
     /// A provider of `integration`'s serving the playlist `text`.
     async fn serve_as(&self, integration: &str, name: &str, text: &str) -> Uuid {
         self.feeds.lists.lock().unwrap().insert(name.into(), text.into());
-        let connections = self.live.connections();
-        let m3u = connections.registry().get(integration).unwrap().clone();
-        let settings = serde_json::json!({ "address": format!("{}/{name}.m3u", self.base) });
-        let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
-        connections.open(info.id).await.unwrap();
+        let id = connect(&self.live, integration, name, &format!("{}/{name}.m3u", self.base)).await;
         self.live.adopt().await.unwrap();
-        self.live.refresh(info.id).await.unwrap();
-        info.id
+        self.live.refresh(id).await.unwrap();
+        id
     }
 
     async fn limit(&self, provider: Uuid, limit: i64, reserve: i64) {
@@ -1360,6 +1344,19 @@ struct LiveMaker {
     ended: Arc<Mutex<Vec<String>>>,
     /// Whether it refuses to make one.
     refuses: Arc<AtomicBool>,
+    /// Whether it has no slot for a smaller one: found, as the transcoder
+    /// does, once its input's read.
+    busy: Arc<AtomicBool>,
+    /// Live channels asked for, made or not.
+    asked: Arc<AtomicUsize>,
+    /// Held by a test, making a live channel waits for it.
+    gate: Arc<tokio::sync::Mutex<()>>,
+    /// How often a live channel's state was asked.
+    statuses: Arc<AtomicUsize>,
+    /// Whether its live channels haven't read the picture yet.
+    unread: Arc<AtomicBool>,
+    /// Live channels whose input it ends.
+    cut: Arc<Mutex<Vec<String>>>,
 }
 
 async fn live_maker() -> (playback::Transcoders, LiveMaker) {
@@ -1376,6 +1373,8 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
         })
     };
     let create = |State(maker): State<LiveMaker>, axum::Json(asked): axum::Json<LiveRequest>| async move {
+        maker.asked.fetch_add(1, Ordering::SeqCst);
+        drop(maker.gate.lock().await);
         if maker.refuses.load(Ordering::Relaxed) {
             return Err(StatusCode::INTERNAL_SERVER_ERROR);
         }
@@ -1383,17 +1382,34 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
         made.push(asked.max_height);
         Ok(axum::Json(LiveCreated { id: format!("live{}", made.len()) }))
     };
-    let feed = |body: Body| async move {
+    let feed = |State(maker): State<LiveMaker>, Path(id): Path<String>, body: Body| async move {
         use futures_util::StreamExt;
+        let n: usize = id.trim_start_matches("live").parse().unwrap();
+        let smaller = maker.made.lock().unwrap()[n - 1].is_some();
+        if smaller && maker.busy.load(Ordering::SeqCst) {
+            let error = serde_json::json!({ "code": "busy", "message": "every transcode slot is taken" });
+            return (StatusCode::SERVICE_UNAVAILABLE, axum::Json(error)).into_response();
+        }
         let mut body = body.into_data_stream();
-        while let Some(Ok(_)) = body.next().await {}
-        StatusCode::NO_CONTENT
+        loop {
+            tokio::select! {
+                item = body.next() => if !matches!(item, Some(Ok(_))) { break },
+                () = tokio::time::sleep(Duration::from_millis(20)) => {
+                    if maker.cut.lock().unwrap().contains(&id) {
+                        break;
+                    }
+                }
+            }
+        }
+        StatusCode::NO_CONTENT.into_response()
     };
-    let status = |Path(id): Path<String>| async move {
+    let status = |State(maker): State<LiveMaker>, Path(id): Path<String>| async move {
+        maker.statuses.fetch_add(1, Ordering::SeqCst);
+        let read = !maker.unread.load(Ordering::SeqCst);
         axum::Json(LiveStatus {
             id,
             state: LiveState::Running,
-            plan: Some(LivePlan {
+            plan: read.then(|| LivePlan {
                 video_codec: Some("hevc".into()),
                 width: Some(3840),
                 height: Some(2160),
@@ -1416,9 +1432,8 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
             }),
         )
         .with_state(maker.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await });
+    let base = serve(|_| app).await;
+    let url = url::Url::parse(&format!("{base}/")).unwrap();
     let transcoder = playback::Transcoder::connect(url, "a-token-long-enough-to-take").await.unwrap();
     (playback::Transcoders::fixed(transcoder), maker)
 }
@@ -1834,4 +1849,191 @@ async fn a_switch_of_profile_stops_its_channel_on_the_device() {
     assert!(matches!(s.tuning.state_of(sam.profile, watching.session), Err(Gone::Ended(EndReason::Left))));
     // On purpose: the connection is free at once.
     until("the connection let go", || s.open("News") == 0).await;
+}
+
+#[tokio::test]
+async fn the_picture_is_asked_once_a_tuner_and_again_once_it_fails_over() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport"), ("Sport 4K", "sport")]).await;
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+    let channel = s.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap().items[0].id;
+    let (kim, sam, lee) = (viewer(2, false, "Kim"), viewer(1, false, "Sam"), viewer(3, false, "Lee"));
+    s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    until("the first feed plays", || s.open("SportUHD") == 1).await;
+    s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    let asked = maker.statuses.load(Ordering::SeqCst);
+    assert!(asked > 0, "asked once a channel's made");
+    s.tuning.watch(watch_hls(&lee, channel, 3, Some(720))).await.unwrap();
+    assert_eq!(maker.statuses.load(Ordering::SeqCst), asked, "kept on the tuner");
+
+    // Failed over to another feed: its picture may be another's.
+    s.mode("SportUHD", Mode::Fail);
+    until("on the next feed", || s.open("Sport4K") == 1).await;
+    let ann = viewer(4, false, "Ann");
+    s.tuning.watch(watch_hls(&ann, channel, 4, Some(720))).await.unwrap();
+    assert!(maker.statuses.load(Ordering::SeqCst) > asked, "asked again");
+}
+
+#[tokio::test]
+async fn a_second_screen_in_a_tuners_first_seconds_waits_for_the_picture_to_share_its_channel() {
+    let (transcoders, maker) = live_maker().await;
+    maker.unread.store(true, Ordering::SeqCst);
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    let tv = s.tuning.watch(watch_hls(&sam, channel, 1, None)).await.unwrap();
+    // The transcoder reads the picture a moment later.
+    let unread = maker.unread.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        unread.store(false, Ordering::SeqCst);
+    });
+    // A 4K screen: the whole picture, from the channel's own.
+    let big = s.tuning.watch(watch_hls(&kim, channel, 2, Some(2160))).await.unwrap();
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+    assert_eq!(s.tuning.hls(&big.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [None], "no second full-size channel");
+}
+
+#[tokio::test]
+async fn a_smaller_picture_the_transcoder_cant_make_falls_back_to_the_channels_own() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (kim, sam, lee) = (viewer(2, false, "Kim"), viewer(1, false, "Sam"), viewer(3, false, "Lee"));
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+
+    // A 720-line laptop while its slots are all busy: its channel fails as
+    // its input's read, and it reads the channel's own.
+    maker.busy.store(true, Ordering::SeqCst);
+    let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    until("the laptop's channel failed", || maker.ended.lock().unwrap().contains(&"live2".to_owned())).await;
+    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
+    // Nor is one of that size made for a while.
+    let phone = s.tuning.watch(watch_hls(&lee, channel, 3, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
+
+    // A while later, with a slot free, it's made again.
+    maker.busy.store(false, Ordering::SeqCst);
+    s.clock.advance(Duration::from_secs(61));
+    let ann = viewer(4, false, "Ann");
+    let tablet = s.tuning.watch(watch_hls(&ann, channel, 4, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&tablet.key).await.unwrap().1, "live3");
+}
+
+#[tokio::test]
+async fn a_smaller_picture_the_transcoder_cant_make_before_the_channels_own_makes_that() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, lee) = (viewer(1, false, "Sam"), viewer(3, false, "Lee"));
+    maker.busy.store(true, Ordering::SeqCst);
+    let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    until("the laptop's channel failed", || maker.ended.lock().unwrap().contains(&"live1".to_owned())).await;
+    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live2");
+    // Another the same size reads it too, rather than failing again.
+    let phone = s.tuning.watch(watch_hls(&lee, channel, 3, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&phone.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(720), None]);
+}
+
+#[tokio::test]
+async fn a_live_channel_made_for_a_request_canceled_meanwhile_is_ended() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let sam = viewer(1, false, "Sam");
+    let gate = maker.gate.clone().lock_owned().await;
+    let tuning = s.tuning.clone();
+    let watching = tokio::spawn(async move { tuning.watch(watch_hls(&sam, channel, 1, None)).await });
+    until("the live channel is asked for", || maker.asked.load(Ordering::SeqCst) == 1).await;
+    watching.abort();
+    drop(gate);
+    until("the channel made for no one ended", || *maker.ended.lock().unwrap() == ["live1"]).await;
+}
+
+#[tokio::test]
+async fn a_smaller_channel_ends_with_its_last_viewer_while_no_transcoder_is_connected() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders.clone())).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (kim, sam) = (viewer(2, false, "Kim"), viewer(1, false, "Sam"));
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live2");
+
+    // The transcoder restarting: none is connected as the laptop leaves.
+    let connected = transcoders.current();
+    transcoders.set(None);
+    s.tuning.leave(sam.profile, laptop.session, true).unwrap();
+    until("the laptop's channel ended", || *maker.ended.lock().unwrap() == ["live2"]).await;
+    transcoders.set(connected);
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+}
+
+#[tokio::test]
+async fn a_read_racing_a_smaller_picture_reads_the_new_channel() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    // A 1440-line screen: a channel of its own, as the picture is 2160.
+    let browser = s.tuning.watch(watch_hls(&sam, channel, 1, Some(1440))).await.unwrap();
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live1");
+    // Another of that size joins and leaves: the picture is known by now.
+    let other = s.tuning.watch(watch_hls(&kim, channel, 2, Some(1440))).await.unwrap();
+    s.tuning.leave(kim.profile, other.session, true).unwrap();
+
+    // Its channel's input ends: the next read makes it again, held back.
+    maker.cut.lock().unwrap().push("live1".into());
+    until("its channel ended", || *maker.ended.lock().unwrap() == ["live1"]).await;
+    let gate = maker.gate.clone().lock_owned().await;
+    let tuning = s.tuning.clone();
+    let key = browser.key.clone();
+    let read = tokio::spawn(async move { tuning.hls(&key).await.map(|(_, id)| id) });
+    until("made again", || maker.asked.load(Ordering::SeqCst) == 2).await;
+    // Meanwhile its player asks for a smaller picture.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    drop(gate);
+    assert_eq!(read.await.unwrap().unwrap(), "live3", "the read retries the new channel");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(1440), Some(1440), Some(1080)]);
+    until("the one made for no one ended", || maker.ended.lock().unwrap().contains(&"live2".to_owned())).await;
+}
+
+#[tokio::test]
+async fn every_reader_of_a_shared_channel_made_again_holds_only_what_came_since() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    let browser = s.tuning.watch(watch_hls(&sam, channel, 1, None)).await.unwrap();
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+    until("the feed plays", || s.open("SportUHD") == 1).await;
+    s.two_minutes_on(&[(&sam, browser.session), (&kim, tv.session)]).await;
+    for (who, id) in [(&sam, browser.session), (&kim, tv.session)] {
+        let held = s.tuning.state_of(who.profile, id).unwrap().bounds.held_ms;
+        assert!(held >= 120_000, "the buffer held {held} ms");
+    }
+
+    // Its input ends, and one read makes it again: both hold what came since.
+    maker.cut.lock().unwrap().push("live1".into());
+    until("its channel ended", || *maker.ended.lock().unwrap() == ["live1"]).await;
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");
+    for (who, id) in [(&sam, browser.session), (&kim, tv.session)] {
+        let held = s.tuning.state_of(who.profile, id).unwrap().bounds.held_ms;
+        assert!(held < 120_000, "it offers {held} ms its channel doesn't hold");
+    }
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live2");
 }

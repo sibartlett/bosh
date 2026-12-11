@@ -18,7 +18,9 @@ use icu_collator::options::CollatorOptions;
 use live_api::{GuideChannel, GuideChannelId, match_channel};
 use uuid::Uuid;
 
-use crate::names::{base_name, clean_channel, country_of, loose_id, match_key, number_key, time_shift};
+use crate::names::{
+    base_name, clean_channel, country_of, loose_id, match_key, number_key, tagged_key, time_shift, weighed_key,
+};
 use crate::{Live, LiveError};
 
 /// The rule channels' names are cleaned by, as `live_settings.names_cleaned`
@@ -214,16 +216,132 @@ pub(crate) struct Tuned<'a> {
 pub(crate) struct GuideIndex {
     /// Guides in order.
     pub order: Vec<Uuid>,
-    /// Each guide's channels: by loose id, by name, and by their other
-    /// names (by a name only when one channel has it).
+    /// Each guide's channels by loose id.
     by_id: HashMap<Uuid, HashMap<String, String>>,
-    by_name: HashMap<Uuid, HashMap<String, Option<String>>>,
-    by_other_name: HashMap<Uuid, HashMap<String, Option<String>>>,
+    /// Each guide's channels by name.
+    names: HashMap<Uuid, GuideNames>,
     /// The guide channels with programs.
     with_programs: HashSet<(Uuid, String)>,
     /// Each guide's channels with a call sign or numbers, for matching a
     /// tuner's channels ([`match_channel`]).
     stations: HashMap<Uuid, Vec<GuideChannel>>,
+}
+
+/// A guide's channels by name, as Pley finds them: a name as the guide
+/// writes it (case aside), then with its bracketed words (`BBC One
+/// (Scotland)` finds `BBC One Scotland`), of those with programs; then by
+/// [`match_key`], one with programs first; then by another name, when one
+/// channel has it.
+#[derive(Debug, Default)]
+pub(crate) struct GuideNames {
+    as_written: HashMap<String, String>,
+    tagged: HashMap<String, String>,
+    /// Channels named alike only once their brackets are left out (`ITV
+    /// (London)`, `ITV (Granada)`) are a guess, and their name finds none,
+    /// unless one is named without them (`BBC One HD` beside `BBC One
+    /// (Scotland)`). A provider's streams of one channel (`[Backup]`,
+    /// `[Multi Audio]`, a quality) are that channel.
+    /// With the name it was found by, weighed ([`weighed_key`]).
+    by_name: HashMap<String, (String, String)>,
+    by_other_name: HashMap<String, Option<String>>,
+}
+
+/// A guide's channel as [`GuideNames`] are made of it.
+pub(crate) struct NamedChannel {
+    pub id: String,
+    pub name: String,
+    /// Its other names, as [`match_key`]s.
+    pub other_keys: Vec<String>,
+    pub with_programs: bool,
+}
+
+impl GuideNames {
+    /// Of a guide's channels, in the order it lists them.
+    pub fn new(channels: &[NamedChannel]) -> Self {
+        let mut names = Self::default();
+        // The channels of each name, those with programs first, with their
+        // names weighed.
+        let mut named: HashMap<String, Vec<(&str, bool, String)>> = HashMap::new();
+        let (with, without): (Vec<_>, Vec<_>) = channels.iter().partition(|c| c.with_programs);
+        for c in with.into_iter().chain(without) {
+            for other in &c.other_keys {
+                only_one(&mut names.by_other_name, other.clone(), &c.id);
+            }
+            let key = match_key(&c.name);
+            if key.is_empty() {
+                // A name of nothing (`###`) finds no channel.
+                continue;
+            }
+            let found = named.entry(key).or_default();
+            // Those without programs only where none has them.
+            if found.first().is_none_or(|(_, with, _)| *with == c.with_programs) {
+                found.push((c.id.as_str(), c.with_programs, weighed_key(&c.name)));
+            }
+            if c.with_programs {
+                names.as_written.entry(c.name.trim().to_lowercase()).or_insert_with(|| c.id.clone());
+                let tagged = tagged_key(&c.name);
+                if !tagged.is_empty() {
+                    names.tagged.entry(tagged).or_insert_with(|| c.id.clone());
+                }
+            }
+        }
+        names.by_name = named
+            .into_iter()
+            .filter_map(|(key, found)| {
+                let (first, _, weighed) = found.first()?;
+                let one = found.iter().all(|(id, _, w)| id == first || w == weighed);
+                let (channel, weighed) = if one {
+                    (*first, weighed.clone())
+                } else {
+                    found.iter().find(|(_, _, w)| *w == key).map(|(id, _, w)| (*id, w.clone()))?
+                };
+                Some((key, (channel.to_owned(), weighed)))
+            })
+            .collect();
+        names
+    }
+
+    /// The channel of the name `keys` are of. `strictly`, one found by its
+    /// [`match_key`] only where the names weigh alike (a quality or a
+    /// provider's stream aside): what feeds are merged by, so `ITV
+    /// (Granada)` isn't merged with the guide's `ITV (London)`, though it
+    /// may take its programs.
+    fn find(&self, keys: &NameKeys, strictly: bool) -> Option<String> {
+        if keys.key.is_empty() {
+            return None;
+        }
+        let by_name = || {
+            let (channel, weighed) = self.by_name.get(&keys.key)?;
+            (!strictly || *weighed == keys.weighed).then_some(channel)
+        };
+        self.as_written
+            .get(&keys.written)
+            .or_else(|| self.tagged.get(&keys.tagged))
+            .or_else(by_name)
+            .cloned()
+            .or_else(|| self.by_other_name.get(&keys.key)?.clone())
+    }
+}
+
+/// A name as [`GuideNames`] finds it, worked out once for every guide
+/// looked in: as written (case aside), with its bracketed words, its
+/// [`match_key`], and weighed.
+pub(crate) struct NameKeys {
+    written: String,
+    tagged: String,
+    key: String,
+    weighed: String,
+}
+
+impl NameKeys {
+    pub fn of(name: &str) -> Self {
+        Self {
+            written: name.trim().to_lowercase(),
+            tagged: tagged_key(name),
+            key: match_key(name),
+            weighed: weighed_key(name),
+        }
+    }
 }
 
 impl GuideIndex {
@@ -244,22 +362,29 @@ impl GuideIndex {
                 order_unique.push(id);
             }
         }
+        // In the order each guide lists them.
         let rows = sqlx::query!(
-            r#"SELECT guide AS "guide: Uuid", channel, name, match_key, call_sign, numbers, other_keys
-               FROM live_guide_channels"#
+            r#"SELECT guide AS "guide: Uuid", channel, name, call_sign, numbers, other_keys
+               FROM live_guide_channels ORDER BY rowid"#
         )
         .fetch_all(db)
         .await?;
+        let with_programs: HashSet<(Uuid, String)> =
+            sqlx::query!(r#"SELECT DISTINCT guide AS "guide: Uuid", channel FROM live_programs"#)
+                .fetch_all(db)
+                .await?
+                .into_iter()
+                .map(|r| (r.guide, r.channel))
+                .collect();
         let mut by_id: HashMap<Uuid, HashMap<String, String>> = HashMap::new();
-        let mut by_name: HashMap<Uuid, HashMap<String, Option<String>>> = HashMap::new();
-        let mut by_other_name: HashMap<Uuid, HashMap<String, Option<String>>> = HashMap::new();
         let mut stations: HashMap<Uuid, Vec<GuideChannel>> = HashMap::new();
+        let mut named: HashMap<Uuid, Vec<NamedChannel>> = HashMap::new();
         for row in rows {
             let numbers: Vec<String> = serde_json::from_str(&row.numbers).unwrap_or_default();
             if row.call_sign.is_some() || !numbers.is_empty() {
                 stations.entry(row.guide).or_default().push(GuideChannel {
                     id: GuideChannelId(row.channel.clone()),
-                    name: row.name,
+                    name: row.name.clone(),
                     other_names: Vec::new(),
                     call_sign: row.call_sign,
                     numbers,
@@ -268,21 +393,16 @@ impl GuideIndex {
                 });
             }
             by_id.entry(row.guide).or_default().insert(loose_id(&row.channel), row.channel.clone());
-            let others: Vec<String> = serde_json::from_str(&row.other_keys).unwrap_or_default();
-            for other in others {
-                only_one(by_other_name.entry(row.guide).or_default(), other, &row.channel);
-            }
-            if !row.match_key.is_empty() {
-                only_one(by_name.entry(row.guide).or_default(), row.match_key, &row.channel);
-            }
+            let with_programs = with_programs.contains(&(row.guide, row.channel.clone()));
+            named.entry(row.guide).or_default().push(NamedChannel {
+                id: row.channel,
+                name: row.name,
+                other_keys: serde_json::from_str(&row.other_keys).unwrap_or_default(),
+                with_programs,
+            });
         }
-        let with_programs = sqlx::query!(r#"SELECT DISTINCT guide AS "guide: Uuid", channel FROM live_programs"#)
-            .fetch_all(db)
-            .await?
-            .into_iter()
-            .map(|r| (r.guide, r.channel))
-            .collect();
-        Ok(Self { order: order_unique, by_id, by_name, by_other_name, with_programs, stations })
+        let names = named.into_iter().map(|(guide, channels)| (guide, GuideNames::new(&channels))).collect();
+        Ok(Self { order: order_unique, by_id, names, with_programs, stations })
     }
 
     /// Whether a guide has a channel of loose id `id`.
@@ -297,16 +417,15 @@ impl GuideIndex {
         if let Some(id) = guide_id.map(loose_id).filter(|id| !id.is_empty() && trusted(id)) {
             return Some(id);
         }
-        let key = match_key(name);
-        self.order.iter().find_map(|guide| self.named(guide, &key).map(|c| loose_id(&c)))
+        // What feeds merge by: a channel found by name only as strictly
+        // as [`GuideNames::find`] says.
+        let keys = NameKeys::of(name);
+        self.order.iter().find_map(|guide| self.named(guide, &keys, true).map(|c| loose_id(&c)))
     }
 
-    /// The channel of `guide` with name `key`, else the one that goes by it.
-    fn named(&self, guide: &Uuid, key: &str) -> Option<String> {
-        match self.by_name.get(guide).and_then(|names| names.get(key)) {
-            Some(found) => found.clone(),
-            None => self.by_other_name.get(guide)?.get(key)?.clone(),
-        }
+    /// The channel of `guide` of the name `keys` are of.
+    fn named(&self, guide: &Uuid, keys: &NameKeys, strictly: bool) -> Option<String> {
+        self.names.get(guide)?.find(keys, strictly)
     }
 
     /// The first guide, in order, with programs for a channel whose feeds
@@ -322,6 +441,7 @@ impl GuideIndex {
         tuned: &[Tuned<'_>],
         tuners: &HashSet<Uuid>,
     ) -> Option<(Uuid, String)> {
+        let names: Vec<(Uuid, NameKeys)> = names.iter().map(|(p, n)| (*p, NameKeys::of(n))).collect();
         for guide in &self.order {
             let fits = |provider: &Uuid| !tuners.contains(guide) || provider == guide;
             // A tuner's guide id is its number, another market's too: it
@@ -331,7 +451,7 @@ impl GuideIndex {
                 .iter()
                 .filter(|(p, _)| fits_id(p))
                 .find_map(|(_, k)| self.by_id.get(guide)?.get(k).cloned())
-                .or_else(|| names.iter().filter(|(p, _)| fits(p)).find_map(|(_, n)| self.named(guide, &match_key(n))))
+                .or_else(|| names.iter().filter(|(p, _)| fits(p)).find_map(|(_, n)| self.named(guide, n, false)))
                 .or_else(|| {
                     let stations = self.stations.get(guide)?;
                     tuned
@@ -865,8 +985,7 @@ mod tests {
         let index = GuideIndex {
             order: vec![guide],
             by_id: [(guide, [("19651".to_owned(), "19651".to_owned())].into_iter().collect())].into_iter().collect(),
-            by_name: HashMap::new(),
-            by_other_name: HashMap::new(),
+            names: HashMap::new(),
             with_programs: [(guide, "19651".to_owned()), (guide, "11299".to_owned())].into_iter().collect(),
             stations: [(guide, vec![station("19651", "WLSDT", "7.1"), station("11299", "WTTWDT", "11.1")])]
                 .into_iter()
@@ -902,16 +1021,16 @@ mod tests {
     #[test]
     fn a_guide_channel_matches_by_its_other_names() {
         let guide = Uuid::from_u128(9);
-        let named = |key: &str| -> HashMap<Uuid, HashMap<String, Option<String>>> {
-            let mut names = HashMap::new();
-            only_one(&mut names, key.to_owned(), "bbc1.uk");
-            [(guide, names)].into_iter().collect()
+        let channel = NamedChannel {
+            id: "bbc1.uk".into(),
+            name: "BBC One".into(),
+            other_keys: vec!["bbc1".into()],
+            with_programs: true,
         };
         let index = GuideIndex {
             order: vec![guide],
             by_id: HashMap::new(),
-            by_name: named("bbcone"),
-            by_other_name: named("bbc1"),
+            names: [(guide, GuideNames::new(&[channel]))].into_iter().collect(),
             with_programs: [(guide, "bbc1.uk".to_owned())].into_iter().collect(),
             stations: HashMap::new(),
         };
@@ -920,6 +1039,150 @@ mod tests {
         let named = [(Uuid::from_u128(1), "BBC 1 HD".to_owned())];
         assert_eq!(index.choose(&[], &named, &[], &none), Some((guide, "bbc1.uk".to_owned())));
         assert_eq!(index.key_of(None, "BBC One", &|_| false), Some(loose_id("bbc1.uk")), "and by its name");
+    }
+
+    /// A guide's channels by name, from `(id, name)` and which have programs
+    /// (all, for `None`).
+    fn guide_names(channels: &[(&str, &str)], with: Option<&[&str]>) -> GuideNames {
+        let named: Vec<NamedChannel> = channels
+            .iter()
+            .map(|&(id, name)| NamedChannel {
+                id: id.into(),
+                name: name.into(),
+                other_keys: Vec::new(),
+                with_programs: with.is_none_or(|with| with.contains(&id)),
+            })
+            .collect();
+        GuideNames::new(&named)
+    }
+
+    #[test]
+    fn a_guide_channel_with_programs_is_found_by_name_before_one_without() {
+        // As a provider lists them: a channel per stream, named as the
+        // stream, with programs for some of them only.
+        let channels = [
+            ("MTVEsp.sp", "ES| MTV SD"),
+            ("MTV.es", "ES| MTV HD"),
+            ("Discovery.pl", "PL| DISCOVERY HD"),
+            ("Empty.es", "ES| CUATRO"),
+            ("Cuatro.es", "ES| CUATRO [LIVEEVENT]"),
+            ("Loose.es", "ES| LOOSE"),
+        ];
+        let names = guide_names(&channels, Some(&["MTV.es", "Discovery.pl", "Cuatro.es"]));
+        let find = |name: &str| names.find(&NameKeys::of(name), false);
+        assert_eq!(find("ES| MTV ᴴᴰ").as_deref(), Some("MTV.es"));
+        assert_eq!(find("ES| CUATRO").as_deref(), Some("Cuatro.es"));
+        assert_eq!(find("PT| DISCOVERY HD"), None, "never another country's");
+        assert_eq!(find("PL| Discovery HEVC").as_deref(), Some("Discovery.pl"));
+        assert_eq!(find("ES| Loose").as_deref(), Some("Loose.es"), "with none else, one without");
+        for nothing in ["", "()", "###", " "] {
+            assert_eq!(find(nothing), None, "{nothing:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_as_the_guide_writes_it_or_with_its_brackets_comes_first() {
+        let channels = [
+            ("cuatro.es", "ES| CUATRO"),
+            ("cuatro-event.es", "ES| CUATRO [LIVEEVENT]"),
+            ("kids-4k.fr", "FR| CANAL+ KIDS 4K"),
+            ("kids.fr", "FR| CANAL+ KIDS FHD"),
+            ("bbc1.lon", "BBC One"),
+            ("bbc1.scot", "BBC One Scotland"),
+            ("c5.uk", "Channel 5"),
+            ("c5plus1.uk", "Channel 5 +1"),
+        ];
+        let names = guide_names(&channels, None);
+        let find = |name: &str| names.find(&NameKeys::of(name), false);
+        assert_eq!(find("es| cuatro [liveevent] ").as_deref(), Some("cuatro-event.es"));
+        assert_eq!(find("ES| CUATRO").as_deref(), Some("cuatro.es"));
+        assert_eq!(find("FR| CANAL+ KIDS FHD").as_deref(), Some("kids.fr"));
+        assert_eq!(find("FR| CANAL+ KIDS HD").as_deref(), Some("kids-4k.fr"), "only alike: the first listed");
+        assert_eq!(find("BBC One (Scotland)").as_deref(), Some("bbc1.scot"));
+        assert_eq!(find("BBC One [Scotland] HD").as_deref(), Some("bbc1.scot"));
+        assert_eq!(find("BBC One HD (backup)").as_deref(), Some("bbc1.lon"));
+        assert_eq!(find("Channel 5 (Plus 1)").as_deref(), Some("c5plus1.uk"));
+        assert_eq!(find("Channel 5 (backup)").as_deref(), Some("c5.uk"));
+        let names = guide_names(&[("amc.us", "AMC (US)"), ("amcplus.us", "AMC+ (US)")], None);
+        assert_eq!(names.find(&NameKeys::of("AMC+ [US] HD"), false).as_deref(), Some("amcplus.us"));
+        assert_eq!(names.find(&NameKeys::of("AMC (US) HD"), false).as_deref(), Some("amc.us"));
+    }
+
+    #[test]
+    fn channels_named_alike_only_without_their_brackets_are_a_guess() {
+        let channels = [
+            ("itv.lon", "ITV (London)"),
+            ("itv.wales", "ITV (Wales)"),
+            ("bbc1.hd", "UK| BBC One HD"),
+            ("bbc1.backup", "UK| BBC One [Backup]"),
+            ("one.hd", "UK| Sky One HD"),
+            ("one.sd", "UK| Sky One SD"),
+            ("empty.lon", "Channel 5 (London)"),
+            ("c5.wales", "Channel 5 (Wales)"),
+        ];
+        let with: Vec<&str> = channels.iter().map(|(id, _)| *id).filter(|id| *id != "empty.lon").collect();
+        let names = guide_names(&channels, Some(&with));
+        let find = |name: &str| names.find(&NameKeys::of(name), false);
+        assert_eq!(find("ITV (Granada)"), None, "which region would be a guess");
+        assert_eq!(find("ITV HD"), None);
+        assert_eq!(find("ITV (Wales) HD").as_deref(), Some("itv.wales"));
+        // Taking its programs, a name finds the only one with them; merged
+        // by, only one that weighs alike.
+        assert_eq!(names.find(&NameKeys::of("Channel 5 (Granada)"), true), None, "another region isn't merged");
+        assert_eq!(names.find(&NameKeys::of("UK| BBC One FHD"), true).as_deref(), Some("bbc1.hd"));
+        assert_eq!(names.find(&NameKeys::of("UK| BBC One SD [Backup]"), true).as_deref(), Some("bbc1.hd"));
+        assert_eq!(find("BBC One (UK)").as_deref(), Some("bbc1.hd"), "one named without brackets");
+        assert_eq!(find("UK| Sky One").as_deref(), Some("one.hd"), "a quality is the same channel");
+        assert_eq!(find("Channel 5 (Granada)").as_deref(), Some("c5.wales"), "the only one with programs");
+        assert_eq!(find("UK| Sky One [Backup]").as_deref(), Some("one.hd"));
+
+        let channels = [
+            ("bbc1.uk", "BBC One (UK)"),
+            ("bbc1.uk-backup", "BBC One (UK) [Backup]"),
+            ("bbc1.scot", "UK| BBC One (Scotland)"),
+            ("main.vip", "UK| Sky Sports Main Event [VIP]"),
+            ("main.backup", "UK| Sky Sports Main Event [Backup 2]"),
+            ("cuatro.es", "ES| CUATRO [Backup]"),
+            ("cuatro-event.es", "ES| CUATRO [LIVEEVENT]"),
+        ];
+        let names = guide_names(&channels, None);
+        assert_eq!(
+            names.find(&NameKeys::of("UK| BBC One FHD"), false).as_deref(),
+            Some("bbc1.uk"),
+            "a region in brackets is no tag"
+        );
+        assert_eq!(
+            names.find(&NameKeys::of("UK| Sky Sports Main Event HD"), false).as_deref(),
+            Some("main.vip"),
+            "streams are one"
+        );
+        assert_eq!(
+            names.find(&NameKeys::of("ES| CUATRO HD"), false).as_deref(),
+            Some("cuatro.es"),
+            "a live event isn't a stream"
+        );
+
+        let channels = [
+            ("bbc1.scot", "UK| BBC One (Scotland)"),
+            ("bbc1.hd", "UK| BBC One HD"),
+            ("espn.audio", "US| ESPN [Multi Audio]"),
+            ("espn.subs", "US| ESPN (Multi-Sub)"),
+            ("espn.ny", "US| ESPN (New York)"),
+            ("c4.shift", "Channel 4 (+1 hour)"),
+            ("c4.shift-lon", "Channel 4 (+1) (London)"),
+        ];
+        let names = guide_names(&channels, None);
+        assert_eq!(names.find(&NameKeys::of("BBC One (UK)"), false).as_deref(), Some("bbc1.hd"));
+        assert_eq!(
+            names.find(&NameKeys::of("US| ESPN HD"), false).as_deref(),
+            Some("espn.audio"),
+            "streams with more said of them"
+        );
+        assert_eq!(names.find(&NameKeys::of("Channel 4 +1"), false).as_deref(), Some("c4.shift"));
+
+        let names = guide_names(&[("ss.uk", "Sky Sports UK"), ("disc.uk", "Discovery (UK)")], None);
+        assert_eq!(names.find(&NameKeys::of("Sky Sports (UK)"), false).as_deref(), Some("ss.uk"));
+        assert_eq!(names.find(&NameKeys::of("Discovery UK"), false).as_deref(), Some("disc.uk"));
     }
 
     #[test]

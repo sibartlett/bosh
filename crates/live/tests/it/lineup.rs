@@ -15,9 +15,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use context::{Context, ManualClock, SystemRandom};
-use integrations::{Connections, Registry, Role, SecretKey};
 use live::{EditorFilter, Filter, Live, Seeing, State as ChannelState};
 use uuid::Uuid;
+
+use crate::common::{Home, connect, serve};
 
 /// Playlists by name, served as `/{name}.m3u`; one not there isn't found.
 /// `/guide.xml`, a guide that never opens, counts how often it's asked for.
@@ -35,7 +36,7 @@ async fn no_guide(State(lists): State<Lists>) -> StatusCode {
 }
 
 struct Setup {
-    _dir: tempfile::TempDir,
+    _home: Home,
     db: db::Db,
     live: Live,
     lists: Lists,
@@ -44,27 +45,20 @@ struct Setup {
 }
 
 async fn setup() -> Setup {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
     let lists = Lists::default();
-    let app = Router::new()
-        .route("/guide.xml", get(no_guide))
-        .route("/moved/guide.xml", get(no_guide))
-        .route("/{name}", get(list))
-        .with_state(lists.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    let base = serve(|_| {
+        Router::new()
+            .route("/guide.xml", get(no_guide))
+            .route("/moved/guide.xml", get(no_guide))
+            .route("/{name}", get(list))
+            .with_state(lists.clone())
+    })
+    .await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
-    let connections =
-        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
-    let live = Live::new(context, db.clone(), connections);
-    Setup { _dir: dir, db, live, lists, base, clock }
+    let home = Home::new(context.clone(), vec![Arc::new(live_m3u::M3u), Arc::new(live_xmltv::Xmltv)]).await;
+    let live = Live::new(context, home.db.clone(), home.connections.clone());
+    Setup { db: home.db.clone(), _home: home, live, lists, base, clock }
 }
 
 /// A playlist entry: name, `tvg-id`, group.
@@ -102,13 +96,9 @@ impl Setup {
     }
 
     async fn add(&self, name: &str) -> Uuid {
-        let connections = self.live.connections();
-        let m3u = connections.registry().get("m3u").unwrap().clone();
-        let settings = serde_json::json!({ "address": format!("{}/{name}.m3u", self.base) });
-        let info = connections.store().create(m3u.as_ref(), name, &[Role::LiveProvider], settings).await.unwrap();
-        connections.open(info.id).await.unwrap();
-        assert_eq!(self.live.adopt().await.unwrap(), [info.id]);
-        info.id
+        let id = connect(&self.live, "m3u", name, &format!("{}/{name}.m3u", self.base)).await;
+        assert_eq!(self.live.adopt().await.unwrap(), [id]);
+        id
     }
 
     async fn names(&self, seeing: &Seeing, filter: &Filter) -> Vec<String> {
@@ -741,31 +731,18 @@ async fn counted(State(counted): State<Counted>, Path(name): Path<String>) -> ax
 
 #[tokio::test]
 async fn a_logo_that_cant_be_fetched_isnt_asked_for_again_at_once() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let served = Counted { base: base.clone(), hits: Arc::default() };
-    let app = Router::new().route("/{name}", get(counted)).with_state(served.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    let connections = Connections::new(
-        Context::system(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[3; 32]),
-        dir.path().join("cache"),
-    );
-    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
-    let live = Live::with(Context::system(), db, connections.clone(), Some(blobs), Vec::new());
-    let m3u = connections.registry().get("m3u").unwrap().clone();
-    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
-    let info = connections.store().create(m3u.as_ref(), "a", &[Role::LiveProvider], settings).await.unwrap();
-    connections.open(info.id).await.unwrap();
+    let hits: Arc<Mutex<std::collections::HashMap<String, usize>>> = Arc::default();
+    let base = serve(|base| {
+        let served = Counted { base: base.to_owned(), hits: hits.clone() };
+        Router::new().route("/{name}", get(counted)).with_state(served)
+    })
+    .await;
+    let home = Home::new(Context::system(), vec![Arc::new(live_m3u::M3u)]).await;
+    let blobs = metadata::Blobs::new(home.dir.path().join("blobs"));
+    let live = Live::with(Context::system(), home.db.clone(), home.connections.clone(), Some(blobs), Vec::new());
+    let provider = connect(&live, "m3u", "a", &format!("{base}/list.m3u")).await;
     live.adopt().await.unwrap();
-    live.refresh(info.id).await.unwrap();
+    live.refresh(provider).await.unwrap();
     let page = live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
     assert_eq!(page.items.len(), 2);
 
@@ -774,7 +751,7 @@ async fn a_logo_that_cant_be_fetched_isnt_asked_for_again_at_once() {
             assert!(live.logo(channel.id).await.unwrap().is_none());
         }
     }
-    let hits = served.hits.lock().unwrap();
+    let hits = hits.lock().unwrap();
     assert_eq!(hits.get("missing.png"), Some(&1), "a 404 is remembered");
     assert_eq!(hits.get("text.png"), Some(&1), "so is what isn't a picture");
 }
@@ -811,30 +788,14 @@ async fn plated(State(base): State<String>, Path(name): Path<String>) -> axum::r
 
 #[tokio::test]
 async fn a_logos_plate_is_read_after_its_fetched_when_next_asked_for_and_at_start() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let app = Router::new().route("/{name}", get(plated)).with_state(base.clone());
-    tokio::spawn(async move { axum::serve(listener, app).await });
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
-    db.migrate().await.unwrap();
-    let mut registry = Registry::new();
-    registry.register(Arc::new(live_m3u::M3u)).unwrap();
-    let connections = Connections::new(
-        Context::system(),
-        db.clone(),
-        registry,
-        SecretKey::derive(&[3; 32]),
-        dir.path().join("cache"),
-    );
-    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
-    let live = Live::with(Context::system(), db.clone(), connections.clone(), Some(blobs), Vec::new());
-    let m3u = connections.registry().get("m3u").unwrap().clone();
-    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
-    let info = connections.store().create(m3u.as_ref(), "a", &[Role::LiveProvider], settings).await.unwrap();
-    connections.open(info.id).await.unwrap();
+    let base = serve(|base| Router::new().route("/{name}", get(plated)).with_state(base.to_owned())).await;
+    let home = Home::new(Context::system(), vec![Arc::new(live_m3u::M3u)]).await;
+    let db = home.db.clone();
+    let blobs = metadata::Blobs::new(home.dir.path().join("blobs"));
+    let live = Live::with(Context::system(), db.clone(), home.connections.clone(), Some(blobs), Vec::new());
+    let provider = connect(&live, "m3u", "a", &format!("{base}/list.m3u")).await;
     live.adopt().await.unwrap();
-    live.refresh(info.id).await.unwrap();
+    live.refresh(provider).await.unwrap();
     let plates = async || {
         let page = live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
         page.items.iter().map(|c| (c.name.clone(), c.logo_plate)).collect::<std::collections::BTreeMap<_, _>>()
