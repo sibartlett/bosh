@@ -126,7 +126,7 @@ macro_rules! halted {
 }
 
 /// Tells [`MovingIn::ratings_written`] of a library as it's dropped, once
-/// a write there was begun ([`RatingsTold::writing`]).
+/// something was written there ([`RatingsTold::writing`]).
 struct RatingsTold<'a> {
     moving_in: &'a MovingIn,
     library: Uuid,
@@ -138,7 +138,8 @@ impl<'a> RatingsTold<'a> {
         Self { moving_in, library, written: std::sync::atomic::AtomicBool::new(false) }
     }
 
-    /// A rating, a field beside it or a label is about to be written.
+    /// A rating, a field beside it or a label was written (or, for a
+    /// rating's country, is about to be).
     fn writing(&self) {
         self.written.store(true, std::sync::atomic::Ordering::Relaxed);
     }
@@ -1546,15 +1547,14 @@ impl MovingIn {
                 run.progress.care.edits.kept_here += 1;
                 continue;
             }
-            told.writing();
             match catalog.edit_work(work, &[(field.to_owned(), Edit::Set(value.clone()))]).await {
                 Ok(Some(_)) => {
+                    told.writing();
                     // A rating Plex gives with its country (`gb/15`) is read
                     // by that country's table.
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
                     {
-                        told.writing();
                         catalog.set_rating_country(work, country).await?;
                     }
                     run.progress.care.edits.fields += 1;
@@ -1627,9 +1627,9 @@ impl MovingIn {
                 }
                 continue;
             }
-            told.writing();
             match catalog.set_work_labels(work, &all).await {
                 Ok(Some(_)) => {
+                    told.writing();
                     self.inner.store.set_brought(&run.server_id, "labels", &key, Some(work), Some(&this_run)).await?;
                     labeled.push(work);
                 }

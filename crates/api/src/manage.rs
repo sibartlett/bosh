@@ -520,14 +520,17 @@ pub(crate) async fn match_work(
     // Writing was begun (and may have stopped short: a show written
     // without its seasons, say): its libraries are told, and its rating
     // may have changed with it, and with it who may see it, now playing
-    // too. Its new pictures and people's photos are fetched.
+    // too. Once it's written (or failed after the work was), its new
+    // pictures and people's photos are fetched.
     if let Some(changing) = changing {
         for library in &libraries {
             publish(&state, library.id);
         }
         crate::profile_limits::end_what_isnt_seen(&state, changing).await;
         state.search.refresh();
-        if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+        if matches!(fixed, Ok((Fixed::Matched | Fixed::Merged { .. }, _)) | Err(_))
+            && let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await
+        {
             tracing::warn!("fetching pictures can't be queued: {err}");
         }
     }
