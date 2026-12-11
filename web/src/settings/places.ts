@@ -55,14 +55,6 @@ export function serversChoice(named: string | undefined): { value: string; label
   };
 }
 
-/** `choices` with the server's own first (`serversChoice`). */
-export function withServers(
-  choices: { value: string; label: string }[],
-  named: string | undefined,
-): { value: string; label: string }[] {
-  return [serversChoice(named), ...choices];
-}
-
 /**
  * The language and country this browser's settings suggest, among those
  * offered (setup's "Your server" step): from its languages, first to

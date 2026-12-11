@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { forgetShellShown } from "../shell/Shell";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, lineBefore, me, serve, start, type Handler } from "../testing";
 import { useFlash } from "./common";
 import { ownLanguageName } from "./places";
 
@@ -562,9 +562,11 @@ test("a new library follows the server's language and country unless another is 
   start("/settings/libraries/new");
   const language = (await screen.findByLabelText("Language for titles and summaries")) as HTMLSelectElement;
   expect(language.selectedOptions[0]?.textContent).toBe("The server's (Français)");
-  expect((screen.getByLabelText("Country") as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
-    "The server's (United Kingdom)",
-  );
+  const country = screen.getByLabelText("Country") as HTMLSelectElement;
+  expect(country.selectedOptions[0]?.textContent).toBe("The server's (United Kingdom)");
+  // The server's is set apart from the rest by a line.
+  expect(lineBefore(language)).toBe(1);
+  expect(lineBefore(country)).toBe(1);
   await userEvent.selectOptions(screen.getByLabelText("Country"), "IE");
   await userEvent.type(screen.getByLabelText("Name"), "Films");
   await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
@@ -607,6 +609,8 @@ test("a library's language is set, and follows the server's again when that's ch
   start("/settings/libraries/l1");
   const language = (await screen.findByLabelText("Language for titles and summaries")) as HTMLSelectElement;
   expect(language.selectedOptions[0]?.textContent).toBe("The server's (English)");
+  expect(lineBefore(language)).toBe(1);
+  expect(lineBefore(screen.getByLabelText("Country") as HTMLSelectElement)).toBe(1);
   await userEvent.selectOptions(language, "en");
   await waitFor(() => expect(sentTo(sent, "PATCH /api/v1/libraries/l1")[0]?.body).toEqual({ language: "en" }));
   await waitFor(() => expect(language.selectedOptions[0]?.textContent).toBe("English"));

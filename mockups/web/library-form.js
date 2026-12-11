@@ -20,6 +20,8 @@
      onCancel()   shows a Cancel button when given
      idPrefix     every id inside starts with it (default "lf"); two forms on one
                   page need different ones
+     place()      HTML for fields drawn between the name and the folders (Settings'
+                  Add a library: its Language and Country), drawn again with the form
 
    The server's answers are simulated here: the folders below, and one server
    message (a folder Bosh can't read, at /volume2/private). */
@@ -217,6 +219,7 @@
       root.innerHTML = `
         ${kindHTML()}
         ${nameHTML()}
+        ${o.place ? o.place() : ""}
         ${foldersHTML()}
         <div class="lf-actions">
           <button class="lf-button lf-primary" data-save>${esc(o.submitLabel || (editing ? "Save" : "Add library"))}</button>

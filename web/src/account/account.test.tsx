@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { i18n, setLanguage, shipForTests } from "../i18n";
 import { forgetShellShown } from "../shell/Shell";
-import { at, serve, start, type Handler } from "../testing";
+import { at, lineBefore, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { browserOf } from "./data";
 
@@ -283,15 +283,6 @@ test("languages and subtitles save as they change", async () => {
   await userEvent.selectOptions(screen.getByLabelText("Your language"), "");
   expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(3);
 });
-
-/** The one line in a select: how many options come before it. */
-function lineBefore(select: HTMLSelectElement): number {
-  const lines = select.querySelectorAll("hr");
-  expect(lines).toHaveLength(1);
-  return [...select.options].findIndex(
-    (option) => lines[0]!.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-}
 
 test("your language names what it is, and audio's and subtitles' own follow it", async () => {
   let now: Record<string, unknown> = simon;

@@ -3,7 +3,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { Fragment, StrictMode, useLayoutEffect } from "react";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
 import { i18n } from "./i18n";
@@ -238,4 +238,13 @@ export async function inOtherWords(area: string, key: string, text: string, chec
       await i18n.changeLanguage("en");
     });
   }
+}
+
+/** The one line in a select (DESIGN.md#languages): how many options come before it. */
+export function lineBefore(select: HTMLSelectElement): number {
+  const lines = select.querySelectorAll("hr");
+  expect(lines).toHaveLength(1);
+  return [...select.options].findIndex(
+    (option) => lines[0]!.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 }

@@ -35,7 +35,7 @@ import {
   Skeleton,
 } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
-import { countryChoices, followsServer, languageChoices, ownLanguageName, withServers } from "./places";
+import { countryChoices, followsServer, languageChoices, ownLanguageName, serversChoice } from "./places";
 import { LibraryTabs } from "./attention";
 import { LibraryBackground, PreviewsLine } from "./BackgroundWork";
 import { serverSettingsQuery } from "./ServerArea";
@@ -568,14 +568,16 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
           <Choose
             label={t("libraries.language")}
             value={language ?? followsServer}
-            choices={withServers(languageChoices(serverLanguage), ownLanguageName(serverLanguage))}
+            leading={[serversChoice(ownLanguageName(serverLanguage))]}
+            choices={languageChoices(serverLanguage)}
             error={fieldError(add.error, "language")}
             onChange={(chosen) => setLanguage(chosen || null)}
           />
           <Choose
             label={t("libraries.country")}
             value={country ?? followsServer}
-            choices={withServers(countryChoices(serverCountry), countryName(serverCountry))}
+            leading={[serversChoice(countryName(serverCountry))]}
+            choices={countryChoices(serverCountry)}
             error={fieldError(add.error, "country")}
             onChange={(chosen) => setCountry(chosen || null)}
           />
@@ -762,14 +764,16 @@ function EditLibrary({ library }: { library: Detail }) {
           <Choose
             label={t("libraries.language")}
             value={library.language_follows ? followsServer : library.language}
-            choices={withServers(languageChoices(library.language), serverLanguage && ownLanguageName(serverLanguage))}
+            leading={[serversChoice(serverLanguage && ownLanguageName(serverLanguage))]}
+            choices={languageChoices(library.language)}
             error={fieldError(place.error, "language")}
             onChange={(language) => place.mutate({ language: language || null })}
           />
           <Choose
             label={t("libraries.country")}
             value={library.country_follows ? followsServer : library.country}
-            choices={withServers(countryChoices(library.country), serverCountry && countryName(serverCountry))}
+            leading={[serversChoice(serverCountry && countryName(serverCountry))]}
+            choices={countryChoices(library.country)}
             error={fieldError(place.error, "country")}
             onChange={(country) => place.mutate({ country: country || null })}
           />

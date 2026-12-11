@@ -2407,6 +2407,22 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
   list reads as it did, without a stand-in.
 - The fields sit two to a row (one on phones), in the order above.
 
+### A library's language and country
+
+Settings → Libraries: in Add a library (`index.html#settings/libraries/new`),
+between the name and the folders, and on a library's own page under
+Language and country (`index.html#settings/libraries/library`). Two
+selects, side by side (one on phones), saved as they change on a
+library's page:
+
+- **Language for titles and summaries**: "The server's (English)" first,
+  followed as the server's changes; then, after a line, languages, each
+  named in itself.
+- **Country**: "The server's (United States)" first, as Language's; then,
+  after a line, countries.
+- The line is the one under Languages: an `<hr>` in the select, left out
+  by a browser that doesn't draw it.
+
 ### The account list
 
 Settings → Users (`index.html#settings/users`): one row per account, cut
