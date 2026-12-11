@@ -163,8 +163,9 @@ struct Socket {
     /// The profile's change number its last catching up read to: changes
     /// still waiting at or below it were told by it.
     caught_up: Option<i64>,
-    /// Catching up on watch state, or on libraries, failed: tried again at
-    /// the next check rather than the next time it falls behind.
+    /// Telling or catching up on watch state, or on libraries, failed:
+    /// caught up at the next check rather than the next time it falls
+    /// behind.
     data_owed: bool,
     libraries_owed: bool,
 }
@@ -325,6 +326,9 @@ impl Socket {
                             let next = self.user_data(change.works().map(|(work, _)| work).collect()).await;
                             if next.is_some() {
                                 self.data_told(change.works());
+                            } else {
+                                // Read again with what was missed, at the next check.
+                                self.data_owed = true;
                             }
                             next.unwrap_or(Next::Carry)
                         }
@@ -611,6 +615,8 @@ impl Socket {
             Ok(_) => Next::Carry,
             Err(err) => {
                 tracing::warn!("a library's change can't be told to a Jellyfin app: {err}");
+                // Told with what was missed, at the next check.
+                self.libraries_owed = true;
                 Next::Carry
             }
         }

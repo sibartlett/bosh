@@ -456,8 +456,9 @@ sorted by name, with no folders on disk. No library is hidden, so
   and programs; `BoxSet` finds collections and box sets, and `Playlist`
   the profile's playlists, by name.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
-  `RemoteTrailers`) answer none, since the catalog has none yet; `IsKids`
-  and the like wait for the catalog to know them.
+  `RemoteTrailers`) answer none, since the catalog has none yet.
+  `IsKids`, `IsNews` and `IsSports` set false keep every work (a guide's
+  programs and recordings leave that kind out).
 - **`/Localization/Cultures`**: the languages with a two-letter code,
   named in English, with their three-letter codes.
 
@@ -1011,8 +1012,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   changed or left since it was last told of it is told what changed (one
   where nothing did isn't told), and one `UserDataChanged` names the works
   whose data changed since it opened or last caught up (the latest 500),
-  but those whose latest change it was told of as it came; a catching up
-  that can't be read is tried again at the next token check. Messages are
+  but those whose latest change it was told of as it came; a change, or
+  a catching up, that can't be read is caught up at the next token check. Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it

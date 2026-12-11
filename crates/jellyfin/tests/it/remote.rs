@@ -977,6 +977,9 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
     // A change the web client told of is told only when the catalog
     // counted one there: none for rows moved, the work for its change.
     s.jellyfin.library_may_have_changed(s.library);
+    for message in until_keep_alive(&mut moonfin).await {
+        assert_ne!(message["MessageType"], "LibraryChanged", "{message}");
+    }
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE catalog_seq SET value = value + 1 WHERE id = 1").execute(&mut *tx).await.unwrap();
     sqlx::query("UPDATE works SET seq = (SELECT value FROM catalog_seq) WHERE id = ?1")

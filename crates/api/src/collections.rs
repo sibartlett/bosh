@@ -917,7 +917,12 @@ pub(crate) async fn add_works(
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notWorks").into_response();
     };
     match state.catalog.add_to_collection(id, &request.works, None).await {
-        Ok(Some(added)) => Json(Added { added }).into_response(),
+        Ok(Some(added)) => {
+            if added > 0 {
+                publish_of(&state, id).await;
+            }
+            Json(Added { added }).into_response()
+        }
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
@@ -950,7 +955,10 @@ pub(crate) async fn remove_work(
     let Ok(Path((id, work))) = ids else { return ApiError::not_found().into_response() };
     match state.catalog.remove_from_collection(id, &[work], None).await {
         Ok(Some(0) | None) => ApiError::not_found().into_response(),
-        Ok(Some(_)) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(_)) => {
+            publish_of(&state, id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(err) => failed(&err),
     }
 }
@@ -1013,7 +1021,10 @@ pub(crate) async fn move_work(
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
     };
     match state.catalog.move_in_collection(id, work, to).await {
-        Ok(Some(())) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(())) => {
+            publish_of(&state, id).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
@@ -1201,6 +1212,15 @@ pub(crate) struct RowsRequest {
     /// Every collection to be a row there, in order: those left out are
     /// taken off. At most 50.
     collections: Vec<Uuid>,
+}
+
+/// Tells clients the library of collection `id` changed: its works did.
+async fn publish_of(state: &AppState, id: Uuid) {
+    match state.catalog.collection(id).await {
+        Ok(Some(collection)) => crate::libraries::publish(state, collection.library),
+        Ok(None) => {}
+        Err(err) => tracing::warn!("a collection's change can't be told: {err}"),
+    }
 }
 
 async fn rows_of(state: &AppState, language: Lang, viewer: &Viewer, place: RowPlace) -> Response {

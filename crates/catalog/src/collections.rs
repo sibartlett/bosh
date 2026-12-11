@@ -887,7 +887,9 @@ impl Catalog {
                 })));
             }
         }
-        let seq = next_seq(&mut tx).await?;
+        // Only a change apps list takes a number: not a pin, the tool that
+        // keeps it, or a save with nothing new.
+        let seq = if changed { Some(next_seq(&mut tx).await?) } else { None };
         if let Some(title) = &title {
             let sort_title = crate::sort_title(title);
             sqlx::query!(
@@ -933,7 +935,7 @@ impl Catalog {
                 .await?;
         }
         sqlx::query!(
-            "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
+            "UPDATE collections SET seq = IFNULL(?2, seq), updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
             id,
             seq,
             now,
