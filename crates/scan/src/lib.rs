@@ -191,10 +191,11 @@ impl Progresses {
     }
 }
 
-/// Who's told of scans' starts and ends. Each listener has its own queue,
-/// without a limit, so none misses an end however far behind it falls:
-/// a missed end would leave a scan running for good.
-struct Listeners<T = ScanChange>(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<T>>>);
+/// Who's told of changes: scans' starts and ends, NFOs written, and others'
+/// (a move's ratings written). Each listener has its own queue, without a
+/// limit, so none misses an end however far behind it falls: a missed end
+/// would leave a scan running for good.
+pub struct Listeners<T = ScanChange>(std::sync::Mutex<Vec<tokio::sync::mpsc::UnboundedSender<T>>>);
 
 impl<T> Default for Listeners<T> {
     fn default() -> Self {
@@ -203,13 +204,15 @@ impl<T> Default for Listeners<T> {
 }
 
 impl<T: Copy> Listeners<T> {
-    fn send(&self, change: T) {
+    /// Tells every listener of `change`.
+    pub fn send(&self, change: T) {
         let mut listeners = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // One that's gone is let go.
         listeners.retain(|listener| listener.send(change).is_ok());
     }
 
-    fn listen(&self) -> tokio::sync::mpsc::UnboundedReceiver<T> {
+    /// A new listener, told of each change from now on.
+    pub fn listen(&self) -> tokio::sync::mpsc::UnboundedReceiver<T> {
         let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(sender);
         receiver

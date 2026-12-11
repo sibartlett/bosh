@@ -746,7 +746,7 @@ fn run_once(
         tokio::spawn(api.send_scans_queued());
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
-        tokio::spawn(end_what_ratings_keep_out(ratings_changes, api.clone()));
+        tokio::spawn(end_what_ratings_keep_out(ratings_changes, moving_in.ratings_written(), api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
         tokio::spawn(api::moving_in::send_changes(moving_in.changes(), api.hub().clone()));
         // Activity's live sessions, and stops told to the Jellyfin apps
@@ -1237,7 +1237,8 @@ async fn send_works_changes(
 /// Ends the sessions playing what their profile's limits no longer let
 /// through, once matching, a refresh or a scan has changed works (their
 /// ratings among them): a scan as soon as it has written its NFOs, or as
-/// it ends when it wrote none. Changes that come together are checked
+/// it ends when it wrote none, and a move from Plex as it has written a
+/// library's ratings and labels. Changes that come together are checked
 /// once; pictures fetched change no rating and aren't.
 async fn end_what_ratings_keep_out(
     (mut matched, mut refreshed, mut scanned, mut nfos): (
@@ -1246,6 +1247,7 @@ async fn end_what_ratings_keep_out(
         tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>,
         tokio::sync::mpsc::UnboundedReceiver<scan::NfosWritten>,
     ),
+    mut moved: tokio::sync::mpsc::UnboundedReceiver<uuid::Uuid>,
     api: api::Api,
 ) {
     // The library whose ratings a change may have changed: pictures
@@ -1269,6 +1271,8 @@ async fn end_what_ratings_keep_out(
             Some(written) = nfos.recv() => Some(written.library),
             // A scan's end, however it ended.
             Some(change) = scanned.recv() => of_scan(change),
+            // A move's ratings and labels.
+            Some(library) = moved.recv() => Some(library),
             else => return,
         };
         libraries.extend(first);
@@ -1281,6 +1285,8 @@ async fn end_what_ratings_keep_out(
                 of_scan(change)
             } else if let Ok(written) = nfos.try_recv() {
                 Some(written.library)
+            } else if let Ok(library) = moved.try_recv() {
+                Some(library)
             } else {
                 break;
             };

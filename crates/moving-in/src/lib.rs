@@ -228,6 +228,9 @@ struct Inner {
     /// left to go on with it.
     unended: Mutex<Option<Unended>>,
     changes: broadcast::Sender<Change>,
+    /// Told of each library whose works' ratings and labels the move wrote
+    /// ([`MovingIn::ratings_written`]).
+    ratings_written: scan::Listeners<Uuid>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
     bases: Option<Vec<PathBuf>>,
@@ -294,6 +297,7 @@ impl MovingIn {
                 picked_up: AtomicU64::new(0),
                 unended: Mutex::new(None),
                 changes,
+                ratings_written: scan::Listeners::default(),
                 bases: None,
                 blobs: OnceLock::new(),
                 recordings: OnceLock::new(),
@@ -346,6 +350,18 @@ impl MovingIn {
     /// Each change to the move from now on.
     pub fn changes(&self) -> broadcast::Receiver<Change> {
         self.inner.changes.subscribe()
+    }
+
+    /// Each library whose works' ratings or labels the move wrote from now
+    /// on, told as its edits are done (or the step halts or fails): what
+    /// plays is checked against them (accounts.md#limits), as for a scan's.
+    pub fn ratings_written(&self) -> tokio::sync::mpsc::UnboundedReceiver<Uuid> {
+        self.inner.ratings_written.listen()
+    }
+
+    /// Tells [`MovingIn::ratings_written`] of `library`.
+    fn tell_ratings_written(&self, library: Uuid) {
+        self.inner.ratings_written.send(library);
     }
 
     fn changed(&self, state: MoveStateName, step: Option<&str>) {

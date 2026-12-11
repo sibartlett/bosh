@@ -125,6 +125,34 @@ macro_rules! halted {
     };
 }
 
+/// Tells [`MovingIn::ratings_written`] of a library as it's dropped, once
+/// something was written there ([`RatingsTold::writing`]).
+struct RatingsTold<'a> {
+    moving_in: &'a MovingIn,
+    library: Uuid,
+    written: std::sync::atomic::AtomicBool,
+}
+
+impl<'a> RatingsTold<'a> {
+    fn new(moving_in: &'a MovingIn, library: Uuid) -> Self {
+        Self { moving_in, library, written: std::sync::atomic::AtomicBool::new(false) }
+    }
+
+    /// A rating, a field beside it or a label was written (or, for a
+    /// rating's country, is about to be).
+    fn writing(&self) {
+        self.written.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl Drop for RatingsTold<'_> {
+    fn drop(&mut self) {
+        if *self.written.get_mut() {
+            self.moving_in.tell_ratings_written(self.library);
+        }
+    }
+}
+
 /// The titles found, by Plex's rating keys: movies, episodes and tracks by
 /// their own, and shows and seasons through their episodes.
 pub(crate) struct Found {
@@ -1350,6 +1378,10 @@ impl MovingIn {
             }
             let before = run.progress.clone();
             if here.kind == "movies" || here.kind == "shows" {
+                // Its ratings and labels, written below, change who may
+                // play its works: told as the library is done, or the step
+                // halts or fails, once anything was written.
+                let told = RatingsTold::new(self, here.library);
                 let mut edited: HashSet<Uuid> = HashSet::new();
                 if fields_too {
                     let types: &[u8] = if here.kind == "movies" { &[1] } else { &[2, 3, 4] };
@@ -1370,7 +1402,7 @@ impl MovingIn {
                             );
                             for item in whole.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
                                 let Some(work) = found.work(&item.rating_key) else { continue };
-                                if halted!(run, before, self.bring_edits(run, work, item).await) {
+                                if halted!(run, before, self.bring_edits(run, &told, work, item).await) {
                                     edited.insert(work);
                                 }
                             }
@@ -1382,9 +1414,11 @@ impl MovingIn {
                     }
                 }
                 let top = if here.kind == "movies" { 1 } else { 2 };
-                for work in
-                    halted!(run, before, self.bring_labels(run, &server, &token, &found, &here.section, top).await)
-                {
+                for work in halted!(
+                    run,
+                    before,
+                    self.bring_labels(run, &told, &server, &token, &found, &here.section, top).await
+                ) {
                     edited.insert(work);
                 }
                 if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
@@ -1409,7 +1443,7 @@ impl MovingIn {
     /// One item's locked fields on its work, as the owner's: whether any
     /// were brought. `item` is read whole (its locks, every genre). A field
     /// the owner changed here since an earlier move brought it stays.
-    async fn bring_edits(&self, run: &mut Run, work: Uuid, item: &Item) -> Result<bool, Halt> {
+    async fn bring_edits(&self, run: &mut Run, told: &RatingsTold<'_>, work: Uuid, item: &Item) -> Result<bool, Halt> {
         let catalog = &self.inner.catalog;
         let locked = locked(item);
         let text = |v: &Option<String>, at_most: usize| -> Value {
@@ -1489,6 +1523,7 @@ impl MovingIn {
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
                     {
+                        told.writing();
                         catalog.set_rating_country(work, country).await?;
                     }
                     if by_this_move {
@@ -1514,6 +1549,7 @@ impl MovingIn {
             }
             match catalog.edit_work(work, &[(field.to_owned(), Edit::Set(value.clone()))]).await {
                 Ok(Some(_)) => {
+                    told.writing();
                     // A rating Plex gives with its country (`gb/15`) is read
                     // by that country's table.
                     if field == "content_rating"
@@ -1541,9 +1577,11 @@ impl MovingIn {
     /// A library's labels on its works (a show's on the show), each label
     /// read by Plex's filter for it: only added, never taken off. A tool's
     /// overlay label stays behind.
+    #[expect(clippy::too_many_arguments, reason = "the library's place on Plex and here")]
     async fn bring_labels(
         &self,
         run: &mut Run,
+        told: &RatingsTold<'_>,
         server: &PlexServer,
         token: &Secret,
         found: &Found,
@@ -1591,6 +1629,7 @@ impl MovingIn {
             }
             match catalog.set_work_labels(work, &all).await {
                 Ok(Some(_)) => {
+                    told.writing();
                     self.inner.store.set_brought(&run.server_id, "labels", &key, Some(work), Some(&this_run)).await?;
                     labeled.push(work);
                 }

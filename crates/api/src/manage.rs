@@ -516,34 +516,35 @@ pub(crate) async fn match_work(
         given,
         || crate::profile_limits::changing(&state, playback::LimitsChange::Everything),
     );
-    let (fixed, went, changing) = match fixed.await {
-        Ok(fixed) => fixed,
-        Err(err) => return fix_failed(&err),
-    };
-    let result = match fixed {
-        Fixed::Matched => MatchResult { work, merged: false, alike: went },
-        Fixed::Merged { into } => MatchResult { work: into, merged: true, alike: went },
-        Fixed::NotFound => return not_found_by_id(&request.provider, wanted),
-        Fixed::KeptApart => {
-            return ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response();
-        }
-        Fixed::Stale => {
-            return ApiError::new(ErrorCode::Conflict, "manage.changedMeanwhile").into_response();
-        }
-    };
-    for library in libraries {
-        publish(&state, library.id);
-    }
-    // Its rating may have changed with the match, and with it who may see
-    // it, now playing too.
+    let (fixed, changing) = fixed.await;
+    // Writing was begun: what it may have changed is checked against what
+    // plays. Once the work was written (or the fix failed after writing
+    // began: a show written without its seasons, say), its libraries are
+    // told, and its new pictures and people's photos fetched.
     if let Some(changing) = changing {
         crate::profile_limits::end_what_isnt_seen(&state, changing).await;
+        if matches!(fixed, Ok((Fixed::Matched | Fixed::Merged { .. }, _)) | Err(_)) {
+            for library in &libraries {
+                publish(&state, library.id);
+            }
+            state.search.refresh();
+            if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+                tracing::warn!("fetching pictures can't be queued: {err}");
+            }
+        }
     }
-    // Its new pictures and people's photos.
-    if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
-        tracing::warn!("fetching pictures can't be queued: {err}");
-    }
-    state.search.refresh();
+    let result = match fixed {
+        Ok((Fixed::Matched, went)) => MatchResult { work, merged: false, alike: went },
+        Ok((Fixed::Merged { into }, went)) => MatchResult { work: into, merged: true, alike: went },
+        Ok((Fixed::NotFound, _)) => return not_found_by_id(&request.provider, wanted),
+        Ok((Fixed::KeptApart, _)) => {
+            return ApiError::new(ErrorCode::Conflict, "manage.keptApart").into_response();
+        }
+        Ok((Fixed::Stale, _)) => {
+            return ApiError::new(ErrorCode::Conflict, "manage.changedMeanwhile").into_response();
+        }
+        Err(err) => return fix_failed(&err),
+    };
     Json(result).into_response()
 }
 

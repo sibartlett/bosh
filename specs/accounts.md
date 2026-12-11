@@ -155,9 +155,12 @@ there:
   for it stops short, as do those of its sessions ended already, forgotten
   or not, for as long as they're sent. A rating changes by an edit, a match
   (a work merged into another is read as that one), a refresh, a scan,
-  the server's country or (for a birthday) its time zone, and each is
-  checked against what plays once it's written (a scan's once it has
-  written its NFOs, before it reads pictures, and not again as it ends).
+  a move from Plex (its edits and labels), the server's country or (for a
+  birthday) its time zone, and each is checked against what plays once
+  it's written (a scan's once it has written its NFOs, before it reads
+  pictures, and not again as it ends; a move's as each library's edits
+  are done, or the step stops short; a match fixed that fails once it has
+  written the work, all the same).
   A play starting as limits change reads them again before it ends the
   device's session, and again just before its session takes the device's
   place: a change made before that last read is seen then, one being made
@@ -166,8 +169,8 @@ there:
   after finds the session to end. Limits saved, labels and ratings set by
   hand, a match fixed (once the provider has answered) and the server's
   country or time zone are told before they're written, so none slips between the write and the
-  telling; ratings matching, a refresh or a scan wrote are told as each
-  library's batch is. Only a change that may touch the play counts: a
+  telling; ratings matching, a refresh, a scan or a move wrote are told
+  as each library's batch is. Only a change that may touch the play counts: a
   profile's own limits, its account's main profile's, ratings in a
   library its work, season or show is in (a label or a rating set by
   hand counts in the work's libraries), a match fixed, the country or the

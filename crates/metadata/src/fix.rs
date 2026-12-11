@@ -241,16 +241,16 @@ pub async fn rematch_with(
     provider_name: &str,
     id: &str,
 ) -> Result<(Fixed, usize), FixError> {
-    let (fixed, went, _) = rematch_telling(catalog, connections, work, alike, provider_name, id, || ()).await?;
-    Ok((fixed, went))
+    rematch_telling(catalog, connections, work, alike, provider_name, id, || ()).await.0
 }
 
 /// As [`rematch_with`], calling `about_to_write` once what's written is
 /// fetched, just before anything is written (as limits are told of a
 /// rating about to change, accounts.md#limits), and giving back what it
-/// gave once the writing is done; `None` when it wasn't called, as
-/// nothing was to be written.
-pub async fn rematch_telling<T>(
+/// gave beside the outcome: `None` when it wasn't called, as nothing was to
+/// be written. It's given back when the fix fails too, as what was written
+/// before the failure (a show, say, its seasons not) stays written.
+pub async fn rematch_telling<T: Send>(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
@@ -258,41 +258,46 @@ pub async fn rematch_telling<T>(
     provider_name: &str,
     id: &str,
     about_to_write: impl FnOnce() -> T + Send,
-) -> Result<(Fixed, usize, Option<T>), FixError> {
-    let (fixed, found, told) = rematch_one(catalog, connections, work, provider_name, id, about_to_write).await?;
-    let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
-        return Ok((fixed, 0, told));
-    };
-    let mut went = 0;
-    for &(other, revision) in alike {
-        match catalog.write_metadata(other, revision, found.0, &found.1, true).await {
-            Ok(Written::Matched | Written::Merged { .. }) => went += 1,
-            Ok(Written::KeptApart | Written::Stale) => {}
-            Err(err) => tracing::warn!(%other, "a work named alike can't be matched with the one chosen: {err}"),
+) -> (Result<(Fixed, usize), FixError>, Option<T>) {
+    let mut told = None;
+    let tell = || told = Some(about_to_write());
+    let fixed = async {
+        let (fixed, found) = rematch_one(catalog, connections, work, provider_name, id, tell).await?;
+        let (Fixed::Matched | Fixed::Merged { .. }, Some(found)) = (fixed, found) else {
+            return Ok((fixed, 0));
+        };
+        let mut went = 0;
+        for &(other, revision) in alike {
+            match catalog.write_metadata(other, revision, found.0, &found.1, true).await {
+                Ok(Written::Matched | Written::Merged { .. }) => went += 1,
+                Ok(Written::KeptApart | Written::Stale) => {}
+                Err(err) => tracing::warn!(%other, "a work named alike can't be matched with the one chosen: {err}"),
+            }
         }
+        Ok((fixed, went))
     }
-    Ok((fixed, went, told))
+    .await;
+    (fixed, told)
 }
 
 /// What became of `work`, and, when it became the movie, the provider's
 /// name and what it wrote, for the works alike.
-#[allow(clippy::type_complexity)]
-async fn rematch_one<T>(
+async fn rematch_one(
     catalog: &Catalog,
     connections: &Connections,
     work: Uuid,
     provider_name: &str,
     id: &str,
-    about_to_write: impl FnOnce() -> T + Send,
-) -> Result<(Fixed, Option<(&'static str, catalog::Metadata)>, Option<T>), FixError> {
+    about_to_write: impl FnOnce() + Send,
+) -> Result<(Fixed, Option<(&'static str, catalog::Metadata)>), FixError> {
     let Some(revision) = catalog.work_revision(work).await? else {
-        return Ok((Fixed::Stale, None, None));
+        return Ok((Fixed::Stale, None));
     };
     let provider = crate::provider(connections).await?.ok_or(FixError::NoProvider)?;
     let (language, country) = match catalog.libraries_of(&catalog::Access::everything(), work).await?.first() {
         Some(library) => match catalog.library(library.id).await? {
             Some(detail) => (detail.language, detail.country),
-            None => return Ok((Fixed::Stale, None, None)),
+            None => return Ok((Fixed::Stale, None)),
         },
         None => {
             let defaults = catalog.defaults().await?;
@@ -300,31 +305,31 @@ async fn rematch_one<T>(
         }
     };
     let Some(kind) = catalog.work_kind(work).await? else {
-        return Ok((Fixed::Stale, None, None));
+        return Ok((Fixed::Stale, None));
     };
     let Some(wanted) = Wanted::of(&kind) else {
-        return Ok((Fixed::Stale, None, None));
+        return Ok((Fixed::Stale, None));
     };
     let Some(own) = own_id(provider.as_ref(), wanted, provider_name, id).await? else {
-        return Ok((Fixed::NotFound, None, None));
+        return Ok((Fixed::NotFound, None));
     };
     let asked_in = crate::provider_language(&language, &country);
     let (found, show) = match wanted {
         Wanted::Movie => {
             let Some(movie) = provider.movie(&own, &asked_in).await? else {
-                return Ok((Fixed::NotFound, None, None));
+                return Ok((Fixed::NotFound, None));
             };
             (crate::metadata(&movie, &country), None)
         }
         Wanted::Show => {
             let Some(show) = crate::shows::fetch(provider.as_ref(), &own, &asked_in).await? else {
-                return Ok((Fixed::NotFound, None, None));
+                return Ok((Fixed::NotFound, None));
             };
             (crate::shows::show_metadata(&show.show, &country), Some(show))
         }
     };
     let found = catalog::Metadata { language: Some(language.clone()), ..found };
-    let told = about_to_write();
+    about_to_write();
     let fixed = match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
         Written::Matched => Fixed::Matched,
         Written::Merged { into } => Fixed::Merged { into },
@@ -339,5 +344,5 @@ async fn rematch_one<T>(
     if let (Some(target), Some(show)) = (target, &show) {
         crate::shows::write_seasons_of(catalog, provider.provider(), target, show, &language, true).await?;
     }
-    Ok((fixed, Some((provider.provider(), found)), Some(told)))
+    Ok((fixed, Some((provider.provider(), found))))
 }
