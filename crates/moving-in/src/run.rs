@@ -89,17 +89,7 @@ impl Handler for Mover {
         Box::pin(async move {
             let Ok(id) = subject.parse::<Uuid>() else { return };
             tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
-            let mi = &self.0;
-            let ending = mi.inner.ending.write().await;
-            match mi.inner.store.stop_running(id, "failed", mi.now()).await {
-                Ok(true) => {
-                    mi.forget();
-                    drop(ending);
-                    mi.changed(MoveStateName::Stopped, None);
-                }
-                Ok(false) => {}
-                Err(err) => tracing::error!(run = %id, "a failed move couldn't be marked stopped: {err}"),
-            }
+            let _ = self.0.end_failed(id, true).await;
         })
     }
 }
@@ -1592,6 +1582,12 @@ impl MovingIn {
                 return Ok(());
             }
             self.forget();
+        }
+        // What it read goes once it reads as finished, not holding
+        // [`Inner::ending`]: a big move's take a while, and the move's
+        // state waits for that. Left, the next start clears it.
+        if let Err(err) = self.inner.store.forget_finished().await {
+            tracing::warn!(run = %run.id, "what a finished move read couldn't be cleared yet: {err}");
         }
         tracing::info!(run = %run.id, "moving in from Plex finished");
         self.changed(MoveStateName::Finished, Some("report"));

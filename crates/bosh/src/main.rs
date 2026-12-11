@@ -573,6 +573,9 @@ fn run_once(
             }
         });
         moving_in.set_jobs(jobs.clone());
+        if let Err(err) = moving_in.recover().await {
+            tracing::error!("a move left running with no job can't be stopped yet: {err}");
+        }
         places.set_jobs(jobs.clone());
         if let Err(err) = previews.forget_now(&jobs).await {
             tracing::error!("seek previews asked for now can't be put back to quiet hours: {err}");

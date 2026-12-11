@@ -505,7 +505,10 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   no Plex (reading new libraries' files) goes on; then it goes on from
   where it was. If Plex can't be reached it waits, saying so and asking
   every minute, until Plex answers or the administrator stops it; **Move
-  in again** picks up a stopped move.
+  in again** picks up a stopped move. A move whose job fails for good
+  stops, saying so; if even that can't be saved, it stops when the move
+  is next read, or at the next start, which also stops a move left
+  running with no job to go on with it, never leaving it running.
 - **Profiles whose history is coming** see one line on Home while it is
   ("What you watched on Plex is on its way"), and nothing of the move's
   workings.
@@ -546,7 +549,9 @@ anything away:
 - Profiles made by an earlier move are found again; they keep the limits
   set here, gaining Plex's new labels, and the PIN they have.
 - Each move starts by signing in to Plex again: the sign-in is kept in
-  memory only, and forgotten when the move ends or the server restarts.
+  memory only, and forgotten when the move ends or the server restarts
+  (not when a move whose job couldn't be queued stops at once: it can be
+  started again).
 - Each catch-up makes its own backup first, as the first move does (Before
   catching up with Plex, kept a month), so it can be undone on its own;
   Undo in Moving in uses the latest run's backup. Picking up a stopped
