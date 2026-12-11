@@ -1,6 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import * as api from "../api";
 import { forgetShellShown } from "../shell/Shell";
 import { serve, start, type Handler } from "../testing";
 
@@ -10,6 +11,8 @@ const IPHONE = "d1";
 const OLD_IPHONE = "d2";
 const IPAD = "d3";
 const DAY = 86_400_000;
+const IPHONE_SAFARI =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile Safari/604.1";
 
 const alexMe = {
   account: { id: "a", name: "Alex" },
@@ -90,6 +93,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   forgetShellShown();
 });
@@ -134,12 +138,12 @@ test("a profile that doesn't manage has no Rename, Remove or Everyone", async ()
 });
 
 test("in Safari on an iPhone, outside the Home Screen app, This device says how to install and Other devices is a tab", async () => {
-  const ua =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile Safari/604.1";
-  Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => ua });
+  Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => IPHONE_SAFARI });
   try {
     signedIn(alexMe);
-    start("/downloads");
+    start();
+    const sidebar = within(await screen.findByRole("navigation", { name: "Main navigation" }));
+    await userEvent.click(sidebar.getByRole("link", { name: "Downloads" }));
     expect(await screen.findByRole("heading", { name: "Keep downloads on this iPhone" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "This device" }).getAttribute("aria-current")).toBe("page");
     // Mine and Everyone at the title's end on both tabs.
@@ -152,6 +156,38 @@ test("in Safari on an iPhone, outside the Home Screen app, This device says how 
   } finally {
     Reflect.deleteProperty(navigator, "userAgent");
   }
+});
+
+test("demo navigation opens on Other devices and stays current when switching tabs", async () => {
+  vi.spyOn(api, "usesServerTransport").mockReturnValue(false);
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue(IPHONE_SAFARI);
+  signedIn(alexMe);
+  start();
+  const sidebar = within(await screen.findByRole("navigation", { name: "Main navigation" }));
+  const phone = within(screen.getByRole("navigation", { name: "Main navigation on phones" }));
+  expect(sidebar.getByRole("link", { name: "Downloads" }).getAttribute("href")).toBe("/downloads/other");
+  const downloads = phone.getByRole("link", { name: "Downloads" });
+  await userEvent.click(downloads);
+  expect(await screen.findByRole("heading", { name: /iPhone · Bosh app \(opened 2 days ago\)/ })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: /^iPad · Bosh app/ })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Other devices" }).getAttribute("aria-current")).toBe("page");
+  await userEvent.click(screen.getByRole("link", { name: "This device" }));
+  expect(await screen.findByRole("heading", { name: "Keep downloads on this iPhone" })).toBeTruthy();
+  expect(downloads.getAttribute("aria-current")).toBe("page");
+});
+
+test("canceling another device's download goes through the API transport when leaving Downloads", async () => {
+  vi.spyOn(api, "usesServerTransport").mockReturnValue(false);
+  const sent = signedIn(alexMe, { "DELETE /api/v1/conversions/x1": () => ({ status: 204 }) });
+  start("/downloads/other");
+  const cancel = await screen.findByRole("button", { name: /Cancel Arrival for iPhone/ });
+  expect(screen.queryByRole("heading", { name: "This browser can’t keep downloads" })).toBeNull();
+  await userEvent.click(cancel);
+  expect(screen.getByRole("button", { name: "Undo canceling Arrival" })).toBeTruthy();
+  expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
+  const sidebar = within(screen.getByRole("navigation", { name: "Main navigation" }));
+  await userEvent.click(sidebar.getByRole("link", { name: "Home" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/conversions/x1")).toBe(true));
 });
 
 test("devices whose names and last openings match are numbered, the same each time and listed in order, the time said once", async () => {
@@ -180,9 +216,7 @@ test("devices whose names and last openings match are numbered, the same each ti
 });
 
 test("in Safari on an iPhone, a profile that downloads only on chosen devices gets one list, saying where it downloads", async () => {
-  const ua =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile Safari/604.1";
-  Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => ua });
+  Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => IPHONE_SAFARI });
   try {
     signedIn(rileyMe, {
       "GET /api/v1/devices": () => ({

@@ -349,7 +349,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   device then showing the steps to install. Offline there's only This
   device, and where this device can never keep downloads (a TV's browser,
   a browser without the storage), or the profile may not download here,
-  only Other devices; neither has the tabs.
+  only Other devices; neither has the tabs. The browser demo's navigation and
+  **See all downloads** open Other devices to show the sample household's downloads.
 - **Other devices**: each of the account's other devices that keep
   downloads (for a profile that doesn't manage, those it may download to
   and any holding its downloads), with what it holds of the profile's
