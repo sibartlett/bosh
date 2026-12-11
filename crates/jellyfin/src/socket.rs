@@ -123,6 +123,8 @@ async fn socket(
         data_since: None,
         data_told: BTreeSet::new(),
         caught_up: None,
+        data_owed: false,
+        libraries_owed: false,
     };
     upgrade.max_message_size(MESSAGE_AT_MOST).on_upgrade(move |ws| socket.run(ws))
 }
@@ -161,6 +163,10 @@ struct Socket {
     /// The profile's change number its last catching up read to: changes
     /// still waiting at or below it were told by it.
     caught_up: Option<i64>,
+    /// Catching up on watch state, or on libraries, failed: tried again at
+    /// the next check rather than the next time it falls behind.
+    data_owed: bool,
+    libraries_owed: bool,
 }
 
 /// A `SessionsStart` feed: the sessions, every so often, when they changed.
@@ -330,7 +336,10 @@ impl Socket {
                     }
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
-                _ = check.tick() => self.checked().await,
+                _ = check.tick() => match self.checked().await {
+                    Next::Carry => self.catch_up_owed().await,
+                    next => next,
+                },
                 Ok(()) = self.ended.changed() => self.checked().await,
                 _ = alive.tick() => match silence(self.now().saturating_sub(heard), reminded) {
                     Silence::Fine => Next::Carry,
@@ -522,6 +531,7 @@ impl Socket {
         let Some(since) = self.data_since else {
             // Counted from now, for the next time.
             tracing::warn!("changes to watch state were missed by a Jellyfin app and can't be read again");
+            self.data_owed = false;
             self.data_since = self.data_mark().await;
             self.caught_up = self.data_since;
             self.data_told.clear();
@@ -536,12 +546,14 @@ impl Socket {
             Ok(works) => works,
             Err(err) => {
                 tracing::warn!("changes to watch state missed by a Jellyfin app can't be read again: {err}");
+                self.data_owed = true;
                 return Next::Carry;
             }
         };
         let next = if works.is_empty() { Some(Next::Carry) } else { self.user_data(works).await };
         // Counted from now only once told: what couldn't be is read again
-        // the next time the socket falls behind.
+        // at the next check, or the next time the socket falls behind.
+        self.data_owed = next.is_none();
         if next.is_some() {
             if let Some(now) = now {
                 // Each told was written, so numbered, before `now` was read.
@@ -561,9 +573,11 @@ impl Socket {
             Ok(seen) => seen,
             Err(err) => {
                 tracing::warn!("libraries' changes missed by a Jellyfin app can't be told: {err}");
+                self.libraries_owed = true;
                 return Next::Carry;
             }
         };
+        self.libraries_owed = false;
         let mut said = Vec::with_capacity(seen.len());
         for library in seen {
             said.extend(self.tell_library(library.id, true).await);
@@ -639,6 +653,22 @@ impl Socket {
             "IsEmpty": false,
         });
         Some(socket_message(&self.jellyfin.inner, "LibraryChanged", Some(data)))
+    }
+
+    /// Catching up again where it failed last time ([`Socket::data_owed`]).
+    async fn catch_up_owed(&mut self) -> Next {
+        let mut said = Vec::new();
+        if self.libraries_owed
+            && let Next::SayEach(texts) = self.libraries_missed().await
+        {
+            said.extend(texts);
+        }
+        if self.data_owed
+            && let Next::Say(text) = self.data_missed().await
+        {
+            said.push(text);
+        }
+        if said.is_empty() { Next::Carry } else { Next::SayEach(said) }
     }
 
     /// The check every [`SESSION_CHECKED_EVERY`]: the sign-in still holds,

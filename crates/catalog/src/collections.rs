@@ -643,22 +643,18 @@ impl Catalog {
         if usize::try_from(found).unwrap_or(0) != collections.len() {
             return Ok(false);
         }
-        let seq = next_seq(&mut tx).await?;
+        // Where a collection's row is changes nothing apps list, so its
+        // change number stays (a Jellyfin app would read its library again).
         match place {
             RowPlace::Home => {
-                sqlx::query!(
-                    "UPDATE collections SET home_position = NULL, seq = ?1 WHERE home_position IS NOT NULL",
-                    seq
-                )
-                .execute(&mut *tx)
-                .await?;
+                sqlx::query!("UPDATE collections SET home_position = NULL WHERE home_position IS NOT NULL")
+                    .execute(&mut *tx)
+                    .await?;
             }
             RowPlace::Library(library) => {
                 sqlx::query!(
-                    "UPDATE collections SET library_position = NULL, seq = ?2
-                     WHERE library_id = ?1 AND library_position IS NOT NULL",
-                    library,
-                    seq
+                    "UPDATE collections SET library_position = NULL WHERE library_id = ?1 AND library_position IS NOT NULL",
+                    library
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -667,11 +663,11 @@ impl Catalog {
         for (n, id) in collections.iter().enumerate() {
             let position = i64::try_from(n).unwrap_or(i64::MAX) + 1;
             if library.is_none() {
-                sqlx::query!("UPDATE collections SET home_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
                     .execute(&mut *tx)
                     .await?;
             } else {
-                sqlx::query!("UPDATE collections SET library_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
                     .execute(&mut *tx)
                     .await?;
             }
@@ -731,13 +727,12 @@ impl Catalog {
             return Ok(Some(false));
         }
         let position = on.then_some(last + 1);
-        let seq = next_seq(&mut tx).await?;
         if library.is_none() {
-            sqlx::query!("UPDATE collections SET home_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+            sqlx::query!("UPDATE collections SET home_position = ?2 WHERE id = ?1", id, position)
                 .execute(&mut *tx)
                 .await?;
         } else {
-            sqlx::query!("UPDATE collections SET library_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+            sqlx::query!("UPDATE collections SET library_position = ?2 WHERE id = ?1", id, position)
                 .execute(&mut *tx)
                 .await?;
         }

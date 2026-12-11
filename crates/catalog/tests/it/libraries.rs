@@ -414,7 +414,7 @@ async fn home_features_what_the_profile_may_play_past_newer_arrivals_it_may_not(
 }
 
 /// A library's changes count what isn't listed: a collection of it made,
-/// changed or deleted.
+/// changed or deleted, but not moved among Home's rows or its library's.
 #[tokio::test]
 async fn a_librarys_collections_count_among_its_changes() {
     let (_dir, catalog) = catalog().await;
@@ -449,6 +449,14 @@ async fn a_librarys_collections_count_among_its_changes() {
     catalog.change_collection(made.id, change).await.unwrap();
     assert!(changes(made_at).await.unlisted, "changed");
     let made_at = catalog.change_number().await.unwrap();
+
+    // Where its row is isn't a change apps list.
+    for place in [catalog::RowPlace::Home, catalog::RowPlace::Library(library)] {
+        assert_eq!(catalog.pin_row(place, made.id, true).await.unwrap(), Some(true));
+        assert!(catalog.set_rows(place, &[made.id]).await.unwrap());
+        assert!(catalog.set_rows(place, &[]).await.unwrap());
+    }
+    assert!(changes(made_at).await.is_empty(), "rows");
 
     assert!(catalog.remove_collection(made.id).await.unwrap());
     assert!(changes(made_at).await.unlisted, "deleted");

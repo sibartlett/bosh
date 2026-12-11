@@ -744,6 +744,7 @@ fn run_once(
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_rows_changes(rows_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
+        tokio::spawn(tell_jellyfin_library_changes(api.hub().library_changes(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, moving_in.ratings_written(), api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
         tokio::spawn(api::moving_in::send_changes(moving_in.changes(), api.hub().clone()));
@@ -1312,6 +1313,23 @@ async fn end_what_ratings_keep_out(
         libraries.dedup();
         if !libraries.is_empty() {
             api.end_what_isnt_seen_in(&libraries).await;
+        }
+    }
+}
+
+/// Tells Jellyfin apps of each library the web client's events say
+/// changed (a library's settings, or its collections), as `LibraryChanged`.
+async fn tell_jellyfin_library_changes(
+    mut changes: tokio::sync::broadcast::Receiver<uuid::Uuid>,
+    jellyfin: jellyfin::Jellyfin,
+) {
+    loop {
+        match changes.recv().await {
+            Ok(library) => jellyfin.library_changed(library),
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(missed)) => {
+                tracing::warn!("{missed} libraries' changes weren't told to Jellyfin apps");
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
         }
     }
 }

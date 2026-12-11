@@ -277,10 +277,14 @@ pub(crate) async fn named_kept(jellyfin: &Jellyfin, caller: &Caller, q: &Q, ids:
     Ok(page.items.into_iter().map(|w| w.id).collect())
 }
 
+/// The flags that keep works of a kind, as the guide judges programs.
+pub(crate) const KIND_FLAGS: [(&str, live::Kind); 3] =
+    [("IsKids", live::Kind::Kids), ("IsNews", live::Kind::News), ("IsSports", live::Kind::Sports)];
+
 /// The catalog's query for what `q` asks of `kinds` in `libraries` (every
 /// one seen for `None`) and `parent`; `None` when it can keep nothing: a
-/// filter the catalog has no data for (`IsKids`, `IsNews`, `IsSports`,
-/// labels the profile doesn't see), or names nothing the caller sees.
+/// filter the catalog has no data for (labels the profile doesn't see),
+/// or names nothing the caller sees.
 async fn works_query(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -290,7 +294,7 @@ async fn works_query(
     parent: Option<&Parent>,
 ) -> JfResult<Option<WorksQuery>> {
     let kinds = kept_kinds(q, kinds);
-    if kinds.is_empty() || ["IsKids", "IsNews", "IsSports"].iter().any(|f| q.flag(f) == Some(true)) {
+    if kinds.is_empty() {
         return Ok(None);
     }
     let ids = |name: &str| -> Vec<Uuid> { q.list(name).iter().filter_map(|id| parse(id)).collect() };
@@ -311,6 +315,19 @@ async fn works_query(
     let mut people = vec![ids("PersonIds")];
     if !q.list("PersonIds").is_empty() && people[0].is_empty() {
         return Ok(None);
+    }
+    // `IsKids`, `IsNews` and `IsSports` keep works with a genre the guide
+    // would call a program of that kind by ("Kids", "Children's").
+    for (flag, kind) in KIND_FLAGS {
+        if q.flag(flag) != Some(true) {
+            continue;
+        }
+        let all = jellyfin.inner.catalog.tag_names(&caller.limits.access, "genre").await?;
+        let named: Vec<String> = all.into_iter().filter(|g| kind.of_categories(std::slice::from_ref(g))).collect();
+        if named.is_empty() {
+            return Ok(None);
+        }
+        genres.push(named);
     }
     match parent {
         Some(Parent::Genre(genre)) => genres.push(vec![genre.clone()]),

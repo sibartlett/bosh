@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET library_position = NULL WHERE library_id = ?1 AND library_position IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "bcdb5a6e49d8d327ee5f3174de30ef2c42b5d561169471559aa08a3d648a590d"
+}
