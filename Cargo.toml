@@ -159,3 +159,15 @@ opt-level = 3
 
 [profile.dev.package.fast_image_resize]
 opt-level = 3
+
+# SQLite's C and sqlx unoptimized run each query several times slower;
+# tests and dev builds run tens of thousands. sqlx's macros build their own
+# copies (other features), optimized too: a cold build takes longer, once.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.sqlx-core]
+opt-level = 3
+
+[profile.dev.package.sqlx-sqlite]
+opt-level = 3
