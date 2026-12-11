@@ -724,10 +724,10 @@ Wave 2 settled these:
   much as the buffer does. The channel's own is at the picture's own size
   and shared. A session whose screen or network (as a feed's lines are
   bounded, above), taken a rung down the ladder 480, 720, 1080, 1440,
-  2160, fits fewer lines than the picture reads a smaller channel of that
+  2160 (as it is off the ladder), fits fewer lines than the picture reads a smaller channel of that
   many lines instead, shared by the sessions of that size and ended with
   the last of them. A session's state holds only what its channel came
-  to hold since it was made. The picture's size is read from a live
+  to hold since it was made (or made again). The picture's size is read from a live
   channel the tuner has already; before there's one, the first session's
   channel is made at its own size, and a later one whose screen fits the
   whole picture reads the channel's own where it's made, else that one,
