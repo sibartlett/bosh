@@ -9,11 +9,11 @@ import { lineup } from "./schedule";
 type Schema = components["schemas"];
 type Rule = Schema["Rule"];
 type Recording = Schema["RecordingView"];
-type Programme = Pick<Schema["ProgramView"], "title" | "start" | "stop">;
+type Program = Pick<Schema["ProgramView"], "title" | "start" | "stop">;
 
 export function demoRecordings(
   startedAt: number,
-  programmes: (channel: string, from: number, to: number) => Programme[],
+  programs: (channel: string, from: number, to: number) => Program[],
   sampleDuration: number,
 ) {
   const owner = { profile: ownerId, profile_name: "Alex" };
@@ -30,7 +30,7 @@ export function demoRecordings(
     created: startedAt - day,
   };
   const past = startedAt - day;
-  const make = (rule: Rule, device: Pick<typeof channel, "id" | "name">, program: Programme): Recording => ({
+  const make = (rule: Rule, device: Pick<typeof channel, "id" | "name">, program: Program): Recording => ({
     ...owner,
     id: newUuid(),
     rule: rule.id,
@@ -50,18 +50,28 @@ export function demoRecordings(
   const recorded: Recording[] = [
     { ...sample, id: "demo-recording", work: "llama-drama", copy: "llama-drama-copy", state: "recorded" },
   ];
-  const coming = programmes(channel.id, startedAt, startedAt + day).find(
-    (p) => p.start > startedAt && p.title === rule.title,
-  );
-  const scheduled: Recording[] = coming ? [{ ...make(rule, channel, coming), id: "demo-next-recording" }] : [];
+  const scheduled: Recording[] = [];
   const rules = new Map([[rule.id, rule]]);
   const skipped = new Map<string, Recording>();
+  // Airings that have ended leave; the sample series then has its next one, as the server's rules would.
+  const refresh = () => {
+    const now = Date.now();
+    for (let i = scheduled.length - 1; i >= 0; i--) if (scheduled[i]!.stop <= now) scheduled.splice(i, 1);
+    for (const [key, item] of skipped) if (item.stop <= now) skipped.delete(key);
+    const pending = [...scheduled, ...skipped.values()].some((r) => r.rule === rule.id);
+    if (!rules.has(rule.id) || pending) return;
+    const coming = programs(channel.id, now, now + day).find((p) => p.start > now && p.title === rule.title);
+    if (!coming) return;
+    scheduled.push(make(rule, channel, coming));
+    scheduled.sort((a, b) => a.start - b.start);
+  };
   const missing = () => notFound("There’s nothing here.");
 
   return async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
     const match = /^\/api\/v1\/live\/(schedule|recordings|rules)(?:\/([^/]+)(\/restore)?)?$/.exec(url.pathname);
     if (!match) return;
     const [, kind, id, restore] = match;
+    refresh();
     const { method } = request;
     const owns = profile === ownerId;
     const ruleView = (r: Rule): Rule => ({
@@ -91,7 +101,7 @@ export function demoRecordings(
       if (body.kind !== "program" && body.kind !== "movie") return;
       const station = lineup.find((c) => c.id === body.channel);
       const program = Number.isFinite(body.start)
-        ? programmes(body.channel, body.start, body.start + 1).find((p) => p.start === body.start)
+        ? programs(body.channel, body.start, body.start + 1).find((p) => p.start === body.start)
         : undefined;
       if (!station || !program || program.stop <= Date.now() || !libraries.some((l) => l.id === body.library))
         return missing();
@@ -141,6 +151,9 @@ export function demoRecordings(
       const item = skipped.get(id);
       if (!item) return missing();
       skipped.delete(id);
+      // The same airing recorded again since it was skipped: that recording stands.
+      const again = scheduled.find((r) => r.channel === item.channel && r.program_start === item.program_start);
+      if (again) return json({ recording: again } satisfies Schema["RestoredRecording"]);
       scheduled.push(item);
       scheduled.sort((a, b) => a.start - b.start);
       return json({ recording: item } satisfies Schema["RestoredRecording"]);

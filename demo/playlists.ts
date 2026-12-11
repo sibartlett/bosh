@@ -145,8 +145,8 @@ export function playlistRequest(
 }
 
 /**
- * Adds a playlist of `works`, named `title`, or "Up next" (then "Up next 2", …) when no title is given, as when a
- * queue is saved.
+ * Adds a playlist of `works`, named `title`, or "Up next, Friday" (today; then "Up next, Friday 2", …) when no title
+ * is given, as when a queue is saved.
  */
 export function createPlaylist(
   lists: DemoPlaylist[],
@@ -155,8 +155,9 @@ export function createPlaylist(
   data: ReturnType<typeof catalog>,
   save: () => void,
 ): Response {
-  let name = title == null ? "Up next" : typeof title === "string" ? title.trim() : "";
-  if (title == null) for (let n = 2; nameTaken(lists, name); n++) name = `Up next ${n}`;
+  const today = `Up next, ${new Date().toLocaleDateString("en-US", { weekday: "long" })}`;
+  let name = title == null ? today : typeof title === "string" ? title.trim() : "";
+  if (title == null) for (let n = 2; nameTaken(lists, name); n++) name = `${today} ${n}`;
   if (!name || name.length > 200 || nameTaken(lists, name)) return bad(nameRefused);
   const added = entriesOf(works, data);
   if (!added) return bad("Choose titles you can see.");
