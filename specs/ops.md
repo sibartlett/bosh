@@ -915,7 +915,7 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
   (`Intl.DisplayNames`), so the server keeps no names.
   - The server's own networks are its interfaces' private IPv4 networks
     and IPv6 ones (a home's IPv6 network is public), read at start and
-    again in the background so they're never more than a minute old (a request goes on
+    again in the background every half minute (a request goes on
     with the ones it has, never waiting for the read). A public IPv4 network is a
     hosting provider's, shared with strangers, so it isn't home. A
     tunnel's (an interface that's point-to-point: WireGuard, OpenVPN,

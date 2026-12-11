@@ -48,8 +48,12 @@ pub const FILE_CHECK_EVERY: Duration = Duration::from_secs(30);
 /// A try due this soon counts as due: the hourly check is queued a moment
 /// before the hour the last try set, and would otherwise wait an hour more.
 const DUE_WITHIN: Duration = Duration::from_secs(5 * 60);
-/// How long the server's own networks are kept before they're read again.
+/// How long the server's own networks are kept before a request has them
+/// read again.
 const HOME_KEPT: Duration = Duration::from_secs(60);
+/// How often [`Places::watch`] reads them again: half that, so they're never
+/// a minute old, however long a read takes.
+pub const HOME_READ_EVERY: Duration = Duration::from_secs(30);
 /// The downloaded list's file, in the places folder.
 const LIST_FILE: &str = "list.mmdb";
 
@@ -411,25 +415,19 @@ impl Places {
         self.inner.list.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// The server's networks: read again once a minute, as they change
-    /// (a new lease, a VPN coming up), by [`Places::watch`] or a request
-    /// that finds them older than a minute. A request never waits for the
-    /// read, which runs in the background, and goes on with the ones it
-    /// has. Only the very first, when [`Places::load`] hasn't read them
-    /// yet, reads them itself.
+    /// The server's networks, as they change (a new lease, a VPN coming
+    /// up): read again every half minute by [`Places::watch`], or by a
+    /// request that finds them a minute old (without it). A request never
+    /// waits for the read, which runs in the background, and goes on with
+    /// the ones it has. Only the very first, when [`Places::load`] hasn't
+    /// read them yet, reads them itself.
     pub fn home(&self) -> Arc<Home> {
         if let Some(home) = &self.inner.fixed_home {
             return home.clone();
         }
-        self.home_kept_for(HOME_KEPT)
-    }
-
-    /// The server's networks, read again in the background when they're
-    /// `kept` old.
-    fn home_kept_for(&self, kept: Duration) -> Arc<Home> {
         let read = self.inner.home.read().unwrap_or_else(PoisonError::into_inner).clone();
         let Some((at, home)) = read else { return self.read_home() };
-        if self.inner.context.clock().elapsed().saturating_sub(at) >= kept {
+        if self.inner.context.clock().elapsed().saturating_sub(at) >= HOME_KEPT {
             self.read_home_again();
         }
         home
@@ -659,23 +657,30 @@ impl Places {
     }
 
     /// Reads a supplied file again when it changes, and the server's
-    /// networks so they're never more than a minute old, so an idle
-    /// server's first request isn't told by old ones; until `stopping`.
+    /// networks every half minute, so an idle server's first request isn't
+    /// told by old ones; until `stopping`.
     pub async fn watch(self, mut stopping: tokio::sync::watch::Receiver<bool>) {
+        let every = |period| {
+            let mut ticks = tokio::time::interval(period);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // The first a period from now, not at once.
+            ticks.reset();
+            ticks
+        };
+        let (mut file, mut networks) = (every(FILE_CHECK_EVERY), every(HOME_READ_EVERY));
         loop {
             tokio::select! {
-                () = tokio::time::sleep(FILE_CHECK_EVERY) => {}
+                _ = file.tick() => self.check_file().await,
+                _ = networks.tick() => {
+                    if self.inner.fixed_home.is_none() {
+                        self.read_home_again();
+                    }
+                }
                 _ = stopping.changed() => return,
             }
             if *stopping.borrow() {
                 return;
             }
-            // Read again by the time they're a minute old, a tick early,
-            // as the next tick may come past it.
-            if self.inner.fixed_home.is_none() {
-                let _ = self.home_kept_for(HOME_KEPT.saturating_sub(FILE_CHECK_EVERY));
-            }
-            self.check_file().await;
         }
     }
 

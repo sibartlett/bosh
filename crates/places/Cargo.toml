@@ -33,7 +33,7 @@ context = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
 places = { path = ".", features = ["test-util"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [features]
 # A small country list written in MaxMind DB form, for tests.
