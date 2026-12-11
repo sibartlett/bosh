@@ -750,7 +750,15 @@ async fn sort_titles_hold_turkish_dotted_and_dotless_i_as_an_i() {
     let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
     let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
     before.run(&pool).await.unwrap();
-    for (n, title, sort) in [(1, "İstanbul", "i\u{307}stanbul"), (2, "Işık", "işık"), (3, "Heat", "heat")] {
+    for (n, title, sort) in [
+        (1, "İstanbul", "i\u{307}stanbul"),
+        (2, "Işık", "işık"),
+        // An owner's sort title, lowered by SQLite (ASCII only).
+        (3, "Anything", "İzmir"),
+        // A dot above as typed, not from an İ, stays.
+        (4, "i\u{307}stas", "i\u{307}stas"),
+        (5, "Heat", "heat"),
+    ] {
         sqlx::query(
             "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
              VALUES (?1, 'movie', ?1, 'tr', ?2, ?3, 'provider', 1)",
@@ -762,12 +770,15 @@ async fn sort_titles_hold_turkish_dotted_and_dotless_i_as_an_i() {
         .await
         .unwrap();
     }
+    sqlx::query("UPDATE catalog_seq SET value = 5").execute(&pool).await.unwrap();
     pool.close().await;
 
     let db = Db::open(&path).await.unwrap();
     db.migrate().await.unwrap();
     let sorts: Vec<String> =
         sqlx::query_scalar("SELECT sort_title FROM works ORDER BY id").fetch_all(db.read()).await.unwrap();
-    assert_eq!(sorts, ["istanbul", "işik", "heat"]);
+    assert_eq!(sorts, ["istanbul", "işik", "izmir", "i\u{307}stas", "heat"]);
+    let changed: Vec<i64> = sqlx::query_scalar("SELECT seq FROM works ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(changed, [6, 6, 6, 1, 1]);
     db.close().await;
 }

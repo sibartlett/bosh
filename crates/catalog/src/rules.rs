@@ -1549,6 +1549,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_name_typed_with_the_dotted_capital_i_finds_its_nearest() {
+        // Lowered with İ as an i and a dot above, "İLKER" started no word
+        // of "Ilker Aksum" and was too far from it to be suggested.
+        assert_eq!(nearest("İLKER", ["Ilker Aksum", "Dram"].into_iter()), Some("Ilker Aksum".to_owned()));
+    }
+
+    #[test]
     fn a_rule_reads_back_as_it_was_kept() {
         let rule = json!({
             "version": 1, "kind": "movie",
