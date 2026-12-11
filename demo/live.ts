@@ -200,6 +200,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
   }
   return {
     request: requestLive,
+    programmes,
     watched,
     release: (session: string) => sessions.delete(session),
     clear: () => sessions.clear(),
