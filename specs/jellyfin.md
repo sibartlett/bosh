@@ -123,7 +123,8 @@ Four ways, each giving the app a token of its own:
   or an app password; so is every account while the server requires two-step
   sign-in, and an account that signs in only through single sign-on
   ([accounts.md](accounts.md#single-sign-on)), which has no password to
-  give. An app password is taken in place of the password, with the
+  give (two-step sign-in and single sign-on aren't built yet, so none is
+  refused for them now). An app password is taken in place of the password, with the
   account's sign-in name, for the profile it was made for, two-step or
   not; signing in with it again from the same `DeviceId` ends that
   device's earlier token. The body must be JSON, as Jellyfin's is,
@@ -1399,7 +1400,7 @@ when a title arrives.
 - **Setting it up**: Seerr signs in as an administrator by name and
   password (an app password where two-step sign-in is on). For its syncs
   it keeps a tool token for the Jellyfin-compatible API, which an
-  administrator makes with `activity` in the web client (Apps and devices
+  administrator makes with `library` and `activity` in the web client (Apps and devices
   → New token) and gives Seerr as its API key; that token is what lists
   every profile to it at `/Users`
   ([Profiles and users](#profiles-and-users)).

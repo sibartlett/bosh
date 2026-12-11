@@ -530,12 +530,12 @@ files as it skips any file that isn't media.
 - **Checked again before it's opened**: a path is resolved (links
   followed) and checked again, inside the library's locations, just
   before the file is opened, not only when the `.strm` file is read. On
-  Windows the path the `.strm` file holds must name a drive (above);
-  resolved, it comes in its verbatim form (`\\?\D:\…`), which counts as
-  the drive it names, and a mapped drive that resolves to a share
-  (`\\?\UNC\…`) is allowed only inside a library location on that
-  share, which the server reads already. Anything else resolved to a
-  share is refused.
+  Windows the path the `.strm` file holds must name a drive (above). Both
+  it and the library's locations are compared resolved: a resolved path
+  comes in its verbatim form (`\\?\D:\…`), which counts as the drive it
+  names, and a resolved path on a share (`\\?\UNC\…`) is allowed only
+  inside a library location's own resolved path on that share, which the
+  server reads already. Any other resolved path on a share is refused.
 - **The address is a secret**: such addresses often carry keys, so it's
   stored as connections' secrets are, never logged whole (scheme and host
   only), never in an answer or a support bundle

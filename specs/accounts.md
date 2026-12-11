@@ -504,6 +504,8 @@ once they arrive.
 
 ## Single sign-on
 
+Not built yet (phase 1d).
+
 The web client can sign in through an OpenID Connect provider, as most
 homelabs run: Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm
 and the like, and Tailscale's tsidp, which signs people in as their
@@ -566,6 +568,8 @@ Tailscale identity. From phase 1d.
   does.
 
 ## Two-step sign-in
+
+Not built yet (phase 1d).
 
 As Pley's:
 
