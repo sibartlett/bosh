@@ -424,6 +424,21 @@ struct SessionPart {
     subtitle_file: Option<String>,
     /// Its own track of the subtitles that show, by its stream index.
     subtitle_track: Option<i64>,
+    /// The text tracks it sends beside the stream when asked, shown or
+    /// not (playback.md#subtitles).
+    texts: Vec<PartText>,
+}
+
+/// A text track a part sends beside the stream when asked.
+#[derive(Debug, Clone)]
+struct PartText {
+    /// The copy's track, by the first part's stream index.
+    track: i64,
+    /// The part's own track like it, by its stream index.
+    own: i64,
+    /// The subtitle file it is, as the transcoder reads it; `None` for a
+    /// track of the file's own.
+    file: Option<String>,
 }
 
 /// What a session sends.
@@ -637,6 +652,10 @@ pub struct Played {
     pub subtitles: Option<PlayedSubtitles>,
     /// The copy's subtitle tracks, for a menu.
     pub subtitle_tracks: Vec<SubtitleTrack>,
+    /// The copy's text tracks the session sends beside its stream as
+    /// WebVTT when asked ([`Playback::track_subtitles_on`]), shown or not,
+    /// by stream index.
+    pub beside: Vec<i64>,
     /// What the stream sends; `None` played as it is.
     pub output: Option<StreamOut>,
     /// Up next's count, when the session picked up the queue its device
@@ -2189,12 +2208,40 @@ impl Playback {
         let duration = copy.duration.or_else(|| probed.as_ref().map(|lengths| lengths.iter().sum())).filter(|d| *d > 0);
         let start = self.start_at(who, work, copy, duration, start_ms).await.map_err(NotStarted::Fail)?;
         let beside = decision.subtitles.is_some_and(|s| s.delivery == Delivery::Beside);
+        // The copy's text tracks, any of which is sent beside the stream
+        // when asked.
+        let first = plans.first().and_then(|(media, _)| *media);
+        // Without a transcoder to read them out, none: a session started
+        // while it restarts offers no other tracks, even once it's back.
+        let texts: Vec<&MediaStream> = first
+            .filter(|_| self.inner.transcoders.current().is_some())
+            .map(|m| subtitles::tracks(m).filter(|t| subtitles::is_text(t)).collect())
+            .unwrap_or_default();
         // Where the transcoder reads each file: for its stream, or the
         // subtitles beside one; and the subtitle file beside it that shows,
         // to read it out or draw it in.
         let mut parts = Vec::with_capacity(copy.parts.len());
         let mut sidecars = Vec::with_capacity(copy.parts.len());
-        for ((part, (source, path)), (_, plan)) in copy.parts.iter().zip(&opened).zip(&plans) {
+        for (index, ((part, (source, path)), (media, plan))) in copy.parts.iter().zip(&opened).zip(&plans).enumerate() {
+            // Each text track's own in this part: the first part's are
+            // its own, another's those like them.
+            let owns: Vec<(i64, i64)> = texts
+                .iter()
+                .filter_map(|track| {
+                    let own = if index == 0 {
+                        track.index
+                    } else {
+                        let (first, media) = (first?, (*media)?);
+                        let wanted = parts::subtitles_of_part(first, Some(track.index), media);
+                        let own = subtitles::chosen(media, &wanted, None)?.track;
+                        if !subtitles::is_text(own) {
+                            return None;
+                        }
+                        own.index
+                    };
+                    Some((track.index, own))
+                })
+                .collect();
             let input = if decision.stream.is_some() || beside {
                 match source.locate(path, Reader::Transcoder).await {
                     Ok(locator) => for_transcoder(locator),
@@ -2206,24 +2253,43 @@ impl Playback {
                         None
                     }
                 }
+            } else if owns.iter().any(|(_, own)| *own < sidecars::FIRST_INDEX) {
+                // Only for tracks that may never be asked for: the play
+                // goes on without them.
+                source.locate(path, Reader::Transcoder).await.ok().and_then(for_transcoder)
             } else {
                 None
             };
             let track = plan.subtitles.map(|s| s.track);
             let sidecar = track.and_then(|t| sidecars::path_of(&part.subtitles, t));
-            let subtitle_file = match sidecar.map(SourcePath::new) {
+            let subtitle_file = match sidecar {
+                Some(sidecar) => subtitle_file_for_transcoder(source.as_ref(), sidecar, copy.id).await,
                 None => None,
-                // The transcoder reads subtitle files from disk only.
-                Some(Ok(sidecar)) => match source.locate(&sidecar, Reader::Transcoder).await {
-                    Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
-                    Ok(_) => None,
-                    Err(err) => {
-                        tracing::warn!(copy = %copy.id, "a subtitle file can't be located for the transcoder: {err}");
-                        None
-                    }
-                },
-                Some(Err(_)) => None,
             };
+            // A stream made for a subtitle file beside it that can't be
+            // read: the copy plays without it as it is, tried after.
+            if beside && sidecar.is_some() && subtitle_file.is_none() && candidate.unburned_follows {
+                return Err(NotStarted::NextCopy(Unplayable::SubtitlesUnreadable));
+            }
+            // The subtitle files beside it located at once, not one by one.
+            let files = futures_util::future::join_all(owns.iter().map(|(_, own)| {
+                let (own, shown_file) = (*own, subtitle_file.clone());
+                let source = source.as_ref();
+                async move {
+                    match sidecars::path_of(&part.subtitles, own) {
+                        Some(_) if Some(own) == track => shown_file,
+                        Some(sidecar) => subtitle_file_for_transcoder(source, sidecar, copy.id).await,
+                        None => None,
+                    }
+                }
+            }))
+            .await;
+            let part_texts: Vec<PartText> = owns
+                .into_iter()
+                .zip(files)
+                .filter(|((_, own), file)| if *own >= sidecars::FIRST_INDEX { file.is_some() } else { input.is_some() })
+                .map(|((copy_track, own), file)| PartText { track: copy_track, own, file })
+                .collect();
             sidecars.push(sidecar.is_some());
             parts.push(SessionPart {
                 file: Some(part.file),
@@ -2232,6 +2298,7 @@ impl Playback {
                 input,
                 subtitle_file,
                 subtitle_track: track,
+                texts: part_texts,
             });
         }
         let several = copy.parts.len() > 1;
@@ -2552,6 +2619,7 @@ impl Playback {
                 file: (s.delivery == Delivery::Beside).then_some(SUBTITLES_FILE),
             }),
             subtitle_tracks: Vec::new(),
+            beside: session.parts.first().map(|p| p.texts.iter().map(|t| t.track).collect()).unwrap_or_default(),
             output: None,
             queue_kept: None,
             previews: self.previews_of(&session.parts).await,
@@ -3123,19 +3191,52 @@ impl Playback {
     /// read, has none. The transcoder sends only what's past the bytes
     /// already read, so reading a long track on costs what's new alone.
     pub async fn subtitles_on(&self, key: &str, from: SubtitlesAt) -> Result<SubtitlesRead, StreamError> {
+        self.track_subtitles_on(key, None, from).await
+    }
+
+    /// The same for one of the copy's text tracks the session sends beside
+    /// its stream when asked ([`Played::beside`]), by stream index, shown
+    /// or not; `None` for the one shown.
+    pub async fn track_subtitles_on(
+        &self,
+        key: &str,
+        track: Option<i64>,
+        from: SubtitlesAt,
+    ) -> Result<SubtitlesRead, StreamError> {
         let (parts, position) = {
             let state = self.state();
             let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
                 return Err(StreamError::Gone);
             }
-            if !session.subtitles.is_some_and(|s| s.delivery == Delivery::Beside) {
-                return Err(StreamError::NotFound);
-            }
+            let shown = session.subtitles.filter(|s| s.delivery == Delivery::Beside).map(|s| s.track);
+            let parts = match track {
+                None if shown.is_none() => return Err(StreamError::NotFound),
+                Some(track) if shown != Some(track) => {
+                    if !session.parts.first().is_some_and(|p| p.texts.iter().any(|t| t.track == track)) {
+                        return Err(StreamError::NotFound);
+                    }
+                    // Each part's own track like it, read as the one shown
+                    // is.
+                    session
+                        .parts
+                        .iter()
+                        .map(|part| {
+                            let text = part.texts.iter().find(|t| t.track == track);
+                            SessionPart {
+                                subtitle_track: text.map(|t| t.own),
+                                subtitle_file: text.and_then(|t| t.file.clone()),
+                                ..part.clone()
+                            }
+                        })
+                        .collect()
+                }
+                _ => session.parts.clone(),
+            };
             crate::traffic::name(session.profile, || {
                 session.shown.ready.then(|| crate::traffic::Device::from(&session.shown.client))
             });
-            (session.parts.clone(), session.position)
+            (parts, session.position)
         };
         let one = parts.len() == 1;
         // Whether the play is past the part at `part`: in a later one.
@@ -4172,7 +4273,8 @@ struct Candidate<'a> {
     original_kbps: Option<u32>,
     /// The subtitles asked for by name on the copy (`Session::subtitles_asked`).
     asked: Option<Option<i64>>,
-    /// Its subtitles drawn in are all that converts its video: it's tried
+    /// Its subtitles drawn in are all that converts its video, or those
+    /// named in its stream's playlist all that make it a stream: it's tried
     /// again without them, after every other copy.
     unburned_follows: bool,
 }
@@ -4310,15 +4412,17 @@ fn candidates<'a>(
                 }
             },
         };
-        // Subtitles drawn in that convert video that would play otherwise:
-        // the copy is tried again without them, after every other, should
-        // the conversion not start (a limit, the transcoder).
+        // Subtitles drawn in that convert video that would play otherwise,
+        // or named in a stream's playlist for a file that would play as it
+        // is: the copy is tried again without them, after every other,
+        // should the stream not start (a limit, the transcoder).
         let burned = decision.stream.as_ref().is_some_and(|s| s.subtitle.is_some());
+        let named = decision.stream.is_some() && decision.subtitles.is_some_and(|s| s.delivery == Delivery::Beside);
         let mut unburned_follows = false;
-        if burned
+        if (burned || named)
             && !several
             && let Ok(mut without) = decide(&Input { quality, subtitles: &Wanted::Off, ..input })
-            && !without.method.converts_video()
+            && if burned { !without.method.converts_video() } else { without.method == Method::Direct }
         {
             without.reasons.push(Reason::SubtitlesLeftOut);
             // It plays the file as it is: at no quality of the server's, at
@@ -4669,6 +4773,26 @@ fn body_of(response: reqwest::Response) -> BoxStream<'static, Result<Bytes, io::
             Err(err) => Some((Err(io::Error::other(err.without_url())), None)),
         }
     }))
+}
+
+/// A subtitle file beside a copy's file as the transcoder reads it: from
+/// disk only.
+async fn subtitle_file_for_transcoder(source: &dyn Source, sidecar: &str, copy: Uuid) -> Option<String> {
+    let sidecar = SourcePath::new(sidecar).ok()?;
+    match source.locate(&sidecar, Reader::Transcoder).await {
+        Ok(Locator::Path(path)) => path.into_os_string().into_string().ok(),
+        Ok(_) => None,
+        // One gone since the scan (the next finds it gone), or its source
+        // offline, which the play's own file says louder.
+        Err(err @ (SourceError::NotFound | SourceError::Offline(_))) => {
+            tracing::debug!(%copy, "a subtitle file can't be located for the transcoder: {err}");
+            None
+        }
+        Err(err) => {
+            tracing::warn!(%copy, "a subtitle file can't be located for the transcoder: {err}");
+            None
+        }
+    }
 }
 
 /// Where the transcoder reads a file it's been located at: a path, or an

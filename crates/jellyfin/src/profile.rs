@@ -250,20 +250,24 @@ pub(crate) fn device_profile(profile: Option<&Value>, asked: Asked) -> Option<De
     if let Some(p) = hls_profile(profile) {
         let container = text(field(p, "Container")).unwrap_or_default().to_ascii_lowercase();
         let segments = if matches!(container.as_str(), "mp4" | "fmp4") { Segments::Fmp4 } else { Segments::Ts };
-        out.hls = Some(Hls { segments: vec![segments], variants: false });
+        out.hls = Some(Hls { segments: vec![segments], variants: false, subtitles: false });
         if let Some(n) = text(field(p, "MaxAudioChannels")).and_then(|n| n.trim().parse::<u32>().ok()) {
             out.audio_channels = out.audio_channels.min(n.max(1));
         }
     }
-    // Subtitles: those it shows from the file (`Embed`), and WebVTT beside
-    // the stream (`External`), which is how the server sends text. Those it
-    // takes only in the stream's playlist (`Hls`) aren't offered: the
-    // server's streams name none, so text it chose is burned in instead,
-    // as for a format it can't show (`Encode`).
+    // Subtitles: those it shows from the file (`Embed`), WebVTT beside the
+    // stream (`External`), which is how the server sends text, and WebVTT
+    // named in the stream's playlist (`Hls`), as AVPlayer shows it.
     for p in array(field(profile, "SubtitleProfiles")) {
         let method = text(field(p, "Method")).unwrap_or_default();
         for format in names(field(p, "Format")).iter().map(|f| codec(f)) {
             let webvtt = format == "webvtt";
+            if method.eq_ignore_ascii_case("hls") && webvtt {
+                if let Some(hls) = &mut out.hls {
+                    hls.subtitles = true;
+                }
+                continue;
+            }
             let shown = if method.eq_ignore_ascii_case("embed") {
                 !webvtt
             } else {
@@ -345,7 +349,7 @@ mod tests {
         let hevc = out.video.iter().find(|v| v.codec == "hevc").unwrap();
         assert_eq!(hevc.max_bit_depth, Some(10));
         assert_eq!(out.hdr, [Hdr::Hdr10], "Dolby Vision only as its HDR10 base layer");
-        assert_eq!(out.hls.unwrap().segments, [Segments::Fmp4]);
+        assert_eq!(out.hls.as_ref().unwrap().segments, [Segments::Fmp4]);
         assert_eq!(out.audio_channels, 6, "one codec's limit, and music's, aren't the device's");
         let stereo = json!({
             "DirectPlayProfiles": [{ "Type": "Video", "Container": "mp4", "VideoCodec": "h264", "AudioCodec": "aac,ac3" }],
@@ -368,6 +372,12 @@ mod tests {
             ]
         });
         assert!(device_profile(Some(&hls_only), Asked::default()).unwrap().subtitles.is_empty(), "nothing beside");
+        assert!(device_profile(Some(&hls_only), Asked::default()).unwrap().hls.is_none(), "no stream to name them");
+        let mut streamed = hls_only;
+        streamed["TranscodingProfiles"] = json!([{ "Type": "Video", "Protocol": "hls", "Container": "mp4" }]);
+        let streamed = device_profile(Some(&streamed), Asked::default()).unwrap();
+        assert!(streamed.subtitles.is_empty() && streamed.hls.unwrap().subtitles, "WebVTT named in the playlist");
+        assert!(!out.hls.as_ref().unwrap().subtitles);
     }
 
     #[test]

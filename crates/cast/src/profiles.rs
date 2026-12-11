@@ -10,7 +10,7 @@
 //!
 //! Text subtitles go beside the stream as WebVTT on every row: a Google
 //! Cast player shows them from there, and an AirPlay player from the
-//! stream's playlist, which names them ([`crate::subtitled`]). Picture
+//! stream's playlist, which names them ([`playback::subtitled`]). Picture
 //! subtitles, which no row shows, are burned in.
 
 use playback::DeviceProfile;
@@ -185,7 +185,7 @@ impl Model {
             subtitles: vec!["webvtt".into()],
             audio_track_switching: false,
             seamless_switch: false,
-            hls: Some(Hls { segments: row.segments.to_vec(), variants: true }),
+            hls: Some(Hls { segments: row.segments.to_vec(), variants: true, subtitles: false }),
             screen: Some(Screen { width, height: row.lines }),
             part_lists: false,
         }

@@ -14,7 +14,6 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use playback::{
     Asked, Delivery, Method, PlayError, PlayRequest, PlayState, Played, Report, StreamAnswer, SubtitlesAsked, Who,
 };
@@ -28,8 +27,8 @@ use crate::airplay::player::Session;
 use crate::devices::{Found, Protocol};
 use crate::player::{Connected, Ended, Event, Failure, Media, Player, State as Playing, Subtitle};
 use crate::profiles::{self, Model};
-use crate::subtitled::{self, Named};
 use crate::{CastError, Caster, Casting, KNOWN_AT_MOST, menu, store};
+use playback::subtitled::{self, Named};
 
 /// How long a cast may take to start, all its tries together: past it, it
 /// stops as one that failed does (casting.md#casting-a-title).
@@ -810,12 +809,11 @@ impl Attempt<'_> {
         let stream = format!("{base}/api/v1/streams/{}/", played.key);
         let shown = played.subtitles.as_ref().filter(|s| s.delivery == Delivery::Beside && s.file.is_some());
         let named = shown.map(|s| {
-            let track = played.subtitle_tracks.iter().find(|t| t.index == s.track);
-            let language = track.and_then(|t| t.language.as_deref()).map(subtitled::language);
-            let name = track
-                .and_then(|t| t.title.clone().or_else(|| t.language.clone()))
-                .unwrap_or_else(|| "Subtitles".to_owned());
-            Named { name, language }
+            played
+                .subtitle_tracks
+                .iter()
+                .find(|t| t.index == s.track)
+                .map_or_else(|| Named { name: "Subtitles".to_owned(), language: None }, Named::of)
         });
         let (url, subtitle) = match (&named, device.protocol) {
             (Some(named), Protocol::AirPlay) if played.method.is_stream() => {
@@ -1034,16 +1032,9 @@ pub(crate) async fn subtitled(casting: &Casting, key: &str, file: &str) -> Optio
             let StreamAnswer::Hls { body, .. } = casting.inner.playback.stream(key, &subbed.entry).await.ok()? else {
                 return None;
             };
-            let mut body = std::pin::pin!(body);
-            let mut read: Vec<u8> = Vec::new();
-            while let Some(chunk) = body.next().await {
-                read.extend_from_slice(&chunk.ok()?);
-                if read.len() > subtitled::PLAYLIST_AT_MOST {
-                    return None;
-                }
-            }
-            let playlist = String::from_utf8(read).ok()?;
-            Some(subtitled::playlist(&playlist, &stream, &subbed.entry, &subtitles, &subbed.named))
+            let playlist = subtitled::read_playlist(body).await?;
+            let rendition = subtitled::Rendition { named: &subbed.named, uri: &subtitles, default: true };
+            Some(subtitled::playlist(&playlist, &stream, &subbed.entry, &[rendition]))
         }
         _ => None,
     }

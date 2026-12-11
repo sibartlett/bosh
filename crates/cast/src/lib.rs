@@ -26,7 +26,6 @@ pub mod network;
 pub mod player;
 pub mod profiles;
 pub mod store;
-pub mod subtitled;
 #[cfg(test)]
 mod tests;
 

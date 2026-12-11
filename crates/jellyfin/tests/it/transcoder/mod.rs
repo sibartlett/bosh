@@ -128,7 +128,11 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
         return error(StatusCode::NOT_FOUND, "job_not_found");
     }
     match file.as_str() {
-        "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
+        "master.m3u8" => (
+            [("content-type", "application/vnd.apple.mpegurl")],
+            "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nindex.m3u8\n",
+        )
+            .into_response(),
         "index.m3u8" => (
             [("content-type", "application/vnd.apple.mpegurl")],
             "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n\

@@ -1049,6 +1049,7 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     assert_eq!(streams.len(), 3, "{source}");
     assert_eq!((streams[0]["Index"].as_i64(), streams[0]["Codec"].as_str()), (Some(2), Some("srt")));
     assert_eq!(streams[1]["Codec"], "pgssub");
+    let pictures = streams[1]["Index"].as_i64().unwrap();
     let beside = streams[2]["Index"].as_i64().unwrap();
     assert!(beside >= 1000 && streams[2]["IsExternal"] == true && streams[2]["Language"] == "fr", "{}", streams[2]);
     assert_eq!(streams[2]["IsTextSubtitleStream"], true);
@@ -1097,7 +1098,8 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
         url.replace("Stream.vtt", "Stream.ttml"),
         url.replace("/0/", "/soon/"),
         url.replace("/0/", "/-1/"),
-        format!("/Videos/{}/{source_id}/Subtitles/2/0/Stream.vtt", hex(first)),
+        // Pictures never come beside the stream.
+        format!("/Videos/{}/{source_id}/Subtitles/{pictures}/0/Stream.vtt", hex(first)),
     ] {
         assert_eq!(s.send(Method::GET, &gone, None, None).await.status(), StatusCode::NOT_FOUND, "{gone}");
     }
@@ -1127,17 +1129,57 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     assert_eq!(tracks[1].1, Some("Encode"));
     let vtt = String::from_utf8(bytes(s.send(Method::GET, &url, None, Some(&token)).await).await).unwrap();
     assert!(vtt.contains("Hello") && vtt.contains("Goodbye"), "whole: {vtt}");
+    // The French file beside it, not chosen, comes beside the stream too:
+    // choosing it in the player needs no new stream.
+    let french = format!("/Videos/{}/{source_id}/Subtitles/{beside}/0/Stream.vtt", hex(first));
+    assert_eq!(tracks[2], (beside, Some("External"), Some(french.as_str())));
+    let vtt = String::from_utf8(bytes(s.send(Method::GET, &french, None, None).await).await).unwrap();
+    assert!(vtt.contains("Bonjour"), "{vtt}");
 
     // AVPlayer shows WebVTT only in a stream's playlist: the English text
-    // chosen is drawn in, by a converted stream.
+    // chosen is named there, the stream copying the file, with the French
+    // file beside it; the pictures would be drawn in, so choosing them
+    // asks again.
     let info = s.playback_info(&token, &user, first, &source_id, avplayer_profile(), 2).await;
     let played = &info["MediaSources"][0];
     assert_eq!(played["SupportsDirectPlay"], false);
-    assert!(played["TranscodingUrl"].as_str().unwrap().starts_with(&format!("/videos/{}/hls1/", hex(first))));
+    let address = played["TranscodingUrl"].as_str().unwrap().to_owned();
+    assert!(address.starts_with(&format!("/videos/{}/hls1/", hex(first))), "{address}");
     assert_eq!(played["DefaultSubtitleStreamIndex"], 2);
-    assert_eq!(subtitle_tracks(played)[0], (2, Some("Encode"), None));
+    let tracks = subtitle_tracks(played);
+    assert_eq!(tracks[0], (2, Some("Hls"), None));
+    assert_eq!(tracks[1].1, Some("Encode"));
+    assert_eq!(tracks[2], (beside, Some("Hls"), None));
     let jobs = s.transcoder.jobs.lock().unwrap().clone();
-    assert_eq!(jobs.last().unwrap().1.subtitle.as_ref().and_then(|b| b.stream_index), Some(2));
+    let job = &jobs.last().unwrap().1;
+    assert!(job.subtitle.is_none(), "nothing drawn in");
+    assert_eq!(job.video.as_ref().map(|v| v.mode), Some(VideoMode::Copy));
+    // Its playlist, fetched by its address alone, names both, the one
+    // chosen picked, each with a playlist of its WebVTT.
+    let master = String::from_utf8(bytes(s.send(Method::GET, &address, None, None).await).await).unwrap();
+    assert!(master.contains("DEFAULT=YES,AUTOSELECT=YES,FORCED=NO,URI=\"subtitles-2.m3u8\""), "{master}");
+    let other = format!("DEFAULT=NO,AUTOSELECT=NO,FORCED=NO,URI=\"subtitles-{beside}.m3u8\"");
+    assert!(master.contains(&other), "{master}");
+    assert!(master.contains("#EXT-X-STREAM-INF:BANDWIDTH=1000000,SUBTITLES=\"subs\"\nindex.m3u8\n"), "{master}");
+    let at = &address[..address.rfind('/').unwrap() + 1];
+    let list = s.send(Method::GET, &format!("{at}subtitles-2.m3u8"), None, None).await;
+    assert_eq!(list.headers()["content-type"], "application/vnd.apple.mpegurl");
+    let list = String::from_utf8(bytes(list).await).unwrap();
+    assert!(list.contains("\nsubtitles-2.vtt\n#EXT-X-ENDLIST"), "{list}");
+    let vtt = s.send(Method::GET, &format!("{at}subtitles-2.vtt"), None, None).await;
+    assert_eq!(vtt.headers()["content-type"], "text/vtt; charset=utf-8");
+    let vtt = String::from_utf8(bytes(vtt).await).unwrap();
+    assert!(vtt.starts_with("WEBVTT") && vtt.contains("Hello") && vtt.contains("Goodbye"), "{vtt}");
+    let vtt =
+        String::from_utf8(bytes(s.send(Method::GET, &format!("{at}subtitles-{beside}.vtt"), None, None).await).await);
+    assert!(vtt.unwrap().contains("Bonjour"));
+    for gone in [
+        format!("{at}subtitles-{pictures}.m3u8"),
+        format!("{at}subtitles-{pictures}.vtt"),
+        format!("{at}subtitles-x.vtt"),
+    ] {
+        assert_eq!(s.send(Method::GET, &gone, None, None).await.status(), StatusCode::NOT_FOUND, "{gone}");
+    }
     // None chosen, it plays as it is, and a track chosen asks again.
     let info = s.playback_info(&token, &user, first, &source_id, avplayer_profile(), -1).await;
     let played = &info["MediaSources"][0];

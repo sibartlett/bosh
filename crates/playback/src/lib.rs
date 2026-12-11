@@ -37,6 +37,7 @@ pub mod queue;
 pub mod sessions;
 pub mod settings;
 pub mod sidecars;
+pub mod subtitled;
 pub mod subtitles;
 pub mod traffic;
 pub mod transcoder;

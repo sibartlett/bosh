@@ -201,7 +201,7 @@ fn plays_it_all() -> DeviceProfile {
         video: vec![VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() }],
         audio_decode: vec!["aac".into()],
         audio_channels: 2,
-        hls: Some(Hls { segments: vec![Segments::Ts], variants: false }),
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false }),
         ..DeviceProfile::default()
     }
 }

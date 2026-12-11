@@ -136,7 +136,7 @@ fn plays_it_all() -> DeviceProfile {
         video: vec![VideoDecoder { codec: "hevc".into(), ..VideoDecoder::default() }],
         audio_decode: vec!["aac".into()],
         audio_channels: 2,
-        hls: Some(Hls { segments: vec![Segments::Ts], variants: false }),
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false }),
         ..DeviceProfile::default()
     }
 }
@@ -148,7 +148,7 @@ fn browser() -> DeviceProfile {
         video: vec![VideoDecoder { codec: "h264".into(), ..VideoDecoder::default() }],
         audio_decode: vec!["aac".into()],
         audio_channels: 2,
-        hls: Some(Hls { segments: vec![Segments::Ts, Segments::Fmp4], variants: true }),
+        hls: Some(Hls { segments: vec![Segments::Ts, Segments::Fmp4], variants: true, subtitles: false }),
         ..DeviceProfile::default()
     }
 }
@@ -713,7 +713,7 @@ async fn a_session_marked_watched_still_keeps_a_position_before_ninety_percent()
 /// server's own quality for the copy (12 Mbps 1080p, for its 8).
 fn one_size() -> DeviceProfile {
     DeviceProfile {
-        hls: Some(Hls { segments: vec![Segments::Ts], variants: false }),
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: false }),
         seamless_switch: true,
         ..browser()
     }
@@ -1144,6 +1144,35 @@ async fn subtitles_of_parts_are_read_one_part_after_the_other() {
     assert_eq!((past.text.as_str(), past.complete), ("\n01:00:01.000 --> 01:00:02.000\nOne\n\n", true));
 }
 
+/// A session sends any of the copy's text tracks beside its stream when
+/// asked, shown or not: a player picks another without a new session.
+/// Pictures never come so.
+#[tokio::test]
+async fn text_tracks_not_shown_come_beside_the_stream_when_asked() {
+    let fake = Fake::new(TOKEN);
+    track(&fake, "Heat (1995).mkv", ONE, true);
+    let s = setup(Some(fake.clone())).await;
+    let played = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!((played.subtitles, played.beside.as_slice()), (None, [2].as_slice()));
+    let read = s.playback.track_subtitles_on(&played.key, Some(2), SubtitlesAt::default()).await.unwrap();
+    assert_eq!((read.text.as_str(), read.complete), (ONE, true));
+    assert!(matches!(s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await, Err(StreamError::NotFound)));
+    let pictures = s.playback.track_subtitles_on(&played.key, Some(3), SubtitlesAt::default()).await;
+    assert!(matches!(pictures, Err(StreamError::NotFound)));
+
+    // A copy of two parts: each part's own track like it, one after the
+    // other.
+    let fake = Fake::new(TOKEN);
+    track(&fake, "cd1.mkv", ONE, true);
+    track(&fake, "cd2.mkv", ONE, true);
+    let s = two_parts(&fake).await;
+    let played = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
+    assert_eq!(played.subtitles, None);
+    let read = s.playback.track_subtitles_on(&played.key, Some(2), SubtitlesAt::default()).await.unwrap();
+    assert_eq!(read.text, format!("{ONE}\n01:00:01.000 --> 01:00:02.000\nOne\n\n"));
+    assert!(read.complete);
+}
+
 #[tokio::test]
 async fn picture_subtitles_are_burned_in_which_transcodes() {
     let fake = Fake::new(TOKEN);
@@ -1188,6 +1217,27 @@ async fn a_copy_plays_without_subtitles_drawn_in_when_their_conversion_cant_star
     assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
     // The file as it is, not the conversion it would have been.
     assert_eq!((played.quality.playing, played.quality.server_choice), (None, None));
+}
+
+/// A player that shows text only as a stream's playlist names it gets a
+/// stream for it, copying the file; when that can't start, the file as
+/// it is without them.
+#[tokio::test]
+async fn text_named_in_a_streams_playlist_makes_a_stream_or_is_left_out() {
+    let named = || DeviceProfile {
+        hls: Some(Hls { segments: vec![Segments::Ts], variants: false, subtitles: true }),
+        ..plays_it_all()
+    };
+    let s = setup(Some(Fake { max_jobs: 1, ..Fake::new(TOKEN) })).await;
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(named()) };
+    let played = s.playback.play(sam_on(TV), request).await.unwrap();
+    assert_eq!(played.method, Method::Remux);
+    assert_eq!(played.subtitles.map(|s| (s.track, s.delivery)), Some((2, Delivery::Beside)));
+    // The transcoder busy: as it is, without them.
+    let request = PlayRequest { subtitles: SubtitlesAsked::Track(2), ..s.request(named()) };
+    let played = s.playback.play(Who { profile: ALEX, device: PHONE }, request).await.unwrap();
+    assert_eq!((played.method, played.subtitles), (Method::Direct, None));
+    assert_eq!(played.reasons, [Reason::SubtitlesLeftOut]);
 }
 
 #[tokio::test]
@@ -1908,7 +1958,7 @@ async fn parts_converted_alike_but_for_their_range_are_all_made_sdr() {
     // A TV that shows HDR10 in HEVC and plays no H.264.
     let tv = DeviceProfile {
         hdr: vec![Hdr::Hdr10],
-        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false }),
+        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false }),
         ..plays_it_all()
     };
     let played = s.play(sam_on(TV), tv).await.unwrap();
@@ -2026,7 +2076,10 @@ async fn a_part_whose_copy_was_converted_is_converted_again() {
 async fn a_part_converted_in_fmp4_isnt_made_again_its_init_the_encoders_of_the_time() {
     let fake = Fake::new(TOKEN);
     let s = two_parts(&fake).await;
-    let fmp4 = DeviceProfile { hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false }), ..browser() };
+    let fmp4 = DeviceProfile {
+        hls: Some(Hls { segments: vec![Segments::Fmp4], variants: false, subtitles: false }),
+        ..browser()
+    };
     let played = first_part_expired(&fake, &s, fmp4).await;
     assert!(matches!(s.playback.stream(&played.key, "p1-0.m4s").await, Err(StreamError::Gone)));
     assert_eq!(fake.jobs.lock().unwrap().len(), 2);
