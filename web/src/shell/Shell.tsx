@@ -31,6 +31,7 @@ import { onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
+import { downloadsHome } from "../downloads/data";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -334,10 +335,10 @@ function Sidebar(props: {
           <span className="rail-name">{t("myList")}</span>
         </NavLink>
         {downloads && (
-          <NavLink to="/downloads" className={navItem}>
+          <DownloadsLink className={navItem}>
             <Icon name="download" className="size-5" />
             <span className="rail-name">{t("downloads")}</span>
-          </NavLink>
+          </DownloadsLink>
         )}
         <NavLink to="/playlists" className={navItem}>
           <Icon name="playlist" className="size-5" />
@@ -600,6 +601,15 @@ function LibraryLink({ library, initial }: { library: Library; initial?: boolean
 const tabItem =
   "grid min-h-[52px] cursor-pointer content-center justify-items-center gap-1 rounded-md px-1 py-1 text-center text-xs font-medium text-ink-soft no-underline hover:bg-well [&[aria-current]]:bg-tint [&[aria-current]]:text-primary-strong";
 
+function DownloadsLink({ className, children }: { className: string; children: ReactNode }) {
+  const current = useMatch("/downloads/*");
+  return (
+    <Link to={downloadsHome()} className={className} aria-current={current ? "page" : undefined}>
+      {children}
+    </Link>
+  );
+}
+
 /** On phones, primary destinations are one tap away. Libraries opens its own picker. */
 function BottomBar({ libraries, live, downloads }: { libraries: Library[]; live: boolean; downloads: boolean }) {
   const [open, setOpen] = useState(false);
@@ -634,10 +644,10 @@ function BottomBar({ libraries, live, downloads }: { libraries: Library[]; live:
         {t("myList")}
       </NavLink>
       {downloads && (
-        <NavLink to="/downloads" className={tabItem}>
+        <DownloadsLink className={tabItem}>
           <Icon name="download" className="size-5" />
           {t("downloads")}
-        </NavLink>
+        </DownloadsLink>
       )}
       {live && (
         <NavLink to="/live" className={tabItem}>

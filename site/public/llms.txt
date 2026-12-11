@@ -2,11 +2,12 @@
 
 > Bosh is a self-hosted media server for movies, shows, and live TV, with a profile for everyone at home.
 
-Run Bosh on your own hardware. It fills in artwork, sorts shows by season, and keeps a watch history for each profile. Live TV comes from an IPTV playlist or an HDHomeRun tuner, with a guide, pause, and scheduled recordings. Watch in the browser, use compatible Jellyfin clients on iPhone, iPad, Android, Apple TV, and Android TV, or send to a TV or receiver with AirPlay or Google Cast. Bosh is free software under the GNU Affero General Public License, version 3 only. The first release is still in preparation; the live demo runs in the browser with a sample library of open films.
+Run Bosh on your own hardware. It fills in artwork, sorts shows by season, and keeps a watch history for each profile. Download movies and shows inside Bosh to watch offline, and manage what’s downloaded to each device from another. Live TV comes from an IPTV playlist or an HDHomeRun tuner, with a guide, pause, and scheduled recordings. Watch in the browser, use compatible Jellyfin clients on iPhone, iPad, Android, Apple TV, and Android TV, or send to a TV or receiver with AirPlay or Google Cast. Bosh is free software under the GNU Affero General Public License, version 3 only. The first release is still in preparation; the live demo runs in the browser with a sample library of open films.
 
 ## Links
 
 - [Homepage](https://bosh.media/): what Bosh does, with screenshots
+- [Features](https://bosh.media/features/): playback, downloads, Live TV, profiles, devices, Plex migration, and hosting
 - [Live demo](https://bosh.media/demo/): a sample library and live TV guide in the browser
 - [Source code](https://github.com/sibartlett/bosh): the GitHub repository
 - [README](https://github.com/sibartlett/bosh/blob/main/README.md): what is built so far and where the work stands

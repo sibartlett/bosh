@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useLocation } from "react-router";
-import { api, call, workQuery } from "../api";
+import { api, call, fetchApi, usesServerTransport, workQuery } from "../api";
 import { ago, andList as andWords, orList, size as bytesWords, timeOfDay } from "../format";
 import { t as i18nOf } from "../i18n";
 import { deviceId } from "../profile";
@@ -171,10 +171,13 @@ function OtherPage({ access, tabs }: { access: Access; tabs: boolean }) {
   const server = useDownloads(true);
   const [whose, setWhose] = useWhose();
   const everyone = server.mayManage && whose === "everyone";
+  // The demo runs without the client's offline worker, even in a current browser.
+  const showHere = !tabs && (access.why !== "browser" || usesServerTransport());
   return (
     <div className="dl-page is-elsewhere">
       <PageHead manages={server.mayManage} whose={whose} onWhose={setWhose} />
-      {tabs ? <Tabs /> : <HerePanel access={access} server={server} />}
+      {tabs && <Tabs />}
+      {showHere && <HerePanel access={access} server={server} />}
       <OtherDevices server={server} everyone={everyone} access={access} />
     </div>
   );
@@ -1127,12 +1130,15 @@ const watchGone = (changed: () => void) => {
 function carryOut(leaving: boolean): boolean {
   if (!goneNow.size) return false;
   for (const id of goneNow.keys()) {
-    void fetch(`/api/v1/conversions/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      credentials: "same-origin",
-      headers: { "X-Requested-With": "web" },
-      keepalive: leaving,
-    }).catch(() => undefined);
+    const url = new URL(`/api/v1/conversions/${encodeURIComponent(id)}`, location.origin);
+    void fetchApi(
+      new Request(url, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "X-Requested-With": "web" },
+        keepalive: leaving,
+      }),
+    ).catch(() => undefined);
   }
   setGoneNow(new Map());
   return true;

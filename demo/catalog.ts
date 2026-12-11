@@ -330,10 +330,26 @@ export function catalog(assets: Assets, state: State, age: number | null = null)
     return state.list.filter((id) => top.includes(id)).map(card);
   }
 
+  function collectionMovies(sort: string | null) {
+    if (sort === "added") return recent.filter((id) => id !== showId);
+    if (sort !== "title" && sort !== "release") return movieIds;
+    const key = (id: string) => {
+      const film = filmById(id)!;
+      return sort === "release"
+        ? (film.metadata.date ?? String(film.year))
+        : film.title
+            .trim()
+            .toLowerCase()
+            .replace(/^(the|a|an) +/, "");
+    };
+    return [...movieIds].sort((a, b) => key(a).localeCompare(key(b)));
+  }
+
   return {
     filmById,
     episodes,
     movieIds,
+    collectionMovies,
     libraries,
     detail,
     card,

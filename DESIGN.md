@@ -8,6 +8,18 @@ builds the real client from it. What the client does is in
 
 The [public website homepage](site/src/pages/index.astro) uses Figtree, green
 and dark surfaces, a scroll tour, and a footer dedication.
+The hero introduces the library and household profiles. The tour covers
+Offline, Live TV, and Devices. On phones, Offline shows a season in
+offline Downloads. On wider screens it pairs that view with the laptop’s
+Other devices list. The tour’s sticky screenshots start at 900px wide
+when the viewport is at least 660px tall.
+The public [Features page](site/src/pages/features.astro) keeps that palette
+and type. Its chapter links sit beside the lede on wide screens and below
+it on phones. Demo screenshots show the Animation Night playlist, a download
+with an iPad selected, a scheduled recording, and Maya’s birthday-based age
+limit. The Plex migration section has its own green band. The
+homepage's Take the tour stays on the homepage. The header's Features link
+opens the full overview. See the [marketing mockup](mockups/marketing/features.webp).
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 

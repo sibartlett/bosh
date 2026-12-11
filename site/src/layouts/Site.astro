@@ -3,6 +3,7 @@ import "../styles/site.css";
 
 const { title, description, image, imageAlt, structuredData } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const onFeatures = /^\/features\/?$/.test(Astro.url.pathname);
 const imageUrl = image && new URL(image, Astro.site).href;
 // JSON.stringify leaves "<" alone, which could close the script element early.
 const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", "\\u003c");
@@ -37,14 +38,14 @@ const jsonLd = structuredData && JSON.stringify(structuredData).replaceAll("<", 
 <a class="skip" href="#main">Skip to content</a>
 <svg aria-hidden="true" width="0" height="0" style="position:absolute">
   <symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M12 4v15m-6-6 6 6 6-6"/></symbol>
-  <symbol id="icon-library" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/></symbol>
+  <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/></symbol>
   <symbol id="icon-guide" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11m0-6h12"/></symbol>
   <symbol id="icon-cast" viewBox="0 0 24 24"><path d="M3 10V5h18v13h-7M3 14a6 6 0 0 1 6 6m-6-9a9 9 0 0 1 9 9m-9-2v2h2"/></symbol>
 </svg>
 <header class="top">
   <div class="shell">
     <a href="/"><img src="/assets/bosh-logo.svg" width="291" height="68" alt="Bosh home"></a>
-    <nav aria-label="Site"><a href="/#library">Features</a><a href="/demo/">Try Bosh</a></nav>
+    <nav aria-label="Site"><a href="/features/" aria-current={onFeatures ? "page" : undefined}>Features</a><a href="/demo/">Try Bosh</a></nav>
   </div>
 </header>
 <slot />

@@ -14,7 +14,7 @@ cd site
 bun run build
 ```
 
-Astro emits the homepage into `site/dist/`. The build puts the compiled demo
+Astro emits the homepage and Features page into `site/dist/`. The build puts the compiled demo
 under `site/dist/demo/` and excludes the separately hosted media. The homepage
 uses its checked-in screenshots. Use `bun run dev` from `site/` to work on the
 homepage or `bun run preview` after a build to exercise the combined routes
@@ -67,7 +67,7 @@ links canonicalize to `/demo/`, so only `/demo/` itself is indexed.
 
 [`public/robots.txt`](public/robots.txt) sets the content signals: search and AI
 answers yes, AI training no. It points to `/sitemap.xml`, which the build writes from
-[`src/pages/sitemap.xml.js`](src/pages/sitemap.xml.js): the homepage and `/demo/`,
+[`src/pages/sitemap.xml.js`](src/pages/sitemap.xml.js): the homepage, `/features/`, and `/demo/`,
 each with the date of the newest commit to its sources as `<lastmod>`, left out
 without a full git clone.
 [`public/llms.txt`](public/llms.txt) describes the site for language models.
@@ -75,10 +75,13 @@ without a full git clone.
 ## Screenshot refresh
 
 Run `bun run screenshots` from `site/` on a machine with Chrome and `cwebp`.
-It uses the fixture and artwork under `site/capture/` and writes seven WebPs
-and the link preview image, `social.jpg`, under `site/public/assets/`. Pass `--url http://localhost:5174/demo/` to capture a
-running demo. To capture locally from a build, use `bun run --cwd ../demo build`
-to prepare the demo and its media first.
+Build the web client first with `bun run --cwd ../web build` for the phone's
+offline Downloads screen. Pass `--url http://localhost:5174/demo/` to capture a
+running demo, or use `bun run --cwd ../demo build` to prepare the local demo and
+its media. The homepage capture fixture uses the same sample season for both
+Downloads screens. Pass `--features` to refresh only the Features page screenshots
+from the demo. This skips the homepage fixture and the offline client build.
+The full run writes twelve WebPs and `social.jpg` under `site/public/assets/`.
 
 Review the screenshots before committing them. The normal site build uses the
 published WebPs. The original install call to action is saved under `site/reference/`.

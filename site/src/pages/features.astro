@@ -1,0 +1,197 @@
+---
+import Site from "../layouts/Site.astro";
+import "../styles/features.css";
+
+const description =
+  "Explore Bosh’s self-hosted media library, offline downloads, Live TV and DVR, household profiles, compatible apps, and Plex migration.";
+const sections = [
+  ["library", "Library and playback"],
+  ["offline", "Offline downloads"],
+  ["live-tv", "Live TV and DVR"],
+  ["household", "Household profiles"],
+  ["devices", "Devices and apps"],
+  ["plex", "Moving from Plex"],
+  ["server", "Running Bosh"],
+];
+---
+
+<Site
+  title="Features · Bosh"
+  {description}
+  image="/assets/social.jpg"
+  imageAlt="Bosh Home showing the fictional movie Low Water"
+>
+  <main id="main" class="features" tabindex="-1">
+    <div class="features-intro">
+      <div class="shell">
+        <div class="features-lead">
+          <h1>Bosh features</h1>
+          <p>Bring your movies, shows, and live TV together on a server you run.</p>
+        </div>
+        <nav class="features-index" aria-label="On this page">
+          <ul>
+            {sections.map(([id, name]) => <li><a href={`#${id}`}>{name}</a></li>)}
+          </ul>
+        </nav>
+      </div>
+    </div>
+
+    <div class="shell">
+      <section id="library" class="feature-section feature-split" aria-labelledby="library-title">
+        <div class="feature-copy">
+          <h2 id="library-title">Watch your library</h2>
+          <p>Point Bosh at your media folders. It matches movies and shows, fills in artwork and credits, and groups episodes into seasons.</p>
+          <ul class="feature-list">
+            <li>Pick up with Continue Watching or find a title by name, actor, or director.</li>
+            <li>Save titles to My List, organize a library with collections, or make a playlist for the evening.</li>
+            <li>Choose audio and subtitles. Play the original where your device supports it, or let Bosh adjust playback quality.</li>
+          </ul>
+          <a class="feature-link" href="/demo/playlists">Try playlists in the demo <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+        </div>
+        <figure class="feature-figure">
+          <picture>
+            <source media="(max-width:560px)" srcset="/assets/preview-features-playlist-phone.webp" width="390" height="560">
+            <img src="/assets/preview-features-playlist.webp" width="900" height="610" alt="The Animation Night playlist with artwork, playback controls, and its ordered titles" decoding="async">
+          </picture>
+          <figcaption>The Animation Night playlist in the demo.</figcaption>
+        </figure>
+      </section>
+
+      <section id="offline" class="feature-section feature-split feature-reverse" aria-labelledby="features-offline-title">
+        <div class="feature-copy">
+          <h2 id="features-offline-title">Take a season offline</h2>
+          <p>Queue a movie or a season on your laptop and choose the device you want it on.</p>
+          <ol class="feature-list">
+            <li>Choose a download size and send it to your phone or tablet.</li>
+            <li>Open Bosh on that device while online to collect it.</li>
+            <li>Play it from Downloads when you’re away from a connection.</li>
+          </ol>
+          <p>Use the installable Bosh web app for offline playback. Check progress and manage downloads across devices from the Downloads page.</p>
+          <a class="feature-link" href="/demo/downloads/other">See sample downloads <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+        </div>
+        <figure class="feature-figure feature-download-figure">
+          <img src="/assets/preview-features-download.webp" width="361" height="524" alt="Download options for Elephants Dream with 720p selected and the iPad as the destination" loading="lazy" decoding="async">
+          <figcaption>Choosing a download size and device.</figcaption>
+        </figure>
+      </section>
+
+      <section id="live-tv" class="feature-section feature-split" aria-labelledby="live-tv-title">
+        <div class="feature-copy">
+          <h2 id="live-tv-title">Watch and record Live TV</h2>
+          <p>Bring an IPTV playlist or an HDHomeRun tuner, and browse the channels together in one guide.</p>
+          <ul class="feature-list">
+            <li>Find what’s on now, save favorite channels, and pause or rewind while watching.</li>
+            <li>Schedule one airing or set a series rule. Finished recordings go into your library.</li>
+          </ul>
+          <a class="feature-link" href="/demo/live">Open the sample TV guide <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+        </div>
+        <figure class="feature-figure feature-recording-figure">
+          <img src="/assets/preview-features-dvr.webp" width="560" height="586" alt="Blender Open Movies on Dusk, scheduled to record at 8:30 PM" loading="lazy" decoding="async">
+          <figcaption>A recording scheduled from the Live TV guide.</figcaption>
+        </figure>
+      </section>
+
+      <section id="household" class="feature-section feature-split feature-details" aria-labelledby="household-title">
+        <div class="feature-copy">
+          <h2 id="household-title">Give everyone a profile</h2>
+          <p>Keep each person’s place in a show, My List, and playback preferences separate.</p>
+          <a class="feature-link" href="/demo/settings/users/a/demo-account/demo-jamie/sees">Explore Maya’s age limit as Alex <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg></a>
+          <figure class="feature-figure feature-age-figure">
+            <img src="/assets/preview-features-age.webp" width="442" height="344" alt="Maya’s age limit set by birthday, with rating and fixed-age options also visible" loading="lazy" decoding="async">
+            <figcaption>Maya’s limit rises from 8 to 9 in her birthday month.</figcaption>
+          </figure>
+        </div>
+        <dl class="feature-facts">
+          <div>
+            <dt>For watching</dt>
+            <dd>Switch profiles from the same account, choose your own appearance, and resume where you stopped.</dd>
+          </div>
+          <div>
+            <dt>For managing the household</dt>
+            <dd>Invite someone to the server, choose which libraries they can see, and protect profiles with a PIN.</dd>
+          </div>
+          <div>
+            <dt>Age limits that fit your household</dt>
+            <dd>
+              <ul class="feature-list feature-age-options">
+                <li><strong>By country rating.</strong> Choose a rating such as PG-13 in the US or 12A in the UK.</li>
+                <li><strong>By fixed age.</strong> Allow titles rated for age 12 and under, for example.</li>
+                <li><strong>By birth month and year.</strong> A limit of 8 rises to 9 at the start of the next birthday month. It goes up each year and ends at 21.</li>
+              </ul>
+              <p>Choose whether unrated titles appear, and use labels to allow or hide particular titles.</p>
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="devices" class="feature-section feature-split feature-details" aria-labelledby="devices-title">
+        <div class="feature-copy">
+          <h2 id="devices-title">Watch on your devices</h2>
+          <p>Open Bosh in a browser or use a compatible app. Available controls vary by device and app.</p>
+        </div>
+        <dl class="feature-facts">
+          <div>
+            <dt>Web app</dt>
+            <dd>Browse and play in a browser on your computer, phone, tablet, or TV. Use the web app on a supported device for offline downloads.</dd>
+          </div>
+          <div>
+            <dt>Compatible Jellyfin apps</dt>
+            <dd>Connect apps such as Swiftfin on iPhone, iPad, and Apple TV, or Jellyfin on Android TV.</dd>
+          </div>
+          <div>
+            <dt>AirPlay and Google Cast</dt>
+            <dd>Send a movie, episode, or live channel from Bosh to a compatible TV or receiver.</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+
+    <section id="plex" class="feature-section feature-migration" aria-labelledby="plex-title">
+      <div class="shell feature-split feature-details">
+        <div class="feature-copy">
+          <h2 id="plex-title">Move from Plex</h2>
+          <p>Bring your household’s place in its shows along when you switch servers.</p>
+        </div>
+        <dl class="feature-facts">
+          <div>
+            <dt>What you can bring</dt>
+            <dd>Plex Home profiles, watched status, resume points, ratings, collections, playlists, chosen artwork, and DVR recording rules.</dd>
+          </div>
+          <div>
+            <dt>What you’ll set up</dt>
+            <dd>Point Bosh at folders it can read, then connect your tuners and guides if you use Live TV.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <div class="shell">
+      <section id="server" class="feature-section feature-split feature-details" aria-labelledby="server-title">
+        <div class="feature-copy">
+          <h2 id="server-title">Run Bosh on your hardware</h2>
+          <p>Bosh serves media from your own hardware, with the web app built into the server.</p>
+        </div>
+        <dl class="feature-facts">
+          <div>
+            <dt>Hosting</dt>
+            <dd>Docker and Synology packaging are in the repository. The first public release is in preparation.</dd>
+          </div>
+          <div>
+            <dt>Maintenance</dt>
+            <dd>Use Activity to see who’s playing and how the server is doing. Set up backups for the server’s library data and settings.</dd>
+          </div>
+        </dl>
+      </section>
+    </div>
+
+    <section class="setup" aria-labelledby="features-demo-title">
+      <div class="shell">
+        <div>
+          <h2 id="features-demo-title">Try it with a sample library</h2>
+          <p>Play a short, schedule a sample recording, or switch profiles in the browser demo.</p>
+        </div>
+        <a class="button" href="/demo/">Open the live demo</a>
+      </div>
+    </section>
+  </main>
+</Site>

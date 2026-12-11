@@ -4,13 +4,16 @@ import { catalog, mediaUrl, movies, showId, showTitle, type Assets } from "./cat
 import type { LiveCasting } from "./cast-controls";
 import { serverRead } from "./admin";
 import { casting, devices } from "./devices";
-import { ageAllowsLive, createHousehold, ownerId, profileAge, serverName } from "./household";
+import { ageAllowsLive, createHousehold, ownerId, serverName } from "./household";
 import { loadDemoClock, type DemoClock } from "./clock";
 import { mediaViews } from "./media-views";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
-import { json } from "./respond";
+import { demoRecordings } from "./recordings";
+import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
+import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
+import { badRequest, json } from "./respond";
 import { load, save, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
@@ -25,7 +28,6 @@ const unavailable = () =>
 const themes: readonly string[] = ["bosh", "tide", "plum", "cocoa", "slate"] satisfies Schema["ThemeName"][];
 const fontSets: readonly string[] = ["bosh", "plain", "clear", "marquee"] satisfies Schema["FontSetName"][];
 const sizes: readonly string[] = ["standard", "larger"] satisfies Schema["TextSizeName"][];
-const badRequest = (message: string) => json({ code: "bad_request", message }, { status: 400 });
 const subtitleSettings: readonly string[] = ["off", "foreign", "always"] satisfies Schema["SubtitlesName"][];
 const forbidden = (reason: string) =>
   json({ code: "forbidden", message: "Only the profile itself chooses this.", details: { reason } }, { status: 403 });
@@ -87,10 +89,8 @@ export function createTransport(
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
-  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads } = createHousehold(
-    clock,
-    load,
-  );
+  const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads, ageOfProfile, changeAge } =
+    createHousehold(clock, load, (id, ageLimit) => save({ ...load(id), ageLimit }, id));
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
   const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
@@ -99,31 +99,85 @@ export function createTransport(
   // Titles autoplay started in a row, with nothing touched: after three the next waits for "Still watching?".
   const run = { work: "", count: 0 };
   const state = load(profile);
-  let age = profileAge(profile, clock.birthday);
+  let age = ageOfProfile(profile);
   const rebuild = () => {
     const data = catalog(assets, state, age);
-    return { data, views: mediaViews(data, clock.startedAt) };
+    return { data, views: mediaViews(data) };
   };
   let { data, views } = rebuild();
   const live = liveApi(assets, liveReady, state, () => save(state, profile));
+  const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
-  const sessions = new Map<string, string>();
-  const entry = (id: string): Schema["EntryAnswer"] => {
+  const sessions = new Map<string, DemoQueue>();
+  const entry = (id: string, key = id): Schema["EntryAnswer"] => {
     const film = data.filmById(id)!;
     return {
-      id: film.id,
+      id: key,
       work: film.id,
       kind: film.episode ? "episode" : "film",
       title: film.title,
+      duration_ms: film.duration,
       show: film.episode?.title,
       season: film.episode?.season,
       episode: film.episode?.number,
     };
   };
-  const nextEpisode = (id: string) => {
-    const episode = data.filmById(id)?.episode;
-    return episode ? data.episodes.find((film) => film.episode?.number === episode.number + 1) : undefined;
+  const queueEntry = (work: string, key = newUuid()) => {
+    const id = work === showId && data.detail(showId) ? (data.show().next?.id ?? work) : work;
+    return data.filmById(id) ? entry(id, key) : null;
   };
+  const lists = () => playlistsOf(state, clock.startedAt);
+  function sourceOf(from: Schema["PlayBody"]["from"], work: string): Schema["SourceAnswer"] | null {
+    const list = from?.kind === "playlist" ? lists().find((list) => list.id === from.id) : undefined;
+    const collection = from?.kind === "collection" && from.id === views.collection.id ? views.collection : undefined;
+    if (list || collection) {
+      const items = list
+        ? visibleEntries(list, data).flatMap(({ id, work }) => queueEntry(work, id) ?? [])
+        : data.movieIds.map((id) => entry(id, newUuid()));
+      const at = from?.at ?? -1;
+      const start = items[at]?.work === work ? at : items.findIndex((item) => item.work === work);
+      return {
+        kind: list ? "playlist" : "collection",
+        id: list?.id ?? collection!.id,
+        title: list?.title ?? collection!.title,
+        next: start < 0 ? [] : items.slice(start + 1),
+      };
+    }
+    const episode = data.filmById(work)?.episode;
+    return episode
+      ? {
+          id: showId,
+          kind: "show",
+          title: showTitle,
+          next: data.episodes.filter((film) => film.episode!.number > episode.number).map((film) => entry(film.id)),
+        }
+      : null;
+  }
+
+  function playbackQueue(
+    session: string,
+    body: Pick<Schema["PlayBody"], "work" | "from" | "replaces" | "queue_from" | "entry">,
+  ): DemoQueue {
+    const previous = sessions.get(body.replaces ?? body.queue_from ?? "");
+    let source = previous ? previous.source : sourceOf(body.from, body.work);
+    let next = previous?.next ?? [];
+    const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
+    if (chosen >= 0) next = next.filter((_, index) => index !== chosen);
+    else if (source && body.entry) {
+      const from = source.next.findIndex(({ id, work }) => id === body.entry && work === body.work);
+      if (from >= 0) source = { ...source, next: source.next.slice(from + 1) };
+    }
+    return {
+      session,
+      held_by: "server",
+      kind: "video",
+      autoplay: autoplaying(),
+      now: entry(body.work),
+      next: [...next],
+      source,
+      version: previous?.version ?? 0,
+    };
+  }
   const watchedNow = (id: string) => state.watch[id]?.watched ?? false;
   // Each mark's undo: each work's watched mark before it, and after.
   const undo = new Map<string, Map<string, { before: boolean; after: boolean }>>();
@@ -160,22 +214,72 @@ export function createTransport(
     return { undo: token };
   };
 
+  /** A request's JSON object body (none reads as `{}`), or the answer refusing it. */
+  async function readObject(request: Request): Promise<Record<string, unknown> | Response> {
+    const viewer = profile;
+    // Read as text: Firefox has no `Request.body` to tell an empty body by.
+    const text = await request.text().catch(() => undefined);
+    let body: unknown;
+    try {
+      body = text ? JSON.parse(text) : text === "" ? {} : undefined;
+    } catch {
+      body = undefined;
+    }
+    // The profile was switched while the body was read: the request was meant for the one before.
+    if (profile !== viewer) return unavailable();
+    return isObject(body) ? body : badRequest("The body isn't a JSON object.");
+  }
+
   return async (input, init) => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     const url = new URL(request.url);
     const { method } = request;
     const path = url.pathname;
-    const ageNow = profileAge(profile, clock.birthday);
+    const ageNow = ageOfProfile(profile);
     if (age !== ageNow) {
       age = ageNow;
       ({ data, views } = rebuild());
     }
-    const { collection, playlist, entries } = views;
+    const { collection } = views;
     if (!ageAllowsLive(age) && (path.startsWith("/api/v1/live/") || path.startsWith("/api/v1/cast/channel"))) {
       return json({ code: "forbidden", message: "Live TV is off for this profile." }, { status: 403 });
     }
     const download = await downloads.request(request, url, profile);
     if (download) return download;
+    const dvr = await recording(request, url, profile);
+    if (dvr) return dvr;
+    const list = playlistPath.exec(path);
+    const queue = queuePath.exec(path);
+    if (list || queue) {
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      if (list) {
+        const answer = playlistRequest(list, method, url.searchParams, body, lists(), data, () => save(state, profile));
+        if (answer) return answer;
+      }
+      if (queue) {
+        const session = queue[1]!;
+        const found =
+          sessions.get(session) ??
+          (session === "demo-activity-session" && data.filmById("llama-drama")
+            ? playbackQueue(session, { work: "llama-drama" })
+            : undefined);
+        if (!found) return missing();
+        if (method === "GET" && !queue[2]) return json(queueView(found, autoplaying()));
+        if (session === "demo-activity-session") return unavailable();
+        if (method === "POST" && queue[2] === "playlist" && !queue[3]) {
+          const works = found.next.map(({ work }) => work);
+          if (!works.length)
+            return json(
+              { code: "invalid", message: "Up next is empty.", details: { fields: { works: "Up next is empty." } } },
+              { status: 422 },
+            );
+          return createPlaylist(lists(), body.title, works, data, () => save(state, profile));
+        }
+        const answer = changeQueue(found, queue, method, body, autoplaying(), queueEntry);
+        if (answer) return answer;
+      }
+    }
     if (method === "GET") {
       const log = logs(url);
       if (log) return log;
@@ -200,6 +304,11 @@ export function createTransport(
       if (!started) return missing();
       live.watched(started.channel.id);
       return json(started);
+    }
+    if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+\/limits$/.test(path)) {
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      return changeAge(path, profile, body) ?? unavailable();
     }
     const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);
     if (method === "PATCH" && profilePath) {
@@ -258,7 +367,7 @@ export function createTransport(
       const body = (await request.json()) as { profile: string; playback?: { id: string; position_ms: number } | null };
       const next = householdProfile(body.profile);
       if (!next) return missing();
-      const played = body.playback && sessions.get(body.playback.id);
+      const played = body.playback && sessions.get(body.playback.id)?.now?.work;
       if (played && body.playback) {
         state.watch[played] = { watched: false, ...state.watch[played], position: body.playback.position_ms };
         save(state, profile);
@@ -274,7 +383,15 @@ export function createTransport(
       // Every key, so nothing of the last profile's stays.
       Object.assign(
         state,
-        { ratings: {}, favorites: [], recentChannels: [], appearance: undefined, autoplay: undefined },
+        {
+          ratings: {},
+          favorites: [],
+          recentChannels: [],
+          appearance: undefined,
+          autoplay: undefined,
+          playlists: undefined,
+          ageLimit: undefined,
+        },
         load(profile),
       );
       selectProfile(profile);
@@ -304,14 +421,6 @@ export function createTransport(
         }
         case "/api/v1/cast/devices":
           return json({ devices, status: casting } satisfies Schema["CastDevices"]);
-        case "/api/v1/playlists":
-          return json({ items: [playlist] });
-        case `/api/v1/playlists/${playlist.id}`:
-          return json(playlist);
-        case `/api/v1/playlists/${playlist.id}/entries`: {
-          const items = entries();
-          return json({ items, total: items.length } satisfies Schema["EntryPage"]);
-        }
         case `/api/v1/collections/${collection.id}`:
           return json(collection);
         case `/api/v1/collections/${collection.id}/artwork`:
@@ -320,7 +429,10 @@ export function createTransport(
             backdrop: { chosen: "automatic", works: [] },
           } satisfies Schema["CollectionArtwork"]);
         case `/api/v1/collections/${collection.id}/works`:
-          return json({ items: data.movieIds.map(data.card), total: collection.count });
+          return json({
+            items: data.collectionMovies(url.searchParams.get("sort")).map(data.card),
+            total: collection.count,
+          });
         case "/api/v1/search": {
           const query = url.searchParams.get("q")?.toLowerCase().trim() ?? "";
           const titles = [...data.top, ...data.episodes.map((film) => film.id)].map((id) => data.detail(id)!);
@@ -384,7 +496,11 @@ export function createTransport(
           case "collections":
             return json(data.movieIds.includes(detail.id) ? [collection] : []);
           case "playlists":
-            return json({ playlists: data.filmById(detail.id) ? [playlist.id] : [] } satisfies Schema["WorkPlaylists"]);
+            return json({
+              playlists: lists()
+                .filter((list) => list.entries.some(({ work }) => work === detail.id))
+                .map(({ id }) => id),
+            } satisfies Schema["WorkPlaylists"]);
           case "box-set":
             return new Response(null, { status: 204 });
           case "previews": {
@@ -435,38 +551,13 @@ export function createTransport(
             return json(detail);
         }
       }
-      const queue = /^\/api\/v1\/playback\/([^/]+)\/queue$/.exec(path);
-      const playing =
-        queue?.[1] === "demo-activity-session" ? "llama-drama" : queue ? sessions.get(queue[1]!) : undefined;
-      if (queue && playing && data.filmById(playing)) {
-        const following = nextEpisode(playing);
-        const now = entry(playing);
-        return json({
-          session: queue[1]!,
-          held_by: "server",
-          kind: "video",
-          autoplay: autoplaying(),
-          now,
-          next: [],
-          version: 0,
-          source:
-            now.kind === "episode"
-              ? {
-                  id: showId,
-                  kind: "show",
-                  title: showTitle,
-                  next: following ? [entry(following.id)] : [],
-                }
-              : null,
-        } satisfies Schema["QueueAnswer"]);
-      }
     }
     if (method === "POST" && path === "/api/v1/play") {
       const body = (await request.json()) as Schema["PlayBody"];
       const film = data.filmById(body.work);
       if (!film) return missing();
       const session = newUuid();
-      sessions.set(session, film.id);
+      sessions.set(session, playbackQueue(session, body));
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
@@ -508,7 +599,8 @@ export function createTransport(
     const report = /^\/api\/v1\/playback\/([^/]+)\/report$/.exec(path);
     if (method === "POST" && report) {
       const body = (await request.json()) as Schema["ReportBody"];
-      const film = data.filmById(sessions.get(report[1]!) ?? "");
+      const queue = sessions.get(report[1]!);
+      const film = data.filmById(queue?.now?.work ?? "");
       if (!film) return missing();
       // Someone pressed something, or paused: autoplay's run starts again.
       if (body.touched || body.state === "paused") run.count = 0;
@@ -520,16 +612,16 @@ export function createTransport(
         watched: watched || !!previous?.watched,
       };
       save(state, profile);
-      const following = nextEpisode(film.id);
+      const following = queue?.next[0] ?? queue?.source?.next[0];
       if (!following || body.position_ms < film.duration - 30_000) return json({} satisfies Schema["ReportAnswer"]);
       const still = autoplaying() && run.count >= 3;
       return json({
         next: {
           autoplay: autoplaying() && !still,
           count_s: 10,
-          from_source: true,
+          from_source: !queue?.next.length,
           still_watching: still,
-          entry: entry(following.id),
+          entry: following,
         },
       } satisfies Schema["ReportAnswer"]);
     }

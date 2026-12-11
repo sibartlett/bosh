@@ -3,7 +3,7 @@
 // (and, for one that manages the account's, every profile's), the
 // account's devices that keep them, each download's state as this device
 // sees it, the devices' names, and the ladder's sizes.
-import { api, call } from "../api";
+import { api, call, usesServerTransport } from "../api";
 import { ago } from "../format";
 import { t } from "../i18n";
 import { languageCode } from "../names";
@@ -18,6 +18,9 @@ export type Download = components["schemas"]["DownloadView"];
 export type OtherDownload = components["schemas"]["OtherDownloadView"];
 export type DownloadDevice = components["schemas"]["DownloadDeviceView"];
 export type Devices = components["schemas"]["DownloadDevicesView"];
+
+/** Where Downloads opens from navigation: in the demo, show the sample devices first. */
+export const downloadsHome = () => (usesServerTransport() ? "/downloads" : "/downloads/other");
 
 /** A state whose progress moves without anyone asking. */
 export const moving = (state: string) => state === "converting" || state === "collecting";

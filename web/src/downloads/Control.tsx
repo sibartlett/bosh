@@ -18,6 +18,7 @@ import { useAccess, useMainName } from "./access";
 import { askAgain, checkIn, removeHere, useHere, type Here } from "./collector";
 import {
   devicesQuery,
+  downloadsHome,
   downloadsQuery,
   estimate,
   keepers,
@@ -641,7 +642,7 @@ function SeeAll({ onClose }: { onClose: () => void }) {
   const access = useAccess();
   if (!access.page) return null;
   return (
-    <Link className="dl-all" to="/downloads" onClick={onClose}>
+    <Link className="dl-all" to={downloadsHome()} onClick={onClose}>
       {t("seeAll")}
     </Link>
   );

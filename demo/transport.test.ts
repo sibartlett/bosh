@@ -67,6 +67,120 @@ test("the demo refuses unimplemented server mutations", async () => {
   expect(response.status).toBe(403);
 });
 
+test("Alex can schedule and cancel a guide airing and play the completed sample", async () => {
+  const clock = createDemoClock();
+  const fetch = transport(clock);
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (path: string, method: string, body?: object) =>
+    fetch(url(path), { method, body: body && JSON.stringify(body) });
+
+  const before = await get("/live/schedule");
+  const guide = await get(`/live/guide?from=${clock.startedAt}&to=${clock.startedAt + 7_200_000}`);
+  const { channel, programs } = guide.rows[0];
+  const airing = programs.find(
+    ({ start }) => start > clock.startedAt && !before.items.some((recording) => recording.program_start === start),
+  );
+  expect(airing).toBeDefined();
+  const made = await send("/live/rules", "POST", {
+    kind: "program",
+    channel: channel.id,
+    start: airing.start,
+    library: "shows",
+  });
+  expect(made.status).toBe(201);
+  const rule = await made.json();
+  const coming = (await get("/live/schedule")).items.find((item) => item.rule === rule.id);
+  expect(coming).toMatchObject({ title: airing.title, program_start: airing.start, state: "scheduled" });
+  expect((await send(`/live/rules/${rule.id}`, "DELETE")).status).toBe(204);
+  expect(await get("/live/schedule")).toEqual(before);
+
+  const sample = (await get("/live/recordings")).items[0];
+  const playback = await send("/play", "POST", { work: sample.work, copy: sample.copy, start_ms: 0 });
+  expect(playback.status).toBe(200);
+  expect(await playback.json()).toMatchObject({ copy: sample.copy, url: "/demo/media/llama-drama-720p.mp4" });
+});
+
+test("the sample series' airing is always one still to come", async () => {
+  const fetch = transport(createDemoClock());
+  const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;
+  const [first] = await schedule();
+  expect(first.start).toBeGreaterThan(Date.now());
+  setSystemTime(new Date(first.stop + 60_000));
+  try {
+    const [next] = await schedule();
+    expect(next.start).toBeGreaterThan(first.stop);
+    expect(next.rule).toBe(first.rule);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a skipped airing recorded again is listed once, and undoing the skip keeps that recording", async () => {
+  const fetch = transport(createDemoClock());
+  const send = (path: string, method: string, body?: object) =>
+    fetch(url(path), { method, body: body && JSON.stringify(body) });
+  const schedule = async () => (await (await fetch(url("/live/schedule"))).json()).items;
+  const [airing] = await schedule();
+  expect((await send(`/live/recordings/${airing.id}`, "DELETE")).status).toBe(204);
+  const rule = { kind: "program", channel: airing.channel, start: airing.program_start, library: "shows" };
+  const once = await (await send("/live/rules", "POST", rule)).json();
+  expect(once.kind).toBe("program");
+  const [again] = await schedule();
+  expect(again).toMatchObject({ rule: once.id, program_start: airing.program_start });
+  const restored = await send(`/live/recordings/${airing.id}/restore`, "POST");
+  expect(restored.status).toBe(200);
+  expect((await restored.json()).recording.id).toBe(again.id);
+  const same = (await schedule()).filter((r: { program_start: number }) => r.program_start === airing.program_start);
+  expect(same).toEqual([again]);
+});
+
+test("a playlist can be made and reordered, and its queue follows playback", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (path: string, method: string, body?: object) =>
+    fetch(url(path), { method, body: body && JSON.stringify(body) });
+  const made = await send("/playlists", "POST", { title: "Demo night", works: ["coffee-run", "charge"] });
+  expect(made.status).toBe(201);
+  const { id } = await made.json();
+  const path = `/playlists/${id}/entries`;
+  const {
+    items: [spring],
+  } = await (await send(path, "POST", { works: ["spring"] })).json();
+  const {
+    items: [coffee],
+  } = await get(path);
+  expect((await send(`${path}/${spring.id}/position`, "PUT", { after: coffee.id })).status).toBe(204);
+  expect((await get(path)).items.map(({ work }) => work.id)).toEqual(["coffee-run", "spring", "charge"]);
+  expect((await get("/works/spring/playlists")).playlists).toContain(id);
+
+  const play = async (body: object) => (await send("/play", "POST", body)).json();
+  const first = await play({ work: "coffee-run", from: { kind: "playlist", id, at: 0 } });
+  const queue = `/playback/${first.session}/queue`;
+  expect((await get(queue)).source.next.map(({ work }) => work)).toEqual(["spring", "charge"]);
+  const added = await (await send(queue, "POST", { works: ["sintel"], at: "next" })).json();
+  const manual = added.next[0];
+  const second = await play({ work: manual.work, replaces: first.session, entry: manual.id });
+  const next = await (await send(`/playback/${second.session}/report`, "POST", { position_ms: 95_000 })).json();
+  expect(next.next).toMatchObject({ entry: { work: "spring" }, from_source: true });
+  const third = await play({ work: "spring", replaces: second.session, entry: next.next.entry.id });
+  expect((await get(`/playback/${third.session}/queue`)).source.next.map(({ work }) => work)).toEqual(["charge"]);
+
+  const seed = await play({ work: "coffee-run", from: { kind: "playlist", id: "demo-animation", at: 0 } });
+  expect((await get(`/playback/${seed.session}/queue`)).source.next[0].work).toBe("wing-it");
+
+  // Up next saved without a name is named for today, numbered when made again; an empty Up next isn't saved.
+  const seeded = `/playback/${seed.session}/queue`;
+  expect((await send(`${seeded}/playlist`, "POST")).status).toBe(422);
+  await send(seeded, "POST", { works: ["sintel", "charge"] });
+  setSystemTime(new Date(2026, 11, 11, 12));
+  try {
+    expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe("Up next, Friday");
+    expect((await (await send(`${seeded}/playlist`, "POST")).json()).title).toBe("Up next, Friday 2");
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("Maya's birthday limits browsing and playback without exposing the birthday to Maya", async () => {
   setSystemTime(new Date(2026, 11, 7, 12));
   try {
@@ -117,6 +231,33 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
   } finally {
     setSystemTime();
   }
+});
+
+test("Alex can change Maya's age limit, which immediately changes what Maya can browse and play", async () => {
+  const fetch = transport(createDemoClock());
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (path: string, method: string, body: object) => fetch(url(path), { method, body: JSON.stringify(body) });
+  const maya = "demo-jamie";
+  const path = `/profiles/${maya}/limits`;
+  const original = (await get(path)).limits;
+  expect((await send(path, "PUT", { ...original, age: { how: "age", age: 30 } })).status).toBe(422);
+  const changed = await send(path, "PUT", { ...original, age: null });
+  expect(changed.status).toBe(200);
+  expect((await changed.json()).limits.age).toBeNull();
+  expect((await get(`/profiles/${maya}/sees/check?q=sprite`)).items[0].sees).toBe(true);
+
+  await send("/auth/switch", "POST", { profile: maya });
+  expect((await get("/libraries/movies/works")).total).toBe(15);
+  expect((await send("/play", "POST", { work: "sprite-fright" })).status).toBe(200);
+  expect((await fetch(url("/live/groups"))).status).toBe(200);
+  expect((await send(path, "PUT", { age: { how: "age", age: 8 } })).status).toBe(403);
+
+  await send("/auth/switch", "POST", { profile: "demo-profile" });
+  expect((await send(path, "PUT", { age: { how: "rating", country: "US", rating: "PG" } })).status).toBe(200);
+  await send("/auth/switch", "POST", { profile: maya });
+  expect((await get("/libraries/movies/works")).total).toBe(7);
+  expect((await send("/play", "POST", { work: "sprite-fright" })).status).toBe(404);
+  expect((await fetch(url("/live/groups"))).status).toBe(403);
 });
 
 test("a saved demo clock keeps history fixed while birthday limits advance", async () => {
@@ -310,6 +451,22 @@ test("a viewer marks a whole show, puts it back, and rates a work", async () => 
   expect(await put("/works/sintel/rating", { rating: 8 })).toEqual({ rating: 8, was_rating: null });
   expect((await (await fetch(url("/works/sintel"))).json()).rating).toBe(8);
   expect(await put("/works/sintel/rating", { rating: null })).toEqual({ rating: null, was_rating: 8 });
+});
+
+test("Open Movies honors collection, title, release and date-added order", async () => {
+  const fetch = transport();
+  const ordered = async (sort = "") => {
+    const answer = await fetch(url(`/collections/demo-open-movies/works${sort && `?sort=${sort}`}`));
+    const { items, total } = await answer.json();
+    expect(total).toBe(15);
+    return items.map(({ id }) => id);
+  };
+  expect((await ordered()).slice(0, 3)).toEqual(["coffee-run", "wing-it", "charge"]);
+  const titles = await ordered("title");
+  expect(titles.slice(0, 5)).toEqual(["agent-327", "big-buck-bunny", "charge", "coffee-run", "cosmos-laundromat"]);
+  expect(titles[titles.indexOf("the-daily-dweebs") + 1]).toBe("elephants-dream");
+  expect((await ordered("release")).slice(0, 3)).toEqual(["elephants-dream", "big-buck-bunny", "sintel"]);
+  expect((await ordered("added")).slice(0, 3)).toEqual(["wing-it", "singularity", "charge"]);
 });
 
 test("a collection's artwork answers as the editor reads it", async () => {

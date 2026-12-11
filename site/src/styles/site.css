@@ -98,7 +98,8 @@ p {
   font-weight: 730;
   text-decoration: none;
 }
-.top nav a:hover {
+.top nav a:hover,
+.top nav a[aria-current="page"] {
   text-decoration: underline;
 }
 .button {
@@ -225,6 +226,10 @@ h1 span {
 .setup h2 {
   font-size: clamp(2.55rem, 4.1vw, 4.2rem);
 }
+#offline-title {
+  font-size: clamp(2.1rem, 3.4vw, 3.5rem);
+  text-wrap: balance;
+}
 .chapter p {
   color: var(--muted);
   font-size: clamp(1rem, 1.34vw, 1.16rem);
@@ -254,6 +259,12 @@ h1 span {
   color: var(--muted);
   font-size: 0.84rem;
 }
+.offline-screens {
+  display: grid;
+  grid-template-columns: minmax(0, 2.6fr) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(10px, 1.2vw, 18px);
+}
 .chapter-media.is-phone img,
 .visual.is-phone img {
   width: min(260px, 78%);
@@ -274,39 +285,42 @@ h1 span {
   display: none;
 }
 
-@media (min-width: 720px) and (min-height: 660px) {
-  .tour-body[data-scroll-tour] {
-    display: grid;
-    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
-    gap: clamp(38px, 6vw, 94px);
-    align-items: start;
-  }
-  [data-scroll-tour] .tour-text {
-    gap: 0;
-  }
-  [data-scroll-tour] .chapter {
-    display: flex;
-    min-height: min(53svh, 510px);
-    flex-direction: column;
-    justify-content: center;
-    padding-block: 28px;
-  }
-  [data-scroll-tour] .chapter + .chapter {
-    border-top: 1px solid #4d6451;
-  }
-  [data-scroll-tour] .chapter-media {
-    display: none;
-  }
-  [data-scroll-tour] .visual {
-    display: block;
-    position: sticky;
-    top: max(84px, calc(50svh - 240px));
-    margin-block: 30px;
-  }
-  [data-scroll-tour] .visual img {
-    max-height: calc(100svh - 178px);
-    object-fit: contain;
-  }
+/* tour.js sets data-scroll-tour when the scroll tour fits; its media query is the only breakpoint. */
+.tour-body[data-scroll-tour] {
+  display: grid;
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
+  gap: clamp(38px, 6vw, 94px);
+  align-items: start;
+}
+[data-scroll-tour] .tour-text {
+  gap: 0;
+}
+[data-scroll-tour] .chapter {
+  display: flex;
+  min-height: min(53svh, 510px);
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 28px;
+}
+[data-scroll-tour] .chapter + .chapter {
+  border-top: 1px solid #4d6451;
+}
+/* Keep the last screenshot below the sticky tabs when its chapter is opened. */
+[data-scroll-tour] .chapter:last-child {
+  min-height: 35rem;
+}
+[data-scroll-tour] .chapter-media {
+  display: none;
+}
+[data-scroll-tour] .visual {
+  display: block;
+  position: sticky;
+  top: max(84px, calc(50svh - 240px));
+  margin-block: 30px;
+}
+[data-scroll-tour] .visual img {
+  max-height: calc(100svh - 178px);
+  object-fit: contain;
 }
 
 @media (max-width: 959px) {
@@ -403,10 +417,14 @@ h1 span {
     grid-column: 1 / -1;
     grid-row: 2;
   }
-}
-@media (max-width: 560px) {
   .hero-image img {
     aspect-ratio: 0.65;
+  }
+  .offline-screens {
+    display: block;
+  }
+  .offline-screens .wide-only {
+    display: none;
   }
   .setup .shell {
     grid-template-columns: 1fr;
@@ -429,6 +447,11 @@ h1 span {
   }
   .chapter-nav a {
     font-size: 0.9rem;
+    gap: 5px;
+  }
+  .chapter-nav svg {
+    width: 16px;
+    height: 16px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
