@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use serde_json::Value;
 
-use crate::matched::{Metadata, apply};
+use crate::matched::{Metadata, Written, apply};
 use crate::scanned::{Guess, Library, sort_title};
 use crate::{Catalog, CatalogError, next_seq};
 
@@ -855,26 +855,73 @@ impl Catalog {
     /// provider doesn't list that have no episodes left go. The show takes
     /// its status, and the aired order where it has none. Nothing is
     /// written when the show isn't a provider's (it changed or went
-    /// meanwhile). With `replace` (another match, chosen by hand), the
-    /// seasons' and episodes' fields take the new values even where the
-    /// provider has none, and their ids from the match before go, all in
-    /// one write. Otherwise it's written [`EPISODES_PER_WRITE`] episodes at
-    /// a time, so a long daily show doesn't hold the database for one large
-    /// write: a show that stops being a provider's between them is left
-    /// there, `false`; one cut short is written again as a fill finds its
-    /// episodes with files still unidentified, or at its next refresh.
+    /// meanwhile). It's written [`EPISODES_PER_WRITE`] episodes at a time,
+    /// so a long daily show doesn't hold the database for one large write:
+    /// a show that stops being a provider's between them is left there,
+    /// `false`; one cut short is written again as a fill finds its episodes
+    /// with files still unidentified, or at its next refresh. Another match,
+    /// chosen by hand, writes its seasons with the show, in one write
+    /// ([`Catalog::rematch_show`]).
     pub async fn write_seasons(
         &self,
         show: Uuid,
         provider: &str,
         facts: &ShowFacts,
         seasons: &[SeasonFound],
-        replace: bool,
     ) -> Result<bool, CatalogError> {
-        let now = self.context.now_ms();
+        let tx = self.db.write().await?;
+        let (tx, written) = self.seasons_in(tx, show, provider, facts, seasons, false).await?;
+        tx.commit().await?;
+        Ok(written)
+    }
+
+    /// Makes `work` the show `provider` says it is, and writes its seasons
+    /// and episodes, all in one write, so a failure leaves the show as it
+    /// was rather than matched with the seasons of its match before: another
+    /// match, chosen by hand, as [`Catalog::write_metadata`] writes one with
+    /// `rematch`. A show merged into the one already chosen gives that one
+    /// the seasons. The seasons' and episodes' fields take the new values
+    /// even where the provider has none, and their ids from the match
+    /// before go. Nothing is written unless the show is matched or merged.
+    pub async fn rematch_show(
+        &self,
+        work: Uuid,
+        revision: i64,
+        provider: &str,
+        found: &Metadata,
+        facts: &ShowFacts,
+        seasons: &[SeasonFound],
+    ) -> Result<Written, CatalogError> {
         let mut tx = self.db.write().await?;
+        let written = self.metadata_in(&mut tx, work, revision, provider, found, true).await?;
+        let target = match written {
+            Written::Matched => work,
+            Written::Merged { into } => into,
+            // Undone: a match kept apart took the work's ids before it found the other.
+            Written::KeptApart | Written::Stale => return Ok(written),
+        };
+        let (tx, _) = self.seasons_in(tx, target, provider, facts, seasons, true).await?;
+        tx.commit().await?;
+        Ok(written)
+    }
+
+    /// [`Catalog::write_seasons`]'s writes, in `tx`, given back with whether
+    /// the show was a provider's to write; with `replace`, all in `tx` and
+    /// over the match before, otherwise committed a few episodes at a time,
+    /// the last of them left to the caller.
+    #[allow(clippy::too_many_arguments, reason = "one transaction's state, passed down")]
+    async fn seasons_in(
+        &self,
+        mut tx: Transaction<'static, Sqlite>,
+        show: Uuid,
+        provider: &str,
+        facts: &ShowFacts,
+        seasons: &[SeasonFound],
+        replace: bool,
+    ) -> Result<(Transaction<'static, Sqlite>, bool), CatalogError> {
+        let now = self.context.now_ms();
         let Some(language) = provider_show(&mut tx, show).await? else {
-            return Ok(false);
+            return Ok((tx, false));
         };
         let mut seq = next_seq(&mut tx).await?;
         sqlx::query!(
@@ -905,7 +952,7 @@ impl Catalog {
                     tx.commit().await?;
                     tx = self.db.write().await?;
                     if provider_show(&mut tx, show).await?.is_none() {
-                        return Ok(false);
+                        return Ok((tx, false));
                     }
                     seq = next_seq(&mut tx).await?;
                     written = 0;
@@ -976,8 +1023,7 @@ impl Catalog {
         }
         tree_availability(&mut tx, show, now).await?;
         crate::local::local_artwork(&mut tx, &self.context, show).await?;
-        tx.commit().await?;
-        Ok(true)
+        Ok((tx, true))
     }
 
     /// The episode of `show` the provider lists as `episode` of `season`:

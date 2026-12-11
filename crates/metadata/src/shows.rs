@@ -13,8 +13,8 @@
 //! or one the provider didn't list before.
 
 use catalog::{
-    Catalog, CatalogError, CloseCall, EpisodeFound, MatchCandidate, Metadata, NewArtwork, NewCredit, SeasonFound,
-    ShowFacts, Unmatched, Written,
+    CloseCall, EpisodeFound, MatchCandidate, Metadata, NewArtwork, NewCredit, SeasonFound, ShowFacts, Unmatched,
+    Written,
 };
 use futures_util::{StreamExt, stream};
 use metadata_api::{
@@ -189,25 +189,16 @@ impl Matcher {
         found: &FoundShow,
         language: &str,
     ) -> Result<(), MatchError> {
-        write_seasons_of(&self.catalog, provider.provider(), show, found, language, false).await?;
+        let (facts, seasons) = to_write(found, language);
+        self.catalog.write_seasons(show, provider.provider(), &facts, &seasons).await?;
         Ok(())
     }
 }
 
-/// Writes `found`'s seasons and episodes on `show`, matched to it; with
-/// `replace`, over a match before it ([`Catalog::write_seasons`]).
-pub async fn write_seasons_of(
-    catalog: &Catalog,
-    provider: &str,
-    show: Uuid,
-    found: &FoundShow,
-    language: &str,
-    replace: bool,
-) -> Result<(), CatalogError> {
+/// What the catalog writes of `found`'s seasons and episodes, in `language`.
+pub(crate) fn to_write(found: &FoundShow, language: &str) -> (ShowFacts, Vec<SeasonFound>) {
     let facts = ShowFacts { status: found.show.status.map(str::to_owned) };
-    let seasons = seasons_found(&found.seasons, &found.show.seasons, language);
-    catalog.write_seasons(show, provider, &facts, &seasons, replace).await?;
-    Ok(())
+    (facts, seasons_found(&found.seasons, &found.show.seasons, language))
 }
 
 /// Which show `work` is, and what the provider knows of it, its seasons

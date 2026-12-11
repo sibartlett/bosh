@@ -444,6 +444,59 @@ async fn a_choice_of_a_work_kept_apart_is_refused_and_its_candidates_stay() {
     assert_eq!(item["candidates"], before, "another can still be chosen");
 }
 
+/// A work matched into one already chosen in another library tells that
+/// library too: what it lists changed.
+#[tokio::test]
+async fn a_match_merged_into_a_work_elsewhere_tells_that_library() {
+    let s = server(OWNER).await;
+    let other = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Movies 4K".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection: Uuid::from_u128(1), root: "/movies-4k".into() }],
+        })
+        .await
+        .unwrap();
+    let part = NewPart {
+        file: FileFacts {
+            path: "The Beast (2019)/The.Beast.2160p.mkv".into(),
+            size: 30,
+            modified: None,
+            version: None,
+            fingerprint: Some(vec![3; 8]),
+        },
+        position: 0,
+    };
+    let guess = Guess {
+        kind: "movie",
+        title: "The Beast".into(),
+        year: Some(2019),
+        ids: vec![("tmdb", "1094473".into())],
+        edition: None,
+        episode: None,
+    };
+    let into = s.catalog.add_copy(other.locations[0].id, vec![part], &guess).await.unwrap();
+    let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
+
+    let uri = format!("/api/v1/works/{}/match", s.beast);
+    let answer = s.send(Method::POST, &uri, Some(json!({ "provider": "tmdb", "id": "1094473" }))).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert_eq!(json(answer).await["work"], into.to_string());
+    let told = |library: Uuid| format!("event: library_changed\ndata: {{\"library\":\"{library}\"");
+    let mut sent = String::new();
+    while !(sent.contains(&told(s.library)) && sent.contains(&told(other.library.id))) {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), events.frame())
+            .await
+            .unwrap_or_else(|_| panic!("both libraries told: {sent}"))
+            .unwrap()
+            .unwrap();
+        sent.push_str(std::str::from_utf8(&frame.into_data().unwrap()).unwrap());
+    }
+}
+
 #[tokio::test]
 async fn a_work_made_the_owners_own_keeps_its_name_and_isnt_asked_again() {
     let s = server(OWNER).await;

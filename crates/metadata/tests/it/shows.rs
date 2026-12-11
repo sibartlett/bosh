@@ -550,14 +550,14 @@ async fn a_rating_the_owner_set_or_cleared_isnt_filled_or_replaced() {
 }
 
 #[tokio::test]
-async fn a_match_fix_failing_after_its_first_write_still_gives_back_what_it_told() {
+async fn a_match_fix_failing_at_its_seasons_leaves_the_show_as_it_was() {
     let s = setup().await;
     s.numbered("Severance", "Severance", 1, 1).await;
     assert_eq!(s.run().await.matched, 1);
     let show: Uuid =
         sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
     let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
-    // The show is written; its seasons, after it, are refused.
+    // The show is written first, then its seasons, which are refused.
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "CREATE TRIGGER no_seasons BEFORE DELETE ON work_ids WHEN OLD.kind IN ('season', 'episode')
@@ -570,6 +570,7 @@ async fn a_match_fix_failing_after_its_first_write_still_gives_back_what_it_told
     let (fixed, told) =
         metadata::fix::rematch_telling(&s.catalog, &s.connections, show, &[], "tmdb", "95396", || "told").await;
     assert!(fixed.is_err(), "{fixed:?}");
-    assert_ne!(s.catalog.work_revision(show).await.unwrap(), Some(revision), "the show was written");
-    assert_eq!(told, Some("told"), "so what was told is given back to be checked");
+    // One write: the show isn't left matched with the seasons it had.
+    assert_eq!(s.catalog.work_revision(show).await.unwrap(), Some(revision), "the show is as it was");
+    assert_eq!(told, Some("told"), "what was told is given back, to be checked");
 }

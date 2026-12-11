@@ -8,7 +8,7 @@
 //! Needs a match (and the works named alike beside it) as well as one
 //! matched already.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::body::Body;
@@ -499,40 +499,27 @@ pub(crate) async fn match_work(
             Err(err) => return internal(&err),
         }
     }
-    // Its libraries, told it changed: once matched, it may be gone.
-    let libraries = match state.catalog.libraries_of(&catalog::Access::everything(), work).await {
-        Ok(libraries) => libraries,
-        Err(err) => return internal(&err),
-    };
-    // Its rating (and the works alike's, and a work it merges into) may
-    // change with the match: told once the provider has answered, before
-    // it's written.
-    let fixed = metadata::fix::rematch_telling(
-        &state.catalog,
-        &state.connections,
-        work,
-        &alike,
-        &request.provider,
-        given,
-        || crate::profile_limits::changing(&state, playback::LimitsChange::Everything),
-    );
-    let (fixed, changing) = fixed.await;
-    // Writing was begun: what it may have changed is checked against what
-    // plays. Once the work was written (or the fix failed after writing
-    // began: a show written without its seasons, say), its libraries are
-    // told, and its new pictures and people's photos fetched.
-    if let Some(changing) = changing {
-        crate::profile_limits::end_what_isnt_seen(&state, changing).await;
-        if matches!(fixed, Ok((Fixed::Matched | Fixed::Merged { .. }, _)) | Err(_)) {
-            for library in &libraries {
-                publish(&state, library.id);
-            }
-            state.search.refresh();
-            if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
-                tracing::warn!("fetching pictures can't be queued: {err}");
-            }
+    // The libraries told it changed: its own and the works alike's, read
+    // now, as once matched they may be gone, and then the one it merges
+    // into's.
+    let mut libraries = BTreeSet::new();
+    for one in std::iter::once(work).chain(alike.iter().map(|&(other, _)| other)) {
+        match state.catalog.libraries_of(&catalog::Access::everything(), one).await {
+            Ok(of) => libraries.extend(of.into_iter().map(|library| library.id)),
+            Err(err) => return internal(&err),
         }
     }
+    // In a task of its own, so a client gone meanwhile doesn't stop what
+    // follows a write: what plays is still checked, and the libraries told.
+    let fixing = tokio::spawn({
+        let state = state.clone();
+        let (provider, given) = (request.provider.clone(), given.to_owned());
+        async move { fix_and_tell(&state, work, &alike, &provider, &given, libraries).await }
+    });
+    let fixed = match fixing.await {
+        Ok(fixed) => fixed,
+        Err(err) => return internal(&err),
+    };
     let result = match fixed {
         Ok((Fixed::Matched, went)) => MatchResult { work, merged: false, alike: went },
         Ok((Fixed::Merged { into }, went)) => MatchResult { work: into, merged: true, alike: went },
@@ -546,6 +533,55 @@ pub(crate) async fn match_work(
         Err(err) => return fix_failed(&err),
     };
     Json(result).into_response()
+}
+
+/// Makes `work` the one `provider`'s `id` names, with the works `alike`,
+/// and follows what it wrote: what plays is checked against the ratings it
+/// may have changed, and once the work is matched or merged, `libraries`
+/// and the library of the work it went into are told, search refreshed,
+/// and the new pictures and people's photos fetched.
+async fn fix_and_tell(
+    state: &AppState,
+    work: Uuid,
+    alike: &[(Uuid, i64)],
+    provider: &str,
+    id: &str,
+    mut libraries: BTreeSet<Uuid>,
+) -> Result<(Fixed, usize), FixError> {
+    // Its rating (and the works alike's, and a work it merges into) may
+    // change with the match: told once the provider has answered, before
+    // it's written.
+    let (fixed, changing) =
+        metadata::fix::rematch_telling(&state.catalog, &state.connections, work, alike, provider, id, || {
+            crate::profile_limits::changing(state, playback::LimitsChange::Everything)
+        })
+        .await;
+    // Writing was begun: what it may have changed is checked against what
+    // plays, whatever came of it.
+    if let Some(changing) = changing {
+        crate::profile_limits::end_what_isnt_seen(state, changing).await;
+    }
+    // A show and its seasons are one write, so a fix that failed or
+    // was kept apart wrote nothing to tell.
+    let into = match fixed {
+        Ok((Fixed::Matched, _)) => None,
+        Ok((Fixed::Merged { into }, _)) => Some(into),
+        _ => return fixed,
+    };
+    if let Some(into) = into {
+        match state.catalog.libraries_of(&catalog::Access::everything(), into).await {
+            Ok(of) => libraries.extend(of.into_iter().map(|library| library.id)),
+            Err(err) => tracing::warn!(%into, "the libraries of the work merged into can't be read: {err}"),
+        }
+    }
+    for library in libraries {
+        publish(state, library);
+    }
+    state.search.refresh();
+    if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+        tracing::warn!("fetching pictures can't be queued: {err}");
+    }
+    fixed
 }
 
 // ---- Edit details ---------------------------------------------------------

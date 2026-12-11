@@ -330,19 +330,19 @@ async fn rematch_one(
     };
     let found = catalog::Metadata { language: Some(language.clone()), ..found };
     about_to_write();
-    let fixed = match catalog.write_metadata(work, revision, provider.provider(), &found, true).await? {
+    // A show with its seasons, in one write.
+    let written = match &show {
+        Some(show) => {
+            let (facts, seasons) = crate::shows::to_write(show, &language);
+            catalog.rematch_show(work, revision, provider.provider(), &found, &facts, &seasons).await?
+        }
+        None => catalog.write_metadata(work, revision, provider.provider(), &found, true).await?,
+    };
+    let fixed = match written {
         Written::Matched => Fixed::Matched,
         Written::Merged { into } => Fixed::Merged { into },
         Written::KeptApart => Fixed::KeptApart,
         Written::Stale => Fixed::Stale,
     };
-    let target = match fixed {
-        Fixed::Matched => Some(work),
-        Fixed::Merged { into } => Some(into),
-        _ => None,
-    };
-    if let (Some(target), Some(show)) = (target, &show) {
-        crate::shows::write_seasons_of(catalog, provider.provider(), target, show, &language, true).await?;
-    }
     Ok((fixed, Some((provider.provider(), found))))
 }
