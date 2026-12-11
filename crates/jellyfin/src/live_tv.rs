@@ -1826,8 +1826,8 @@ async fn stream_play(jellyfin: &Jellyfin, caller: Option<&Caller>, id: Uuid, q: 
 }
 
 /// `/Videos/{id}/stream[.ts]` of a channel: its raw MPEG-TS from the
-/// tuner's buffer, from live, read for as long as the player stays.
-/// `None` when the request isn't a channel's.
+/// tuner's buffer, from live, read for as long as the player stays, or
+/// until its session ends. `None` when the request isn't a channel's.
 pub(crate) async fn stream(
     jellyfin: &Jellyfin,
     caller: Option<&Caller>,

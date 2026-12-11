@@ -595,7 +595,8 @@ pub(crate) struct StreamQuery {
 }
 
 /// A live session's stream: `stream.ts`, the raw MPEG-TS from the buffer,
-/// read for as long as the player stays; or `index.m3u8` and its segments,
+/// read for as long as the player stays, or until its session ends; or
+/// `index.m3u8` and its segments,
 /// the transcoder's HLS. The key in the address is its access. Reading it
 /// keeps the session.
 #[utoipa::path(
