@@ -6,6 +6,10 @@ TV channels in four groups. The library includes every released film in Blender 
 Movies catalog and the first Caminandes short. Playback progress and My List are
 stored in the browser, and Reset demo restores the sample household.
 
+Create a playlist with chosen titles, add or reorder entries, and play it in
+order or shuffled. Playlists are kept for each profile in this browser. The
+player's Up next queue also supports manual changes during playback.
+
 ## Run locally
 
 Install Bun, curl, FFmpeg (including ffprobe) and WebP's `cwebp`. From the repository root:

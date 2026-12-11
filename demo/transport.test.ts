@@ -100,6 +100,41 @@ test("Alex can schedule and cancel a guide airing and play the completed sample"
   expect(await playback.json()).toMatchObject({ copy: sample.copy, url: "/demo/media/llama-drama-720p.mp4" });
 });
 
+test("a playlist can be made and reordered, and its queue follows playback", async () => {
+  const fetch = transport();
+  const get = async (path: string) => (await fetch(url(path))).json();
+  const send = (path: string, method: string, body?: object) =>
+    fetch(url(path), { method, body: body && JSON.stringify(body) });
+  const made = await send("/playlists", "POST", { title: "Demo night", works: ["coffee-run", "charge"] });
+  expect(made.status).toBe(201);
+  const { id } = await made.json();
+  const path = `/playlists/${id}/entries`;
+  const {
+    items: [spring],
+  } = await (await send(path, "POST", { works: ["spring"] })).json();
+  const {
+    items: [coffee],
+  } = await get(path);
+  expect((await send(`${path}/${spring.id}/position`, "PUT", { after: coffee.id })).status).toBe(204);
+  expect((await get(path)).items.map(({ work }) => work.id)).toEqual(["coffee-run", "spring", "charge"]);
+  expect((await get("/works/spring/playlists")).playlists).toContain(id);
+
+  const play = async (body: object) => (await send("/play", "POST", body)).json();
+  const first = await play({ work: "coffee-run", from: { kind: "playlist", id, at: 0 } });
+  const queue = `/playback/${first.session}/queue`;
+  expect((await get(queue)).source.next.map(({ work }) => work)).toEqual(["spring", "charge"]);
+  const added = await (await send(queue, "POST", { works: ["sintel"], at: "next" })).json();
+  const manual = added.next[0];
+  const second = await play({ work: manual.work, replaces: first.session, entry: manual.id });
+  const next = await (await send(`/playback/${second.session}/report`, "POST", { position_ms: 95_000 })).json();
+  expect(next.next).toMatchObject({ entry: { work: "spring" }, from_source: true });
+  const third = await play({ work: "spring", replaces: second.session, entry: next.next.entry.id });
+  expect((await get(`/playback/${third.session}/queue`)).source.next.map(({ work }) => work)).toEqual(["charge"]);
+
+  const seed = await play({ work: "coffee-run", from: { kind: "playlist", id: "demo-animation", at: 0 } });
+  expect((await get(`/playback/${seed.session}/queue`)).source.next[0].work).toBe("wing-it");
+});
+
 test("Maya's birthday limits browsing and playback without exposing the birthday to Maya", async () => {
   setSystemTime(new Date(2026, 11, 7, 12));
   try {
