@@ -1496,7 +1496,7 @@ impl Plan {
         self.video.as_ref().is_some_and(|v| !v.copy && v.opencl_dovi)
     }
 
-    /// The key of the video's decoder ([`decode_key`]), where it is
+    /// The key of the video's decoder ([`MediaStream::decode_key`]), where it is
     /// transcoded.
     pub fn decode_key(&self, media: &MediaInfo) -> Option<String> {
         let v = self.video.as_ref().filter(|v| !v.copy)?;

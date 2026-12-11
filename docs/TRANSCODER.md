@@ -1315,6 +1315,7 @@ the start-up test.
   bits, as is HEVC otherwise. The server's playback decisions, the depth
   the Jellyfin-compatible API gives, HLS's name for HEVC and the probe's
   rule that untagged 10-bit BT.2020 is HDR10 all start from this depth.
+  A file probed before keeps its stored range until it is probed again.
   A Rockchip job whose HDR goes by a key RGA's 10-bit test doesn't run
   for (8-bit or 4:2:2 HEVC, H.264, VP9) says the test runs for `hevc10`
   and `av1` alone.

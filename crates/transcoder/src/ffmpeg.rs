@@ -231,7 +231,10 @@ fn gpu_summary(caps: &Capabilities) -> String {
     // What Rockchip's decoder takes, which nothing else says: a codec
     // missing here is decoded on the CPU, and HDR in 10 bits is tone mapped
     // from its decoder only where RGA brings it in P010.
-    if let Some(p) = caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp) {
+    // Frames straight into its encoder alone aren't decoding it does: the
+    // planner takes none of them where none reach memory.
+    let rkmpp = caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp);
+    if let Some(p) = rkmpp.filter(|p| !p.to_memory.is_empty()) {
         // Straight into its encoder only what reaches memory too, as the
         // planner has it (a software encoder standing in gets it that way).
         let zero_copy: Vec<&str> = p.codecs.iter().filter(|c| p.to_memory.contains(c)).map(String::as_str).collect();
@@ -249,6 +252,8 @@ fn gpu_summary(caps: &Capabilities) -> String {
             "FFmpeg lacks its decoder (`-hwaccel rkmpp`)"
         } else if !caps.scale_rkrga {
             "FFmpeg lacks RGA's scaler (`scale_rkrga`), which its decoder sends frames through"
+        } else if rkmpp.is_some() {
+            "no start-up test showed RGA bringing its frames to memory"
         } else {
             "no start-up test showed its decoder working"
         };
@@ -1827,6 +1832,13 @@ mod tests {
         // Every test of its decoder failed: said, rather than left out.
         caps.scale_rkrga = true;
         assert_eq!(gpu_summary(&caps), ", Rockchip decodes nothing: no start-up test showed its decoder working");
+        // Straight into its encoder alone: nothing the planner takes.
+        caps.gpu_pipelines =
+            vec![GpuPipeline { accel: HwAccel::Rkmpp, codecs: vec!["hevc".into()], ..Default::default() }];
+        assert_eq!(
+            gpu_summary(&caps),
+            ", Rockchip decodes nothing: no start-up test showed RGA bringing its frames to memory"
+        );
         caps.gpu_pipelines = vec![GpuPipeline {
             accel: HwAccel::Rkmpp,
             codecs: vec!["hevc".into()],
