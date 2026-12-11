@@ -152,17 +152,6 @@ impl Live {
             .collect();
 
         let mut tx = self.0.db.write().await?;
-        // Whether the guide's channels changed, for a read that fails after:
-        // the lineup's channels are matched to them again.
-        let before: HashSet<String> =
-            sqlx::query_scalar!("SELECT channel FROM live_guide_channels WHERE guide = ?1", id)
-                .fetch_all(&mut *tx)
-                .await?
-                .into_iter()
-                .collect();
-        let after: HashSet<&str> = channels.iter().map(|c| c.id.0.as_str()).collect();
-        let channels_changed = before.len() != after.len() || after.iter().any(|c| !before.contains(*c));
-        drop((before, after));
         sqlx::query!("DELETE FROM live_guide_channels WHERE guide = ?1", id).execute(&mut *tx).await?;
         for channel in &channels {
             let key = match_key(&channel.name);
@@ -229,9 +218,9 @@ impl Live {
         // the programs it had: those it didn't see go only after a whole read.
         if let Some(err) = failed {
             self.after_part_read(id, now, now - KEPT_BEHIND).await;
-            // Its channels were written whole: the lineup's are matched to
-            // them again, as after a whole read.
-            if channels_changed && let Err(err) = self.rebuild().await {
+            // Its channels were written whole, and programs with them: the
+            // lineup's are matched to them again, as after a whole read.
+            if let Err(err) = self.rebuild().await {
                 tracing::warn!(guide = %id, "channels can't be matched to a guide read part way: {err}");
             }
             return Err(err);

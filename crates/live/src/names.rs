@@ -234,13 +234,17 @@ enum Brackets {
 fn compared_name(name: &str, brackets: Brackets) -> String {
     use unicode_normalization::UnicodeNormalization;
     use unicode_normalization::char::is_combining_mark;
-    // Greek's sigma is written otherwise at a word's end, in small letters only.
-    let folded: String = name
-        .nfkd()
-        .filter(|c| !is_combining_mark(*c))
-        .flat_map(char::to_lowercase)
-        .map(|c| if c == 'ς' { 'σ' } else { c })
-        .collect();
+    // Greek's sigma is written otherwise at a word's end, in small letters
+    // only. A name in ASCII has nothing to fold but its case.
+    let folded: String = if name.is_ascii() {
+        name.to_ascii_lowercase()
+    } else {
+        name.nfkd()
+            .filter(|c| !is_combining_mark(*c))
+            .flat_map(char::to_lowercase)
+            .map(|c| if c == 'ς' { 'σ' } else { c })
+            .collect()
+    };
     // A `+` is a word of its own, and with the number it is written against,
     // the channel that much later (`+1`, `+24`).
     let mut spaced = String::with_capacity(folded.len() + 8);

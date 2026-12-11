@@ -447,8 +447,8 @@ Wave 1 settled these:
   parsed, but a gzipped guide is read to its stream's end for its check,
   and the read logs a warning where more than whitespace follows (two
   guides joined in one file: only the first is read). A read that fails
-  after the guide's channels changed matches the lineup's channels to them
-  again, as a whole read does.
+  part way matches the lineup's channels to the guide's channels and
+  programs it wrote, as a whole read does.
 - A lone `&` (a provider's `Tom & Jerry`) is read as written, not as a
   reason to refuse the guide.
 - Days kept ahead: 1 to 14, default 7.
