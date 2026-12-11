@@ -8,19 +8,16 @@
 // chosen on this browser says "Last used here", kept past signing out. On a TV it takes the
 // whole screen, and the remote's arrows go from face to face.
 import { landing } from "../account/quickConnectLink";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
-import { api, call, type Me } from "../api";
-import { leaveHere } from "../downloads/collector";
 import { Button, Icon, Notice, Problem, Spinner, WindowTitle } from "../ui";
 import { Door, Panel, Title } from "./Door";
 import { Face } from "./Face";
-import { dropLook } from "../shell/look";
 import { PinPad, pinRefusal, refusedWords, restingFor, usePinSwitch } from "./pin";
-import { lastUsedHere, meQuery, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
-import { forgetScreens } from "../screens";
+import { useSignOut } from "./signOut";
+import { lastUsedHere, picksQuery, serverQuery, usedHere, useSwitchProfile, type Pick } from "./session";
 
 export function WhoIsWatchingPage() {
   const { t } = useTranslation("profiles");
@@ -42,20 +39,7 @@ export function WhoIsWatchingPage() {
       void client.invalidateQueries({ queryKey: picksQuery.queryKey });
     if (refusal.kind === "needed") navigate(`/profiles/${chosen}`, { state: { asks: true } });
   }, [refusal?.kind, chosen]);
-  const signOut = useMutation({
-    mutationFn: async () => {
-      // Once signed out, this account's downloads leave the browser, what was played offline sent first.
-      const me = client.getQueryData<Me>(meQuery.queryKey);
-      return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
-    },
-    onSuccess: () => {
-      client.clear();
-      // The screens kept for them go too (screens.ts).
-      forgetScreens();
-      dropLook();
-      navigate("/sign-in", { replace: true });
-    },
-  });
+  const signOut = useSignOut();
   const choose = (pick: Pick) => {
     if (switching.isPending) return;
     if (pick.current) {

@@ -14,7 +14,7 @@ import type { components } from "../schema";
 import { AskFirst, Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
 import { PlacesSection } from "./PlacesSection";
 import { ProxiesSection, retryNetwork } from "./ProxiesSection";
-import { AreaHead, asError, fieldError, Section, useSay } from "./common";
+import { AreaHead, asError, fieldError, Section, useSaving, useSay } from "./common";
 
 /** Bosh's option to listen on the network, as it takes it: the same in every language. */
 const LISTEN = "--listen 0.0.0.0:2674";
@@ -64,19 +64,15 @@ export function NetworkArea() {
 function Casting({ status }: { status: Status }) {
   const client = useQueryClient();
   const { t } = useTranslation("settings");
-  const say = useSay();
-  const [saved, setSaved] = useState(false);
-  const save = useMutation({
+  const save = useSaving({
     mutationFn: (casting: boolean) => call(api.PATCH("/api/v1/network/settings", { body: { casting } })),
-    onMutate: () => setSaved(false),
-    onSuccess: (answer) => {
+    said: (answer) => {
       client.setQueryData(networkQuery.queryKey, answer);
-      setSaved(true);
-      say(answer.casting ? t("network.castingOn") : t("network.castingOff"));
+      return answer.casting ? t("network.castingOn") : t("network.castingOff");
     },
   });
   return (
-    <Section id="casting" title={t("network.casting")} saved={saved && !save.isPending}>
+    <Section id="casting" title={t("network.casting")} saved={save.saved}>
       <Switch
         label={t("network.castLabel")}
         checked={status.casting}

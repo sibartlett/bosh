@@ -1,0 +1,29 @@
+// Signing out, from the user menu or Who's watching: this account's
+// downloads leave the browser once it's done, what was played offline
+// sent first (downloads/collector.ts), and what the browser kept for the
+// account goes with them: the cache, the screens kept (screens.ts) and the
+// look; then the sign-in page.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
+import { api, call, type Me } from "../api";
+import { leaveHere } from "../downloads/collector";
+import { forgetScreens } from "../screens";
+import { dropLook } from "../shell/look";
+import { meQuery } from "./session";
+
+export function useSignOut() {
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  return useMutation({
+    mutationFn: async () => {
+      const me = client.getQueryData<Me>(meQuery.queryKey);
+      return leaveHere(me?.account.id, () => call(api.POST("/api/v1/auth/sign-out")));
+    },
+    onSuccess: () => {
+      client.clear();
+      forgetScreens();
+      dropLook();
+      void navigate("/sign-in", { replace: true });
+    },
+  });
+}

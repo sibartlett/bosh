@@ -16,6 +16,7 @@ import { FILED, handOver, inBackground, stopBackground } from "./background";
 import { collectChunks, Mismatch } from "./chunks";
 import { noteLastHere } from "./device";
 import { OPEN, pathOf } from "./nudges";
+import { onWorkerMessage } from "./workerMessages";
 import { keepSubscribed, leavePush } from "./push";
 import {
   ART,
@@ -186,17 +187,14 @@ export function startCollecting(me: Me): () => void {
   window.addEventListener("online", wake);
   document.addEventListener("visibilitychange", shown);
   // The worker filed a file fetched in the background (background.ts).
-  const filed = (event: MessageEvent<unknown>) => {
-    if ((event.data as { type?: unknown } | null)?.type === FILED) wake();
-  };
-  navigator.serviceWorker?.addEventListener("message", filed);
+  const stopFiled = onWorkerMessage(FILED, wake);
   window.addEventListener(CHANGED, wake);
   const mine = who;
   return () => {
     window.removeEventListener("online", wake);
     document.removeEventListener("visibilitychange", shown);
     window.removeEventListener(CHANGED, wake);
-    navigator.serviceWorker?.removeEventListener("message", filed);
+    stopFiled();
     if (who === mine) who = null;
   };
 }
@@ -208,18 +206,14 @@ export function startCollecting(me: Me): () => void {
  */
 export function useOpenedFromNudges() {
   const navigate = useNavigate();
-  useEffect(() => {
-    const worker = globalThis.navigator?.serviceWorker;
-    if (!worker) return;
-    const opened = (event: MessageEvent<unknown>) => {
-      const data = event.data as { type?: unknown; link?: unknown } | null;
-      if (data?.type !== OPEN) return;
-      void navigate(pathOf(data.link));
-      window.dispatchEvent(new Event(CHANGED));
-    };
-    worker.addEventListener("message", opened);
-    return () => worker.removeEventListener("message", opened);
-  }, [navigate]);
+  useEffect(
+    () =>
+      onWorkerMessage(OPEN, ({ link }) => {
+        void navigate(pathOf(link));
+        window.dispatchEvent(new Event(CHANGED));
+      }),
+    [navigate],
+  );
 }
 
 /** The event the shell's stream sends on `conversion_changed`: a check-in follows. */

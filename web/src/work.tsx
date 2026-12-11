@@ -9,7 +9,7 @@
 // choose artwork, scan its folder) and each copy's files folded at the
 // foot. My List and the profile's rating sit between Play and More.
 import { PartOf } from "./boxSets/BoxSets";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   Fragment,
   useEffect,
@@ -1214,6 +1214,12 @@ function withMark(work: WorkDetail, state: WatchedState): WorkDetail {
   };
 }
 
+/** A mark answered: the work as it left it, at once, then its place and the lists asked again. */
+export function noteMark(client: QueryClient, work: string, state: WatchedState) {
+  client.setQueryData<WorkDetail>(["work", work], (was) => was && withMark(was, state));
+  void refreshWatchState(client, work);
+}
+
 /** What marking it does, under More's item. */
 function markNote(work: WorkDetail): string {
   if (!work.watched) return work.resume ? t("work:mark.takesOff") : t("work:mark.showsSeen");
@@ -1237,14 +1243,13 @@ export function MoreMenu(props: {
   const { work, onDone, onMarked } = props;
   const { t } = useTranslation("work");
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<"fix" | "edit" | "art" | null>(null);
+  const [dialog, setDialog] = useState<WorkDialog | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const mark = useMutation({
     mutationFn: ({ body }: { body: WatchedChange; undoing: boolean }) => markWatched(work.id, body),
     onSuccess: (state: WatchedState, { undoing }) => {
-      client.setQueryData<WorkDetail>(["work", work.id], (was) => was && withMark(was, state));
-      void refreshWatchState(client, work.id);
+      noteMark(client, work.id, state);
       if (undoing) {
         onMarked({ text: t("mark.undone") });
         // The Undo pressed has gone: back to More.
@@ -1268,7 +1273,7 @@ export function MoreMenu(props: {
     onSuccess: () => onDone({ tone: "good", title: t("more.scanning") }),
     onError: (error) => onDone({ tone: "problem", title: error.message }),
   });
-  const openDialog = (which: "fix" | "edit" | "art") => {
+  const openDialog = (which: WorkDialog) => {
     setOpen(false);
     setDialog(which);
   };
@@ -1277,7 +1282,6 @@ export function MoreMenu(props: {
     // Back to More once the dialog has closed: its item has gone with the menu.
     setTimeout(() => trigger.current?.focus(), 0);
   };
-  const matchWord = tmdb ? t("more.fixMatch") : t("more.chooseMatch");
   // Play next and Add to queue, while something plays where Play goes: films and episodes only.
   const target = useQueueTarget();
   const queueable = target && (work.kind === "movie" || work.kind === "episode") && work.available;
@@ -1350,48 +1354,85 @@ export function MoreMenu(props: {
         {props.admin && (
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
-            <button type="button" onClick={() => openDialog("fix")}>
-              <Icon name="match" />
-              <span>
-                {matchWord}
-                <small>{tmdb ? t("more.matchedTo", { id: tmdb }) : t("more.notMatched")}</small>
-              </span>
-            </button>
-            <button type="button" onClick={() => openDialog("edit")}>
-              <Icon name="pencil" />
-              <span>
-                {t("edit.title")}
-                <small>{t("more.editHint")}</small>
-              </span>
-            </button>
-            <button type="button" onClick={() => openDialog("art")}>
-              <Icon name="image" />
-              <span>
-                {t("art.title")}
-                <small>{t("more.artHint")}</small>
-              </span>
-            </button>
-            <button
-              type="button"
-
-              disabled={scan.isPending}
-              onClick={() => {
+            <WorkManageItems
+              tmdb={tmdb}
+              onOpen={openDialog}
+              scanning={scan.isPending}
+              onScan={() => {
                 setOpen(false);
                 scan.mutate();
               }}
-            >
-              <Icon name="scan" />
-              <span>
-                {t("more.scan")}
-                <small>{t("more.scanHint")}</small>
-              </span>
-            </button>
+            />
           </>
         )}
       </MenuButton>
       {lists.pickers}
       <WorkManageDialog work={work} which={dialog} onClose={close} onDone={onDone} />
     </div>
+  );
+}
+
+/** What an administrator's Manage item opens: Fix (or Choose) the match, Edit details, Choose artwork. */
+export type WorkDialog = "fix" | "edit" | "art";
+
+/**
+ * The administrators' items, in More or a card's Manage: Fix (or Choose)
+ * the match, Edit details, Choose artwork, and Scan its folder. Without
+ * `details`, no Edit details or Choose artwork; without `match`, no match.
+ */
+export function WorkManageItems({
+  tmdb,
+  match = true,
+  details = true,
+  scanning,
+  onOpen,
+  onScan,
+}: {
+  tmdb: string | undefined;
+  match?: boolean;
+  details?: boolean;
+  scanning?: boolean;
+  onOpen: (which: WorkDialog) => void;
+  onScan: () => void;
+}) {
+  const { t } = useTranslation("work");
+  return (
+    <>
+      {match && (
+        <button type="button" onClick={() => onOpen("fix")}>
+          <Icon name="match" />
+          <span>
+            {tmdb ? t("more.fixMatch") : t("more.chooseMatch")}
+            <small>{tmdb ? t("more.matchedTo", { id: tmdb }) : t("more.notMatched")}</small>
+          </span>
+        </button>
+      )}
+      {details && (
+        <>
+          <button type="button" onClick={() => onOpen("edit")}>
+            <Icon name="pencil" />
+            <span>
+              {t("edit.title")}
+              <small>{t("more.editHint")}</small>
+            </span>
+          </button>
+          <button type="button" onClick={() => onOpen("art")}>
+            <Icon name="image" />
+            <span>
+              {t("art.title")}
+              <small>{t("more.artHint")}</small>
+            </span>
+          </button>
+        </>
+      )}
+      <button type="button" disabled={scanning} onClick={onScan}>
+        <Icon name="scan" />
+        <span>
+          {t("more.scan")}
+          <small>{t("more.scanHint")}</small>
+        </span>
+      </button>
+    </>
   );
 }
 
@@ -1403,7 +1444,7 @@ export function WorkManageDialog({
   onDone,
 }: {
   work: WorkDetail;
-  which: "fix" | "edit" | "art" | null;
+  which: WorkDialog | null;
   onClose: () => void;
   onDone: (flash: Flash) => void;
 }) {

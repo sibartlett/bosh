@@ -3,6 +3,7 @@
 // what saved, the quiet "Saved" mark, an area's heading, a section and a
 // choice from a list. The look comes from the shared components
 // (web/src/ui).
+import { useMutation, type UseMutationOptions } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -36,6 +37,32 @@ export function Announcer({ children }: { children: ReactNode }) {
 
 export function useSay() {
   return useContext(SayContext);
+}
+
+/**
+ * A part's change, saved as it's made, and its "Saved" mark: hidden as a
+ * change starts, shown once one is answered and none is on its way.
+ * `said` takes the answer (doing whatever else it asks) and gives what the
+ * live region reads out.
+ */
+export function useSaving<Answer, Sent>(
+  options: Omit<UseMutationOptions<Answer, Error, Sent>, "onMutate" | "onSuccess"> & {
+    said: (answer: Answer, sent: Sent) => string;
+  },
+) {
+  const { said, ...rest } = options;
+  const say = useSay();
+  const [saved, setSaved] = useState(false);
+  const mutation = useMutation({
+    ...rest,
+    onMutate: () => setSaved(false),
+    onSuccess: (answer, sent) => {
+      const words = said(answer, sent);
+      setSaved(true);
+      say(words);
+    },
+  });
+  return { ...mutation, saved: saved && !mutation.isPending };
 }
 
 /** "Saved", quietly, beside what saved; the live region reads it out. */

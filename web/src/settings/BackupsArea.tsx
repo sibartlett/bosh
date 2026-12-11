@@ -22,7 +22,7 @@ import {
   type BackupsPage,
   type Uploaded,
 } from "./backups";
-import { AreaHead, asError, Choose, fieldError, Section, useEdited, useSay } from "./common";
+import { AreaHead, asError, Choose, fieldError, Section, useEdited, useSaving, useSay } from "./common";
 import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
 
@@ -469,22 +469,18 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
 function When({ data }: { data: BackupsPage }) {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
-  const say = useSay();
-  const [saved, setSaved] = useState(false);
-  const save = useMutation({
+  const save = useSaving({
     mutationFn: (daily_at: string) => call(api.PATCH("/api/v1/server/backups/settings", { body: { daily_at } })),
-    onMutate: () => setSaved(false),
-    onSuccess: (answer) => {
+    said: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
-      setSaved(true);
-      say(t("when.saved", { time: clockTime(answer.daily_at) }));
+      return t("when.saved", { time: clockTime(answer.daily_at) });
     },
   });
   const hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
   if (!hours.includes(data.daily_at)) hours.push(data.daily_at);
   hours.sort();
   return (
-    <Section id="backups-when" title={t("when.title")} saved={saved && !save.isPending}>
+    <Section id="backups-when" title={t("when.title")} saved={save.saved}>
       <div className="max-w-[16rem]">
         <Choose
           label={t("when.label")}
@@ -508,18 +504,14 @@ function When({ data }: { data: BackupsPage }) {
 function Where({ data }: { data: BackupsPage }) {
   const { t } = useTranslation("backups");
   const client = useQueryClient();
-  const say = useSay();
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  const [saved, setSaved] = useState(false);
-  const save = useMutation({
+  const save = useSaving({
     mutationFn: (folder: string | null) => call(api.PATCH("/api/v1/server/backups/settings", { body: { folder } })),
-    onMutate: () => setSaved(false),
-    onSuccess: (answer) => {
+    said: (answer) => {
       client.setQueryData(backupsQuery.queryKey, answer);
       setTyped(answer.folder);
       setProblem(undefined);
-      setSaved(true);
-      say(t("where.saved"));
+      return t("where.saved");
     },
   });
   // Follows the saved folder (another administrator's change) until it's edited here.
@@ -537,7 +529,7 @@ function Where({ data }: { data: BackupsPage }) {
   const newest = data.backups.find((b) => b.health === "checked");
   const error = problem ?? fieldError(save.error, "folder");
   return (
-    <Section id="backups-where" title={t("where.title")} saved={saved && !save.isPending}>
+    <Section id="backups-where" title={t("where.title")} saved={save.saved}>
       <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-3">
         <Field
           label={t("where.label")}

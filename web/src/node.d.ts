@@ -1,5 +1,5 @@
 // The little of Node the client's tests read its own files with
-// (i18n.test.tsx), and its build compresses them with (vite.config.ts):
+// (i18n.test.tsx, fields.test.ts), and its build compresses them with (vite.config.ts):
 // the client runs in a browser, so it has no Node types.
 declare module "node:fs" {
   export function readFileSync(path: string, encoding: "utf8"): string;
@@ -14,6 +14,7 @@ declare module "node:url" {
 declare module "node:path" {
   export function join(...parts: string[]): string;
   export function resolve(...parts: string[]): string;
+  export const posix: { join(...parts: string[]): string; dirname(path: string): string };
 }
 declare module "node:zlib" {
   export const constants: {

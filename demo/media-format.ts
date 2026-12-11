@@ -1,4 +1,4 @@
-import { cardWidths, wideWidths } from "../web/src/pictures";
+import { cardWidths, resumeWidths, wideWidths } from "../web/src/pictures";
 
 export const videoWidth = 1280;
 export const videoHeight = 720;
@@ -40,7 +40,7 @@ export const previewSet = (id: string, interval: number, width: number) =>
  * script makes a WebP copy of each poster and backdrop at each one narrower
  * than it, and site/worker.mjs serves those copies.
  */
-export const pictureWidths = [...new Set([...cardWidths, ...wideWidths])];
+export const pictureWidths = [...new Set([...cardWidths, ...resumeWidths, ...wideWidths])];
 
 /** A picture's copy `width` wide, beside it: `sintel-poster.jpg` → `sintel-poster.w240.webp`. */
 export const sizedFile = (file: string, width: number) => `${file.replace(/\.[^.]+$/, "")}.w${width}.webp`;

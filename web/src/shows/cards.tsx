@@ -11,13 +11,10 @@ import type { WorkInfo } from "../api";
 import { Picture, share } from "../browse";
 import { timeLeft } from "../format";
 import { usePlayWhere } from "../play";
+import { resumeWidths } from "../pictures";
 import type { components } from "../schema";
 import { Icon } from "../ui";
 import { episodeCode } from "./episodes";
-
-// A resume card (a movie's backdrop, an episode's still) is wider than a
-// poster's card.
-const resumeWidths = [240, 480, 720, 1080];
 
 type Episode = components["schemas"]["EpisodeCard"];
 

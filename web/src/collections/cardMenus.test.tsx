@@ -392,3 +392,22 @@ test("a card's menu is placed by what it measures: the ⋯, its card, itself and
     page.remove();
   }
 });
+
+test("a card's Mark as watched marks the work its page has, at once", async () => {
+  let marked = false;
+  signedIn({
+    ...home([card("w1", "Tenet")]),
+    // Asked again once marked, it doesn't answer: what's kept is the mark's own.
+    "GET /api/v1/works/w1": () => (marked ? { status: 500 } : { status: 200, body: detail("w1", "Tenet") }),
+    "PUT /api/v1/works/w1/watched": () => {
+      marked = true;
+      return { status: 200, body: { watched: true, was_watched: false, undo: "u" } };
+    },
+  });
+  const user = userEvent.setup();
+  const { client } = start("/");
+  fireEvent.keyDown(await screen.findByRole("link", { name: /Tenet/ }), { key: "ContextMenu" });
+  const menu = await screen.findByRole("dialog", { name: "Tenet" });
+  await user.click(await within(menu).findByRole("button", { name: /Mark as watched/ }));
+  await waitFor(() => expect(client.getQueryData<{ watched: boolean }>(["work", "w1"])?.watched).toBe(true));
+});

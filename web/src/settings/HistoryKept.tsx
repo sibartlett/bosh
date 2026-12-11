@@ -11,26 +11,22 @@ import { historyKeptQuery, isKeep, KEEPS, shortens, type Keep } from "../activit
 import { api, call } from "../api";
 import { count, date } from "../format";
 import { AskFirst, Problem, Skeleton } from "../ui";
-import { asError, Choose, Section, useSay } from "./common";
+import { asError, Choose, Section, useSaving } from "./common";
 
 const shortDate = (time: string) => date(new Date(time), { month: "short", day: "numeric", year: "numeric" });
 
 export function HistoryKept() {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
-  const say = useSay();
   const kept = useQuery(historyKeptQuery);
-  const [saved, setSaved] = useState(false);
   const [asking, setAsking] = useState<{ keep: Keep; plays: number | null; before: string } | null>(null);
-  const save = useMutation({
+  const save = useSaving({
     mutationFn: (keep: Keep) => call(api.PUT("/api/v1/server/history", { body: { keep } })),
-    onMutate: () => setSaved(false),
-    onSuccess: (answer) => {
+    said: (answer) => {
       client.setQueryData(historyKeptQuery.queryKey, answer);
       void client.invalidateQueries({ queryKey: ["activity", "history"] });
       setAsking(null);
-      setSaved(true);
-      say(t("server.saidSaved"));
+      return t("server.saidSaved");
     },
   });
   const ask = useMutation({
@@ -58,7 +54,7 @@ export function HistoryKept() {
   const keepWord = (keep: Keep) => t(`server.keeps.${keep}`);
 
   return (
-    <Section id="server-history" title={t("server.historyTitle")} saved={saved}>
+    <Section id="server-history" title={t("server.historyTitle")} saved={save.saved}>
       <p className="text-base text-ink-soft">{t("server.historyLine")}</p>
       {kept.error && <Problem error={kept.error} retry={() => void kept.refetch()} />}
       {kept.isPending && <Skeleton className="h-16 w-full max-w-[22rem]" />}

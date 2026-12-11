@@ -13,6 +13,7 @@ import { locale } from "../i18n";
 import { Section } from "../settings/common";
 import { cx, Field, Icon, Notice, Skeleton, Switch } from "../ui";
 import type { Limits } from "../limits/data";
+import { Choice, FieldProblem } from "../limits/parts";
 import { byRegion, finds, myGroupsQuery, regionName, type GroupView } from "./data";
 import { Chevron, RegionTag, TriBox, useTyped } from "./parts";
 
@@ -105,7 +106,7 @@ export function LivePart(props: {
           {groups.data && (
             <fieldset className="flex flex-col gap-1">
               <legend className="mb-1 text-sm font-semibold text-ink-soft">{t("limits.groups")}</legend>
-              <Radio
+              <Choice
                 name={radio}
                 checked={every}
                 disabled={Boolean(topGroups)}
@@ -119,7 +120,7 @@ export function LivePart(props: {
                 }
                 onChange={() => choose(true)}
               />
-              <Radio
+              <Choice
                 name={radio}
                 checked={!every}
                 label={t("limits.only")}
@@ -190,44 +191,8 @@ export function LivePart(props: {
           />
         </>
       )}
-      {props.error && (
-        <p role="alert" className="flex items-center gap-1.5 text-sm text-danger">
-          <Icon name="alert" className="size-4" />
-          {props.error}
-        </p>
-      )}
+      <FieldProblem error={props.error} />
     </Section>
-  );
-}
-
-function Radio(props: {
-  name: string;
-  checked: boolean;
-  disabled?: boolean;
-  label: string;
-  line?: string;
-  onChange: () => void;
-}) {
-  return (
-    <label
-      className={cx(
-        "flex min-h-11 items-start gap-3 py-1.5",
-        props.disabled ? "cursor-default opacity-60" : "cursor-pointer",
-      )}
-    >
-      <input
-        type="radio"
-        name={props.name}
-        checked={props.checked}
-        disabled={props.disabled}
-        onChange={props.onChange}
-        className="mt-1 size-4 accent-primary"
-      />
-      <span className="flex flex-col">
-        <span className="text-md text-ink">{props.label}</span>
-        {props.line && <small className="text-sm text-muted">{props.line}</small>}
-      </span>
-    </label>
   );
 }
 
