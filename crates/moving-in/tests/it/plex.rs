@@ -2412,6 +2412,14 @@ async fn a_give_up_after_the_move_was_picked_up_leaves_it_going() {
     fake.set_down(true);
     let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::WaitingForPlex).await;
+    // Its job doesn't run again here: the test plays its part.
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    for _ in 0..200 {
+        if !s.jobs.list(50).await.unwrap().iter().any(|j| j.kind == moving_in::MOVE && j.running) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     s.moving_in.stop().await.unwrap();
     s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..without_sam() }).await.unwrap();
 
