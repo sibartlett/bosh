@@ -427,7 +427,10 @@ export function createTransport(
             backdrop: { chosen: "automatic", works: [] },
           } satisfies Schema["CollectionArtwork"]);
         case `/api/v1/collections/${collection.id}/works`:
-          return json({ items: data.movieIds.map(data.card), total: collection.count });
+          return json({
+            items: data.collectionMovies(url.searchParams.get("sort")).map(data.card),
+            total: collection.count,
+          });
         case "/api/v1/search": {
           const query = url.searchParams.get("q")?.toLowerCase().trim() ?? "";
           const titles = [...data.top, ...data.episodes.map((film) => film.id)].map((id) => data.detail(id)!);

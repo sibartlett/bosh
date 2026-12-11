@@ -407,6 +407,22 @@ test("a viewer marks a whole show, puts it back, and rates a work", async () => 
   expect(await put("/works/sintel/rating", { rating: null })).toEqual({ rating: null, was_rating: 8 });
 });
 
+test("Open Movies honors collection, title, release and date-added order", async () => {
+  const fetch = transport();
+  const ordered = async (sort = "") => {
+    const answer = await fetch(url(`/collections/demo-open-movies/works${sort && `?sort=${sort}`}`));
+    const { items, total } = await answer.json();
+    expect(total).toBe(15);
+    return items.map(({ id }) => id);
+  };
+  expect((await ordered()).slice(0, 3)).toEqual(["coffee-run", "wing-it", "charge"]);
+  const titles = await ordered("title");
+  expect(titles.slice(0, 5)).toEqual(["agent-327", "big-buck-bunny", "charge", "coffee-run", "cosmos-laundromat"]);
+  expect(titles[titles.indexOf("the-daily-dweebs") + 1]).toBe("elephants-dream");
+  expect((await ordered("release")).slice(0, 3)).toEqual(["elephants-dream", "big-buck-bunny", "sintel"]);
+  expect((await ordered("added")).slice(0, 3)).toEqual(["wing-it", "singularity", "charge"]);
+});
+
 test("a collection's artwork answers as the editor reads it", async () => {
   const artwork = await (await transport()(url("/collections/demo-open-movies/artwork"))).json();
   expect(artwork.poster.chosen).toBe("automatic");
