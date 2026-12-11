@@ -37,10 +37,21 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
 /// place.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ZoneNotUsed {
-    #[error("the server's time zone can't be read, so it's the host's: {0}")]
+    #[error("the server's time zone can't be read ({0}), so it's the host's")]
     Unreadable(String),
     #[error("the server's time zone, {0}, isn't one this version knows, so it's the host's")]
     Unknown(String),
+}
+
+impl ZoneNotUsed {
+    /// Says it in the log: an unknown name as a warning, one that can't be
+    /// read as an error.
+    pub fn log(&self) {
+        match self {
+            Self::Unknown(_) => tracing::warn!("{self}"),
+            Self::Unreadable(_) => tracing::error!("{self}"),
+        }
+    }
 }
 
 /// Gives `context` the server's time zone as saved (the one set, else the
@@ -76,15 +87,16 @@ pub async fn use_server_zone(context: &Context, db: &Db) -> Result<(), ZoneNotUs
 pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, OpenError> {
     let db = Db::open(&data.join(FILE_NAME)).await?;
     // Why the server's zone isn't used: said at start once the database
-    // opens, or here when it doesn't.
+    // opens, or here when it doesn't (a stop meanwhile says neither).
     let mut unsaid = None;
-    let opened = upgrade(data, context, keys, &db, &mut unsaid).await;
-    if opened.is_err()
-        && let Some(why) = unsaid
-    {
-        tracing::warn!("{why}");
+    if let Err(err) = upgrade(data, context, keys, &db, &mut unsaid).await {
+        if let Some(why) = unsaid {
+            why.log();
+        }
+        db.close().await;
+        return Err(err);
     }
-    opened.map(|()| db)
+    Ok(db)
 }
 
 /// Backs up the database before migrating it, when that changes it, then

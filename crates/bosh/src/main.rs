@@ -259,10 +259,8 @@ fn run_once(
         let context = context.clone();
         let accounts = accounts::Accounts::new(context.clone(), db.clone());
         // The server's time zone, before anything reads a date in it.
-        match database::use_server_zone(&context, &db).await {
-            Ok(()) => {}
-            Err(why @ database::ZoneNotUsed::Unknown(_)) => tracing::warn!("{why}"),
-            Err(why) => tracing::error!("{why}"),
+        if let Err(why) = database::use_server_zone(&context, &db).await {
+            why.log();
         }
         tracing::info!(zone = context.zone().name(), "the server's time zone");
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));

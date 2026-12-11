@@ -55,7 +55,7 @@ pub fn backup(flags: &Flags, to: Option<&Path>) -> Result<(), RunError> {
             return Err(database::OpenError::Db(err).into());
         }
         if let Err(why) = database::use_server_zone(&context, &db).await {
-            eprintln!("bosh: backups rotate by the host's days: {why}");
+            eprintln!("bosh: {why}, and backups rotate by its days");
         }
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
         let backups = Backups::new(context.clone(), db.clone(), &data, keys, database::uploads(catalog));
@@ -109,7 +109,7 @@ pub fn restore(
             let db = Db::open(&current).await.map_err(database::OpenError::Db)?;
             let existing = DataFolder::existing_keys(&data)?.map(|keys| keys.pair());
             if let Err(why) = database::use_server_zone(&context, &db).await {
-                eprintln!("bosh: backups rotate by the host's days: {why}");
+                eprintln!("bosh: {why}, and backups rotate by its days");
             }
             let catalog = catalog::Catalog::new(context.clone(), db.clone());
             let backups = Backups::new(context.clone(), db.clone(), &data, existing, database::uploads(catalog));
