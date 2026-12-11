@@ -907,9 +907,14 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     and IPv6 ones (a home's IPv6 network is public), read again each
     minute. A public IPv4 network is a hosting provider's, shared with
     strangers, so it isn't home.
-    An IPv6 address keeps its interface's own prefix: one given by DHCPv6
-    as a /128 holds only itself, as widening it would count a hosting
-    provider's neighbors as home. A private IPv4 network wider than its
+    An IPv6 address keeps its interface's own prefix, or takes the
+    on-link network that holds it on the same interface, as Linux's
+    routing table lists it (`/proc/net/ipv6_route`: up, no gateway), when
+    that's wider: a home that hands out addresses by DHCPv6 gives each a
+    /128 and advertises its /64 as on-link, so the /64 is home. A route on
+    another interface (a VPN's to another site) or one not holding the
+    address never counts. Elsewhere there's no such table to read, and a
+    /128 holds only itself. A private IPv4 network wider than its
     block (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16) is narrowed to it,
     and an IPv6 one wider than a site's /48 isn't taken (an interface that gives no
     netmask reads as one holding every address). A hosting provider that
@@ -917,7 +922,10 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     those customers home too: the server can't tell that /64 from a
     home's.
   - In a container's bridge network (Docker without the host's network,
-    its own addresses all in 172.16.0.0/12; or Podman's, 10.88.0.0/16 and 10.89.0.0/16),
+    its own addresses all in Docker's pools: 172.16.0.0/12, or
+    192.168.0.0/16 in networks of /20 or wider, as Docker cuts it for the
+    networks it makes, a narrower 192.168 network being a home's that a
+    container joined (macvlan); or Podman's, 10.88.0.0/16 and 10.89.0.0/16),
     the server can't see the home's, so every private address counts as
     home, as before places; Tailscale's are still named.
   - Activity's session card says home or away by the place when it's the
