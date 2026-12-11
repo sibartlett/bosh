@@ -291,6 +291,7 @@ to pick. The server can list profiles there, Plex-style:
 | Video group, video | `Folder`, `Video` |
 | Extra | `LocalTrailers` (trailers), `SpecialFeatures` (the rest), each with its own watch state |
 | A work's copies | Its `MediaSources`, named by edition and, for copies on another server, the server ("4K · Alice's server"), best first by the server's choice |
+| A copy's streams | Its `MediaStreams`; a video's `BitDepth` is the one the server decides by: the probe's, or 10 for HDR or `Main 10` HEVC the probe gave none for ([playback.md](playback.md#how-a-copy-plays)) |
 | Collection | `BoxSet`, in the Collections view |
 | Box set | `BoxSet`, in the Box sets view ([Box sets](#box-sets)) |
 | Playlist | `Playlist`, each entry with its own `PlaylistItemId` |

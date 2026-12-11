@@ -232,10 +232,13 @@ fn gpu_summary(caps: &Capabilities) -> String {
     // missing here is decoded on the CPU, and HDR in 10 bits is tone mapped
     // from its decoder only where RGA brings it in P010.
     if let Some(p) = caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp) {
+        // Straight into its encoder only what reaches memory too, as the
+        // planner has it (a software encoder standing in gets it that way).
+        let zero_copy: Vec<&str> = p.codecs.iter().filter(|c| p.to_memory.contains(c)).map(String::as_str).collect();
         parts.push(format!(
             "Rockchip decodes [{}], straight into its encoder [{}], in 10 bits for tone mapping [{}]",
             p.to_memory.join(", "),
-            p.codecs.join(", "),
+            zero_copy.join(", "),
             p.p010.join(", ")
         ));
     } else if caps.encoders.iter().any(|e| e.hardware && e.accel == HwAccel::Rkmpp) {
@@ -1749,7 +1752,7 @@ async fn dolby_vision_clip(ffmpeg: &Path, clip: &Path, dir: &Path) -> Option<Pat
 }
 
 /// The test clips HDR comes in: 10-bit HEVC and AV1 (10 bits from SVT-AV1).
-const MAIN10_KEYS: [&str; 2] = ["hevc10", "av1"];
+pub(crate) const MAIN10_KEYS: [&str; 2] = ["hevc10", "av1"];
 
 /// Whether every frame came to the filters in `format`, by an FFmpeg log at
 /// `-loglevel verbose` (each filter graph input names its frames' format as
@@ -1839,6 +1842,10 @@ mod tests {
             ", Rockchip decodes [hevc, hevc10], straight into its encoder [hevc], in 10 bits for tone mapping \
              [hevc10]"
         );
+        // A codec that reached its encoder and not memory isn't listed.
+        caps.gpu_pipelines[0].codecs.push("vp9".into());
+        assert!(gpu_summary(&caps).contains("straight into its encoder [hevc],"));
+        caps.gpu_pipelines[0].codecs.pop();
         // RGA2 makes no P010.
         caps.gpu_pipelines[0].p010.clear();
         assert_eq!(

@@ -35,7 +35,7 @@ use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::task::JoinError;
 use transcoder_api::{
-    Capabilities, HwAccel, MediaStream, Tonemapper, TrickplayInfo, TrickplayProgress, TrickplayRequest, decode_key,
+    Capabilities, HwAccel, MediaStream, Tonemapper, TrickplayInfo, TrickplayProgress, TrickplayRequest,
 };
 
 use crate::background::Background;
@@ -92,7 +92,7 @@ pub struct Trickplay {
     /// How busy the processors are: a CPU limit it finds sizes FFmpeg's
     /// threads.
     cpu: Arc<CpuMeter>,
-    /// The codecs ([`decode_key`]) VAAPI failed on where software then
+    /// The codecs ([`MediaStream::decode_key`]) VAAPI failed on where software then
     /// succeeded, or timed out on: their sets are made in software until a
     /// restart.
     vaapi_failed: Mutex<HashSet<String>>,
@@ -153,7 +153,7 @@ impl Decoder {
     /// it, and the video is SDR (HDR is tone mapped on the CPU or by
     /// libplacebo) and not turned (FFmpeg turns frames in memory).
     fn for_video(caps: &Capabilities, video: &MediaStream) -> Self {
-        let key = decode_key(&video.codec, video.bit_depth, video.pix_fmt.as_deref());
+        let key = video.decode_key();
         let vaapi = cfg!(target_os = "linux")
             && !video.dynamic_range().is_hdr()
             && video.rotation_degrees() == 0
@@ -395,7 +395,7 @@ impl Trickplay {
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
 
         let caps = &self.ff.caps;
-        let key = decode_key(&video.codec, video.bit_depth, video.pix_fmt.as_deref());
+        let key = video.decode_key();
         let mut decoder = match Decoder::for_video(caps, video) {
             Decoder::Vaapi if self.vaapi_failed.lock().contains(&key) => Decoder::Software,
             decoder => decoder,

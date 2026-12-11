@@ -672,8 +672,9 @@ pub fn parse_ffprobe_json(json: &[u8], path: &Path) -> anyhow::Result<MediaInfo>
                         }
                         Some("arib-std-b67") => DynamicRange::Hlg,
                         // Untagged transfer but 10+ bit BT.2020: in practice this is PQ (HDR10).
+                        // HEVC's depth from its profile where ffprobe gave none.
                         None | Some("unknown") | Some("unspecified")
-                            if stream.bit_depth.unwrap_or(8) >= 10
+                            if stream.video_bit_depth().unwrap_or(8) >= 10
                                 && (s.color_primaries.as_deref() == Some("bt2020")
                                     || s.color_space.as_deref().is_some_and(|c| c.starts_with("bt2020"))) =>
                         {
@@ -1097,6 +1098,13 @@ mod tests {
         // Untagged transfer, 10-bit BT.2020: PQ in practice.
         let untagged = r#"{"index":0,"codec_type":"video","codec_name":"hevc","pix_fmt":"yuv420p10le","color_primaries":"bt2020"}"#;
         assert_eq!(video_range(untagged), Some(DynamicRange::Hdr10));
+        // So with no pixel format, where HEVC's profile says 10 bits.
+        let main10 =
+            r#"{"index":0,"codec_type":"video","codec_name":"hevc","profile":"Main 10","color_primaries":"bt2020"}"#;
+        assert_eq!(video_range(main10), Some(DynamicRange::Hdr10));
+        let main =
+            r#"{"index":0,"codec_type":"video","codec_name":"hevc","profile":"Main","color_primaries":"bt2020"}"#;
+        assert_eq!(video_range(main), Some(DynamicRange::Sdr));
         let eight_bit =
             r#"{"index":0,"codec_type":"video","codec_name":"h264","pix_fmt":"yuv420p","color_primaries":"bt2020"}"#;
         assert_eq!(video_range(eight_bit), Some(DynamicRange::Sdr));

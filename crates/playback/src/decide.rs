@@ -643,7 +643,9 @@ fn fits(v: &MediaStream, media: &MediaInfo, d: &VideoDecoder) -> Result<(), Reas
     {
         return Err(Reason::FrameRate);
     }
-    if over(v.bit_depth, d.max_bit_depth) {
+    // HDR or Main 10 HEVC whose depth the probe didn't give is 10-bit, as
+    // the transcoder takes it ([`MediaStream::video_bit_depth`]).
+    if over(v.video_bit_depth(), d.max_bit_depth) {
         return Err(Reason::BitDepth);
     }
     if over(v.level, d.max_level) {
@@ -1517,6 +1519,27 @@ mod tests {
         })
         .unwrap();
         assert_eq!((d.method, d.reasons), (Method::Transcode, vec![Reason::NotProbed]));
+    }
+
+    #[test]
+    fn hdr_hevc_with_no_probed_depth_is_10_bit_to_a_decoder() {
+        // ffprobe gave no depth (it couldn't open the stream's decoder): HDR
+        // or Main 10 HEVC is 10-bit, as the transcoder takes it, so an 8-bit
+        // decoder doesn't take it as it is.
+        let eight = VideoDecoder { codec: "hevc".into(), max_bit_depth: Some(8), ..VideoDecoder::default() };
+        let mut v = video("hevc", 1920, 1080);
+        v.bit_depth = None;
+        let m = media(vec![v.clone()]);
+        assert_eq!(fits(&v, &m, &eight), Ok(()), "SDR with no profile: 8 bits");
+        v.dynamic_range = Some(DynamicRange::Hdr10);
+        assert_eq!(fits(&v, &m, &eight), Err(Reason::BitDepth));
+        let main10 = MediaStream { dynamic_range: None, profile: Some("Main 10".into()), ..v.clone() };
+        assert_eq!(fits(&main10, &m, &eight), Err(Reason::BitDepth));
+        // The probe's depth stands, and Main is 8 bits whatever the tags say.
+        let probed = MediaStream { bit_depth: Some(8), ..v.clone() };
+        assert_eq!(fits(&probed, &m, &eight), Ok(()));
+        let main = MediaStream { profile: Some("Main".into()), ..v };
+        assert_eq!(fits(&main, &m, &eight), Ok(()));
     }
 
     #[test]

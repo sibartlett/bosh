@@ -304,6 +304,10 @@ The method is the first of these that works:
 - The rules are Pley's ([its API doc's Play
   request](https://github.com/pley-media-server/pley/blob/master/docs/API.md#play-request)),
   stated in `decide` and its tests rather than spread through players.
+- A video's bit depth is its probe's; HDR or `Main 10` HEVC the probe
+  gave no depth for is 10-bit, as the transcoder takes it
+  ([TRANSCODER.md](../docs/TRANSCODER.md#hardware-decoding)), so a device
+  whose HEVC decoder stops at 8 bits gets it converted.
 
 ## Tracks
 
