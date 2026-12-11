@@ -95,8 +95,7 @@ static LEADING_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"^(\d{1,3})(?:$|[ 
 /// TheTVDB's id in a name: `{tvdb-81189}`, `[tvdbid-81189]`.
 static TVDB_ID: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)[\[{(]tvdb(?:id)?[-= ](\d+)[\]})]"));
 
-/// The season a folder named `name` is: `Season 01` is 1, `Specials` 0.
-/// The catalog's rule, which also ranks shows sharing a folder.
+/// The catalog's, which also ranks shows sharing a folder.
 pub use catalog::season_folder;
 
 /// What an episode at `path` (from its location's root) is called. Years

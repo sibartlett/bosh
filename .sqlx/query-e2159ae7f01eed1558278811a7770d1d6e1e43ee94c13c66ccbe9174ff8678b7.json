@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library!: Uuid\" FROM collections\n           WHERE id = ?1 AND (home_position IS NOT NULL OR library_position IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e2159ae7f01eed1558278811a7770d1d6e1e43ee94c13c66ccbe9174ff8678b7"
+}

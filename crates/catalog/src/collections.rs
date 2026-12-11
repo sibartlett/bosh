@@ -18,6 +18,21 @@ use uuid::Uuid;
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq};
 
+/// How many changes to rows are kept for a listener that's behind.
+pub(crate) const ROWS_KEPT: usize = 256;
+
+/// The library of the collection `id`, when it's a row: on Home or its
+/// library's home.
+async fn row_of(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, id: Uuid) -> Result<Option<Uuid>, CatalogError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT library_id AS "library!: Uuid" FROM collections
+           WHERE id = ?1 AND (home_position IS NOT NULL OR library_position IS NOT NULL)"#,
+        id
+    )
+    .fetch_optional(&mut **tx)
+    .await?)
+}
+
 /// A collection's title, in characters.
 pub const TITLE_AT_MOST: usize = 200;
 /// A collection's summary, in characters.
@@ -993,7 +1008,9 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        let row = if added > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row);
         Ok(Some(added))
     }
 
@@ -1057,7 +1074,9 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        let row = if removed > 0 { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
+        self.rows_changed(row);
         Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
     }
 
@@ -1127,8 +1146,26 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
+        // Its order may change though the work stays: it lists in its own now.
+        let row = row_of(&mut tx, id).await?;
         tx.commit().await?;
+        self.rows_changed(row);
         Ok(Some(()))
+    }
+
+    /// Each library whose collections on Home or its library's home had
+    /// works added, taken out or moved, from now on: Home's rows changed for
+    /// those who see it (catalog.md#rows-and-changes), however the change
+    /// was made.
+    pub fn rows_changes(&self) -> tokio::sync::broadcast::Receiver<Uuid> {
+        self.rows.subscribe()
+    }
+
+    fn rows_changed(&self, library: Option<Uuid>) {
+        if let Some(library) = library {
+            // No one listening (a tool, a test) is nothing to tell.
+            let _ = self.rows.send(library);
+        }
     }
 
     /// The works of a collection that `access` sees, in its order, for

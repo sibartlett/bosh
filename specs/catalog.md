@@ -1261,8 +1261,9 @@ From Pley's rules:
   home had works added, taken out or moved, sent to those who see its
   library, or Home's rows were arranged, sent to everyone; at most once
   every 10 seconds for each library, and for Home's rows
-  ([api.md](api.md#events)). Not yet: a collection's works changed through
-  the Jellyfin-compatible API, or brought by a move from Plex, send it.
+  ([api.md](api.md#events)). However the works changed (the web client, a
+  tool through the Jellyfin-compatible API, a move from Plex), the
+  catalog tells it.
 - The Jellyfin-compatible API answers its own home screen from the same
   rows: Resume and Next Up from Continue Watching, Latest from Recently
   Added ([jellyfin.md](jellyfin.md#what-maps-to-what)).

@@ -8,7 +8,7 @@
 //! Needs a match (and the works named alike beside it) as well as one
 //! matched already.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::body::Body;
@@ -502,13 +502,11 @@ pub(crate) async fn match_work(
     // The libraries told it changed: its own and the works alike's, read
     // now, as once matched they may be gone, and then the one it merges
     // into's.
-    let mut libraries = BTreeSet::new();
-    for one in std::iter::once(work).chain(alike.iter().map(|&(other, _)| other)) {
-        match state.catalog.libraries_of(&catalog::Access::everything(), one).await {
-            Ok(of) => libraries.extend(of.into_iter().map(|library| library.id)),
-            Err(err) => return internal(&err),
-        }
-    }
+    let works: Vec<Uuid> = std::iter::once(work).chain(alike.iter().map(|&(other, _)| other)).collect();
+    let libraries = match state.catalog.libraries_holding(&works).await {
+        Ok(holding) => holding.libraries,
+        Err(err) => return internal(&err),
+    };
     // In a task of its own, so a client gone meanwhile doesn't stop what
     // follows a write: what plays is still checked, and the libraries told.
     let fixing = tokio::spawn({
@@ -546,7 +544,7 @@ async fn fix_and_tell(
     alike: &[(Uuid, i64)],
     provider: &str,
     id: &str,
-    mut libraries: BTreeSet<Uuid>,
+    mut libraries: Vec<Uuid>,
 ) -> Result<(Fixed, usize), FixError> {
     // Its rating (and the works alike's, and a work it merges into) may
     // change with the match: told once the provider has answered, before
@@ -563,17 +561,17 @@ async fn fix_and_tell(
     }
     // A show and its seasons are one write, so a fix that failed or
     // was kept apart wrote nothing to tell.
-    let into = match fixed {
-        Ok((Fixed::Matched, _)) => None,
-        Ok((Fixed::Merged { into }, _)) => Some(into),
-        _ => return fixed,
-    };
-    if let Some(into) = into {
-        match state.catalog.libraries_of(&catalog::Access::everything(), into).await {
-            Ok(of) => libraries.extend(of.into_iter().map(|library| library.id)),
+    if !matches!(fixed, Ok((Fixed::Matched | Fixed::Merged { .. }, _))) {
+        return fixed;
+    }
+    if let Ok((Fixed::Merged { into }, _)) = fixed {
+        match state.catalog.libraries_holding(&[into]).await {
+            Ok(holding) => libraries.extend(holding.libraries),
             Err(err) => tracing::warn!(%into, "the libraries of the work merged into can't be read: {err}"),
         }
     }
+    libraries.sort_unstable();
+    libraries.dedup();
     for library in libraries {
         publish(state, library);
     }

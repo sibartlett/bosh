@@ -74,11 +74,10 @@ async fn folder_shows(
     .fetch_all(&mut **tx)
     .await?;
     // `folder` (a file's own folder, as `LIKE` matches it, case aside) is
-    // in `within`.
-    let under = |folder: &str, within: &str| {
-        folder.len() > within.len()
-            && folder.as_bytes()[within.len()] == b'/'
-            && folder.get(..within.len()).is_some_and(|start| start.eq_ignore_ascii_case(within))
+    // `within` or in it.
+    let in_folder = |folder: &str, within: &str| {
+        folder.get(..within.len()).is_some_and(|start| start.eq_ignore_ascii_case(within))
+            && matches!(folder.as_bytes().get(within.len()), None | Some(b'/'))
     };
     // Its files in its own folder first (a nested show's, `Doctor
     // Who/Torchwood`); for a file in the show folder's own season folders,
@@ -90,8 +89,7 @@ async fn folder_shows(
             let inside = row.folder.get(episode.show_folder.len() + 1..).unwrap_or_default();
             inside.split('/').filter(|f| !f.is_empty()).all(|f| season_folder(f).is_some())
         } else {
-            under(row.folder.trim_end_matches('/'), &episode.folder)
-                || row.folder.trim_end_matches('/').eq_ignore_ascii_case(&episode.folder)
+            in_folder(&row.folder, &episode.folder)
         };
         let rank = ranks.entry(row.show).or_default();
         rank.0 += if first { row.files } else { 0 };
@@ -1203,6 +1201,21 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn season_folders() {
+        assert_eq!(season_folder("Season 00"), Some(0));
+        assert_eq!(season_folder("season_12"), Some(12));
+        assert_eq!(season_folder("Series 2"), Some(2));
+        assert_eq!(season_folder("Staffel-3"), Some(3));
+        assert_eq!(season_folder("S03"), Some(3));
+        assert_eq!(season_folder(" Specials "), Some(0));
+        assert_eq!(season_folder("Season 12345"), None);
+        assert_eq!(season_folder("Seasonal"), None);
+        assert_eq!(season_folder("Season"), None);
+        assert_eq!(season_folder("Torchwood"), None);
+        assert_eq!(season_folder("S"), None);
+    }
 
     #[test]
     fn like_patterns_escape_their_wildcards() {

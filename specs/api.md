@@ -513,7 +513,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   for that at most every half minute, the last one after the wait.
   A client asks for Home again on `work_changed`.
 - When a collection on Home or on a library's home has works added,
-  taken out or moved, those who see its library get `home_changed`, with
+  taken out or moved (from any client, a tool or a move from Plex), those
+  who see its library get `home_changed`, with
   the `library`; when Home's rows are arranged, everyone gets it, without
   one. At most one is sent every 10 seconds for each library, and for
   Home's rows: changes meanwhile are told by one more once that's passed

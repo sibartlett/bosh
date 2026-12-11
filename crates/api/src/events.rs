@@ -556,22 +556,15 @@ pub struct Hub {
     context: Context,
     ring: Arc<Mutex<Ring>>,
     latest: Arc<watch::Sender<u64>>,
-    /// `home_changed`'s last, by library (`None`: Home's rows).
-    homes: Arc<Mutex<HashMap<Option<Uuid>, HomeSent>>>,
+    /// When `home_changed` was last sent, or is to be sent next, by library
+    /// (`None`: Home's rows).
+    homes: Arc<Mutex<HashMap<Option<Uuid>, tokio::time::Instant>>>,
 }
 
 /// How often `home_changed` is sent at most, for one library (or Home's
 /// rows): an administrator arranging a collection sends several changes in
 /// a row, and each would have every client ask for Home again.
 pub const HOME_CHANGED_EVERY: Duration = Duration::from_secs(10);
-
-/// When `home_changed` was last sent for a library, and whether one waits
-/// to be sent once [`HOME_CHANGED_EVERY`] has passed.
-#[derive(Default)]
-struct HomeSent {
-    at: Option<tokio::time::Instant>,
-    waiting: bool,
-}
 
 /// What a client missed since the number it gave.
 enum Since {
@@ -603,27 +596,22 @@ impl Hub {
     pub fn home_changed(&self, library: Option<Uuid>) {
         let now = tokio::time::Instant::now();
         let mut homes = self.homes.lock().unwrap_or_else(PoisonError::into_inner);
-        let sent = homes.entry(library).or_default();
-        match sent.at.map(|at| at + HOME_CHANGED_EVERY).filter(|next| *next > now) {
-            None => {
-                sent.at = Some(now);
-                drop(homes);
-                self.publish(Event::home_changed(library));
-            }
-            Some(_) if sent.waiting => {}
-            Some(next) => {
-                sent.waiting = true;
-                drop(homes);
-                let hub = self.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep_until(next).await;
-                    let mut homes = hub.homes.lock().unwrap_or_else(PoisonError::into_inner);
-                    let sent = homes.entry(library).or_default();
-                    *sent = HomeSent { at: Some(tokio::time::Instant::now()), waiting: false };
-                    drop(homes);
-                    hub.publish(Event::home_changed(library));
-                });
-            }
+        let at = match homes.get(&library) {
+            // One is to be sent already, and tells of this too.
+            Some(next) if *next > now => return,
+            Some(last) if *last + HOME_CHANGED_EVERY > now => *last + HOME_CHANGED_EVERY,
+            _ => now,
+        };
+        homes.insert(library, at);
+        drop(homes);
+        if at == now {
+            self.publish(Event::home_changed(library));
+        } else {
+            let hub = self.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep_until(at).await;
+                hub.publish(Event::home_changed(library));
+            });
         }
     }
 
