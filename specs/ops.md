@@ -909,8 +909,9 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     strangers, so it isn't home.
     An IPv6 address keeps its interface's own prefix: one given by DHCPv6
     as a /128 holds only itself, as widening it would count a hosting
-    provider's neighbors as home. A network wider than 10.0.0.0/8, or
-    than an IPv6 site's /48, isn't taken (an interface that gives no
+    provider's neighbors as home. A network wider than its private block
+    (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16), or an IPv6 one wider
+    than a site's /48, isn't taken (an interface that gives no
     netmask reads as one holding every address). A hosting provider that
     gives its servers addresses in a /64 shared with other customers makes
     those customers home too: the server can't tell that /64 from a

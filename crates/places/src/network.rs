@@ -50,8 +50,9 @@ impl Subnet {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Home {
     /// The networks of this computer's own addresses: private IPv4 ones
-    /// (a public one is a hosting provider's, shared with strangers), and
-    /// IPv6 ones but link-local (a home's IPv6 network is public).
+    /// (a public one is a hosting provider's, shared with strangers) no
+    /// wider than their private block, and IPv6 ones but link-local and
+    /// Tailscale's (a home's IPv6 network is public) no wider than /48.
     pub subnets: Vec<Subnet>,
     /// The server runs in a container's bridge network, where it can't
     /// see the home's: any private address counts as home, as before
@@ -84,15 +85,9 @@ impl Home {
             let subnet = match &interface.addr {
                 if_addrs::IfAddr::V4(v4) => {
                     own_v4.push(v4.ip);
-                    let prefix = prefix_v4(v4.netmask);
-                    (v4.ip.is_private() && prefix >= V4_WIDEST).then_some(Subnet { address: IpAddr::V4(v4.ip), prefix })
+                    subnet_v4(v4.ip, v4.netmask)
                 }
-                if_addrs::IfAddr::V6(v6) => {
-                    let first = v6.ip.segments()[0];
-                    let prefix = prefix_v6(v6.netmask);
-                    ((first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip) && prefix >= V6_WIDEST)
-                        .then_some(Subnet { address: IpAddr::V6(v6.ip), prefix })
-                }
+                if_addrs::IfAddr::V6(v6) => subnet_v6(v6.ip, v6.netmask),
             };
             if let Some(subnet) = subnet {
                 if is_bridge(&interface.name) {
@@ -107,12 +102,29 @@ impl Home {
     }
 }
 
-/// The widest interface networks taken as the home's: an interface that
-/// gives no netmask reads as /0, which would hold every address. 10.0.0.0/8
-/// is the widest private network; an IPv6 network wider than a site's /48
-/// is a provider's.
-const V4_WIDEST: u8 = 8;
-const V6_WIDEST: u8 = 48;
+/// The network of an interface's private IPv4 address, as the home's: none
+/// for a public one, or one wider than its private block (10.0.0.0/8,
+/// 172.16.0.0/12, 192.168.0.0/16), as an interface that gives no netmask
+/// reads as /0 and would hold every address.
+fn subnet_v4(ip: Ipv4Addr, netmask: Ipv4Addr) -> Option<Subnet> {
+    let prefix = prefix_v4(netmask);
+    let block = match ip.octets() {
+        [10, ..] => 8,
+        [172, b, ..] if (b & 0xf0) == 16 => 12,
+        [192, 168, ..] => 16,
+        _ => return None,
+    };
+    (prefix >= block).then_some(Subnet { address: IpAddr::V4(ip), prefix })
+}
+
+/// The network of an interface's IPv6 address, as the home's: none for a
+/// link-local or Tailscale one, or one wider than a site's /48, which is a
+/// provider's (or no netmask at all).
+fn subnet_v6(ip: Ipv6Addr, netmask: Ipv6Addr) -> Option<Subnet> {
+    let prefix = prefix_v6(netmask);
+    let link_local = (ip.segments()[0] & 0xffc0) == 0xfe80;
+    (!link_local && !tailscale_v6(ip) && prefix >= 48).then_some(Subnet { address: IpAddr::V6(ip), prefix })
+}
 
 /// Whether an interface named `name` is a bridge for containers or virtual
 /// machines, as Docker, Podman, libvirt, LXD and Incus name theirs.
@@ -318,6 +330,26 @@ mod tests {
         for a in ["203.0.113.42", "8.8.8.8", "2001:4860::1", "::ffff:8.8.8.8"] {
             assert_eq!(network(ip(a), &home()), Network::Outside, "{a}");
         }
+    }
+
+    #[test]
+    fn an_interfaces_network_is_taken_no_wider_than_its_private_block_or_a_site() {
+        let v4 = |a: &str, m: &str| subnet_v4(a.parse().unwrap(), m.parse().unwrap()).map(|s| s.prefix);
+        assert_eq!(v4("192.168.1.10", "255.255.255.0"), Some(24));
+        assert_eq!(v4("10.1.2.3", "255.0.0.0"), Some(8));
+        assert_eq!(v4("172.17.0.2", "255.240.0.0"), Some(12));
+        assert_eq!(v4("172.17.0.2", "255.0.0.0"), None, "wider than 172.16.0.0/12");
+        assert_eq!(v4("192.168.1.10", "255.0.0.0"), None, "wider than 192.168.0.0/16");
+        assert_eq!(v4("10.1.2.3", "0.0.0.0"), None, "no netmask");
+        assert_eq!(v4("203.0.113.5", "255.255.255.0"), None, "public");
+        let v6 = |a: &str, m: &str| subnet_v6(a.parse().unwrap(), m.parse().unwrap()).map(|s| s.prefix);
+        assert_eq!(v6("2001:db8:1::10", "ffff:ffff:ffff:ffff::"), Some(64));
+        assert_eq!(v6("2001:db8:1::10", "ffff:ffff:ffff::"), Some(48));
+        assert_eq!(v6("2001:db8:1::10", "ffff:ffff:fffe::"), None, "wider than a site");
+        assert_eq!(v6("2001:db8:1::10", "::"), None, "no netmask");
+        assert_eq!(v6("2001:db8:1::10", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), Some(128), "DHCPv6's");
+        assert_eq!(v6("fe80::1", "ffff:ffff:ffff:ffff::"), None);
+        assert_eq!(v6("fd7a:115c:a1e0::1", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"), None);
     }
 
     #[test]

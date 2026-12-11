@@ -152,10 +152,11 @@ fn network_of(address: Option<IpAddr>) -> String {
 
 /// Whether `address` is on a local network (private, link-local,
 /// unique-local) or this computer, as `places::network::local` tells it
-/// (accounts doesn't depend on places). Narrower than playback's home, on
-/// purpose: the server's own IPv6 prefix may be a hosting provider's,
-/// shared with strangers, who mustn't get the household's exemption from
-/// the bound on codes. Through a proxy the owner hasn't named, everything
+/// (accounts doesn't depend on places). It doesn't take the server's own
+/// networks, as playback's home does, on purpose: the server's own IPv6
+/// prefix may be a hosting provider's, shared with strangers, who mustn't
+/// get the household's exemption from the bound on codes. Tailscale's IPv6
+/// range is unique-local, so local here, though playback calls it away. Through a proxy the owner hasn't named, everything
 /// looks local; through a named one, the client's own address counts
 /// (remote.md#named-proxies).
 fn local(address: IpAddr) -> bool {
