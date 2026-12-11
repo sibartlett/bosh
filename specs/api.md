@@ -9,7 +9,7 @@ for administrators adding and removing them: `/api/v1/libraries`), scanning one 
 (`/api/v1/libraries/{id}/scan` and `/works`, by title only, with each
 work's poster), a work's chosen picture of a kind
 (`/api/v1/works/{id}/artwork/{kind}`, as fetched, cached by its hash,
-with the session's cookie until keyed addresses come), Home's rows (`/api/v1/home`: Continue Watching
+with the session's cookie), Home's rows (`/api/v1/home`: Continue Watching
 and each library's Recently Added), a work with its copies, the tracks
 each offers and the profile's place (`/api/v1/works/{id}`, with its
 release date, genres, age rating, ids and credits, and each copy's files
@@ -357,25 +357,40 @@ new row needs no client change beyond drawing its type:
 ## Media addresses
 
 Players (the `<video>` element, hls.js, external players, the transcoder's
-playlists) fetch media without setting headers, so media is reached by
-**keyed addresses**:
+playlists, casting receivers) fetch media without setting headers, so
+what they fetch is reached by **keyed addresses**:
 
-- A stream, a subtitle, a seek-preview sheet or a picture is an address with
-  a key in its path, made for one session or profile, signed with
-  `secret.key` ([ops.md](ops.md#keys)), and expiring (streams when their
-  session ends; pictures after a day, renewed with the listing that gives
-  them).
+- A stream, its subtitles and its seek-preview sheets are at
+  `/streams/{key}/…`, a cast's too, since a cast is a playback session;
+  `/cast/streams/{key}/…` holds only the subtitled playlists AirPlay
+  devices fetch; a Live TV channel's stream is at `/live/streams/{key}/…`.
+  The key is random, made for one session and held with it in memory, not
+  signed with `secret.key` ([playback.md](playback.md#streams)): it ends
+  with the session, and a restart ends them all.
 - A keyed address gives only what it names, to anyone holding it, while
-  its sign-in works. It never opens anything else.
+  its key lasts: a stream's with its session, a download's for 24 hours
+  (below). It never opens anything else.
 - A converted download's file and subtitles are at
   `/downloads/{key}/…`, with a random key stored only as its SHA-256,
   a new one given at each check-in of the device's, each lasting 24
   hours. Each fetch checks again that the profile
   may see the work and the copy's library, and download; one that may not gets `not_found`
   ([playback.md](playback.md#converted-downloads)).
-- Pictures by hash are cached for a long time
-  (`Cache-Control: public, max-age=31536000, immutable` under the key);
-  a changed picture has a new hash and so a new address.
+
+**Pictures** aren't keyed: a work's, a person's, a profile's, a box set's
+or a collection's picture, or a channel's logo, is fetched with the
+session's cookie, like any other route, and an `<img>` sends it by
+itself.
+
+- A profile's picture and a channel's logo are cached for a day
+  (`private, max-age=86400`), whatever is asked, at their own size; a
+  changed profile picture has a new address (`?v=`). The rest are served
+  by hash, as below.
+- A picture asked for with its hash (`?v=`, as listings give it) is
+  cached for a long time (`Cache-Control: private, max-age=31536000,
+  immutable`); a changed picture has a new hash and so a new address. One
+  asked for without its hash, or with an old one, is checked each time
+  by its `ETag` (`private, no-cache`).
 - Pictures are served only as JPEG, PNG, WebP or GIF, resized by the
   server to the width asked for (`?width=`), from a fixed set of widths
   ([jellyfin.md](jellyfin.md#pictures)); each width at an address with the
@@ -529,8 +544,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   client ignores types it doesn't know.
 - A comment line every 30 seconds keeps proxies from closing the stream.
 
-Families of events: library and work changes, people's data (per profile,
-with `home_changed` when its rows change;
+Families of events: library and work changes, people's data (per profile;
+`home_changed` when its rows change isn't built yet,
 [catalog.md](catalog.md#rows-and-changes)), playback sessions, Live TV
 (connections, taken over, taken back), automation (`want_changed`,
 `calendar_changed`; Radarr and Sonarr progress from phase 7; requests from
@@ -907,32 +922,40 @@ none answers `404`, as a work it can't see does
 
 ## Route families
 
-Where each family is specified. Every route is in the OpenAPI document.
+Where each family is specified. Every route that's built is in the
+OpenAPI document; a family or route marked *not built* is specified but
+not served yet.
 
 | Family | Path | Spec |
 |---|---|---|
-| Server | `/server`, `/server/settings`, `/server/health`, `/server/backups`, `/server/logs`, `/server/tasks` | This page; settings with each part; health, backups and logs in [ops.md](ops.md); tasks in [overview.md](overview.md#work-and-the-scheduler) |
-| Signing in, account, profiles, sessions, apps | `/auth/…`, `/account/…`, `/profiles/…`, `/apps/…` | [accounts.md](accounts.md) |
+| Server | `/server`, `/server/settings`, `/server/setup`, `/server/backups`, `/server/logs`, `/server/history` | This page; settings with each part; first-run setup in [web.md](web.md#first-run-setup); backups and logs in [ops.md](ops.md); how long plays are kept in [ops.md](ops.md#history-and-the-dashboards-numbers) |
+| Health | `/health/live`, `/health/ready`, outside `/api/v1` | [ops.md](ops.md#health) |
+| Signing in, account, profiles, sessions, apps | `/auth/…`, `/me`, `/account/…` (its sessions, app passwords, the apps signed in and Jellyfin apps), `/profiles/…` | [accounts.md](accounts.md) |
 | Everyone's accounts, invitations | `/accounts/…`, `/invitations/…` | [accounts.md](accounts.md) |
 | Limits and labels | `/profiles/{id}/limits`, `/profiles/{id}/sees`, `/labels`, `/works/{id}/labels`, `/limits/ratings` | [accounts.md](accounts.md#limits) |
 | Quick Connect approval | `/quick-connect/…`, `/other-apps/settings` | [jellyfin.md](jellyfin.md#quick-connect), [accounts.md](accounts.md#quick-connect-approval) |
-| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search` | [catalog.md](catalog.md) |
-| Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
-| Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
-| People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
-| Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
+| Libraries, works, shows, people, search | `/libraries/…`, `/works/…`, `/shows/…`, `/people/…`, `/search`, `/folders`, `/artwork/…` | [catalog.md](catalog.md) |
+| Matching by hand | `/metadata/candidates`, `/metadata/posters/…`, `/works/{id}/match`, `/libraries/needs-match/…`, `/libraries/close-calls/…` | [scanning.md](scanning.md#needs-a-match), [web.md](web.md#a-works-page) |
+| Background work | `/libraries/background/…`, `/libraries/{id}/background/{kind}`, `/works/{id}/previews` | [scanning.md](scanning.md#background-work) |
+| Jobs | `/jobs`, `/jobs/kinds/…`, `/jobs/runs/…`, `/jobs/stats`, `/jobs/busy` | [web.md](web.md#activity), [overview.md](overview.md#work-and-the-scheduler) |
+| Activity | `/activity/sessions`, `/activity/server`, `/activity/dashboard`, `/activity/history`, `/activity/downloads`, `/activity/sending` | [web.md](web.md#activity), [ops.md](ops.md#metrics) |
+| Home and rows | `/home`, `/libraries/{id}/home`, `/rows/home`, `/libraries/{id}/rows` | This page; rows in [catalog.md](catalog.md#pinned-rows) |
+| People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/rating`, `/works/{id}/my-list`, `/my-list`, `/shows/{id}/watched`; a play's place is reported through `/playback/{id}/report` | [catalog.md](catalog.md#peoples-data) |
+| Collections, playlists | `/collections/…`, `/playlists/…`, `/rules/count` | [catalog.md](catalog.md#collections-and-playlists) |
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
-| Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
+| Playback | `/play`, `/play/ahead`, `/playback/…`, `/devices/…`, `/streams/…`; `/time` *not built* | [playback.md](playback.md) |
 | Converted downloads | `/conversions/…` (an ask names its `device` and the one it comes from, `from`: 403 `not_there` where the profile doesn't download, `not_sent` for another device when it may not start downloads from another device; the list adds every other profile's, `others`, with titles, for a profile that may manage everyone's downloads, which also cancels them; each download's `fetched_bytes`, from its device's last check-in), `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (a profile that may manage everyone's downloads, 403 `not_manager` for the rest; `GET /devices` says `may_manage`, `may_send`, and each device's `kind`, `browser` or `app` (a Jellyfin app's, with its `app` named, never a target), `may_download` and `downloads` by profile, and, for a manager, `chosen`: the profiles that download only on chosen devices, with those devices, what removing one leaves each with); a check-in covers the account's other profiles' downloads for the device too (`others`, `others_bytes`), which it reports only `on_device` (403 `not_yours`); a profile's download permissions and offline limit, `downloads`, `download_devices`, `send_downloads`, `manage_downloads` and `offline_days` in its limits, which also say whether the profile is the `main` one and `has_pin`, and list the account's `devices` a profile may be allowed (managing refused, `limits.invalid.manageWithLimits`, under any limit on what the profile sees; the main profile's `downloads` off turns downloads off for the whole account); the queue in Activity, `/activity/downloads` (`activity_downloads` on the event stream); the space for them, `conversions_budget_gb` in `/playback/settings`, with what's in use, `conversions_in_use_bytes` | [playback.md](playback.md#converted-downloads) |
-| Watching together | `/together/…` | [playback.md](playback.md#watching-together) |
+| Watching together | `/together/…`, *not built* | [playback.md](playback.md#watching-together) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
+| Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies` | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |
 | Live TV | `/live/…` | [live.md](live.md) |
-| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 8 | [automation.md](automation.md#the-api) |
+| Automation, requests | `/wanted`, `/calendar`, `/calendar/feed`, `/works/{id}/follow`; `/requests/…` from phase 8; *not built* | [automation.md](automation.md#the-api) |
 | Integrations and connections | `/integrations` (the kinds), `/connections/…` | [integrations.md](integrations.md) |
-| Moving in | `/moving-in/…` | [moving-in.md](moving-in.md) |
-| Sources and pairings | `/locations/…`, `/pairings/…` | [sources.md](sources.md), [federation.md](federation.md) |
-| Notifications | `/notifications/…` | [notifications.md](notifications.md#the-api) |
+| Moving in | `/moving-in/plex/…` | [moving-in.md](moving-in.md) |
+| Sources and pairings | `/locations/…`, `/pairings/…`, *not built* (a library's folders are `/libraries/{id}/locations/…`) | [sources.md](sources.md), [federation.md](federation.md) |
+| Notifications | `/notifications/push`; the rest of `/notifications/…` *not built* | [notifications.md](notifications.md#the-api) |
 | Events, remote | `/events`, `/remote` | This page |
+| The OpenAPI document | `/openapi.json` | [This page](#the-openapi-document) |
 
 The federation protocol between servers (`/federation/v1/…`) is a separate
 API, specified in [federation.md](federation.md), never reachable with a

@@ -777,7 +777,7 @@ time left on the end's status.
   **Box sets**. A library opens on Recommended, from the sidebar, search
   and a work's way back. Playlists uses a single list view. **Recommended** shows its server-composed
   rows, beginning with Continue Watching for a video library and followed by
-  one row per featured collection. **Library** browses all items in a grid or list, and **Collections**
+  one row per featured collection. **Library** browses all items in a grid, and **Collections**
   is one grid of the library's collection posters, A to Z, recently added
   or recently updated, with a search by name once there are more than fit
   on a screen. Selecting a poster opens its members.
@@ -1554,8 +1554,8 @@ Automation and Notifications Upkeep, with their phases.
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
 | Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles, the space for converted downloads (`conversions_budget_gb`: a number and GB or TB, 1 GB to 100 TB, decimal, kept in whole GB, 50 GB by default, with what's in use; [DESIGN.md](../DESIGN.md#downloads)) |
-| Network | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
-| Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
+| Network | Reverse proxies, first: the proxies Bosh believes, each with its last request, how this browser's request is seen, a nearby proxy to trust, adding (refusals said on the field, an address on the internet asked again) and removing (asked first when in use), for the owner alone; read-only for other administrators and when the configuration sets the list, naming where ([remote.md](remote.md#named-proxies), [DESIGN.md](../DESIGN.md#reverse-proxies); built, but the administrator's indicator's item, which waits for the indicator); away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address ([casting.md](casting.md#finding-devices)) and AirPlay pairings with Forget ([casting.md](casting.md#airplay-pairing)), built; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
+| Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting; not built yet: requiring two-step sign-in and single sign-on ([accounts.md](accounts.md#two-step-sign-in), [accounts.md](accounts.md#single-sign-on)), and home accounts ([casting.md](casting.md#who-may-cast)) |
 | Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |
 | Logs | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs)) |
@@ -1568,16 +1568,16 @@ Automation and Notifications Upkeep, with their phases.
   for the backup's passphrase, and names its action ("Replace everything
   with November 24's backup"); then the window shows the restore's steps
   until the sign-in page returns.
-- Phase 1a has Libraries and Playback whole, and of Server and Connections
-  what setup lets you skip: the server's name, language and country, its
-  time zone (any IANA zone, or the computer's, named, to follow it), and
-  TMDB's key (whether one is built in, yours with its last four
-  characters, or none, with what's missing without it). Changing the
-  language or country says what's fetched again in the background. The
-  other areas, and the rest of these two, come with their phases; an
-  area's entry joins the list with it. Until then an area shows only
-  what's built: no note of what comes in a later version, no disabled
-  stand-in for it, and its line says what it does today.
+- As built, Settings lists the twelve areas of the four groups above.
+  Of Server it has the name, language and
+  country, the time zone (any IANA zone, or the computer's, named, to
+  follow it), how long History is kept and background work's quiet hours;
+  of Connections, TMDB's key alone (whether one is built in, yours with
+  its last four characters, or none, with what's missing without it).
+  Changing the language or country says what's fetched again in the
+  background. Network and Other apps have what their rows say is built.
+  An area shows only what's built: no note of what comes later, no
+  disabled stand-in for it, and its line says what it does today.
 - Libraries has three tabs, each with its count: Libraries, Needs a match
   and Files with problems ([scanning.md](scanning.md#needs-a-match)). A
   library's card shows its scan as it runs (the stages found, read,
@@ -2119,7 +2119,7 @@ confirmed web-client session:
 
 - **Unit**: Vitest with Testing Library for components and rules (the
   device profile's corrections, the player's reports, the rule builder).
-- **End to end**: Playwright in Chrome, Firefox and WebKit, against a real
+- **End to end** (not built yet: only Vitest runs): Playwright in Chrome, Firefox and WebKit, against a real
   server started with a fixture library of short test videos, in CI on
   every change: setup, signing in (password, two-step, and, if passkeys are taken on, a
   passkey with a virtual authenticator), browsing, playing direct and converted, a step

@@ -73,8 +73,7 @@ yet), a profile's highest quality away from home and a server that converts no v
 the server (the web client's hls.js keeps it to the player), watching
 together, downloads, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
-transcoder paths), a transcoder on another computer, and the server's
-playback settings.
+transcoder paths), and a transcoder on another computer.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
 PLAY-6 (music) is in [Music](#music). Starts from Pley's playback (its
 `docs/QUALITY.md`, the Playback part of its API doc, and its transcoder,
@@ -845,7 +844,8 @@ them read before the play is asked for.
 - **One per server** in version 1; the protocol allows several later
   ([overview](overview.md#boundaries)).
 - **Added to Pley's**, each a new request in `transcoder-api`:
-  - reading by `Locator`, through the read proxy (above), from phase 1a;
+  - reading by `Locator`, through the read proxy (above), not built yet:
+    no backend needs it, as `local` gives the transcoder paths;
   - whole-file conversions written to a folder, with progress, for
     [converted downloads](#converted-downloads);
   - if DLNA is taken on, one continuous MPEG-TS stream that starts at a

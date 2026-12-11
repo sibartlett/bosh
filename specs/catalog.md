@@ -174,7 +174,7 @@ Every work has the common fields; kinds add their own:
 | `numbering` | `episode` | Its numbers in each order: aired, DVD, absolute ([Show orders](#show-orders)) |
 | `runtime` | all that play | Expected, from metadata; a copy has its own |
 | `content_rating`, `rating_country` | all | For age limits (ACC-1) |
-| `genres`, `labels` | all | Labels are the owner's, for rules and collections |
+| `genres`, `labels` | all | Labels are set by administrators, and seen only by them and an account's main profile; for limits, rules and collections ([accounts.md](accounts.md#limits)) |
 | `studios`, `networks`, `countries`, `languages` | `movie`, `show` | |
 | `status` | `show`, `podcast` | Continuing, ended, canceled |
 | `extra_type` | `extra` | |
@@ -861,8 +861,8 @@ works' posters (not yet composed by the server).
   as forgetting a cover removes only what nothing else names. A "clear
   the cache" action (none in the interface yet), a layout version bump
   and a restore all rely on this.
-- **Served as any picture**: at the collection's poster address, keyed
-  and by hash ([api.md](api.md#media-addresses)), at the widths pictures
+- **Served as any picture**: at the collection's poster address, by hash
+  ([api.md](api.md#media-addresses)), at the widths pictures
   come in. A collection's `poster` in the API is it.
 - **Made on the processor pool, when first asked for**: a listing
   records each composed cover's key and posters; the first request for
@@ -1254,10 +1254,12 @@ From Pley's rules:
 
 - Rows follow the viewer's limits and access like every listing; a row
   left empty for someone isn't shown to them.
-- A change that alters a profile's rows (progress, a new arrival, a
-  collection edited) sends `home_changed` to that profile's event stream,
-  at most once every 10 seconds, so clients fetch Home again rather than
-  polling.
+- A client fetches Home again on the events that change what it shows
+  (`work_changed` for the profile's progress and marks, `works_changed` and
+  `library_changed` for new arrivals), rather than polling. Not built yet:
+  `home_changed`, sent to a profile's event stream when a change alters
+  its rows (a collection edited among them), at most once every 10
+  seconds ([api.md](api.md#events)).
 - The Jellyfin-compatible API answers its own home screen from the same
   rows: Resume and Next Up from Continue Watching, Latest from Recently
   Added ([jellyfin.md](jellyfin.md#what-maps-to-what)).

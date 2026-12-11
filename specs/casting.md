@@ -92,9 +92,11 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   Accounts of friends elsewhere aren't home and see no devices, even while
   on the server's network; a visiting friend casts once their account is
   marked home. Where a request comes from never decides it, since proxies,
-  VPNs and Docker make that easy to get wrong. For now the server counts
-  the owner's account as the household; a change of owner (ownership
-  handed over) changes who reaches the devices at once.
+  VPNs and Docker make that easy to get wrong. Not built yet: marking an
+  account home. For now the server counts the owner's account alone as
+  the household, so another account's profiles see no devices; a change
+  of owner (ownership handed over) changes who reaches the devices at
+  once.
 - In version 1, casting is from the web client. The native apps, later,
   cast the same way with the `remote` scope.
 - A cast plays as the **caster's profile**: its limits, its progress, its
@@ -355,7 +357,8 @@ Jellyfin's apps cast by themselves, without the server's devices:
 
 ## Security
 
-- Only home profiles see and cast to the household's devices; a friend's
+- Only home profiles see and cast to the household's devices (for now,
+  the owner's account's: [Who may cast](#who-may-cast)); a friend's
   account never sees the network's devices.
 - The server talks to devices only on the local network, by the addresses
   mDNS, SSDP or an administrator gave; a device's answers are bounded and

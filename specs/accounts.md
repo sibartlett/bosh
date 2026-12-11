@@ -504,6 +504,8 @@ once they arrive.
 
 ## Single sign-on
 
+Not built yet (phase 1d).
+
 The web client can sign in through an OpenID Connect provider, as most
 homelabs run: Authentik, Authelia, Keycloak, Pocket ID, Zitadel, Kanidm
 and the like, and Tailscale's tsidp, which signs people in as their
@@ -566,6 +568,8 @@ Tailscale identity. From phase 1d.
   does.
 
 ## Two-step sign-in
+
+Not built yet (phase 1d).
 
 As Pley's:
 
@@ -827,8 +831,12 @@ session:
 No answer to a token carries a secret, a server path or another profile's
 data, with two exceptions for administrators' tokens: a Plex `manage` tool
 token sees files' paths, for Kometa's asset folders
-([plex.md](plex.md#kometa)), and an administrator's Jellyfin token lists
-every profile as a user, for Seerr's import ([jellyfin.md](jellyfin.md#seerr)).
+([plex.md](plex.md#kometa)), and a Jellyfin tool token with `activity`
+lists every profile as a user, by id, name and picture only, for tools that
+import users and for Seerr's import
+([jellyfin.md](jellyfin.md#profiles-and-users)). Neither is built yet: there
+are no tool tokens, and a Jellyfin token's `/Users` lists only its own
+profile, an administrator's included.
 
 ## Quick Connect approval
 

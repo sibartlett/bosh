@@ -72,13 +72,21 @@ name:
 
 | Path | What |
 |---|---|
-| `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api` |
-| `apps/web` | The web client |
-| `apps/…` | Native apps, from phase 6, each with its own version |
-| `packaging/` | Docker, Windows, Synology, Unraid, systemd, launchd |
-| `docs/` | Docs for people who work on it; these specs move here |
-| `user-docs/` | Docs for people who run it and watch on it |
-| `tests/` | Fixture libraries, fakes, recorded answers, benchmarks |
+| `crates/` | The server's crates ([the overview's parts](overview.md#parts)), the transcoder and `transcoder-api`; each crate's tests, fixtures, fakes and recorded answers with it |
+| `web/` | The web client |
+| `demo/` | The browser demo: the web client over a local stand-in for the API |
+| `site/` | The public website, which serves the demo |
+| `mockups/` | The design mockups ([DESIGN.md](../DESIGN.md)) and the brand |
+| `deploy/` | Docker, Synology, systemd, launchd |
+| `scripts/` | Building, packaging and the repository's own checks |
+| `tools/` | Measuring on real machines: first-impression timings, iroh's bench |
+| `bench-results/` | Results of runs on real machines, hand checks among them |
+| `specs/` | These specs |
+| `docs/` | Docs for people who work on it (the transcoder's, so far) |
+
+Not there yet: native apps (from phase 6, each with its own version),
+packaging for Windows and Unraid, and docs for people who run it and
+watch on it.
 
 **Formatting**, Bosh's own rather than Pley's "no Prettier": Prettier for
 the web client, the mockups, the scripts and the YAML, at a width of 120
@@ -162,10 +170,10 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 | Unit | Each crate's rules: decisions, matching, scoring, limits, rows | `cargo nextest run`, every change |
 | Conformance | Each role's suite (`sources_api`, `live_api`…) against every integration, and the recorded answers of the client API ([the overview's clients](overview.md#clients)) | Every change |
 | Server | A running server with a fixture library of short test files: scanning, playing direct and converted, Live TV against fakes, pairing two servers over iroh on one machine | Every change |
-| Web | Vitest, and Playwright against a running server ([web.md](web.md#testing)) | Every change to the web app or the API |
-| Other tools | Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)) | Every change to those crates, and nightly |
+| Web | Vitest; Playwright against a running server, not built yet ([web.md](web.md#testing)) | Every change to the web app or the API |
+| Other tools | Not built yet: Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates, and nightly |
 | Migrations | Upgrading from the previous release's database | Every change to the schema |
-| Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size | Nightly, and before a release; a slip of more than 10% fails |
+| Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size; not built yet (`tools/first-impression` times a real server by hand) | Nightly, and before a release; a slip of more than 10% fails |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
 
 - Parsers of what comes from outside are fuzzed in their unit tests: the
