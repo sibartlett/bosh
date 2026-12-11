@@ -11,9 +11,9 @@ import { previewColumns, previewRows, previewSet, videoFile } from "./media-form
 import { demoLogs } from "./logs";
 import { liveApi } from "./live";
 import { demoRecordings } from "./recordings";
-import { playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
+import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
-import { json } from "./respond";
+import { badRequest, json } from "./respond";
 import { load, save, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
@@ -28,7 +28,6 @@ const unavailable = () =>
 const themes: readonly string[] = ["bosh", "tide", "plum", "cocoa", "slate"] satisfies Schema["ThemeName"][];
 const fontSets: readonly string[] = ["bosh", "plain", "clear", "marquee"] satisfies Schema["FontSetName"][];
 const sizes: readonly string[] = ["standard", "larger"] satisfies Schema["TextSizeName"][];
-const badRequest = (message: string) => json({ code: "bad_request", message }, { status: 400 });
 const subtitleSettings: readonly string[] = ["off", "foreign", "always"] satisfies Schema["SubtitlesName"][];
 const forbidden = (reason: string) =>
   json({ code: "forbidden", message: "Only the profile itself chooses this.", details: { reason } }, { status: 403 });
@@ -215,6 +214,15 @@ export function createTransport(
     return { undo: token };
   };
 
+  /** A request's JSON object body (none reads as `{}`), or the answer refusing it. */
+  async function readObject(request: Request): Promise<Record<string, unknown> | Response> {
+    const viewer = profile;
+    const body: unknown = request.body ? await request.json().catch(() => undefined) : {};
+    // The profile was switched while the body was read: the request was meant for the one before.
+    if (profile !== viewer) return unavailable();
+    return isObject(body) ? body : badRequest("The body isn't a JSON object.");
+  }
+
   return async (input, init) => {
     const request = input instanceof Request && !init ? input : new Request(input, init);
     const url = new URL(request.url);
@@ -236,10 +244,8 @@ export function createTransport(
     const list = playlistPath.exec(path);
     const queue = queuePath.exec(path);
     if (list || queue) {
-      const viewer = profile;
-      const body: unknown = request.body ? await request.json().catch(() => undefined) : {};
-      if (profile !== viewer) return unavailable();
-      if (!isObject(body)) return badRequest("The body isn't a JSON object.");
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
       if (list) {
         const answer = playlistRequest(list, method, url.searchParams, body, lists(), data, () => save(state, profile));
         if (answer) return answer;
@@ -255,24 +261,10 @@ export function createTransport(
         if (method === "GET" && !queue[2]) return json(queueView(found, autoplaying()));
         if (session === "demo-activity-session") return unavailable();
         if (method === "POST" && queue[2] === "playlist" && !queue[3]) {
-          const all = lists();
-          let title = "Up next";
-          for (let n = 2; all.some((list) => list.title.toLowerCase() === title.toLowerCase()); n++)
-            title = `Up next ${n}`;
-          return (
-            playlistRequest(
-              playlistPath.exec("/api/v1/playlists")!,
-              method,
-              url.searchParams,
-              { title: body.title ?? title, works: found.next.map(({ work }) => work) },
-              all,
-              data,
-              () => save(state, profile),
-            ) ?? unavailable()
-          );
+          const works = found.next.map(({ work }) => work);
+          return createPlaylist(lists(), body.title, works, data, () => save(state, profile));
         }
-        found.autoplay = autoplaying();
-        const answer = changeQueue(found, queue, method, body, queueEntry);
+        const answer = changeQueue(found, queue, method, body, autoplaying(), queueEntry);
         if (answer) return answer;
       }
     }
@@ -302,11 +294,9 @@ export function createTransport(
       return json(started);
     }
     if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+\/limits$/.test(path)) {
-      const viewer = profile;
-      const body: unknown = await request.json().catch(() => undefined);
-      if (profile !== viewer) return unavailable();
-      if (!isObject(body)) return badRequest("The body isn't a JSON object.");
-      return changeAge(path, viewer, body) ?? unavailable();
+      const body = await readObject(request);
+      if (body instanceof Response) return body;
+      return changeAge(path, profile, body) ?? unavailable();
     }
     const profilePath = /^\/api\/v1\/profiles\/([^/]+)$/.exec(path);
     if (method === "PATCH" && profilePath) {

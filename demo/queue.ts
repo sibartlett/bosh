@@ -1,10 +1,16 @@
 import type { components } from "../web/src/schema";
-import { json } from "./respond";
+import { badRequest, json } from "./respond";
 
 type Schema = components["schemas"];
 export type DemoQueue = Schema["QueueAnswer"];
 
 export const queuePath = /^\/api\/v1\/playback\/([^/]+)\/queue(?:\/([^/]+)(\/move)?)?$/;
+
+/** Moves the item at `at` to just after the one at `after` (-1: to the front). */
+export function moveAfter<T>(items: T[], at: number, after: number) {
+  const [moved] = items.splice(at, 1);
+  items.splice(after + Number(after < at), 0, moved!);
+}
 
 export function queueView(queue: DemoQueue, autoplay: boolean): DemoQueue {
   const source = queue.source && { ...queue.source, next: queue.source.next.slice(0, 3) };
@@ -16,10 +22,11 @@ export function changeQueue(
   match: RegExpExecArray,
   method: string,
   body: Record<string, unknown>,
+  autoplay: boolean,
   makeEntry: (work: string) => Schema["EntryAnswer"] | null,
 ): Response | undefined {
   const [, , id, move] = match;
-  const bad = () => json({ code: "bad_request", message: "Choose a title or position in the queue." }, { status: 400 });
+  const bad = () => badRequest("Choose a title or position in the queue.");
   if (method === "POST" && !id) {
     if (!Array.isArray(body.works) || body.works.length > 100 || !body.works.every((work) => typeof work === "string"))
       return bad();
@@ -37,13 +44,12 @@ export function changeQueue(
     const at = queue.next.findIndex((entry) => entry.id === id);
     if (at < 0) return bad();
     if (move) {
-      if (body.after === id) return json(queueView(queue, queue.autoplay));
+      if (body.after === id) return json(queueView(queue, autoplay));
       const after = queue.next.findIndex((entry) => entry.id === body.after);
       if (after < 0 && body.after !== null) return bad();
-      const [moved] = queue.next.splice(at, 1);
-      queue.next.splice(after + Number(after < at), 0, moved!);
+      moveAfter(queue.next, at, after);
     } else queue.next.splice(at, 1);
   }
   queue.version++;
-  return json(queueView(queue, queue.autoplay));
+  return json(queueView(queue, autoplay));
 }

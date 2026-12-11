@@ -1,3 +1,4 @@
+import { sha256 } from "../../web/src/downloads/chunks";
 import { noteLastHere } from "../../web/src/downloads/device";
 import { ART, SHOW_ART, chunkName, keep, writeFile, type Kept } from "../../web/src/downloads/kept";
 
@@ -17,8 +18,7 @@ export async function seedDownloads(episodes: Episode[], artwork: { lastTrain: s
   const [still, poster] = await Promise.all([readMedia(artwork.lastTrain), readMedia(artwork.lastTrainPoster)]);
   for (const episode of episodes) {
     const media = await readMedia(`/capture-media/${episode.work}.mp4`);
-    const digest = await crypto.subtle.digest("SHA-256", await media.arrayBuffer());
-    const sha = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const sha = await sha256(await media.arrayBuffer());
     await writeFile(episode.id, chunkName(0), media);
     await writeFile(episode.id, ART, still);
     await writeFile(episode.id, SHOW_ART, poster);

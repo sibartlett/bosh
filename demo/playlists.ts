@@ -3,7 +3,8 @@ import { newUuid } from "../web/src/profile";
 import type { catalog } from "./catalog";
 import { day } from "./clock";
 import films from "./media.json";
-import { json } from "./respond";
+import { moveAfter } from "./queue";
+import { badRequest as bad, json, noContent as empty, notFound } from "./respond";
 import type { State } from "./state";
 
 type Schema = components["schemas"];
@@ -45,9 +46,11 @@ function playlistView(list: DemoPlaylist, data: ReturnType<typeof catalog>): Sch
 }
 
 export const playlistPath = /^\/api\/v1\/playlists(?:\/([^/]+)(\/entries(?:\/([^/]+)(\/position)?)?)?)?$/;
-const bad = (message: string) => json({ code: "bad_request", message }, { status: 400 });
-const missing = () => json({ code: "not_found", message: "There’s no such playlist or entry." }, { status: 404 });
-const empty = () => new Response(null, { status: 204 });
+const missing = () => notFound("There’s no such playlist or entry.");
+const nameRefused = "Choose a unique playlist name of up to 200 characters.";
+
+const nameTaken = (lists: DemoPlaylist[], title: string, except?: DemoPlaylist) =>
+  lists.some((item) => item !== except && item.title.toLowerCase() === title.toLowerCase());
 
 function entriesOf(works: unknown, data: ReturnType<typeof catalog>): Entry[] | null {
   if (!Array.isArray(works) || works.length > 1000 || !works.every((w) => typeof w === "string" && data.detail(w)))
@@ -93,25 +96,14 @@ export function playlistRequest(
 
   if ((!list && method === "POST") || (list && !entries && method === "PATCH")) {
     const title = typeof body.title === "string" ? body.title.trim() : (list?.title ?? "");
-    if (
-      !title ||
-      title.length > 200 ||
-      lists.some((item) => item !== list && item.title.toLowerCase() === title.toLowerCase())
-    )
-      return bad("Choose a unique playlist name of up to 200 characters.");
+    if (!title || title.length > 200 || nameTaken(lists, title, list)) return bad(nameRefused);
     if (list) {
       list.title = title;
       list.updated = Date.now();
       save();
       return json(view(list));
     }
-    const added = entriesOf(body.works ?? [], data);
-    if (!added) return bad("Choose titles you can see.");
-    const now = Date.now();
-    const made = { id: newUuid(), title, entries: added, created: now, updated: now };
-    lists.push(made);
-    save();
-    return json(view(made), { status: 201 });
+    return createPlaylist(lists, title, body.works ?? [], data, save);
   }
 
   if (!list) return;
@@ -145,10 +137,32 @@ export function playlistRequest(
     if (body.after === entry) return empty();
     const after = list.entries.findIndex((item) => item.id === body.after);
     if (after < 0 && body.index !== 0) return bad("Choose a position in this playlist.");
-    const [moved] = list.entries.splice(at, 1);
-    list.entries.splice(after + Number(after < at), 0, moved!);
+    moveAfter(list.entries, at, after);
   } else return;
   list.updated = Date.now();
   save();
   return empty();
+}
+
+/**
+ * Adds a playlist of `works`, named `title`, or "Up next" (then "Up next 2", …) when no title is given, as when a
+ * queue is saved.
+ */
+export function createPlaylist(
+  lists: DemoPlaylist[],
+  title: unknown,
+  works: unknown,
+  data: ReturnType<typeof catalog>,
+  save: () => void,
+): Response {
+  let name = title == null ? "Up next" : typeof title === "string" ? title.trim() : "";
+  if (title == null) for (let n = 2; nameTaken(lists, name); n++) name = `Up next ${n}`;
+  if (!name || name.length > 200 || nameTaken(lists, name)) return bad(nameRefused);
+  const added = entriesOf(works, data);
+  if (!added) return bad("Choose titles you can see.");
+  const now = Date.now();
+  const made = { id: newUuid(), title: name, entries: added, created: now, updated: now };
+  lists.push(made);
+  save();
+  return json(playlistView(made, data), { status: 201 });
 }
