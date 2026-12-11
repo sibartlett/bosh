@@ -531,7 +531,7 @@ async fn a_season_and_a_show_are_marked_with_undo() {
     let left_out = s.put("sam", &uri, json!({ "watched": false, "restore": forged })).await;
     assert_eq!(left_out["episodes"], json!([]), "{left_out}");
     let unreadable = s.send("sam", Method::PUT, &uri, Some(json!({ "watched": false, "restore": "nope" }))).await;
-    assert_eq!(unreadable.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(unreadable.status(), StatusCode::UNPROCESSABLE_ENTITY);
     // A mark needs to say which.
     let neither = s.send("sam", Method::PUT, &uri, Some(json!({}))).await;
     assert_eq!(neither.status(), StatusCode::BAD_REQUEST);
@@ -564,7 +564,7 @@ async fn a_double_episode_is_marked_as_one() {
                 Some(json!({ "watched": false, "restore": restore })),
             )
             .await;
-        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{restore}");
+        assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY, "{restore}");
     }
 
     // Undo puts back neither once either has changed since.

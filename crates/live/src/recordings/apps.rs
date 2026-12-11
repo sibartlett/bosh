@@ -212,7 +212,7 @@ impl Recordings {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
-        let ids = super::ids_json(works);
+        let ids = catalog::ids_json(works);
         let found = sqlx::query_scalar!(
             r#"SELECT DISTINCT work_id AS "work!: Uuid" FROM live_recordings
                WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND state = 'recorded'
@@ -232,7 +232,7 @@ impl Recordings {
     /// counts as taken off: it won't record more, and replacing its rule
     /// leaves its row to its task ([`Recordings::add_rule_replacing`]).
     pub async fn taken_off(&self, asker: &Asker, rules: &[Uuid]) -> Result<Vec<Uuid>, LiveError> {
-        let ids = super::ids_json(rules);
+        let ids = catalog::ids_json(rules);
         Ok(sqlx::query_scalar!(
             r#"SELECT l.id AS "id: Uuid" FROM live_rules l
                WHERE l.id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR l.profile_id = ?3)
@@ -254,7 +254,7 @@ impl Recordings {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = super::ids_json(ids);
+        let ids = catalog::ids_json(ids);
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", categories FROM live_recordings
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR profile_id = ?3)"#,

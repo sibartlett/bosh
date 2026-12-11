@@ -2166,7 +2166,7 @@ async fn limits_changed_while_a_play_starts_end_it() {
     s.play(sam_on(TV), plays_it_all()).await.unwrap();
     // The request's limits let it through, read before they changed: no
     // library now.
-    *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
+    *now.0.lock().unwrap() = Ok(catalog::Access::nothing());
     let refused = s.play(sam_on(PHONE), plays_it_all()).await;
     assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
     assert_eq!(s.playback.sessions(), 1, "the one that started before, on the TV");
@@ -2175,7 +2175,7 @@ async fn limits_changed_while_a_play_starts_end_it() {
     let unread = s.play(sam_on(PHONE), plays_it_all()).await;
     assert!(matches!(unread, Err(PlayError::Unavailable(Unplayable::LimitsUnreadable))), "its own reason: {unread:?}");
     // Refused, the device's own session plays on.
-    *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
+    *now.0.lock().unwrap() = Ok(catalog::Access::nothing());
     assert!(matches!(s.play(sam_on(TV), plays_it_all()).await, Err(PlayError::NotFound)));
     assert_eq!(s.playback.sessions(), 1, "the TV's, left alone");
 }
@@ -2237,7 +2237,7 @@ async fn changing_as_it_starts(then: catalog::Access) -> (Setup, Arc<ChangingAsI
 
 #[tokio::test]
 async fn limits_changed_just_before_a_session_is_held_leave_the_devices_playing() {
-    let (s, limits) = changing_as_it_starts(catalog::Access::new(Some(Vec::new()), Vec::new())).await;
+    let (s, limits) = changing_as_it_starts(catalog::Access::nothing()).await;
     let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
     // Played again on the TV, its limits change once both reads passed:
     // read again, they refuse it before the TV's session is ended.
@@ -2256,7 +2256,7 @@ async fn a_stream_its_limits_refuse_before_its_held_has_its_jobs_ended() {
         playback: std::sync::OnceLock::new(),
         reads: std::sync::atomic::AtomicUsize::new(0),
         before: 2,
-        then: std::sync::Mutex::new(catalog::Access::new(Some(Vec::new()), Vec::new())),
+        then: std::sync::Mutex::new(catalog::Access::nothing()),
         change: playback::LimitsChange::Everything,
     });
     let _ = limits.playback.set(s.playback.clone());
@@ -2288,7 +2288,7 @@ async fn limits_changed_just_before_a_session_is_held_that_still_let_it_play() {
 
 #[tokio::test]
 async fn a_change_that_cant_touch_the_play_doesnt_have_its_limits_read_again() {
-    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    let none = catalog::Access::nothing();
     for change in [
         playback::LimitsChange::Profiles(vec![Uuid::from_u128(2)]),
         playback::LimitsChange::Libraries(vec![Uuid::from_u128(77)]),
@@ -2338,7 +2338,7 @@ async fn a_play_waits_for_limits_being_saved_and_reads_them_as_saved() {
     let saving = s.playback.limits_changing(playback::LimitsChange::Profiles(vec![SAM]));
     let (refused, ()) = tokio::join!(s.play(sam_on(TV), plays_it_all()), async {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
+        *now.0.lock().unwrap() = Ok(catalog::Access::nothing());
         drop(saving);
     });
     assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
@@ -2401,7 +2401,7 @@ async fn a_copy_its_limits_no_longer_reach_gives_way_to_one_they_do() {
 
     // With none they reach, it's refused as a work that isn't there.
     limits.reads.store(0, std::sync::atomic::Ordering::SeqCst);
-    *limits.then.lock().unwrap() = catalog::Access::new(Some(Vec::new()), Vec::new());
+    *limits.then.lock().unwrap() = catalog::Access::nothing();
     assert!(matches!(s.play(sam_on(PHONE), plays_it_all()).await, Err(PlayError::NotFound)));
 }
 
@@ -2482,7 +2482,7 @@ async fn a_file_being_sent_stops_once_limits_end_its_session() {
     // One being sent as limits end the session stops short, with an error.
     let body = futures_util::stream::pending::<Result<bytes::Bytes, std::io::Error>>();
     let sending = tokio::spawn(cut.guard(body).try_collect::<Vec<bytes::Bytes>>());
-    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    let none = catalog::Access::nothing();
     assert_eq!(s.playback.end_unseen(SAM, &none).await, 1);
     let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
     assert!(ended.is_err(), "cut off");
@@ -2499,7 +2499,7 @@ async fn a_file_of_a_session_ended_already_stops_too() {
     s.playback.discard(SAM, played.session).await;
     let sending = tokio::spawn(cut.guard(futures_util::stream::pending()).try_collect::<Vec<bytes::Bytes>>());
     assert_eq!(s.playback.profiles_to_check(), [SAM], "checked as limits change, though none plays");
-    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    let none = catalog::Access::nothing();
     assert_eq!(s.playback.end_unseen(SAM, &none).await, 0, "none to end");
     assert!(s.playback.profiles_to_check().is_empty(), "nothing more to stop");
     let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
@@ -2523,7 +2523,7 @@ async fn a_file_still_being_sent_once_its_session_is_forgotten_can_still_be_cut_
     // Limits that still reach it leave it be.
     assert_eq!(s.playback.end_unseen(SAM, &catalog::Access::new(None, Vec::new())).await, 0);
     assert_eq!(s.playback.profiles_to_check(), [SAM]);
-    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    let none = catalog::Access::nothing();
     assert_eq!(s.playback.end_unseen(SAM, &none).await, 0, "none to end");
     let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
     assert!(ended.is_err(), "cut off");

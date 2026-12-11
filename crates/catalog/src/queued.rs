@@ -6,7 +6,7 @@
 
 use uuid::Uuid;
 
-use crate::played::as_json;
+use crate::ids_json;
 use crate::{Access, Catalog, CatalogError};
 
 /// Titles read in one look at most: the queue's own limits are lower.
@@ -75,7 +75,7 @@ impl Catalog {
         if wanted.is_empty() {
             return Ok(Vec::new());
         }
-        let ids = as_json(&wanted);
+        let ids = ids_json(&wanted);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.extra_type, w.date, w."index" AS "number?: i64",

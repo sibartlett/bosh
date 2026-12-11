@@ -21,7 +21,8 @@ use std::collections::HashMap;
 
 use uuid::Uuid;
 
-use crate::played::{Resume, as_json};
+use crate::ids_json;
+use crate::played::Resume;
 use crate::{Access, Catalog, CatalogError, ShowCounts, WorkAccess};
 
 /// Shows looked at for Continue Watching at a time, for each card it
@@ -380,7 +381,7 @@ impl Catalog {
         }
         let today = self.context.now_ms() / 1000;
         let ids: Vec<Uuid> = profiles.iter().map(|(p, _)| *p).collect();
-        let wanted = as_json(&ids);
+        let wanted = ids_json(&ids);
         let mut read = self.db.read().begin().await?;
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid", w.parent_id AS "season_id!: Uuid", s."index" AS "season!: i64",
@@ -700,7 +701,7 @@ impl Catalog {
     /// The works of `episodes` that play together with each: a double
     /// episode's other half, by its file.
     pub async fn played_with(&self, episodes: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, CatalogError> {
-        let wanted = as_json(episodes);
+        let wanted = ids_json(episodes);
         let rows = sqlx::query!(
             r#"SELECT DISTINCT a.work_id AS "work!: Uuid", b.work_id AS "with!: Uuid"
                FROM copies a JOIN copies b ON b.id <> a.id

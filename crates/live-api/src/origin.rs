@@ -7,7 +7,7 @@ use integrations::{Config, Secrets};
 use serde::Deserialize;
 use url::Url;
 
-use crate::local_file;
+use crate::{ADDRESS_AT_MOST, local_file};
 
 /// The secret that holds a playlist's or a guide's address.
 pub const ADDRESS: &str = "address";
@@ -30,10 +30,16 @@ struct Settings {
     file: Option<String>,
 }
 
-/// A web address: http or https, with a host. Never a file, nor a share.
+/// A web address: http or https, with a host, of at most
+/// [`ADDRESS_AT_MOST`] bytes. Never a file, nor a share.
 pub fn web_address(text: &str) -> Option<Url> {
-    let url = Url::parse(text.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then_some(url)
+    let text = text.trim();
+    if text.len() > ADDRESS_AT_MOST {
+        return None;
+    }
+    let url = Url::parse(text).ok()?;
+    (matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.as_str().len() <= ADDRESS_AT_MOST)
+        .then_some(url)
 }
 
 /// Where a connection's playlist or guide is read from, from its settings:
@@ -59,5 +65,15 @@ mod tests {
         let config = Config::new([(FILE.to_owned(), serde_json::json!(" /guides/tv.xml "))].into_iter().collect());
         let settings: Settings = config.parse().expect("settings");
         assert_eq!(settings.file.as_deref(), Some(" /guides/tv.xml "));
+    }
+
+    #[test]
+    fn a_web_address_is_http_with_a_host_and_not_too_long() {
+        assert!(web_address(" https://tv.example/list.m3u ").is_some());
+        assert!(web_address("file:///etc/passwd").is_none());
+        assert!(web_address("smb://nas/tv.m3u").is_none());
+        let long = |n: usize| format!("https://tv.example/{}", "a".repeat(n - "https://tv.example/".len()));
+        assert!(web_address(&long(ADDRESS_AT_MOST)).is_some());
+        assert!(web_address(&long(ADDRESS_AT_MOST + 1)).is_none());
     }
 }

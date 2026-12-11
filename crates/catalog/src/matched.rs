@@ -675,8 +675,7 @@ impl Catalog {
     /// What listings show of `works` beyond their summaries, by id; a work
     /// not there (merged away meanwhile) is left out.
     pub async fn work_facts(&self, works: &[Uuid]) -> Result<HashMap<Uuid, WorkFacts>, CatalogError> {
-        // The ids as a JSON array of hex, for one query for all of them.
-        let wanted = Value::Array(works.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let wanted = crate::ids_json(works);
         let mut read = self.db.read().begin().await?;
         let mut facts: HashMap<Uuid, WorkFacts> = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", origin, original_title, summary, content_rating, rating_country, date FROM works

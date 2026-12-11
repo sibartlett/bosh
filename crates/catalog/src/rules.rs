@@ -28,7 +28,7 @@ use i18n::Text;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::played::as_json;
+use crate::ids_json;
 use crate::{Access, Catalog, CatalogError, Queried, WorksAfter, WorksQuery, WorksSort};
 
 /// The version rules are written in.
@@ -1114,7 +1114,7 @@ impl Evaluation<'_> {
 
     async fn universe(&mut self) -> Result<&HashSet<Uuid>, CatalogError> {
         if self.universe.is_none() {
-            let scope = self.scope.libraries().map(|l| as_json(&l));
+            let scope = self.scope.libraries().map(|l| ids_json(&l));
             let ids = sqlx::query_scalar!(
                 r#"SELECT w.id AS "id!: Uuid" FROM works w
                    WHERE w.kind = ?1
@@ -1354,7 +1354,7 @@ impl Evaluation<'_> {
     async fn texts(&self, field: &str) -> Result<Vec<(Uuid, Vec<String>)>, CatalogError> {
         let db = self.catalog.db.read();
         // A show's episodes count only where the rule looks.
-        let scope = self.scope.libraries().map(|l| as_json(&l));
+        let scope = self.scope.libraries().map(|l| ids_json(&l));
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let today = self.catalog.context.now_ms() / 1000;
         let rows = sqlx::query!(
@@ -1459,7 +1459,7 @@ watch AS MATERIALIZED (
         let db = self.catalog.db.read();
         let (libraries, rules) = (self.access.libraries_json(), self.access.rules_json());
         let today = self.catalog.context.now_ms() / 1000;
-        let scope = self.scope.libraries().map(|l| as_json(&l));
+        let scope = self.scope.libraries().map(|l| ids_json(&l));
         let rows = sqlx::query!(
             r#"WITH watch_shows AS MATERIALIZED (
                  -- The shows in the rule's scope, when it reads their watch state.

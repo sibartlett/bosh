@@ -173,12 +173,7 @@ impl CatalogSees {
         let Some(seer) = &self.seer else { return limits::Effective::none() };
         seer.effective(profile, false).await.unwrap_or_else(|err| {
             tracing::warn!("casting can't read a profile's limits: {err}");
-            limits::Effective {
-                access: catalog::Access::new(Some(Vec::new()), Vec::new()),
-                playing: limits::Playing { streams: 0, conversion: false, downloads: false, offline_days: None },
-                live: limits::LiveAccess { watch: false, groups: Some(Vec::new()), record: false },
-                downloading: limits::Downloading { devices: Some(Vec::new()), send: false, manage: false },
-            }
+            limits::Effective::closed()
         })
     }
 }
@@ -192,14 +187,7 @@ impl Sees for CatalogSees {
     }
 
     fn play_limits<'a>(&'a self, profile: Uuid) -> Pin<Box<dyn Future<Output = PlayLimits> + Send + 'a>> {
-        Box::pin(async move {
-            let effective = self.effective(profile).await;
-            PlayLimits {
-                access: effective.access,
-                streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
-                conversion: effective.playing.conversion,
-            }
-        })
+        Box::pin(async move { self.effective(profile).await.into() })
     }
 }
 

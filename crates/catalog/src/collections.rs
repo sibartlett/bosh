@@ -617,7 +617,7 @@ impl Catalog {
             return Err(invalid("collections", "catalog.collections.rowTwice"));
         }
         let mut tx = self.db.write().await?;
-        let ids = crate::played::as_json(collections);
+        let ids = crate::ids_json(collections);
         let library = match place {
             RowPlace::Home => None,
             RowPlace::Library(id) => Some(id),
@@ -1053,7 +1053,7 @@ impl Catalog {
         if kind != "manual" {
             return Err(invalid("works", "catalog.collections.notManual"));
         }
-        let ids = crate::played::as_json(works);
+        let ids = crate::ids_json(works);
         let removed = sqlx::query!(
             "DELETE FROM collection_works WHERE collection_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
             id,
@@ -1336,7 +1336,7 @@ impl Catalog {
         ids: &[Uuid],
         library: Option<Uuid>,
     ) -> Result<Vec<Uuid>, CatalogError> {
-        let wanted = crate::played::as_json(ids);
+        let wanted = crate::ids_json(ids);
         let libraries = access.libraries_json();
         Ok(sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM collections
@@ -1485,7 +1485,7 @@ async fn add_works(tx: &mut Tx, id: Uuid, library: Uuid, works: &[Uuid]) -> Resu
     if usize::try_from(held).unwrap_or(usize::MAX).saturating_add(works.len()) > COLLECTION_WORKS_AT_MOST {
         return Err(invalid("works", "catalog.collections.tooManyWorks"));
     }
-    let ids = crate::played::as_json(works);
+    let ids = crate::ids_json(works);
     let fit: Vec<Uuid> = sqlx::query_scalar!(
         r#"SELECT w.id AS "id!: Uuid" FROM works w
            WHERE w.id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')

@@ -69,8 +69,8 @@ pub(crate) struct WatchedState {
     request_body = WatchedChange,
     responses(
         (status = 200, description = "Marked", body = WatchedState),
-        (status = 400, description = "The body isn't a mark, or its `restore` can't be read", body = ApiError),
-        (status = 422, description = "The `restore` is out of date (the mark has changed since) or out of bounds", body = ApiError),
+        (status = 400, description = "The body isn't a mark", body = ApiError),
+        (status = 422, description = "The `restore` can't be read, is out of date (the mark has changed since) or is out of bounds", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such work", body = ApiError),
     ),
@@ -112,9 +112,7 @@ pub(crate) async fn mark(
             Some((mark, after, changes)) if mark.watched == request.watched => {
                 Mark::Restore { mark, after, changes: changes.unwrap_or(-1) }
             }
-            _ => {
-                return ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
-            }
+            _ => return undo_unreadable(),
         },
     };
     let marked = match catalog.mark_watched(viewer.profile, work, mark).await {
@@ -131,7 +129,6 @@ pub(crate) async fn mark(
 /// once any of their marks has changed since, as a single work's is.
 async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], request: &WatchedChange) -> Response {
     let together: Vec<Uuid> = std::iter::once(work).chain(with.iter().copied()).collect();
-    let unreadable = || ApiError::new(ErrorCode::BadRequest, "catalog.invalid.undoUnreadable").into_response();
     let marks: Vec<(Uuid, Mark)> = match request.restore.as_deref() {
         None => {
             let mark = if request.watched { Mark::Watched } else { Mark::Unwatched };
@@ -142,7 +139,7 @@ async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], r
             Some((mark, after, changes)) if mark.watched == request.watched => {
                 vec![(work, Mark::Restore { mark, after, changes: changes.unwrap_or(-1) })]
             }
-            _ => return unreadable(),
+            _ => return undo_unreadable(),
         },
         Some(token) => {
             let names_it = |marks: &Vec<(Uuid, Mark)>| {
@@ -151,7 +148,7 @@ async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], r
                 })
             };
             let Some(marks) = crate::show_marks::from_token(token).filter(names_it) else {
-                return unreadable();
+                return undo_unreadable();
             };
             // Only the works marked together.
             marks.into_iter().filter(|(w, _)| together.contains(w)).collect()
@@ -256,6 +253,12 @@ pub(crate) async fn hide(
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),
     }
+}
+
+/// An Undo that can't be read, or doesn't name the mark it would put
+/// back: refused as the catalog refuses one (422), as a value it can't use.
+pub(crate) fn undo_unreadable() -> Response {
+    ApiError::invalid("restore", "catalog.invalid.undoUnreadable").into_response()
 }
 
 /// The marks before and after a change, and how many times the mark had

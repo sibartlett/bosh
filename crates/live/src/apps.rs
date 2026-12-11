@@ -346,12 +346,6 @@ fn start_windows(query: &ProgramQuery, now: i64) -> Vec<Option<i64>> {
     windows
 }
 
-/// Ids as SQLite's `hex()` writes them, as JSON, for `json_each`.
-fn hex_json(ids: &[Uuid]) -> String {
-    let hex: Vec<String> = ids.iter().map(|g| g.simple().to_string().to_uppercase()).collect();
-    serde_json::to_string(&hex).unwrap_or_else(|_| "[]".into())
-}
-
 fn patterns_json(patterns: &[&str]) -> String {
     serde_json::to_string(patterns).unwrap_or_else(|_| "[]".into())
 }
@@ -377,11 +371,15 @@ impl Live {
     /// Group order, its Favorites first where asked.
     pub async fn app_channels(&self, seeing: &Seeing, query: &AppChannelQuery) -> Result<AppChannelPage, LiveError> {
         let groups = seeing.groups_json();
-        let kinds =
-            if query.kinds.is_empty() { None } else { Some(hex_json(&self.groups_of_kinds(&query.kinds).await?)) };
+        let kinds = if query.kinds.is_empty() {
+            None
+        } else {
+            Some(catalog::ids_json(&self.groups_of_kinds(&query.kinds).await?))
+        };
         // Chosen only: Favorites, and the groups the web client starts on
         // (its pins of groups it still sees, else the start-here groups).
-        let chosen = if query.chosen_only { Some(hex_json(&self.start_for(seeing).await?.groups)) } else { None };
+        let chosen =
+            if query.chosen_only { Some(catalog::ids_json(&self.start_for(seeing).await?.groups)) } else { None };
         let (favorites, first) = (query.favorites, query.favorites_first);
         let limit = i64_of(query.limit.clamp(1, APP_CHANNELS_AT_MOST));
         let offset = i64_of(query.offset);
@@ -394,12 +392,12 @@ impl Live {
                           AS "favorite!: bool"
                FROM live_channels c
                WHERE c.shown = 1
-                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))
-                 AND (?3 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?3)))
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
+                 AND (?3 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?3)))
                  AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
-                      OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))
+                      OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))
                  AND (?9 IS NULL OR instr(IFNULL(c.search_name, lower(c.name)), ?9) > 0 OR c.number = ?9)
                ORDER BY CASE WHEN ?6 = 1
                              AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
@@ -420,12 +418,12 @@ impl Live {
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM live_channels c
                WHERE c.shown = 1
-                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))
-                 AND (?3 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?3)))
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
+                 AND (?3 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?3)))
                  AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
-                      OR hex(c.group_id) IN (SELECT value FROM json_each(?5)))
+                      OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))
                  AND (?6 IS NULL OR instr(IFNULL(c.search_name, lower(c.name)), ?6) > 0 OR c.number = ?6)"#,
             seeing.profile,
             groups,
@@ -507,7 +505,7 @@ impl Live {
         if channels.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = hex_json(channels);
+        let ids = catalog::ids_json(channels);
         let rows = sqlx::query!(
             r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
                           AS "channel_name!: String", c.number AS channel_number,
@@ -559,7 +557,7 @@ impl Live {
         if channels.is_empty() {
             return Ok(AppProgramPage { items: Vec::new(), total: 0 });
         }
-        let ids = hex_json(&channels);
+        let ids = catalog::ids_json(&channels);
         let groups = seeing.groups_json();
         let now = self.now();
         let (airing, aired) = (query.airing, query.aired);
@@ -586,7 +584,7 @@ impl Live {
                JOIN live_channels c ON c.id = unhex(j.value)
                JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.shown = 1
-                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)
                  AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)
                  AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)
@@ -647,7 +645,7 @@ impl Live {
                JOIN live_channels c ON c.id = unhex(j.value)
                JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
                WHERE c.shown = 1
-                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))
+                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))
                  AND (?3 IS NULL OR p.start >= ?3) AND (?4 IS NULL OR p.start <= ?4)
                  AND (?5 IS NULL OR p.stop >= ?5) AND (?6 IS NULL OR p.stop <= ?6)
                  AND (?7 IS NULL OR (p.start <= ?8 AND p.stop > ?8) = ?7)

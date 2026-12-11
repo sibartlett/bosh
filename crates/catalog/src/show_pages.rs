@@ -294,7 +294,7 @@ impl Catalog {
     /// How many seasons each of `shows` has, specials aside, for their
     /// cards.
     pub async fn season_counts(&self, shows: &[Uuid]) -> Result<HashMap<Uuid, i64>, CatalogError> {
-        let wanted = crate::played::as_json(shows);
+        let wanted = crate::ids_json(shows);
         Ok(sqlx::query!(
             r#"SELECT s.parent_id AS "show!: Uuid", COUNT(*) AS "seasons!: i64" FROM works s
                WHERE s.parent_id IN (SELECT unhex(value) FROM json_each(?1)) AND s.kind = 'season' AND s."index" > 0
@@ -317,7 +317,7 @@ impl Catalog {
         access: &Access,
         episodes: &[Uuid],
     ) -> Result<HashMap<Uuid, EpisodePlace>, CatalogError> {
-        let wanted = crate::played::as_json(episodes);
+        let wanted = crate::ids_json(episodes);
         let rules = access.rules_json();
         Ok(sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", sh.id AS "show!: Uuid", sh.title AS show_title,

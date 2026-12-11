@@ -145,8 +145,7 @@ impl Catalog {
         // The longest wait, and a day for the clock's corrections.
         let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let limit = i64::from(limit);
-        // The ids as a JSON array of hex, for one query for all of them.
-        let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let except = crate::ids_json(except);
         let hosts = host_patterns(hosts);
         // The chosen, read in order by their own index (`artwork_to_fetch`),
         // passing over those waiting in the index alone; and the
@@ -219,7 +218,7 @@ impl Catalog {
         let now = self.context.now_ms();
         let longest = context::ms(FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST);
         let limit = i64::from(limit);
-        let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let except = crate::ids_json(except);
         let hosts = host_patterns(hosts);
         let shown = i64::from(SHOWN_FIRST);
         // Each library's top-level works only, by their own index
@@ -363,8 +362,7 @@ impl Catalog {
     /// The chosen picture of `kind` of each of `works` that's been fetched,
     /// by work.
     pub async fn chosen_pictures(&self, works: &[Uuid], kind: &str) -> Result<HashMap<Uuid, Picture>, CatalogError> {
-        // The ids as a JSON array of hex, for one query for all of them.
-        let wanted = Value::Array(works.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT work_id AS "work!: Uuid", kind, blob AS "blob!", width, height FROM artwork
                WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2 AND chosen = 1
@@ -408,9 +406,10 @@ impl Catalog {
 
     /// The blob `hash` isn't in the blob store, or isn't whole (the data
     /// folder restored without it, ops.md#restoring): every picture that
-    /// refers to it and has an address is fetched again, and one beside a
+    /// refers to it and has an address is fetched again, one beside a
     /// file is read again at its location's next scan, the provider's
-    /// chosen meanwhile.
+    /// chosen meanwhile, and a composed cover is made again when it's next
+    /// asked for.
     pub async fn blob_missing(&self, hash: &str) -> Result<BlobMissing, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
@@ -501,6 +500,8 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         }
+        // A composed cover is made again when it's next asked for.
+        sqlx::query!("UPDATE composed_covers SET blob = NULL WHERE blob = ?1", blob).execute(&mut *tx).await?;
         let missing = BlobMissing { works: works.len() + box_sets.len() + people, to_scan: local.locations };
         if works.is_empty() && box_sets.is_empty() {
             tx.commit().await?;

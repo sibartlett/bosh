@@ -52,6 +52,9 @@ pub const PLAYLIST_AT_MOST: usize = 64 * 1024 * 1024;
 pub const GUIDE_AT_MOST: u64 = 512 * 1024 * 1024;
 /// The most feeds read from one provider (live.md#limits).
 pub const FEEDS_AT_MOST: usize = 50_000;
+/// The longest web address kept, a connection's, a channel's or a
+/// picture's, in bytes (live.md#limits).
+pub const ADDRESS_AT_MOST: usize = 4096;
 /// The largest logo or program picture fetched.
 pub const PICTURE_AT_MOST: usize = 1024 * 1024;
 

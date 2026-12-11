@@ -279,11 +279,6 @@ impl<'a> Bound<'a> {
     }
 }
 
-/// Uuids, as `json_each` and `unhex` read them in a query.
-fn id_list(ids: &[Uuid]) -> String {
-    serde_json::Value::from(ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>()).to_string()
-}
-
 impl Live {
     /// A page of the lineup editor, every channel, shown or not.
     pub async fn lineup(
@@ -471,7 +466,7 @@ impl Live {
             return Ok(Vec::new());
         }
         let db = self.0.db.read();
-        let list = id_list(ids);
+        let list = catalog::ids_json(ids);
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", name, region, twin, number, group_id AS "group_id: Uuid", shown, hidden, offline,
                       guide AS "guide: Uuid", guide_channel, set_name, set_number, set_group AS "set_group: Uuid",
@@ -570,7 +565,7 @@ impl Live {
         let mut changed = 0;
         // In parts, so a lineup's every channel isn't one statement.
         for part in ids.chunks(BULK_PART) {
-            let list = id_list(part);
+            let list = catalog::ids_json(part);
             let done = sqlx::query!(
                 "UPDATE live_channels SET hidden = COALESCE(?2, hidden), set_group = COALESCE(?3, set_group)
                  WHERE id IN (SELECT unhex(value) FROM json_each(?1))",

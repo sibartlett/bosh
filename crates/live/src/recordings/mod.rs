@@ -675,8 +675,7 @@ impl Recordings {
         }
         inner.check_library(new.library, movie).await?;
         // The profile's rules, but those this replaces.
-        let replaced = serde_json::to_string(&replacing.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".to_owned());
+        let replaced = catalog::ids_json(replacing);
         let count = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules
                WHERE profile_id = ?1 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
@@ -1302,8 +1301,7 @@ impl Inner {
     /// holds its connection and its row until it has.
     pub(super) fn under_way_json(&self) -> String {
         let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
-        serde_json::to_string(&running.keys().map(|id| id.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".to_owned())
+        catalog::ids_json(running.keys())
     }
 
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
@@ -1470,7 +1468,7 @@ impl Inner {
                JOIN profiles p ON p.id = r.profile_id
                WHERE ?2 OR r.profile_id = ?3
                ORDER BY j.key"#,
-            ids_json(ids),
+            catalog::ids_json(ids),
             asker.admin,
             asker.profile
         )
@@ -1494,7 +1492,7 @@ impl Inner {
             sqlx::query!(
                 r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", title, channel_name FROM live_recordings
                    WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
-                ids_json(&named)
+                catalog::ids_json(&named)
             )
             .fetch_all(&mut *read)
             .await?
@@ -1555,12 +1553,6 @@ impl Inner {
         }
         Ok(out)
     }
-}
-
-/// Ids as a JSON list of hex, for `json_each`.
-pub(super) fn ids_json(ids: &[Uuid]) -> String {
-    serde_json::to_string(&ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>())
-        .unwrap_or_else(|_| "[]".to_owned())
 }
 
 /// The path of `id`'s file while it records.

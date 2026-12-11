@@ -54,7 +54,7 @@ impl Catalog {
         libraries: &[Uuid],
     ) -> Result<HashMap<Uuid, i64>, CatalogError> {
         let seen: Vec<Uuid> = libraries.iter().copied().filter(|l| access.sees_library(*l)).collect();
-        let (seen, rules) = (crate::played::as_json(&seen), access.rules_json());
+        let (seen, rules) = (crate::ids_json(&seen), access.rules_json());
         // Each library's top, as an index range.
         let rows = sqlx::query!(
             r#"SELECT lw.library_id AS "library!: Uuid", COUNT(*) AS "works!: i64"

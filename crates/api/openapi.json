@@ -21438,7 +21438,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a mark, its `restore` can't be read, or it covers too many episodes",
+            "description": "The body isn't a mark, or it covers too many episodes",
             "content": {
               "application/json": {
                 "schema": {
@@ -21468,7 +21468,7 @@
             }
           },
           "422": {
-            "description": "The `restore` is out of date, or doesn't name what it would put back",
+            "description": "The `restore` can't be read, is out of date, or doesn't name what it would put back",
             "content": {
               "application/json": {
                 "schema": {
@@ -21522,7 +21522,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a mark, its `restore` can't be read, or it covers too many episodes",
+            "description": "The body isn't a mark, or it covers too many episodes",
             "content": {
               "application/json": {
                 "schema": {
@@ -21552,7 +21552,7 @@
             }
           },
           "422": {
-            "description": "The `restore` is out of date, or doesn't name what it would put back",
+            "description": "The `restore` can't be read, is out of date, or doesn't name what it would put back",
             "content": {
               "application/json": {
                 "schema": {
@@ -23085,7 +23085,7 @@
             }
           },
           "400": {
-            "description": "The body isn't a mark, or its `restore` can't be read",
+            "description": "The body isn't a mark",
             "content": {
               "application/json": {
                 "schema": {
@@ -23115,7 +23115,7 @@
             }
           },
           "422": {
-            "description": "The `restore` is out of date (the mark has changed since) or out of bounds",
+            "description": "The `restore` can't be read, is out of date (the mark has changed since) or is out of bounds",
             "content": {
               "application/json": {
                 "schema": {

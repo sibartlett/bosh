@@ -15,7 +15,7 @@
 
 use std::collections::HashSet;
 
-use live_api::{FEEDS_AT_MOST, FeedId, NAME_AT_MOST, bounded};
+use live_api::{FEEDS_AT_MOST, FeedId, NAME_AT_MOST, bounded, web_address};
 use sha2::{Digest, Sha256};
 use url::Url;
 
@@ -138,11 +138,6 @@ fn hashed(key: &str) -> FeedId {
 fn user_agent(text: &str) -> Option<String> {
     let text = text.trim();
     (!text.is_empty() && text.len() <= 200 && text.bytes().all(|b| (0x20..0x7f).contains(&b))).then(|| text.to_owned())
-}
-
-/// A web address ([`live_api::web_address`]) of at most 4096 bytes.
-fn web_address(text: &str) -> Option<Url> {
-    live_api::web_address(text).filter(|url| url.as_str().len() <= 4096)
 }
 
 /// A channel's stream: a web address, and not one of the films or series

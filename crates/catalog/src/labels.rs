@@ -170,8 +170,7 @@ impl Catalog {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
-        let ids = serde_json::to_string(&works.iter().map(|w| w.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".into());
+        let ids = crate::ids_json(works);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let seen = sqlx::query_scalar!(
             r#"SELECT w.id AS "id!: Uuid" FROM works w
@@ -209,8 +208,7 @@ impl Catalog {
         if copies.is_empty() || access.libraries_json().is_none() {
             return Ok(HashSet::new());
         }
-        let ids = serde_json::to_string(&copies.iter().map(|c| c.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".into());
+        let ids = crate::ids_json(copies);
         let libraries = access.libraries_json();
         let out_of_reach = sqlx::query_scalar!(
             r#"SELECT a.id AS "id!: Uuid" FROM (SELECT unhex(value) AS id FROM json_each(?1)) a

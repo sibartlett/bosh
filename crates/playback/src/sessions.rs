@@ -588,6 +588,17 @@ impl Default for PlayLimits {
     }
 }
 
+impl From<limits::Effective> for PlayLimits {
+    /// What a profile's limits allow in playing.
+    fn from(effective: limits::Effective) -> Self {
+        Self {
+            access: effective.access,
+            streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
+            conversion: effective.playing.conversion,
+        }
+    }
+}
+
 /// The subtitles a play request asks for (playback.md#asking-to-play).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SubtitlesAsked {

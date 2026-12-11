@@ -232,13 +232,13 @@ async fn an_undo_after_a_play_or_out_of_bounds_is_refused() {
         .skip(3)
         .collect::<Vec<_>>()
         .join(".");
-    // Out of bounds, the catalog's refusal; one that can't be read, the
-    // request's.
+    // Out of bounds, or one that can't be read: refused as a value that
+    // can't be used.
     for (was, status) in [
         ("w1.1.99999999999999", StatusCode::UNPROCESSABLE_ENTITY),
         ("w1.9999999999.1", StatusCode::UNPROCESSABLE_ENTITY),
         ("w1.1.-", StatusCode::UNPROCESSABLE_ENTITY),
-        ("w0.0.5", StatusCode::BAD_REQUEST),
+        ("w0.0.5", StatusCode::UNPROCESSABLE_ENTITY),
     ] {
         let body = json!({ "watched": true, "restore": format!("{was}.{now}") });
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body)).await;
@@ -344,15 +344,16 @@ async fn undo_puts_the_mark_back_as_it_was() {
     assert_eq!(s.continuing("sam").await, ["Heat"]);
     assert_eq!(unmarked["watched"], false);
 
-    // An Undo that can't be read, or isn't for that mark, is refused.
+    // An Undo that can't be read, or isn't for that mark, is refused as a
+    // value that can't be used; a body that isn't a mark, as a request.
     let uri = format!("/api/v1/works/{}/watched", s.heat);
-    for body in [
-        json!({ "watched": true, "restore": "nonsense" }),
-        json!({ "watched": true, "restore": "w0.0.-.w1.1.5" }),
-        json!({ "watched": "yes" }),
+    for (body, status) in [
+        (json!({ "watched": true, "restore": "nonsense" }), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({ "watched": true, "restore": "w0.0.-.w1.1.5" }), StatusCode::UNPROCESSABLE_ENTITY),
+        (json!({ "watched": "yes" }), StatusCode::BAD_REQUEST),
     ] {
         let response = s.send(Some("sam"), Method::PUT, &uri, Some(body.clone())).await;
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(response.status(), status, "{body}");
     }
 }
 

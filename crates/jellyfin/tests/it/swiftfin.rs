@@ -2258,7 +2258,7 @@ async fn a_picture_gone_from_the_blob_store_is_fetched_again() {
     let s = server().await;
     let (token, _) = s.sign_in().await;
     let noted = Arc::new(Noted::default());
-    s.blobs.on_missing(noted.clone());
+    s.blobs.on_missing(noted.clone(), Context::system());
     let bluey = work(&s.db, "show", "Bluey").await;
     choose(&s.db, &s.blobs, bluey, "poster", jpeg(200, 300), 0xd000).await;
     let hash: String =

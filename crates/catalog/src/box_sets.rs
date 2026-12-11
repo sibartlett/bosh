@@ -528,7 +528,7 @@ impl Catalog {
         if distinct.len() < BOX_SET_LISTED_FROM {
             return Ok(None);
         }
-        let wanted = crate::played::as_json(works);
+        let wanted = crate::ids_json(works);
         let rows = sqlx::query!(
             r#"SELECT s.id AS "id!: Uuid", COUNT(DISTINCT b.work_id) AS "n!: i64"
                FROM work_box_sets b JOIN box_sets s ON s.provider = b.provider AND s.provider_id = b.value
@@ -795,7 +795,7 @@ impl Catalog {
     /// fetched; and the choice over TMDB's (`automatic`, `none`). In two
     /// queries.
     async fn own_pictures(&self, sets: &[Uuid], kind: &str) -> Result<HashMap<Uuid, OwnPictures>, CatalogError> {
-        let ids = crate::played::as_json(sets);
+        let ids = crate::ids_json(sets);
         let rows = sqlx::query!(
             r#"SELECT box_set_id AS "set!: Uuid", source, blob, width, height, film_id AS "film?: Uuid" FROM artwork
                WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = ?2
@@ -845,7 +845,7 @@ impl Catalog {
         library: Option<Uuid>,
         with_hidden: bool,
     ) -> Result<Vec<Film>, CatalogError> {
-        let sets = sets.map(crate::played::as_json);
+        let sets = sets.map(crate::ids_json);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         let rows = sqlx::query!(
             r#"SELECT s.id AS "set!: Uuid", w.id AS "work!: Uuid", w.date, w.year,
@@ -906,7 +906,7 @@ impl Catalog {
 
     /// The provider's parts of each of `sets`, in its order, in one query.
     async fn parts_of(&self, sets: &[Uuid]) -> Result<HashMap<Uuid, Vec<PartRow>>, CatalogError> {
-        let ids = crate::played::as_json(sets);
+        let ids = crate::ids_json(sets);
         let rows = sqlx::query!(
             r#"SELECT box_set_id AS "set!: Uuid", position, provider_id, title, date FROM box_set_parts
                WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY box_set_id, position"#,
@@ -1073,7 +1073,7 @@ fn ordered_with_dates(set: Uuid, parts: &[PartRow], films: &[Film]) -> Vec<(BoxS
 
 /// The box sets named, as they're kept; every one where `None`.
 async fn entries(catalog: &Catalog, ids: Option<&[Uuid]>) -> Result<Vec<BoxSetEntry>, CatalogError> {
-    let ids = ids.map(crate::played::as_json);
+    let ids = ids.map(crate::ids_json);
     let rows = sqlx::query!(
         r#"SELECT id AS "id!: Uuid", provider, provider_id, name, sort_name, summary, hidden AS "hidden!: bool",
                   created, seq

@@ -286,15 +286,7 @@ async fn start(
     let device = device_of(jellyfin, token);
     let work = request.work;
     let shows = request.profile.subtitles.clone();
-    let request = PlayRequest {
-        limits: playback::PlayLimits {
-            access: effective.access,
-            streams: usize::try_from(effective.playing.streams).unwrap_or(usize::MAX),
-            conversion: effective.playing.conversion,
-        },
-        client: jellyfin.client_of(token.id),
-        ..request
-    };
+    let request = PlayRequest { limits: effective.into(), client: jellyfin.client_of(token.id), ..request };
     // Named for History as the app names itself and its device.
     let about = playback::DeviceAbout {
         kind: playback::DeviceKind::Jellyfin,

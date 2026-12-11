@@ -319,11 +319,7 @@ impl Catalog {
         if works.is_empty() {
             return Ok(Holding::default());
         }
-        // A JSON array of hex ids, so the list is one value however long.
-        let asked = serde_json::Value::Array(
-            works.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
-        )
-        .to_string();
+        let asked = ids_json(works);
         // Each work still there, with each library holding it, or none: a
         // work gone meanwhile (merged, removed) is in no page to refresh.
         let rows = sqlx::query!(
@@ -524,6 +520,14 @@ pub fn is_language(tag: &str) -> bool {
         p.bytes().all(|b| b.is_ascii_alphanumeric())
             && ((5..=8).contains(&p.len()) || (p.len() == 4 && p.as_bytes()[0].is_ascii_digit()))
     })
+}
+
+/// Ids as a JSON array of hex, for one query for all of them: read in SQL
+/// as `id IN (SELECT unhex(value) FROM json_each(?))`, which can use the
+/// id's index.
+pub fn ids_json<'a>(ids: impl IntoIterator<Item = &'a Uuid>) -> String {
+    serde_json::Value::Array(ids.into_iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect())
+        .to_string()
 }
 
 #[cfg(test)]

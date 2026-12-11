@@ -652,6 +652,17 @@ impl Effective {
         }
     }
 
+    /// Nothing at all: what applies when a profile's limits can't be read,
+    /// so it's shown nothing rather than everything.
+    pub fn closed() -> Self {
+        Self {
+            access: Access::nothing(),
+            playing: Playing { streams: 0, conversion: false, downloads: false, offline_days: None },
+            live: LiveAccess { watch: false, groups: Some(Vec::new()), record: false },
+            downloading: Downloading { devices: Some(Vec::new()), send: false, manage: false },
+        }
+    }
+
     /// `own` within `ceiling`, in `now`.
     pub fn of(own: &Limits, ceiling: Option<&Limits>, now: Month) -> Self {
         let libraries = within_ids(own.libraries.as_ref(), ceiling.and_then(|c| c.libraries.as_ref()));

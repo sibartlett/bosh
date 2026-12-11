@@ -19,6 +19,7 @@ i18n.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 jiff.workspace = true
+limits.workspace = true
 # Whether a player is at home: the server's own networks, as places reads
 # them (playback.md#automatic).
 places.workspace = true

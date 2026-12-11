@@ -425,7 +425,8 @@ fn attribute(e: &BytesStart, name: &str) -> Option<String> {
 }
 
 /// A picture's address, when it's a web address: never a file or another
-/// scheme a guide chose.
+/// scheme a guide chose. At most 2048 bytes, tighter than a channel's
+/// ([`live_api::ADDRESS_AT_MOST`]), as a guide may name one for each program.
 fn web_address(text: Option<String>) -> Option<Url> {
     live_api::web_address(&text?).filter(|url| url.as_str().len() <= 2048)
 }

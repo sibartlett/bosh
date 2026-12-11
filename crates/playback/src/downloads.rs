@@ -1265,7 +1265,7 @@ impl Downloads {
     /// the server (queued, converting, ready, collecting or waiting), of
     /// `profiles`, the oldest asked first, 2,000 at most.
     pub async fn queue(&self, profiles: &[Uuid]) -> Result<Vec<Queued>, DbError> {
-        let profiles = ids_json(profiles);
+        let profiles = catalog::ids_json(profiles);
         let rows = sqlx::query!(
             r#"SELECT d.id AS "id!: Uuid", d.profile_id AS "profile!: Uuid", d.work_id AS "work!: Uuid",
                       IFNULL(w.title, '') AS "title!: String", r.title AS "show?: String",
@@ -2104,7 +2104,7 @@ impl Downloads {
         if copies.is_empty() {
             return Ok(());
         }
-        let copies = ids_json(copies);
+        let copies = catalog::ids_json(copies);
         let mut tx = self.db().write().await?;
         let told = sqlx::query_scalar!(
             r#"UPDATE downloads SET remove = 1
@@ -2377,12 +2377,6 @@ async fn find_or_make_file(
 /// A key's SHA-256: what's stored of it.
 fn key_hash(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
-}
-
-/// Ids as a JSON array of hex, for `unhex(value) FROM json_each(…)`.
-fn ids_json(ids: &[Uuid]) -> String {
-    serde_json::Value::Array(ids.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect())
-        .to_string()
 }
 
 fn json(tracks: &[i64]) -> String {

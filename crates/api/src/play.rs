@@ -752,7 +752,7 @@ pub(crate) async fn play(
         },
         choose_subtitles: true,
         direct_only: false,
-        limits: crate::profile_limits::play_limits(effective),
+        limits: effective.into(),
         client: playback::Client {
             user_agent: headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(str::to_owned),
             ..playback::Client::default()
@@ -872,7 +872,7 @@ pub(crate) async fn read_ahead(
         },
         choose_subtitles: true,
         direct_only: false,
-        limits: crate::profile_limits::play_limits(effective),
+        limits: effective.into(),
         client: playback::Client::default(),
         queued: playback::Queued::default(),
     };
