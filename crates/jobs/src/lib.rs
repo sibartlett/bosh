@@ -502,6 +502,13 @@ struct Ended {
     end: End,
 }
 
+impl Ended {
+    /// Whether it ran and failed for good: it isn't tried again.
+    fn failed_for_good(&self) -> bool {
+        matches!(&self.end, End::Ran(Err(err)) if !(err.retry && self.attempts.saturating_add(1) < ATTEMPTS))
+    }
+}
+
 /// What a job did as it started.
 enum End {
     /// It ran.
@@ -749,9 +756,7 @@ impl Jobs {
                 Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, None),
                 Ok(Done::Stopped) => (Outcome::Stopped, None),
                 Ok(Done::Held(_)) => (Outcome::Waiting, None),
-                Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
-                    (Outcome::Failed, Some(err.message.clone()))
-                }
+                Err(err) if !ended.failed_for_good() => (Outcome::Failed, Some(err.message.clone())),
                 // Queued again while it ran, it isn't given up on: it runs
                 // again.
                 Err(err) if again => (Outcome::Failed, Some(err.message.clone())),
@@ -1471,16 +1476,14 @@ impl Jobs {
         self.inner.wake.notify_one();
         let now = self.now();
         let db = &self.inner.db;
-        // Whether one failing for good was queued again while it ran (it
-        // isn't given up on then): read once, for its record and its end.
-        let again = match &ended.end {
-            End::Ran(Err(err)) if !cancelled && !(err.retry && ended.attempts.saturating_add(1) < ATTEMPTS) => {
-                Some(store::again(db, &ended.kind, &ended.subject).await)
-            }
-            _ => None,
-        };
+        // Whether one failing for good was queued again while it ran, for
+        // its record: read again as it's given up on, since it may be
+        // queued meanwhile.
         if let Some(running) = running {
-            self.record(&ended, &running, cancelled, matches!(again, Some(Ok(true))), now).await;
+            let again = !cancelled
+                && ended.failed_for_good()
+                && store::again(db, &ended.kind, &ended.subject).await.unwrap_or(false);
+            self.record(&ended, &running, cancelled, again, now).await;
         }
         if cancelled {
             // Its row went when it was cancelled; it has stopped running now.
@@ -1504,22 +1507,15 @@ impl Jobs {
             Ok(Done::GaveWay(delay)) => store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
-                if err.retry && attempts < ATTEMPTS {
+                if !ended.failed_for_good() {
                     let delay = retry_delay(attempts);
                     tracing::info!(kind = %ended.kind, attempts, "a job failed, and tries again in {} s: {err}", delay.as_secs());
                     store::failed(db, ended.id, attempts, now.saturating_add(ms(delay)), &err.message).await
                 } else {
-                    let recorded = match again {
-                        // It runs again instead.
-                        Some(Ok(true)) => Ok(()),
-                        Some(Err(read)) => Err(read.to_string()),
-                        _ => {
-                            tracing::warn!(kind = %ended.kind, attempts, "a job failed for good: {err}");
-                            match self.inner.handlers.get(ended.kind.as_str()) {
-                                Some(handler) => gave_up(handler.as_ref(), &ended.subject, &err.message).await,
-                                None => Ok(()),
-                            }
-                        }
+                    tracing::warn!(kind = %ended.kind, attempts, "a job failed for good: {err}");
+                    let recorded = match self.inner.handlers.get(ended.kind.as_str()) {
+                        Some(handler) => give_up(db, handler.as_ref(), &ended.kind, &ended.subject, &err.message).await,
+                        None => Ok(()),
                     };
                     match recorded {
                         // Queued again while it ran: it waits again, as new.

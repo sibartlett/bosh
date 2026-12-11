@@ -2433,7 +2433,9 @@ async fn a_give_up_keeps_a_sign_in_made_since_its_job_ran() {
     let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::WaitingForPlex).await;
 
-    // Signed in again since its job ran: kept.
+    // Signed in again since its job ran: kept. Its job is paused, so it
+    // doesn't run again with the new sign-in first.
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
     s.moving_in.forget();
     s.clock.advance(Duration::from_secs(1));
     s.moving_in.start_sign_in().await.unwrap();

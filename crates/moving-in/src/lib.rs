@@ -257,8 +257,9 @@ struct Unended {
     id: Uuid,
     /// Whether stopping it forgets the sign-in: not for a run never queued.
     forget: bool,
-    /// The sign-in's generation as it failed: a sign-in since is kept.
-    generation: u64,
+    /// The sign-in as it failed ([`Session::signed_in_at`]): a sign-in
+    /// since is kept.
+    signed_in_at: u64,
 }
 
 /// What [`MovingIn::on_looked`] is told with: for tests.
@@ -1153,8 +1154,8 @@ impl MovingIn {
         match &result {
             Ok(_) => self.settled(id),
             Err(_) if why == FAILED => {
-                let generation = self.session().generation;
-                *self.unended() = Some(Unended { id, forget, generation });
+                let signed_in_at = self.session().signed_in_at;
+                *self.unended() = Some(Unended { id, forget, signed_in_at });
             }
             Err(_) => {}
         }
@@ -1199,7 +1200,7 @@ impl MovingIn {
             match again {
                 Ok(true) => return Ok(()),
                 Ok(false) => {
-                    tracing::error!(run = %id, "moving in from Plex stops after failing: {error}");
+                    tracing::error!(run = %id, "moving in from Plex failed for good: {error}");
                     let ran_with = *self.inner.ran_with.lock().unwrap_or_else(PoisonError::into_inner);
                     let signed_in_at = self.session().signed_in_at;
                     let forget = signed_in_at != 0 && ran_with == Some((id, signed_in_at));
@@ -1243,7 +1244,8 @@ impl MovingIn {
             if *self.unended() != Some(unended) {
                 return Ok(());
             }
-            let forget = unended.forget && self.session().generation == unended.generation;
+            let signed_in_at = self.session().signed_in_at;
+            let forget = unended.forget && signed_in_at != 0 && signed_in_at == unended.signed_in_at;
             self.stop_held(unended.id, FAILED, forget).await
         };
         self.ended_failed(unended.id, stopped, true)
