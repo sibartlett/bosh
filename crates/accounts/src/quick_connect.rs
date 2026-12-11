@@ -150,6 +150,24 @@ fn network_of(address: Option<IpAddr>) -> String {
     }
 }
 
+/// Whether `address` is on a local network (private, link-local,
+/// unique-local) or this computer, as `places::network::local` tells it
+/// (accounts doesn't depend on places). Narrower than playback's home, on
+/// purpose: the server's own IPv6 prefix may be a hosting provider's,
+/// shared with strangers, who mustn't get the household's exemption from
+/// the bound on codes. Through a proxy the owner hasn't named, everything
+/// looks local; through a named one, the client's own address counts
+/// (remote.md#named-proxies).
+fn local(address: IpAddr) -> bool {
+    match address.to_canonical() {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
+        }
+    }
+}
+
 impl Accounts {
     /// Whether Quick Connect is on (Settings → Other apps). On by default.
     pub async fn quick_connect_on(&self) -> Result<bool, AccountsError> {
@@ -206,10 +224,7 @@ impl Accounts {
         let (app_name, device, version) = (clean(&app.app), clean(&app.device), clean(&app.version));
         let address_text = address.map(|a| a.to_string()).unwrap_or_default();
         let network = network_of(address);
-        // A local network's address (`places::network::local`): through a
-        // proxy the owner hasn't named, everything looks local; through a
-        // named one, the client's own address counts (remote.md#named-proxies).
-        let away = !address.is_some_and(places::network::local);
+        let away = !address.is_some_and(local);
         let mut tx = self.inner.db.write().await?;
         // Again in the write, as turning it off deletes the requests: one
         // checked before it, and inserted after, would outlive it.
@@ -603,6 +618,9 @@ mod tests {
         assert_eq!(network("2001:db8:1:2::1"), network("2001:db8:1:ffff::9"));
         assert_ne!(network("2001:db8:1::1"), network("2001:db8:2::1"));
         assert_eq!(network_of(None), "");
+        assert!(local("192.168.1.5".parse().unwrap()));
+        assert!(local("fd00::1".parse().unwrap()));
+        assert!(!local("203.0.113.7".parse().unwrap()));
     }
 
     #[test]

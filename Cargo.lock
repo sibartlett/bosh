@@ -10,7 +10,6 @@ dependencies = [
  "context",
  "db",
  "limits",
- "places",
  "serde",
  "serde_json",
  "sha2",

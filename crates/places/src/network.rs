@@ -84,12 +84,14 @@ impl Home {
             let subnet = match &interface.addr {
                 if_addrs::IfAddr::V4(v4) => {
                     own_v4.push(v4.ip);
-                    v4.ip.is_private().then(|| Subnet { address: IpAddr::V4(v4.ip), prefix: prefix_v4(v4.netmask) })
+                    let prefix = prefix_v4(v4.netmask);
+                    (v4.ip.is_private() && prefix >= V4_WIDEST).then_some(Subnet { address: IpAddr::V4(v4.ip), prefix })
                 }
                 if_addrs::IfAddr::V6(v6) => {
                     let first = v6.ip.segments()[0];
-                    ((first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip))
-                        .then(|| Subnet { address: IpAddr::V6(v6.ip), prefix: prefix_v6(v6.netmask) })
+                    let prefix = prefix_v6(v6.netmask);
+                    ((first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip) && prefix >= V6_WIDEST)
+                        .then_some(Subnet { address: IpAddr::V6(v6.ip), prefix })
                 }
             };
             if let Some(subnet) = subnet {
@@ -104,6 +106,13 @@ impl Home {
         Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman), own, bridges }
     }
 }
+
+/// The widest interface networks taken as the home's: an interface that
+/// gives no netmask reads as /0, which would hold every address. 10.0.0.0/8
+/// is the widest private network; an IPv6 network wider than a site's /48
+/// is a provider's.
+const V4_WIDEST: u8 = 8;
+const V6_WIDEST: u8 = 48;
 
 /// Whether an interface named `name` is a bridge for containers or virtual
 /// machines, as Docker, Podman, libvirt, LXD and Incus name theirs.

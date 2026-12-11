@@ -18,19 +18,18 @@ pub const STEP_KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// Networks kept at most; the oldest goes first.
 const NETWORKS_AT_MOST: usize = 4096;
 
-/// Whether a player at `address` is at home before the server's networks
-/// are known: a local network's address (private, link-local or
-/// unique-local) or this computer's. Once the server sets places
-/// ([`crate::Playback::set_places`]), home is [`places::Places::at_home`]:
-/// this, or the server's own networks. A player through a proxy the owner
-/// hasn't named, or a container's address translation, looks at home too;
-/// through a named one, its own address counts (remote.md#named-proxies).
+/// Whether `address` is a local network's (private, link-local or
+/// unique-local) or this computer's loopback, whatever the server's
+/// networks: what Jellyfin's discovery answers.
 pub use places::network::local;
 
 /// Whether a player at `address` is at home: by `places` when the server
-/// set them, else by the local rule alone.
+/// set them, else by the same rule knowing none of the server's networks.
 pub fn home(places: Option<&places::Places>, address: IpAddr) -> bool {
-    places.map_or_else(|| local(address), |places| places.at_home(address))
+    match places {
+        Some(places) => places.at_home(address),
+        None => places::network::at_home(address, &places::Home::default()),
+    }
 }
 
 /// Whether `address` stands for many clients rather than one: RFC 6666's

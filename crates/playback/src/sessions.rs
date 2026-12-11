@@ -1846,6 +1846,11 @@ impl Playback {
             return Asking { chosen, save, carried: None, remembered: None, forget: None };
         }
         let now = self.now();
+        // At home, Automatic starts at the Original: a step down there is
+        // the server or the device falling behind more than the network.
+        // Told before the state is locked, as the server's networks may be
+        // read again.
+        let home = request.address.is_some_and(|address| self.at_home(address));
         let state = self.state();
         let replaced = request.replaces.and_then(|id| state.sessions.get(&id)).filter(|s| s.profile == who.profile);
         // A session kept while another gets ready gave its Automatic to
@@ -1862,9 +1867,6 @@ impl Playback {
             let networks = state.networks.as_ref()?;
             Some(networks.id(who.profile, who.device, address))
         });
-        // At home, Automatic starts at the Original: a step down there is
-        // the server or the device falling behind more than the network.
-        let home = request.address.is_some_and(|address| self.at_home(address));
         let (remembered, forget) = match (&carried, network, state.networks.as_ref()) {
             (None, Some(id), Some(_)) if picked => (None, Some(id)),
             (None, Some(_), Some(_)) if home => (None, None),

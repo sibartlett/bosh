@@ -376,6 +376,34 @@ mod tests {
         assert!(traffic.clients(&clients).is_empty());
     }
 
+    #[tokio::test]
+    async fn once_places_are_set_the_servers_own_networks_count_at_home() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let db = db::Db::open(&dir.path().join("bosh.db")).await.expect("a database");
+        let clock = std::sync::Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = context::Context::new(clock, std::sync::Arc::new(context::SeededRandom::new(1)));
+        let http = integrations::OutsideClient::new(
+            context.clone(),
+            integrations::Reach::Public,
+            integrations::Budget::new(context.clone(), integrations::Limits::default()),
+            integrations::Redactor::default(),
+        )
+        .expect("a client");
+        let home = places::Home {
+            subnets: vec![places::Subnet { address: "2001:db8:1::10".parse().expect("an address"), prefix: 64 }],
+            ..places::Home::default()
+        };
+        let options = places::Options { home: Some(home), ..places::Options::new(dir.path().join("places")) };
+        let traffic = Traffic::new();
+        // Before places are set, a global IPv6 address is away.
+        traffic.counter(Client { address: at("2001:db8:1::77"), ..Client::default() }).add(1);
+        assert_eq!(traffic.sent(), (0, 1));
+        traffic.set_places(places::Places::new(context, db, http, options));
+        traffic.counter(Client { address: at("2001:db8:1::77"), ..Client::default() }).add(10);
+        traffic.counter(Client { address: at("2001:db8:2::77"), ..Client::default() }).add(100);
+        assert_eq!(traffic.sent(), (10, 101), "the server's own prefix at home, another away");
+    }
+
     #[test]
     fn a_device_named_later_fills_in_a_sign_in_without_one() {
         let slot = Slot::default();

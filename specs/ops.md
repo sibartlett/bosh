@@ -893,8 +893,8 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
   takes every place away at once, and a newer list corrects old rows.
 - **What it says**, in order: the home network (the server's own networks,
   this computer (127.0.0.0/8, ::1, and its own addresses, its Tailscale and
-  public ones too) and link-local addresses (169.254.0.0/16,
-  fe80::/10), as Quick Connect already decides it; behind a proxy the
+  public ones too, reached from the server itself) and link-local
+  addresses (169.254.0.0/16, fe80::/10); behind a proxy the
   owner hasn't named, every client looks home);
   a private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
   in 100.64.0.0/10 and fd7a:115c:a1e0::/48, Tailscale's ranges; then the
@@ -909,7 +909,12 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     strangers, so it isn't home.
     An IPv6 address keeps its interface's own prefix: one given by DHCPv6
     as a /128 holds only itself, as widening it would count a hosting
-    provider's neighbors as home.
+    provider's neighbors as home. A network wider than 10.0.0.0/8, or
+    than an IPv6 site's /48, isn't taken (an interface that gives no
+    netmask reads as one holding every address). A hosting provider that
+    gives its servers addresses in a /64 shared with other customers makes
+    those customers home too: the server can't tell that /64 from a
+    home's.
   - In a container's bridge network (Docker without the host's network,
     its own addresses all in 172.16.0.0/12; or Podman's, 10.88.0.0/16 and 10.89.0.0/16),
     the server can't see the home's, so every private address counts as
@@ -917,8 +922,10 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
   - Activity's session card says home or away by the place when it's the
     home's or a country, and as playback counts it otherwise (a private
     network or no place). Playback's home is the same rule widened to
-    every private address ([playback.md](playback.md#automatic)), so
-    what places call home playback counts home too.
+    every private address but Tailscale's
+    ([playback.md](playback.md#automatic)), so what places call home
+    playback counts home too. Quick Connect's bound on codes keeps the
+    narrower local rule ([jellyfin.md](jellyfin.md)).
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
   4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
   guesses on free lists are often wrong and say more about a person than
