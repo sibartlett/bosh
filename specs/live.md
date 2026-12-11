@@ -716,7 +716,12 @@ Wave 2 settled these:
   `410` with `reason: taken_over`, `by` and `channel`. Every local viewer
   is in the home for now, so the taker is always named.
 - **Sessions.** A session lives while its stream is read or it reported
-  in the last 20 s. A tuner with no session lingers 20 s; one whose last
+  in the last 20 s. Each read of its `stream.ts` counts apart, so a
+  player that opens it twice as it starts and keeps either (an LG TV's)
+  holds it while either is read. A session's raw streams end with it,
+  whatever ends it (`replaced`, stopped, no longer allowed), rather than
+  play on uncounted while anyone else watches the channel. A tuner with
+  no session lingers 20 s; one whose last
   viewer stopped on purpose (`DELETE /live/sessions/{id}?on_purpose=true`)
   stops at once. Watching ends what played on the device (a film, or the
   last channel: `replaced`), and a film starting ends the device's

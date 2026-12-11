@@ -859,7 +859,10 @@ queries (`crates/live/src/apps.rs`):
   A device that plays the channel's codecs in MPEG-TS gets the raw stream
   as a direct stream (`/Videos/{id}/stream.ts?LiveStreamId=`); others get
   the transcoder's HLS as a `TranscodingUrl`. A stream request with the
-  `LiveStreamId` needs no token, as Swiftfin's player sends none.
+  `LiveStreamId` needs no token, as Swiftfin's player sends none. Each
+  request for the stream reads it apart, as tuning's do
+  ([live.md](live.md#as-built-tuning)): LG's app opens it twice as it
+  starts and keeps either, and the one kept holds the channel.
 - Reports keep the session alive and say if it's paused. `Stopped` and
   `/LiveStreams/Close` leave it, and the connection goes at once. Live
   streams are held in memory, 1,024 at most: past that, the oldest whose
