@@ -1143,7 +1143,7 @@ impl Playback {
     }
 
     /// Tells home from away by `places` from now on: the server's own
-    /// networks count as home (`network::home`). Set once; a second is
+    /// networks count as home (`places::network::at_home`). Set once; a second is
     /// ignored.
     pub fn set_places(&self, places: places::Places) {
         let _ = self.inner.places.set(places);

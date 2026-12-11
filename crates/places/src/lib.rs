@@ -293,6 +293,8 @@ struct Inner {
     list: RwLock<Option<Arc<List>>>,
     /// The server's networks, and when they were read (the clock's elapsed).
     home: Mutex<Option<(Duration, Arc<Home>)>>,
+    /// A test's networks, from [`Options::home`], which aren't read again.
+    fixed_home: Option<Arc<Home>>,
     state: Mutex<Inside>,
     /// Changes and swaps, one at a time.
     changing: tokio::sync::Mutex<()>,
@@ -316,6 +318,7 @@ impl Places {
     /// Places for a server whose outside requests go through `http`. Off
     /// until [`Places::load`] reads the settings.
     pub fn new(context: Context, db: Db, http: OutsideClient, options: Options) -> Self {
+        let fixed_home = options.home.clone().map(Arc::new);
         Self {
             inner: Arc::new(Inner {
                 context,
@@ -324,6 +327,7 @@ impl Places {
                 options,
                 list: RwLock::new(None),
                 home: Mutex::new(None),
+                fixed_home,
                 state: Mutex::new(Inside {
                     settings: Settings::default(),
                     downloading: None,
@@ -402,8 +406,8 @@ impl Places {
     /// The server's networks: read again once a minute, as they change
     /// (a new lease, a VPN coming up).
     pub fn home(&self) -> Arc<Home> {
-        if let Some(home) = &self.inner.options.home {
-            return Arc::new(home.clone());
+        if let Some(home) = &self.inner.fixed_home {
+            return home.clone();
         }
         let now = self.inner.context.clock().elapsed();
         let mut kept = lock(&self.inner.home);
