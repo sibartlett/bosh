@@ -800,7 +800,8 @@ header.area-head {
   min-height: 24px;
 }
 
-.bg-lib {
+.bg-lib,
+.lib-place {
   margin-top: var(--space-section);
   padding-top: 24px;
   border-top: 1px solid var(--color-line);

@@ -697,6 +697,17 @@
   }
 
   // A library's own kinds, on its Edit page. Each saves on its own.
+  // A library's language and country: the server's, as it changes, until
+  // one is chosen (DESIGN.md#a-librarys-language-and-country: the line sets it apart).
+  const placeFields = (place, prefix) =>
+    `<div class="row sv-place">${chooseApart(`${prefix}-language`, "Language for titles and summaries", `The server’s (${S.server.language})`, languages, place.language)}${chooseApart(`${prefix}-country`, "Country", `The server’s (${S.server.country})`, countries, place.country)}</div>`;
+  function libraryPlace(lib) {
+    return `<section class="lib-place" aria-labelledby="lib-place-h">
+      <div class="pb-head"><h2 id="lib-place-h">Language and country</h2>${savedMark(`libplace-${lib.id}`)}</div>
+      <p class="area-sub">What its titles and summaries are fetched in, and the country for age ratings. Left on the server's, each follows the server's when that changes.</p>
+      ${placeFields(lib, "lib")}
+    </section>`;
+  }
   function bgLibrary(lib) {
     const B = S.bg;
     const kinds = (B.first ? BG_KINDS.slice(0, 1) : BG_KINDS).filter((k) => !k.shows || lib.kind === "shows");
@@ -790,6 +801,7 @@
     return `${areaHead("libraries", { title: lib ? lib.name : "Add a library", back: ["#settings/libraries", "Libraries"] })}
       <p class="area-line">${lib ? "Its name, kind and folders. A folder added is scanned at once; one taken away takes its copies with it." : "Choose what kind it is and the folders it reads. Bosh scans them as soon as you add it."}</p>
       <div class="form-host" id="lib-form-host"></div>
+      ${lib ? libraryPlace(lib) : ""}
       ${lib ? bgLibrary(lib) : ""}
       ${lib ? `<section class="danger-zone"><h2>Remove this library</h2><p>Removes ${esc(lib.name)} and its works from Bosh. The files on disk stay as they are. Watch history and ratings for works in no other library go too.</p><button type="button" class="btn quiet danger" data-remove-lib="${lib.id}">Remove ${esc(lib.name)}…</button></section>` : ""}`;
   }
@@ -802,12 +814,15 @@
       return;
     }
     const lib = id && libs.find((l) => l.id === id);
+    if (!lib) S.newPlace = { language: null, country: null };
     formHandle?.destroy?.();
     formHandle = libraryForm.render(host, {
       library: lib
         ? { name: lib.name, kind: lib.kind, locations: lib.locations.map((l) => ({ path: l.path })) }
         : undefined,
       serverName: serverSample.name,
+      // A new library's place is chosen in the form; an existing one's has its own section.
+      place: lib ? undefined : () => placeFields(S.newPlace, "new-lib"),
       submitLabel: lib ? "Save" : "Add library",
       idPrefix: "adm-lf",
       onCancel: () => {
@@ -838,6 +853,8 @@
             id: nid,
             name: saved.name,
             kind: saved.kind,
+            language: S.newPlace.language,
+            country: S.newPlace.country,
             locations: saved.locations.map((s, i) => ({
               id: `loc-${nid}-${i}`,
               path: s.path,
@@ -1144,6 +1161,9 @@
   ];
   const choose = (id, label, options, value) =>
     `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}">${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div></div>`;
+  // `servers` first (the choice that follows the server's), then a line, then `options`.
+  const chooseApart = (id, label, servers, options, value) =>
+    `<div class="field"><label for="${id}">${label}</label><div class="control"><select id="${id}"><option value=""${value ? "" : " selected"}>${esc(servers)}</option><hr>${options.map((o) => `<option${o === value ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>${svg("down", "chev")}</div></div>`;
   const serverSaved = (key) =>
     `<span class="saved-note" id="saved-${key}"${S.server.saved[key] ? "" : " hidden"}>${svg("check")}Saved</span>`;
   function serverPage() {
@@ -2309,6 +2329,21 @@
         return;
       }
       save();
+      return;
+    }
+    if (t.id === "new-lib-language" || t.id === "new-lib-country") {
+      S.newPlace[t.id === "new-lib-language" ? "language" : "country"] = t.value || null;
+      return;
+    }
+    if (t.id === "lib-language" || t.id === "lib-country") {
+      const lib = libs.find((l) => l.id === location.hash.split("/")[2]);
+      if (!lib) return;
+      lib[t.id === "lib-language" ? "language" : "country"] = t.value || null;
+      S.pb.saved[`libplace-${lib.id}`] = true;
+      // Only this section again: the form above keeps what's typed in it.
+      view.querySelector(".lib-place").outerHTML = libraryPlace(lib);
+      view.querySelector(`#${t.id}`).focus();
+      say("Saved.");
       return;
     }
     if (t.id === "sv-language" || t.id === "sv-country") {
