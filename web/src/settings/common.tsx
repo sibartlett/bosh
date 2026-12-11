@@ -4,7 +4,7 @@
 // choice from a list. The look comes from the shared components
 // (web/src/ui).
 import { useTranslation } from "react-i18next";
-import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { call, Failure } from "../api";
 import { cx, Field, Icon } from "../ui";
@@ -112,15 +112,21 @@ export function Section(props: { title: string; saved?: boolean; badge?: ReactNo
 export function Choose(props: {
   label: string;
   value: string;
-  choices: { value: string; label: string }[];
-  /** How many choices lead, set apart from the rest by a line (an `<hr>`, which a
+  /** Choices set apart from the rest by a line above them (an `<hr>`, which a
    * browser that doesn't draw it leaves out). */
-  apart?: number;
+  leading?: Choice[];
+  choices: Choice[];
   onChange: (value: string) => void;
   error?: string;
   hint?: ReactNode;
   disabled?: boolean;
 }) {
+  const leading = props.leading ?? [];
+  const option = (choice: Choice) => (
+    <option key={choice.value} value={choice.value}>
+      {choice.label}
+    </option>
+  );
   return (
     <Field label={props.label} error={props.error} hint={props.hint} className="min-w-[14rem] flex-1">
       {(control) => (
@@ -130,17 +136,16 @@ export function Choose(props: {
           disabled={props.disabled}
           onChange={(event) => props.onChange(event.target.value)}
         >
-          {props.choices.map((choice, index) => (
-            <Fragment key={choice.value}>
-              {index > 0 && index === props.apart && <hr />}
-              <option value={choice.value}>{choice.label}</option>
-            </Fragment>
-          ))}
+          {leading.map(option)}
+          {leading.length > 0 && props.choices.length > 0 && <hr />}
+          {props.choices.map(option)}
         </select>
       )}
     </Field>
   );
 }
+
+type Choice = { value: string; label: string };
 
 /** What a page that sent you here said ("Added Movies."), once: kept while
  * the page is open, and taken out of the history entry, so Back or a

@@ -2400,8 +2400,9 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
 - **Subtitles** (Off, When it isn't my language, Always), and, unless
   Off, **Subtitle language**: "Your language (English)" first, as Audio's,
   then, after a line, languages.
-- **The line** is an `<hr>` in the select, which the browsers Bosh runs in
-  draw; one that doesn't leaves the list as it was, without a stand-in.
+- **The line** is an `<hr>` in the select. Current Chrome, Safari and
+  Firefox draw it; an older browser leaves it out, and the list reads as
+  it did, without a stand-in.
 - The fields sit two to a row (one on phones), in the order above.
 
 ### The account list
