@@ -504,7 +504,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   profile's limits let it see changes (its own limits, or its main
   profile's, which cap them), each profile touched gets `profile_changed`
   with `"limits": true`: its clients ask `/me` again, and drop what they
-  showed under the limits before ([web.md](web.md#kept-screens)).
+  showed under the limits before ([web.md](web.md#kept-screens)). When a
+  profile's language or `interface_language` changes, it gets
+  `profile_changed` with `"languages": true`: its clients ask `/me` again
+  and are shown in what it says ([web.md](web.md#languages)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

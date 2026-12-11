@@ -1448,6 +1448,11 @@ async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(json!({ "name": "Samuel" }))).await.0, StatusCode::OK);
     let quiet = tokio::time::timeout(Duration::from_millis(200), sams.frame()).await;
     assert!(quiet.is_err(), "nothing for a name");
+    // A change of language says so, for its clients to ask who they are again.
+    let change = json!({ "interface_language": "de" });
+    assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(change)).await.0, StatusCode::OK);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n") && sent.contains(r#""languages":true"#), "{sent}");
 }
 
 #[tokio::test]

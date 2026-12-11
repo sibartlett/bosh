@@ -10,7 +10,7 @@ import { pages, useFetchAhead } from "./ahead";
 import { usesServerTransport, type Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
-import { i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
+import { currentLanguage, i18n, shownLanguage, useLanguage, withWords, type Language } from "./i18n";
 import { DownloadedRoute } from "./downloads/DownloadedRoute";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
@@ -340,7 +340,10 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
  * the browser's.
  */
 function languageOf(me: Me): Language {
-  return shownLanguage(me.profile.language ?? me.server?.language, me.profile.interface_language);
+  // Left out while they couldn't be read: the one shown stays.
+  const own = me.profile.language === null ? me.server?.language : me.profile.language;
+  if (own === undefined) return currentLanguage();
+  return shownLanguage(own, me.profile.interface_language);
 }
 
 /**

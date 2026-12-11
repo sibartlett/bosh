@@ -2384,10 +2384,15 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
 - **Your language** first: the server's, named as it is ("The server's
   (English)"), or a language, each named in itself. Its hint is one line:
   Bosh uses it wherever you don't choose otherwise.
-- **Show Bosh in** beside it, only where Bosh has no translation for Your
-  language and ships more than one: the languages Bosh ships, each in
-  itself, with "Bosh isn't in Dutch yet." beneath. It comes and goes as
-  Your language changes. Only English ships today, so it isn't seen yet.
+- **Where Bosh has no translation for Your language**, beside it, it says
+  which it's shown in instead, and comes and goes as Your language
+  changes. With one language shipped, as today, there's nothing to choose,
+  so it's said in plain words at a field's height, not a select of one:
+  "Bosh is shown in" over "English", with "Bosh isn't in Dutch yet, only
+  in English." beneath. With more, it's **Show Bosh in**, a select:
+  "This browser's (English)" first, each browser's own, a new profile's;
+  then the languages Bosh ships, each in itself; with "Bosh isn't in
+  Dutch yet." beneath.
 - **Audio** next: "Your language (English)" first, the bracket naming the
   language in effect, so it changes with Your language; then The original
   language; then languages. Its hint says what plays when a copy hasn't

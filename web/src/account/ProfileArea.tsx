@@ -4,11 +4,11 @@
 // (DESIGN.md#saving-on-its-own). Nothing here is about limits: a child's
 // profile never sees them.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Library, type Me } from "../api";
 import { languageChoices, ownLanguageName, withServers } from "../settings/places";
-import { currentLanguage, shippedLanguages, supportedLanguage } from "../i18n";
+import { shippedLanguages, shownLanguage, supportedLanguage } from "../i18n";
 import { languageName } from "../names";
 import { aboutFields, asError, Choose, fieldError, Section, useEdited, useSay } from "../settings/common";
 import { librariesQuery } from "../shell";
@@ -242,9 +242,9 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
   const own = shown.language ?? serverLanguage;
   const ownNamed = own ? ownLanguageName(own) : undefined;
   const yours = ownNamed ? t("profile.yoursNamed", { named: ownNamed }) : t("profile.yours");
-  // Bosh isn't in its own, and ships another to show it in instead.
+  // Bosh isn't in its own: which of those it ships it's shown in instead.
   const shipped = shippedLanguages();
-  const elsewhere = !supportedLanguage(own) && shipped.length > 1;
+  const elsewhere = own && !supportedLanguage(own) ? languageName(own) : undefined;
   // The server names a refused language "language", whichever it was: beside the one sent.
   const refused = (field: keyof Change) =>
     change.variables && field in change.variables.change
@@ -261,14 +261,18 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
           error={refused("language")}
           onChange={(value) => save({ language: value || null })}
         />
-        {elsewhere && (
+        {elsewhere && shipped.length === 1 && <OnlyLanguage missing={elsewhere} only={shipped[0]!} />}
+        {elsewhere && shipped.length > 1 && (
           <Choose
             label={t("profile.interface")}
-            hint={own ? t("profile.interfaceHint", { language: languageName(own) }) : undefined}
-            value={supportedLanguage(shown.interface_language) ?? currentLanguage()}
-            choices={shipped.map((language) => ({ value: language, label: ownLanguageName(language) }))}
+            hint={t("profile.interfaceHint", { language: elsewhere })}
+            value={supportedLanguage(shown.interface_language) ?? ""}
+            choices={[
+              { value: "", label: t("profile.browsers", { named: ownLanguageName(shownLanguage(null, null)) }) },
+              ...shipped.map((language) => ({ value: language, label: ownLanguageName(language) })),
+            ]}
             error={refused("interface_language")}
-            onChange={(value) => save({ interface_language: value })}
+            onChange={(value) => save({ interface_language: value || null })}
           />
         )}
         <Choose
@@ -312,6 +316,26 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
           refused(f),
         ) && <Problem error={asError(change.error)} />}
     </Section>
+  );
+}
+
+/**
+ * The one language Bosh ships, where it isn't in the profile's own
+ * (`missing`, named): said, as there's nothing to choose.
+ */
+function OnlyLanguage({ missing, only }: { missing: string; only: string }) {
+  const { t } = useTranslation("account");
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-hint`} className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm font-semibold text-ink-soft">
+        {t("profile.shownIn")}
+      </span>
+      <span className="flex h-12 items-center text-md text-ink">{ownLanguageName(only)}</span>
+      <span id={`${id}-hint`} className="text-sm text-muted">
+        {t("profile.onlyHint", { language: missing, only: languageName(only) })}
+      </span>
+    </div>
   );
 }
 

@@ -300,13 +300,18 @@ pub(crate) struct ProfileInfo {
     appearance: crate::household::AppearanceView,
     /// How it plays: its autoplay (playback.md#the-queue).
     playing: crate::household::PlayingView,
-    /// Its own language, a BCP 47 tag; none for the server's
+    /// Its own language, a BCP 47 tag; null for the server's
     /// (`server.language`). With `interface_language`, it chooses the
-    /// language the client is shown in (web.md#languages).
-    language: Option<String>,
+    /// language the client is shown in (web.md#languages). Both are left
+    /// out while they can't be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    language: Option<Option<String>>,
     /// The language for Bosh's own words when Bosh has no translation for
-    /// its own; none for the browser's.
-    interface_language: Option<String>,
+    /// its own; null for the browser's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    interface_language: Option<Option<String>>,
     /// A fingerprint of what its limits let it see (its libraries, ages
     /// and labels, within its main profile's): it changes whenever they
     /// do, so a client keeps what it showed only for the limits it showed
@@ -416,17 +421,12 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             }
         }
     };
-    // Its languages: none chosen while they can't be read.
+    // Its languages: left out while they can't be read.
     let languages = async {
-        state
-            .accounts
-            .languages(me.profile)
-            .await
-            .unwrap_or_else(|err| {
-                tracing::error!("a profile's languages can't be read: {err}");
-                None
-            })
-            .unwrap_or_default()
+        state.accounts.languages(me.profile).await.unwrap_or_else(|err| {
+            tracing::error!("a profile's languages can't be read: {err}");
+            None
+        })
     };
     let (owner, place, playing, (limits, downloads), languages) =
         tokio::join!(owner, place, playing, limits, languages);
@@ -445,8 +445,8 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             picture: crate::household::picture_address(me.profile, me.picture),
             appearance: me.appearance.into(),
             playing: playing.into(),
-            language: languages.own,
-            interface_language: languages.interface,
+            language: languages.as_ref().map(|l| l.own.clone()),
+            interface_language: languages.map(|l| l.interface),
             limits,
             downloads,
         },

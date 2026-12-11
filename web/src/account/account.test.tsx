@@ -303,11 +303,16 @@ test("your language names what it is, and audio's and subtitles' own follow it",
   const subtitles = screen.getByLabelText("Subtitle language") as HTMLSelectElement;
   expect(audio.options[0]?.textContent).toBe("Your language (English)");
   expect(subtitles.options[0]?.textContent).toBe("Your language (English)");
+  // In English, Bosh's own, nothing is said of it.
+  expect(screen.queryByText("Bosh is shown in")).toBeNull();
   await userEvent.selectOptions(own, "de");
   await waitFor(() => expect(audio.options[0]?.textContent).toBe("Your language (Deutsch)"));
   expect(subtitles.options[0]?.textContent).toBe("Your language (Deutsch)");
-  // Bosh ships English alone: there's nothing else to show it in.
+  // Bosh ships English alone: there's nothing else to show it in, so it says which it's in.
   expect(screen.queryByLabelText("Show Bosh in")).toBeNull();
+  const said = screen.getByRole("group", { name: "Bosh is shown in" });
+  expect(within(said).getByText("English")).toBeTruthy();
+  expect(within(said).getByText("Bosh isn't in German yet, only in English.")).toBeTruthy();
 });
 
 test("Bosh is shown in the language chosen for it where it isn't in the profile's own", async () => {
@@ -341,12 +346,18 @@ test("where Bosh isn't in your language, it asks which of its own to show", asyn
     );
     start("/account/profile");
     const shown = (await screen.findByLabelText("Show Bosh in")) as HTMLSelectElement;
-    expect([...shown.options].map((o) => o.textContent)).toEqual(["English", "Deutsch"]);
-    expect(shown.value).toBe("en");
+    // None chosen: the browser's, and English, the one it gives here, as well.
+    expect([...shown.options].map((o) => o.textContent)).toEqual(["This browser's (English)", "English", "Deutsch"]);
+    expect(shown.value).toBe("");
     expect(screen.getByText("Bosh isn't in Dutch yet.")).toBeTruthy();
     await userEvent.selectOptions(shown, "de");
     await waitFor(() =>
       expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ interface_language: "de" }),
+    );
+    // And back to each browser's own.
+    await userEvent.selectOptions(shown, "");
+    await waitFor(() =>
+      expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ interface_language: null }),
     );
     // In a language Bosh is in, there's nothing to ask.
     await userEvent.selectOptions(screen.getByLabelText("Your language"), "de");

@@ -136,7 +136,7 @@
       audio: "yours",
       subs: id === "kids" ? "always" : "foreign",
       subLang: "yours",
-      shownIn: "English",
+      shownIn: "This browser’s (English)",
       pic: false,
     });
   const libOrder = () => (S.order ||= serverSample.libraries.map((l) => ({ id: l.id, shown: true })));
@@ -187,15 +187,34 @@
   // What plays when a copy hasn't the audio's language (playback.md#audio).
   const audioHint = (audio) =>
     audio === "The original language" ? "Else your language, then the file’s own." : "Else the file’s own.";
-  // The languages Bosh's own words come in (web.md#languages). Only
-  // English ships today, so on a real server the "Show Bosh in" field
-  // never shows; the mockup ships German too, to show it.
-  const shippedLanguages = ["English", "Deutsch"];
+  // The languages Bosh's own words come in (web.md#languages): English
+  // alone today, so where Bosh isn't in Your language it says so, with
+  // nothing to choose. With more, it's "Show Bosh in", a select of them.
+  const shippedLanguages = ["English"];
+  // Where Bosh isn't in Your language: which it's shown in.
+  const shownIn = (pr) => {
+    const missing = namedHere[inEffect(pr)] ?? inEffect(pr);
+    return shippedLanguages.length === 1
+      ? `<div class="field" role="group" aria-labelledby="ap-shown-in-l" aria-describedby="ap-shown-in-hint"><label id="ap-shown-in-l">Bosh is shown in</label><p class="ap-only">${shippedLanguages[0]}</p><p class="hint" id="ap-shown-in-hint">Bosh isn’t in ${missing} yet, only in ${shippedLanguages[0]}.</p></div>`
+      : select(
+          "ap-shown-in",
+          "Show Bosh in",
+          ["This browser’s (English)", ...shippedLanguages],
+          pr.shownIn,
+          `Bosh isn’t in ${missing} yet.`,
+        );
+  };
   // Your language's choices, each in itself, and the one in effect.
   const ownLanguages = ["Deutsch", "English", "Español", "Français", "Nederlands", "日本語"];
   const inEffect = (pr) => (pr.language.startsWith("The server") ? "English" : pr.language);
   // Dutch, Japanese…: the language named in the one Bosh is shown in.
-  const namedHere = { Nederlands: "Dutch", 日本語: "Japanese", Español: "Spanish", Français: "French" };
+  const namedHere = {
+    Deutsch: "German",
+    Nederlands: "Dutch",
+    日本語: "Japanese",
+    Español: "Spanish",
+    Français: "French",
+  };
   // A choice that follows Your language, named as it is now.
   const yours = (pr) => `Your language (${inEffect(pr)})`;
   const asShown = (pr, value) => (value === "yours" ? yours(pr) : value);
@@ -304,7 +323,7 @@
         <div class="pb-head"><h2 id="ap-lang-h">Languages</h2>${saved("lang")}</div>
         <div class="row ap-langs">
           ${select("ap-language", "Your language", ["The server’s (English)", ...ownLanguages], pr.language, "Bosh uses it wherever you don’t choose otherwise.")}
-          ${shippedLanguages.includes(inEffect(pr)) ? "" : select("ap-shown-in", "Show Bosh in", shippedLanguages, pr.shownIn, `Bosh isn’t in ${namedHere[inEffect(pr)] ?? inEffect(pr)} yet.`)}
+          ${shippedLanguages.includes(inEffect(pr)) ? "" : shownIn(pr)}
           ${select("ap-audio", "Audio", [yours(pr), "The original language", ...ownLanguages], asShown(pr, pr.audio), audioHint(pr.audio))}
         </div>
         <fieldset class="seg ap-subs"><legend>Subtitles</legend><div class="seg-track">${[

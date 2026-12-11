@@ -424,6 +424,17 @@ impl Event {
         Self::new(EventType::ProfileChanged, Audience::Profile(profile), data)
     }
 
+    /// A profile's own language, or the one it's shown in where Bosh isn't
+    /// in its own, changed: `profile_changed` with `"languages": true`, to
+    /// that profile alone, so its open clients ask who they are again and
+    /// are shown in it (web.md#languages).
+    pub(crate) fn languages_changed(profile: Uuid) -> Self {
+        let mut data = Map::new();
+        data.insert("profile".to_owned(), Value::from(profile.to_string()));
+        data.insert("languages".to_owned(), Value::Bool(true));
+        Self::new(EventType::ProfileChanged, Audience::Profile(profile), data)
+    }
+
     /// What a profile's limits let it see changed (its own, or its main
     /// profile's): `profile_changed` with `"limits": true`, to that
     /// profile alone, so its open clients ask who they are again and keep

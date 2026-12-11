@@ -36421,14 +36421,14 @@
               "string",
               "null"
             ],
-            "description": "The language for Bosh's own words when Bosh has no translation for\nits own; none for the browser's."
+            "description": "The language for Bosh's own words when Bosh has no translation for\nits own; null for the browser's."
           },
           "language": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Its own language, a BCP 47 tag; none for the server's\n(`server.language`). With `interface_language`, it chooses the\nlanguage the client is shown in (web.md#languages)."
+            "description": "Its own language, a BCP 47 tag; null for the server's\n(`server.language`). With `interface_language`, it chooses the\nlanguage the client is shown in (web.md#languages). Both are left\nout while they can't be read."
           },
           "limits": {
             "type": [

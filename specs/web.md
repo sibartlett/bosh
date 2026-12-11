@@ -1471,9 +1471,11 @@ Under the profile's picture → Account:
   and redrawing Bosh at once, beside this browser's light or dark; language, subtitle and audio preferences
   (Your language: the server's, named as it is ("The server's
   (English)"), or a language; it's titles' and summaries', and audio's
-  and subtitles' unless they're chosen. Show Bosh in, only where Bosh
-  has no translation for Your language and ships more than one: the
-  languages it ships, each in itself. Audio: Your language, named as it
+  and subtitles' unless they're chosen. Where Bosh has no translation for
+  Your language: with one language shipped, "Bosh is shown in English",
+  said, as there's nothing to choose; with more, Show Bosh in: This
+  browser's, a new profile's, or one of the languages it ships, each in
+  itself. Audio: Your language, named as it
   is now ("Your language (English)"), a new profile's; The original
   language; or a language; its hint says what plays when a copy hasn't
   it, [playback.md](playback.md#audio). Subtitle language: Your language,

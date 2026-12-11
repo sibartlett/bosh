@@ -13,9 +13,11 @@
 //! English. Bosh is in American English until version 1, so English is the
 //! only catalog for now.
 //!
-//! The language a request is answered in is its profile's own choice, else
-//! the first one the device asks for (`Accept-Language`) that the server
-//! has, else the server's language (Settings → Server), else English
+//! The language a request is answered in is its profile's own (the
+//! server's where it chose none), else the one it chose for where Bosh
+//! isn't in its own, else the first one the device asks for
+//! (`Accept-Language`), each where the server has it; else the server's
+//! language (Settings → Server), else English
 //! ([api.md](../../../specs/api.md#languages)). The API chooses it once per
 //! request; this crate only matches and looks up.
 
@@ -95,7 +97,7 @@ pub fn from_accept_language(value: &str) -> Option<&'static str> {
 /// (web.md#languages): its profile's own (`own`: its language, else the
 /// server's); else the one the profile chose for when Bosh isn't in its
 /// own (`interface`); else its device's (`accept_language`, the header's
-/// value). `None` leaves it to the server's language ([`server_language`]).
+/// value). `None` leaves it to the server's language ([`ServerLanguage`]).
 pub fn asked(own: Option<&str>, interface: Option<&str>, accept_language: Option<&str>) -> Option<&'static str> {
     own.and_then(supported)
         .or_else(|| interface.and_then(supported))

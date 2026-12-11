@@ -705,6 +705,7 @@ pub(crate) async fn change_profile(
     let parts =
         [change.appearance.theme.is_some(), change.appearance.fonts.is_some(), change.appearance.size.is_some()];
     let looks = !change.appearance.is_empty();
+    let languages = change.language.is_some() || change.interface_language.is_some();
     let changed = state.accounts.change_profile(&viewer, id, change).await;
     // Taken: its parts are the page's latest now. A refused one counts for nothing.
     if let (Some(taken), Some(order), Some(key), Ok(_)) = (latest.as_deref_mut(), order, key, &changed) {
@@ -717,6 +718,9 @@ pub(crate) async fn change_profile(
             Some(AppearanceView::from(profile.appearance)),
             None,
         ));
+    }
+    if languages && let Ok(profile) = &changed {
+        state.hub.publish(crate::Event::languages_changed(profile.id));
     }
     answer(changed, ProfileView::from)
 }

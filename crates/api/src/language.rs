@@ -72,12 +72,20 @@ pub(crate) async fn for_profile(
     languages: Option<&accounts::household::Languages>,
     accept_language: Option<&str>,
 ) -> &'static str {
-    let server = server_has(state).await;
     let (own, interface) = match languages {
-        Some(languages) => (languages.own.as_deref().or(server), languages.interface.as_deref()),
+        Some(languages) => {
+            let own = match languages.own.as_deref() {
+                Some(own) => Some(own),
+                None => server_has(state).await,
+            };
+            (own, languages.interface.as_deref())
+        }
         None => (None, None),
     };
-    i18n::asked(own, interface, accept_language).or(server).unwrap_or(i18n::ENGLISH)
+    match i18n::asked(own, interface, accept_language) {
+        Some(language) => language,
+        None => server_language(state).await,
+    }
 }
 
 /// The server's language, as the catalogs have it, else English: read
@@ -91,7 +99,7 @@ pub(crate) async fn server_language(state: &AppState) -> &'static str {
 async fn server_has(state: &AppState) -> Option<&'static str> {
     let setting = async { state.catalog.defaults().await.map(|defaults| defaults.language) };
     state.server_language().get_or_read(setting).await.unwrap_or_else(|err| {
-        tracing::warn!("the server's language can't be read, so English is used: {err}");
+        tracing::warn!("the server's language can't be read: {err}");
         None
     })
 }
