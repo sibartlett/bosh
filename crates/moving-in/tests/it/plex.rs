@@ -759,6 +759,13 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     s.until(MoveStateName::Finished).await;
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
     assert!(s.profile_named("Sam").await.is_none(), "Sam was left out");
+    // What it read went as it finished.
+    let read: i64 =
+        sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM moving_in_titles) + (SELECT COUNT(*) FROM moving_in_states)")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(read, 0);
 }
 
 /// A protected Home user's PIN (moving-in.md#people-and-limits): one not
@@ -2183,4 +2190,77 @@ async fn moving_in_again_makes_an_unchanged_listed_collection_smart_in_place() {
     let science_brought =
         report["care"]["collections"].as_array().unwrap().iter().find(|c| c["plex_key"] == "502").unwrap().clone();
     assert_eq!(science_brought["how"], "found_again");
+}
+
+/// A move whose job gave up, but whose stop couldn't be saved then, stops
+/// as the move is next read, rather than stay running with no job.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_that_gave_up_unsaved_stops_when_next_read() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+
+    // The stop can't be saved as the job gives up.
+    s.execute(
+        "CREATE TRIGGER refuse_stop BEFORE UPDATE ON moving_in_runs WHEN NEW.state = 'stopped'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await;
+    assert_eq!(s.moving_in.state().await.unwrap().state, MoveStateName::WaitingForPlex);
+
+    // Saved once it can be, as the move is read.
+    s.execute("DROP TRIGGER refuse_stop").await;
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+    assert!(!state.signed_in, "a failed move forgets the sign-in");
+}
+
+/// At start, a move left running with no job to go on with it stops, as
+/// failed; one with its job stays running.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_left_running_with_no_job_stops_at_start() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+
+    s.moving_in.end_orphaned().await.unwrap();
+    assert_eq!(s.moving_in.state().await.unwrap().state, MoveStateName::WaitingForPlex, "its job is queued");
+
+    // Its job goes, the run left running.
+    for job in s.jobs.list(50).await.unwrap().into_iter().filter(|j| j.kind == moving_in::MOVE) {
+        s.jobs.cancel(job.id).await.unwrap();
+    }
+    s.moving_in.end_orphaned().await.unwrap();
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+}
+
+/// The move, Sam (who has a PIN) left out.
+fn without_sam() -> StartRequest {
+    StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    }
+}
+
+impl Server {
+    /// Runs `sql` in a write of its own.
+    async fn execute(&self, sql: &'static str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
 }

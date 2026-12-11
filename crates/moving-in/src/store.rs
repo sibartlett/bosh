@@ -354,8 +354,9 @@ impl Store {
         Ok(set.rows_affected() > 0)
     }
 
-    /// Ends a run with its report, and lets go of what it read.
-    /// Whether it finished: not when it was stopped meanwhile.
+    /// Ends a run with its report ([`Self::forget_read`] then lets go of
+    /// what it read). Whether it finished: not when it was stopped
+    /// meanwhile.
     pub async fn finish(&self, id: Uuid, report: &serde_json::Value, now: i64) -> Result<bool, db::DbError> {
         let report = report.to_string();
         let mut tx = self.db.write().await?;
@@ -368,13 +369,17 @@ impl Store {
         )
         .execute(&mut *tx)
         .await?;
-        if set.rows_affected() == 0 {
-            return Ok(false);
-        }
+        tx.commit().await?;
+        Ok(set.rows_affected() > 0)
+    }
+
+    /// Lets go of what a finished run read: its titles and people's states.
+    pub async fn forget_read(&self, id: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
         sqlx::query!("DELETE FROM moving_in_states WHERE run_id = ?1", id).execute(&mut *tx).await?;
         sqlx::query!("DELETE FROM moving_in_titles WHERE run_id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(true)
+        Ok(())
     }
 
     /// Whether a move from `server` finished before: the next is a

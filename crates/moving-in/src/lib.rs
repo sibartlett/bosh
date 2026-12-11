@@ -221,6 +221,10 @@ struct Inner {
     /// job begun before then, still finishing a step of the run as it was
     /// stopped, writes nothing more of it, so what picking up set stands.
     picked_up: AtomicU64,
+    /// A run whose job gave up, but whose stop couldn't be saved: stopped
+    /// as the move is next read ([`MovingIn::settle`]), as it has no job
+    /// left to go on with it.
+    unended: Mutex<Option<Uuid>>,
     changes: broadcast::Sender<Change>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
@@ -276,6 +280,7 @@ impl MovingIn {
                 session: Mutex::new(Session::default()),
                 ending: tokio::sync::RwLock::new(()),
                 picked_up: AtomicU64::new(0),
+                unended: Mutex::new(None),
                 changes,
                 bases: None,
                 blobs: OnceLock::new(),
@@ -837,7 +842,7 @@ impl MovingIn {
     /// checked with Plex. With `again`, Move in again: picks up a stopped
     /// move, or catches up with the last move's choices. The run's id.
     pub async fn start(&self, account: Uuid, profile: Uuid, request: StartRequest) -> Result<Uuid, MoveError> {
-        let latest = self.inner.store.latest().await?;
+        let latest = self.latest().await?;
         if latest.as_ref().is_some_and(|r| r.state == store::RUNNING) {
             return Err(MoveError::Running);
         }
@@ -1076,6 +1081,70 @@ impl MovingIn {
         Ok(id)
     }
 
+    /// Stops run `id` as failed, its job having given up, and forgets the
+    /// sign-in, as one ([`Inner::ending`]); tells of it. Whether that was
+    /// saved, or the run had ended already. One that couldn't be is
+    /// stopped as the move is next read ([`Self::settle`]).
+    pub(crate) async fn end_failed(&self, id: Uuid) -> bool {
+        let ending = self.inner.ending.write().await;
+        match self.inner.store.stop_running(id, "failed", self.now()).await {
+            Ok(stopped) => {
+                if stopped {
+                    self.forget();
+                    drop(ending);
+                    self.changed(MoveStateName::Stopped, None);
+                }
+                let mut unended = self.unended();
+                if *unended == Some(id) {
+                    *unended = None;
+                }
+                true
+            }
+            Err(err) => {
+                tracing::error!(run = %id, "a failed move couldn't be marked stopped: {err}");
+                *self.unended() = Some(id);
+                false
+            }
+        }
+    }
+
+    /// Stops the run whose job gave up, if its stop couldn't be saved
+    /// then: tried again before the move is read, so it doesn't stay
+    /// running with no job to go on with it.
+    async fn settle(&self) {
+        let unended = *self.unended();
+        if let Some(id) = unended {
+            self.end_failed(id).await;
+        }
+    }
+
+    /// The latest run, once a failed one is [settled](Self::settle).
+    async fn latest(&self) -> Result<Option<store::Run>, MoveError> {
+        self.settle().await;
+        Ok(self.inner.store.latest().await?)
+    }
+
+    /// At start: a run left running with no job to go on with it (its job
+    /// gave up and its stop couldn't be saved, or the server stopped before
+    /// its job was queued) stops, as failed. Called before the move can be
+    /// started, so no run is between its start and its job.
+    pub async fn end_orphaned(&self) -> Result<(), MoveError> {
+        let Some(jobs) = self.inner.jobs.get() else { return Ok(()) };
+        let Some(run) = self.inner.store.latest().await? else { return Ok(()) };
+        if run.state != store::RUNNING || !jobs.queued(MOVE, &[run.id.to_string()]).await?.is_empty() {
+            return Ok(());
+        }
+        tracing::warn!(run = %run.id, "a move left running with no job stops, as failed");
+        if !self.end_failed(run.id).await {
+            return Err(MoveError::Internal("the move couldn't be marked stopped".into()));
+        }
+        Ok(())
+    }
+
+    fn unended(&self) -> MutexGuard<'_, Option<Uuid>> {
+        self.inner.unended.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     async fn queue(&self, run: Uuid) -> Result<(), MoveError> {
         let jobs = self.inner.jobs.get().ok_or_else(|| MoveError::Internal("the queue isn't there".into()))?;
         jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await?;
@@ -1211,6 +1280,7 @@ impl MovingIn {
     /// The move's state, the latest run's progress, and what Undo restores.
     pub async fn state(&self) -> Result<MoveState, MoveError> {
         // The run and the sign-in as one: no run ends between the two.
+        self.settle().await;
         let (latest, signed_in) = {
             let _ending = self.inner.ending.read().await;
             (self.inner.store.latest().await?, self.session().token.is_some())
@@ -1260,10 +1330,10 @@ impl MovingIn {
         // Forgotten as the run stops (stop_run), not before: meanwhile the
         // move would read as running and signed out. Forgotten all the
         // same if the run couldn't be stopped.
-        let stopped = match self.inner.store.latest().await {
+        let stopped = match self.latest().await {
             Ok(Some(run)) => self.stop_run(run.id).await,
             Ok(None) => Ok(()),
-            Err(err) => Err(err.into()),
+            Err(err) => Err(err),
         };
         self.forget();
         stopped
@@ -1297,7 +1367,7 @@ impl MovingIn {
     /// Home's line about the move for `profile`: an administrator's, while
     /// it runs; a profile's whose history is coming, one quiet line.
     pub async fn home_line(&self, profile: Uuid, admin: bool) -> Result<Option<HomeLine>, MoveError> {
-        let Some(run) = self.inner.store.latest().await? else { return Ok(None) };
+        let Some(run) = self.latest().await? else { return Ok(None) };
         if run.state != store::RUNNING {
             return Ok(None);
         }
