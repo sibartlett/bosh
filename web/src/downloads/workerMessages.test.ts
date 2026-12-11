@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { onWorkerMessage } from "./workerMessages";
+import { forgetWorkerMessages, onWorkerMessage } from "./workerMessages";
 
 let worker: EventTarget;
 const send = (data: unknown) => worker.dispatchEvent(new MessageEvent("message", { data }));
@@ -11,6 +11,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: worker });
 });
 afterEach(() => {
+  forgetWorkerMessages();
   Reflect.deleteProperty(navigator, "serviceWorker");
 });
 
@@ -38,6 +39,20 @@ describe("the service worker's messages", () => {
 
     stopFiled();
     expect(worker.removeEventListener).toHaveBeenCalledTimes(1);
+  });
+
+  it("go on to the others when one fails", () => {
+    const reported = vi.fn();
+    vi.stubGlobal("reportError", reported);
+    const after = vi.fn();
+    onWorkerMessage("filed", () => {
+      throw new Error("no");
+    });
+    onWorkerMessage("filed", after);
+    send({ type: "filed" });
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(reported).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it("does nothing where there's no worker", () => {

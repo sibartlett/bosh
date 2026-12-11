@@ -111,31 +111,52 @@ function large(m: RegExpExecArray) {
   return /^(?:lg|subheading|heading|title|display)$/.test(m[2] ?? "");
 }
 
-/** Each string constant in the client's source, by name: `const controlClass = "…"`. */
-const constants = new Map(
-  sources.flatMap(([, text]) =>
-    [...text.matchAll(/\bconst (\w+)(?:: string)? =\s*(["'`])((?:(?!\2)[^\\]|\\.)*)\2/g)].map(
-      (m) => [m[1]!, m[3]!] as const,
-    ),
-  ),
+/** Each file's string constants, by name: `const controlClass = "…"`; and an object's class handed to a control, as the constant it is (Field's `control.className`). */
+const fileConstants = new Map(
+  sources.map(([name, text]) => {
+    const found = new Map(
+      [...text.matchAll(/\bconst (\w+)(?:: string)? =\s*(["'`])((?:(?!\2)[^\\]|\\.)*)\2/g)].map(
+        (m) => [m[1]!, m[3]!] as const,
+      ),
+    );
+    for (const m of text.matchAll(/\bconst (\w+)(?::\s*\w+)? = \{[^}]*?\bclassName: (\w+)/g))
+      if (found.has(m[2]!)) found.set(`${m[1]}.className`, found.get(m[2]!)!);
+    return [name, found] as const;
+  }),
 );
-/** An object's class handed to a control, as the constant it is: Field's `control.className`. */
-for (const [, text] of sources)
-  for (const m of text.matchAll(/\bconst (\w+)(?::\s*\w+)? = \{[^}]*?\bclassName: (\w+)/g))
-    if (constants.has(m[2]!)) constants.set(`${m[1]}.className`, constants.get(m[2]!)!);
+/** The constants one file alone names, for the files that import them. */
+const sharedConstants = (() => {
+  const all = [...fileConstants.values()].flatMap((found) => [...found]);
+  return new Map(all.filter(([name]) => all.filter(([other]) => other === name).length === 1));
+})();
+const constant = (file: string, name: string) => fileConstants.get(file)?.get(name) ?? sharedConstants.get(name);
 
-/** The classes a field's tag has, its constants' included: `className={cx(controlClass, "…")}`. */
-function fieldWords(tag: string): string[] {
-  const named = [...tag.matchAll(/\b\w+(?:\.className)?\b/g)].flatMap((m) => constants.get(m[0])?.split(/\s+/) ?? []);
+/** The classes a field's tag in `file` has, its constants' included: `className={cx(controlClass, "…")}`. */
+function fieldWords(file: string, tag: string): string[] {
+  const named = [...tag.matchAll(/\b\w+(?:\.className)?\b/g)].flatMap((m) => constant(file, m[0])?.split(/\s+/) ?? []);
   return [...words(tag), ...named];
+}
+
+/** Each field tag in `text`, with where it is. */
+function fieldTags(text: string): { tag: string; at: number }[] {
+  return ["input", "select", "textarea"].flatMap((field) => {
+    let from = 0;
+    return tags(text, field).map((tag) => {
+      const at = text.indexOf(tag, from);
+      from = at + 1;
+      return { tag, at };
+    });
+  });
 }
 
 /** The components that hand a prop of theirs on to a field's class: `className={cx("…", props.className)}`. */
 function handingOn(): { component: string; prop: string }[] {
   const found: { component: string; prop: string }[] = [];
   for (const [, text] of sources)
-    for (const tag of ["input", "select", "textarea"].flatMap((field) => tags(text, field))) {
-      const component = [...text.slice(0, text.indexOf(tag)).matchAll(/\bfunction ([A-Z]\w*)/g)].at(-1)?.[1];
+    for (const { tag, at } of fieldTags(text)) {
+      const declared = [...text.slice(0, at).matchAll(/\b(?:function ([A-Z]\w*)|const ([A-Z]\w*) = (?:\(|function))/g)];
+      const last = declared.at(-1);
+      const component = last?.[1] ?? last?.[2];
       const className = /\bclassName=\{([\s\S]*?)\}\s*(?:[\w-]+=|\/?>)/.exec(tag)?.[1] ?? "";
       for (const m of className.matchAll(/\bprops\.(\w+)/g)) if (component) found.push({ component, prop: m[1]! });
     }
@@ -181,18 +202,17 @@ test("a field sized by a utility the floor doesn't repeat says it's important, a
         sized.push([name, m]);
     }
     if (!name.endsWith(".tsx")) continue;
-    for (const tag of ["input", "select", "textarea"].flatMap((field) => tags(text, field)))
-      onTheField(name, fieldWords(tag));
+    for (const { tag } of fieldTags(text)) onTheField(name, fieldWords(name, tag));
   }
-  for (const [name, value] of handedOn()) onTheField(name, fieldWords(value));
+  for (const [name, value] of handedOn()) onTheField(name, fieldWords(name.split(" ")[0]!, value));
   expect(sized.length).toBeGreaterThan(0);
   for (const [name, m] of sized) expect(m[6] === "!" && large(m), `${name}: ${m[0]}`).toBe(true);
 });
 
 test("the field check sees a size kept in a constant, or handed on through a component", () => {
-  expect(constants.get("controlClass")).toContain("text-md");
-  expect(constants.get("control.className")).toBe(constants.get("controlClass"));
-  expect(fieldWords('<input className={cx(controlClass, "w-24")} />')).toEqual(
+  expect(constant("ui/Field.tsx", "controlClass")).toContain("text-md");
+  expect(constant("ui/Field.tsx", "control.className")).toBe(constant("ui/Field.tsx", "controlClass"));
+  expect(fieldWords("settings/PlaybackArea.tsx", '<input className={cx(controlClass, "w-24")} />')).toEqual(
     expect.arrayContaining(["w-24", "text-md"]),
   );
   expect(handingOn()).toContainEqual({ component: "TriBox", prop: "className" });

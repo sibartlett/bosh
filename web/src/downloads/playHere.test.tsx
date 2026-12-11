@@ -278,6 +278,7 @@ describe("what plays after an episode played from its download", () => {
 
   describe("where it starts", () => {
     const at = async (state: object, played: Played[] = []) => {
+      stored.played.clear();
       storePlayed(...played);
       const { video } = await player([{ ...one, resumeMs: 5_000 }], { online: true, state });
       fireEvent(video, new Event("loadedmetadata"));

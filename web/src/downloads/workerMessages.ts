@@ -6,23 +6,46 @@ type WorkerMessage = { type: string } & Record<string, unknown>;
 type Handler = (message: WorkerMessage) => void;
 
 const waiting = new Map<string, Set<Handler>>();
+/** The worker listened to, while anyone waits. */
+let heard: ServiceWorkerContainer | null = null;
 
 function dispatch(event: MessageEvent<unknown>) {
   const data = event.data as { type?: unknown } | null;
   if (typeof data?.type !== "string") return;
-  for (const handler of [...(waiting.get(data.type) ?? [])]) handler(data as WorkerMessage);
+  for (const handler of [...(waiting.get(data.type) ?? [])]) {
+    // One that fails leaves the others theirs, as listeners of their own would.
+    try {
+      handler(data as WorkerMessage);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+}
+
+function stopHearing() {
+  heard?.removeEventListener("message", dispatch);
+  heard = null;
 }
 
 /** Calls `handler` with each message of `type` the worker sends; the function returned stops it. */
 export function onWorkerMessage(type: string, handler: Handler): () => void {
   const worker = globalThis.navigator?.serviceWorker;
   if (!worker) return () => {};
-  if (waiting.size === 0) worker.addEventListener("message", dispatch);
+  if (!heard) {
+    heard = worker;
+    worker.addEventListener("message", dispatch);
+  }
   const handlers = waiting.get(type) ?? new Set();
   waiting.set(type, handlers.add(handler));
   return () => {
     handlers.delete(handler);
     if (handlers.size === 0 && waiting.get(type) === handlers) waiting.delete(type);
-    if (waiting.size === 0) worker.removeEventListener("message", dispatch);
+    if (waiting.size === 0) stopHearing();
   };
+}
+
+/** Forgets every handler and the worker heard: for tests. */
+export function forgetWorkerMessages() {
+  waiting.clear();
+  stopHearing();
 }
