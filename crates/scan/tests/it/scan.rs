@@ -1740,6 +1740,31 @@ async fn a_missing_copys_nfo_keeps_what_it_gives_when_anothers_goes() {
     assert!(sources.get("summary").is_none(), "{sources}");
 }
 
+/// A lock is kept while any copy's NFO says so, even one that gives no
+/// fields: only links to the movie.
+#[tokio::test]
+async fn a_link_only_nfos_lock_keeps_the_work_locked_when_anothers_nfo_goes() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", &HEAT_NFO.replace("</movie>", "<lockdata>true</lockdata></movie>"), OLD);
+    s.file("Heat (1995)/Heat (1995) 2160p.mkv", 200_000);
+    s.text("Heat (1995)/Heat (1995) 2160p.nfo", "https://www.themoviedb.org/movie/949", OLD);
+    s.scan().await;
+    assert!(s.work_fields("Heat").await.4);
+    // Read as a link that locks: no reader gives one yet, but what's kept
+    // of an NFO can say so.
+    let files = s.catalog.location_files(s.location).await.unwrap();
+    let file = files.into_iter().find(|f| f.path == "Heat (1995)/Heat (1995) 2160p.mkv").unwrap();
+    let link = catalog::NfoSidecar { locked: true, ..file.nfo.clone().unwrap() };
+    assert!(!link.said, "{link:?}");
+    let name_of = |_: &str| catalog::Named { title: "Heat".into(), year: Some(1995) };
+    s.catalog.set_nfo(file.id, Some(&link), None, &name_of).await.unwrap();
+
+    std::fs::remove_file(s.media.path().join("Heat (1995)/Heat (1995).nfo")).unwrap();
+    s.scan().await;
+    assert!(s.work_fields("Heat").await.4, "the other copy's NFO still locks it");
+}
+
 #[tokio::test]
 async fn an_nfo_of_a_movie_another_work_has_writes_nothing_on_the_owners_choice() {
     let s = setup().await;
