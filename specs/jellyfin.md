@@ -988,7 +988,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   both told apart by the catalog's change number rather than the clock
   ([catalog.md](catalog.md#changes)), so a scan written after the app was
   last told adds what it found, whenever it began; the library itself
-  updated when none did, or when something left it; what left the library
+  updated when none did, or when something left it or a collection of it
+  changed; what left the library
   isn't kept, so `ItemsRemoved` stays empty), its
   profile's watch state (`UserDataChanged`), commands for it (`Playstate`,
   `GeneralCommand` with `DisplayMessage` among them, `Play`), and, when it
@@ -998,9 +999,8 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   told nothing it holds already: each library it sees where something
   changed or left since it was last told of it is told what changed (one
   where nothing did isn't told), and one `UserDataChanged` names the works
-  whose data changed since the last change before which it was told of
-  every one (the latest 500), but those whose latest change it was told
-  of as it came. Messages are
+  whose data changed since it opened or last caught up (the latest 500),
+  but those whose latest change it was told of as it came. Messages are
   Jellyfin's: `MessageType`, a `MessageId` written as Jellyfin writes
   ids, and `Data`; sent as text, read as text or binary (Swiftfin sends
   binary). As Jellyfin does, the server says `ForceKeepAlive` (60) as it

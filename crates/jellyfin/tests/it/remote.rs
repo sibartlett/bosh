@@ -986,7 +986,6 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
 #[tokio::test]
 async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     let s = server().await;
-    let (_, mut moonfin, _) = moonfin(&s).await;
     let connection: Uuid =
         sqlx::query_scalar("SELECT connection_id FROM locations").fetch_one(s.db.read()).await.unwrap();
     let root = s._media.path().join("more");
@@ -1004,6 +1003,9 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
         .unwrap()
         .library
         .id;
+    // Opened after the other library was made, with its built-in
+    // collections.
+    let (_, mut moonfin, _) = moonfin(&s).await;
     // The movie changed in the first library, and more of the other's
     // changes come than a socket keeps, before it reads any: the first is
     // told what changed in it, once; the other, where nothing changed,
@@ -1039,6 +1041,26 @@ async fn an_app_behind_the_libraries_changes_is_told_of_each() {
     let told = libraries_told(&mut moonfin).await;
     assert_eq!(told.len(), 1, "{told:?}");
     assert_eq!(told[&s.library.simple().to_string()], json!([s.library.simple().to_string()]), "{told:?}");
+
+    // A collection of the other library made: it's told, as itself.
+    s.catalog
+        .add_collection(catalog::NewCollection {
+            library: other,
+            title: "Heists".into(),
+            summary: None,
+            rule: None,
+            works: Vec::new(),
+            builtin: None,
+            kept_by: None,
+        })
+        .await
+        .unwrap();
+    for _ in 0..200 {
+        s.jellyfin.library_changed(s.library);
+    }
+    let told = libraries_told(&mut moonfin).await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[&other.simple().to_string()], json!([other.simple().to_string()]), "{told:?}");
 }
 
 /// What an app's socket is sent before the answer to a keep-alive it asks

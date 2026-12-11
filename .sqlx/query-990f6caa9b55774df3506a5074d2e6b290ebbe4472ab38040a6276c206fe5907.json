@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (l.removed_seq > ?2\n                       OR EXISTS (SELECT 1 FROM collections c WHERE c.library_id = l.id AND c.seq > ?2))\n                      AS \"unlisted!: bool\"\n               FROM libraries l WHERE l.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "unlisted!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "990f6caa9b55774df3506a5074d2e6b290ebbe4472ab38040a6276c206fe5907"
+}

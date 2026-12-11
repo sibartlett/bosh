@@ -114,6 +114,8 @@ async fn the_works_a_profile_changed_since_a_number_are_found_again() {
         catalog.people_changed_since(Uuid::from_u128(2), 0, &[], 10).await.unwrap().is_empty(),
         "another profile's"
     );
-    // One told of FAR's change as it came reads only BEHIND again.
-    assert_eq!(catalog.people_changed_since(SAM, from, &[now], 10).await.unwrap(), [BEHIND]);
+    // One told of FAR's change as it came reads only BEHIND again; told of
+    // another work by FAR's number, both.
+    assert_eq!(catalog.people_changed_since(SAM, from, &[(FAR, now)], 10).await.unwrap(), [BEHIND]);
+    assert_eq!(catalog.people_changed_since(SAM, from, &[(BEHIND, now)], 10).await.unwrap(), [FAR, BEHIND]);
 }

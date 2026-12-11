@@ -768,7 +768,9 @@ Three kinds of token besides sessions, and app passwords:
   again with it from the same device (its `DeviceId`; for an app that
   sends none, the same app and device names from the same address, but
   never at `100::`, where a named proxy that gives no address puts all its
-  clients, [remote.md](remote.md#named-proxies)) ends
+  clients, [remote.md](remote.md#named-proxies); there an app that signs
+  in at each start keeps a sign-in each time, until they go idle or pass
+  the most a profile holds) ends
   that device's earlier token, as Jellyfin keeps one sign-in for each
   device, so an app that signs in at each start (Home Assistant) doesn't
   fill the list.

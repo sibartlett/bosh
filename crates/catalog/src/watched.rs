@@ -166,21 +166,25 @@ impl Catalog {
     /// The works whose data `profile` changed after its change `since`
     /// (their state, or where it is in them), the latest first, `at_most`
     /// of them: for one who missed some of [`Catalog::people_changes`].
-    /// A work whose latest change is among `told` (numbers it was told of
-    /// as they came) isn't among them: what it holds is what it was told.
+    /// A work whose latest change is among `told` (works and the numbers
+    /// it was told of them by, as they came) isn't among them: what it
+    /// holds is what it was told.
     pub async fn people_changed_since(
         &self,
         profile: Uuid,
         since: i64,
-        told: &[i64],
+        told: &[(Uuid, i64)],
         at_most: u32,
     ) -> Result<Vec<Uuid>, CatalogError> {
-        let told = serde_json::to_string(told).unwrap_or_else(|_| "[]".into());
+        // As SQLite's `hex()` writes the work, and its number.
+        let told: Vec<String> =
+            told.iter().map(|(work, seq)| format!("{}:{seq}", work.simple().to_string().to_uppercase())).collect();
+        let told = serde_json::to_string(&told).unwrap_or_else(|_| "[]".into());
         Ok(sqlx::query_scalar!(
             r#"SELECT work_id AS "work!: Uuid" FROM (
                    SELECT work_id, seq FROM work_states WHERE profile_id = ?1 AND seq > ?2
                    UNION ALL SELECT work_id, seq FROM progress WHERE profile_id = ?1 AND seq > ?2)
-               GROUP BY work_id HAVING MAX(seq) NOT IN (SELECT value FROM json_each(?4))
+               GROUP BY work_id HAVING hex(work_id) || ':' || MAX(seq) NOT IN (SELECT value FROM json_each(?4))
                ORDER BY MAX(seq) DESC LIMIT ?3"#,
             profile,
             since,
