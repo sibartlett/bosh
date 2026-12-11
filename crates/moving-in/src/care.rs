@@ -1522,9 +1522,9 @@ impl MovingIn {
                     // Its country too, should it have been missed.
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                        && catalog.set_rating_country(work, country).await?
                     {
                         told.writing();
-                        catalog.set_rating_country(work, country).await?;
                     }
                     if by_this_move {
                         run.progress.care.edits.fields += 1;
@@ -1555,6 +1555,7 @@ impl MovingIn {
                     if field == "content_rating"
                         && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
                     {
+                        // Told already, by the edit.
                         catalog.set_rating_country(work, country).await?;
                     }
                     run.progress.care.edits.fields += 1;
