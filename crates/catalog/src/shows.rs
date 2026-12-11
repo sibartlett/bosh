@@ -35,17 +35,17 @@ pub struct EpisodeGuess {
     /// The show's folder in the location ("" for files in its root): a
     /// file beside another in it is of the same show.
     pub show_folder: String,
-    /// The file's own folder in the location, when it's a folder in the
-    /// show folder that isn't a season's: where two shows have files in
-    /// the show folder, the one with files in it is the file's. Empty
-    /// otherwise.
+    /// The file's own folder in the location, without the season folders
+    /// it's in, when that's deeper than the show folder: where two shows
+    /// have files in the show folder, the one with files in it is the
+    /// file's. Empty otherwise.
     pub folder: String,
 }
 
 /// The shows with files in the show folder `episode` names, leaving out the
 /// copies of the file `except`: the one with the most in the file's own
-/// folder (one in the show folder that isn't a season's) first, then the
-/// one with the most in all.
+/// folder ([`EpisodeGuess::folder`]) first, then the one with the most in
+/// all.
 async fn folder_shows(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,

@@ -352,7 +352,7 @@ impl Catalog {
 impl Catalog {
     /// Close calls kept before what a work was searched for was kept with
     /// them: each takes it from its NFO's title and year where the work
-    /// has them (searched for so), else its first file's name, as
+    /// has them (searched for so), each else from its first file's name, as
     /// `name_of` reads one. Every one settled by what the runtime comes
     /// before (`without_runtime` says which, by what settled it) waits to
     /// be decided again once its copy's runtime is known, as whether it
@@ -365,7 +365,8 @@ impl Catalog {
     ) -> Result<u64, CatalogError> {
         let old = sqlx::query!(
             r#"SELECT c.work_id AS "work!: Uuid", c.settled, w.title, w.year,
-                      COALESCE(json_extract(w.field_sources, '$.title') = 'local', 0) AS "nfos!: bool"
+                      COALESCE(json_extract(w.field_sources, '$.title') = 'local', 0) AS "nfo_title!: bool",
+                      COALESCE(json_extract(w.field_sources, '$.year') = 'local', 0) AS "nfo_year!: bool"
                FROM match_close_calls c JOIN works w ON w.id = c.work_id
                WHERE c.asked_title IS NULL AND w.kind = 'movie'"#
         )
@@ -378,7 +379,8 @@ impl Catalog {
         let mut taken = 0;
         for row in old {
             let Some(named) = named_of_work(&mut tx, row.work, name_of).await? else { continue };
-            let (title, year) = if row.nfos { (row.title, row.year) } else { (named.title, named.year.map(i64::from)) };
+            let title = if row.nfo_title { row.title } else { named.title };
+            let year = if row.nfo_year { row.year } else { named.year.map(i64::from) };
             if title.is_empty() {
                 continue;
             }

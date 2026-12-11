@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.work_id AS \"work!: Uuid\", c.settled, w.title, w.year,\n                      COALESCE(json_extract(w.field_sources, '$.title') = 'local', 0) AS \"nfos!: bool\"\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               WHERE c.asked_title IS NULL AND w.kind = 'movie'",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", c.settled, w.title, w.year,\n                      COALESCE(json_extract(w.field_sources, '$.title') = 'local', 0) AS \"nfo_title!: bool\",\n                      COALESCE(json_extract(w.field_sources, '$.year') = 'local', 0) AS \"nfo_year!: bool\"\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               WHERE c.asked_title IS NULL AND w.kind = 'movie'",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,14 @@
         }
       },
       {
-        "name": "nfos!: bool",
+        "name": "nfo_title!: bool",
         "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "nfo_year!: bool",
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -62,8 +68,9 @@
       false,
       false,
       true,
+      false,
       false
     ]
   },
-  "hash": "2d85eed978b22b9070ee2c398ef0b32f2bdebb426f9cf4557bfd714329b50232"
+  "hash": "6e6f988779d7331b754e6dff1935cdb1b9d88b1b45ebf9c7023dbdd42880b8dd"
 }

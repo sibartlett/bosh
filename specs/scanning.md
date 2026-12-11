@@ -418,8 +418,8 @@ catalog's `shows.rs`):
 - **Identity**: a show is found by its ids (kind `show`), else by a show
   with files in the same show folder of the same location whose ids
   don't clash (where two have, the one with files in the file's own
-  folder first, when that's a folder in the show folder that isn't a
-  season's, then the one with the most), else, for a folder without ids, by a show of the same
+  folder (without its season folders) first, when that's a folder in the
+  show folder, then the one with the most), else, for a folder without ids, by a show of the same
   title (case folded) and year in the library that has no ids yet; else
   it's a new show. An episode is found by its season and number (one
   without, by its title in its season), so a file renamed or moved keeps

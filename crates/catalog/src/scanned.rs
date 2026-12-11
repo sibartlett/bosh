@@ -785,10 +785,10 @@ impl Catalog {
         let now = self.context.now_ms();
         let before = now.saturating_sub(MISSING_FOR);
         let mut tx = self.db.write().await?;
-        // The works whose NFOs go with them: what those gave is let go,
-        // as when an NFO goes, once their files are.
-        let with_nfos = sqlx::query!(
-            r#"SELECT DISTINCT c.work_id AS "work!: Uuid", f.sidecars FROM files f
+        // Their works, and the files among them whose NFOs gave something:
+        // once those are gone, what they gave is let go, as when an NFO goes.
+        let missing = sqlx::query!(
+            r#"SELECT DISTINCT c.work_id AS "work!: Uuid", f.id AS "file!: Uuid", f.sidecars FROM files f
                JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
                WHERE f.location_id = ?1 AND f.missing_since <= ?2"#,
             location,
@@ -796,22 +796,14 @@ impl Catalog {
         )
         .fetch_all(&mut *tx)
         .await?;
-        let mut gave: Vec<Uuid> = with_nfos
+        let mut works: Vec<Uuid> = missing.iter().map(|row| row.work).collect();
+        works.sort_unstable();
+        works.dedup();
+        let gave: Vec<(Uuid, Uuid)> = missing
             .into_iter()
             .filter(|row| nfo_of(&row.sidecars).is_some_and(|nfo| nfo.said || nfo.locked))
-            .map(|row| row.work)
+            .map(|row| (row.work, row.file))
             .collect();
-        gave.sort_unstable();
-        gave.dedup();
-        let works = sqlx::query_scalar!(
-            r#"SELECT DISTINCT c.work_id AS "work!: Uuid" FROM files f
-               JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-               WHERE f.location_id = ?1 AND f.missing_since <= ?2"#,
-            location,
-            before
-        )
-        .fetch_all(&mut *tx)
-        .await?;
         let removed = sqlx::query!(
             "DELETE FROM files WHERE location_id = ?1 AND missing_since <= ?2 AND NOT EXISTS (
                      SELECT 1 FROM copy_parts p JOIN copy_parts q ON q.copy_id = p.copy_id
@@ -825,8 +817,16 @@ impl Catalog {
         .rows_affected();
         if removed > 0 {
             let seq = next_seq(&mut tx).await?;
-            for &work in &gave {
-                crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
+            let mut forgotten: Vec<Uuid> = Vec::new();
+            for &(work, file) in &gave {
+                let gone =
+                    sqlx::query_scalar!(r#"SELECT NOT EXISTS (SELECT 1 FROM files WHERE id = ?1) AS "x!: bool""#, file)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                if gone && !forgotten.contains(&work) {
+                    forgotten.push(work);
+                    crate::local::forget_gone_nfos(&mut tx, work, name_of, seq).await?;
+                }
             }
         }
         for work in works {
