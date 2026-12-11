@@ -1081,29 +1081,37 @@ impl MovingIn {
         Ok(id)
     }
 
-    /// Stops run `id` as failed, its job having given up, and forgets the
-    /// sign-in, as one ([`Inner::ending`]); tells of it. Whether that was
-    /// saved, or the run had ended already. One that couldn't be is
-    /// stopped as the move is next read ([`Self::settle`]).
-    pub(crate) async fn end_failed(&self, id: Uuid) -> bool {
-        let ending = self.inner.ending.write().await;
-        match self.inner.store.stop_running(id, "failed", self.now()).await {
+    /// Stops run `id` if it's running, saying `why`, and forgets the
+    /// sign-in, as one ([`Inner::ending`]): whether it was running.
+    async fn stop_as(&self, id: Uuid, why: &str) -> Result<bool, db::DbError> {
+        let _ending = self.inner.ending.write().await;
+        let stopped = self.inner.store.stop_running(id, why, self.now()).await?;
+        if stopped {
+            self.forget();
+        }
+        Ok(stopped)
+    }
+
+    /// Stops run `id` as failed, its job having given up, and tells of it.
+    /// One whose stop can't be saved is stopped as the move is next read
+    /// ([`Self::settle`]).
+    pub(crate) async fn end_failed(&self, id: Uuid) -> Result<(), MoveError> {
+        match self.stop_as(id, "failed").await {
             Ok(stopped) => {
-                if stopped {
-                    self.forget();
-                    drop(ending);
-                    self.changed(MoveStateName::Stopped, None);
-                }
                 let mut unended = self.unended();
                 if *unended == Some(id) {
                     *unended = None;
                 }
-                true
+                drop(unended);
+                if stopped {
+                    self.changed(MoveStateName::Stopped, None);
+                }
+                Ok(())
             }
             Err(err) => {
                 tracing::error!(run = %id, "a failed move couldn't be marked stopped: {err}");
                 *self.unended() = Some(id);
-                false
+                Err(err.into())
             }
         }
     }
@@ -1114,7 +1122,7 @@ impl MovingIn {
     async fn settle(&self) {
         let unended = *self.unended();
         if let Some(id) = unended {
-            self.end_failed(id).await;
+            let _ = self.end_failed(id).await;
         }
     }
 
@@ -1135,19 +1143,21 @@ impl MovingIn {
             return Ok(());
         }
         tracing::warn!(run = %run.id, "a move left running with no job stops, as failed");
-        if !self.end_failed(run.id).await {
-            return Err(MoveError::Internal("the move couldn't be marked stopped".into()));
-        }
-        Ok(())
+        self.end_failed(run.id).await
     }
 
     fn unended(&self) -> MutexGuard<'_, Option<Uuid>> {
         self.inner.unended.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Queues the job of `run`, just made running. One that can't be
+    /// queued stops, as failed, rather than stay running with no job.
     async fn queue(&self, run: Uuid) -> Result<(), MoveError> {
         let jobs = self.inner.jobs.get().ok_or_else(|| MoveError::Internal("the queue isn't there".into()))?;
-        jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await?;
+        if let Err(err) = jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await {
+            let _ = self.end_failed(run).await;
+            return Err(err.into());
+        }
         Ok(())
     }
 
@@ -1342,12 +1352,8 @@ impl MovingIn {
     /// Stops run `id` if it's the one running, as Stop does (Activity →
     /// Tasks cancels the move's job so); its jobs waiting go.
     pub async fn stop_run(&self, id: Uuid) -> Result<(), MoveError> {
-        {
-            let _ending = self.inner.ending.write().await;
-            if !self.inner.store.stop_running(id, "stopped", self.now()).await? {
-                return Ok(());
-            }
-            self.forget();
+        if !self.stop_as(id, "stopped").await? {
+            return Ok(());
         }
         if let Some(jobs) = self.inner.jobs.get() {
             // Its job, waiting or running (asked to stop, which it does

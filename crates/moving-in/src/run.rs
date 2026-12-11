@@ -89,7 +89,7 @@ impl Handler for Mover {
         Box::pin(async move {
             let Ok(id) = subject.parse::<Uuid>() else { return };
             tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
-            self.0.end_failed(id).await;
+            let _ = self.0.end_failed(id).await;
         })
     }
 }

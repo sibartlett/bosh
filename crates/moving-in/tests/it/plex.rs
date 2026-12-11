@@ -744,11 +744,7 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     fake.set_down(true);
-    let sam = StartRequest {
-        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
-        ..StartRequest::default()
-    };
-    s.moving_in.start(s.account, s.profile, sam).await.unwrap();
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
     s.until(MoveStateName::WaitingForPlex).await;
 
     // As after a restart: the sign-in's forgotten, and the move waits for one.
@@ -760,12 +756,10 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
     assert!(s.profile_named("Sam").await.is_none(), "Sam was left out");
     // What it read went as it finished.
-    let read: i64 =
-        sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM moving_in_titles) + (SELECT COUNT(*) FROM moving_in_states)")
-            .fetch_one(s.db.read())
-            .await
-            .unwrap();
-    assert_eq!(read, 0);
+    assert_eq!(
+        s.count("SELECT (SELECT COUNT(*) FROM moving_in_titles) + (SELECT COUNT(*) FROM moving_in_states)").await,
+        0
+    );
 }
 
 /// A protected Home user's PIN (moving-in.md#people-and-limits): one not
