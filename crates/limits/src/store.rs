@@ -3,6 +3,7 @@
 //! applies at once, and a birthday's limit goes up on the first of its
 //! month without anything having to run.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -95,14 +96,36 @@ impl ProfileLimits {
         let row = sqlx::query_scalar!("SELECT limits FROM profile_limits WHERE profile_id = ?1", profile)
             .fetch_optional(self.db.read())
             .await?;
-        // Limits that can't be read are the tightest: nothing at all, so a
-        // damaged row hides rather than shows.
-        Ok(row.map(|json| serde_json::from_str(&json).unwrap_or_else(|_| nothing())))
+        Ok(row.as_deref().map(parse))
     }
 
     /// `profile`'s limits: none if none were set.
     pub async fn of(&self, profile: Uuid) -> Result<Limits, LimitsError> {
         Ok(self.get(profile).await?.unwrap_or_default())
+    }
+
+    /// Those of `profiles` whose limits allow downloads only on chosen
+    /// devices, with those devices: one read for them all.
+    pub async fn chosen_devices(&self, profiles: &[Uuid]) -> Result<HashMap<Uuid, Vec<Uuid>>, LimitsError> {
+        let wanted = serde_json::Value::Array(
+            profiles.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
+        )
+        .to_string();
+        let rows = sqlx::query!(
+            r#"SELECT profile_id AS "id!: Uuid", limits FROM profile_limits
+               WHERE profile_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let limits = parse(&r.limits);
+                let devices = limits.download_devices.filter(|_| limits.downloads)?;
+                Some((r.id, devices))
+            })
+            .collect())
     }
 
     /// Sets `profile`'s limits, once they're checked.
@@ -330,6 +353,12 @@ impl Seer {
             }
         }
     }
+}
+
+/// Limits as kept. Limits that can't be read are the tightest: nothing
+/// at all, so a damaged row hides rather than shows.
+fn parse(json: &str) -> Limits {
+    serde_json::from_str(json).unwrap_or_else(|_| nothing())
 }
 
 /// Limits that let nothing through: no library.

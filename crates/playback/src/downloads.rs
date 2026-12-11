@@ -343,6 +343,9 @@ pub struct Download {
     pub state: State,
     /// Of its conversion, 0 to 1, while converting.
     pub progress: Option<f64>,
+    /// About how long its conversion has left, in milliseconds, at the
+    /// rate it has gone since it first reported progress ([`left_ms`]).
+    pub left_ms: Option<i64>,
     /// The file's size, once ready.
     pub bytes: Option<u64>,
     /// Why it failed ([`why`]).
@@ -372,6 +375,8 @@ pub struct Queued {
     pub state: State,
     /// Of its conversion, 0 to 1, while converting.
     pub progress: Option<f64>,
+    /// About how long its conversion has left, in milliseconds ([`left_ms`]).
+    pub left_ms: Option<i64>,
     /// The file's size, once ready.
     pub bytes: Option<u64>,
     /// How far its device has fetched, while collecting.
@@ -595,6 +600,9 @@ pub struct Waiting {
 pub struct Changed {
     pub profile: Uuid,
     pub downloads: Vec<Uuid>,
+    /// Only how far they've come changed (converting, or collecting):
+    /// nothing for a device to do.
+    pub progress: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -723,8 +731,12 @@ impl Downloads {
     }
 
     fn changed(&self, profile: Uuid, downloads: Vec<Uuid>) {
-        if !downloads.is_empty() {
-            let _ = self.inner.changes.send(Changed { profile, downloads });
+        self.send(Changed { profile, downloads, progress: false });
+    }
+
+    fn send(&self, changed: Changed) {
+        if !changed.downloads.is_empty() {
+            let _ = self.inner.changes.send(changed);
         }
     }
 
@@ -1247,7 +1259,8 @@ impl Downloads {
             r#"SELECT d.id AS "id!: Uuid", d.work_id AS "work!: Uuid", IFNULL(w.title, '') AS "title!: String",
                       d.copy_id AS "copy!: Uuid", d.device_id AS "device!: Uuid",
                       d.size, d.state, d.error, d.remove AS "remove!: bool", d.asked, d.ready, d.collected,
-                      d.fetched_to, f.progress AS "progress?: f64", IFNULL(f.bytes, d.bytes) AS "bytes?: i64"
+                      d.fetched_to, f.progress AS "progress?: f64", f.started AS "started?: i64", f.started_progress AS "from?: f64",
+                      IFNULL(f.bytes, d.bytes) AS "bytes?: i64"
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
                LEFT JOIN download_files f ON f.id = d.file_id
@@ -1259,10 +1272,12 @@ impl Downloads {
         )
         .fetch_all(self.db().read())
         .await?;
+        let now = self.now();
         Ok(rows
             .into_iter()
             .filter_map(|r| {
                 let state = State::of(&r.state)?;
+                let progress = (state == State::Converting).then_some(r.progress).flatten();
                 Some(Download {
                     id: r.id,
                     work: r.work,
@@ -1271,7 +1286,8 @@ impl Downloads {
                     device: r.device,
                     size: Size::of(&r.size)?,
                     state,
-                    progress: (state == State::Converting).then_some(r.progress).flatten(),
+                    progress,
+                    left_ms: left_ms(progress, r.started.zip(r.from), now),
                     bytes: r.bytes.and_then(|b| u64::try_from(b).ok()).filter(|_| state != State::Waiting),
                     error: r.error,
                     removing: r.remove,
@@ -1294,7 +1310,7 @@ impl Downloads {
                       IFNULL(w.title, '') AS "title!: String", r.title AS "show?: String",
                       d.size, d.state, d.asked, d.ready, d.fetched_to, v.id AS "device?: Uuid",
                       IFNULL(v.chosen, v.name) AS "device_name?: String", v.seen AS "device_seen?: i64",
-                      f.progress AS "progress?: f64", f.bytes AS "bytes?: i64"
+                      f.progress AS "progress?: f64", f.started AS "started?: i64", f.started_progress AS "from?: f64", f.bytes AS "bytes?: i64"
                FROM downloads d
                LEFT JOIN works w ON w.id = d.work_id
                LEFT JOIN works r ON r.id = w.root_id AND w.kind = 'episode'
@@ -1309,10 +1325,12 @@ impl Downloads {
         )
         .fetch_all(self.db().read())
         .await?;
+        let now = self.now();
         Ok(rows
             .into_iter()
             .filter_map(|r| {
                 let state = State::of(&r.state)?;
+                let progress = (state == State::Converting).then_some(r.progress).flatten();
                 Some(Queued {
                     id: r.id,
                     profile: r.profile,
@@ -1322,7 +1340,8 @@ impl Downloads {
                     device: r.device.zip(r.device_name).zip(r.device_seen).map(|((id, name), seen)| (id, name, seen)),
                     size: Size::of(&r.size)?,
                     state,
-                    progress: (state == State::Converting).then_some(r.progress).flatten(),
+                    progress,
+                    left_ms: left_ms(progress, r.started.zip(r.from), now),
                     // A waiting download has no file.
                     bytes: r.bytes.and_then(|b| u64::try_from(b).ok()),
                     fetched: (state == State::Collecting).then(|| u64::try_from(r.fetched_to).unwrap_or(0)),
@@ -1331,6 +1350,21 @@ impl Downloads {
                 })
             })
             .collect())
+    }
+
+    /// How many downloads of `profiles` [`Downloads::queue`] lists, read
+    /// alone.
+    pub async fn queue_count(&self, profiles: &[Uuid]) -> Result<u64, DbError> {
+        let profiles = catalog::ids_json(profiles);
+        let count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!: i64" FROM downloads
+               WHERE holds
+                 AND profile_id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            profiles
+        )
+        .fetch_one(self.db().read())
+        .await?;
+        Ok(u64::try_from(count.min(ACTIVITY_AT_MOST)).unwrap_or(0))
     }
 
     /// Cancels one of `profile`'s downloads, or with `manage` any of
@@ -1825,8 +1859,12 @@ impl Downloads {
     /// A device asked for a download's file up to byte `to`: it's
     /// `collecting`, with when it last asked and how far it has got, which
     /// tell a collection that stalled.
-    pub async fn fetching(&self, keyed: &Keyed, to: u64) -> Result<(), DbError> {
+    ///
+    /// A chunk from `from` that passes a whole percent is told, so whoever
+    /// follows it sees it move without asking.
+    pub async fn fetching(&self, keyed: &Keyed, from: u64, to: u64) -> Result<(), DbError> {
         let now = self.now();
+        let passes = percent(to, keyed.bytes) > percent(from, keyed.bytes);
         let to = i64::try_from(to).unwrap_or(i64::MAX);
         let mut tx = self.db().write().await?;
         sqlx::query!(
@@ -1841,6 +1879,8 @@ impl Downloads {
         tx.commit().await?;
         if !keyed.collecting {
             self.changed(keyed.profile, vec![keyed.id]);
+        } else if passes {
+            self.send(Changed { profile: keyed.profile, downloads: vec![keyed.id], progress: true });
         }
         Ok(())
     }
@@ -2397,7 +2437,7 @@ async fn find_or_make_file(
         Some(row) if row.state == "failed" => {
             sqlx::query!(
                 "UPDATE download_files SET state = 'queued', error = NULL, progress = 0, turn_of = NULL,
-                     no_room_since = NULL
+                     no_room_since = NULL, started = NULL, started_progress = NULL
                  WHERE id = ?1",
                 row.id
             )
@@ -2436,6 +2476,27 @@ fn key_hash(key: &str) -> Vec<u8> {
     Sha256::digest(key.as_bytes()).to_vec()
 }
 
+/// About how long a conversion `progress` of the way through has left at
+/// `now`, in milliseconds, at the rate it has gone since it was first seen
+/// running (`started`, when it was that far): `None` until it has come 1%
+/// more, as the first moments say little of its rate.
+fn left_ms(progress: Option<f64>, started: Option<(i64, f64)>, now: i64) -> Option<i64> {
+    let (progress, (started, from)) = (progress?, started?);
+    let gone = now.checked_sub(started).filter(|gone| *gone > 0)?;
+    let come = progress - from;
+    if come < 0.01 || progress >= 1.0 {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    let left = (gone as f64 * (1.0 - progress) / come).round() as i64;
+    Some(left)
+}
+
+/// The whole percent of `bytes` that `to` is, at most 100.
+fn percent(to: u64, bytes: u64) -> u64 {
+    to.min(bytes).saturating_mul(100).checked_div(bytes).unwrap_or(0)
+}
+
 fn json(tracks: &[i64]) -> String {
     serde_json::to_string(tracks).unwrap_or_else(|_| "[]".into())
 }
@@ -2453,6 +2514,17 @@ mod tests {
     use transcoder_api::MediaStream;
 
     use super::*;
+
+    #[test]
+    fn a_conversion_has_left_what_its_rate_says() {
+        // From 1% to 26% in a minute: three more for the 74% left, near enough.
+        assert_eq!(left_ms(Some(0.26), Some((1_000, 0.01)), 61_000), Some(177_600));
+        assert_eq!(left_ms(Some(0.015), Some((1_000, 0.01)), 61_000), None, "too soon to say");
+        assert_eq!(left_ms(Some(1.0), Some((1_000, 0.01)), 61_000), None, "done");
+        assert_eq!(left_ms(None, Some((1_000, 0.01)), 61_000), None, "not converting");
+        assert_eq!(left_ms(Some(0.5), None, 61_000), None, "not running yet");
+        assert_eq!(left_ms(Some(0.5), Some((61_000, 0.01)), 61_000), None, "no time gone");
+    }
 
     #[test]
     fn a_download_is_never_bigger_than_its_copy() {

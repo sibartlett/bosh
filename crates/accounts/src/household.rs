@@ -558,6 +558,17 @@ impl Accounts {
             .collect())
     }
 
+    /// `account`'s profiles' ids and names, by name.
+    pub async fn profile_names_in(&self, account: Uuid) -> Result<Vec<(Uuid, String)>, AccountsError> {
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", name FROM profiles WHERE account_id = ?1 ORDER BY name, id"#,
+            account
+        )
+        .fetch_all(self.inner.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.id, r.name)).collect())
+    }
+
     /// The ids of `account`'s profiles.
     pub async fn profile_ids(&self, account: Uuid) -> Result<Vec<Uuid>, AccountsError> {
         Ok(sqlx::query_scalar!(r#"SELECT id AS "id!: Uuid" FROM profiles WHERE account_id = ?1"#, account)

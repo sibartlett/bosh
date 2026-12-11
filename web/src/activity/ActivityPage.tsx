@@ -11,7 +11,7 @@ import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
 import { buttonClass, Button, EmptyState, Icon, Notice, usePageTitle } from "../ui";
 import { Dashboard } from "./Dashboard";
-import { DownloadQueue, downloadQueueQuery } from "./DownloadQueue";
+import { DownloadQueue, downloadCountQuery } from "./DownloadQueue";
 import { sessionsQuery } from "./data";
 import { History } from "./History";
 import { NowPlaying } from "./NowPlaying";
@@ -74,7 +74,7 @@ function Head() {
   const sessions = useQuery(sessionsQuery);
   const playing = sessions.data?.items.length;
   // The count beside Downloads: what waits on the server.
-  const queued = useQuery(downloadQueueQuery).data?.items.length;
+  const queued = useQuery(downloadCountQuery).data?.count;
   const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
     <>

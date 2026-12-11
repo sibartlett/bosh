@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
 import { i18n } from "../i18n";
 import { at, events, me, serve, start, type Handler } from "../testing";
+import { CHANGED as DOWNLOADS_CHANGED } from "../downloads/collector";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
 
@@ -399,6 +400,29 @@ test("works changed refresh what each profile sees, by library (#345)", async ()
   expect(client.getQueryState(["limits", "p2", "sees"])?.isInvalidated).toBe(true);
   // The limits themselves didn't change.
   expect(client.getQueryState(["limits", "p2"])?.isInvalidated).toBe(false);
+});
+
+test("a download only further on is asked for again, with no check-in", async () => {
+  const stream = events();
+  signedIn();
+  const { client } = start("/");
+  await screen.findByRole("navigation", { name: "Main navigation" });
+  let checkIns = 0;
+  const counted = () => (checkIns += 1);
+  window.addEventListener(DOWNLOADS_CHANGED, counted);
+  try {
+    client.setQueryData(["downloads", "list"], { downloads: [], others: [] });
+    client.setQueryData(["downloads", "devices"], { devices: [] });
+    stream.send("conversion_changed", { downloads: ["c1"], progress: true });
+    expect(client.getQueryState(["downloads", "list"])?.isInvalidated).toBe(true);
+    // Only the list moves: the devices stay as they were.
+    expect(client.getQueryState(["downloads", "devices"])?.isInvalidated).toBe(false);
+    expect(checkIns).toBe(0);
+    stream.send("conversion_changed", { downloads: ["c1"] });
+    expect(checkIns).toBe(1);
+  } finally {
+    window.removeEventListener(DOWNLOADS_CHANGED, counted);
+  }
 });
 
 test("a change of language asks the server again, for the words it sends (#345)", async () => {

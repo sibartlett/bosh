@@ -9,7 +9,7 @@
 //! (accounts.md#sessions). It's decided as each answer and event is made,
 //! from the roles as they are then ([`accounts::Accounts::activity_profiles`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use accounts::household::Profile;
 use axum::Json;
@@ -27,6 +27,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::AppState;
+use crate::artwork::{PictureInfo, work_address};
 use crate::auth::{error, session};
 use crate::downloads::{DownloadSize, DownloadState, unreadable};
 use crate::error::{ApiError, ErrorCode};
@@ -366,6 +367,19 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ActivityDownloads {
     items: Vec<ActivityDownload>,
+    /// What converted downloads' files take on the server now, in bytes;
+    /// null where it can't be read.
+    in_use_bytes: Option<u64>,
+    /// What they may take there (Settings → Playback's space for
+    /// downloads), in bytes; null where the server has no playback.
+    budget_bytes: Option<u64>,
+}
+
+/// How many converted downloads are in the queue.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct ActivityDownloadsCount {
+    /// As many as `GET /activity/downloads` lists.
+    count: u64,
 }
 
 /// A converted download in the queue (playback.md#converted-downloads).
@@ -379,6 +393,8 @@ pub(crate) struct ActivityDownload {
     /// For an episode, its show's title.
     #[serde(skip_serializing_if = "Option::is_none")]
     show: Option<String>,
+    /// The work's picture: its backdrop, else its poster.
+    picture: Option<PictureInfo>,
     /// The device it's for, or that took it; null for any of the account's
     /// devices, not yet taken.
     device: Option<ActivityDownloadDevice>,
@@ -388,6 +404,10 @@ pub(crate) struct ActivityDownload {
     state: DownloadState,
     /// Of its conversion, 0 to 1, while converting.
     progress: Option<f64>,
+    /// About how long its conversion has left, in milliseconds, at the
+    /// rate it has gone since it first reported progress; null until
+    /// that's known (it has come 1% more).
+    left_ms: Option<i64>,
     /// The file's size in bytes, once made.
     bytes: Option<u64>,
     /// How far its device has fetched, in bytes, while collecting.
@@ -431,14 +451,18 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
         Ok(profiles) => by_id(profiles),
         Err(err) => return error(err),
     };
+    let budget_bytes = state.playback.get().map(|p| p.settings().conversions_budget());
     let Some(downloads) = state.downloads.get() else {
-        return Json(ActivityDownloads { items: Vec::new() }).into_response();
+        return Json(ActivityDownloads { items: Vec::new(), in_use_bytes: None, budget_bytes }).into_response();
     };
     let seen: Vec<Uuid> = profiles.keys().copied().collect();
     let queue = match downloads.queue(&seen).await {
         Ok(queue) => queue,
         Err(err) => return unreadable(err),
     };
+    let works: Vec<Uuid> = queue.iter().map(|d| d.work).collect::<HashSet<_>>().into_iter().collect();
+    let (pictures, in_use_bytes) =
+        tokio::join!(first_pictures(&state, &works, ["backdrop", "poster"]), crate::settings::in_use(&state));
     let items = queue
         .into_iter()
         .filter_map(|d| {
@@ -448,10 +472,12 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
                 work: d.work,
                 title: d.title,
                 show: d.show,
+                picture: pictures.get(&d.work).map(|p| PictureInfo::new(d.work, p.clone())),
                 device: d.device.map(|(id, name, seen)| ActivityDownloadDevice { id, name, seen: rfc3339(seen) }),
                 size: DownloadSize::of(d.size),
                 state: DownloadState::of(d.state),
                 progress: d.progress,
+                left_ms: d.left_ms,
                 bytes: d.bytes,
                 fetched_bytes: d.fetched,
                 asked: rfc3339(d.asked),
@@ -459,7 +485,37 @@ pub(crate) async fn downloads(State(state): State<AppState>, headers: HeaderMap)
             })
         })
         .collect();
-    Json(ActivityDownloads { items }).into_response()
+    Json(ActivityDownloads { items, in_use_bytes, budget_bytes }).into_response()
+}
+
+/// How many converted downloads are in the queue: what `GET
+/// /activity/downloads` lists, counted alone, for its tab.
+#[utoipa::path(
+    get,
+    path = "/activity/downloads/count",
+    operation_id = "count_activity_downloads",
+    tag = "activity",
+    responses(
+        (status = 200, description = "How many", body = ActivityDownloadsCount),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn downloads_count(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let viewer = take!(session(&state, &headers).await);
+    let profiles = match state.accounts.activity_profiles(&viewer).await {
+        Ok(profiles) => profiles,
+        Err(err) => return error(err),
+    };
+    let Some(downloads) = state.downloads.get() else {
+        return Json(ActivityDownloadsCount { count: 0 }).into_response();
+    };
+    let seen: Vec<Uuid> = profiles.iter().map(|p| p.id).collect();
+    match downloads.queue_count(&seen).await {
+        Ok(count) => Json(ActivityDownloadsCount { count }).into_response(),
+        Err(err) => unreadable(err),
+    }
 }
 
 fn device_kind(kind: ClientKind) -> DeviceKind {
@@ -484,27 +540,35 @@ fn profile_view(p: &Profile) -> ActivityProfile {
 async fn pictures(state: &AppState, works: &HashMap<Uuid, ActivityWork>) -> HashMap<Uuid, String> {
     let mut ids: Vec<Uuid> = works.keys().copied().collect();
     ids.extend(works.values().filter_map(|w| w.root.as_ref().map(|(id, _)| *id)));
+    let found = first_pictures(state, &ids, ["backdrop", "thumb"]).await;
+    works
+        .values()
+        .filter_map(|w| {
+            let own = found.get(&w.id).map(|p| (w.id, p));
+            let show = w.root.as_ref().and_then(|(id, _)| found.get(id).map(|p| (*id, p)));
+            own.or(show).map(|(at, p)| (w.id, work_address(at, p)))
+        })
+        .collect()
+}
+
+/// Each of `works`' chosen picture of the first of `kinds` it has, the
+/// kinds read together.
+async fn first_pictures(state: &AppState, works: &[Uuid], kinds: [&str; 2]) -> HashMap<Uuid, catalog::Picture> {
+    let catalog = &state.catalog;
+    let (first, second) =
+        tokio::join!(catalog.chosen_pictures(works, kinds[0]), catalog.chosen_pictures(works, kinds[1]));
     let mut found = HashMap::new();
-    for kind in ["backdrop", "thumb"] {
-        match state.catalog.chosen_pictures(&ids, kind).await {
+    for read in [first, second] {
+        match read {
             Ok(pictures) => {
                 for (id, picture) in pictures {
-                    found
-                        .entry(id)
-                        .or_insert_with(|| format!("/api/v1/works/{id}/artwork/{}?v={}", picture.kind, picture.hash));
+                    found.entry(id).or_insert(picture);
                 }
             }
             Err(err) => tracing::warn!("Activity can't read works' pictures: {err}"),
         }
     }
-    works
-        .values()
-        .filter_map(|w| {
-            let own = found.get(&w.id);
-            let show = w.root.as_ref().and_then(|(id, _)| found.get(id));
-            own.or(show).map(|p| (w.id, p.clone()))
-        })
-        .collect()
+    found
 }
 
 fn totals(live: &[Live], home: &places::Home) -> ActivityTotals {

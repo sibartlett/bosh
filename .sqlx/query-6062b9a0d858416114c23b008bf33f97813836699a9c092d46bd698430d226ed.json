@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", IFNULL(w.title, '') AS \"title!: String\",\n                      d.copy_id AS \"copy!: Uuid\", d.device_id AS \"device!: Uuid\",\n                      d.size, d.state, d.error, d.remove AS \"remove!: bool\", d.asked, d.ready, d.collected,\n                      d.fetched_to, f.progress AS \"progress?: f64\", IFNULL(f.bytes, d.bytes) AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1\n               ORDER BY d.asked DESC, d.id DESC\n               LIMIT ?2",
+  "query": "SELECT d.id AS \"id!: Uuid\", d.work_id AS \"work!: Uuid\", IFNULL(w.title, '') AS \"title!: String\",\n                      d.copy_id AS \"copy!: Uuid\", d.device_id AS \"device!: Uuid\",\n                      d.size, d.state, d.error, d.remove AS \"remove!: bool\", d.asked, d.ready, d.collected,\n                      d.fetched_to, f.progress AS \"progress?: f64\", f.started AS \"started?: i64\", f.started_progress AS \"from?: f64\",\n                      IFNULL(f.bytes, d.bytes) AS \"bytes?: i64\"\n               FROM downloads d\n               LEFT JOIN works w ON w.id = d.work_id\n               LEFT JOIN download_files f ON f.id = d.file_id\n               WHERE d.profile_id = ?1\n               ORDER BY d.asked DESC, d.id DESC\n               LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -153,8 +153,30 @@
         }
       },
       {
-        "name": "bytes?: i64",
+        "name": "started?: i64",
         "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "started"
+          }
+        }
+      },
+      {
+        "name": "from?: f64",
+        "ordinal": 15,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "download_files",
+            "name": "started_progress"
+          }
+        }
+      },
+      {
+        "name": "bytes?: i64",
+        "ordinal": 16,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -177,8 +199,10 @@
       true,
       false,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "ad7492edfd9b98a17927664dffd8338da2c28506a0b16970de40120ccbf92eca"
+  "hash": "6062b9a0d858416114c23b008bf33f97813836699a9c092d46bd698430d226ed"
 }

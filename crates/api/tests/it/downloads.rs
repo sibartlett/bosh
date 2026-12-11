@@ -510,6 +510,10 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     let entry = &check_in["downloads"][0];
     assert_eq!(entry["action"], "collect");
+    // What the phone keeps beside it to show it offline: a film, ten minutes long, not begun.
+    assert_eq!(entry["about"]["show"], Value::Null);
+    assert_eq!(entry["about"]["duration_ms"], 600_000);
+    assert_eq!(entry["about"]["resume_ms"], Value::Null);
     let file = &entry["file"];
     assert_eq!(file["bytes"], CONVERTED);
     assert_eq!(file["chunks"].as_array().unwrap().len(), 3);
@@ -530,6 +534,7 @@ async fn two_profiles_share_one_conversion_and_the_file_is_kept_once_both_collec
     // Another device of Sam's account isn't given it.
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert_eq!(check_in["downloads"][0]["action"], "keep");
+    assert_eq!(check_in["downloads"][0]["about"], Value::Null, "told once, as it's collected");
 
     // Alex's tablet collects it too: no download needs it now, and it's
     // kept, its subtitles with it.
@@ -979,6 +984,7 @@ async fn a_profiles_offline_limit_says_until_when_its_downloads_play() {
     s.api.seer().limits().set(SAM.profile, limits).await.unwrap();
     let check_in = s.check_in("sam", SAMS_PHONE).await;
     assert_eq!(check_in["play_until"], s.context.now_ms() + 7 * 86_400_000);
+    assert_eq!(check_in["offline_days"], 7, "the days it gives at a time");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1169,6 +1175,7 @@ async fn a_profile_downloads_and_sends_where_its_permissions_say() {
     let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
     assert_eq!((may(&robins, SAMS_PHONE), may(&robins, SAMS_LAPTOP)), (json!(true), json!(true)));
     assert_eq!((robins["may_send"].clone(), robins["may_manage"].clone()), (json!(false), json!(false)));
+    assert_eq!(robins["any_device"], true);
     assert_eq!(ask(SAMS_PHONE, Some(SAMS_PHONE)).await.status(), StatusCode::CREATED, "for the device it's on");
     refused(ask(SAMS_LAPTOP, Some(SAMS_PHONE)).await, "not_sent").await;
     refused(ask(SAMS_PHONE, None).await, "not_sent").await;
@@ -1185,6 +1192,7 @@ async fn a_profile_downloads_and_sends_where_its_permissions_say() {
     let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
     assert_eq!((may(&robins, SAMS_PHONE), may(&robins, SAMS_LAPTOP)), (json!(true), json!(false)));
     assert_eq!(robins["may_send"], true);
+    assert_eq!(robins["any_device"], false, "only the phone");
     assert_eq!(ask(SAMS_PHONE, Some(SAMS_LAPTOP)).await.status(), StatusCode::CREATED);
     refused(ask(SAMS_LAPTOP, Some(SAMS_PHONE)).await, "not_there").await;
     refused(ask(SAMS_LAPTOP, Some(SAMS_LAPTOP)).await, "not_there").await;
@@ -1198,6 +1206,7 @@ async fn a_profile_downloads_and_sends_where_its_permissions_say() {
     s.api.seer().limits().set(SAMS_KID.profile, off).await.unwrap();
     let robins = json(s.send("kid", Method::GET, "/api/v1/devices", None, None).await).await;
     assert_eq!((may(&robins, SAMS_PHONE), may(&robins, SAMS_LAPTOP)), (json!(false), json!(false)));
+    assert_eq!(robins["any_device"], false, "none at all");
     assert_eq!(ask(SAMS_PHONE, Some(SAMS_PHONE)).await.status(), StatusCode::NOT_FOUND);
     // The main profile sends to every device, whatever its permissions say.
     let narrow = limits::Limits { download_devices: Some(Vec::new()), ..limits::Limits::default() };
@@ -1780,4 +1789,24 @@ async fn an_original_whose_copy_changed_takes_the_file_made_at_that_size_already
         .await
         .unwrap();
     assert_eq!(gone, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_being_collected_tells_each_percent_its_device_fetched() {
+    let s = server().await;
+    s.device("sam", SAMS_PHONE, "iPhone, Safari").await;
+    let made = s.ask_size("720p").await;
+    s.until(&made, "ready").await;
+    // In the queue, counted alone as it's listed.
+    assert_eq!(s.downloads.queue_count(&[SAM.profile]).await.unwrap(), 1);
+    assert_eq!(s.downloads.queue_count(&[ALEX.profile]).await.unwrap(), 0);
+    let mut changes = s.downloads.changes();
+    let check_in = s.check_in("sam", SAMS_PHONE).await;
+    s.collect(&check_in["downloads"][0]["file"]).await;
+    let mut told = Vec::new();
+    while let Ok(changed) = changes.try_recv() {
+        told.push(changed.progress);
+    }
+    // Its first chunk makes it collecting, which its device checks in for; the other two, only further on.
+    assert_eq!(told, [false, true, true]);
 }

@@ -445,7 +445,7 @@ fn playback_view(
 }
 
 /// What converted downloads' files take now, where it can be read.
-async fn in_use(state: &AppState) -> Option<u64> {
+pub(crate) async fn in_use(state: &AppState) -> Option<u64> {
     let downloads = state.downloads.get()?;
     match downloads.held_bytes().await {
         Ok(bytes) => Some(bytes),

@@ -563,6 +563,7 @@ test("Downloads lists the queue by day: what converts, what waits for which devi
       state: "converting",
       progress: 0.42,
       asked: asked.toISOString(),
+      picture: { address: "/api/v1/works/w1/artwork/backdrop?v=1", width: 1280, height: 720, hash: "1" },
     },
     {
       id: "c2",
@@ -579,14 +580,17 @@ test("Downloads lists the queue by day: what converts, what waits for which devi
     },
   ];
   signedIn({
-    "GET /api/v1/activity/downloads": () => ({ status: 200, body: { items } }),
-    "GET /api/v1/playback/settings": () => ({
+    "GET /api/v1/activity/downloads": () => ({
       status: 200,
-      body: { conversions_budget_gb: 50, conversions_in_use_bytes: 3.2e9 },
+      body: { items, in_use_bytes: 3.2e9, budget_bytes: 50e9 },
     }),
+    "GET /api/v1/activity/downloads/count": () => ({ status: 200, body: { count: items.length } }),
   });
   start("/activity/downloads");
   const strip = await screen.findByLabelText("Downloads now");
+  // The tab's count, read alone; each work's picture, as the queue says it.
+  expect(await screen.findByText("2", { selector: ".count" })).toBeTruthy();
+  expect(document.querySelector('img[src="/api/v1/works/w1/artwork/backdrop?v=1"]')).toBeTruthy();
   expect(within(strip).getByText("2 downloads")).toBeTruthy();
   expect(within(strip).getByText("1 person")).toBeTruthy();
   expect(within(strip).getByText("Arrival, for Alex")).toBeTruthy();
@@ -600,5 +604,6 @@ test("Downloads lists the queue by day: what converts, what waits for which devi
   items = items.slice(1);
   stream.send("activity_downloads");
   await waitFor(() => expect(screen.queryByText("Arrival")).toBeNull());
+  await waitFor(() => expect(screen.getByText("1", { selector: ".count" })).toBeTruthy());
   expect(screen.getByText("iPhone · Bosh app")).toBeTruthy();
 });

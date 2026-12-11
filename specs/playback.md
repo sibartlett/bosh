@@ -1419,7 +1419,9 @@ the native apps. Jellyfin's apps only download files as they are
     The server refuses them to the rest with 403 (`not_manager`), and
     `GET /api/v1/devices` says whether this profile manages
     (`may_manage`), whether it starts downloads from another device
-    (`may_send`), and, for each device, whether it downloads there
+    (`may_send`), whether it downloads on any device rather than only
+    chosen ones (`any_device`, which a device not listed yet goes by),
+    and, for each device, whether it downloads there
     (`may_download`), so the client offers only what it may. Each
     device's `downloads` count what's on it or coming to it by profile
     (the profile's id, name, count and bytes, no titles): every
@@ -1474,7 +1476,8 @@ the native apps. Jellyfin's apps only download files as they are
   owner, #567): a check-in by any of the account's profiles also covers
   the others' downloads meant for that device (`others`), each with its
   profile's id, its work, its size, what to do, its file to collect,
-  `watched_from` and its own profile's `play_until`, and no title: the
+  `watched_from` and its own profile's `play_until` and `offline_days`,
+  and no title: the
   device keeps each for its profile and shows it only to it. Each is
   judged by its own profile's limits, whoever checks in. From another
   profile's session the device reports one only `on_device` (and its
@@ -1510,7 +1513,8 @@ the native apps. Jellyfin's apps only download files as they are
   administrator removing the PIN of a profile without an age limit
   clears it; the profile removing its own doesn't). Each check-in then
   gives the device, for that profile's downloads, until when they play
-  (`play_until`, that many days from the check-in); past it, they stay
+  (`play_until`, that many days from the check-in, with the days,
+  `offline_days`, to say once it's past); past it, they stay
   but don't play until the device checks in again. Without one
   (`play_until` null), they play for as long as they're kept.
 - **Played offline**: the device sends what was played
@@ -1558,10 +1562,16 @@ the native apps. Jellyfin's apps only download files as they are
   audio, subtitles, `device`, `from`), `GET` the profile's own with
   their state and progress, and for a manager every other profile's of
   the account too (`others`, each with its title and its profile's
-  name), `DELETE` one (or, once on a device, ask the device to remove
+  name), and while converting how long each has left at the rate it has
+  gone since it first reported progress (`left_ms`, once it has come
+  1% more), `DELETE` one (or, once on a device, ask the device to remove
   it), the profile's own or, for a manager, any of the account's; `/devices/…` for devices, check-ins, reports and what was
-  played offline; `/downloads/{key}/…` for the keyed files;
-  `conversion_changed` on the event stream.
+  played offline, a check-in giving, for each of the profile's own to
+  collect, what the device keeps to show it offline (`about`: its show,
+  length, where the profile got to, its picture and its show's poster);
+  `/downloads/{key}/…` for the keyed files; `conversion_changed` on the
+  event stream, also at each percent converted or fetched by its device,
+  marked `progress`, so lists follow without asking again on a timer.
 - **Not in backups**, being made again on request.
 - **Clearing up**, by a `playback.downloads_clear_up` job every hour
   (ops.md#clean-up). A file is being fetched while its device asked for
@@ -1633,10 +1643,12 @@ the native apps. Jellyfin's apps only download files as they are
   download still on the server (`queued`, `converting`, `ready`,
   `collecting`, `waiting`), the oldest asked first, with who asked, what,
   which device (its name, chosen or its own, and when it was last seen,
-  to tell two of one name apart), its state and how far it got, for the
+  to tell two of one name apart), its work's picture, its state and how
+  far it got, with the space downloads take and their budget, for the
   profiles Activity shows the viewer, who are told of each change by
   `activity_downloads` on the event stream, as for sessions
-  ([api.md](api.md#events)). The web client shows it as Activity → Downloads
+  ([api.md](api.md#events)); its tab's count is read alone
+  (`GET /api/v1/activity/downloads/count`). The web client shows it as Activity → Downloads
   ([web.md](web.md#activity)), and the budget's field in Settings →
   Playback ([web.md](web.md#administration)). Tasks names the jobs
   "Converting downloads" (`playback.downloads`) and "Clearing up

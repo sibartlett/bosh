@@ -460,7 +460,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   downloads here, so the check-in removes them.
 - **Checking in** (`GET /api/v1/devices/{id}/downloads`): as the app
   opens, comes back online, is shown again, when the event stream says a
-  download changed (`conversion_changed`), and when the service worker
+  download changed (`conversion_changed`, unless only how far it has
+  come changed, `progress`), and when the service worker
   filed a file. What was played offline goes first. Then it does what
   the check-in says, one download at a time, oldest asked first:
   collects; keeps (renewing, for a profile with an offline limit, how
@@ -1696,8 +1697,10 @@ as an unknown one does.
   converting, with its percentage; ready since when; downloading to its
   device, with how far; waiting for its device after its file was
   cleared), above a strip with how many and for how many people, what's
-  converting, and the space used against Settings → Playback's. It has
-  no event of its own, so it asks again every few seconds while open.
+  converting, and the space used against Settings → Playback's, all from
+  the queue's answer. It asks again on `activity_downloads`, which also
+  comes at each percent converted or fetched; the tab's count is read
+  alone.
   Its rows follow Whose activity, below.
 - **Tasks**: what the server is doing, by kind of work, never as its
   queue ([DESIGN.md](../DESIGN.md#a-row-per-kind-of-work)):

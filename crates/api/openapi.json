@@ -1360,6 +1360,48 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/activity/downloads/count": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "How many converted downloads are in the queue: what `GET\n/activity/downloads` lists, counted alone, for its tab.",
+        "operationId": "count_activity_downloads",
+        "responses": {
+          "200": {
+            "description": "How many",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityDownloadsCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/activity/history": {
       "get": {
         "tags": [
@@ -23476,6 +23518,25 @@
             "type": "string",
             "format": "uuid"
           },
+          "left_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how long its conversion has left, in milliseconds, at the\nrate it has gone since it first reported progress; null until\nthat's known (it has come 1% more)."
+          },
+          "picture": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "The work's picture: its backdrop, else its poster."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profile": {
             "$ref": "#/components/schemas/ActivityProfile"
           },
@@ -23548,11 +23609,44 @@
           "items"
         ],
         "properties": {
+          "budget_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What they may take there (Settings → Playback's space for\ndownloads), in bytes; null where the server has no playback.",
+            "minimum": 0
+          },
+          "in_use_bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "What converted downloads' files take on the server now, in bytes;\nnull where it can't be read.",
+            "minimum": 0
+          },
           "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ActivityDownload"
             }
+          }
+        }
+      },
+      "ActivityDownloadsCount": {
+        "type": "object",
+        "description": "How many converted downloads are in the queue.",
+        "required": [
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As many as `GET /activity/downloads` lists.",
+            "minimum": 0
           }
         }
       },
@@ -26907,6 +27001,15 @@
             },
             "description": "Its downloads for the profile, the oldest asked first: collect them\nin that order, one at a time."
           },
+          "offline_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The days the profile's offline limit gives at a time, that\n`play_until` is counted with; null without one.",
+            "minimum": 0
+          },
           "others": {
             "type": "array",
             "items": {
@@ -26974,6 +27077,17 @@
           "action"
         ],
         "properties": {
+          "about": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfflineAboutView",
+                "description": "For `collect`: what the device keeps beside it to show it offline."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "action": {
             "$ref": "#/components/schemas/DownloadAction"
           },
@@ -28942,11 +29056,16 @@
         "description": "The account's devices that keep downloads.",
         "required": [
           "devices",
+          "any_device",
           "may_send",
           "may_manage",
           "chosen"
         ],
         "properties": {
+          "any_device": {
+            "type": "boolean",
+            "description": "Whether this profile may download on any device that keeps them,\nrather than only on chosen ones: a device not listed yet among them."
+          },
           "chosen": {
             "type": "array",
             "items": {
@@ -29179,6 +29298,14 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "left_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "About how long its conversion has left, in milliseconds, at the\nrate it has gone since it first reported progress; null until\nthat's known (it has come 1% more)."
           },
           "progress": {
             "type": [
@@ -33893,6 +34020,53 @@
           }
         }
       },
+      "OfflineAboutView": {
+        "type": "object",
+        "description": "What a device keeps beside a download to show it offline.",
+        "properties": {
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its newest copy's length, in milliseconds."
+          },
+          "picture": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The picture kept with it, to fetch: a film's poster; an episode's\nstill, else its backdrop."
+          },
+          "resume_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where the profile had got to, in milliseconds."
+          },
+          "show": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OfflineShowView",
+                "description": "For an episode, its show, season and number."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "show_poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For an episode, its show's poster, to fetch."
+          }
+        }
+      },
       "OfflinePlayBody": {
         "type": "object",
         "description": "One work played offline.",
@@ -33958,6 +34132,37 @@
             "type": "integer",
             "description": "How many were newer than what the profile had, and kept.",
             "minimum": 0
+          }
+        }
+      },
+      "OfflineShowView": {
+        "type": "object",
+        "description": "An episode's show, as a device keeps it.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
           }
         }
       },
@@ -34056,6 +34261,15 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "offline_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The days its profile's offline limit gives at a time, as\n`offline_days` is the asker's.",
+            "minimum": 0
           },
           "play_until": {
             "type": [
