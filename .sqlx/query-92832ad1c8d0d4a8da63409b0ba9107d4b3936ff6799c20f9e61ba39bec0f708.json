@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.root_id AS \"show!: Uuid\", rtrim(f.path, replace(f.path, '/', '')) AS \"folder!: String\",\n                  COUNT(*) AS \"files!: i64\"\n           FROM files f\n           JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id\n           WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\\' AND w.kind = 'episode' AND c.origin = 'scanned'\n             AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)\n           GROUP BY w.root_id, 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "folder!: String",
+        "ordinal": 1,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "92832ad1c8d0d4a8da63409b0ba9107d4b3936ff6799c20f9e61ba39bec0f708"
+}

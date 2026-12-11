@@ -7,6 +7,8 @@
 //! (`0` for specials), and its episodes theirs. An episode's numbers in each
 //! order are in `episode_numbers` (catalog.md#show-orders).
 
+use std::collections::HashMap;
+
 use context::Context;
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
@@ -56,20 +58,68 @@ async fn folder_shows(
         return Ok(Vec::new());
     }
     let pattern = format!("{}/%", like_escaped(&episode.show_folder));
-    let own = format!("{}/%", like_escaped(&episode.folder));
-    Ok(sqlx::query_scalar!(
-        r#"SELECT w.root_id AS "w!: Uuid" FROM files f
+    // Each show's files, counted by the folder they're in.
+    let folders = sqlx::query!(
+        r#"SELECT w.root_id AS "show!: Uuid", rtrim(f.path, replace(f.path, '/', '')) AS "folder!: String",
+                  COUNT(*) AS "files!: i64"
+           FROM files f
            JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id JOIN works w ON w.id = c.work_id
            WHERE f.location_id = ?1 AND f.path LIKE ?2 ESCAPE '\' AND w.kind = 'episode' AND c.origin = 'scanned'
              AND c.id NOT IN (SELECT q.copy_id FROM copy_parts q WHERE q.file_id = ?3)
-           GROUP BY w.root_id ORDER BY SUM(f.path LIKE ?4 ESCAPE '\') DESC, COUNT(*) DESC, w.root_id LIMIT 4"#,
+           GROUP BY w.root_id, 2"#,
         library.location,
         pattern,
-        except,
-        own
+        except
     )
     .fetch_all(&mut **tx)
-    .await?)
+    .await?;
+    // `folder` (a file's own folder, as `LIKE` matches it, case aside) is
+    // in `within`.
+    let under = |folder: &str, within: &str| {
+        folder.len() > within.len()
+            && folder.as_bytes()[within.len()] == b'/'
+            && folder.get(..within.len()).is_some_and(|start| start.eq_ignore_ascii_case(within))
+    };
+    // Its files in its own folder first (a nested show's, `Doctor
+    // Who/Torchwood`); for a file in the show folder's own season folders,
+    // the shows with files in them, the show folder's own. Then those
+    // with the most files in the show folder.
+    let mut ranks: HashMap<Uuid, (i64, i64)> = HashMap::new();
+    for row in folders {
+        let first = if episode.folder.is_empty() {
+            let inside = row.folder.get(episode.show_folder.len() + 1..).unwrap_or_default();
+            inside.split('/').filter(|f| !f.is_empty()).all(|f| season_folder(f).is_some())
+        } else {
+            under(row.folder.trim_end_matches('/'), &episode.folder)
+                || row.folder.trim_end_matches('/').eq_ignore_ascii_case(&episode.folder)
+        };
+        let rank = ranks.entry(row.show).or_default();
+        rank.0 += if first { row.files } else { 0 };
+        rank.1 += row.files;
+    }
+    let mut shows: Vec<(Uuid, (i64, i64))> = ranks.into_iter().collect();
+    shows.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.cmp(b)));
+    Ok(shows.into_iter().take(4).map(|(show, _)| show).collect())
+}
+
+/// The season a folder named `name` is: `Season 01` and `S1` are 1,
+/// `Specials` 0 (scanning.md#names); a folder of another name is none.
+pub fn season_folder(name: &str) -> Option<u32> {
+    let name = name.trim();
+    if name.eq_ignore_ascii_case("specials") {
+        return Some(0);
+    }
+    let number = |digits: &str| {
+        (1..=4).contains(&digits.len()).then_some(())?;
+        digits.bytes().all(|b| b.is_ascii_digit()).then(|| digits.parse().ok())?
+    };
+    let lower = name.to_ascii_lowercase();
+    for word in ["season", "series", "staffel", "saison", "temporada", "stagione"] {
+        if let Some(rest) = lower.strip_prefix(word) {
+            return number(rest.trim_start_matches([' ', '.', '_', '-']));
+        }
+    }
+    lower.strip_prefix('s').and_then(number)
 }
 
 /// The show a file of `guess` is of, when there's one: one with an id
