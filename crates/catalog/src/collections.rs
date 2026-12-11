@@ -861,6 +861,11 @@ impl Catalog {
             }
             _ => Vec::new(),
         };
+        let now = self.context.now_ms();
+        let mut tx = self.db.write().await?;
+        // As it is now, with the write held: what's compared is what's
+        // written over.
+        let Some(before) = self.collection(id).await? else { return Ok(None) };
         // What a row shows changes: its title, its works or their order.
         let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
@@ -869,11 +874,12 @@ impl Catalog {
                 Some(None) => before.kind == CollectionKind::Smart,
                 None => false,
             };
-        // Only what changes counts for "Recently updated": not a pin, the
-        // tool that keeps it, or a save with nothing new.
+        // Only what changes counts for "Recently updated", and takes a
+        // change number (apps are told of it): not a pin, or a save with
+        // nothing new. The tool that keeps it takes a number, as when a
+        // tool's works take it over.
         let changed = shown || summary.as_ref().is_some_and(|s| *s != before.summary);
-        let now = self.context.now_ms();
-        let mut tx = self.db.write().await?;
+        let kept_by_changed = change.kept_by.as_ref().is_some_and(|(token, _)| before.kept_by != Some(*token));
         if let Some(Some(rule)) = &change.rule {
             let library_kind = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", before.library)
                 .fetch_one(&mut *tx)
@@ -887,14 +893,7 @@ impl Catalog {
                 })));
             }
         }
-        // Only a change apps list takes a number: a pin alone writes none
-        // of its fields.
-        let written = title.is_some()
-            || summary.is_some()
-            || change.sort.is_some()
-            || change.rule.is_some()
-            || change.kept_by.is_some();
-        let seq = if written { Some(next_seq(&mut tx).await?) } else { None };
+        let seq = if changed || kept_by_changed { Some(next_seq(&mut tx).await?) } else { None };
         if let Some(title) = &title {
             let sort_title = crate::sort_title(title);
             sqlx::query!(
@@ -1140,6 +1139,11 @@ impl Catalog {
         let Some(at) = order.iter().position(|w| *w == work) else { return Ok(None) };
         order.remove(at);
         let Some(to) = to.place(&order, at, work) else { return Ok(None) };
+        // Its order changes if the work moved, or if it listed in another.
+        let changed = to != at;
+        if !changed && found.sort == "custom" {
+            return Ok(Some(false));
+        }
         order.insert(to, work);
         for (n, w) in order.iter().enumerate() {
             let position = n as f64 + 1.0;
@@ -1151,11 +1155,6 @@ impl Catalog {
             )
             .execute(&mut *tx)
             .await?;
-        }
-        // Its order changes if the work moved, or if it listed in another.
-        let changed = to != at;
-        if !changed && found.sort == "custom" {
-            return Ok(Some(false));
         }
         let seq = next_seq(&mut tx).await?;
         let now = self.context.now_ms();
@@ -1170,8 +1169,7 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // Its order changes when the work moved, or when it listed in another.
-        let row = if changed || found.sort != "custom" { row_of(&mut tx, id).await? } else { None };
+        let row = row_of(&mut tx, id).await?;
         tx.commit().await?;
         self.rows_changed(row.map(Some));
         Ok(Some(true))

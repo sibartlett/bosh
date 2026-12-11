@@ -977,8 +977,8 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
     // A change the web client told of is told only when the catalog
     // counted one there: none for rows moved, the work for its change.
     s.jellyfin.library_may_have_changed(s.library);
-    // Two round trips: the socket picks among what's waiting at random.
-    for _ in 0..2 {
+    // Round trips: the socket picks among what's waiting at random.
+    for _ in 0..5 {
         for message in until_keep_alive(&mut moonfin).await {
             assert_ne!(message["MessageType"], "LibraryChanged", "{message}");
         }
