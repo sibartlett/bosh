@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT giving_up, last_error FROM jobs WHERE id = ?1 AND giving_up > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "giving_up",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "giving_up"
+          }
+        }
+      },
+      {
+        "name": "last_error",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "last_error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "6c06b46a564afe8a4d545fd37d4b7691daf1ba382286a52b6cc4865fa183b3ed"
+}

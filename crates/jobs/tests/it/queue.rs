@@ -21,6 +21,8 @@ struct Scripted {
     /// for ever.
     holding: Mutex<Vec<String>>,
     gave_up: Mutex<Vec<String>>,
+    /// Subjects whose next give-up fails, once each.
+    unrecorded: Mutex<std::collections::HashSet<String>>,
     checkpoints: Mutex<HashMap<String, Option<Vec<u8>>>>,
 }
 
@@ -84,8 +86,14 @@ impl Handler for Scripted {
         })
     }
 
-    fn gave_up<'a>(&'a self, subject: &'a str, _: &'a str) -> BoxFuture<'a, ()> {
-        Box::pin(async move { self.gave_up.lock().unwrap().push(subject.to_owned()) })
+    fn gave_up<'a>(&'a self, subject: &'a str, _: &'a str) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move {
+            self.gave_up.lock().unwrap().push(subject.to_owned());
+            if self.unrecorded.lock().unwrap().remove(subject) {
+                return Err("its subject can't be written".to_owned());
+            }
+            Ok(())
+        })
     }
 }
 
@@ -465,8 +473,53 @@ async fn queued_again_while_it_ran_survives_being_given_up_on() {
     // The file changed while it ran: queued again.
     jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
     s.handler.holding.lock().unwrap().clear();
-    until("given up on twice: it ran again", async || s.handler.gave_up.lock().unwrap().len() == 2).await;
+    until("it ran again", async || s.handler.log().iter().filter(|l| *l == "start fatal-x").count() == 2).await;
     until("then it went", async || jobs.list(10).await.unwrap().is_empty()).await;
+    // Only the run after was given up on: the first, queued again, wasn't.
+    assert_eq!(*s.handler.gave_up.lock().unwrap(), ["fatal-x"]);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_give_up_that_fails_is_tried_again_without_running_the_job() {
+    let s = setup().await;
+    s.handler.unrecorded.lock().unwrap().insert("fatal-x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
+    until("its give-up failed", async || {
+        !s.handler.gave_up.lock().unwrap().is_empty() && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+    let job = jobs.list(1).await.unwrap().remove(0);
+    assert_eq!(job.last_error.as_deref(), Some("it isn't media"), "the job's error, kept to give up with");
+    assert_eq!(job.attempts, 1);
+
+    s.clock.advance(jobs::RETRY_FIRST);
+    jobs.wake();
+    until("given up on again", async || s.handler.gave_up.lock().unwrap().len() == 2).await;
+    until("then it went", async || jobs.list(10).await.unwrap().is_empty()).await;
+    assert_eq!(s.handler.log(), ["start fatal-x"], "the job didn't run again");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_job_waiting_to_give_up_runs_again_when_queued_again() {
+    let s = setup().await;
+    s.handler.unrecorded.lock().unwrap().insert("fatal-x".into());
+    let jobs = s.jobs();
+    let running = Running::start(&jobs);
+    jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
+    until("its give-up failed", async || {
+        !s.handler.gave_up.lock().unwrap().is_empty() && jobs.list(1).await.unwrap().first().is_some_and(|j| !j.running)
+    })
+    .await;
+
+    // Queued again before the give-up is tried again: it runs, as new.
+    jobs.queue("test.step", "fatal-x", Class::New, false).await.unwrap();
+    until("it ran again", async || s.handler.log().len() == 2).await;
+    until("given up on, recorded this time", async || jobs.list(10).await.unwrap().is_empty()).await;
+    assert_eq!(s.handler.gave_up.lock().unwrap().len(), 2);
     running.stop().await;
 }
 

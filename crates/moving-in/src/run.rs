@@ -84,12 +84,12 @@ impl Handler for Mover {
     }
 
     /// The move failed for good: it stops, saying so, and Move in again
-    /// picks it up.
-    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
+    /// picks it up. One picked up again since goes on.
+    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let Ok(id) = subject.parse::<Uuid>() else { return };
+            let Ok(id) = subject.parse::<Uuid>() else { return Ok(()) };
             tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
-            let _ = self.0.end_failed(id, true).await;
+            self.0.end_gave_up(id).await.map_err(|err| err.to_string())
         })
     }
 }

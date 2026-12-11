@@ -924,15 +924,21 @@ impl MovingIn {
                 }
                 {
                     // Its job may still be ending the step it was stopped
-                    // at: it saves nothing once this is raised.
+                    // at: it saves nothing once this is raised. Queued
+                    // under the lock, so a give-up of that job sees the run
+                    // was picked up ([`Self::end_gave_up`]).
                     let _ending = self.inner.ending.write().await;
                     if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
                         return Err(MoveError::Running);
                     }
                     self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
                     self.settled(latest.id);
+                    if let Err(err) = self.queue_job(latest.id).await {
+                        let stopped = self.stop_held(latest.id, FAILED, false).await;
+                        let _ = self.ended_failed(latest.id, stopped, false);
+                        return Err(err);
+                    }
                 }
-                self.queue(latest.id).await?;
                 self.changed(MoveStateName::Running, Some(&step));
                 return Ok(latest.id);
             }
@@ -1154,6 +1160,26 @@ impl MovingIn {
         self.ended_failed(id, stopped, false)
     }
 
+    /// Stops run `id` as failed, its job having given up, and forgets the
+    /// sign-in; not if the run was picked up again since its job began, as
+    /// its job, queued again then, goes on with it. Picking up queues the
+    /// job holding [`Inner::ending`], so this sees it under the lock.
+    pub(crate) async fn end_gave_up(&self, id: Uuid) -> Result<(), MoveError> {
+        let stopped = {
+            let _ending = self.inner.ending.write().await;
+            let again = match self.inner.jobs.get() {
+                Some(jobs) => jobs.queued_again(MOVE, &id.to_string()).await,
+                None => Ok(false),
+            };
+            match again {
+                Ok(true) => return Ok(()),
+                Ok(false) => self.stop_held(id, FAILED, true).await,
+                Err(err) => Err(err),
+            }
+        };
+        self.ended_failed(id, stopped, false)
+    }
+
     /// Says how stopping run `id` as failed went: `again`, as it's
     /// [settled](Self::settle), a failure is said quietly.
     fn ended_failed(&self, id: Uuid, stopped: Result<bool, db::DbError>, again: bool) -> Result<(), MoveError> {
@@ -1228,14 +1254,21 @@ impl MovingIn {
     /// Queues the job of `run`, just made running. One that can't be
     /// queued stops, as failed, rather than stay running with no job.
     async fn queue(&self, run: Uuid) -> Result<(), MoveError> {
-        let queued = match self.inner.jobs.get() {
-            Some(jobs) => jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map_err(MoveError::from),
-            None => Err(MoveError::Internal("the queue isn't there".into())),
-        };
+        let queued = self.queue_job(run).await;
         if queued.is_err() {
             let _ = self.end_failed(run, false).await;
         }
-        queued.map(|_| ())
+        queued
+    }
+
+    /// Queues the job of `run`, and only that.
+    async fn queue_job(&self, run: Uuid) -> Result<(), MoveError> {
+        match self.inner.jobs.get() {
+            Some(jobs) => {
+                jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await.map(|_| ()).map_err(MoveError::from)
+            }
+            None => Err(MoveError::Internal("the queue isn't there".into())),
+        }
     }
 
     /// The choices, from what was found and what the request says, checked.

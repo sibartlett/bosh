@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE jobs SET not_before = 0\n         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0\n         RETURNING subject",
+  "query": "UPDATE jobs SET not_before = 0\n         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0\n             AND giving_up = 0\n         RETURNING subject",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "f05e2d2c5d25b3abaf79db3ccf3ab336798734647c92eefc3db5b44bdd695985"
+  "hash": "bea3daa158ada47461a6c6d58d24386d3405d89ae226fad8ec020befc1681edb"
 }

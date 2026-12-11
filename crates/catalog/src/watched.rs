@@ -46,17 +46,20 @@ impl DataField {
 }
 
 /// A change to a profile's data on a work, or on several at once (a
-/// season or a show marked): a few messages however many, so a long show
-/// marked doesn't overrun what a receiver keeps ([`CHANGES_KEPT`]).
+/// season or a show marked, a move-in's states brought): a few messages
+/// however many, so a long show marked doesn't overrun what a receiver
+/// keeps ([`CHANGES_KEPT`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeopleChange {
     pub profile: Uuid,
     pub work: Uuid,
     /// The profile's number for the change (catalog.md#changes).
     pub seq: i64,
+    /// What of `work` changed.
     pub fields: Vec<DataField>,
-    /// The other works changed with it the same way, each with its number.
-    pub more: Vec<(Uuid, i64)>,
+    /// The other works changed with it, each with its number and what of
+    /// it changed.
+    pub more: Vec<(Uuid, i64, Vec<DataField>)>,
 }
 
 impl PeopleChange {
@@ -68,18 +71,31 @@ impl PeopleChange {
     /// Changes to `works` alike, in order, a few messages however many
     /// ([`WORKS_PER_CHANGE`] works each).
     pub(crate) fn grouped(profile: Uuid, works: &[(Uuid, i64)], fields: &[DataField]) -> Vec<Self> {
-        works
-            .chunks(WORKS_PER_CHANGE)
-            .filter_map(|chunk| {
-                let ((work, seq), more) = chunk.split_first()?;
-                Some(Self { profile, work: *work, seq: *seq, fields: fields.to_vec(), more: more.to_vec() })
-            })
-            .collect()
+        Self::chunked(profile, works.iter().map(|&(work, seq)| (work, seq, fields.to_vec())).collect())
+    }
+
+    /// Changes to `works`, each with what of it changed, in order, a few
+    /// messages however many ([`WORKS_PER_CHANGE`] works each).
+    pub(crate) fn chunked(profile: Uuid, works: Vec<(Uuid, i64, Vec<DataField>)>) -> Vec<Self> {
+        let mut changes = Vec::with_capacity(works.len().div_ceil(WORKS_PER_CHANGE));
+        let mut works = works.into_iter().peekable();
+        while let Some((work, seq, fields)) = works.next() {
+            let more = works.by_ref().take(WORKS_PER_CHANGE - 1).collect();
+            changes.push(Self { profile, work, seq, fields, more });
+        }
+        changes
     }
 
     /// Each work it changed, with its number: `work` first.
     pub fn works(&self) -> impl Iterator<Item = (Uuid, i64)> + '_ {
-        std::iter::once((self.work, self.seq)).chain(self.more.iter().copied())
+        std::iter::once((self.work, self.seq)).chain(self.more.iter().map(|(work, seq, _)| (*work, *seq)))
+    }
+
+    /// Each work it changed, with its number and what of it changed:
+    /// `work` first.
+    pub fn works_and_fields(&self) -> impl Iterator<Item = (Uuid, i64, &[DataField])> + '_ {
+        std::iter::once((self.work, self.seq, self.fields.as_slice()))
+            .chain(self.more.iter().map(|(work, seq, fields)| (*work, *seq, fields.as_slice())))
     }
 }
 
@@ -532,6 +548,20 @@ mod tests {
         let all: Vec<(Uuid, i64)> = grouped.iter().flat_map(PeopleChange::works).collect();
         assert_eq!(all, works, "each once, in order");
         assert!(PeopleChange::grouped(Uuid::from_u128(0), &[], &[DataField::Watched]).is_empty());
+    }
+
+    #[test]
+    fn changes_grouped_keep_what_changed_of_each_work() {
+        let works = vec![
+            (Uuid::from_u128(1), 1, vec![DataField::Watched]),
+            (Uuid::from_u128(2), 2, vec![DataField::Rating]),
+            (Uuid::from_u128(3), 3, vec![DataField::Progress, DataField::Rating]),
+        ];
+        let grouped = PeopleChange::chunked(Uuid::from_u128(0), works.clone());
+        assert_eq!(grouped.len(), 1, "one message");
+        let each: Vec<(Uuid, i64, Vec<DataField>)> =
+            grouped[0].works_and_fields().map(|(work, seq, fields)| (work, seq, fields.to_vec())).collect();
+        assert_eq!(each, works);
     }
 
     #[test]

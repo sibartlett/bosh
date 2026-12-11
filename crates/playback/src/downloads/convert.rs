@@ -78,16 +78,16 @@ impl Handler for Converter {
     }
 
     /// Retried as long as it may be (about 3 days): its file fails, and
-    /// the person's turn goes to their next.
-    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
+    /// the person's turn goes to their next. Either failing, the queue
+    /// tries both again.
+    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let Ok(file) = Uuid::parse_str(subject) else { return };
-            if let Err(err) = self.0.failed(file, why::GAVE_UP, Some(error)).await {
-                tracing::warn!(%file, "a converted download that can't be made can't be marked so: {err}");
-            }
-            if let Err(err) = self.0.after(file).await {
-                tracing::warn!(%file, "the next converted downloads can't be queued: {err}");
-            }
+            let Ok(file) = Uuid::parse_str(subject) else { return Ok(()) };
+            self.0
+                .failed(file, why::GAVE_UP, Some(error))
+                .await
+                .map_err(|err| format!("a converted download that can't be made can't be marked so: {err}"))?;
+            self.0.after(file).await.map_err(|err| format!("the next converted downloads can't be queued: {err}"))
         })
     }
 }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT again FROM jobs WHERE kind = ?1 AND subject = ?2 AND running = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "again",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "again"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "941d947ac46624197a5b3e2d8a04f24ad7709f17529acef4f38df2edb7409cc3"
+}

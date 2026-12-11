@@ -2252,7 +2252,8 @@ async fn a_move_that_gave_up_unsaved_stops_when_next_read() {
          BEGIN SELECT RAISE(ABORT, 'refused'); END",
     )
     .await;
-    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await;
+    let gave_up = s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await;
+    assert!(gave_up.is_err(), "the queue tries it again");
     assert_eq!(s.moving_in.state().await.unwrap().state, MoveStateName::WaitingForPlex);
 
     // Saved once it can be, as the move is read.
@@ -2283,7 +2284,7 @@ async fn a_failed_move_stopped_and_picked_up_goes_on() {
          BEGIN SELECT RAISE(ABORT, 'refused'); END",
     )
     .await;
-    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await;
+    assert!(s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await.is_err());
     s.execute("DROP TRIGGER refuse_failed").await;
     s.moving_in.stop().await.unwrap();
     assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().why.as_deref(), Some("failed"), "it failed");
@@ -2339,6 +2340,84 @@ async fn a_move_left_running_with_no_job_stops_at_start() {
     let state = s.moving_in.state().await.unwrap();
     assert_eq!(state.state, MoveStateName::Stopped);
     assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+}
+
+/// At start, a move left running with no job stops even when what finished
+/// moves read can't be cleared.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_left_running_stops_at_start_when_clearing_fails() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    for job in s.jobs.list(50).await.unwrap().into_iter().filter(|j| j.kind == moving_in::MOVE) {
+        s.jobs.cancel(job.id).await.unwrap();
+    }
+
+    // Clearing fails: the table it clears isn't there.
+    s.execute("ALTER TABLE moving_in_states RENAME TO moving_in_states_away").await;
+    let recovered = s.moving_in.recover().await;
+    s.execute("ALTER TABLE moving_in_states_away RENAME TO moving_in_states").await;
+    recovered.unwrap();
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+}
+
+/// A move whose job can't be queued, nor its stop saved then, stops as the
+/// move is next read, still keeping the sign-in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_never_queued_keeps_the_sign_in_when_stopped_later() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.execute(
+        "CREATE TRIGGER refuse_move BEFORE INSERT ON jobs WHEN NEW.kind = 'moving_in.plex'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    s.execute(
+        "CREATE TRIGGER refuse_stop BEFORE UPDATE ON moving_in_runs WHEN NEW.state = 'stopped'
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .await;
+    assert!(s.moving_in.start(s.account, s.profile, without_sam()).await.is_err());
+
+    s.execute("DROP TRIGGER refuse_stop").await;
+    let state = s.moving_in.state().await.unwrap();
+    assert_eq!(state.state, MoveStateName::Stopped);
+    assert_eq!(state.run.unwrap().why.as_deref(), Some("failed"));
+    assert!(state.signed_in, "the sign-in is kept");
+}
+
+/// A job that fails for good after its run was stopped and picked up again
+/// leaves the picked-up run going: its job, queued again, goes on with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_give_up_after_the_move_was_picked_up_leaves_it_going() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let id = s.moving_in.start(s.account, s.profile, without_sam()).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+    s.moving_in.stop().await.unwrap();
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..without_sam() }).await.unwrap();
+
+    // As if the job stopped with the run were still ending, picking up
+    // having queued it again meanwhile.
+    s.execute("UPDATE jobs SET running = 1, again = 1 WHERE kind = 'moving_in.plex'").await;
+    s.moving_in.handler().gave_up(&id.to_string(), "failed for good").await.unwrap();
+    let state = s.moving_in.state().await.unwrap();
+    assert_ne!(state.state, MoveStateName::Stopped, "{state:?}");
+    assert!(state.run.unwrap().why.is_none());
 }
 
 /// The move, Sam (who has a PIN) left out.
