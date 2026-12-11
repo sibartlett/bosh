@@ -275,6 +275,8 @@ struct Inner {
     queue_listener: std::sync::OnceLock<QueueListener>,
     /// Seek previews' sheets, served at sessions' keys.
     previews: std::sync::OnceLock<Arc<crate::previews::Previews>>,
+    /// The server's places, which tell home from away once set.
+    places: std::sync::OnceLock<places::Places>,
     /// Told as each change to limits or ratings ends, for plays waiting on
     /// one being made.
     limits_settled: tokio::sync::Notify,
@@ -1134,9 +1136,22 @@ impl Playback {
                 autoplay: std::sync::OnceLock::new(),
                 queue_listener: std::sync::OnceLock::new(),
                 previews: std::sync::OnceLock::new(),
+                places: std::sync::OnceLock::new(),
                 limits_settled: tokio::sync::Notify::new(),
             }),
         }
+    }
+
+    /// Tells home from away by `places` from now on: the server's own
+    /// networks count as home (`network::home`). Set once; a second is
+    /// ignored.
+    pub fn set_places(&self, places: places::Places) {
+        let _ = self.inner.places.set(places);
+    }
+
+    /// Whether a player at `address` is at home.
+    pub fn at_home(&self, address: IpAddr) -> bool {
+        crate::network::home(self.inner.places.get(), address)
     }
 
     /// Reads profiles' limits again from `limits` as each session starts,
@@ -1165,7 +1180,7 @@ impl Playback {
     /// (playback.md#automatic): `None` at home, where it isn't read, and
     /// where it isn't known. For Live TV's choice of feed (live.md#tuning).
     pub fn network_carries(&self, profile: Uuid, device: Uuid, address: IpAddr) -> Option<u32> {
-        if crate::network::home(address) {
+        if self.at_home(address) {
             return None;
         }
         let now = self.now();
@@ -1849,7 +1864,7 @@ impl Playback {
         });
         // At home, Automatic starts at the Original: a step down there is
         // the server or the device falling behind more than the network.
-        let home = request.address.is_some_and(crate::network::home);
+        let home = request.address.is_some_and(|address| self.at_home(address));
         let (remembered, forget) = match (&carried, network, state.networks.as_ref()) {
             (None, Some(id), Some(_)) if picked => (None, Some(id)),
             (None, Some(_), Some(_)) if home => (None, None),

@@ -892,7 +892,8 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
   No address leaves the server, and the place isn't stored: turning it off
   takes every place away at once, and a newer list corrects old rows.
 - **What it says**, in order: the home network (the server's own networks,
-  this computer (127.0.0.0/8, ::1) and link-local addresses (169.254.0.0/16,
+  this computer (127.0.0.0/8, ::1, and its own addresses, its Tailscale and
+  public ones too) and link-local addresses (169.254.0.0/16,
   fe80::/10), as Quick Connect already decides it; behind a proxy the
   owner hasn't named, every client looks home);
   a private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
@@ -915,7 +916,9 @@ client's own address's ([remote.md](remote.md#named-proxies), RP1).
     home, as before places; Tailscale's are still named.
   - Activity's session card says home or away by the place when it's the
     home's or a country, and as playback counts it otherwise (a private
-    network or no place).
+    network or no place). Playback's home is the same rule widened to
+    every private address ([playback.md](playback.md#automatic)), so
+    what places call home playback counts home too.
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
   4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
   guesses on free lists are often wrong and say more about a person than

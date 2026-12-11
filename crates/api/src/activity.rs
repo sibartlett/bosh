@@ -31,7 +31,7 @@ use crate::auth::{error, session};
 use crate::downloads::{DownloadSize, DownloadState, unreadable};
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
-use crate::household::{on_home_network, picture_address};
+use crate::household::picture_address;
 use crate::places::{PlaceView, place_of, place_of_ip};
 use crate::play::{OutputAnswer, PlayMethod, QualityName};
 
@@ -240,15 +240,16 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
         }
     };
     let pictures = pictures(&state, &works).await;
-    let mut totals = totals(&live);
+    let home = crate::places::home(&state);
+    let mut totals = totals(&live, &home);
     let mut items: Vec<(i64, ActivitySession)> =
-        live.into_iter().map(|s| (s.started_ms, view(s, &profiles, &works, &pictures))).collect();
+        live.into_iter().map(|s| (s.started_ms, view(s, &profiles, &works, &pictures, &home))).collect();
     // Live TV's sessions among them (web.md#activity).
     if let Some(tuning) = state.tuning.get() {
         let watching: Vec<LiveSession> =
             tuning.activity().await.into_iter().filter(|s| profiles.contains_key(&s.profile)).collect();
-        add_live_totals(&mut totals, &watching);
-        items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(s, &profiles))));
+        add_live_totals(&mut totals, &watching, &home);
+        items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(s, &profiles, &home))));
         items.sort_by_key(|item| std::cmp::Reverse(item.0));
     }
     let items = items
@@ -326,6 +327,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
         Err(err) => return error(err),
     };
     let sending = state.machine.get().map(playback::Machine::sending).unwrap_or_default();
+    let home = crate::places::home(&state);
     let all: Vec<SendingTo> = sending
         .into_iter()
         .filter_map(|s| {
@@ -337,7 +339,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
             let shared = s.client == playback::traffic::Client::default();
             Some(SendingTo {
                 profile,
-                home: s.client.address.is_some().then(|| s.client.home()),
+                home: s.client.address.map(|ip| places::network::at_home(ip, &home)),
                 device: s.client.device.map(|d| ActivityDevice {
                     kind: device_kind(d.kind),
                     name: Some(d.name).filter(|n| !n.is_empty()),
@@ -505,7 +507,7 @@ async fn pictures(state: &AppState, works: &HashMap<Uuid, ActivityWork>) -> Hash
         .collect()
 }
 
-fn totals(live: &[Live]) -> ActivityTotals {
+fn totals(live: &[Live], home: &places::Home) -> ActivityTotals {
     let mut t = ActivityTotals::default();
     for s in live {
         t.playing += 1;
@@ -514,7 +516,7 @@ fn totals(live: &[Live]) -> ActivityTotals {
         }
         let kbps = u64::from(s.kbps.unwrap_or(0));
         t.kbps += kbps;
-        if s.address.is_some_and(|a| !playback::network::home(a)) {
+        if s.address.is_some_and(|a| !places::network::at_home(a, home)) {
             t.away_kbps += kbps;
         }
         if s.method.is_stream() {
@@ -527,7 +529,7 @@ fn totals(live: &[Live]) -> ActivityTotals {
     t
 }
 
-fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession]) {
+fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession], home: &places::Home) {
     for s in watching {
         t.playing += 1;
         if s.state == PlayState::Paused {
@@ -535,7 +537,7 @@ fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession]) {
         }
         let kbps = if s.state == PlayState::Paused { 0 } else { u64::from(s.kbps.unwrap_or(0)) };
         t.kbps += kbps;
-        if s.address.is_some_and(|a| !playback::network::home(a)) {
+        if s.address.is_some_and(|a| !places::network::at_home(a, home)) {
             t.away_kbps += kbps;
         }
         if s.delivery == Delivery::Hls {
@@ -546,7 +548,7 @@ fn add_live_totals(t: &mut ActivityTotals, watching: &[LiveSession]) {
 
 /// A live session, as Activity's card shows it: the channel stands for
 /// the work and the copy.
-fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>) -> ActivitySession {
+fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>, home: &places::Home) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
         .map_or_else(|| ActivityProfile { id: s.profile, name: String::new(), picture: None }, profile_view);
@@ -587,7 +589,7 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>) -> ActivitySessi
             PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
         },
         started: rfc3339(s.started_ms),
-        home: s.address.map(|a| on_home_network(&a.to_string())),
+        home: s.address.map(|a| places::network::at_home(a, home)),
         address: s.address.map(|a| a.to_string()),
         place: None,
         method: match s.delivery {
@@ -615,6 +617,7 @@ fn view(
     profiles: &HashMap<Uuid, Profile>,
     works: &HashMap<Uuid, ActivityWork>,
     pictures: &HashMap<Uuid, String>,
+    home: &places::Home,
 ) -> ActivitySession {
     let profile = profiles
         .get(&s.profile)
@@ -652,7 +655,7 @@ fn view(
             PlayState::Buffering | PlayState::Stopped => ActivityState::Buffering,
         },
         started: rfc3339(s.started_ms),
-        home: s.address.map(|a| on_home_network(&a.to_string())),
+        home: s.address.map(|a| places::network::at_home(a, home)),
         address: s.address.map(|a| a.to_string()),
         place: None,
         method: PlayMethod::of(s.method),
@@ -846,6 +849,6 @@ mod tests {
 
     #[test]
     fn totals_count_only_what_is_listed() {
-        assert_eq!(totals(&[]), ActivityTotals::default());
+        assert_eq!(totals(&[], &places::Home::default()), ActivityTotals::default());
     }
 }

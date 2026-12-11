@@ -18,20 +18,19 @@ pub const STEP_KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// Networks kept at most; the oldest goes first.
 const NETWORKS_AT_MOST: usize = 4096;
 
-/// Whether a player at `address` is on the home network: a local
-/// network's address (private, link-local or unique-local) or this
-/// computer's, as the household's sessions say (`home_network`). A player
-/// through a proxy the owner hasn't named, or a container's address
-/// translation, looks at home too; through a named one, its own address
-/// counts (remote.md#named-proxies).
-pub fn home(address: IpAddr) -> bool {
-    match address.to_canonical() {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
-        IpAddr::V6(v6) => {
-            let first = v6.segments()[0];
-            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
-        }
-    }
+/// Whether a player at `address` is at home before the server's networks
+/// are known: a local network's address (private, link-local or
+/// unique-local) or this computer's. Once the server sets places
+/// ([`crate::Playback::set_places`]), home is [`places::Places::at_home`]:
+/// this, or the server's own networks. A player through a proxy the owner
+/// hasn't named, or a container's address translation, looks at home too;
+/// through a named one, its own address counts (remote.md#named-proxies).
+pub use places::network::local;
+
+/// Whether a player at `address` is at home: by `places` when the server
+/// set them, else by the local rule alone.
+pub fn home(places: Option<&places::Places>, address: IpAddr) -> bool {
+    places.map_or_else(|| local(address), |places| places.at_home(address))
 }
 
 /// Whether `address` stands for many clients rather than one: RFC 6666's
@@ -107,7 +106,7 @@ mod tests {
     #[test]
     fn a_named_proxys_unknown_clients_share_an_address_that_is_away() {
         let unknown: IpAddr = "100::".parse().unwrap();
-        assert!(shared(unknown) && !home(unknown));
+        assert!(shared(unknown) && !local(unknown));
         assert!(!shared("2001:db8::1".parse().unwrap()) && !shared("192.0.2.1".parse().unwrap()));
     }
 
@@ -140,10 +139,10 @@ mod tests {
             "fe80::1",
             "::ffff:192.168.1.20",
         ] {
-            assert!(home(at.parse().unwrap()), "{at}");
+            assert!(local(at.parse().unwrap()), "{at}");
         }
         for at in ["203.0.113.9", "198.51.100.7", "2001:db8::1", "::ffff:203.0.113.9"] {
-            assert!(!home(at.parse().unwrap()), "{at}");
+            assert!(!local(at.parse().unwrap()), "{at}");
         }
     }
 

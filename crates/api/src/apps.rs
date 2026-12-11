@@ -111,7 +111,7 @@ fn jellyfin_view(state: &AppState, app: JellyfinApp) -> JellyfinAppView {
     };
     JellyfinAppView {
         id: app.id,
-        home_network: on_home_network(&app.address),
+        home_network: on_home_network(&crate::places::home(state), &app.address),
         place: place_of(state, &app.address),
         app: app.app,
         device: app.device,

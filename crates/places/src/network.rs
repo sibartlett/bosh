@@ -1,7 +1,9 @@
 //! Which network an address is on, before any list is asked
 //! ([ops.md](../../../specs/ops.md#places-for-addresses)): the home network
 //! (the server's own networks, this computer, link-local addresses), a
-//! private network (Tailscale's range named), or neither.
+//! private network (Tailscale's range named), or neither; and whether a
+//! player there is at home ([`at_home`]), as playback and `server.home`
+//! tell it.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -143,6 +145,34 @@ fn tailscale_v6(ip: Ipv6Addr) -> bool {
     s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0
 }
 
+/// Whether `ip` is a local network's (private, unique-local, link-local)
+/// or this computer's loopback: home whatever the server's networks, as a
+/// player through a proxy the owner hasn't named, or a container's address
+/// translation, looks (remote.md#named-proxies).
+pub fn local(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
+        }
+    }
+}
+
+/// Whether a player at `ip` is at home, for a server on `home`: a local
+/// network's address, or one places calls home (the server's own networks,
+/// its global IPv6 prefix among them, and its own addresses, Tailscale's
+/// too). One rule for playback's home or away and Activity's places.
+/// Another device on the tailnet is away, over IPv6 too, though
+/// Tailscale's IPv6 range is unique-local: it may be anywhere.
+pub fn at_home(ip: IpAddr, home: &Home) -> bool {
+    match network(ip, home) {
+        Network::Home => true,
+        Network::Tailscale => false,
+        Network::Private | Network::Outside => local(ip),
+    }
+}
+
 /// Which network `ip` is on, for a server on `home`.
 pub fn network(ip: IpAddr, home: &Home) -> Network {
     let ip = ip.to_canonical();
@@ -153,7 +183,9 @@ pub fn network(ip: IpAddr, home: &Home) -> Network {
             ((first & 0xffc0) == 0xfe80, v6.is_loopback(), tailscale_v6(v6), (first & 0xfe00) == 0xfc00)
         }
     };
-    if loopback || link_local {
+    // This computer: loopback, or one of its own addresses (its Tailscale
+    // or public one, reached from the computer itself).
+    if loopback || link_local || home.is_own(ip) {
         return Network::Home;
     }
     // Before the server's own: a Tailscale address of the server's own
@@ -231,6 +263,27 @@ mod tests {
         let mut on_tailnet = home();
         on_tailnet.subnets.push(Subnet { address: ip("100.101.102.103"), prefix: 10 });
         assert_eq!(network(ip("100.64.0.9"), &on_tailnet), Network::Tailscale);
+        assert_eq!(network(ip("100.101.102.103"), &on_tailnet), Network::Home, "the server itself");
+    }
+
+    #[test]
+    fn this_computers_own_addresses_are_home_its_public_ones_too() {
+        let mut public = home();
+        public.own.push(ip("203.0.113.5"));
+        assert_eq!(network(ip("203.0.113.5"), &public), Network::Home);
+        assert_eq!(network(ip("203.0.113.6"), &public), Network::Outside, "a neighbor at the host isn't");
+    }
+
+    #[test]
+    fn at_home_is_a_local_address_or_what_places_calls_home() {
+        let home = home();
+        for a in ["192.168.1.34", "10.8.0.6", "fd00::1", "fe80::1", "::1", "2a02:8010:1::99", "100.101.102.103"] {
+            assert!(at_home(ip(a), &home), "{a}");
+        }
+        for a in ["100.64.0.9", "fd7a:115c:a1e0::5", "2a02:8010:2::1", "203.0.113.42", "100::"] {
+            assert!(!at_home(ip(a), &home), "{a}");
+        }
+        assert!(local(ip("::ffff:192.168.1.20")) && !local(ip("2a02:8010:1::99")));
     }
 
     #[test]

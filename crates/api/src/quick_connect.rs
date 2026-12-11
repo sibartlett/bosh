@@ -91,7 +91,7 @@ pub(crate) async fn look_up(
     match state.accounts.look_up_quick_connect(&viewer, &request.code).await {
         Ok(waiting) => Json(QuickConnectRequestView {
             id: waiting.id,
-            home_network: on_home_network(&waiting.address),
+            home_network: on_home_network(&crate::places::home(&state), &waiting.address),
             place: place_of(&state, &waiting.address),
             app: waiting.app,
             version: waiting.version,

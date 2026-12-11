@@ -454,7 +454,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me, address: Option<IpAddr>) -
             owner,
             country,
             // No address known (no connection's peer): at home, as traffic counts it.
-            home: address.is_none_or(playback::network::home),
+            home: address.is_none_or(|ip| crate::places::at_home(state, ip)),
             language,
         },
     }

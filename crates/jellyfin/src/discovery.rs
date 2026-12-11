@@ -83,13 +83,13 @@ pub struct Options {
 
 impl Options {
     /// Jellyfin's port, answering the local network as the server tells
-    /// it (`playback::network::home`: private, link-local, unique-local
+    /// it (`playback::network::local`: private, link-local, unique-local
     /// and loopback addresses), for a server listening at `http`.
     pub fn new(http: SocketAddr) -> Self {
         Self {
             port: PORT,
             http,
-            local: playback::network::home,
+            local: playback::network::local,
             ipv6_only: cfg!(windows),
             read_again_after: READ_AGAIN_AFTER,
         }
@@ -573,10 +573,10 @@ mod tests {
     #[test]
     fn the_local_network() {
         for local in ["192.168.1.20", "10.0.0.5", "172.16.3.4", "169.254.1.1", "127.0.0.1", "fd00::1", "fe80::1"] {
-            assert!(playback::network::home(local.parse().unwrap()), "{local}");
+            assert!(playback::network::local(local.parse().unwrap()), "{local}");
         }
         for public in ["8.8.8.8", "100.64.0.1", "2001:db8::1", "255.255.255.255", "0.0.0.0"] {
-            assert!(!playback::network::home(public.parse().unwrap()), "{public}");
+            assert!(!playback::network::local(public.parse().unwrap()), "{public}");
         }
     }
 

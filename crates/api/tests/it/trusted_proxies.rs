@@ -212,3 +212,63 @@ async fn home_or_away_is_the_clients_behind_a_named_proxy_and_never_a_header_fro
     assert!(!home(&api, &sam, "203.0.113.50", Some("192.168.1.5")).await);
     assert!(home(&api, &sam, "192.168.1.30", Some("203.0.113.9")).await);
 }
+
+/// The server's networks, as places read them: its local network, its
+/// global IPv6 prefix, and its Tailscale addresses (each its own: Tailscale
+/// gives the server a /32 and a /128).
+fn server_networks() -> places::Home {
+    let subnet = |address: &str, prefix| places::Subnet { address: address.parse().unwrap(), prefix };
+    places::Home {
+        subnets: vec![subnet("192.168.1.10", 24), subnet("2001:db8:1::10", 64)],
+        own: ["192.168.1.10", "2001:db8:1::10", "100.101.102.103", "fd7a:115c:a1e0::1:2"]
+            .iter()
+            .map(|a| a.parse().unwrap())
+            .collect(),
+        ..places::Home::default()
+    }
+}
+
+/// [`api`], with places that know the server's networks.
+async fn api_with_places(dir: &tempfile::TempDir, api: Api) -> Api {
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(4)));
+    // Nowhere to download from: places stay off, which home doesn't need.
+    let http = integrations::OutsideClient::new(
+        context.clone(),
+        integrations::Reach::Public,
+        integrations::Budget::new(context.clone(), integrations::Limits::default()),
+        integrations::Redactor::default(),
+    )
+    .unwrap();
+    let options = places::Options { home: Some(server_networks()), ..places::Options::new(dir.path().join("places")) };
+    let places = places::Places::new(context, db, http, options);
+    places.load().await.unwrap();
+    api.with_places(places)
+}
+
+#[tokio::test]
+async fn the_servers_own_networks_are_home_its_global_ipv6_prefix_and_its_own_tailscale_address() {
+    let (dir, api, accounts) = api().await;
+    let api = api_with_places(&dir, api).await;
+    let sam = set_up(&api, &accounts).await;
+    for (client, at_home, why) in [
+        ("2001:db8:1::77", true, "a laptop on the server's global IPv6 prefix"),
+        ("100.101.102.103", true, "the server itself, at its Tailscale address"),
+        ("fd7a:115c:a1e0::1:2", true, "the server itself, at its Tailscale IPv6 address"),
+        ("192.168.1.20", true, "the local network, as before"),
+        ("100.64.0.9", false, "another device on the tailnet, which may be anywhere"),
+        ("fd7a:115c:a1e0::9", false, "another device on the tailnet, over IPv6"),
+        ("2001:db8:2::1", false, "another IPv6 network"),
+        ("203.0.113.9", false, "a phone on mobile data"),
+    ] {
+        // Straight to the server, and through the named proxy: the same.
+        assert_eq!(home(&api, &sam, client, None).await, at_home, "{why}: {client}");
+        assert_eq!(home(&api, &sam, PROXY, Some(client)).await, at_home, "{why}, through the proxy: {client}");
+    }
+    // The sessions list agrees, as Activity's places do.
+    assert_eq!(sign_in(&api, PROXY, Some("2001:db8:1::77"), PASSWORD).await.status(), StatusCode::OK);
+    assert_eq!(sign_in(&api, PROXY, Some("100.64.0.9"), PASSWORD).await.status(), StatusCode::OK);
+    let seen = sessions(&api, &sam).await;
+    let seen: Vec<_> = seen.iter().map(|(a, h)| (a.as_str(), *h)).collect();
+    assert_eq!(seen, [("100.64.0.9", false), ("192.168.1.20", true), ("2001:db8:1::77", true)]);
+}

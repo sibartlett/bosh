@@ -417,6 +417,11 @@ impl Places {
         home
     }
 
+    /// Whether a player at `ip` is at home ([`network::at_home`]).
+    pub fn at_home(&self, ip: IpAddr) -> bool {
+        network::at_home(ip, &self.home())
+    }
+
     /// Where `ip` is.
     pub fn place(&self, ip: IpAddr) -> Place {
         let list = self.list();

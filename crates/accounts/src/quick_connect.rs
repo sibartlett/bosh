@@ -151,8 +151,8 @@ fn network_of(address: Option<IpAddr>) -> String {
 }
 
 /// Whether `address` is on a local network (private, link-local,
-/// unique-local) or this computer, as `playback::network::home` tells the
-/// home network. Through a proxy the owner hasn't named, everything looks
+/// unique-local) or this computer, as `playback::network::local` tells a
+/// local network. Through a proxy the owner hasn't named, everything looks
 /// local; through a named one, the client's own address counts
 /// (remote.md#named-proxies).
 fn local(address: IpAddr) -> bool {

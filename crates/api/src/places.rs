@@ -90,6 +90,12 @@ pub(crate) fn home(state: &AppState) -> Arc<places::Home> {
     }
 }
 
+/// Whether a player at `ip` is at home: a local network's address or one
+/// of the server's own networks, as places tell it (`places::network::at_home`).
+pub(crate) fn at_home(state: &AppState, ip: IpAddr) -> bool {
+    places::network::at_home(ip, &home(state))
+}
+
 /// The place of `ip`.
 pub(crate) fn place_of_ip(state: &AppState, ip: IpAddr) -> PlaceView {
     match state.places.get() {
