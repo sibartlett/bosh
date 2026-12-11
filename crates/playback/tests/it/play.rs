@@ -2986,7 +2986,8 @@ async fn with_no_choice_for_the_work_the_profiles_subtitle_setting_chooses() {
     assert_eq!(shown(&s).await, None, "no German: the file's flags, which mark none");
 
     // A session replaced on its copy finds the setting's track again,
-    // rather than keeping the one it showed (picked over other audio).
+    // rather than keeping the one it showed (picked for other settings,
+    // or other audio).
     sam_watches_in(&s, "fr", "foreign", Some("en")).await;
     s.later(1);
     let before = s.play(sam_on(TV), shows_webvtt()).await.unwrap();
