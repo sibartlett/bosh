@@ -2702,11 +2702,18 @@ impl Inner {
             if let Err(err) = feeding.feed_live(&id, input).await {
                 tracing::info!(channel = %fed.channel.id, "a live channel's input to the transcoder ended: {err}");
                 // A smaller one it had no slot for (they're taken as its
-                // input's read): not made again a while.
-                if let Some(lines) = smaller
-                    && err.code() == Some("busy")
-                {
-                    fed.no_slot_for(lines, context.clock().elapsed());
+                // input's read): not made again a while. The answer saying
+                // so can be lost, as the transcoder closes the connection
+                // with the input unread (Windows drops what came before the
+                // reset) or garbled: the channel's status says it too.
+                if let Some(lines) = smaller {
+                    let code = match err.code() {
+                        Some(code) if code != "unknown" => Some(code.to_owned()),
+                        _ => feeding.live_status(&id).await.ok().and_then(|status| status.error_code),
+                    };
+                    if code.as_deref() == Some("busy") {
+                        fed.no_slot_for(lines, context.clock().elapsed());
+                    }
                 }
             }
             if fed.is_live() {

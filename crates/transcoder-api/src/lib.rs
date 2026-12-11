@@ -1102,6 +1102,10 @@ pub struct LiveStatus {
     pub plan: Option<LivePlan>,
     #[serde(default)]
     pub error: Option<String>,
+    /// The code of what it failed with, as an error answer gives it
+    /// (`busy`…): for one whose input's answer was lost.
+    #[serde(default)]
+    pub error_code: Option<String>,
     pub created_at_ms: i64,
     /// Bytes of input received so far.
     pub bytes_in: u64,

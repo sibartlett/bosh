@@ -31,6 +31,22 @@ pub enum ApiError {
 pub type ApiResult<T> = Result<T, ApiError>;
 
 impl ApiError {
+    /// The code an answer gives the error with.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ApiError::BadRequest(_) => "bad_request",
+            ApiError::Unauthorized => "unauthorized",
+            ApiError::Forbidden(_) => "forbidden",
+            ApiError::NotFound(_) => "not_found",
+            ApiError::JobNotFound(_) => "job_not_found",
+            ApiError::Conflict(_) => "conflict",
+            ApiError::Busy(_) => "busy",
+            ApiError::Timeout(_) => "timeout",
+            ApiError::Failed(_) => "ffmpeg_failed",
+            ApiError::Internal(_) => "internal",
+        }
+    }
+
     /// The same error again, for each of several requests that waited on one
     /// piece of work.
     pub fn again(&self) -> Self {
@@ -67,20 +83,20 @@ impl From<std::io::Error> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m),
-            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", "missing or invalid token".into()),
-            ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m),
-            ApiError::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
-            ApiError::JobNotFound(m) => (StatusCode::NOT_FOUND, "job_not_found", m),
-            ApiError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
-            ApiError::Busy(m) => (StatusCode::SERVICE_UNAVAILABLE, "busy", m),
-            ApiError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, "timeout", m),
-            ApiError::Failed(m) => (StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed", m),
+        let code = self.code();
+        let (status, message) = match self {
+            ApiError::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
+            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "missing or invalid token".into()),
+            ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, m),
+            ApiError::NotFound(m) | ApiError::JobNotFound(m) => (StatusCode::NOT_FOUND, m),
+            ApiError::Conflict(m) => (StatusCode::CONFLICT, m),
+            ApiError::Busy(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
+            ApiError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
+            ApiError::Failed(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
             ApiError::Internal(e) => {
                 tracing::error!(error = ?e, "internal error");
                 // With its causes: "probe failed: ffprobe: Access is denied".
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("{e:#}"))
+                (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}"))
             }
         };
         (status, Json(ErrorBody { code: code.into(), message })).into_response()
