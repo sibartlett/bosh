@@ -1,7 +1,7 @@
 // The languages and countries offered for titles, summaries and ratings:
 // the same lists as setup's "Your server" step (mockups/web/signin.html),
 // with whatever the server has already kept, so it's never hidden.
-import { locale, t } from "../i18n";
+import { browserLanguages, locale, t } from "../i18n";
 import { countryName } from "../names";
 
 /** BCP 47 tags, each named in its own language. */
@@ -67,7 +67,7 @@ export function withServers(
  */
 export function browserPlace(
   fallback: { language: string; country: string },
-  said: readonly string[] = globalThis.navigator?.languages ?? [],
+  said: readonly string[] = browserLanguages(),
 ): { language: string; country: string } {
   let language: string | undefined;
   let country: string | undefined;

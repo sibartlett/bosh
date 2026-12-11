@@ -50,7 +50,9 @@ fn accept_language(headers: &HeaderMap) -> Option<&str> {
 /// `Accept-Language` the server has, else the server's language, else
 /// English.
 pub(crate) async fn choose(state: &AppState, headers: &HeaderMap) -> Lang {
-    let profile = match crate::auth::session_token(headers) {
+    // With English alone there's nothing for a profile to choose, so its
+    // languages aren't read on every request.
+    let profile = match crate::auth::session_token(headers).filter(|_| i18n::LANGUAGES.len() > 1) {
         Some(token) => state.accounts.session_languages(token).await.unwrap_or_else(|err| {
             tracing::warn!("a session's languages can't be read, so the request's alone choose: {err}");
             None
@@ -87,17 +89,11 @@ pub(crate) async fn server_language(state: &AppState) -> &'static str {
 
 /// The server's language, where the server has its words.
 async fn server_has(state: &AppState) -> Option<&'static str> {
-    let reading = match state.server_language().get() {
-        Ok(language) => return language,
-        Err(reading) => reading,
-    };
-    match state.catalog.defaults().await {
-        Ok(defaults) => state.server_language().read(reading, &defaults.language),
-        Err(err) => {
-            tracing::warn!("the server's language can't be read, so English is used: {err}");
-            None
-        }
-    }
+    let setting = async { state.catalog.defaults().await.map(|defaults| defaults.language) };
+    state.server_language().get_or_read(setting).await.unwrap_or_else(|err| {
+        tracing::warn!("the server's language can't be read, so English is used: {err}");
+        None
+    })
 }
 
 /// Reads the server's language again at the next request that needs it.

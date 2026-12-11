@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, type Library, type Me } from "../api";
-import { languageChoices, ownLanguageName } from "../settings/places";
+import { languageChoices, ownLanguageName, withServers } from "../settings/places";
 import { currentLanguage, shippedLanguages, supportedLanguage } from "../i18n";
 import { languageName } from "../names";
 import { aboutFields, asError, Choose, fieldError, Section, useEdited, useSay } from "../settings/common";
@@ -257,15 +257,7 @@ function LanguagesPart({ profile, serverLanguage }: { profile: Profile; serverLa
           label={t("profile.own")}
           hint={t("profile.ownHint")}
           value={shown.language ?? ""}
-          choices={[
-            {
-              value: "",
-              label: serverLanguage
-                ? t("profile.serversNamed", { named: ownLanguageName(serverLanguage) })
-                : t("profile.servers"),
-            },
-            ...languages(shown.language),
-          ]}
+          choices={withServers(languages(shown.language), serverLanguage ? ownLanguageName(serverLanguage) : undefined)}
           error={refused("language")}
           onChange={(value) => save({ language: value || null })}
         />

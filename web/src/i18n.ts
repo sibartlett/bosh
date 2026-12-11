@@ -42,10 +42,13 @@ export function shippedLanguages(): readonly Language[] {
  */
 export function shipForTests(language: string): () => void {
   const supported = i18next.options.supportedLngs;
+  const tags: Record<string, string> = TAGS;
   shipped = [...LANGUAGES, language as Language];
+  tags[language] = language;
   i18next.options.supportedLngs = [...shipped, "cimode"];
   return () => {
     shipped = LANGUAGES;
+    delete tags[language];
     i18next.options.supportedLngs = supported;
   };
 }
@@ -84,11 +87,6 @@ const LATER_WORDS = import.meta.glob<Tree>(
 /** Each language as `Intl` and `Accept-Language` name it: which English. */
 const TAGS: Record<Language, string> = { en: "en-US" };
 
-/** A language's tag for `Intl` and `Accept-Language`: a test's own as it is. */
-function tagOf(language: Language): string {
-  return TAGS[language] ?? language;
-}
-
 /** The language the client has for a tag ("en-GB" → "en"), if any. */
 export function supportedLanguage(tag: string | null | undefined): Language | undefined {
   const [base] = (tag ?? "").trim().toLowerCase().split(/[-_]/);
@@ -115,7 +113,7 @@ export function shownLanguage(
 }
 
 /** The browser's languages, first to last. */
-function browserLanguages(): readonly string[] {
+export function browserLanguages(): readonly string[] {
   const navigator = globalThis.navigator;
   return navigator?.languages?.length ? navigator.languages : navigator?.language ? [navigator.language] : [];
 }
@@ -151,7 +149,7 @@ i18next.services.formatter?.add("number", (value: number) => {
 // so (`Show {{label, lowercase}}`): whether it changes case is the
 // language's to say, not the code's.
 i18next.services.formatter?.add("lowercase", (value: string, lng: string | undefined) =>
-  value.toLocaleLowerCase(tagOf(supportedLanguage(lng) ?? currentLanguage())),
+  value.toLocaleLowerCase(TAGS[supportedLanguage(lng) ?? currentLanguage()]),
 );
 
 /** The later areas asked for so far: a new language fetches them too, before it shows. */
@@ -240,7 +238,7 @@ export async function setLanguage(language: Language): Promise<void> {
     changingTo = undefined;
     await i18next.changeLanguage(language);
   }
-  if (mine === asked && typeof document !== "undefined") document.documentElement.lang = tagOf(language);
+  if (mine === asked && typeof document !== "undefined") document.documentElement.lang = TAGS[language];
 }
 
 /**
@@ -268,7 +266,7 @@ export function currentLanguage(): Language {
 
 /** The language shown as a BCP 47 tag, for `Intl` and `Accept-Language`: "en-US". */
 export function locale(): string {
-  return tagOf(currentLanguage());
+  return TAGS[currentLanguage()];
 }
 
 export const i18n = i18next;

@@ -102,12 +102,6 @@ pub fn asked(own: Option<&str>, interface: Option<&str>, accept_language: Option
         .or_else(|| accept_language.and_then(from_accept_language))
 }
 
-/// The server's language, `setting` (a BCP 47 tag), where the server has
-/// it, else English.
-pub fn server_language(setting: &str) -> &'static str {
-    supported(setting).unwrap_or(ENGLISH)
-}
-
 /// The server's language as the catalogs have it, once read: shared by the
 /// API and the Jellyfin-compatible API, and forgotten when Settings →
 /// Server changes it. Cheap to clone.
@@ -164,6 +158,19 @@ impl ServerLanguage {
             cached.language = Some(language);
         }
         language
+    }
+
+    /// The language, as [`ServerLanguage::get`], read from `setting` (the
+    /// server's language as saved) when it isn't known; `setting`'s error
+    /// when it can't be.
+    pub async fn get_or_read<E>(
+        &self,
+        setting: impl std::future::Future<Output = Result<String, E>>,
+    ) -> Result<Option<&'static str>, E> {
+        match self.get() {
+            Ok(language) => Ok(language),
+            Err(reading) => Ok(self.read(reading, &setting.await?)),
+        }
     }
 
     /// Reads it again next time: the setting changed.
@@ -358,8 +365,6 @@ mod tests {
         assert_eq!(asked(Some("nl"), Some("de"), Some("en")), Some("en"), "nor that: the device's");
         assert_eq!(asked(Some("nl"), None, Some("de")), None);
         assert_eq!(asked(None, None, None), None);
-        assert_eq!(server_language("pt-BR"), "en");
-        assert_eq!(server_language("en-US"), "en");
     }
 
     #[test]

@@ -291,17 +291,12 @@ impl Jellyfin {
         if let Some(language) = i18n::asked(None, None, accept_language) {
             return language;
         }
-        let reading = match self.inner.server_language.get() {
-            Ok(language) => return language.unwrap_or(i18n::ENGLISH),
-            Err(reading) => reading,
-        };
-        match self.inner.catalog.defaults().await {
-            Ok(defaults) => self.inner.server_language.read(reading, &defaults.language).unwrap_or(i18n::ENGLISH),
-            Err(err) => {
-                tracing::warn!("the server's language can't be read, so English is used: {err}");
-                i18n::ENGLISH
-            }
-        }
+        let setting = async { self.inner.catalog.defaults().await.map(|defaults| defaults.language) };
+        let language = self.inner.server_language.get_or_read(setting).await.unwrap_or_else(|err| {
+            tracing::warn!("the server's language can't be read, so English is used: {err}");
+            None
+        });
+        language.unwrap_or(i18n::ENGLISH)
     }
 
     /// The server's id, as Jellyfin writes ids.
