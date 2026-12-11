@@ -333,7 +333,7 @@ function OnlyLanguage({ missing, only }: { missing: string; only: string }) {
       </span>
       <span className="flex h-12 items-center text-md text-ink">{ownLanguageName(only)}</span>
       <span id={`${id}-hint`} className="text-sm text-muted">
-        {t("profile.onlyHint", { language: missing, only: languageName(only) })}
+        {t("profile.onlyHint", { language: missing })}
       </span>
     </div>
   );

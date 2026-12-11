@@ -1453,6 +1453,8 @@ async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(change)).await.0, StatusCode::OK);
     let sent = chunk(&mut sams).await;
     assert!(sent.contains("event: profile_changed\n") && sent.contains(r#""languages":true"#), "{sent}");
+    let elsewhere = tokio::time::timeout(Duration::from_millis(200), jos.frame()).await;
+    assert!(elsewhere.is_err(), "nor of Sam's language");
 }
 
 #[tokio::test]

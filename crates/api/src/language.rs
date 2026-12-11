@@ -72,20 +72,26 @@ pub(crate) async fn for_profile(
     languages: Option<&accounts::household::Languages>,
     accept_language: Option<&str>,
 ) -> &'static str {
+    // Read once, and only where it's wanted.
+    let mut server = None;
     let (own, interface) = match languages {
         Some(languages) => {
             let own = match languages.own.as_deref() {
                 Some(own) => Some(own),
-                None => server_has(state).await,
+                None => *server.insert(server_has(state).await),
             };
             (own, languages.interface.as_deref())
         }
         None => (None, None),
     };
-    match i18n::asked(own, interface, accept_language) {
-        Some(language) => language,
-        None => server_language(state).await,
+    if let Some(language) = i18n::asked(own, interface, accept_language) {
+        return language;
     }
+    let server = match server {
+        Some(read) => read,
+        None => server_has(state).await,
+    };
+    server.unwrap_or(i18n::ENGLISH)
 }
 
 /// The server's language, as the catalogs have it, else English: read

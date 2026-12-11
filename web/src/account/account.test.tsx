@@ -312,7 +312,7 @@ test("your language names what it is, and audio's and subtitles' own follow it",
   expect(screen.queryByLabelText("Show Bosh in")).toBeNull();
   const said = screen.getByRole("group", { name: "Bosh is shown in" });
   expect(within(said).getByText("English")).toBeTruthy();
-  expect(within(said).getByText("Bosh isn't in German yet, only in English.")).toBeTruthy();
+  expect(within(said).getByText("Bosh isn't in German yet: this is its only language so far.")).toBeTruthy();
 });
 
 test("Bosh is shown in the language chosen for it where it isn't in the profile's own", async () => {

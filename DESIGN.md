@@ -57,15 +57,15 @@ new value is a new token, not a one-off.
 
 Three choices shape how Bosh looks, kept in two places:
 
-| Choice | Values | Kept | Why there |
-|---|---|---|---|
-| Light or dark | System, Light, Dark | This browser (`bosh-theme` in local storage) | It depends on the screen and the room, not the person |
-| Theme | Bosh, Tide, Plum, Cocoa, Slate | The profile, on the server | It's the person's: it follows them to every browser, phone and TV, and differs between family members |
-| Font set | Bosh, Plain, Clear, Marquee | The profile, on the server | The same |
-| Text size | Standard, Larger | The profile, on the server | The same; it goes with any font set |
+| Choice        | Values                         | Kept                                         | Why there                                                                                             |
+| ------------- | ------------------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Light or dark | System, Light, Dark            | This browser (`bosh-theme` in local storage) | It depends on the screen and the room, not the person                                                 |
+| Theme         | Bosh, Tide, Plum, Cocoa, Slate | The profile, on the server                   | It's the person's: it follows them to every browser, phone and TV, and differs between family members |
+| Font set      | Bosh, Plain, Clear, Marquee    | The profile, on the server                   | The same                                                                                              |
+| Text size     | Standard, Larger               | The profile, on the server                   | The same; it goes with any font set                                                                   |
 
 - Each paper color is `light-dark(light, dark)`, with `color-scheme: light
-  dark` on the root, so the page follows the system. Every theme has both.
+dark` on the root, so the page follows the system. Every theme has both.
 - Light or dark is pinned under **Light or dark** (System, Light, Dark): in
   Account → Appearance and at the foot of the setup pages; sign-in shows none and follows the system, or what was
   pinned before. `theme.js` runs first in `<head>`, reads `bosh-theme` and
@@ -84,18 +84,18 @@ Three choices shape how Bosh looks, kept in two places:
 
 ### Colors
 
-| Group | Tokens | For |
-|---|---|---|
-| Surfaces, lowest to highest | `paper`, `sunken`, `well`, `raised`, `tint-soft`, `tint` | The page; the sidebar, panels and empty states; segmented tracks and chosen rows; menus, fields and the chosen segment; icon chips and avatars; where you are (the current destination, a selection) |
-| Lines | `line`, `line-strong`, `line-control` | Dividers that only group; stronger dividers; the edges of fields and controls (3:1 or more) |
-| Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
-| Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent`, `brand` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming; the logo's ticket |
-| Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
-| Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
-| Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
-| Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
-| Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
-| Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
+| Group                                          | Tokens                                                                                                                                               | For                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Surfaces, lowest to highest                    | `paper`, `sunken`, `well`, `raised`, `tint-soft`, `tint`                                                                                             | The page; the sidebar, panels and empty states; segmented tracks and chosen rows; menus, fields and the chosen segment; icon chips and avatars; where you are (the current destination, a selection)                                                                                                                                                                                     |
+| Lines                                          | `line`, `line-strong`, `line-control`                                                                                                                | Dividers that only group; stronger dividers; the edges of fields and controls (3:1 or more)                                                                                                                                                                                                                                                                                              |
+| Text                                           | `ink`, `ink-soft`, `muted`, `media-meta`, `faint`                                                                                                    | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read                                                                                                                                                                                                                                                                 |
+| Greens                                         | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent`, `brand`                                                                      | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming; the logo's ticket                                                                                                                                                                                                                                                                        |
+| Profiles                                       | `profile-sky`, `profile-sand`, `profile-heather`                                                                                                     | Avatars without a picture, with `tint`                                                                                                                                                                                                                                                                                                                                                   |
+| Focus                                          | `focus`                                                                                                                                              | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand                                                                                                                                                                                                                                                                                                        |
+| Problems                                       | `danger`, `danger-soft`                                                                                                                              | Errors as text and a field's edge; the fill behind an error notice                                                                                                                                                                                                                                                                                                                       |
+| Needs a look                                   | `caution`, `caution-soft`                                                                                                                            | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen                                                                                                                                           |
+| Recording                                      | `record`, `record-on-night`                                                                                                                          | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv))                                                                 |
+| Charts                                         | `chart-1`, `chart-2`, `chart-3`, `chart-grid`                                                                                                        | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts))                                                                                                                                                                        |
 | Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
 
 Rules:
@@ -125,12 +125,12 @@ is chosen. A small, curated set rather than a color picker: each one was
 built and measured, and a picker can't promise contrast, or that a theme
 still reads as Bosh.
 
-| Theme | Character | Primary, light / dark | Paper, light / dark |
-|---|---|---|---|
-| **Bosh** | Bosh's greens | `#294936` / `#3c7a57` | `#f5f5ed` / `#0f1a16` |
-| **Tide** | Sea blues, cool and calm | `#23455b` / `#2e729c` | `#eff6f7` / `#12181d` |
-| **Plum** | Dusky purples, for evenings | `#4d3851` / `#845b8b` | `#f4f3fb` / `#1c151b` |
-| **Cocoa** | Warm browns on cream | `#513c24` / `#896333` | `#f9f3ef` / `#1b1610` |
+| Theme     | Character                                                              | Primary, light / dark | Paper, light / dark   |
+| --------- | ---------------------------------------------------------------------- | --------------------- | --------------------- |
+| **Bosh**  | Bosh's greens                                                          | `#294936` / `#3c7a57` | `#f5f5ed` / `#0f1a16` |
+| **Tide**  | Sea blues, cool and calm                                               | `#23455b` / `#2e729c` | `#eff6f7` / `#12181d` |
+| **Plum**  | Dusky purples, for evenings                                            | `#4d3851` / `#845b8b` | `#f4f3fb` / `#1c151b` |
+| **Cocoa** | Warm browns on cream                                                   | `#513c24` / `#896333` | `#f9f3ef` / `#1b1610` |
 | **Slate** | Quiet grays, a breath of blue in the buttons: the art brings the color | `#38424d` / `#5b6d81` | `#f3f5f5` / `#161719` |
 
 - A theme redefines the paper surfaces (`paper` to `tint`), the lines,
@@ -209,12 +209,12 @@ still reads as Bosh.
 A profile picks one of four in Account → Profile → Appearance, each shown
 as a sample line in its own faces:
 
-| Set | Titles | Text | For |
-|---|---|---|---|
-| **Bosh** | Newsreader, 400 | Figtree | The default: bookish titles, round text |
-| **Plain** | Figtree, 600 | Figtree | All sans; nothing more to fetch |
-| **Clear** | Atkinson Hyperlegible Next, 650 | Atkinson Hyperlegible Next | Low vision, early readers, a TV across the room: made by the Braille Institute so letters that look alike (I l 1, O 0, b d p q) can't be mistaken |
-| **Marquee** | Big Shoulders, 700 | Figtree | Character: tall and narrow like a cinema's sign, so long titles take fewer lines |
+| Set         | Titles                          | Text                       | For                                                                                                                                               |
+| ----------- | ------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Bosh**    | Newsreader, 400                 | Figtree                    | The default: bookish titles, round text                                                                                                           |
+| **Plain**   | Figtree, 600                    | Figtree                    | All sans; nothing more to fetch                                                                                                                   |
+| **Clear**   | Atkinson Hyperlegible Next, 650 | Atkinson Hyperlegible Next | Low vision, early readers, a TV across the room: made by the Braille Institute so letters that look alike (I l 1, O 0, b d p q) can't be mistaken |
+| **Marquee** | Big Shoulders, 700              | Figtree                    | Character: tall and narrow like a cinema's sign, so long titles take fewer lines                                                                  |
 
 - All open (SIL OFL 1.1; `fonts/OFL-*.txt`), variable, self-hosted and
   split by subset like the others. Atkinson Hyperlegible Next has Latin
@@ -262,12 +262,12 @@ the server's language (`index.html?details=ja`, or Server language in the
 mockup's panel). `tokens.css` then picks faces that have its letters,
 listing Apple's, then Windows', then Noto (Android, TVs):
 
-| Writing system | Titles | Text |
-|---|---|---|
-| Japanese, Chinese (simplified, traditional), Korean | Newsreader for Latin letters and digits, then each language's serif (Mincho, Song, Myeongjo) | Figtree, then each language's sans; Korean breaks between words |
-| Cyrillic, Greek | Georgia, then Noto Serif | Helvetica Neue, Arial, Noto Sans |
-| Vietnamese | Newsreader, with a little more line height | Helvetica Neue, Arial, Noto Sans |
-| Arabic, Hebrew, Thai, Devanagari and other Indic scripts | The sans, as serifs for them are rare | Figtree for Latin, then the script's system sans; taller lines |
+| Writing system                                           | Titles                                                                                       | Text                                                            |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Japanese, Chinese (simplified, traditional), Korean      | Newsreader for Latin letters and digits, then each language's serif (Mincho, Song, Myeongjo) | Figtree, then each language's sans; Korean breaks between words |
+| Cyrillic, Greek                                          | Georgia, then Noto Serif                                                                     | Helvetica Neue, Arial, Noto Sans                                |
+| Vietnamese                                               | Newsreader, with a little more line height                                                   | Helvetica Neue, Arial, Noto Sans                                |
+| Arabic, Hebrew, Thai, Devanagari and other Indic scripts | The sans, as serifs for them are rare                                                        | Figtree for Latin, then the script's system sans; taller lines  |
 
 - Where neither face has a script's letters, the whole text moves to a
   system face, rather than mixing faces inside a word.
@@ -301,12 +301,12 @@ captions), `base` 14 (interface body), `md` 15, `lg` 16 (reading text).
 Four display sizes, each growing with the window from phone to desktop,
 in the display face:
 
-| Token | Size | Used for |
-|---|---|---|
-| `display` | 56 → 96 | The Home hero's title only |
-| `title` | 36 → 64 | Every page's title: a library, a work, My List |
-| `heading` | 26 → 40 | A page's section headings (Cast & crew, Episodes, Extras), not shelves; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
-| `subheading` | 22 → 23 | Shelf titles on Home, a library and search, so the posters lead; menu headings, collection labels, serif body text |
+| Token        | Size    | Used for                                                                                                                                                                                        |
+| ------------ | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `display`    | 56 → 96 | The Home hero's title only                                                                                                                                                                      |
+| `title`      | 36 → 64 | Every page's title: a library, a work, My List                                                                                                                                                  |
+| `heading`    | 26 → 40 | A page's section headings (Cast & crew, Episodes, Extras), not shelves; a work's title on phones; titles before signing in and in setup; Settings' areas, which are tools, not places to arrive |
+| `subheading` | 22 → 23 | Shelf titles on Home, a library and search, so the posters lead; menu headings, collection labels, serif body text                                                                              |
 
 Rules: one `title` per page; headings tighten (`letter-spacing: -.035em`)
 and balance; numbers that change in place (times, counts) are tabular.
@@ -335,12 +335,12 @@ and balance; numbers that change in place (times, counts) are tabular.
   folds to its icons, 72px wide, and the page takes the room (Live TV's
   guide shows more of the evening; Settings keeps its own side list,
   which is part of the page).
-  - *Collapsed*: the app icon (34px) in place of the logo, still Home;
+  - _Collapsed_: the app icon (34px) in place of the logo, still Home;
     each destination a 44px square with its 20px icon, current ones
     `tint` as before; "Libraries" becomes a hairline (`line`); a library
     whose icon another shares adds its initial (a 15px `primary` badge
     at its corner, as on the TV); Settings at the foot.
-  - *The control*: a 36px icon button beside the logo in the open sidebar
+  - _The control_: a 36px icon button beside the logo in the open sidebar
     and a 44px button below the app icon in the collapsed rail. The icon
     is a panel with a chevron
     pointing the way it will go; `well` on hover. Its name says what it
@@ -350,7 +350,7 @@ and balance; numbers that change in place (times, counts) are tabular.
     player, with AltGr (or Option on a Mac) where the layout needs it, never
     with Cmd, Ctrl or (off a Mac) Alt alone; held down, it
     doesn't repeat.
-  - *Labels*: the control in both states and each collapsed destination
+  - _Labels_: the control in both states and each collapsed destination
     show their names on hover
     (after 350 ms, then at once moving down the list) and on keyboard
     focus (at once): a `raised` label with a `line` border and
@@ -360,13 +360,13 @@ and balance; numbers that change in place (times, counts) are tabular.
     (`aria-hidden`). Escape hides it until the pointer leaves that icon.
     Open, long names wrap as they always have; they're only kept to one
     line while the sidebar moves.
-  - *Kept*: in this browser (`bosh-sidebar` in local storage), like Light
+  - _Kept_: in this browser (`bosh-sidebar` in local storage), like Light
     or dark: it depends on the window, not the person. Until someone
     chooses, it follows the window: collapsed below 1024px where the
     pointer hovers (so the names can show), expanded from there and on
     touch screens, which have no hover to show them. A choice holds at
     every width.
-  - *Moving*: the column eases between widths in 200 ms
+  - _Moving_: the column eases between widths in 200 ms
     (`cubic-bezier(.16, 1, .3, 1)`); the names go at once when it closes
     and the widening sidebar uncovers them when it opens. Under reduced
     motion it changes at once. The first draw never moves.
@@ -450,16 +450,16 @@ and balance; numbers that change in place (times, counts) are tabular.
 
 ### Breakpoints
 
-| Width | What changes |
-|---|---|
-| to 680px | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list |
-| 681px and up | Sidebar, which collapses to its icons (72px) by its control or `[`; grids fill the width (`minmax(165px, 1fr)`) |
-| 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
-| to 900px | A work's credits drop to one column |
-| 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
-| Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv)) |
-| Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
+| Width                             | What changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| to 680px                          | Bottom bar; one column for pages; a work's poster beside its title, not above; full-width buttons in sign-in and setup; the player full screen; menus become sheets from the bottom; Settings lists its areas as a page of its own, in the same groups as its side list                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 681px and up                      | Sidebar, which collapses to its icons (72px) by its control or `[`; grids fill the width (`minmax(165px, 1fr)`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 681 to 1023px                     | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| to 900px                          | A work's credits drop to one column                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 1310px and up                     | Library grids hold six posters                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| TV browsers                       | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Container queries                 | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ### The player
 
@@ -756,13 +756,13 @@ episode rather than playing it links there.
 
 The row's states:
 
-| State | Still | Meta line | Toggle |
-|---|---|---|---|
-| Watched | The still | "45 min · Sep 24, 2025 · Watched" | Filled |
-| Part way | The still with its bar | "39 min · Oct 15, 2025 · 14 min left" | Ring |
-| To come | Grayed, not a button | "Nov 25, 2026 · Arrives tomorrow" in `accent` | None |
-| Not in the library | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft` | Ring, for one seen elsewhere |
-| Two episodes in one file | The first's still | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both |
+| State                    | Still                                                                                                                   | Meta line                                                                                                     | Toggle                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Watched                  | The still                                                                                                               | "45 min · Sep 24, 2025 · Watched"                                                                             | Filled                       |
+| Part way                 | The still with its bar                                                                                                  | "39 min · Oct 15, 2025 · 14 min left"                                                                         | Ring                         |
+| To come                  | Grayed, not a button                                                                                                    | "Nov 25, 2026 · Arrives tomorrow" in `accent`                                                                 | None                         |
+| Not in the library       | A dashed frame (`line-control`) with the number in the display face (`faint`, hidden from screen readers), not a button | "Dec 27, 2024 · Not in the library"; title and summary `ink-soft`                                             | Ring, for one seen elsewhere |
+| Two episodes in one file | The first's still                                                                                                       | "99 min · May 8, 2024 · Two episodes, one file", under "1–2 Are You Happy in Your Life? / Trip of a Lifetime" | One, for both                |
 
 ### A show's seasons and episodes
 
@@ -963,7 +963,7 @@ but plainly a collection of films. Administrators also read what keeps it, under
   plain back link every other page uses, and the head under it
   (`#collection/animation`).
 - "← Movies’ collections", then the head: the cover (`clamp(112px, 15vw,
-  200px)`, `shadow-md`) beside the name at `title`, then a facts line
+200px)`, `shadow-md`) beside the name at `title`, then a facts line
   (how many, the years they span, how long they run, tabular), the
   summary (`lg`, 60ch), and the actions: **Play** (filled, `primary`)
   plays them in the page's order and the queue names the collection
@@ -974,19 +974,19 @@ but plainly a collection of films. Administrators also read what keeps it, under
 - **What only administrators read**, in a quiet box (`sunken` with a
   `line` edge, `sm`, the icon in `primary-soft`) under the summary, its
   first words bold:
-  - *Updates itself*, and where any part is the viewer's own, a
+  - _Updates itself_, and where any part is the viewer's own, a
     `tint-soft` pill **Different for each person** with a person icon
     beside it; then the rule in words as a lead and a short list, one
     line for each condition at the top, so it never needs brackets ("The
     first 20 movies, newest added first, where:" · "genre is “Thriller” or
     “Horror” or content rating is “R”" · "the person looking hasn’t
     watched it").
-  - *Kept by Library sync*, named as the administrator named the tool's
+  - _Kept by Library sync_, named as the administrator named the tool's
     token ("Kept by another tool" without one): "A tool makes this
     collection on its own schedule: what you change here lasts until its
     next run." More says it again where it matters: Edit and Change the
     order read "Library sync puts it back at its next run".
-  - *Brought from Plex as a fixed list*: why ("its Plex filter used
+  - _Brought from Plex as a fixed list_: why ("its Plex filter used
     “Unmatched”, which Bosh doesn’t have", the move's own reason,
     [moving-in.md](specs/moving-in.md#smart-collections-and-playlists)),
     and **Give it a rule**, which opens the editor on the rule.
@@ -1021,12 +1021,12 @@ has the room it needs and a phone gets the whole screen. Its title at
   no backdrop.") and **Choose artwork**, the same dialog, whose primary
   reads **Use these**: the choice joins the editor's other changes and is
   written by its Save, and Cancel drops it with the rest.
-- **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
-  rule finds*, with a line under it saying what that means.
+- **What’s in it**, a segmented choice: _Titles you choose_ or _Whatever a
+  rule finds_, with a line under it saying what that means.
 - **The rule**, under a rule (`line`), headed at `subheading`:
-  - *It lists*: the kind (Movies; Shows, Seasons or Episodes in a show
+  - _It lists_: the kind (Movies; Shows, Seasons or Episodes in a show
     library; any kind for a playlist).
-  - *Titles that match [All | Any] of these*: a small segmented choice
+  - _Titles that match [All | Any] of these_: a small segmented choice
     inside the sentence. Each condition is a row: the field (a select
     grouped The title, People, Dates, Ratings, The copy, **For whoever is
     looking**), how it compares (is, is not, contains, is at least, is in
@@ -1049,7 +1049,7 @@ has the room it needs and a phone gets the whole screen. Its title at
     Last watched, Their rating, My List) sit on `tint-soft`, with a line
     under them: "For whoever is looking: each person sees their own." In
     words they read as the viewer: "the person looking hasn’t watched it".
-  - *In order of* and **Only the first** (a switch, then the number).
+  - _In order of_ and **Only the first** (a switch, then the number).
 - **The preview**, beside the form from 901px (sticky, `sunken`,
   `radius-lg`): the count in the display face at `heading` ("7 movies for
   Simon", announced politely as it changes), the rule in words in the
@@ -1250,9 +1250,9 @@ with focus, which is tinted.
   - **A playlist**: Play, Shuffle (with two or more), and Rename (Edit
     the rule for a smart one), as its page's More: they're the owner's,
     not administrators', so there's no Manage.
-  A collection's, box set's or playlist's page has no Play next or Add to
-  queue, so their menus don't either. A watcher's collection with nothing
-  in it for them has no ⋯. A TV has none: OK opens the page, where More is.
+    A collection's, box set's or playlist's page has no Play next or Add to
+    queue, so their menus don't either. A watcher's collection with nothing
+    in it for them has no ⋯. A TV has none: OK opens the page, where More is.
 - **From the player**: the queue's Now playing row has **Add to a
   playlist** (a list with a plus); Up next's head adds **Save as a
   playlist** beside Shuffle and Clear, with two or more, which names it
@@ -1320,6 +1320,7 @@ Collection").
 
 **The cover** is a collection's card, drawn exactly as one is, with
 nothing behind it ([A collection's cover](#collections-and-playlists)):
+
 1. the poster an administrator chose;
 2. else the set's own poster from TMDB, where a collection has one brought
    from Plex;
@@ -1441,15 +1442,15 @@ set with none answers **Nothing here** at its address.
 
 ### Buttons
 
-| Kind | Look | Where |
-|---|---|---|
-| Primary | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state |
-| On art | `spring-soft` fill, `on-spring` text | Play and Resume on the hero and banners (split with ▾, as on paper); the player's main actions |
-| Secondary | Outline in `line-control`, `ink` text | Other actions beside a primary one |
-| Quiet | Text with an icon, no fill | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now" |
-| Danger | `danger` text or outline | Removing and confirming things are gone, always after a question |
-| Danger, filled | `danger` fill, `paper` text (`.btn.danger-fill`) | The one final confirmation inside a dialog that removes or replaces something for good (Restore, Delete, Withdraw); never on a page |
-| Icon | 32–44px circle, a drawn icon, an `aria-label` and a `title` | Shelf arrows, the top bar, the player |
+| Kind           | Look                                                                   | Where                                                                                                                               |
+| -------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Primary        | `primary` fill, `on-night` text, `full` corners; hover `primary-hover` | The one main action of a form or empty state                                                                                        |
+| On art         | `spring-soft` fill, `on-spring` text                                   | Play and Resume on the hero and banners (split with ▾, as on paper); the player's main actions                                      |
+| Secondary      | Outline in `line-control`, `ink` text                                  | Other actions beside a primary one                                                                                                  |
+| Quiet          | Text with an icon, no fill                                             | Actions in a row (My List, More; From the start on a TV), the playback line, "Skip for now"                                         |
+| Danger         | `danger` text or outline                                               | Removing and confirming things are gone, always after a question                                                                    |
+| Danger, filled | `danger` fill, `paper` text (`.btn.danger-fill`)                       | The one final confirmation inside a dialog that removes or replaces something for good (Restore, Delete, Withdraw); never on a page |
+| Icon           | 32–44px circle, a drawn icon, an `aria-label` and a `title`            | Shelf arrows, the top bar, the player                                                                                               |
 
 On a touch screen (`pointer: coarse`) every control is at least 44px
 tall: buttons (40px, and 36px small, on the desk), segmented choices,
@@ -1467,9 +1468,9 @@ where it is and the target growing around it.
   2. **Account** and **Settings** (on phones). Account → Appearance
      brings together Light or dark and the profile's theme, fonts and text size.
   3. Sign out.
-  A PIN is asked inside the menu, in place of the profiles, with Back, the
-  field and a number pad; closing the menu drops it. No uppercase labels,
-  and no row that's only a link to somewhere a row above already goes.
+     A PIN is asked inside the menu, in place of the profiles, with Back, the
+     field and a number pad; closing the menu drops it. No uppercase labels,
+     and no row that's only a link to somewhere a row above already goes.
 
 - Menus are popovers on `raised` with `line`, `radius-lg` and `shadow-lg`,
   placed by their trigger and kept inside the window; on phones the
@@ -1720,20 +1721,22 @@ Downloads**, its states by `?dl=…`).
   episodes do.
 - **Its state, in place**, as the icon and a word or two, the same at
   every width (on phones the percentage goes, the ring shows it):
-  | State | Icon | Words |
-  |---|---|---|
-  | Not downloaded | arrow onto a line | Download |
-  | Queued | clock | Queued (for iPad, when it's another's) |
-  | Converting | ring, filling in `primary` | Converting 42% |
-  | Waiting for a device | phone | Waiting for iPhone, or for a device |
-  | Cleared before it came | clock | Waiting for iPad |
-  | Downloading (collecting) | ring with the arrow inside | Downloading 35% |
-  | Short of room | storage (two drives) | Needs room |
-  | On this device | phone with a check, `primary-strong` | Downloaded (On iPad, for another's) |
-  | Failed | warning, `danger` | Download failed |
+
+  | State                    | Icon                                 | Words                                  |
+  | ------------------------ | ------------------------------------ | -------------------------------------- |
+  | Not downloaded           | arrow onto a line                    | Download                               |
+  | Queued                   | clock                                | Queued (for iPad, when it's another's) |
+  | Converting               | ring, filling in `primary`           | Converting 42%                         |
+  | Waiting for a device     | phone                                | Waiting for iPhone, or for a device    |
+  | Cleared before it came   | clock                                | Waiting for iPad                       |
+  | Downloading (collecting) | ring with the arrow inside           | Downloading 35%                        |
+  | Short of room            | storage (two drives)                 | Needs room                             |
+  | On this device           | phone with a check, `primary-strong` | Downloaded (On iPad, for another's)    |
+  | Failed                   | warning, `danger`                    | Download failed                        |
 
   Never a plain check: that's Watched's. The control's name says it whole
   ("Converting, 42%: Tenet").
+
 - **With downloads on several devices** the words put this device first:
   its own state where it has one under way or done; else the one other
   device's ("On Mac", "Queued for iPad"), or how many: **On 2 devices**
@@ -1851,7 +1854,7 @@ Downloads**, its states by `?dl=…`).
   - **No Play**: the menu doesn't play. The page's own Play does, and
     online it streams like the menu's Play did (both open the player);
     offline, the Downloads page is the whole app and its rows play.
-  No rules between rows.
+    No rules between rows.
 - **Download to another device**, a full-width secondary button with the
   download icon under a rule, apart from the rows, opens the usual chooser
   in the menu's place, its For limited to the devices the profile may
@@ -2073,14 +2076,14 @@ would let it download, the panel is This device's tab instead (above).
     no ask: it's the main profile's to change, in the profile's limits.
   - On a TV with sending off, the TV's line becomes "Choose Download on
     MacBook Pro or iPad instead." (or "your phone, tablet or computer").
-**Other devices** (`#downloads/other`, `?twins=1` for two of one
-name): the account's other devices that keep downloads (they're the
-account's, not a profile's), with what each holds of this profile's
-(every profile's, in Everyone), as it was at its last check-in. A
-profile that manages sees every one; anyone else, those it may download
-to and any holding its downloads (Robin: the iPad). A device checks in
-only when Bosh opens there (nothing does in the background on an iPhone
-or iPad), so each device's line says so.
+    **Other devices** (`#downloads/other`, `?twins=1` for two of one
+    name): the account's other devices that keep downloads (they're the
+    account's, not a profile's), with what each holds of this profile's
+    (every profile's, in Everyone), as it was at its last check-in. A
+    profile that manages sees every one; anyone else, those it may download
+    to and any holding its downloads (Robin: the iPad). A device checks in
+    only when Bosh opens there (nothing does in the background on an iPhone
+    or iPad), so each device's line says so.
 
 - **Each device**, a section of its own: its name ("iPhone · Bosh app",
   or the one it was given) at `subheading` with its count, the count
@@ -2388,8 +2391,8 @@ Appearance. Each field saves as it changes, under the section's Saved mark.
   which it's shown in instead, and comes and goes as Your language
   changes. With one language shipped, as today, there's nothing to choose,
   so it's said in plain words at a field's height, not a select of one:
-  "Bosh is shown in" over "English", with "Bosh isn't in Dutch yet, only
-  in English." beneath. With more, it's **Show Bosh in**, a select:
+  "Bosh is shown in" over "English", with "Bosh isn't in Dutch yet: this
+  is its only language so far." beneath. With more, it's **Show Bosh in**, a select:
   "This browser's (English)" first, each browser's own, a new profile's;
   then the languages Bosh ships, each in itself; with "Bosh isn't in
   Dutch yet." beneath.
@@ -2424,14 +2427,15 @@ Tabs: Accounts, Invitations (with its count), Home network.
 short lines: an account is a person who signs in (invite them); a profile
 is someone watching on an account, like a child on a parent's, who doesn't
 sign in. An inline reference to a button in running text ("add one with
-+ Profile") is plain bold text on the sentence's baseline, its icon sized
-in `em` and sunk to the baseline: never a chip with its own line box.
-Each account's row ends with its own **+ Profile** button (named "Add a
-profile to Simon's account" for screen readers), beside the
-link to the account, so adding a profile never goes through Invite
-someone. Invite someone's page opens by saying it makes an account and
-offers "Add a profile…" to a chosen account instead; the Make an account
-and Add a profile dialogs each say the other exists.
+
+- Profile") is plain bold text on the sentence's baseline, its icon sized
+  in `em` and sunk to the baseline: never a chip with its own line box.
+  Each account's row ends with its own **+ Profile** button (named "Add a
+  profile to Simon's account" for screen readers), beside the
+  link to the account, so adding a profile never goes through Invite
+  someone. Invite someone's page opens by saying it makes an account and
+  offers "Add a profile…" to a chosen account instead; the Make an account
+  and Add a profile dialogs each say the other exists.
 
 ### The limits editor
 
@@ -2455,6 +2459,7 @@ in both. Every change saves on its own and says "Saved".
   the width, each on one line. The
   notice of a main profile's limits ("Priya's own limits are as far as Mila
   can go") heads both limit tabs.
+
 - **One page, no tabs**, where there are no limits: an administrator's
   profile (Name, PIN, the notice that limits don't apply, Removing) and
   the owner's.
@@ -2479,7 +2484,7 @@ in both. Every change saves on its own and says "Saved".
   administrator reads "Your own tags on works, added on a work's page.", a
   main profile "Tags your server's administrators put on works.". Below it a summary row, "None" or "Hides 1 label ·
   Shows 1", with **Add labels**, **Change** or **Done** (a disclosure button:
-focus stays on it). The lists are
+  focus stays on it). The lists are
   **collapsed while nothing is set** and open once labels are set, so
   what applies is in view; toggling is remembered for the visit. Open:
   "Hide works with these labels" (`danger-soft` chips) and "Also show
@@ -3147,43 +3152,43 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   its last run, then its actions, under the name. Actions are 44px tall
   on touch.
 - **States, in words** (each with its icon; color never alone):
-  - *Working*: a small spinner and what it's on, with how far that video
+  - _Working_: a small spinner and what it's on, with how far that video
     has got after it in `muted` at weight 400, tabular: "Working on The
     X-Files S06E14 · 38 %". The figure follows the transcoder's progress
     as it goes, quietly (never announced), and starts again for the next
     video. Under it, "In quiet hours, until 7:00 AM. 38 made tonight." under
     it for a backlog. Its last line drops "Last ran", which would read as
     stale: "Last night, 3–7 AM: made 132".
-  - *Up to date*: a `primary` check, for kinds that work through what
+  - _Up to date_: a `primary` check, for kinds that work through what
     arrives (seek previews, scans, reading files, identifying, artwork).
     For seek previews once all are made, "All 7,162 videos have them."
     and no bar.
-  - *Next at a time*: a `primary` clock, with the day when it isn't
+  - _Next at a time_: a `primary` clock, with the day when it isn't
     plain: "Next tonight, 3:00 AM", "Next tomorrow, 6:00 AM", "Next on
     Dec 3", or "Next at 6:00 AM" when that's later today. It's for kinds
     that run on a schedule (backups, the Live TV guide), on a new server
     too. Either way "Last ran …" sits under it, with its day too ("Last
     ran this morning, 3:00 AM: 418 MB, checked").
-  - *Waiting for quiet hours*: a clock, "Waits for quiet hours, 3–7 AM",
+  - _Waiting for quiet hours_: a clock, "Waits for quiet hours, 3–7 AM",
     with **Make them now**, **Change quiet hours** (to Settings →
     Server) and **Pause**.
-  - *Giving way*: a clock (pause is Paused's alone), "Giving way:
+  - _Giving way_: a clock (pause is Paused's alone), "Giving way:
     something's playing", and "It picks
     up a minute after playback stops." No action: making it go would
     wait just the same.
-  - *Made now, as asked*: a spinner, "Making them now, as you asked",
+  - _Made now, as asked_: a spinner, "Making them now, as you asked",
     "Working on The X-Files S06E14, 71 %. It still gives way when something
     plays."; **Back to
     quiet hours** takes Make them now's place, and focus moves to it.
-  - *Paused*: pause, "Paused", "By Simon, today at 7:12 PM. Nothing more
+  - _Paused_: pause, "Paused", "By Simon, today at 7:12 PM. Nothing more
     is made until it's resumed."; the name and state go `ink-soft`, the
     bar fades, and **Resume** takes Pause's place. Pausing a kind pauses only
     it; the rest goes on.
-  - *Can't run*: a `danger` alert, "Can't run without the transcoder",
+  - _Can't run_: a `danger` alert, "Can't run without the transcoder",
     "Bosh can't find FFmpeg on this server.", the bar kept without
     nights, and **Transcoder settings** (to Settings → Playback).
     Coming up says seek previews need the transcoder first.
-  - *Failures*: an up-to-date kind's state says it ("Up to date, but for
+  - _Failures_: an up-to-date kind's state says it ("Up to date, but for
     1 file"), and it sits under Needs attention; then a `caution-soft`
     line under the row, across its last three columns, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
@@ -3616,7 +3621,7 @@ This episode or The series (This program, or The movie for a film);
 for a series, **Episodes** (Every episode, "Except ones already in your
 library", or New episodes only, "As the guide marks them") and
 **Channel** (any it airs on, or only this one) as radios; Start early and
-End late (selects); Keep (All, The latest *n*, Until watched); Priority
+End late (selects); Keep (All, The latest _n_, Until watched); Priority
 (Low, Normal, High) for its owner and administrators; the library it goes
 to. The foot stays in view while the choices scroll: **Stop recording
 this series…** at the left (it asks in place: the button becomes "Yes,
@@ -3737,6 +3742,7 @@ Family".
   player, as the bar has no room to say why.
   A film starting stops the channel, and a channel starting stops a
   film's small player.
+
 - **A small player holds a connection**, so "No connection free" names it
   like any other: "Robin · Kitchen laptop, in a small player · Football",
   with Take over.
@@ -3797,6 +3803,7 @@ channels) or every group.
   Searching shows the first 100, and says so; there, each row names its
   region under the count ("Portugal · 12 channels"), so thirty "Sport:
   Football" rows tell apart.
+
 - **Your channels** is where the guide opens: Favorites, Recently watched,
   then the pinned groups, or the Start here groups an administrator chose
   until the profile pins its own.
@@ -3955,6 +3962,7 @@ the device plays from live with no pause or seek. The mock's **Live TV
   Casting's Now playing keeps the row, "Stopped · You took over its
   connection on the Living Room TV" in `caution`, wrapping, never cut, with a Dismiss ×, until it's dismissed or the
   device plays again; the cast icon's dot goes, as nothing plays.
+
 - **Phones**: the player's panel and Casting are sheets from the bottom;
   the dialog's ▾ opens as a sheet; the device's name leaves the remote's
   cast button (it's in the middle already) and the guide's channel cell
@@ -4562,16 +4570,16 @@ trust, [Reverse proxies](#reverse-proxies)) is listed for the owner alone.
 
 What the mockup uses, and the rules for the client:
 
-| What | Duration and easing |
-|---|---|
-| Hover and pressed colors | 150 ms |
-| Menus and panels opening, controls showing and hiding; the sidebar collapsing or expanding | 200 ms |
-| Screens entering (sign-in, setup), cards arriving, the small player | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)` |
-| Pictures fading in over their color | 450–600 ms, ease-out |
-| Progress bars | 400 ms ease-out, or linear while time runs |
-| Spinners | 1 s linear, repeating |
-| Skeleton shimmer | 1.6 s linear, repeating |
-| Moving between pages | the browser's view transition, the sidebar kept in place |
+| What                                                                                       | Duration and easing                                      |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------- |
+| Hover and pressed colors                                                                   | 150 ms                                                   |
+| Menus and panels opening, controls showing and hiding; the sidebar collapsing or expanding | 200 ms                                                   |
+| Screens entering (sign-in, setup), cards arriving, the small player                        | 300–500 ms, `cubic-bezier(.16, 1, .3, 1)`                |
+| Pictures fading in over their color                                                        | 450–600 ms, ease-out                                     |
+| Progress bars                                                                              | 400 ms ease-out, or linear while time runs               |
+| Spinners                                                                                   | 1 s linear, repeating                                    |
+| Skeleton shimmer                                                                           | 1.6 s linear, repeating                                  |
+| Moving between pages                                                                       | the browser's view transition, the sidebar kept in place |
 
 - Under "reduce motion", nothing moves: no entering, arriving, shimmer or
   spinning, and no view transitions; changes happen at once. Spinners stay
