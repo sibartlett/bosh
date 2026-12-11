@@ -46,8 +46,9 @@ pub struct EpisodeGuess {
 
 /// The shows with files in the show folder `episode` names, leaving out the
 /// copies of the file `except`: the one with the most in the file's own
-/// folder ([`EpisodeGuess::folder`]) first, then the one with the most in
-/// all.
+/// folder ([`EpisodeGuess::folder`]) first, or for a file in the show
+/// folder's own season folders, the one with the most in those; then the
+/// one with the most in all.
 async fn folder_shows(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,
@@ -99,17 +100,11 @@ async fn folder_shows(
         counted.all += row.files;
     }
     // A file in a folder of its own goes to the show with files there; one
-    // in the show folder's own season folders to the show whose files are
-    // all in those (not a nested show with a few strays there), the most
-    // of them. Then the show with the most files in the show folder.
-    let rank = |f: &Files| {
-        if episode.folder.is_empty() {
-            (i64::from(f.main > 0 && f.main == f.all), f.main, f.all)
-        } else {
-            (f.own, 0, f.all)
-        }
-    };
-    let mut shows: Vec<(Uuid, (i64, i64, i64))> = files.iter().map(|(show, f)| (*show, rank(f))).collect();
+    // in the show folder's own season folders to the show with the most
+    // files in those, not a nested show with more files in all. Then the
+    // show with the most files in the show folder.
+    let rank = |f: &Files| (if episode.folder.is_empty() { f.main } else { f.own }, f.all);
+    let mut shows: Vec<(Uuid, (i64, i64))> = files.iter().map(|(show, f)| (*show, rank(f))).collect();
     shows.sort_by(|(a, x), (b, y)| y.cmp(x).then(a.cmp(b)));
     Ok(shows.into_iter().take(4).map(|(show, _)| show).collect())
 }

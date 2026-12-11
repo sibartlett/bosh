@@ -616,6 +616,8 @@ impl Catalog {
         if !collections.iter().all(|c| seen.insert(*c)) {
             return Err(invalid("collections", "catalog.collections.rowTwice"));
         }
+        // As they were, so arranging them as they are tells no one.
+        let before: Vec<Uuid> = self.row_collections(place).await?.iter().map(|c| c.id).collect();
         let mut tx = self.db.write().await?;
         let ids = crate::played::as_json(collections);
         let library = match place {
@@ -667,7 +669,7 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        self.rows_changed(Some(library));
+        self.rows_changed((before != collections).then_some(library));
         Ok(true)
     }
 
@@ -856,16 +858,17 @@ impl Catalog {
             }
             _ => Vec::new(),
         };
-        // Only what changes counts for "Recently updated": not a pin, the
-        // tool that keeps it, or a save with nothing new.
-        let changed = title.as_ref().is_some_and(|t| *t != before.title)
-            || summary.as_ref().is_some_and(|s| *s != before.summary)
+        // What a row shows changes: its title, its works or their order.
+        let shown = title.as_ref().is_some_and(|t| *t != before.title)
             || change.sort.as_ref().is_some_and(|s| *s != before.sort)
             || match &change.rule {
                 Some(Some(rule)) => before.rule.as_ref() != Some(rule),
                 Some(None) => before.kind == CollectionKind::Smart,
                 None => false,
             };
+        // Only what changes counts for "Recently updated": not a pin, the
+        // tool that keeps it, or a save with nothing new.
+        let changed = shown || summary.as_ref().is_some_and(|s| *s != before.summary);
         let now = self.context.now_ms();
         let mut tx = self.db.write().await?;
         if let Some(Some(rule)) = &change.rule {
@@ -935,8 +938,7 @@ impl Catalog {
         )
         .execute(&mut *tx)
         .await?;
-        // What a row shows: its title, its works and their order.
-        let row = if changed { row_of(&mut tx, id).await? } else { None };
+        let row = if shown { row_of(&mut tx, id).await? } else { None };
         tx.commit().await?;
         self.rows_changed(row.map(Some));
         self.collection(id).await

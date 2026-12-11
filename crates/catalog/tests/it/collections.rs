@@ -375,14 +375,17 @@ async fn a_rows_works_changing_is_told() {
     f.catalog.remove_from_collection(row.id, &[heat], None).await.unwrap();
     let renamed = CollectionChange { title: Some("Still on Home".into()), ..CollectionChange::default() };
     f.catalog.change_collection(row.id, renamed).await.unwrap().unwrap();
+    let summary = CollectionChange { summary: Some(Some("Not on the row".into())), ..CollectionChange::default() };
+    f.catalog.change_collection(row.id, summary).await.unwrap().unwrap();
     assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[off.id]).await.unwrap());
+    assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[off.id]).await.unwrap());
+    assert!(f.catalog.set_rows(RowPlace::Home, &[off.id, row.id]).await.unwrap());
     assert!(f.catalog.remove_collection(row.id).await.unwrap());
-    assert!(f.catalog.set_rows(RowPlace::Home, &[]).await.unwrap());
     let told: Vec<Option<Uuid>> = std::iter::from_fn(|| told.try_recv().ok()).collect();
-    // Added, moved, taken out, renamed, a library's rows arranged, a row
-    // deleted, and Home's rows arranged; adding what's there changes
-    // nothing.
-    assert_eq!(told, [Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), None]);
+    // Added, moved, taken out, renamed, a library's rows arranged, Home's
+    // arranged, and a row deleted; adding what's there, a summary a row
+    // doesn't show, or rows arranged as they were, changes nothing.
+    assert_eq!(told, [Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), Some(MOVIES), None, Some(MOVIES)]);
 }
 
 #[tokio::test]

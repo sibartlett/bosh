@@ -235,13 +235,13 @@ export function Events({ profile, children }: { profile: string | undefined; chi
         }
         case "home_changed":
           // A collection on Home, or on the library's home, changed (its
-          // works, their order, its title), or rows were arranged: the homes,
-          // and the rows administrators arrange, so a save starts from them.
+          // works, their order, its title), or rows were arranged. The rows
+          // administrators arrange aren't asked for again: one being
+          // arranged here keeps its own order while its saves go.
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({
             queryKey: typeof library === "string" ? ["library-home", library] : ["library-home"],
           });
-          void client.invalidateQueries({ queryKey: ["rows"] });
           return;
         case "box_set_changed":
           // Its page, the lists and a film's page that show it, and search.

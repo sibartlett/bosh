@@ -612,6 +612,9 @@ impl Hub {
             let hub = self.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(at - now).await;
+                // Sent now, by the clock, which may not have reached `at`.
+                let sent = hub.context.clock().elapsed();
+                hub.homes.lock().unwrap_or_else(PoisonError::into_inner).insert(library, sent);
                 hub.publish(Event::home_changed(library));
             });
         }
@@ -999,9 +1002,12 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1)).await;
         tokio::task::yield_now().await;
         assert_eq!(sent(first), [Audience::Library(library)]);
+        let after = hub.latest();
+        clock.advance(HOME_CHANGED_EVERY);
+        tokio::time::sleep(HOME_CHANGED_EVERY * 2).await;
+        assert_eq!(sent(after), [], "and nothing more after it");
 
         // Ten seconds after that one, the next is sent at once.
-        clock.advance(HOME_CHANGED_EVERY + Duration::from_secs(5));
         let second = hub.latest();
         hub.home_changed(Some(library));
         assert_eq!(sent(second), [Audience::Library(library)]);
