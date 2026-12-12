@@ -383,7 +383,7 @@ pub enum Browser {
 
 impl Browser {
     /// The browser of `code`, as a player says it; `None` for one this
-    /// server doesn't know (a newer client's).
+    /// server doesn't know.
     pub fn of(code: &str) -> Option<Self> {
         serde_json::from_value(serde_json::Value::String(code.to_owned())).ok()
     }

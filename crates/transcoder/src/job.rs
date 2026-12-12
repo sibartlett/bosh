@@ -1124,9 +1124,8 @@ impl JobManager {
         }
         let wants_copy = req.video.as_ref().is_some_and(|v| v.mode == VideoMode::Copy);
         // Remuxing needs the container start time (keyframe times are absolute,
-        // seeking is relative to it); media info from older servers lacks it.
-        // An implausible duration (stored from an older transcoder's probe) is
-        // probed again: the probe now looks past it.
+        // seeking is relative to it), where the media info sent lacks it.
+        // An implausible duration is probed again: the probe looks past it.
         // A playback waits for this probe: it doesn't wait in line behind
         // library scans' (`Prober::probe_now`).
         let probing = Instant::now();
@@ -3714,7 +3713,7 @@ impl Job {
             if (share.quick_sync || share.opencl)
                 && let Some(intel) = self.plan.with_share(share).video_plan(&self.media, rt.encoder_override.as_ref())
             {
-                (v.tonemap, v.tonemap_quick_sync, v.tonemap_quality) = (intel.tonemap, intel.tonemap_quick_sync, None);
+                (v.tonemap, v.tonemap_quality) = (intel.tonemap, None);
                 // CPU-decoded frames still go through memory (`hybrid`, above).
                 if !rt.decoded_in_software || quick_sync_decodes {
                     v.pipeline = intel.pipeline;
@@ -4975,7 +4974,6 @@ mod tests {
             caps: transcoder_api::Capabilities {
                 ffmpeg_available: true,
                 ffprobe_available: true,
-                fmp4_segments: true,
                 ..Default::default()
             },
             segment_times_relative: true,
@@ -5037,7 +5035,6 @@ mod tests {
             caps: transcoder_api::Capabilities {
                 ffmpeg_available: true,
                 ffprobe_available: true,
-                fmp4_segments: true,
                 encoders: vec![transcoder_api::EncoderInfo {
                     name: "libx264".into(),
                     codec: transcoder_api::VideoCodec::H264,
@@ -5095,7 +5092,6 @@ mod tests {
             caps: transcoder_api::Capabilities {
                 ffmpeg_available: true,
                 ffprobe_available: true,
-                fmp4_segments: true,
                 encoders: vec![transcoder_api::EncoderInfo {
                     name: "libx264".into(),
                     codec: transcoder_api::VideoCodec::H264,
@@ -6422,7 +6418,7 @@ mod tests {
             job.runtime.lock().share = Some(share);
             let status = job.status();
             let v = status.video.unwrap();
-            assert_eq!((v.tonemap, v.tonemap_quick_sync, v.tonemap_quality), (Some(Tonemapper::Opencl), false, None));
+            assert_eq!((v.tonemap, v.tonemap_quality), (Some(Tonemapper::Opencl), None));
             assert_eq!((v.decoder.as_deref(), v.pipeline.as_deref()), (Some("d3d11va"), Some("gpu")));
             assert!(status.warnings.is_empty(), "{:?}", status.warnings);
         }

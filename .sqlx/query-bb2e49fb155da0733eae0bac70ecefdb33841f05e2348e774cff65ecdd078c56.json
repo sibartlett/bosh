@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM progress WHERE work_id = ?1 AND edition_key = ?2 AND copy_id = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "bb2e49fb155da0733eae0bac70ecefdb33841f05e2348e774cff65ecdd078c56"
+}

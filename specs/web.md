@@ -741,7 +741,7 @@ time left on the end's status.
   whether it finished) is kept on the server (`/server/setup`), so the
   owner resumes it from any browser; another administrator isn't sent
   into it. Once finished it stays finished, whatever a page left open
-  elsewhere sends. A server set up before it was kept counts as finished.
+  elsewhere sends.
   Whether the server runs in a container (Docker, Podman, Kubernetes, LXC,
   systemd-nspawn; not a toolbox or distrobox, which shares the host's
   folders) comes from the server.
@@ -1779,9 +1779,7 @@ as an unknown one does.
   (by day): sessions by how they play; the transcoder's video conversions
   against its limit, with the share converted by hardware; what the network
   sent, at home and away (what was relayed comes with pairing), whether
-  or not the processor could be read, and where Bosh ran before it
-  counted what it sent, the chart says when counting began ("Counting
-  began at 14:32"), beside
+  or not the processor could be read, beside
   **Sending now**: who Bosh is sending to over the last 10 seconds, by
   profile and device or else by address, as Activity shows profiles;
   clients past those Bosh counts apart share one line, and "To N

@@ -297,12 +297,6 @@ impl MovingIn {
                     .min()
             };
             let ours = made_since(kind, since);
-            // A restore from before restores were noted backed up first.
-            if let Some(ours) = ours
-                && made_since(Kind::BeforeRestore, ours).is_some()
-            {
-                return self.undone(run).await;
-            }
             if let Some(ours) = ours
                 && let Some(made) =
                     listed.iter().find(|l| l.info.as_ref().is_ok_and(|i| i.kind == Some(kind) && i.made == ours))

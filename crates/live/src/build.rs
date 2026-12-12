@@ -23,12 +23,6 @@ use crate::names::{
 };
 use crate::{Live, LiveError};
 
-/// The rule channels' names are cleaned by, as `live_settings.names_cleaned`
-/// records it: 2 strips only a country (1, never released, stripped any two
-/// or three capitals). Raised when the rule changes, so lineups are made
-/// again once at start.
-const NAMES_RULE: i64 = 2;
-
 /// A feed's place in a channel, held by hand.
 pub(crate) const PIN_NONE: i64 = 0;
 /// Merged or kept apart: stays, and gathers feeds that match it.
@@ -470,23 +464,6 @@ impl GuideIndex {
 }
 
 impl Live {
-    /// Makes the channels again once if they were made by an earlier rule
-    /// for cleaning channels' names (or before any), so a lineup shows them
-    /// by this one without waiting for its next refresh.
-    pub async fn clean_names_once(&self) -> Result<(), LiveError> {
-        let cleaned = sqlx::query_scalar!("SELECT names_cleaned FROM live_settings WHERE id = 1")
-            .fetch_optional(self.0.db.read())
-            .await?;
-        if cleaned.is_none_or(|c| c >= NAMES_RULE) {
-            return Ok(());
-        }
-        self.rebuild().await?;
-        let mut tx = self.0.db.write().await?;
-        sqlx::query!("UPDATE live_settings SET names_cleaned = ?1 WHERE id = 1", NAMES_RULE).execute(&mut *tx).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// Makes channels of the feeds again, and everything that follows.
     pub async fn rebuild(&self) -> Result<(), LiveError> {
         let _one = self.0.building.lock().await;

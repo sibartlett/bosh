@@ -763,33 +763,6 @@ impl Catalog {
         Ok(())
     }
 
-    /// Writes again each box set's sort name that [`crate::sort_title`]
-    /// makes otherwise now: those carried over from collections by a
-    /// migration, which lower-cased ASCII alone. How many changed.
-    pub async fn sort_box_sets(&self) -> Result<u64, CatalogError> {
-        let mut tx = self.db.write().await?;
-        let sets =
-            sqlx::query!(r#"SELECT id AS "id!: Uuid", name, sort_name FROM box_sets"#).fetch_all(&mut *tx).await?;
-        let changed: Vec<(Uuid, String)> = sets
-            .into_iter()
-            .filter_map(|s| {
-                let sorted = crate::sort_title(&s.name);
-                (sorted != s.sort_name).then_some((s.id, sorted))
-            })
-            .collect();
-        if changed.is_empty() {
-            return Ok(0);
-        }
-        let seq = next_seq(&mut tx).await?;
-        for (id, sort_name) in &changed {
-            sqlx::query!("UPDATE box_sets SET sort_name = ?2, seq = ?3 WHERE id = ?1", id, sort_name, seq)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(u64::try_from(changed.len()).unwrap_or(u64::MAX))
-    }
-
     /// Each of `sets`' pictures of `kind` as chosen: the film whose
     /// poster an administrator chose, if one is; one uploaded; TMDB's,
     /// fetched; and the choice over TMDB's (`automatic`, `none`). In two

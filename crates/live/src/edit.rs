@@ -321,7 +321,7 @@ impl Live {
                           OR (?4 = 'hidden' AND c.shown = 0 AND c.offline = 0)
                           OR (?4 = 'no_guide' AND c.guide IS NULL)
                           OR (?4 = 'offline' AND c.offline = 1))
-                     AND (?5 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?5 ESCAPE '\' OR c.number = ?6)
+                     AND (?5 IS NULL OR c.search_name LIKE ?5 ESCAPE '\' OR c.number = ?6)
                    ORDER BY c.rank LIMIT ?7 OFFSET ?8"#,
                 f.provider,
                 f.region,
@@ -340,7 +340,7 @@ impl Live {
                 r#"SELECT c.id AS "id: Uuid" FROM live_channels c
                    WHERE c.shown = ?2 AND (?2 = 1 OR c.offline = 0)
                      AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
-                     AND (?3 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?3 ESCAPE '\' OR c.number = ?4)
+                     AND (?3 IS NULL OR c.search_name LIKE ?3 ESCAPE '\' OR c.number = ?4)
                    ORDER BY c.rank LIMIT ?5 OFFSET ?6"#,
                 f.provider,
                 shown,
@@ -360,7 +360,7 @@ impl Live {
                           OR (?2 = 'hidden' AND c.shown = 0 AND c.offline = 0)
                           OR (?2 = 'no_guide' AND c.guide IS NULL)
                           OR (?2 = 'offline' AND c.offline = 1))
-                     AND (?3 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?3 ESCAPE '\' OR c.number = ?4)
+                     AND (?3 IS NULL OR c.search_name LIKE ?3 ESCAPE '\' OR c.number = ?4)
                    ORDER BY c.rank LIMIT ?5 OFFSET ?6"#,
                 f.provider,
                 f.state,
@@ -390,7 +390,7 @@ impl Live {
                                            AND (?6 = 0 OR g.region IS NULL))
                           OR (?6 = 1 AND ?3 IS NULL AND c.group_id IS NULL))
                      AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
-                     AND (?4 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?4 ESCAPE '\' OR c.number = ?5)
+                     AND (?4 IS NULL OR c.search_name LIKE ?4 ESCAPE '\' OR c.number = ?5)
                    GROUP BY c.shown, c.offline"#,
                 f.provider,
                 f.region,
@@ -419,7 +419,7 @@ impl Live {
                 r#"SELECT c.shown, c.offline, COUNT(*) AS "n!: i64", COUNT(c.guide) AS "guided!: i64"
                    FROM live_channels c
                    WHERE (?1 IS NULL OR c.id IN (SELECT f.channel_id FROM live_feeds f WHERE f.provider = ?1))
-                     AND (?2 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?2 ESCAPE '\' OR c.number = ?3)
+                     AND (?2 IS NULL OR c.search_name LIKE ?2 ESCAPE '\' OR c.number = ?3)
                    GROUP BY c.shown, c.offline"#,
                 f.provider,
                 f.like,

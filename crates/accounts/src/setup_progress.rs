@@ -49,10 +49,6 @@ impl SetupProgress {
     pub fn fresh() -> Self {
         Self { at: SetupStep::Server, done: Vec::new(), skipped: Vec::new(), finished: false }
     }
-
-    fn finished() -> Self {
-        Self { finished: true, ..Self::fresh() }
-    }
 }
 
 fn steps(json: &str) -> Vec<SetupStep> {
@@ -70,22 +66,18 @@ fn json(steps: &[SetupStep]) -> String {
 }
 
 impl Accounts {
-    /// Setup's progress; none while the server has no account. A server
-    /// set up before progress was kept counts as finished.
+    /// Setup's progress; none while the server has no account.
     pub async fn setup_progress(&self) -> Result<Option<SetupProgress>, AccountsError> {
         let row =
             sqlx::query!(r#"SELECT at, done, skipped, finished AS "finished: bool" FROM setup_progress WHERE id = 1"#)
                 .fetch_optional(self.inner.db.read())
                 .await?;
-        if let Some(row) = row {
-            return Ok(Some(SetupProgress {
-                at: SetupStep::parse(&row.at).unwrap_or(SetupStep::Server),
-                done: steps(&row.done),
-                skipped: steps(&row.skipped),
-                finished: row.finished,
-            }));
-        }
-        Ok((!self.setup_needed().await?).then(SetupProgress::finished))
+        Ok(row.map(|row| SetupProgress {
+            at: SetupStep::parse(&row.at).unwrap_or(SetupStep::Server),
+            done: steps(&row.done),
+            skipped: steps(&row.skipped),
+            finished: row.finished,
+        }))
     }
 
     /// Keeps setup's progress. A step is done or skipped, never both: done

@@ -232,47 +232,6 @@ async fn checking_a_rule_names_what_isnt_here() {
     assert_eq!((problem.condition.as_slice(), problem.part), (&[0][..], "field"));
 }
 
-#[tokio::test]
-async fn built_in_collections_are_made_once() {
-    let (f, [inception, heat, up, _]) = movies().await;
-    assert!(f.catalog.make_built_in_collections().await.unwrap());
-    let made = f.catalog.library_collections(MOVIES).await.unwrap();
-    assert_eq!(made.len(), 4);
-    let recent = made.iter().find(|c| c.builtin.as_deref() == Some("recently_added")).unwrap();
-    assert!(recent.untouched_recently_added("movies"));
-    assert!(recent.home_position.is_some() && recent.library_position.is_some());
-    let all = Access::everything();
-    let (works, total) = f.catalog.collection_works(&all, PROFILE, recent, None, 0, 10).await.unwrap();
-    assert_eq!((works, total), (vec![inception, heat, up], 3));
-    // Deleted, it stays deleted.
-    let top = made.iter().find(|c| c.builtin.as_deref() == Some("top_unwatched")).unwrap();
-    assert!(top.home_position.is_none() && top.library_position.is_none());
-    assert!(f.catalog.remove_collection(top.id).await.unwrap());
-    assert!(!f.catalog.make_built_in_collections().await.unwrap());
-    assert_eq!(f.catalog.library_collections(MOVIES).await.unwrap().len(), 3);
-    // Until it's made again.
-    let again = f
-        .catalog
-        .add_collection(NewCollection {
-            library: MOVIES,
-            title: "Top Unwatched".into(),
-            summary: None,
-            rule: None,
-            works: Vec::new(),
-            builtin: Some("top_unwatched".into()),
-            kept_by: None,
-        })
-        .await
-        .unwrap();
-    assert_eq!(again.kind, CollectionKind::Smart);
-    assert!(!again.renamed);
-    let rows = f.catalog.row_collections(RowPlace::Library(MOVIES)).await.unwrap();
-    assert_eq!(
-        rows.iter().map(|c| c.builtin.clone().unwrap()).collect::<Vec<_>>(),
-        ["recently_added", "recently_released", "top_rated"]
-    );
-}
-
 /// A collection listed by title keeps that order until a work in it is
 /// moved; the first move is from the order it was listed in, which becomes
 /// its own.
@@ -391,10 +350,20 @@ async fn a_rows_works_changing_is_told() {
 #[tokio::test]
 async fn rows_are_set_in_order() {
     let (f, _) = movies().await;
-    f.catalog.make_built_in_collections().await.unwrap();
-    let movies = f.catalog.library_collections(MOVIES).await.unwrap();
-    let kids = f.catalog.library_collections(OTHER).await.unwrap();
-    let ids = [kids[0].id, movies[0].id];
+    let mut ids = Vec::new();
+    for (library, title) in [(OTHER, "Bedtime"), (MOVIES, "Late Night")] {
+        let new = NewCollection {
+            library,
+            title: title.into(),
+            summary: None,
+            rule: None,
+            works: Vec::new(),
+            builtin: None,
+            kept_by: None,
+        };
+        let made = f.catalog.add_collection(new).await.unwrap();
+        ids.push(made.id);
+    }
     assert!(f.catalog.set_rows(RowPlace::Home, &ids).await.unwrap());
     let home: Vec<Uuid> = f.catalog.row_collections(RowPlace::Home).await.unwrap().iter().map(|c| c.id).collect();
     assert_eq!(home, ids);

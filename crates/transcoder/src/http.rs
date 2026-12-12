@@ -762,7 +762,7 @@ mod tests {
             limits.clone(),
             background,
         );
-        let capabilities = crate::own_capabilities(&ff.caps);
+        let capabilities = ff.caps.clone();
         let info = TranscoderInfo { version: "1.2.3".into(), capabilities, limits, ..Default::default() };
         let conversions =
             Conversions::new(ff.clone(), prober.clone(), jobs.slots.clone(), None, dir.join("conversions"));
@@ -912,7 +912,6 @@ mod tests {
         assert_eq!(info.status, 200);
         let info = serde_json::from_str::<TranscoderInfo>(&info.body).unwrap();
         assert_eq!(info.version, "1.2.3");
-        assert!(info.capabilities.fmp4_segments && info.capabilities.hls_variants, "{:?}", info.capabilities);
         // Nothing's being made: no sets in progress.
         let progress = request(addr, "GET", "/v1/trickplay/progress", Some("Bearer s3cret"), None).await;
         assert_eq!((progress.status, progress.body.as_str()), (200, "[]"));

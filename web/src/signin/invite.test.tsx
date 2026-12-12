@@ -103,7 +103,7 @@ test("a password the server turns down is said beside its field, and crossed in 
 });
 
 test("a used, expired or withdrawn invitation says so, and offers sign-in", async () => {
-  // As an older server answers: it doesn't say which.
+  // One that doesn't say which.
   invitations(() => ({
     status: 409,
     body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } },

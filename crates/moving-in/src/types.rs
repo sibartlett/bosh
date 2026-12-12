@@ -181,8 +181,7 @@ pub struct PlanLimits {
     pub shown: Vec<String>,
     /// How the labels shown show: `as_well` as what the age allows (Plex
     /// showed a label or a rating), or `instead` of the rest (only titles
-    /// with them). A plan saved before this was said meant `instead`, the
-    /// default.
+    /// with them), the default.
     #[schema(required = true)]
     pub show: limits::ShowMode,
     /// What of Plex's restrictions can't be kept, as codes:
@@ -203,7 +202,6 @@ impl Default for PlanLimits {
             sections: None,
             hidden: Vec::new(),
             shown: Vec::new(),
-            // As a plan saved before the mode was carried showed labels.
             show: limits::ShowMode::Instead,
             not_kept: Vec::new(),
         }

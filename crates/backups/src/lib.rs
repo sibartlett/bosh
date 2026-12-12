@@ -422,7 +422,7 @@ pub struct Run {
     /// Why it failed, in English, for logs and tools.
     pub error: Option<String>,
     /// Why it failed, as a code the client words; `None` for one that
-    /// worked, or failed before codes were kept.
+    /// worked.
     pub reason: Option<Reason>,
 }
 
@@ -543,16 +543,6 @@ impl Backups {
     }
 
     pub async fn settings(&self) -> Result<Settings, BackupError> {
-        // A database from before backups had settings (the before-upgrade
-        // backup's) has the defaults.
-        let has_settings = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'backup_settings') AS "found!: bool""#
-        )
-        .fetch_one(self.inner.db.read())
-        .await?;
-        if !has_settings {
-            return Ok(Settings { daily_at: 180, folder: None, keep_daily: 7, keep_weekly: 4 });
-        }
         let row = sqlx::query!(
             r#"SELECT daily_at AS "daily_at!: i64", folder, keep_daily AS "keep_daily!: i64",
                       keep_weekly AS "keep_weekly!: i64"

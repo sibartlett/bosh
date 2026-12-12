@@ -37,7 +37,6 @@ async fn no_guide(State(lists): State<Lists>) -> StatusCode {
 
 struct Setup {
     _home: Home,
-    db: db::Db,
     live: Live,
     lists: Lists,
     base: String,
@@ -58,7 +57,7 @@ async fn setup() -> Setup {
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
     let home = Home::new(context.clone(), vec![Arc::new(live_m3u::M3u), Arc::new(live_xmltv::Xmltv)]).await;
     let live = Live::new(context, home.db.clone(), home.connections.clone());
-    Setup { db: home.db.clone(), _home: home, live, lists, base, clock }
+    Setup { _home: home, live, lists, base, clock }
 }
 
 /// A playlist entry: name, `tvg-id`, group.
@@ -277,53 +276,6 @@ async fn channel_names_are_cleaned_of_a_country_prefix() {
     let page = setup.live.channels_for(&everyone(), &found("A&E"), None, 10).await.unwrap();
     assert_eq!(page.items[0].name, "CA| A&E");
     assert_eq!(page.items[0].region, None);
-}
-
-#[tokio::test]
-async fn a_lineup_made_before_names_were_cleaned_is_cleaned_once_without_a_refresh() {
-    let setup = setup().await;
-    setup.serve("a", &[("CA| BBC 1 HD", None, "CA| ENGLISH"), ("UK| BBC 1 HD", None, "UK| GENERAL")]);
-    let a = setup.add("a").await;
-    setup.live.refresh(a).await.unwrap();
-    // As an earlier rule left it: the provider's names, no regions.
-    let mut tx = setup.db.write().await.unwrap();
-    sqlx::query(
-        "UPDATE live_channels SET name = (SELECT f.name FROM live_feeds f WHERE f.channel_id = live_channels.id),
-             region = NULL, twin = 0",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE live_settings SET names_cleaned = 1").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(setup.names(&everyone(), &Filter::default()).await, ["CA| BBC 1 HD", "UK| BBC 1 HD"]);
-
-    setup.live.clean_names_once().await.unwrap();
-    let page = setup.live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
-    let seen: Vec<(&str, Option<&str>, bool)> =
-        page.items.iter().map(|c| (c.name.as_str(), c.region.as_deref(), c.twin)).collect();
-    assert_eq!(seen, [("BBC 1 HD", Some("CA"), true), ("BBC 1 HD", Some("UK"), true)]);
-
-    // From before any cleaning (0) as well.
-    let mut tx = setup.db.write().await.unwrap();
-    sqlx::query(
-        "UPDATE live_channels SET name = (SELECT f.name FROM live_feeds f WHERE f.channel_id = live_channels.id),
-             region = NULL, twin = 0",
-    )
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE live_settings SET names_cleaned = 0").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    setup.live.clean_names_once().await.unwrap();
-    assert_eq!(setup.names(&everyone(), &Filter::default()).await, ["BBC 1 HD", "BBC 1 HD"]);
-
-    // Only once: the next start makes nothing again.
-    let mut tx = setup.db.write().await.unwrap();
-    sqlx::query("UPDATE live_channels SET name = 'kept'").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    setup.live.clean_names_once().await.unwrap();
-    assert_eq!(setup.names(&everyone(), &Filter::default()).await, ["kept", "kept"]);
 }
 
 #[tokio::test]
@@ -787,7 +739,7 @@ async fn plated(State(base): State<String>, Path(name): Path<String>) -> axum::r
 }
 
 #[tokio::test]
-async fn a_logos_plate_is_read_after_its_fetched_when_next_asked_for_and_at_start() {
+async fn a_logos_plate_is_read_after_its_fetched_and_when_next_asked_for() {
     let base = serve(|base| Router::new().route("/{name}", get(plated)).with_state(base.to_owned())).await;
     let home = Home::new(Context::system(), vec![Arc::new(live_m3u::M3u)]).await;
     let db = home.db.clone();
@@ -832,12 +784,6 @@ async fn a_logos_plate_is_read_after_its_fetched_when_next_asked_for_and_at_star
         assert!(live.logo(channel.id).await.unwrap().is_some());
     }
     assert_eq!(settled().await, read);
-
-    // And at start.
-    forget().await;
-    assert_eq!(live.plate_logos().await.unwrap(), 2);
-    assert_eq!(plates().await, read);
-    assert_eq!(live.plate_logos().await.unwrap(), 0, "once");
 }
 
 #[tokio::test]

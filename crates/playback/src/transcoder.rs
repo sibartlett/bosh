@@ -136,10 +136,16 @@ impl Transcoder {
             .build()
             .map_err(|err| TranscoderError::Unreachable(err.to_string()))?;
         let mut transcoder = Self { base, token: token.into(), client, info: Arc::new(TranscoderInfo::default()) };
-        let info: TranscoderInfo = transcoder.get_json("v1/info", INFO_TIMEOUT).await?;
-        if info.api_version != API_VERSION {
-            return Err(TranscoderError::Version { theirs: info.api_version });
+        // Its version first: another version's answer may not read as this one's.
+        let said: serde_json::Value = transcoder.get_json("v1/info", INFO_TIMEOUT).await?;
+        let version = said.get("api_version").and_then(serde_json::Value::as_u64).and_then(|v| u32::try_from(v).ok());
+        match version {
+            Some(API_VERSION) => {}
+            Some(theirs) => return Err(TranscoderError::Version { theirs }),
+            None => return Err(TranscoderError::Unreadable("it doesn't say its protocol version".into())),
         }
+        let info: TranscoderInfo =
+            serde_json::from_value(said).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
         transcoder.info = Arc::new(info);
         Ok(transcoder)
     }
@@ -174,8 +180,7 @@ impl Transcoder {
         self.info.capabilities.trickplay_version
     }
 
-    /// The seek-preview sets it makes at once: one for older transcoders,
-    /// which don't say.
+    /// The seek-preview sets it makes at once, one at least.
     pub fn trickplay_runs(&self) -> u32 {
         self.info.capabilities.trickplay_runs.max(1)
     }
@@ -197,19 +202,10 @@ impl Transcoder {
 
     /// How far a set of seek previews being made of the video at `input`
     /// has got, 0 to 1: `None` when it isn't being made now (waiting its
-    /// turn), or the transcoder doesn't say ([`Transcoder::trickplay_progress_known`]).
+    /// turn).
     pub async fn trickplay_progress(&self, input: &str) -> Result<Option<f64>, TranscoderError> {
-        if !self.trickplay_progress_known() {
-            return Ok(None);
-        }
         let sets: Vec<TrickplayProgress> = self.get_json("v1/trickplay/progress", SHORT_TIMEOUT).await?;
         Ok(sets.into_iter().find(|s| s.path == input).map(|s| s.progress.clamp(0.0, 1.0)).filter(|p| p.is_finite()))
-    }
-
-    /// Whether it says how far a set being made has got: older transcoders
-    /// don't.
-    pub fn trickplay_progress_known(&self) -> bool {
-        self.info.capabilities.trickplay_progress
     }
 
     /// Sheet `n` of a set of seek previews, as JPEG.
@@ -419,12 +415,8 @@ impl Transcoder {
 
     /// Holds the transcoder's background work while a playback it doesn't
     /// run itself (a direct play) goes on, for `ms` (a minute at most).
-    /// Transcoders before holds answer `404`, which is no failure.
     pub async fn hold(&self, ms: u64) -> Result<(), TranscoderError> {
-        match self.post("v1/hold", &HoldRequest { ms: ms.min(60_000) }, SHORT_TIMEOUT).await {
-            Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
-            Err(err) => Err(err),
-        }
+        self.post("v1/hold", &HoldRequest { ms: ms.min(60_000) }, SHORT_TIMEOUT).await.map(drop)
     }
 
     /// Reads ahead what a playback of the file at `path` from `start_ms`
@@ -442,11 +434,6 @@ impl Transcoder {
     /// (`POST /v1/keyframes`): a copy of its video is cut at them.
     pub async fn keyframes(&self, path: &str) -> Result<(), TranscoderError> {
         self.post("v1/keyframes", &KeyframesRequest { path: path.to_owned() }, SHORT_TIMEOUT).await.map(drop)
-    }
-
-    /// Whether it makes live channels (`/v1/live`): older ones don't.
-    pub fn makes_live(&self) -> bool {
-        self.info.capabilities.live
     }
 
     /// Makes a live channel (TRANSCODER.md's live channels): an MPEG-TS

@@ -966,8 +966,8 @@ async fn a_lineup_of_25000_channels_is_paged() {
     let mut tx = s.db.write().await.unwrap();
     sqlx::query(
         "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 24999)
-         INSERT INTO live_channels (id, name, number, shown, rank, created)
-         SELECT randomblob(16), 'Channel ' || i, CAST(1000 + i AS TEXT), 1, 1000000 + i, 0 FROM n",
+         INSERT INTO live_channels (id, name, search_name, number, shown, rank, created)
+         SELECT randomblob(16), 'Channel ' || i, 'channel ' || i, CAST(1000 + i AS TEXT), 1, 1000000 + i, 0 FROM n",
     )
     .execute(&mut *tx)
     .await

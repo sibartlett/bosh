@@ -46,15 +46,15 @@ function lines(width?: number | null, height?: number | null): string | null {
  */
 export function playsAs(plays: Plays): PlayMethod {
   const { method, output } = plays;
-  // Played as it is, or a way of playing a newer server has: as it says.
+  // Played as it is, or a way of playing this client doesn't name: as it says.
   if (!output || !["remux", "audio", "transcode"].includes(method)) return method;
   if (output.video && !output.video.copied) return "transcode";
   if (output.audio && !output.audio.copied) return "audio";
   return method === "transcode" ? method : "remux";
 }
 
-/** What a stream's video, audio and container come out as, for the Out column; null where the server didn't say (an older one). */
-export function outWords(plays: Plays): { video: string; audio: string; container: string } | null {
+/** What a stream's video, audio and container come out as, for the Out column. */
+export function outWords(plays: Plays): { video: string; audio: string; container: string } {
   if (plays.method === "direct") {
     return {
       video: t("player:details.asItIs"),
@@ -63,7 +63,8 @@ export function outWords(plays: Plays): { video: string; audio: string; containe
     };
   }
   const output = plays.output;
-  if (!output) return null;
+  // A stream that doesn't say what it sends (a live channel's): HLS, its streams unsaid.
+  if (!output) return { video: "—", audio: "—", container: t("player:details.hlsLive") };
   const { video, audio } = output;
   const videoWords = !video
     ? "—"
@@ -95,8 +96,7 @@ export function outWords(plays: Plays): { video: string; audio: string; containe
  * converted; and whether the audio is converted.
  */
 export function modeWords(plays: Plays): string {
-  // An older server, which doesn't say what it sends, converts the audio of a conversion, as How it plays takes it.
-  const audioConverted = plays.output?.audio ? !plays.output.audio.copied : plays.method !== "remux";
+  const audioConverted = !!plays.output?.audio && !plays.output.audio.copied;
   switch (playsAs(plays)) {
     case "direct":
       return t("player:mode.direct");

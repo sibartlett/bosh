@@ -204,9 +204,6 @@ and feeds of the same channel become one channel.
     it: "BBC 1 HD (UK)". Twins are counted across the shown lineup, not
     per profile, so a profile limited to one region's groups still sees
     the tag.
-  - Channels made before names were cleaned, or by an earlier rule for
-    cleaning them, are made again once, as the server starts, without
-    waiting for a refresh.
 
 ### Logos
 
@@ -233,10 +230,9 @@ and feeds of the same channel become one channel.
   waiting are held once each, by channel and logo, their bytes read only
   when their turn comes. One that can't be read, or whose reading panics,
   gets `mid`.
-- **Logos kept without a plate** (before plates were, or not read yet) are
-  read when they're next asked for and as the server starts, from their
-  copies in `blobs/`, never fetched again for it; one whose copy is gone
-  is fetched when it's next shown.
+- **Logos kept without a plate** (not read yet) are read when they're next
+  asked for, from their copies in `blobs/`, never fetched again for it; one
+  whose copy is gone is fetched when it's next shown.
 
 ## The lineup
 

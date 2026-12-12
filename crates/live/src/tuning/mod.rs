@@ -1909,7 +1909,7 @@ impl Inner {
     }
 
     fn transcoder(&self) -> Option<Transcoder> {
-        self.transcoders.as_ref().and_then(Transcoders::current).filter(Transcoder::makes_live)
+        self.transcoders.as_ref().and_then(Transcoders::current)
     }
 
     fn provider(&self, id: Uuid) -> Option<Arc<dyn LiveProvider>> {

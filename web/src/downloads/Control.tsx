@@ -767,7 +767,7 @@ function Chooser(props: {
             // Those picked; else left to the server, which follows the
             // profile work by work, as the first's usual are for it.
             audio: audio || null,
-            ...(subs === null ? { usual_subtitles: true } : { subtitles: subs ? [subs] : [] }),
+            ...(subs === null ? {} : { subtitles: subs ? [subs] : [] }),
             device,
             from: me,
           },
@@ -1422,7 +1422,7 @@ function SeasonEntry(props: {
     await call(
       api.POST("/api/v1/conversions", {
         // Their audio and subtitles as the profile has them, episode by episode.
-        body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId(), usual_subtitles: true },
+        body: { works: rest.map((e) => e.id), size, device: share.device, from: deviceId() },
       }),
     );
     // The failed ones they replace go, as Try again's do.

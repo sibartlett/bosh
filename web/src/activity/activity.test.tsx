@@ -21,7 +21,7 @@ function day24() {
       memory_used: 6e9,
       memory_total: 16e9,
       memory_bosh: 1.2e9,
-      // Nothing counted in the first hours, kept before it was.
+      // Nothing counted in the first hours.
       sent_home: i < 3 ? undefined : busy ? 9e9 : i === 4 ? 4e7 : 1e9,
       sent_away: i < 3 ? undefined : busy ? 3e9 : 0,
     };
@@ -94,8 +94,6 @@ function signedIn(more: Record<string, Handler> = {}, who: object = me) {
           video_limit: 4,
           hardware_share: 0.91,
           minutes_at_limit: 12,
-          // Counting began 20 minutes into the fourth hour.
-          sent_since: new Date(Date.parse(day24()[3]?.start ?? "") + 20 * 60_000).toISOString(),
         },
       };
     },
@@ -402,14 +400,7 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   const network = await screen.findByRole("region", { name: "The network" });
   // 19 hours of 1 GB, one of 40 MB, and the busiest's 12 GB: 31 GB, 3 of it away.
   expect(network.textContent).toMatch(/Busiest at .+: 12\sGB sent\. 10% of everything sent went away from home\./);
-  // The first hours weren't counted: said, to the minute, so their missing columns aren't read as nothing sent,
-  // nor the fourth's as all it sent.
-  const began = new Date(Date.parse(day24()[3]?.start ?? "") + 20 * 60_000).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  expect(network.textContent).toContain(`Counting began at ${began}.`);
-  // An hour before counting: no total, which would read as nothing sent.
+  // An hour with nothing counted: no total, which would read as nothing sent.
   const netPlot = within(network).getByRole("group", { name: /Use the left and right arrows/ });
   fireEvent.focus(netPlot);
   fireEvent.keyDown(netPlot, { key: "Home" });
@@ -454,53 +445,6 @@ test("the network says when nothing was sent, and nobody is being sent anything"
   expect(network.textContent).toMatch(/Nothing was sent in this time\./);
   const now = screen.getByRole("region", { name: "Sending now" });
   await waitFor(() => expect(now.textContent).toMatch(/Bosh isn't sending anything right now\./));
-});
-
-test("hours Bosh wasn't running aren't blamed on counting", async () => {
-  signedIn({
-    "GET /api/v1/activity/dashboard": (_, url) => ({
-      status: 200,
-      body: {
-        range: url.searchParams.get("range") ?? "24h",
-        // Installed 21 hours ago: nothing at all before then.
-        buckets: day24().map((b, i) =>
-          i < 3 ? { start: b.start, plays: { direct: 0, streamed: 0, video: 0 }, video_conversions: 0 } : b,
-        ),
-        minutes_at_limit: 0,
-      },
-    }),
-  });
-  start("/activity/dashboard");
-  const network = await screen.findByRole("region", { name: "The network" });
-  await waitFor(() => expect(network.textContent).toMatch(/Busiest at/));
-  expect(network.textContent).not.toMatch(/Counting began/);
-});
-
-test("over days, counting began on a day", async () => {
-  signedIn({
-    "GET /api/v1/activity/dashboard": (_, url) => {
-      const day = 24 * hour;
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const buckets = Array.from({ length: 7 }, (_, i) => ({
-        start: new Date(today.getTime() - (6 - i) * day).toISOString(),
-        plays: { direct: 1, streamed: 0, video: 0 },
-        video_conversions: 0,
-        cpu_computer: 10,
-        sent_home: i < 2 ? undefined : 2e9,
-        sent_away: i < 2 ? undefined : 1e8,
-      }));
-      // Partway through the third day.
-      const sent_since = new Date(today.getTime() - 4 * day + 9 * hour).toISOString();
-      return {
-        status: 200,
-        body: { range: url.searchParams.get("range") ?? "7d", buckets, minutes_at_limit: 0, sent_since },
-      };
-    },
-  });
-  start("/activity/dashboard?range=7d");
-  const network = await screen.findByRole("region", { name: "The network" });
-  await waitFor(() => expect(network.textContent).toMatch(/Counting began on \w+day, .+\./));
 });
 
 test("who Bosh is sending to stays under an as-of line when a later ask fails", async () => {

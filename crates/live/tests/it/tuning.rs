@@ -1442,7 +1442,7 @@ async fn live_maker() -> (playback::Transcoders, LiveMaker) {
             name: "bosh-transcoder".into(),
             version: "0.0.0".into(),
             api_version: transcoder_api::API_VERSION,
-            capabilities: transcoder_api::Capabilities { live: true, ..transcoder_api::Capabilities::default() },
+            capabilities: transcoder_api::Capabilities::default(),
             ..transcoder_api::TranscoderInfo::default()
         })
     };

@@ -235,9 +235,8 @@ pub(crate) fn from_token(token: &str) -> Option<Vec<(Uuid, Mark)>> {
         }
         let (episode, rest) = one.split_once(':')?;
         let episode = Uuid::try_parse(episode).ok()?;
-        // One written before the count was carried can't be told unchanged.
         let (mark, after, changes) = from_undo(rest)?;
-        marks.push((episode, Mark::Restore { mark, after, changes: changes.unwrap_or(-1) }));
+        marks.push((episode, Mark::Restore { mark, after, changes }));
     }
     Some(marks)
 }

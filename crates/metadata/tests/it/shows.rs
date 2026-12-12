@@ -297,53 +297,6 @@ async fn a_new_episode_after_the_match_is_filled_in() {
 }
 
 #[tokio::test]
-async fn a_show_matched_before_its_original_language_was_kept_is_asked_for_once_more() {
-    let s = setup().await;
-    s.numbered("Severance", "Severance", 1, 1).await;
-    s.run().await;
-    let made_in = "SELECT json_extract(details, '$.original_language') FROM works WHERE kind = 'show'";
-    let original = || async { sqlx::query_scalar::<_, Option<String>>(made_in).fetch_one(s.db.read()).await.unwrap() };
-    assert_eq!(original().await.as_deref(), Some("en"));
-    let db = s.db.clone();
-    let sql = |sql: &'static str| {
-        let db = db.clone();
-        async move {
-            let mut tx = db.write().await.unwrap();
-            sqlx::query(sql).execute(&mut *tx).await.unwrap();
-            tx.commit().await.unwrap();
-        }
-    };
-    // As an older server left it: asked for once more.
-    sql("UPDATE works SET details = '{}' WHERE kind = 'show'").await;
-    let matched = s.run().await;
-    assert_eq!(matched.credited, 1, "{matched:?}");
-    assert_eq!(original().await.as_deref(), Some("en"));
-    // Once: not asked again.
-    let asked = s.fake.requests();
-    s.run().await;
-    assert_eq!(s.fake.requests(), asked);
-    // Held only by a library of another language: asked for all the
-    // same, in its text's language, which stays as it is.
-    sql("UPDATE works SET details = '{}' WHERE kind = 'show'").await;
-    sql("UPDATE libraries SET language = 'de'").await;
-    assert_eq!(s.run().await.credited, 1);
-    assert_eq!(original().await.as_deref(), Some("en"));
-    let language = "SELECT language FROM works WHERE kind = 'show'";
-    assert_eq!(sqlx::query_scalar::<_, String>(language).fetch_one(s.db.read()).await.unwrap(), "en");
-    // Not by a library of another language where one of its own holds it,
-    // as that one asks.
-    let asked = s.fake.requests();
-    s.run().await;
-    assert_eq!(s.fake.requests(), asked, "once");
-    // A new episode is filled all the same.
-    let mut show = severance();
-    show.seasons.push(FakeSeason { number: 3, episodes: vec![FakeEpisode::new(1, "Season Three", "2027-01-01")] });
-    s.fake.add_show(show);
-    s.numbered("Severance", "Severance", 3, 1).await;
-    assert_eq!(s.run().await.credited, 1);
-}
-
-#[tokio::test]
 async fn a_long_daily_show_is_written_in_parts_whole() {
     let s = setup().await;
     let count = catalog::EPISODES_PER_WRITE * 2 + 7;
@@ -424,12 +377,6 @@ impl Setup {
             .unwrap();
         (rating, country, ages)
     }
-
-    async fn sql(&self, sql: &'static str, work: Uuid) {
-        let mut tx = self.db.write().await.unwrap();
-        sqlx::query(sql).bind(work).execute(&mut *tx).await.unwrap();
-        tx.commit().await.unwrap();
-    }
 }
 
 fn bluey() -> FakeShow {
@@ -488,72 +435,6 @@ async fn a_show_rated_in_the_librarys_country_keeps_that_rating() {
     s.catalog.write_metadata(show, revision, "tmdb", &refresh(("US", "TV-MA")), false).await.unwrap();
     s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Revert)]).await.unwrap();
     assert_eq!(s.rated(show).await, (Some("PG".into()), Some("CA".into()), vec![Some(8)]));
-}
-
-#[tokio::test]
-async fn shows_matched_before_get_their_rating_from_what_the_match_kept() {
-    let s = setup().await;
-    s.in_country("CA").await;
-    s.fake.add_show(bluey());
-    s.numbered("Severance", "Severance", 1, 1).await;
-    s.numbered("Bluey", "Bluey", 1, 1).await;
-    s.run().await;
-    let (severance, bluey) = (s.show("Severance").await, s.show("Bluey").await);
-    // As matched before: Severance left unrated, the providers' ratings
-    // kept. Bluey's refresh is locked.
-    s.sql(
-        "UPDATE works SET content_rating = NULL, rating_country = NULL, min_age = NULL WHERE root_id = ?1",
-        severance,
-    )
-    .await;
-    s.sql("UPDATE works SET content_rating = NULL, rating_country = NULL, min_age = NULL WHERE root_id = ?1", bluey)
-        .await;
-    s.sql("UPDATE works SET refresh_locked = 1 WHERE id = ?1", bluey).await;
-    let before = s.catalog.change_number().await.unwrap();
-
-    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 1);
-    assert_eq!(s.rated(severance).await, (Some("TV-MA".into()), Some("US".into()), vec![Some(17)]));
-    assert_eq!(s.rated(bluey).await, (None, None, vec![None]), "its refresh is locked");
-    assert!(s.catalog.change_number().await.unwrap() > before, "told as a change");
-    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0, "once");
-
-    // Rated "NR" in the library's country, with the US's rating kept: the
-    // US's is taken.
-    s.sql("UPDATE works SET content_rating = 'NR', rating_country = 'CA', min_age = NULL WHERE id = ?1", severance)
-        .await;
-    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 1);
-    assert_eq!(s.rated(severance).await, (Some("TV-MA".into()), Some("US".into()), vec![Some(17)]));
-}
-
-#[tokio::test]
-async fn a_rating_the_owner_set_or_cleared_isnt_filled_or_replaced() {
-    let s = setup().await;
-    s.in_country("CA").await;
-    s.numbered("Severance", "Severance", 1, 1).await;
-    s.run().await;
-    let show = s.show("Severance").await;
-    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set("14+".into()))]).await.unwrap();
-    let rated = s.rated(show).await;
-    assert_eq!(rated.0.as_deref(), Some("14+"));
-    assert_eq!(rated.1, None, "typed by hand: read as the server's country's, not the US's TV-MA's");
-    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0);
-    let revision = s.catalog.work_revision(show).await.unwrap().unwrap();
-    let found = catalog::Metadata {
-        ids: vec![("tmdb".into(), "95396".into())],
-        title: "Severance".into(),
-        content_rating: Some(("US".into(), "TV-MA".into())),
-        content_ratings: vec![("US".into(), "TV-MA".into())],
-        rating_wanted: Some("CA".into()),
-        ..catalog::Metadata::default()
-    };
-    s.catalog.write_metadata(show, revision, "tmdb", &found, false).await.unwrap();
-    assert_eq!(s.rated(show).await, rated, "a refresh keeps the owner's");
-
-    // Cleared by the owner: left unrated.
-    s.catalog.edit_work(show, &[("content_rating".into(), catalog::Edit::Set(serde_json::Value::Null))]).await.unwrap();
-    assert_eq!(s.rated(show).await.0, None);
-    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0);
-    assert_eq!(s.rated(show).await.0, None);
 }
 
 #[tokio::test]

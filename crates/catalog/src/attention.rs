@@ -118,8 +118,7 @@ pub struct LocationFacts {
     /// When its last scan that read it to the end began, in milliseconds
     /// since 1970.
     pub scanned_at: Option<i64>,
-    /// Since when it's been offline; `None` while online, or when it went
-    /// before that was kept.
+    /// Since when it's been offline; `None` while online.
     pub offline_since: Option<i64>,
 }
 

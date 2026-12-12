@@ -100,8 +100,6 @@ async fn a_library_has_its_built_in_collections_from_its_making() {
     let home = catalog.row_collections(catalog::RowPlace::Home).await.unwrap();
     assert_eq!(home.iter().map(|c| c.library).collect::<Vec<_>>(), [movies], "Recently Added is on Home");
     assert!(catalog.library_collections(music).await.unwrap().is_empty(), "none for music yet");
-    // Nothing waits for the server's start.
-    assert!(!catalog.make_built_in_collections().await.unwrap());
 }
 
 #[tokio::test]

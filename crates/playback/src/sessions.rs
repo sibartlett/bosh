@@ -1517,12 +1517,6 @@ impl Playback {
                     );
                     read.skipped.is_some() || read.stopped
                 }
-                // Older transcoders don't read ahead: nothing lost, and
-                // not asked again sooner.
-                Err(err @ TranscoderError::Refused { status: 404 | 405, .. }) => {
-                    tracing::debug!("the transcoder doesn't read ahead: {err}");
-                    false
-                }
                 Err(err) => {
                     tracing::debug!("the transcoder can't read ahead now: {err}");
                     true
@@ -2087,12 +2081,11 @@ impl Playback {
             let hevc = || caps.encoders.iter().filter(|e| e.hardware && e.codec == transcoder_api::VideoCodec::Hevc);
             Converter {
                 hevc_hardware: hevc().next().is_some(),
-                fmp4_segments: caps.fmp4_segments,
+                fmp4_segments: true,
                 hdr_hevc: caps.hdr_transcode && hevc().any(|e| e.main10),
                 burn_pictures: caps.subtitle_burn_image && self.settings().picture_subtitles == PictureSubtitles::Burn,
                 burn_text: caps.subtitle_burn_text,
                 text_subtitles: true,
-                ignores_sample_rate: !caps.audio_sample_rate,
             }
         })
     }
@@ -3325,8 +3318,8 @@ impl Playback {
 
     /// A part's subtitles past their first `after` bytes, and whether
     /// they're whole: [`SUBTITLES_READ_AT_MOST`] at most, to the end of a
-    /// cue, the rest read next time. A transcoder that doesn't say it left
-    /// those out sent them all: they're left out here.
+    /// cue, the rest read next time. An answer that doesn't say it left
+    /// those out (a subtitle file's, sent whole) has them left out here.
     async fn read_part_subtitles(&self, part: &SessionPart, after: u64) -> Result<(String, bool), StreamError> {
         let response = self.subtitles_of(part, after).await?;
         let headers = response.headers();
@@ -4582,17 +4575,12 @@ fn plan_parts(
     // Their sound alike too: else every part's is converted to one format,
     // the one each would be converted to where they agree, else AAC, in as
     // few channels as the fewest, at 48 kHz. A part without sound is left
-    // out of it: converting the others gives it none. A transcoder that
-    // doesn't take the rate keeps the source's at 44.1 or 48 kHz: there,
-    // the rate isn't made alike (converting would change nothing), and
-    // parts at two play each at its own, the stream changing rate at the
-    // join, as before it took one (a player may glitch there).
-    let ignores_rate = input.converter.ignores_sample_rate;
+    // out of it: converting the others gives it none.
     if lead.method.is_stream() {
         let sounds: Vec<String> = std::iter::once(heard(first, &lead))
             .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
             .flatten()
-            .map(|(what, rate)| if ignores_rate { what } else { format!("{what} {rate}") })
+            .map(|(what, rate)| format!("{what} {rate}"))
             .collect();
         if sounds.iter().any(|s| *s != sounds[0] || s.contains(UNKNOWN_SOUND)) {
             let mut parts: Vec<(Option<&MediaInfo>, &mut Decision)> = std::iter::once((first, &mut lead))
@@ -4626,7 +4614,7 @@ fn plan_parts(
                     codec,
                     channels,
                     bitrate_kbps: None,
-                    sample_rate: (!ignores_rate).then_some(JOINED_SAMPLE_RATE),
+                    sample_rate: Some(JOINED_SAMPLE_RATE),
                 };
                 if decision.method == Method::Remux {
                     decision.method = Method::Audio;
@@ -4634,21 +4622,6 @@ fn plan_parts(
                 if !decision.reasons.contains(&Reason::SeveralParts) {
                     decision.reasons.push(Reason::SeveralParts);
                 }
-            }
-        }
-        // Said once a play, for the Original every play plans first.
-        if ignores_rate && quality.is_none() {
-            let rates: Vec<String> = std::iter::once(heard(first, &lead))
-                .chain(others.iter().map(|p| heard(p.media.as_ref(), &p.decision)))
-                .flatten()
-                .map(|(_, rate)| rate)
-                .collect();
-            if rates.iter().any(|r| *r != rates[0] || r == UNKNOWN_SOUND) && rates.len() > 1 {
-                tracing::warn!(
-                    "a copy's parts play at their own sample rates, which may glitch where they join: the \
-                     transcoder doesn't take `sample_rate` (no `audio_sample_rate`); updating it makes them \
-                     one"
-                );
             }
         }
     }

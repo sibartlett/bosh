@@ -69,8 +69,6 @@ pub struct Fake {
     pub max_jobs: u32,
     /// Subtitle tracks asked for.
     pub subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
-    /// It converts sound at the rate asked for: older transcoders don't.
-    pub sample_rate: bool,
 }
 
 impl Fake {
@@ -93,7 +91,6 @@ impl Fake {
             hdr_hardware: false,
             max_jobs: 8,
             subtitles: Arc::default(),
-            sample_rate: true,
         }
     }
 
@@ -144,11 +141,9 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
         capabilities: Capabilities {
             ffprobe_available: fake.ffprobe,
             probe_version: fake.probe_version,
-            fmp4_segments: true,
             subtitle_burn_image: true,
             subtitle_burn_text: true,
             hdr_transcode: fake.hdr_hardware,
-            audio_sample_rate: fake.sample_rate,
             encoders: if fake.hdr_hardware {
                 vec![EncoderInfo {
                     name: "hevc_nvenc".into(),

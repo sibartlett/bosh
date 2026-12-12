@@ -50,6 +50,11 @@ pub enum DbError {
          use that version, or restore the backup made before it upgraded"
     )]
     Newer(i64),
+    #[error(
+        "the database is from a build before this one's first schema (its step {0} came before it), which isn't \
+         brought up to date: start again from an empty data folder"
+    )]
+    BeforeBaseline(i64),
     #[error("can't copy the database to {0}: {1}")]
     Copy(PathBuf, #[source] sqlx::Error),
     #[error("the copy of the database at {0} is damaged: {1}")]
@@ -147,6 +152,12 @@ impl Db {
     /// Whether migrating would change the database.
     pub async fn schema(&self) -> Result<Schema, DbError> {
         let applied = self.applied().await?;
+        // Steps from before the first, the baseline the schema starts from
+        // (practices.md#the-database): no migration brings those up to date.
+        let first = self.migrator.iter().map(|m| m.version).min();
+        if let Some(before) = applied.iter().find(|version| first.is_some_and(|first| **version < first)) {
+            return Err(DbError::BeforeBaseline(*before));
+        }
         if let Some(newer) = applied.iter().find(|version| self.migrator.iter().all(|m| m.version != **version)) {
             return Err(DbError::Newer(*newer));
         }
@@ -339,6 +350,14 @@ mod tests {
         // Back to the first version: refused, not run on a schema it doesn't know.
         let db = Db::open_with(&path, 2, v1).await.unwrap();
         assert!(matches!(db.schema().await, Err(DbError::Newer(2))));
+        db.close().await;
+
+        // A schema rebased on a later baseline: the database's steps come
+        // before it, and it says so rather than calling them newer.
+        let rebased = [("3_baseline.sql", "CREATE TABLE works (id BLOB PRIMARY KEY, title TEXT);")];
+        let v3 = migrator(&dir.path().join("v3"), &rebased).await;
+        let db = Db::open_with(&path, 2, v3).await.unwrap();
+        assert!(matches!(db.schema().await, Err(DbError::BeforeBaseline(1))));
         db.close().await;
     }
 

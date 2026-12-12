@@ -79,9 +79,7 @@
       "none": "Nothing was sent in this time.",
       "home": "At home",
       "away": "Away from home",
-      "spoken": "What Bosh sent, at home and away from home, {{range, lowercase}}",
-      "sinceHour": "Counting began at <b>{{when}}</b>.",
-      "sinceDay": "Counting began on <b>{{when}}</b>."
+      "spoken": "What Bosh sent, at home and away from home, {{range, lowercase}}"
     },
     "sending": {
       "title": "Sending now",

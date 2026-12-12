@@ -396,40 +396,12 @@ impl From<CollectionRow> for Collection {
 }
 
 impl Catalog {
-    /// Makes each library's built-in collections that weren't made yet,
-    /// once per library: for libraries from before collections, as the
-    /// server starts. A library made since has them from its making.
-    /// Whether any were made.
-    pub async fn make_built_in_collections(&self) -> Result<bool, CatalogError> {
-        let waiting = sqlx::query!(r#"SELECT id AS "id!: Uuid", kind FROM libraries WHERE collections_made = 0"#)
-            .fetch_all(self.db.read())
-            .await?;
-        if waiting.is_empty() {
-            return Ok(false);
-        }
-        let mut tx = self.db.write().await?;
-        let mut made = false;
-        for library in waiting {
-            made |= self.make_built_ins(&mut tx, library.id, &library.kind).await?;
-        }
-        tx.commit().await?;
-        Ok(made)
-    }
-
-    /// Makes `library`'s built-in collections in `tx`, unless they were
-    /// made: Recently Added (on Home and the library's home), Recently
-    /// Released and Top Rated (on the library's home) and Top Unwatched,
-    /// for libraries of movies and shows. Whether this made them.
-    pub(crate) async fn make_built_ins(&self, tx: &mut Tx, library: Uuid, kind: &str) -> Result<bool, CatalogError> {
-        let done =
-            sqlx::query!("UPDATE libraries SET collections_made = 1 WHERE id = ?1 AND collections_made = 0", library)
-                .execute(&mut **tx)
-                .await?
-                .rows_affected();
-        if done == 0 {
-            return Ok(false);
-        }
-        let Some(kind) = top_kind(kind) else { return Ok(false) };
+    /// Makes new `library`'s built-in collections in `tx`: Recently Added
+    /// (on Home and the library's home), Recently Released and Top Rated
+    /// (on the library's home) and Top Unwatched, for libraries of movies
+    /// and shows.
+    pub(crate) async fn make_built_ins(&self, tx: &mut Tx, library: Uuid, kind: &str) -> Result<(), CatalogError> {
+        let Some(kind) = top_kind(kind) else { return Ok(()) };
         let now = self.context.now_ms();
         let seq = next_seq(tx).await?;
         for builtin in BUILT_IN {
@@ -464,7 +436,7 @@ impl Catalog {
             .await?;
             search_name(tx, id, title).await?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// One collection, as it's kept, whoever asks.

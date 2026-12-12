@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profile_id AS \"p!: Uuid\" FROM progress\n           WHERE work_id = ?1 AND edition_key = ?2 AND copy_id = ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "p!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3f74a7069e8e4681fd864d7f93f9a0b5677b397ce30bc1d31cb7b8a289d80b79"
+}

@@ -200,7 +200,13 @@ fn parse(raw: &[u8]) -> Option<Line> {
 }
 
 fn oldest_time(files: &[File]) -> Option<String> {
-    let first_time = |bytes: &[u8]| lines_of(bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned));
+    // Every line starts with its time, so the first is read from the file's
+    // first bytes, however long that line runs.
+    let first_time = |bytes: &[u8]| {
+        time_of(bytes)
+            .map(str::to_owned)
+            .or_else(|| lines_of(bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned)))
+    };
     for file in files {
         let mut first = Vec::new();
         let read = std::fs::File::open(&file.path).and_then(|f| f.take(64 * 1024).read_to_end(&mut first));
@@ -210,41 +216,8 @@ fn oldest_time(files: &[File]) -> Option<String> {
         if let Some(time) = first_time(&first) {
             return Some(time);
         }
-        // Lines from before the files were JSON lines, at its start: the
-        // rest of it.
-        if first.len() == 64 * 1024
-            && let Some(time) = later_first_time(file)
-        {
-            return Some(time);
-        }
     }
     None
-}
-
-/// A file's first time, past its first 64 KB: found once for each file
-/// (its first line, and so its id, never changes).
-fn later_first_time(file: &File) -> Option<String> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock, PoisonError};
-    type Found = HashMap<(PathBuf, u64), Option<String>>;
-    static FOUND: OnceLock<Mutex<Found>> = OnceLock::new();
-    let found = FOUND.get_or_init(Mutex::default);
-    let key = (file.path.clone(), file.id);
-    if let Some(time) = found.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-        return time.clone();
-    }
-    let bytes = std::fs::read(&file.path).ok()?;
-    let time = lines_of(&bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned));
-    // Only a time found: a file without one yet may have one later.
-    if let Some(time) = &time {
-        let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
-        // Files rotate out: only the few kept are remembered.
-        if found.len() > 16 {
-            found.clear();
-        }
-        found.insert(key, Some(time.clone()));
-    }
-    time
 }
 
 /// A file's bytes from `offset` on.
@@ -517,6 +490,25 @@ mod tests {
 
     fn numbers(lines: &[Shown]) -> Vec<u32> {
         lines.iter().map(|s| s.line.message.trim_start_matches("line ").parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn a_log_reaches_back_to_its_oldest_line_however_long() {
+        let (_dir, base) = log();
+        let long = Line {
+            time: "2026-12-01T09:00:00.000Z".into(),
+            level: Level::Error,
+            area: "scan".into(),
+            target: "scan".into(),
+            message: "x".repeat(100 * 1024),
+            fields: Map::new(),
+            request: None,
+            route: None,
+        };
+        let oldest = sibling(&base, 2);
+        let rest = std::fs::read_to_string(&oldest).unwrap();
+        std::fs::write(&oldest, long.to_json() + "\n" + &rest).unwrap();
+        assert_eq!(reaches(&base).as_deref(), Some("2026-12-01T09:00:00.000Z"));
     }
 
     #[test]

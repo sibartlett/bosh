@@ -232,18 +232,6 @@ function Charts({
       ? date(new Date(sentStart), { hour: "numeric", timeZone })
       : heads[sentBusiest];
   const inUnit = (values: (number | null)[]) => values.map((v) => (v == null ? null : v / unit));
-  // Buckets before Bosh counted have no column, as one that sent nothing:
-  // said where the server says the range has minutes from before it (Bosh
-  // ran then, counting nothing), to the minute in hours, as its hour may
-  // be counted in part.
-  const countedFrom = data.sent_since;
-  const countedAt = countedFrom ? Date.parse(countedFrom) : NaN;
-  const countedIn = buckets.reduce((found, x, i) => (Date.parse(x.start) <= countedAt ? i : found), -1);
-  const countedWhen = !countedFrom
-    ? ""
-    : range === "24h"
-      ? timeOfDay(new Date(countedFrom), timeZone)
-      : (heads[Math.max(0, countedIn)] ?? "");
   const usedAverage = average(memoryUsed);
   const boshMemoryAverage = average(memoryBosh);
   const cpuAverage = average(cpuComputer);
@@ -337,17 +325,6 @@ function Charts({
                 values={{ when: sentWhen, amount: sent(sentMost), share: percent((awayAll / sentAll) * 100) }}
                 components={b}
               />
-              {countedFrom && (
-                <>
-                  {" "}
-                  <Trans
-                    t={t}
-                    i18nKey={range === "24h" ? "dashboard.network.sinceHour" : "dashboard.network.sinceDay"}
-                    values={{ when: countedWhen }}
-                    components={b}
-                  />
-                </>
-              )}
             </>
           ) : (
             t("dashboard.network.none")

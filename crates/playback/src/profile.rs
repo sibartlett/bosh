@@ -1,8 +1,8 @@
 //! Device profiles (playback.md#device-profiles): what a device says it
 //! plays, the only input about the device. A profile is bounded and checked
 //! as it comes in: 64 entries per list at most, known names only, unknown
-//! ones dropped rather than refused, so a newer client's profile still
-//! plays on an older server.
+//! ones dropped rather than refused: a device naming a format Bosh doesn't
+//! know still plays what it does.
 
 /// Entries per list at most.
 pub const LIST_AT_MOST: usize = 64;

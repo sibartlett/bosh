@@ -593,7 +593,7 @@ impl HdrOut {
 /// planar for x265.
 pub fn ten_bit_format(accel: HwAccel) -> &'static str {
     match accel {
-        HwAccel::None | HwAccel::Auto | HwAccel::Unknown => "yuv420p10le",
+        HwAccel::None | HwAccel::Auto => "yuv420p10le",
         _ => "p010le",
     }
 }
@@ -1445,8 +1445,7 @@ impl Plan {
             dynamic_range_out: (!v.copy).then(|| v.hdr.map_or(DynamicRange::Sdr, |h| h.range)),
             dv_profile: src.and_then(|s| s.dv_profile),
             dv_bl_compat: src.and_then(|s| s.dv_bl_compat),
-            tonemap: v.tonemap.filter(|t| *t != Tonemapper::QuickSync),
-            tonemap_quick_sync: v.tonemap == Some(Tonemapper::QuickSync),
+            tonemap: v.tonemap,
             tonemap_quality: (v.tonemap == Some(Tonemapper::Libplacebo)).then_some(v.tonemap_quality),
             encoder: if v.copy { None } else { encoder_override.or(v.encoder.as_ref()).map(|e| e.name.clone()) },
             decoder: Some(if v.copy { "copy".into() } else { v.hw_decode.clone().unwrap_or_else(|| "cpu".into()) }),
@@ -2842,8 +2841,7 @@ pub fn encoder_options(
             // (the first frame shows, then playback waits for good).
             s.extend(["-profile:v", "high", "-bf", "0", "-g", "9999"].map(String::from));
         }
-        // No encoder of this transcoder's has an acceleration it doesn't know.
-        HwAccel::None | HwAccel::Auto | HwAccel::Unknown => {
+        HwAccel::None | HwAccel::Auto => {
             if h264 {
                 // The automatic preset's quickest rung keeps the B-frames and
                 // 8×8 transforms ultrafast leaves out: the stream stays High
@@ -3889,18 +3887,6 @@ mod tests {
         req.video.as_mut().unwrap().max_height = Some(1080);
         let plan = Plan::build(&req, &uhd, &ff, None).unwrap();
         assert_eq!(plan.encoder().unwrap().name, "h264_rkmpp");
-    }
-
-    /// An acceleration this transcoder doesn't know, asked by a newer
-    /// server, is one it hasn't: software encodes, saying so (#306).
-    #[test]
-    fn accelerations_unknown_here_encode_in_software() {
-        let ff = ffmpeg_with(vec![nvenc(), x264()], vec![]);
-        let mut req = request();
-        req.options.hwaccel = HwAccel::Unknown;
-        let plan = Plan::build(&req, &media(DynamicRange::Sdr, None), &ff, None).unwrap();
-        assert_eq!(plan.encoder().unwrap().name, "libx264");
-        assert!(plan.warnings.iter().any(|w| w.contains("using software encoding")), "{:?}", plan.warnings);
     }
 
     /// Quick Sync encodes in low-power mode where its start-up test passed.
@@ -5106,11 +5092,10 @@ mod tests {
             );
         }
         let shown = intel.video_plan(&m, None).unwrap();
-        assert_eq!((shown.tonemap, shown.tonemap_quick_sync, shown.tonemap_quality), (None, true, None));
+        assert_eq!((shown.tonemap, shown.tonemap_quality), (Some(Tonemapper::QuickSync), None));
         assert_eq!(shown.pipeline.as_deref(), Some("gpu"));
-        // Not as a `Tonemapper`, which a server older than it can't read.
         let json = serde_json::to_string(&shown).unwrap();
-        assert!(json.contains(r#""tonemap":null"#) && !json.contains("vpp_qsv"), "{json}");
+        assert!(json.contains(r#""tonemap":"vpp_qsv""#), "{json}");
 
         // x264 standing in: the tone mapped frames come to memory.
         let x264 = x264();
@@ -5445,10 +5430,7 @@ mod tests {
                 assert!(!args.contains(other), "{other}: {args}");
             }
             let shown = moved.video_plan(source, None).unwrap();
-            assert_eq!(
-                (shown.tonemap, shown.tonemap_quick_sync, shown.tonemap_quality),
-                (Some(Tonemapper::Opencl), false, None)
-            );
+            assert_eq!((shown.tonemap, shown.tonemap_quality), (Some(Tonemapper::Opencl), None));
             assert_eq!((shown.decoder.as_deref(), shown.pipeline.as_deref()), (Some("d3d11va"), Some("gpu")));
             // Without the share, and with Quick Sync's: as before.
             let kept = plan.with_share(Share { opencl: false, ..share });

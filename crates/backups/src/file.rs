@@ -39,13 +39,13 @@ pub const FORMAT: i64 = 1;
 /// says how many were left out (ops.md#limits).
 pub const UPLOADS_AT_MOST: u64 = 2 * 1024 * 1024 * 1024;
 /// Who's signed in, apps waiting to (Quick Connect), and sessions ended:
-/// never in a backup, nor in a restored server (but for
+/// never in a backup, so never in a restored server (but for
 /// [`carry_ended_sessions`]).
-const SIGNED_IN: [(&str, &str); 4] = [
-    ("sessions", "DELETE FROM sessions"),
-    ("jellyfin_tokens", "DELETE FROM jellyfin_tokens"),
-    ("quick_connect_requests", "DELETE FROM quick_connect_requests"),
-    ("ended_sessions", "DELETE FROM ended_sessions"),
+const SIGNED_IN: [&str; 4] = [
+    "DELETE FROM sessions",
+    "DELETE FROM jellyfin_tokens",
+    "DELETE FROM quick_connect_requests",
+    "DELETE FROM ended_sessions",
 ];
 /// What's derived from what the server has, made again when next asked
 /// for: never in a backup (catalog.md#a-collections-cover). Its pictures
@@ -62,20 +62,6 @@ const DERIVED: [(&str, &str); 5] = [
     ("push_subscriptions", "DELETE FROM push_subscriptions"),
     ("download_devices", "DELETE FROM download_devices"),
 ];
-/// The ended sessions' table, as its migration makes it: a backup from an
-/// older version may not have it yet when they're carried in.
-const ENDED_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS ended_sessions (
-    token_hash BLOB PRIMARY KEY NOT NULL,
-    reason TEXT NOT NULL,
-    created INTEGER NOT NULL,
-    last_used INTEGER NOT NULL
-) WITHOUT ROWID";
-/// The backups a database was restored from, as its migration makes it:
-/// noted as a backup is put in place, before it's migrated.
-const RESTORED_BACKUPS: &str = "CREATE TABLE IF NOT EXISTS restored_backups (
-    made INTEGER NOT NULL,
-    kind TEXT
-)";
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 
@@ -498,26 +484,29 @@ async fn fill(conn: &mut SqliteConnection, source: &Source<'_>, path: &Path) -> 
     // What's taken out is overwritten in the file, not only unlinked.
     sqlx::query("PRAGMA secure_delete = ON").execute(&mut *conn).await.map_err(&fail)?;
     let mut tx = conn.begin().await.map_err(&fail)?;
-    for (table, delete) in SIGNED_IN.into_iter().chain(DERIVED) {
+    // Sign-ins always go: a backup that can't take them out fails.
+    for delete in SIGNED_IN {
+        sqlx::query(delete).execute(&mut *tx).await.map_err(&fail)?;
+    }
+    // The before-upgrade backup copies a database not yet migrated, which
+    // may lack a derived table a later migration adds.
+    for (table, delete) in DERIVED {
         if has_table(&mut tx, table).await.map_err(&fail)? {
             sqlx::query(delete).execute(&mut *tx).await.map_err(&fail)?;
         }
     }
-    let mut keys = false;
-    if has_table(&mut tx, "backup_keys").await.map_err(&fail)? {
-        let fingerprint: Option<Vec<u8>> =
-            sqlx::query_scalar("SELECT fingerprint FROM backup_keys").fetch_optional(&mut *tx).await.map_err(&fail)?;
-        let current = source.keys.map(KeyPair::fingerprint);
-        keys = fingerprint.is_some() && fingerprint == current;
-        if fingerprint.is_some() && !keys {
-            // Sealed from keys the server no longer has: restoring them
-            // would bring back the wrong ones.
-            tracing::warn!(
-                "the backup passphrase's bundle holds keys this server no longer has, so the backup leaves the keys \
-                 out: set the passphrase again"
-            );
-            sqlx::query("DELETE FROM backup_keys").execute(&mut *tx).await.map_err(&fail)?;
-        }
+    let fingerprint: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT fingerprint FROM backup_keys").fetch_optional(&mut *tx).await.map_err(&fail)?;
+    let current = source.keys.map(KeyPair::fingerprint);
+    let keys = fingerprint.is_some() && fingerprint == current;
+    if fingerprint.is_some() && !keys {
+        // Sealed from keys the server no longer has: restoring them
+        // would bring back the wrong ones.
+        tracing::warn!(
+            "the backup passphrase's bundle holds keys this server no longer has, so the backup leaves the keys \
+             out: set the passphrase again"
+        );
+        sqlx::query("DELETE FROM backup_keys").execute(&mut *tx).await.map_err(&fail)?;
     }
     sqlx::query(
         "CREATE TABLE bosh_backup (
@@ -706,28 +695,20 @@ async fn read_info(conn: &mut SqliteConnection, path: &Path) -> Result<Info, Fil
             info.kind = Some(Kind::BeforeUpgrade);
         }
     }
-    if has_table(conn, "server_name").await.map_err(damaged)? {
-        info.server_name = sqlx::query_scalar("SELECT name FROM server_name WHERE id = 1")
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(damaged)?
-            .flatten();
-    }
-    for (table, query, count) in [
-        ("accounts", "SELECT COUNT(*) FROM accounts", &mut info.accounts),
-        ("libraries", "SELECT COUNT(*) FROM libraries", &mut info.libraries),
-    ] {
-        if has_table(conn, table).await.map_err(damaged)? {
-            *count = sqlx::query_scalar(query).fetch_one(&mut *conn).await.map_err(damaged)?;
-        }
+    info.server_name = sqlx::query_scalar("SELECT name FROM server_name WHERE id = 1")
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(damaged)?
+        .flatten();
+    for (query, count) in
+        [("SELECT COUNT(*) FROM accounts", &mut info.accounts), ("SELECT COUNT(*) FROM libraries", &mut info.libraries)]
+    {
+        *count = sqlx::query_scalar(query).fetch_one(&mut *conn).await.map_err(damaged)?;
     }
     Ok(info)
 }
 
 async fn read_bundle(conn: &mut SqliteConnection) -> Result<Option<Bundle>, sqlx::Error> {
-    if !has_table(conn, "backup_keys").await? {
-        return Ok(None);
-    }
     let row =
         sqlx::query("SELECT salt, memory_kib, passes, lanes, nonce, sealed, fingerprint FROM backup_keys WHERE id = 1")
             .fetch_optional(&mut *conn)
@@ -748,22 +729,15 @@ async fn read_bundle(conn: &mut SqliteConnection) -> Result<Option<Bundle>, sqlx
 }
 
 /// What a backup's database holds once it's in place: the backup's own
-/// tables taken out, and the sessions and tokens with them (a backup made
-/// before this version may hold them); and, noted in it, that it was
-/// restored from this backup (`restored_backups`).
+/// tables taken out; and, noted in it, that it was restored from this
+/// backup (`restored_backups`).
 pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
     let mut conn = open_write(path, SqliteJournalMode::Delete).await?;
     let fail = sql(path);
     let result: Result<(), sqlx::Error> = async {
         sqlx::query("PRAGMA secure_delete = ON").execute(&mut conn).await?;
         let mut tx = conn.begin().await?;
-        for (table, delete) in SIGNED_IN {
-            if has_table(&mut tx, table).await? {
-                sqlx::query(delete).execute(&mut *tx).await?;
-            }
-        }
         if has_table(&mut tx, "bosh_backup").await? {
-            sqlx::query(RESTORED_BACKUPS).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO restored_backups (made, kind) SELECT made, kind FROM bosh_backup WHERE id = 1")
                 .execute(&mut *tx)
                 .await?;
@@ -807,19 +781,15 @@ pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<
         .await
         .map_err(sql(running))?;
     let rows: Result<Vec<EndedRow>, sqlx::Error> = async {
-        let mut rows = Vec::new();
-        if has_table(&mut from, "ended_sessions").await? {
-            rows = sqlx::query_as("SELECT token_hash, reason, created, last_used FROM ended_sessions")
+        let mut rows: Vec<EndedRow> =
+            sqlx::query_as("SELECT token_hash, reason, created, last_used FROM ended_sessions")
                 .fetch_all(&mut from)
                 .await?;
-        }
-        if has_table(&mut from, "sessions").await? {
-            let sessions: Vec<EndedRow> =
-                sqlx::query_as("SELECT token_hash, 'server_restored', created, last_used FROM sessions")
-                    .fetch_all(&mut from)
-                    .await?;
-            rows.extend(sessions);
-        }
+        let sessions: Vec<EndedRow> =
+            sqlx::query_as("SELECT token_hash, 'server_restored', created, last_used FROM sessions")
+                .fetch_all(&mut from)
+                .await?;
+        rows.extend(sessions);
         Ok(rows)
     }
     .await;
@@ -831,7 +801,6 @@ pub(crate) async fn carry_ended_sessions(running: &Path, path: &Path) -> Result<
     let mut conn = open_write(path, SqliteJournalMode::Delete).await?;
     let result: Result<(), sqlx::Error> = async {
         let mut tx = conn.begin().await?;
-        sqlx::query(ENDED_SESSIONS).execute(&mut *tx).await?;
         for (hash, reason, created, last_used) in &rows {
             sqlx::query(
                 "INSERT OR REPLACE INTO ended_sessions (token_hash, reason, created, last_used)
@@ -999,55 +968,5 @@ mod tests {
         ] {
             assert_eq!(safe_relative(&bad), None, "{bad}");
         }
-    }
-
-    /// The table as SQLite keeps it in `path`'s schema: its comments out,
-    /// its spacing one space.
-    async fn schema_of(path: &Path, table: &str) -> String {
-        let mut conn = SqliteConnectOptions::new().filename(path).read_only(true).connect().await.unwrap();
-        let sql: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1")
-            .bind(table)
-            .fetch_one(&mut conn)
-            .await
-            .unwrap();
-        let uncommented: Vec<&str> = sql.lines().map(|line| line.split("--").next().unwrap_or_default()).collect();
-        let spaced = uncommented.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
-        spaced.replace("( ", "(").replace(" )", ")")
-    }
-
-    #[tokio::test]
-    async fn the_ended_sessions_table_is_made_as_its_migration_makes_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let migrated = dir.path().join("migrated.db");
-        let db = Db::open(&migrated).await.unwrap();
-        db.migrate().await.unwrap();
-        db.close().await;
-        let carried = dir.path().join("carried.db");
-        let mut conn = SqliteConnectOptions::new().filename(&carried).create_if_missing(true).connect().await.unwrap();
-        sqlx::query(ENDED_SESSIONS).execute(&mut conn).await.unwrap();
-        conn.close().await.unwrap();
-        assert_eq!(
-            schema_of(&carried, "ended_sessions").await,
-            schema_of(&migrated, "ended_sessions").await,
-            "`ENDED_SESSIONS` and the migration that makes `ended_sessions` differ: change both"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_restored_backups_table_is_made_as_its_migration_makes_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let migrated = dir.path().join("migrated.db");
-        let db = Db::open(&migrated).await.unwrap();
-        db.migrate().await.unwrap();
-        db.close().await;
-        let noted = dir.path().join("noted.db");
-        let mut conn = SqliteConnectOptions::new().filename(&noted).create_if_missing(true).connect().await.unwrap();
-        sqlx::query(RESTORED_BACKUPS).execute(&mut conn).await.unwrap();
-        conn.close().await.unwrap();
-        assert_eq!(
-            schema_of(&noted, "restored_backups").await,
-            schema_of(&migrated, "restored_backups").await,
-            "`RESTORED_BACKUPS` and the migration that makes `restored_backups` differ: change both"
-        );
     }
 }

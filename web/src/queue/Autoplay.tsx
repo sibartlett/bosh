@@ -47,7 +47,6 @@ export function useAutoplay(): { on: boolean; set: (on: boolean) => Promise<void
       void client.invalidateQueries({ queryKey: ["queue"] });
     },
   });
-  // A profile from before Autoplay was kept: on, as the server has it.
   const on = (save.isPending ? save.variables : undefined) ?? me?.profile.playing?.autoplay ?? true;
   return {
     on,

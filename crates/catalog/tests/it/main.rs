@@ -4,7 +4,6 @@
 mod box_sets;
 mod collections;
 mod covers;
-mod editions;
 mod libraries;
 mod probed;
 mod queried;

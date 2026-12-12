@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM progress WHERE work_id = ?1 AND edition_key = ?3 AND EXISTS (\n             SELECT 1 FROM progress o WHERE o.profile_id = progress.profile_id AND o.work_id = ?1\n                 AND o.edition_key = ?2 AND o.copy_id = ?4 AND o.updated > progress.updated)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "fe3f509d6c820c211c4c92a7e901dfdc15f135575f2f1c0d683f8d152a6988c0"
+}

@@ -1253,14 +1253,12 @@ pub(crate) async fn apply(
         details.insert("content_ratings".into(), Value::Object(ratings));
     }
     // A refresh without one keeps what was kept; another match, its own.
-    // Asked and not known is '', so a show matched before it was kept
-    // isn't asked again for it (`Catalog::shows_to_fill`).
     match &found.original_language {
         Some(language) => {
             details.insert("original_language".into(), Value::String(language.clone()));
         }
-        None if replace || !details.contains_key("original_language") => {
-            details.insert("original_language".into(), Value::String(String::new()));
+        None if replace => {
+            details.remove("original_language");
         }
         None => {}
     }

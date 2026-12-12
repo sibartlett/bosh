@@ -293,11 +293,6 @@ pub(crate) struct DashboardView {
     /// The server's time zone (an IANA name): the buckets' hours and days
     /// are its, so they're labeled by it.
     time_zone: String,
-    /// When Bosh began counting what it sent, where the range holds
-    /// minutes from before, when it ran counting nothing: the network
-    /// chart is empty before it, and its hour or day counted in part.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    sent_since: Option<String>,
 }
 
 /// The dashboard over the last 24 hours (by hour) or 7 or 30 days (by day),
@@ -354,7 +349,6 @@ pub(crate) async fn dashboard(
         hardware_share,
         minutes_at_limit: dashboard.minutes_at_limit,
         time_zone: dashboard.time_zone.clone(),
-        sent_since: dashboard.sent_since.map(rfc3339),
     })
     .into_response()
 }

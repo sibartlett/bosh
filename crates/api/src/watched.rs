@@ -107,11 +107,7 @@ pub(crate) async fn mark(
         None if request.watched => Mark::Watched,
         None => Mark::Unwatched,
         Some(token) => match from_undo(token) {
-            // One written before the count was carried: its mark may have
-            // changed since, so it's refused as one that has.
-            Some((mark, after, changes)) if mark.watched == request.watched => {
-                Mark::Restore { mark, after, changes: changes.unwrap_or(-1) }
-            }
+            Some((mark, after, changes)) if mark.watched == request.watched => Mark::Restore { mark, after, changes },
             _ => return undo_unreadable(),
         },
     };
@@ -137,7 +133,7 @@ async fn mark_with(state: &AppState, profile: Uuid, work: Uuid, with: &[Uuid], r
         // One from before it shared a file: its own mark alone.
         Some(token) if !token.contains(':') => match from_undo(token) {
             Some((mark, after, changes)) if mark.watched == request.watched => {
-                vec![(work, Mark::Restore { mark, after, changes: changes.unwrap_or(-1) })]
+                vec![(work, Mark::Restore { mark, after, changes })]
             }
             _ => return undo_unreadable(),
         },
@@ -273,8 +269,8 @@ pub(crate) fn undo(was: WatchedMark, after: WatchedMark, changes: i64) -> String
     format!("{}.{}.{changes}", one(was), one(after))
 }
 
-/// `None` for the count of a token written before it was carried.
-pub(crate) fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option<i64>)> {
+/// What [`undo`] wrote.
+pub(crate) fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, i64)> {
     let mut parts = token.split('.');
     let mut one = || -> Option<WatchedMark> {
         let watched = match parts.next()? {
@@ -291,10 +287,7 @@ pub(crate) fn from_undo(token: &str) -> Option<(WatchedMark, WatchedMark, Option
     };
     let was = one()?;
     let after = one()?;
-    let changes = match parts.next() {
-        Some(n) => Some(n.parse().ok().filter(|n: &i64| *n >= 0)?),
-        None => None,
-    };
+    let changes = parts.next()?.parse().ok().filter(|n: &i64| *n >= 0)?;
     if parts.next().is_some() {
         return None;
     }
@@ -317,7 +310,7 @@ mod tests {
     fn undo_reads_back_what_it_wrote() {
         let watched = WatchedMark { watched: true, times_watched: 3, last_watched: Some(1_795_000_000_123) };
         for (was, after) in [(WatchedMark::default(), watched), (watched, WatchedMark::default())] {
-            assert_eq!(from_undo(&undo(was, after, 4)), Some((was, after, Some(4))));
+            assert_eq!(from_undo(&undo(was, after, 4)), Some((was, after, 4)));
         }
         for bad in [
             "",
@@ -330,10 +323,9 @@ mod tests {
             "w1.1.-.w0.0.-.0.0",
             "x1.1.-.w0.0.-.0",
             "w0.0.-",
+            "w0.0.-.w0.0.-",
         ] {
             assert_eq!(from_undo(bad), None, "{bad}");
         }
-        // Written before the count was carried.
-        assert_eq!(from_undo("w0.0.-.w0.0.-"), Some((WatchedMark::default(), WatchedMark::default(), None)));
     }
 }

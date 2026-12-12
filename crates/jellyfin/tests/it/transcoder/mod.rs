@@ -68,10 +68,8 @@ async fn info(headers: HeaderMap) -> Response {
         capabilities: Capabilities {
             ffprobe_available: true,
             probe_version: 1,
-            fmp4_segments: true,
             subtitle_burn_image: true,
             subtitle_burn_text: true,
-            audio_sample_rate: true,
             ..Capabilities::default()
         },
         limits: Limits { max_jobs: 8, max_hw_jobs: 0 },

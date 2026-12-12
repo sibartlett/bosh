@@ -83,10 +83,8 @@ impl StreamOut {
                 Some((Some(w), Some(h))) => (Some(w), Some(h)),
                 _ => source.map_or((None, None), |s| fitted(shown(s), asked.max_width, asked.max_height)),
             };
-            // An older transcoder doesn't say the range it made, but warns
-            // when it tone maps what was asked to keep HDR.
-            let warned = created.warnings.iter().any(|w| w.ends_with(transcoder_api::TONE_MAPPED));
-            let range = made.and_then(|m| m.dynamic_range_out).unwrap_or(if hdr && !warned {
+            // Asked, until the transcoder says what it made.
+            let range = made.and_then(|m| m.dynamic_range_out).unwrap_or(if hdr {
                 asked.dynamic_range.dynamic_range()
             } else {
                 OutputRange::Sdr.dynamic_range()
@@ -100,9 +98,7 @@ impl StreamOut {
                 dynamic_range: Some(range),
                 // Made SDR with no tone mapper (tone mapping off, or none
                 // to be had) isn't tone mapped.
-                tone_mapped: hdr
-                    && range == DynamicRange::Sdr
-                    && made.is_none_or(|m| m.tonemap.is_some() || m.tonemap_quick_sync),
+                tone_mapped: hdr && range == DynamicRange::Sdr && made.is_none_or(|m| m.tonemap.is_some()),
             }
         });
         let audio = request.audio.as_ref().map(|asked| {
@@ -238,8 +234,7 @@ mod tests {
         assert_eq!((video.copied, video.codec.as_str()), (false, "h264"));
         assert_eq!((video.width, video.height, video.kbps), (Some(1920), Some(800), Some(11_808)));
         assert!(video.tone_mapped, "HDR10 made SDR");
-        // Asked to keep HDR, an older transcoder that tone maps says so
-        // only in a warning.
+        // Asked to keep HDR.
         let keep = JobRequest {
             video: request.video.clone().map(|v| VideoRequest {
                 codec: VideoCodec::Hevc,
@@ -248,11 +243,6 @@ mod tests {
             }),
             ..request.clone()
         };
-        let warned = JobCreated {
-            warnings: vec![format!("no Main 10 encoder: HDR10 {}", transcoder_api::TONE_MAPPED)],
-            ..JobCreated::default()
-        };
-        assert!(StreamOut::of(&keep, &warned).video.unwrap().tone_mapped);
         assert!(!StreamOut::of(&keep, &JobCreated::default()).video.unwrap().tone_mapped, "kept HDR10");
         let audio = out.audio.unwrap();
         assert_eq!((audio.copied, audio.codec.as_str(), audio.channels), (false, "aac", Some(6)));

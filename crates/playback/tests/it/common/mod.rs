@@ -70,13 +70,11 @@ pub struct Fake {
     pub max_jobs: u32,
     /// Subtitle tracks asked for.
     pub subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
-    /// It converts sound at the rate asked for: older transcoders don't.
-    pub sample_rate: bool,
     /// Text tracks read out so far, by the end of their file's path: the
     /// WebVTT and whether it's whole.
     pub tracks: Arc<Mutex<Vec<(String, String, bool)>>>,
-    /// It sends a track's whole text whatever `after` says, as transcoders
-    /// before it did.
+    /// It sends a track's whole text whatever `after` says, as it does a
+    /// subtitle file's.
     pub ignores_after: bool,
     /// The version of seek previews it makes: 0, none.
     pub trickplay_version: u32,
@@ -124,7 +122,6 @@ impl Fake {
             hdr_hardware: false,
             max_jobs: 8,
             subtitles: Arc::default(),
-            sample_rate: true,
             tracks: Arc::default(),
             ignores_after: false,
             trickplay_version: 1,
@@ -189,13 +186,10 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
         capabilities: Capabilities {
             ffprobe_available: fake.ffprobe,
             probe_version: fake.probe_version,
-            fmp4_segments: true,
             subtitle_burn_image: true,
             subtitle_burn_text: true,
             hdr_transcode: fake.hdr_hardware,
-            audio_sample_rate: fake.sample_rate,
             trickplay_version: fake.trickplay_version,
-            trickplay_progress: true,
             encoders: if fake.hdr_hardware {
                 vec![EncoderInfo {
                     name: "hevc_nvenc".into(),

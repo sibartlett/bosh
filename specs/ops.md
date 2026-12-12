@@ -421,7 +421,9 @@ Two places, each for its own kind of setting:
   `--without-keys` to go on without), backing up the present database
   first (`--no-backup-first` when it's damaged).
 - **A backup from a newer version** isn't restored; one from an older
-  version is migrated, as an upgrade is.
+  version is migrated, as an upgrade is. Until the first release, a backup
+  from before the baseline schema reads as a newer version's, and isn't
+  restored ([practices.md](practices.md#the-database)).
 - After restoring, downloaded artwork and generated files are fetched or
   made again in the background as they're missing.
 - **Everyone signs in again**: a restored server has no sessions or apps'
@@ -468,16 +470,19 @@ Then:
 - **Versions** are semantic ([practices.md](practices.md#versions)): a patch
   never migrates, so going back a patch is safe. The schema migrates forward
   only, at start, after the before-upgrade backup. Going back to an older
-  version is restoring that backup with the older version.
-- **The transcoder and the server** check each other's protocol version at
-  connect. A managed transcoder is always the same release. A separate one
-  from another release works if its protocol version is one the server
-  takes; otherwise the server shows Playback as unhealthy with the version
-  each side has, and plays only what needs no transcoder. One the server
-  starts itself but is given by hand (`transcoder` in `bosh.toml`) is
-  started with the flags of the server's release: an older build may
-  refuse one (`--log-format`, from Settings → Logs on) and not start, which
-  the release notes say; the bundled one always matches.
+  version is restoring that backup with the older version. Until the first
+  release, the schema starts from one baseline, squashed again just before
+  that release: a database from before the baseline isn't upgraded (the
+  server says so and doesn't start), so a server from before it starts
+  again from an empty data folder ([practices.md](practices.md#the-database)).
+- **The transcoder and the server** are the same release: neither keeps
+  fields or fallbacks for another's. They check each other's protocol
+  version at connect; where it differs, the server shows Playback as
+  unhealthy with the version each side has, and plays only what needs no
+  transcoder. A managed transcoder is always the same release. A separate
+  one, or one given by hand (`transcoder` in `bosh.toml`), is updated with
+  the server: one from another release isn't supported, and may not start
+  with the server's flags or be read.
 - **No updating itself.** The server doesn't download or install new
   versions: Docker's tags, the Windows installer, Synology's Package
   Center and package managers do. Settings → Server checks for a new
@@ -626,8 +631,7 @@ each; Home shows administrators any that are unhealthy.
   who it's sending to every 10 seconds; up to 512 clients are counted
   apart (those with no sign-in, 256 at most, so they can't crowd out the
   signed in), the rest together, on one line that still says how many
-  clients it holds. Where Bosh ran before it counted what it sent, the
-  server keeps when counting began, and the dashboard says so.
+  clients it holds.
 - **The computer and Bosh**: the processor's use (all of it, as a share
   of every core) and memory (used, available and the total) of the
   computer, and of Bosh: the server's process, and the transcoder and the

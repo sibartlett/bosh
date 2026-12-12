@@ -96,15 +96,13 @@ pub(crate) struct BackupFailure {
     at: String,
     kind: &'static str,
     /// Why, in English with what the system said in it, for logs and
-    /// tools: clients word `reason`, and show this only for a failure
-    /// without one.
+    /// tools: clients word `reason`, and show this only for a reason they
+    /// don't know.
     error: String,
     /// Why, as a code the client words: `no_folder`, `folder_unusable`,
     /// `cant_write`, `upload_unreadable`, `check_failed`, `database`,
-    /// `uploads`, `no_keys`, `busy` or `other`. More may come. None for a
-    /// failure from before codes were kept.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
+    /// `uploads`, `no_keys`, `busy` or `other`. More may come.
+    reason: String,
     /// What goes in the reason's words, by name: `folder` or `path`, and
     /// `said`, what the system said, as it said it. `check_failed` has
     /// `problem`, a damaged backup's code (`problem_reason`), and `said`
@@ -371,7 +369,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
             at: rfc3339(r.at),
             kind: kind_name(r.kind),
             error: r.error.clone().unwrap_or_default(),
-            reason: r.reason.as_ref().map(|why| why.code.clone()),
+            reason: r.reason.as_ref().map_or_else(|| "other".to_owned(), |why| why.code.clone()),
             reason_values: r.reason.as_ref().map(|why| why.values.clone()).unwrap_or_default(),
         })
         .collect();

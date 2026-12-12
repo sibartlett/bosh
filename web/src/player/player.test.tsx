@@ -932,8 +932,6 @@ test("each way of playing has its own words on the badge", async () => {
   expect(as("audio", output(true, true))).toBe("Direct Stream · Audio Transcoding");
   expect(as("transcode", output(false, false))).toBe("Video Transcoding");
   expect(as("transcode", output(false, true))).toBe("Video and Audio Transcoding");
-  // An older server, which doesn't say what it sends.
-  expect(as("transcode", null)).toBe("Video and Audio Transcoding");
   // A way of playing a newer server has: no words, and no badge.
   expect(as("direct_stream", output(true, false))).toBe("");
   // A copy the transcoder fell back to converting.
