@@ -84,12 +84,18 @@ export function loadAgeLimit(id: string): AgeLimit | null | undefined {
   try {
     const saved = localStorage.getItem(ageKey(id));
     if (saved) return JSON.parse(saved) as AgeLimit | null;
-    // Where earlier versions of the demo kept it: in the profile's state.
-    return (load(id) as { ageLimit?: AgeLimit | null }).ageLimit;
   } catch {
     // None kept: the household keeps it for this visit.
   }
   return undefined;
+}
+
+/** Moves a limit earlier versions of the demo kept in the profile's state to its own key, once. */
+export function moveAgeLimit(id: string) {
+  const { ageLimit, ...rest } = load(id) as State & { ageLimit?: AgeLimit | null };
+  if (ageLimit === undefined) return;
+  if (loadAgeLimit(id) === undefined) saveAgeLimit(id, ageLimit);
+  save(rest, id);
 }
 
 /** Whether it was kept. */

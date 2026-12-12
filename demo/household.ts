@@ -14,7 +14,7 @@ export const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const serverName = "Bosh Demo";
 
 export const ownerId = "demo-profile";
-const childId = "demo-jamie"; // Existing browser state is keyed by profile ID.
+export const childId = "demo-jamie"; // Existing browser state is keyed by profile ID.
 const accountId = "demo-account";
 const guestId = "demo-guest";
 const profilePictures = demoUrl("avatars/");

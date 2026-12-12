@@ -4,7 +4,7 @@ import { catalog, mediaUrl, movies, showId, showTitle, type Assets } from "./cat
 import type { LiveCasting } from "./cast-controls";
 import { serverRead } from "./admin";
 import { casting, devices } from "./devices";
-import { ageAllowsLive, createHousehold, ownerId, serverName } from "./household";
+import { ageAllowsLive, childId, createHousehold, ownerId, serverName } from "./household";
 import { loadDemoClock, type DemoClock } from "./clock";
 import { mediaViews } from "./media-views";
 import { previewColumns, previewRows, previewSet, videoFile } from "./media-format";
@@ -14,7 +14,7 @@ import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
 import { badRequest, json } from "./respond";
-import { load, loadAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
+import { load, loadAgeLimit, moveAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
 const unavailable = () =>
@@ -89,6 +89,7 @@ export function createTransport(
   channelCasting?: LiveCasting,
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
+  moveAgeLimit(childId);
   const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads, ageOfProfile, changeAge } =
     createHousehold(clock, load, { load: loadAgeLimit, keep: saveAgeLimit });
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
@@ -156,15 +157,24 @@ export function createTransport(
       : null;
   }
 
+  /** A session's queue, trimmed to what the profile can see now: its limit can have changed since. */
+  function sessionQueue(id: string | undefined): DemoQueue | undefined {
+    const queue = sessions.get(id ?? "");
+    if (!queue) return;
+    const visible = ({ work }: { work: string }) => !!data.filmById(work);
+    queue.next = queue.next.filter(visible);
+    if (queue.source) queue.source = { ...queue.source, next: queue.source.next.filter(visible) };
+    return queue;
+  }
+
   function playbackQueue(
     session: string,
     body: Pick<Schema["PlayBody"], "work" | "from" | "replaces" | "queue_from" | "entry"> & { device?: string },
   ): DemoQueue {
-    const previous = sessions.get(body.replaces ?? body.queue_from ?? "");
-    const earlier = previous ?? sessions.get(deviceSessions.get(body.device ?? "") ?? "");
+    const previous = sessionQueue(body.replaces ?? body.queue_from ?? undefined);
+    const earlier = previous ?? sessionQueue(deviceSessions.get(body.device ?? ""));
     let source = previous ? previous.source : sourceOf(body.from, body.work);
-    // Only what the profile can still see: its limit can have changed since.
-    let next = (earlier?.next ?? []).filter(({ work }) => data.filmById(work));
+    let next = earlier?.next ?? [];
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
     if (chosen >= 0) next = next.filter((_, index) => index !== chosen);
     else if (source && body.entry) {
@@ -269,7 +279,7 @@ export function createTransport(
       if (queue) {
         const session = queue[1]!;
         const found =
-          sessions.get(session) ??
+          sessionQueue(session) ??
           (session === "demo-activity-session" && data.filmById("llama-drama")
             ? playbackQueue(session, { work: "llama-drama" })
             : undefined);
@@ -613,7 +623,7 @@ export function createTransport(
     const report = /^\/api\/v1\/playback\/([^/]+)\/report$/.exec(path);
     if (method === "POST" && report) {
       const body = (await request.json()) as Schema["ReportBody"];
-      const queue = sessions.get(report[1]!);
+      const queue = sessionQueue(report[1]);
       const film = data.filmById(queue?.now?.work ?? "");
       if (!film) return missing();
       // Someone pressed something, or paused: autoplay's run starts again.
