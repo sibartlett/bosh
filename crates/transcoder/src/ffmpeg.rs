@@ -1779,13 +1779,15 @@ async fn detect_gpu_pipelines(
     let rkmpp_memory: Vec<String> =
         rkmpp_memory_results.iter().filter(|(_, nv12, _)| *nv12).map(|r| r.0.clone()).collect();
     let rkmpp_p010: Vec<String> = rkmpp_memory_results.iter().filter(|(.., p010)| *p010).map(|r| r.0.clone()).collect();
-    // Turned by RGA where every turn passed, in P010 too where RGA makes
-    // it for any clip (8-bit HDR goes there as well as 10-bit).
+    // Turned by RGA where every turn passed, in P010 too where RGA brings
+    // 10-bit HEVC to memory in it (a board whose HEVC MPP doesn't decode,
+    // or without the clip, still turns H.264; a P010 turn that fails in a
+    // job falls back to the CPU).
     let turned = |key: &str| {
         let tried: Vec<bool> = rga_turns_results.iter().filter(|(k, _)| *k == key).map(|(_, ok)| *ok).collect();
         !tried.is_empty() && tried.iter().all(|ok| *ok)
     };
-    let rga_turns = turned("h264") && (turned("hevc10") || rkmpp_p010.is_empty());
+    let rga_turns = turned("h264") && (turned("hevc10") || !rkmpp_p010.iter().any(|k| k == "hevc10"));
     GpuDetection {
         vulkan_decode: ok_keys(vulkan_results),
         vaapi_vulkan_decode: ok_keys(vaapi_vulkan_results),

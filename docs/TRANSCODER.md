@@ -1184,7 +1184,7 @@ the start-up test.
   route Bosh doesn't have yet.
 - **Turned pictures.** Where start-up tests pass (`rga_turns`: H.264 in
   NV12 and 10-bit HEVC in P010, by each of the three turns; P010 only
-  where RGA makes it for some clip), RGA turns a picture shown turned by a quarter or
+  where RGA brings 10-bit HEVC to memory in it), RGA turns a picture shown turned by a quarter or
   a half as it scales it (`vpp_rkrga=…:transpose=clock`, `cclock` or
   `reversal`, its size the frames' before they turn, then `setsar` telling
   the frames the source's pixel shape turned, at the output's size, as
@@ -1202,7 +1202,8 @@ the start-up test.
   for the next one. Whether the picture is mirrored is read again from the
   file for a job that converts it on such a board where RGA could turn it
   (a quarter or a half, a codec MPP brings to memory), a software encoder
-  standing in included.
+  standing in included; for a conversion, for any turned picture on such
+  a board.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
   for and those RGA brings to memory in 10 bits, 8-bit ones included
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
