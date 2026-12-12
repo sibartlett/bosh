@@ -336,7 +336,7 @@ fn unknown_chip_warning(cause: ChipHidden) -> String {
     let fix = match cause {
         // Docker's mask hides AppArmor's refusal too: naming both options
         // spares a host with AppArmor a second round.
-        ChipHidden::Masked | ChipHidden::Unknown => {
+        ChipHidden::Masked => {
             "The file is missing or empty, as where Docker hides it: give the container `security_opt: \
              systempaths=unconfined` (compose.rockchip.yaml; `--security-opt systempaths=unconfined` with docker \
              run), and `apparmor=unconfined` too on a host with AppArmor (compose.rockchip.apparmor.yaml)"

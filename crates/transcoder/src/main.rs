@@ -651,20 +651,15 @@ async fn run(args: Args) -> anyhow::Result<()> {
         license: "AGPL-3.0-only".into(),
         source: Some(SOURCE.into()),
         started_at_ms: util::now_ms(),
-        // Not FFmpeg's: this program's own (master playlists, segment edits,
-        // subtitle tracks copied into files of their own), and its seek
-        // previews.
+        // FFmpeg's, and the versions of its seek previews and probes.
         capabilities: transcoder_api::Capabilities {
             trickplay_version: trickplay::VERSION,
             trickplay_runs: runs,
-            trickplay_progress: true,
-            remote_inputs: true,
             probe_version: probe::VERSION,
-            audio_sample_rate: true,
-            ..own_capabilities(&ff.caps)
+            ..ff.caps.clone()
         },
         limits,
-        memory: Some(memory::MemoryStore::info(&memory)),
+        memory: memory::MemoryStore::info(&memory),
     };
     let state = Arc::new(http::AppState::new(
         jobs.clone(),
@@ -765,24 +760,6 @@ async fn shutdown_signal(exit_with_parent: bool) {
         _ = parent_gone => {}
         _ = ctrl_c => {}
         _ = terminate => {}
-    }
-}
-
-/// What the transcoder can do: FFmpeg's `caps`, and this program's own
-/// (master playlists, segment edits, subtitle tracks copied into files of
-/// their own, fMP4 segments cut from FFmpeg's output).
-pub(crate) fn own_capabilities(caps: &transcoder_api::Capabilities) -> transcoder_api::Capabilities {
-    transcoder_api::Capabilities {
-        hls_master_playlist: true,
-        subtitle_matroska: true,
-        subtitle_matroska_partial: true,
-        conversions: true,
-        conversions_mp4: true,
-        hls_variants: true,
-        live_bitrate: true,
-        live: true,
-        fmp4_segments: true,
-        ..caps.clone()
     }
 }
 

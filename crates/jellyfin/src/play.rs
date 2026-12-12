@@ -660,7 +660,7 @@ struct Showable {
     beside: bool,
     burn_text: bool,
     burn_pictures: bool,
-    /// fMP4 segments, as well as MPEG-TS ones.
+    /// fMP4 segments, as well as MPEG-TS ones: a transcoder runs.
     fmp4: bool,
     /// A stream at all, as the profile's limits allow: text named in its
     /// playlist.
@@ -681,7 +681,7 @@ fn showable(jellyfin: &Jellyfin, conversion: bool) -> Showable {
         burn_pictures: converts
             && caps.subtitle_burn_image
             && settings.picture_subtitles == playback::PictureSubtitles::Burn,
-        fmp4: caps.fmp4_segments,
+        fmp4: true,
         streams: conversion,
     }
 }

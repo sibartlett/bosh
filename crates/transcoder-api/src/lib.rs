@@ -185,17 +185,17 @@ pub struct MediaStream {
     /// How far the picture is turned to be shown, in degrees, as ffprobe
     /// reads the stream's display matrix (`rotation`, counterclockwise):
     /// phones record portrait video as landscape frames turned by 90 or
-    /// -90. Absent when not turned (and in older probes).
+    /// -90. Absent when not turned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rotation: Option<i64>,
     /// Whether the display matrix that turns the picture mirrors it as
     /// well, as some front cameras' do: its determinant is negative.
-    /// Absent when not turned, and in older probes.
+    /// Absent when not turned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirrored: Option<bool>,
     /// The shape of its pixels, as ffprobe gives it: `32:27` on an
-    /// anamorphic DVD, `1:1` for square ones. Absent in older probes, and
-    /// where ffprobe gives none.
+    /// anamorphic DVD, `1:1` for square ones. Absent where ffprobe gives
+    /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_aspect_ratio: Option<String>,
     /// Frames are stored out of order (B-frames). FFmpeg then seeks a little
@@ -204,8 +204,7 @@ pub struct MediaStream {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_b_frames: Option<bool>,
     /// The video carries CEA-608/708 closed captions in its frames, as
-    /// ffprobe finds them (`closed_captions`). Absent in older probes,
-    /// which say nothing either way.
+    /// ffprobe finds them (`closed_captions`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed_captions: Option<bool>,
     /// The frames are stored out of display order (B-frames), but the file
@@ -228,8 +227,8 @@ pub struct MediaStream {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dv_bl_compat: Option<i64>,
     /// Dolby Vision profile 7's enhancement layer: full (`fel`) or minimal
-    /// (`mel`). `None`: another profile, or not known (probed by an older
-    /// transcoder, or frames that couldn't be read).
+    /// (`mel`). `None`: another profile, or not known (frames that couldn't
+    /// be read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dv_el: Option<DolbyVisionLayer>,
     /// Dolby Vision found only in the frames (their RPUs): the file doesn't
@@ -237,24 +236,21 @@ pub struct MediaStream {
     /// muxers leave it out). A player given the file as it is decodes its
     /// base layer; a remux names it. The profile is the one the RPUs
     /// point to, the base layer's compatibility the one its transfer
-    /// says, and `dv_level` is unknown. Older probes took such a stream
-    /// for its base layer.
+    /// says, and `dv_level` is unknown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dv_unnamed: bool,
     /// HDR10+ dynamic metadata (SMPTE ST 2094-40) in the video's first
     /// frames, looked for in Dolby Vision and PQ (HDR10) streams. `true` on
     /// a Dolby Vision stream is Dolby Vision + HDR10+, which some Dolby
     /// Vision decoders fail on; on a PQ stream it comes with the dynamic
-    /// range `hdr10plus`. `None`: not looked for (other streams, or probed
-    /// by an older transcoder).
+    /// range `hdr10plus`. `None`: not looked for (other streams).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr10plus: Option<bool>,
     /// HDR10's static metadata (the mastering display's colors and
     /// brightness, SMPTE ST 2086) in the video's first frames, looked for
     /// in Dolby Vision and PQ streams. Quick Sync's scaler and VAAPI tone
     /// map by it: without it the first leaves the picture as it is and the
-    /// second refuses the frames. `None`: not looked for (other streams, or
-    /// probed by an older transcoder).
+    /// second refuses the frames. `None`: not looked for (other streams).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr10_metadata: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -485,12 +481,6 @@ pub enum HwAccel {
     /// Rockchip's video engines (RK3588, RK3568 and the like): MPP's
     /// decoders and encoders (`h264_rkmpp`), RGA's scaler (`scale_rkrga`).
     Rkmpp,
-    /// One this side doesn't know, from a newer server or transcoder: read
-    /// rather than refused, so that a transcoder updated before its server
-    /// still works with it (#306). Asked for, it's one this transcoder
-    /// hasn't: software encodes. Never sent.
-    #[serde(other)]
-    Unknown,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -504,9 +494,7 @@ pub enum Tonemapper {
     Zscale,
     /// Intel's GPU via Quick Sync's scaler (`vpp_qsv`), in place of
     /// libplacebo where the GPU falls behind: the transcoder's choice, never
-    /// one to ask for. Never sent: a job's status says it with
-    /// [`VideoPlan::tonemap_quick_sync`], which older servers ignore, where
-    /// this value would make its status unreadable to them.
+    /// one to ask for; a job's [`VideoPlan::tonemap`] says it.
     #[serde(rename = "vpp_qsv")]
     QuickSync,
 }
@@ -598,20 +586,17 @@ pub struct EncoderInfo {
     pub accel: HwAccel,
     /// An HEVC encoder that passed a 10-bit (Main 10) test encode too: what
     /// transcodes that keep HDR need.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub main10: bool,
     /// Quick Sync's encoder passed its test encodes in low-power mode
     /// (Intel's fixed-function encoder, VDEnc), Main 10 too for HEVC: jobs
     /// then encode that way, which leaves the GPU's shader cores to tone
     /// mapping and runs faster at the same picture quality.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub low_power: bool,
     /// The sizes it encodes frames within, width by height, where its
     /// start-up test found it stops short of what jobs make: Rockchip's
     /// encoders on RK3568 stop at 1080p, `[[1920, 1080], [1080, 1920]]`
     /// where it encodes portrait frames too. Empty: as large as jobs make
     /// (#306).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub max_sizes: Vec<(u32, u32)>,
     /// How many frames a hardware encoder shows a keyframe after it decodes
     /// it, with the options jobs give it: measured at start-up, as its
@@ -645,21 +630,17 @@ pub struct GpuPipeline {
     /// `hevc10-yuv422p10le`, `av1`, `vp9`, `mpeg2video`.
     pub codecs: Vec<String>,
     /// Those whose frames stay on the GPU in 10 bits too, into its HEVC
-    /// Main 10 encoder: transcodes that keep HDR. Quick Sync's only; older
-    /// transcoders tried none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// Main 10 encoder: transcodes that keep HDR. Quick Sync's only.
     pub main10: Vec<String>,
     /// Those whose frames its scaler brings to memory in 10 bits (P010),
     /// for the tone mapper: 8-bit ones too, for HDR stored in 8 bits.
     /// Rockchip's only, whose encoders take 8 bits: RGA3 (RK3588) makes
     /// P010, RGA2 (RK3568 and older) doesn't.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub p010: Vec<String>,
     /// Those whose frames its scaler brings to memory (NV12), for the
     /// CPU's filters and encoders, the chip's encoder among them, whether
     /// or not they also go straight into its encoder (`codecs`). Rockchip's
-    /// only; older transcoders tried none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// only.
     pub to_memory: Vec<String>,
 }
 
@@ -716,50 +697,40 @@ pub struct Capabilities {
     pub dolby_vision: bool,
     /// Codecs the GPU decodes straight into Vulkan memory, enabling a
     /// zero-copy decode → libplacebo tone mapping pipeline.
-    #[serde(default)]
     pub vulkan_decode: Vec<String>,
     /// `h264_vulkan` encodes libplacebo output without leaving the GPU.
-    #[serde(default)]
     pub vulkan_encode: bool,
     /// Zero-copy decode → scale → encode pipelines that passed a self-test,
     /// with the input codecs each one handles.
-    #[serde(default)]
     pub gpu_pipelines: Vec<GpuPipeline>,
     /// Quick Sync's scaler tone maps HDR10 that its decoder decoded to SDR
     /// ([`Tonemapper::QuickSync`]). A start-up test.
-    #[serde(default)]
     pub qsv_tonemap: bool,
     /// Quick Sync lays picture subtitles on frames its decoder decoded, on
     /// Windows. A start-up test.
-    #[serde(default)]
     pub qsv_overlay: bool,
     /// OpenCL tone maps Dolby Vision by its own metadata between FFmpeg's
     /// decoder on Direct3D 11 and Quick Sync's encoder, the frames never
     /// copied (Windows, with Pley's FFmpeg or jellyfin-ffmpeg): where Dolby
     /// Vision goes when libplacebo can't keep up. A start-up test, on a clip
     /// that carries the metadata.
-    #[serde(default)]
     pub qsv_opencl_dovi: bool,
     /// Rockchip's decoder reads Dolby Vision's metadata in 10-bit HEVC, as
     /// FFmpeg's own decoder does, and RGA brings it to memory with every
     /// frame: for OpenCL's tone mapper, which reads it. A start-up test, on
     /// a clip that carries the metadata.
-    #[serde(default)]
     pub rkmpp_dovi: bool,
     /// RGA turns Rockchip's decoded frames as it scales them, a picture
     /// shown turned (a phone's portrait video) staying on the chip.
     /// Start-up tests, by each of the three turns, in 8 bits and in 10
     /// where RGA makes P010.
-    #[serde(default)]
     pub rga_turns: bool,
     /// Tone mappers whose frames reach a VAAPI encoder (Linux): libplacebo
     /// on a Vulkan device and OpenCL on a device made from the VAAPI one,
     /// the frames uploaded back to it. A start-up test; zimg always does.
-    #[serde(default)]
     pub vaapi_tonemappers: Vec<Tonemapper>,
     /// [`Capabilities::vulkan_decode`] on the Vulkan device made from the
     /// VAAPI one, through libplacebo to a VAAPI encoder.
-    #[serde(default)]
     pub vaapi_vulkan_decode: Vec<String>,
     pub subtitle_burn_image: bool,
     pub subtitle_burn_text: bool,
@@ -767,155 +738,76 @@ pub struct Capabilities {
     pub readrate: bool,
     /// `-readrate_catchup` is supported: a throttled read that fell behind
     /// (a slow disk or share) catches up faster than real time.
-    #[serde(default)]
     pub readrate_catchup: bool,
     /// The `noise` bitstream filter takes a `drop` expression (FFmpeg 5.1):
     /// a process restarted partway through cuts the sound it copies, read
     /// apart from the video, with it. Without it, copied sound is read
     /// with the video.
-    #[serde(default)]
     pub noise_drop: bool,
     /// FFmpeg's `chromaprint` muxer is available: audio fingerprints for
     /// intro and credits detection (`POST /v1/fingerprint`).
-    #[serde(default)]
     pub chromaprint: bool,
-    /// Jobs have a multivariant playlist (`master.m3u8`) naming their
-    /// codecs, and remuxes do what [`VideoRequest::dolby_vision`] and
-    /// [`VideoRequest::strip_hdr10plus`] ask. Older transcoders lack both.
-    #[serde(default)]
-    pub hls_master_playlist: bool,
     /// Transcodes of HDR video can keep it, as HEVC Main 10 in HDR10 or HLG
-    /// ([`VideoRequest::dynamic_range`]): a 10-bit HEVC encoder works. Older
-    /// transcoders lack it and always tone-map to SDR.
-    #[serde(default)]
+    /// ([`VideoRequest::dynamic_range`]): a 10-bit HEVC encoder works.
     pub hdr_transcode: bool,
-    /// `POST /v1/subtitles/mks` copies a subtitle track into a Matroska file
-    /// of its own (picture subtitles players show next to an HLS stream).
-    /// Older transcoders lack it.
-    #[serde(default)]
-    pub subtitle_matroska: bool,
-    /// `POST /v1/subtitles/mks` takes [`SubtitleRequest::partial`]: it
-    /// answers within seconds with the Matroska copied so far, and
-    /// `X-Bosh-Complete: 0` until it is whole. Older transcoders answer only
-    /// once the whole track is copied.
-    #[serde(default)]
-    pub subtitle_matroska_partial: bool,
-    /// `POST /v1/conversions` makes a [`JobRequest`] into one Matroska file
-    /// (a download that plays where the original doesn't). Older
-    /// transcoders lack it.
-    #[serde(default)]
-    pub conversions: bool,
-    /// Conversions make MP4 files too ([`JobRequest::container`]). Older
-    /// transcoders make Matroska only.
-    #[serde(default)]
-    pub conversions_mp4: bool,
-    /// Jobs take lower renditions for adaptive bitrate
-    /// ([`JobRequest::variants`]). Older transcoders make one.
-    #[serde(default)]
-    pub hls_variants: bool,
-    /// A job's video bitrate changes as it is sent (`POST
-    /// /v1/jobs/{id}/bitrate`). Older transcoders keep the one asked for.
-    #[serde(default)]
-    pub live_bitrate: bool,
     /// libplacebo's speed on this computer's GPU, which sets each tone
     /// mapped transcode's [`TonemapQuality`]. Absent without libplacebo on
-    /// a GPU, and from older transcoders, which tone map at `High`.
-    #[serde(default)]
+    /// a GPU.
     pub tonemap_speed: Option<TonemapSpeed>,
     /// libplacebo runs on a CPU's Vulkan (Mesa's llvmpipe), where no GPU
     /// is: it tone maps at [`TonemapQuality::Fast`] there, which is several
     /// times faster than `High` and looks almost the same.
-    #[serde(default)]
     pub placebo_software: bool,
     /// libplacebo takes `shader_cache` (FFmpeg 8 and later): compiled
     /// shaders are kept on disk, so tone mapping starts sooner.
-    #[serde(default)]
     pub placebo_shader_cache: bool,
     /// libplacebo takes `fallback_peak` (Pley's FFmpeg): HDR10 without its
     /// metadata is tone mapped from that peak rather than PQ's 10000 cd/m².
-    #[serde(default)]
     pub placebo_fallback_peak: bool,
     /// `tonemap_opencl` has BT.2390's curve (jellyfin-ffmpeg's and Pley's
     /// FFmpeg): it then tone maps by the stream's own metadata and applies
     /// Dolby Vision's reshaping, and is given that curve.
-    #[serde(default)]
     pub opencl_bt2390: bool,
     /// AMF encoders get frames FFmpeg uploaded to the AMD GPU (Direct3D 11)
     /// rather than frames in system memory, which AMF copies over itself
     /// several times slower (Windows).
-    #[serde(default)]
     pub amf_upload: bool,
     /// FFmpeg has RGA's scaler (`scale_rkrga`), which Rockchip's decoder
-    /// sends every frame through: without it, MPP decodes nothing. Older
-    /// transcoders lack it (false).
-    #[serde(default)]
+    /// sends every frame through: without it, MPP decodes nothing.
     pub scale_rkrga: bool,
     /// FFmpeg has the `h264_metadata` bitstream filter, which writes the
     /// color primaries `h264_amf` leaves unsaid, and the sample aspect ratio
     /// `h264_rkmpp` does (where that encoder works, only if the filter
     /// rewrote its stream in a start-up test).
-    #[serde(default)]
     pub h264_metadata: bool,
     /// FFmpeg has the `hevc_metadata` bitstream filter, which writes the
     /// sample aspect ratio `hevc_rkmpp` leaves unsaid (where that encoder
     /// works, only if the filter rewrote its stream in a start-up test).
-    #[serde(default)]
     pub hevc_metadata: bool,
     /// Rockchip's video engines are here, but their library (MPP) can't
     /// read the device tree it tells the chip by: a container that hides it
     /// (Docker, without `systempaths=unconfined`), or one whose AppArmor
     /// profile refuses reading it (Docker's, without `apparmor=unconfined`).
     /// MPP then takes the chip for one with H.264 and none of HEVC, VP9 or
-    /// AV1: said where `hevc_rkmpp` failed its test. Older transcoders lack
-    /// it (false).
-    #[serde(default)]
+    /// AV1: said where `hevc_rkmpp` failed its test.
     pub rockchip_chip_unknown: bool,
     /// Where [`Capabilities::rockchip_chip_unknown`], what hides the device
     /// tree from MPP, as found at the transcoder's start: each has its own
-    /// fix. Older transcoders lack it.
+    /// fix.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rockchip_chip_hidden: Option<ChipHidden>,
-    /// Live channels: an MPEG-TS stream sent in as it comes made into a
-    /// live HLS stream (`/v1/live`). Older transcoders lack it.
-    #[serde(default)]
-    pub live: bool,
-    /// Jobs make fragmented MP4 segments (`init.mp4` and `{n}.m4s`) when
-    /// [`JobRequest::segment_format`] asks for them, except jobs without
-    /// video, which stay MPEG-TS ([`JobCreated::segment_format`] says which).
-    /// Older transcoders make MPEG-TS only.
-    #[serde(default)]
-    pub fmp4_segments: bool,
     /// The version of the seek previews this transcoder makes
-    /// ([`TrickplayInfo::version`]). Older transcoders lack it (0).
-    #[serde(default)]
+    /// ([`TrickplayInfo::version`]).
     pub trickplay_version: u32,
     /// Seek-preview sets it makes at once (`POST /v1/trickplay`): a client
-    /// sends no more, and further requests wait their turn. With it, a set's
-    /// time limit grows with its file, and a set paused through a long
-    /// transcode keeps its work. Older transcoders lack it (0): they make one
-    /// at a time, and give a set up after an hour.
-    #[serde(default)]
+    /// sends no more, and further requests wait their turn. A set's time
+    /// limit grows with its file, and a set paused through a long transcode
+    /// keeps its work.
     pub trickplay_runs: u32,
-    /// `GET /v1/trickplay/progress` says how far each set being made has
-    /// got ([`TrickplayProgress`]). Older transcoders lack it.
-    #[serde(default)]
-    pub trickplay_progress: bool,
-    /// Probes, jobs, conversions and subtitle tracks take an `http://`
-    /// address in place of a file's path: media the caller relays from
-    /// elsewhere (what a `.strm` file names).
-    #[serde(default)]
-    pub remote_inputs: bool,
     /// The version of what `POST /v1/probe` reads: a transcoder that reads
     /// more of a file (HDR10+ in the frames, Dolby Vision's layers) has a
     /// higher one, and the server probes again what an older one probed.
-    /// Older transcoders lack it (0).
-    #[serde(default)]
     pub probe_version: u32,
-    /// Jobs convert sound at [`AudioRequest::sample_rate`]. Older
-    /// transcoders ignore the field: their converted sound keeps the
-    /// source's rate where it's 44.1 or 48 kHz.
-    #[serde(default)]
-    pub audio_sample_rate: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -941,10 +833,8 @@ pub struct TranscoderInfo {
     pub capabilities: Capabilities,
     pub limits: Limits,
     /// Whether jobs' segments can be kept in memory
-    /// ([`TranscodeOptions::in_memory`]). `None` from older transcoders,
-    /// which keep them on disk.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<MemoryInfo>,
+    /// ([`TranscodeOptions::in_memory`]).
+    pub memory: MemoryInfo,
 }
 
 /// Where a transcoder can keep jobs' segments in memory: a folder in RAM
@@ -999,10 +889,9 @@ pub struct TranscoderStatus {
     #[serde(default)]
     pub background_paused: u32,
     /// Seek-preview sets being made now, paused ones included.
-    #[serde(default)]
     pub trickplay_running: u32,
     /// How busy its computer's processors are and the memory it has, where
-    /// it can tell. Absent from older transcoders.
+    /// it can tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load: Option<Load>,
     pub counters: Counters,
@@ -1264,10 +1153,6 @@ pub enum ChipHidden {
     /// The file is there and SELinux refuses reading it: the container's
     /// label doesn't reach it.
     Selinux,
-    /// A cause from a later transcoder, which this side doesn't know:
-    /// never sent.
-    #[serde(other)]
-    Unknown,
 }
 
 /// The dynamic range of a transcode of HDR video.
@@ -1399,8 +1284,6 @@ pub struct AudioRequest {
     /// The sample rate when transcoding, in Hz: 8 000 to 96 000 for AAC;
     /// 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none
     /// (default: the source's where it's 44.1 or 48 kHz, else 48 kHz).
-    /// Only where [`Capabilities::audio_sample_rate`]: older transcoders
-    /// ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample_rate: Option<u32>,
 }
@@ -1508,10 +1391,8 @@ pub struct JobRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<VariantRequest>,
     /// How the segments are packaged: MPEG-TS (`{n}.ts`), or fragmented MP4
-    /// (`init.mp4` and `{n}.m4s`) where the transcoder has
-    /// [`Capabilities::fmp4_segments`]. Older transcoders ignore it and make
-    /// MPEG-TS; [`JobCreated::segment_format`] says what the job makes.
-    #[serde(default, skip_serializing_if = "SegmentFormat::is_ts")]
+    /// (`init.mp4` and `{n}.m4s`); [`JobCreated::segment_format`] says what
+    /// the job makes.
     pub segment_format: SegmentFormat,
 }
 
@@ -1588,7 +1469,7 @@ pub struct VideoPlan {
     pub height_out: Option<i64>,
     pub dynamic_range_in: DynamicRange,
     /// What a transcode comes out as: SDR (tone-mapped, or SDR already),
-    /// HDR10 or HLG. `None` for remuxes (and from older transcoders).
+    /// HDR10 or HLG. `None` for remuxes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic_range_out: Option<DynamicRange>,
     pub dv_profile: Option<i64>,
@@ -1596,10 +1477,6 @@ pub struct VideoPlan {
     #[serde(default)]
     pub dv_bl_compat: Option<i64>,
     pub tonemap: Option<Tonemapper>,
-    /// Quick Sync's scaler tone maps in libplacebo's place
-    /// ([`Tonemapper::QuickSync`]); `tonemap` is then `None`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub tonemap_quick_sync: bool,
     /// What libplacebo does of its work (`tonemap` libplacebo only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tonemap_quality: Option<TonemapQuality>,
@@ -1661,8 +1538,7 @@ pub struct JobCreated {
     #[serde(default)]
     pub variants: u32,
     /// How its segments are packaged: fragmented MP4 only when asked for
-    /// and the job has video. Older transcoders make MPEG-TS.
-    #[serde(default)]
+    /// and the job has video.
     pub segment_format: SegmentFormat,
 }
 
@@ -1863,8 +1739,7 @@ fn is_zero(n: &u64) -> bool {
 /// Header of a `partial` subtitles answer: `1` when the track is complete.
 pub const SUBTITLES_COMPLETE_HEADER: &str = "x-bosh-complete";
 /// Header of a `partial` subtitles answer to a request with `after`: the
-/// bytes left out, as asked. A transcoder older than `after` leaves it out,
-/// and sends the whole text.
+/// bytes left out, as asked.
 pub const SUBTITLES_AFTER_HEADER: &str = "x-bosh-after";
 
 /// `POST /v1/keyframes` → `202` (index is built in the background so later
@@ -1878,7 +1753,7 @@ pub struct KeyframesRequest {
 /// direct play) is starting, so its background work (seek previews,
 /// fingerprints, key frames, keyframe scans, probes) waits, and its FFmpeg
 /// runs under way pause, for `ms` (a minute at most). Its own jobs' starts
-/// hold it without asking. Transcoders before this answer `404`.
+/// hold it without asking.
 /// `POST /v1/jobs/{id}/bitrate` → [`BitrateChanged`]: the job's video, a
 /// conversion, goes on at `max_bitrate_kbps` from the segments its player
 /// hasn't fetched yet, the same size and layout.
@@ -1985,7 +1860,7 @@ pub struct FramesRequest {
     /// How much video to look at; the end of the file may stop it earlier.
     pub duration_ms: i64,
     /// Subtitles whose cues to report over the same part of the file
-    /// ([`Frames::cues`]), for when people speak. Older transcoders ignore it.
+    /// ([`Frames::cues`]), for when people speak.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitles: Option<CuesSource>,
 }
@@ -2070,9 +1945,7 @@ pub struct TrickplayInfo {
     pub sheets: u32,
     /// How the sheets were made: a transcoder making them otherwise (their
     /// quality, size or spacing) has a higher one
-    /// ([`Capabilities::trickplay_version`]). Sets made by older transcoders
-    /// lack it (0).
-    #[serde(default)]
+    /// ([`Capabilities::trickplay_version`]).
     pub version: u32,
 }
 
@@ -2098,37 +1971,13 @@ pub struct ErrorBody {
 mod tests {
     use super::*;
 
-    /// A cause a later transcoder sends is read rather than refused, so its
-    /// server still shows the chip (#306).
-    #[test]
-    fn a_chip_cause_from_a_later_transcoder_is_read_as_unknown() {
-        assert_eq!(serde_json::from_str::<ChipHidden>("\"seccomp\"").unwrap(), ChipHidden::Unknown);
-        assert_eq!(serde_json::from_str::<ChipHidden>("\"selinux\"").unwrap(), ChipHidden::Selinux);
-    }
-
-    /// An acceleration added after this side was built is read, not
-    /// refused: a transcoder newer than its server still says what it has
-    /// (#306).
-    #[test]
-    fn accelerations_unknown_here_are_read() {
-        assert_eq!(serde_json::from_str::<HwAccel>(r#""tpu""#).unwrap(), HwAccel::Unknown);
-        let encoder: EncoderInfo =
-            serde_json::from_str(r#"{"name":"h264_tpu","codec":"h264","hardware":true,"accel":"tpu"}"#).unwrap();
-        assert_eq!((encoder.accel, encoder.hardware), (HwAccel::Unknown, true));
-        let live: LiveRequest = serde_json::from_str(r#"{"hwaccel":"tpu"}"#).unwrap();
-        assert_eq!(live.hwaccel, HwAccel::Unknown);
-        // The ones known stay as they are.
-        assert_eq!(serde_json::from_str::<HwAccel>(r#""auto""#).unwrap(), HwAccel::Auto);
-        assert_eq!(serde_json::from_str::<HwAccel>(r#""none""#).unwrap(), HwAccel::None);
-    }
-
     /// An encoder's sizes, as they were tested; none said, any size.
     #[test]
     fn encoders_fit_frames_within_their_sizes() {
-        let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","max_sizes":[[1920,1080]]}"#;
+        let json = r#"{"name":"h264_rkmpp","codec":"h264","hardware":true,"accel":"rkmpp","main10":false,
+                       "low_power":false,"max_sizes":[[1920,1080]]}"#;
         let rk3568: EncoderInfo = serde_json::from_str(json).unwrap();
         assert_eq!(rk3568.max_sizes, [(1920, 1080)]);
-        assert_eq!(serde_json::to_string(&rk3568).unwrap(), json);
         assert!(rk3568.fits(1920, 1080) && rk3568.fits(1080, 1080) && rk3568.fits(1280, 720));
         assert!(!rk3568.fits(3840, 2160) && !rk3568.fits(2048, 1080) && !rk3568.fits(1920, 1200));
         assert!(!rk3568.fits(1080, 1920), "portrait wasn't tested");
@@ -2137,7 +1986,6 @@ mod tests {
         assert_eq!(both.sizes().as_deref(), Some("1920×1080 or 1080×1920"));
         let rk3588 = EncoderInfo { max_sizes: Vec::new(), ..rk3568 };
         assert!(rk3588.fits(7680, 4320) && rk3588.sizes().is_none());
-        assert!(!serde_json::to_string(&rk3588).unwrap().contains("max_sizes"), "older servers read it as before");
     }
 
     #[test]
@@ -2159,7 +2007,8 @@ mod tests {
     #[test]
     fn job_request_defaults_are_lenient() {
         let req: JobRequest =
-            serde_json::from_str(r#"{"input":"/m/a.mkv","video":{},"audio":{"mode":"copy"}}"#).unwrap();
+            serde_json::from_str(r#"{"input":"/m/a.mkv","video":{},"audio":{"mode":"copy"},"segment_format":"ts"}"#)
+                .unwrap();
         assert_eq!(req.video.as_ref().unwrap().mode, VideoMode::Transcode);
         let audio = req.audio.unwrap();
         assert_eq!((audio.mode, audio.codec), (AudioMode::Copy, AudioCodec::Aac), "AAC unless asked");
@@ -2180,17 +2029,6 @@ mod tests {
         let video: VideoRequest = serde_json::from_str(r#"{"codec":"hevc","dynamic_range":"hdr10"}"#).unwrap();
         assert_eq!((video.codec, video.dynamic_range), (VideoCodec::Hevc, OutputRange::Hdr10));
         assert_eq!(OutputRange::Hlg.dynamic_range(), DynamicRange::Hlg);
-        // Encoders and capabilities from older transcoders.
-        let enc: EncoderInfo =
-            serde_json::from_str(r#"{"name":"hevc_nvenc","codec":"hevc","hardware":true,"accel":"nvenc"}"#).unwrap();
-        assert!(!enc.main10);
-        let caps: Capabilities = serde_json::from_str(
-            r#"{"ffmpeg_available":true,"ffprobe_available":true,"ffmpeg_path":"","ffprobe_path":"",
-                "ffmpeg_version":null,"encoders":[],"hwaccels":[],"tonemappers":[],"dolby_vision":false,
-                "subtitle_burn_image":false,"subtitle_burn_text":false,"readrate":false}"#,
-        )
-        .unwrap();
-        assert!(!caps.hdr_transcode && !caps.subtitle_matroska && !caps.audio_sample_rate);
     }
 
     #[test]
@@ -2236,33 +2074,13 @@ mod tests {
         assert_eq!(vp9.decode_key(), "vp9");
         let h264 = MediaStream { codec: "h264".into(), ..stream(Some("High"), DynamicRange::DolbyVision, None) };
         assert_eq!(h264.decode_key(), "h264");
-        // Pipelines from older transcoders tried nothing in 10 bits.
-        let p: GpuPipeline = serde_json::from_str(r#"{"accel":"qsv","codecs":["hevc10"]}"#).unwrap();
-        assert!(p.main10.is_empty());
-        assert!(!serde_json::to_string(&p).unwrap().contains("main10"));
     }
 
     #[test]
     fn segment_formats_are_ts_unless_asked_and_known() {
-        // Requests from older servers, and answers from older transcoders.
-        let req: JobRequest = serde_json::from_str(r#"{"input":"/m/a.mkv"}"#).unwrap();
-        assert_eq!(req.segment_format, SegmentFormat::Ts);
-        let created: JobCreated = serde_json::from_str(
-            r#"{"id":"j","duration_ms":1,"segment_seconds":4.0,"segment_count":1,"video":null,"audio":null,
-                "warnings":[]}"#,
-        )
-        .unwrap();
-        assert_eq!(created.segment_format, SegmentFormat::Ts);
-        let caps: Capabilities = serde_json::from_str(
-            r#"{"ffmpeg_available":true,"ffprobe_available":true,"ffmpeg_path":"","ffprobe_path":"",
-                "ffmpeg_version":null,"encoders":[],"hwaccels":[],"tonemappers":[],"dolby_vision":false,
-                "subtitle_burn_image":false,"subtitle_burn_text":false,"readrate":false}"#,
-        )
-        .unwrap();
-        assert!(!caps.fmp4_segments);
-        // A request for MPEG-TS reads to an older transcoder as it always did.
+        assert_eq!(JobRequest::default().segment_format, SegmentFormat::Ts);
         let ts = serde_json::to_value(JobRequest { input: "/m/a.mkv".into(), ..Default::default() }).unwrap();
-        assert!(ts.get("segment_format").is_none(), "{ts}");
+        assert_eq!(ts["segment_format"], "ts");
         let fmp4 = JobRequest { segment_format: SegmentFormat::Fmp4, ..Default::default() };
         assert_eq!(serde_json::to_value(&fmp4).unwrap()["segment_format"], "fmp4");
         assert_eq!((SegmentFormat::Ts.extension(), SegmentFormat::Fmp4.extension()), ("ts", "m4s"));
@@ -2381,36 +2199,12 @@ mod tests {
     }
 
     #[test]
-    fn older_transcoders_and_servers_read_each_others_previews_and_load() {
-        // An older transcoder: one set at a time, nothing said of its load.
-        let caps: Capabilities = serde_json::from_str(
-            r#"{"ffmpeg_available":true,"ffprobe_available":true,"ffmpeg_path":"","ffprobe_path":"",
-                "ffmpeg_version":null,"encoders":[],"hwaccels":[],"tonemappers":[],"dolby_vision":false,
-                "subtitle_burn_image":false,"subtitle_burn_text":false,"readrate":false,"trickplay_version":1}"#,
-        )
-        .unwrap();
-        assert_eq!(caps.trickplay_runs, 0);
-        assert_eq!(caps.probe_version, 0);
-        let old = r#"{"version":"0.1.0","uptime_secs":5,"ffmpeg_version":null,"max_jobs":8,"running_processes":0,
-            "hw_processes":0,"max_hw_jobs":2,"work_dir_bytes":0,"counters":{"jobs_created":0,"jobs_failed":0,
-            "processes_started":0,"process_failures":0,"segments_produced":0,"segments_served":0,"bytes_served":0,
-            "probes":0,"probe_failures":0,"probe_ms_total":0,"thumbnails":0,"subtitle_extractions":0,
-            "keyframe_scans":0},"jobs":[]}"#;
-        let status: TranscoderStatus = serde_json::from_str(old).unwrap();
-        assert_eq!((status.trickplay_running, status.load), (0, None));
+    fn a_status_leaves_out_what_it_cant_measure() {
         // What it can't measure is left out, and read back as unknown.
         let load = Load { cores: 2.0, ..Default::default() };
         assert_eq!(serde_json::to_string(&load).unwrap(), r#"{"cores":2.0}"#);
         let status = TranscoderStatus { trickplay_running: 3, load: Some(load), ..Default::default() };
         let json = serde_json::to_string(&status).unwrap();
         assert_eq!(serde_json::from_str::<TranscoderStatus>(&json).unwrap(), status);
-        // An older server, which knows neither, reads a new status.
-        #[derive(Deserialize)]
-        struct Before {
-            running_processes: u32,
-            background_paused: u32,
-        }
-        let before: Before = serde_json::from_str(&json).unwrap();
-        assert_eq!((before.running_processes, before.background_paused), (0, 0));
     }
 }

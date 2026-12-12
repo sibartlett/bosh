@@ -950,7 +950,7 @@ impl Previews {
                         return Ok(Outcome::Stopped);
                     }
                     looks += 1;
-                    if transcoder.trickplay_progress_known() && looks.is_multiple_of(PROGRESS_LOOKS) {
+                    if looks.is_multiple_of(PROGRESS_LOOKS) {
                         self.look_how_far(transcoder, file.id, input).await;
                     }
                 }

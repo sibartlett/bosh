@@ -186,7 +186,8 @@ impl Reason {
 pub struct Converter {
     /// It encodes HEVC in hardware: converted video may be HEVC.
     pub hevc_hardware: bool,
-    /// It makes fragmented MP4 segments.
+    /// It makes fragmented MP4 segments: every transcoder does, none
+    /// without one.
     pub fmp4_segments: bool,
     /// Its hardware HEVC encoder makes Main 10, and it keeps HDR in
     /// transcodes.
@@ -197,9 +198,6 @@ pub struct Converter {
     pub burn_text: bool,
     /// It reads text subtitles out as WebVTT: one is running.
     pub text_subtitles: bool,
-    /// It ignores the sample rate asked for, keeping the source's where it's
-    /// 44.1 or 48 kHz: a transcoder older than `audio_sample_rate`.
-    pub ignores_sample_rate: bool,
 }
 
 /// What a decision is made from.
@@ -1783,7 +1781,6 @@ mod tests {
                 text_subtitles: true,
                 hevc_hardware: true,
                 hdr_hevc: true,
-                ignores_sample_rate: false,
             },
             quality: None,
             subtitles: wanted,
