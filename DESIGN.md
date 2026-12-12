@@ -13,6 +13,11 @@ Offline, Live TV, and Devices. On phones, Offline shows a season in
 offline Downloads. On wider screens it pairs that view with the laptop’s
 Other devices list. The tour’s sticky screenshots start at 900px wide
 when the viewport is at least 660px tall.
+After the tour, Why I’m building Bosh is a first-person note about the
+household experience. Five design principles follow it. They cover the web
+app, family use, compatibility with Jellyfin apps, low resource use, and
+thoughtful defaults.
+The headings sit beside the text on wide screens and above it on phones.
 The public [Features page](site/src/pages/features.astro) keeps that palette
 and type. Its chapter links sit beside the lede on wide screens and below
 it on phones, with a Profiles and age limits link to the household section.

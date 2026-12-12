@@ -226,6 +226,7 @@ h1 span {
   min-width: 0;
 }
 .chapter h2,
+.why-bosh h2,
 .setup h2 {
   font-size: clamp(2.55rem, 4.1vw, 4.2rem);
 }
@@ -332,6 +333,58 @@ h1 span {
   }
 }
 
+.why-bosh {
+  background: #1f3428;
+  padding-block: clamp(40px, 6.25vw, 92px);
+}
+.why-bosh h2 {
+  text-wrap: balance;
+}
+.why-bosh-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.76fr) minmax(0, 1.24fr);
+  align-items: start;
+  gap: clamp(18px, 5vw, 74px);
+}
+.why-bosh-note {
+  max-width: 66ch;
+  color: var(--text);
+  font-size: clamp(1.03rem, 1.5vw, 1.2rem);
+}
+.why-bosh-note p + p {
+  margin-top: 16px;
+}
+.why-bosh-principles {
+  margin-top: clamp(26px, 4vw, 56px);
+  border-top: 1px solid #57715b;
+  padding-top: clamp(26px, 4vw, 56px);
+}
+.why-bosh-principles h3 {
+  margin: 0;
+  font-size: clamp(1.6rem, 3vw, 2.65rem);
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+}
+.why-bosh-principles dl {
+  margin: 0;
+}
+.why-bosh-principles dl div {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+  gap: 6px clamp(14px, 2vw, 28px);
+}
+.why-bosh-principles dl div + div {
+  margin-top: 13px;
+  border-top: 1px solid #57715b;
+  padding-top: 13px;
+}
+.why-bosh-principles dt {
+  font-weight: 760;
+}
+.why-bosh-principles dd {
+  margin: 0;
+  color: var(--muted);
+}
 .setup {
   background: var(--paper);
   color: var(--ink);
@@ -395,7 +448,8 @@ h1 span {
 }
 
 @media (max-width: 750px) {
-  .hero-lead {
+  .hero-lead,
+  .why-bosh-row {
     grid-template-columns: 1fr;
   }
   h1 {
@@ -412,6 +466,9 @@ h1 span {
   }
 }
 @media (max-width: 560px) {
+  .why-bosh-principles dl div {
+    grid-template-columns: 1fr;
+  }
   .foot-links {
     grid-template-columns: 1fr auto;
     padding-block: 9px 18px;
