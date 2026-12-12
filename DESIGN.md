@@ -17,7 +17,9 @@ Offline, Live TV, and Devices. On phones, Offline shows a season in
 offline Downloads. On wider screens it pairs that view with the laptop’s
 Other devices list. The tour’s sticky screenshots start at 900px wide
 when the viewport is at least 660px tall.
-After the tour, Why I’m building Bosh is a first-person note about the
+After the tour, Your library, your rules covers hosting, local accounts,
+telemetry, and the open source license in three columns that stack on phones.
+Why I’m building Bosh follows with a first-person note about the
 household experience. Five design principles follow it. They cover the web
 app, family use, compatibility with Jellyfin apps, low resource use, and
 thoughtful defaults.
@@ -30,6 +32,8 @@ the Live TV guide with a recording marked, and Maya’s birthday-based age limit
 The Plex migration section has its own green
 band. The homepage's Take the tour stays on the homepage. The header's Features
 link opens the full overview. See the [marketing mockup](mockups/marketing/features.webp).
+The Plex migration guide connects three steps horizontally on wide screens
+and vertically on phones. It explains that Plex keeps working during the move.
 The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
 Its green introduction defines the two statuses. A topic index stays beside
 the tables on wide screens and opens from Jump to a topic on phones. Every row keeps
