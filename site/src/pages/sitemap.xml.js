@@ -7,6 +7,7 @@ const unshipped = ["**/*.test.*", "**/testing.*", "**/testSetup.*", "**/*.md", "
 );
 const siteSources = [
   "site/src/layouts",
+  "site/src/components",
   "site/src/styles/site.css",
   "site/public/assets",
   "site/public/favicon.ico",

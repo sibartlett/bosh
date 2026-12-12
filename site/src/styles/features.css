@@ -140,7 +140,7 @@
   margin-top: 12px;
 }
 .feature-migration {
-  --feature-rule: #6e7c56;
+  --rule: #6e7c56;
   background: var(--green);
   color: var(--ink);
 }

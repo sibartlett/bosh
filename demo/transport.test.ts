@@ -233,6 +233,19 @@ test("Maya's birthday limits browsing and playback without exposing the birthday
   }
 });
 
+test("a Play on the same device keeps Up next and says so once", async () => {
+  const fetch = transport();
+  const send = (path: string, body: object) => fetch(url(path), { method: "POST", body: JSON.stringify(body) });
+  const play = async (body: object) => (await send("/play", { device: "laptop", ...body })).json();
+  const first = await play({ work: "sintel" });
+  await send(`/playback/${first.session}/queue`, { works: ["charge", "spring"] });
+  const second = await play({ work: "coffee-run" });
+  expect(second.queue_kept).toBe(2);
+  const queue = await (await fetch(url(`/playback/${second.session}/queue`))).json();
+  expect(queue.next.map(({ work }) => work)).toEqual(["charge", "spring"]);
+  expect((await play({ work: "wing-it", device: "tv" })).queue_kept).toBeUndefined();
+});
+
 test("Alex can change Maya's age limit, which immediately changes what Maya can browse and play", async () => {
   const fetch = transport(createDemoClock());
   const get = async (path: string) => (await fetch(url(path))).json();

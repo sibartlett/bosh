@@ -71,6 +71,8 @@ export function demoRecordings(
     scheduled.sort((a, b) => a.start - b.start);
   };
   const missing = () => notFound("There’s nothing here.");
+  // An airing that has started records now.
+  const live = (r: Recording): Recording => (r.start <= Date.now() ? { ...r, state: "recording" } : r);
 
   return async (request: Request, url: URL, profile: string): Promise<Response | undefined> => {
     const match = /^\/api\/v1\/live\/(schedule|recordings|rules)(?:\/([^/]+)(\/restore)?)?$/.exec(url.pathname);
@@ -90,10 +92,10 @@ export function demoRecordings(
         return found ? json(ruleView(found)) : missing();
       }
       if (id && kind === "recordings") {
-        const found = owns ? [...scheduled, ...recorded].find((r) => r.id === id) : undefined;
+        const found = owns ? [...scheduled.map(live), ...recorded].find((r) => r.id === id) : undefined;
         return found ? json(found) : missing();
       }
-      if (kind === "schedule") return json({ items: owns ? scheduled : [] });
+      if (kind === "schedule") return json({ items: owns ? scheduled.map(live) : [] });
       if (kind === "rules") return json({ items: owns ? [...rules.values()].map(ruleView) : [] });
       const items = owns && !url.searchParams.has("after") ? recorded : [];
       return json({ items, total: owns ? recorded.length : 0 });

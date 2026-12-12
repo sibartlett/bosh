@@ -14,7 +14,7 @@ import { demoRecordings } from "./recordings";
 import { createPlaylist, playlistPath, playlistRequest, playlistsOf, visibleEntries } from "./playlists";
 import { changeQueue, queuePath, queueView, type DemoQueue } from "./queue";
 import { badRequest, json } from "./respond";
-import { load, save, selectedProfile, selectProfile } from "./state";
+import { load, loadAgeLimit, save, saveAgeLimit, selectedProfile, selectProfile } from "./state";
 
 type Schema = components["schemas"];
 const unavailable = () =>
@@ -90,7 +90,7 @@ export function createTransport(
   clock: DemoClock = loadDemoClock(),
 ): typeof fetch {
   const { householdProfile, householdRead, signedIn, changeProfile, anyProfile, downloads, ageOfProfile, changeAge } =
-    createHousehold(clock, load, (id, ageLimit) => save({ ...load(id), ageLimit }, id));
+    createHousehold(clock, load, { load: loadAgeLimit, keep: saveAgeLimit });
   let profile = householdProfile(selectedProfile())?.id ?? ownerId;
   // The number of each page's last choice that set the theme, the font set and the text size, by profile and page.
   const choiceOrders = new Map<string, { theme: number; fonts: number; size: number }>();
@@ -109,6 +109,8 @@ export function createTransport(
   const recording = demoRecordings(clock.startedAt, live.programs, assets["llama-drama"]?.duration ?? 0);
   const logs = demoLogs(clock.startedAt);
   const sessions = new Map<string, DemoQueue>();
+  // Each device's latest session: a Play on it keeps that queue's Up next, as the server does.
+  const deviceSessions = new Map<string, string>();
   const entry = (id: string, key = id): Schema["EntryAnswer"] => {
     const film = data.filmById(id)!;
     return {
@@ -156,11 +158,12 @@ export function createTransport(
 
   function playbackQueue(
     session: string,
-    body: Pick<Schema["PlayBody"], "work" | "from" | "replaces" | "queue_from" | "entry">,
+    body: Pick<Schema["PlayBody"], "work" | "from" | "replaces" | "queue_from" | "entry"> & { device?: string },
   ): DemoQueue {
     const previous = sessions.get(body.replaces ?? body.queue_from ?? "");
+    const earlier = previous ?? sessions.get(deviceSessions.get(body.device ?? "") ?? "");
     let source = previous ? previous.source : sourceOf(body.from, body.work);
-    let next = previous?.next ?? [];
+    let next = earlier?.next ?? [];
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
     if (chosen >= 0) next = next.filter((_, index) => index !== chosen);
     else if (source && body.entry) {
@@ -175,7 +178,7 @@ export function createTransport(
       now: entry(body.work),
       next: [...next],
       source,
-      version: previous?.version ?? 0,
+      version: earlier?.version ?? 0,
     };
   }
   const watchedNow = (id: string) => state.watch[id]?.watched ?? false;
@@ -395,7 +398,6 @@ export function createTransport(
           appearance: undefined,
           autoplay: undefined,
           playlists: undefined,
-          ageLimit: undefined,
         },
         load(profile),
       );
@@ -562,7 +564,12 @@ export function createTransport(
       const film = data.filmById(body.work);
       if (!film) return missing();
       const session = newUuid();
-      sessions.set(session, playbackQueue(session, body));
+      const queue = playbackQueue(session, body);
+      // Up next picked up from the device's queue, for the player to say so once.
+      const kept =
+        !body.replaces && !body.queue_from && !body.entry && queue.next.length ? queue.next.length : undefined;
+      sessions.set(session, queue);
+      deviceSessions.set(body.device, session);
       const shown = assets[film.id]?.previews;
       run.count = body.autoplayed ? run.count + 1 : film.id === run.work ? run.count : 0;
       run.work = film.id;
@@ -579,6 +586,7 @@ export function createTransport(
         adaptive: false,
         original_only: true,
         reasons: [],
+        queue_kept: kept,
         subtitles: null,
         subtitle_tracks: [],
         parts: [],

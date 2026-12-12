@@ -83,17 +83,21 @@ export function ageAllowsLive(age: number | null) {
 type Chosen = {
   appearance?: Partial<Schema["AppearanceView"]>;
   autoplay?: boolean;
-  ageLimit?: AgeLimit | null;
 };
 
 export function createHousehold(
   clock: DemoClock,
   chosen: (id: string) => Chosen,
-  keepAge: (id: string, limit: AgeLimit | null) => void,
+  ages: { load: (id: string) => unknown; keep: (id: string, limit: AgeLimit | null) => void },
 ) {
-  const loaded = chosen(childId).ageLimit;
-  let childLimit = loaded !== undefined && validAge(loaded, currentMonth()) ? loaded : clock.birthday;
-  const ageOfProfile = (id: string, now = currentMonth()) => profileAge(id, childLimit, now);
+  // Read each time, as another tab can have changed it; the last one set here when storage is unavailable.
+  let setHere: AgeLimit | null | undefined;
+  const childLimit = () => {
+    const stored = ages.load(childId);
+    const kept = stored === undefined ? setHere : stored;
+    return kept !== undefined && validAge(kept, currentMonth()) ? kept : clock.birthday;
+  };
+  const ageOfProfile = (id: string, now = currentMonth()) => profileAge(id, childLimit(), now);
   const timeFrom = relativeTime(clock.startedAt);
   const created = timeFrom(-48 * day);
 
@@ -266,7 +270,7 @@ export function createHousehold(
             devices: downloads.limitsDevices(),
             rating_unknown: false,
             limits: {
-              age: found.id === childId ? childLimit : null,
+              age: found.id === childId ? childLimit() : null,
               away: true,
               away_quality: "original",
               conversion: true,
@@ -352,8 +356,8 @@ export function createHousehold(
       )
     )
       return json({ code: "forbidden", message: "The demo supports changes to Maya’s age limit." }, { status: 403 });
-    childLimit = age;
-    keepAge(childId, age);
+    setHere = age;
+    ages.keep(childId, age);
     return json(householdRead(path, viewer, new URLSearchParams()));
   }
 
