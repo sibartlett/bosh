@@ -413,6 +413,19 @@ impl Pipeline {
     }
 }
 
+/// RGA's turning of a picture shown turned ([`VideoOut::rga_turn`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RgaTurn {
+    /// `vpp_rkrga`'s `transpose`: `clock`, `cclock` or `reversal`.
+    pub transpose: &'static str,
+    /// The source's pixel shape, turned, at the output's size; `None` for
+    /// square pixels, or a shape the probe didn't say. The frames are told
+    /// it after RGA turns them, as FFmpeg's own turning swaps it and RGA's
+    /// isn't known to: an encoder that writes it (x264 standing in) would
+    /// stretch the picture otherwise.
+    pub sample_aspect: Option<(i64, i64)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct VideoOut {
     pub stream_index: i64,
@@ -492,7 +505,7 @@ pub struct VideoOut {
     /// them ([`rga_turn`]), where Rockchip's decoder brings them
     /// ([`Capabilities::rga_turns`]); the stream's display matrix is set
     /// aside then ([`unturned`]). `None` where FFmpeg turns them in memory.
-    pub rga_turn: Option<&'static str>,
+    pub rga_turn: Option<RgaTurn>,
     pub deinterlace: bool,
     pub preset: String,
     pub pipeline: Pipeline,
@@ -548,16 +561,13 @@ impl VideoOut {
     }
 
     /// RGA's filter making `w`×`h` frames in `format` from Rockchip's
-    /// decoder, turning them too where the picture is shown turned. Turned
-    /// frames are told their pixels' shape at the output's size
-    /// ([`VideoOut::rkmpp_sample_aspect`], square where it says none), as
-    /// FFmpeg's own turning swaps it and RGA's turning isn't known to: an
-    /// encoder that writes it (x264 standing in) would stretch the picture.
+    /// decoder, turning them too where the picture is shown turned, and
+    /// telling the turned frames their pixels' shape ([`RgaTurn`]).
     fn rga(&self, w: i64, h: i64, format: &str) -> String {
         match self.rga_turn {
-            Some(transpose) => {
-                let (num, den) = self.rkmpp_sample_aspect().unwrap_or((1, 1));
-                format!("{},setsar={num}/{den}", rga_turn(w, h, format, transpose))
+            Some(turn) => {
+                let (num, den) = turn.sample_aspect.unwrap_or((1, 1));
+                format!("{},setsar={num}/{den}", rga_turn(w, h, format, turn.transpose))
             }
             None => rkmpp_scale(w, h, format),
         }
@@ -1269,7 +1279,16 @@ impl Plan {
                             })
                             .map(|(n, d)| if src.shown_sideways() { (d, n) } else { (n, d) }),
                         // Only where the frames come through RGA.
-                        rga_turn: rga_turn.filter(|_| hw_decode.as_deref() == Some("rkmpp")),
+                        rga_turn: rga_turn.filter(|_| hw_decode.as_deref() == Some("rkmpp")).map(|transpose| {
+                            let shown =
+                                src.sample_aspect().map(|(n, d)| if src.shown_sideways() { (d, n) } else { (n, d) });
+                            RgaTurn {
+                                transpose,
+                                sample_aspect: shown.and_then(|(n, d)| {
+                                    sample_aspect_at(n * src_width * height, d * src_height * width)
+                                }),
+                            }
+                        }),
                         hw_decode,
                         qsv_fallback_decode,
                         gpu_scale,
@@ -2627,7 +2646,7 @@ pub fn rga_turn(w: i64, h: i64, format: &str, transpose: &str) -> String {
 /// How RGA turns a picture whose display matrix turns it by `degrees`
 /// counterclockwise ([`MediaStream::rotation_degrees`]), as FFmpeg turns
 /// it in memory: `None` for a turn that isn't a quarter or a half.
-fn rga_transpose(degrees: i64) -> Option<&'static str> {
+pub(crate) fn rga_transpose(degrees: i64) -> Option<&'static str> {
     match degrees {
         90 => Some("cclock"),
         180 => Some("reversal"),
@@ -4426,7 +4445,7 @@ mod tests {
             let plan = Plan::build(&request(), &phone(rotation), &ff, None).unwrap();
             let v = plan.video.as_ref().unwrap();
             assert_eq!(
-                (v.pipeline, v.hw_decode.as_deref(), v.rga_turn),
+                (v.pipeline, v.hw_decode.as_deref(), v.rga_turn.map(|t| t.transpose)),
                 (Pipeline::Gpu(HwAccel::Rkmpp), Some("rkmpp"), Some(transpose)),
                 "{rotation}"
             );
@@ -4478,6 +4497,15 @@ mod tests {
         assert_eq!(plan.video.as_ref().unwrap().rkmpp_sample_aspect(), Some((3645, 4864)));
         let args = args_string(&plan, 0, 2);
         assert!(args.contains("transpose=clock,setsar=3645/4864[vout]"), "{args}");
+        // Told whatever writes it into MPP's stream: x264 standing in where
+        // FFmpeg has no filter for that.
+        let mut unwritten = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        unwritten.caps.rga_turns = true;
+        (unwritten.caps.h264_metadata, unwritten.caps.hevc_metadata) = (false, false);
+        let plan = Plan::build(&request(), &wide, &unwritten, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().rkmpp_sample_aspect(), None);
+        let args = args_string_with(&plan, Some(&unwritten.caps.encoders[1]), 0, 2);
+        assert!(args.contains("transpose=clock,setsar=3645/4864,hwdownload"), "{args}");
 
         // Where RGA's turning wasn't tested, or by a turn it doesn't make:
         // the CPU decodes, and FFmpeg turns the frames.

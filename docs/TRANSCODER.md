@@ -1183,11 +1183,12 @@ the start-up test.
   alone. Pley tone maps it on the Mali GPU too (`rkmpp_opencl_dovi`), on a
   route Bosh doesn't have yet.
 - **Turned pictures.** Where start-up tests pass (`rga_turns`: H.264 in
-  NV12 by each of the three turns, and 10-bit HEVC in P010 where RGA
-  brings that to memory), RGA turns a picture shown turned by a quarter or
+  NV12 and 10-bit HEVC in P010, by each of the three turns; P010 only
+  where RGA makes it for some clip), RGA turns a picture shown turned by a quarter or
   a half as it scales it (`vpp_rkrga=…:transpose=clock`, `cclock` or
   `reversal`, its size the frames' before they turn, then `setsar` telling
-  the frames their pixels' shape turned, as FFmpeg's own turning does),
+  the frames the source's pixel shape turned, at the output's size, as
+  FFmpeg's own turning does),
   and the stream's display matrix is set aside
   (`-display_rotation:<index> 0`), so FFmpeg neither turns the frames
   again nor tells players to. Not where the matrix mirrors the picture as
@@ -1197,10 +1198,11 @@ the start-up test.
   which turns it ([Turned pictures](#turned-pictures)). RGA's limits apply
   to the frames as decoded, before they turn. A process whose RGA turning
   fails before it made anything (FFmpeg names `vpp_rkrga`) is taken for
-  MPP's decoder failing: the CPU decodes and turns for the next one.
-  Whether the picture is mirrored is read again from the file for any job
-  that converts it on such a board, a software encoder standing in
-  included.
+  MPP's decoder failing, a guess as a crash is: the CPU decodes and turns
+  for the next one. Whether the picture is mirrored is read again from the
+  file for a job that converts it on such a board where RGA could turn it
+  (a quarter or a half, a codec MPP brings to memory), a software encoder
+  standing in included.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
   for and those RGA brings to memory in 10 bits, 8-bit ones included
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder

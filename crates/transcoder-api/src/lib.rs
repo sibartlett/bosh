@@ -747,8 +747,9 @@ pub struct Capabilities {
     #[serde(default)]
     pub rkmpp_dovi: bool,
     /// RGA turns Rockchip's decoded frames as it scales them, a picture
-    /// shown turned (a phone's portrait video) staying on the chip. A
-    /// start-up test, in 8 bits and in 10 where RGA makes P010.
+    /// shown turned (a phone's portrait video) staying on the chip.
+    /// Start-up tests, by each of the three turns, in 8 bits and in 10
+    /// where RGA makes P010.
     #[serde(default)]
     pub rga_turns: bool,
     /// Tone mappers whose frames reach a VAAPI encoder (Linux): libplacebo

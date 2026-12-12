@@ -582,15 +582,21 @@ fn encodes_on_rkmpp(plan: &Plan, caps: &transcoder_api::Capabilities) -> bool {
 /// turns pictures ([`transcoder_api::Capabilities::rga_turns`]): RGA turns
 /// it only where it is known not to be mirrored. Whatever encodes it, as
 /// Rockchip's decoder brings frames to a software encoder standing in.
+/// Not one RGA couldn't turn anyway: by another angle, or in a codec
+/// Rockchip's decoder brings none of to memory.
 pub(crate) fn mirroring_unknown(plan: &Plan, media: &MediaInfo, caps: &transcoder_api::Capabilities) -> bool {
+    let to_memory = |key: &str| {
+        caps.gpu_pipelines
+            .iter()
+            .any(|p| p.accel == transcoder_api::HwAccel::Rkmpp && p.to_memory.iter().any(|k| k == key))
+    };
     caps.rga_turns
         && caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp)
-        && plan
-            .video
-            .as_ref()
-            .filter(|v| !v.copy)
-            .and_then(|v| media.stream(v.stream_index))
-            .is_some_and(|s| s.rotation_degrees() != 0 && s.mirrored.is_none())
+        && plan.video.as_ref().filter(|v| !v.copy).and_then(|v| media.stream(v.stream_index)).is_some_and(|s| {
+            crate::plan::rga_transpose(s.rotation_degrees()).is_some()
+                && s.mirrored.is_none()
+                && to_memory(&s.decode_key())
+        })
 }
 
 /// What the next process of a job encodes with, and at which automatic
@@ -3481,9 +3487,10 @@ impl Job {
                 // decoding 4K HEVC for the rest of the job (#306). A second
                 // failure is the encoder's.
                 tracing::warn!(job = %self.id, "Rockchip's decoder failed: decoding on the CPU");
-                let said = decoder_failed(&lines, self.plan.video.as_ref().map(|v| v.stream_index))
-                    || rga_turn_failed(&lines, &self.plan);
-                rt.rkmpp_decode_guessed = (!said).then_some(rt.decoded_in_software);
+                // RGA's turning failing is a guess too: FFmpeg names the
+                // filter for an encoder's failure as well.
+                rt.rkmpp_decode_guessed = (!decoder_failed(&lines, self.plan.video.as_ref().map(|v| v.stream_index)))
+                    .then_some(rt.decoded_in_software);
                 rt.rkmpp_decode_failed = true;
                 rt.decoded_in_software = true;
                 if !rt.warnings.iter().any(|w| w == GPU_DECODING_FAILED) {
@@ -6717,13 +6724,13 @@ mod tests {
         let phone = MediaInfo { duration_ms: Some(8_000), streams: vec![phone], ..Default::default() };
         job.plan = Plan::build(&req, &phone, &turned_ff, None).unwrap();
         job.media = Arc::new(phone);
-        assert!(job.plan.video.as_ref().is_some_and(|v| v.rga_turn == Some("clock")));
+        assert!(job.plan.video.as_ref().is_some_and(|v| v.rga_turn.is_some_and(|t| t.transpose == "clock")));
         *job.runtime.lock() = Runtime::default();
         said(&["[Parsed_vpp_rkrga_0 @ 0x5590] Unsupported transpose"]);
         started(&job);
         job.on_exit(0, 2, 1, Ok(exit(1)), false, None, &tail, &metrics);
         let rt = job.runtime.lock();
-        assert!(rt.rkmpp_decode_failed && rt.decoded_in_software && rt.rkmpp_decode_guessed.is_none());
+        assert!(rt.rkmpp_decode_failed && rt.decoded_in_software && rt.rkmpp_decode_guessed.is_some());
         assert_eq!(rt.failures.get(&1), None, "the segment is tried again");
     }
 
@@ -6818,11 +6825,24 @@ mod tests {
         // nor once it is known.
         let mut turns = jobs.ff.caps.clone();
         turns.rga_turns = true;
+        turns.gpu_pipelines = vec![transcoder_api::GpuPipeline {
+            accel: HwAccel::Rkmpp,
+            to_memory: vec!["mpeg2video".into()],
+            ..Default::default()
+        }];
         let mut phone = media.clone();
         phone.streams[0].rotation = Some(90);
         assert!(mirroring_unknown(&top, &phone, &turns));
         assert!(!mirroring_unknown(&top, &phone, &jobs.ff.caps));
         assert!(!mirroring_unknown(&top, &media, &turns));
+        // Nor where RGA wouldn't turn it anyway: by another angle, or a
+        // codec Rockchip's decoder doesn't bring to memory.
+        let mut tilted = phone.clone();
+        tilted.streams[0].rotation = Some(45);
+        assert!(!mirroring_unknown(&top, &tilted, &turns));
+        let mut other = turns.clone();
+        other.gpu_pipelines[0].to_memory = vec!["h264".into()];
+        assert!(!mirroring_unknown(&top, &phone, &other));
         phone.streams[0].mirrored = Some(false);
         assert!(!mirroring_unknown(&top, &phone, &turns));
     }
