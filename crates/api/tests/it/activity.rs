@@ -336,44 +336,6 @@ async fn the_dashboard_adds_up_what_was_sent_at_home_and_away() {
     assert!(buckets[0].get("sent_home").is_none(), "an hour with no minutes says nothing");
     // Kept though the processor went unread: it says nothing of that.
     assert!(buckets.iter().all(|b| b.get("cpu_computer").is_none() && b.get("memory_used").is_none()), "{dashboard}");
-    assert!(dashboard.get("sent_since").is_none(), "every minute was counted");
-}
-
-#[tokio::test]
-async fn the_dashboard_says_when_counting_began_where_minutes_before_counted_nothing() {
-    let s = server().await;
-    let (sam, _) = owner(&s).await;
-    let since = NOW_MS - 90 * 60_000;
-    let mut tx = s.db.write().await.unwrap();
-    for (minute, sent) in [(NOW_MS - 3 * 60 * 60_000, None), (since, Some(5_000i64))] {
-        sqlx::query(
-            "INSERT INTO server_minutes (minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh,
-                 streams, video, hardware, sent_home, sent_away)
-             VALUES (?1, 10, 5, 1, 2, 1, 0, 0, 0, ?2, ?2)",
-        )
-        .bind(minute)
-        .bind(sent)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    }
-    sqlx::query("INSERT INTO server_sent_since (id, since) VALUES (1, ?1)")
-        .bind(since)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    let (status, dashboard) = call(&s, Method::GET, "/api/v1/activity/dashboard?range=24h", Some(&sam), None).await;
-    assert_eq!(status, StatusCode::OK, "{dashboard}");
-    let said = dashboard["sent_since"].as_str().unwrap();
-    assert_eq!(said.parse::<context::jiff::Timestamp>().unwrap().as_millisecond(), since);
-
-    // With the minute before it gone (kept 30 days), there's nothing to say.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("DELETE FROM server_minutes WHERE sent_home IS NULL").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let (_, dashboard) = call(&s, Method::GET, "/api/v1/activity/dashboard?range=24h", Some(&sam), None).await;
-    assert!(dashboard.get("sent_since").is_none(), "{dashboard}");
 }
 
 /// Plays brought from Plex (moving-in.md#watch-state-and-history) are in

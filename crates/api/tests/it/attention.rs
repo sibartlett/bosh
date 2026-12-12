@@ -541,14 +541,18 @@ async fn files_with_problems_say_why_and_can_be_tried_again() {
     let s = server(OWNER).await;
     assert_eq!(s.get("/api/v1/libraries/problems").await, json!({ "items": [], "total": 0 }));
     let file: Uuid = sqlx::query_scalar("SELECT id FROM files").fetch_one(s.db.read()).await.unwrap();
-    s.write("UPDATE files SET probe_error = 'Invalid data found when processing input', probe_version = 1").await;
+    s.write(
+        "UPDATE files SET probe_error = 'Invalid data found when processing input', probe_error_code = 'ffprobe',
+             probe_version = 1",
+    )
+    .await;
     let list = s.get("/api/v1/libraries/problems").await;
     assert_eq!(list["total"], 1);
     let item = &list["items"][0];
     assert_eq!(item["id"], file.to_string());
     assert_eq!(item["kind"], "rejected");
     assert_eq!(item["reason"], "Invalid data found when processing input");
-    assert!(item.get("cause").is_none(), "rejected before codes were kept");
+    assert_eq!(item["cause"], "ffprobe");
     assert_eq!(item["path"], "/movies/Beast (2026)/Beast.2026.1080p.WEB-DL.mkv");
     assert_eq!(item["library"]["name"], "Movies");
     assert_eq!(item["retrying"], false);

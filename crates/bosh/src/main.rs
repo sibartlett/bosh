@@ -131,11 +131,6 @@ const JOBS_STOP_WAIT: Duration = jobs::STOP_WAIT.saturating_add(Duration::from_s
 const TRANSCODER_STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long the database may take to close at a stop.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
-/// How long before making the built-in collections is tried again, when
-/// the server's start couldn't; twice as long after each failure, up to an
-/// hour.
-const BUILT_INS_AGAIN: Duration = Duration::from_secs(60);
-const BUILT_INS_AGAIN_AT_MOST: Duration = Duration::from_secs(3600);
 /// How long a restart waits for the database to close, before it stops
 /// the process instead.
 const RESTART_CLOSE_WAIT: Duration = Duration::from_secs(60);
@@ -275,24 +270,6 @@ fn run_once(
         tracing::info!(zone = context.zone().name(), "the server's time zone");
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
-        // Libraries from before collections get their built-in ones once:
-        // tried again, less often each time, until they're made, as nothing
-        // else makes them (a library made since has them from its making).
-        if let Err(err) = catalog.make_built_in_collections().await {
-            tracing::error!("the built-in collections couldn't be made, so they're tried again in a minute: {err}");
-            let catalog = catalog.clone();
-            tokio::spawn(async move {
-                let mut wait = BUILT_INS_AGAIN;
-                loop {
-                    tokio::time::sleep(wait).await;
-                    match catalog.make_built_in_collections().await {
-                        Ok(_) => break,
-                        Err(err) => tracing::warn!("the built-in collections still can't be made: {err}"),
-                    }
-                    wait = (wait * 2).min(BUILT_INS_AGAIN_AT_MOST);
-                }
-            });
-        }
         let people_changes = catalog.people_changes();
         let rows_changes = catalog.rows_changes();
         // Integrations register here as they're built.
@@ -396,40 +373,10 @@ fn run_once(
         // The server's numbers for Activity, read every 10 seconds
         // (ops.md#metrics).
         let machine = playback::Machine::new(playback.clone(), folder.path().to_path_buf());
-        // Ratings for works matched when only the library's country's was
-        // taken, from those their match kept.
-        if let Err(err) = catalog.fill_ratings().await {
-            tracing::error!("works' ratings can't be filled in from their matches: {err}");
-        }
-        // Works' ages from their ratings, for age limits: those written
-        // before ratings were read, or since the table changed.
+        // Works' ages from their ratings, for age limits: worked out again
+        // at each start, so they follow a changed table (ratings/).
         if let Err(err) = catalog.rate_all().await {
             tracing::error!("works' ages can't be read from their ratings: {err}");
-        }
-        // Copies' editions compared as they are now: keys written before an
-        // accent was one character with its letter, and the places kept
-        // under them.
-        if let Err(err) = catalog.key_editions().await {
-            tracing::error!("copies' editions can't be keyed again: {err}");
-        }
-        // Box sets' sort names as titles' are made, for those a migration
-        // carried over from collections.
-        if let Err(err) = catalog.sort_box_sets().await {
-            tracing::error!("box sets' sort names can't be written again: {err}");
-        }
-        // Close calls kept before what their works were searched for was:
-        // decided again, as later ones are, once their runtimes are known.
-        let max_year = context::time::max_year(context.clock().now());
-        let name_of = |path: &str| {
-            let name = scan::names::parse_movie(path, max_year);
-            catalog::Named { title: name.title, year: name.year }
-        };
-        let without_runtime =
-            |settled: &str| metadata::score::Settled::named(settled).is_some_and(|s| s.without_runtime());
-        match catalog.ask_old_close_calls(&name_of, without_runtime).await {
-            Ok(0) => {}
-            Ok(calls) => tracing::info!(calls, "close calls kept before what was searched for can be decided again"),
-            Err(err) => tracing::error!("close calls kept before what was searched for can't be read: {err}"),
         }
         // Watched dates ahead of the clock, from before it was put back:
         // they'd hold new plays out of Continue Watching until it caught up.
@@ -565,20 +512,6 @@ fn run_once(
         // Which disks the libraries' folders are on, for previews' turns;
         // off the start, as a share may be slow to answer.
         tokio::spawn(previews.clone().find_storages_once_up());
-        // Channels made before their names were cleaned of regions are made
-        // again once (live.md#channels-and-feeds), off the start.
-        tokio::spawn({
-            let live = live.clone();
-            async move {
-                if let Err(err) = live.clean_names_once().await {
-                    tracing::warn!("Live TV's channel names can't be cleaned of their regions yet: {err}");
-                }
-                // Logos kept before their plates were read (live.md#logos), off the start.
-                if let Err(err) = live.plate_logos().await {
-                    tracing::warn!("Live TV's logos can't be read for their plates yet: {err}");
-                }
-            }
-        });
         moving_in.set_jobs(jobs.clone());
         if let Err(err) = moving_in.recover().await {
             tracing::error!("a move left running with no job can't be stopped yet: {err}");

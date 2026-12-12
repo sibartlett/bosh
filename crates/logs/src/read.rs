@@ -210,41 +210,8 @@ fn oldest_time(files: &[File]) -> Option<String> {
         if let Some(time) = first_time(&first) {
             return Some(time);
         }
-        // Lines from before the files were JSON lines, at its start: the
-        // rest of it.
-        if first.len() == 64 * 1024
-            && let Some(time) = later_first_time(file)
-        {
-            return Some(time);
-        }
     }
     None
-}
-
-/// A file's first time, past its first 64 KB: found once for each file
-/// (its first line, and so its id, never changes).
-fn later_first_time(file: &File) -> Option<String> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, OnceLock, PoisonError};
-    type Found = HashMap<(PathBuf, u64), Option<String>>;
-    static FOUND: OnceLock<Mutex<Found>> = OnceLock::new();
-    let found = FOUND.get_or_init(Mutex::default);
-    let key = (file.path.clone(), file.id);
-    if let Some(time) = found.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-        return time.clone();
-    }
-    let bytes = std::fs::read(&file.path).ok()?;
-    let time = lines_of(&bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned));
-    // Only a time found: a file without one yet may have one later.
-    if let Some(time) = &time {
-        let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
-        // Files rotate out: only the few kept are remembered.
-        if found.len() > 16 {
-            found.clear();
-        }
-        found.insert(key, Some(time.clone()));
-    }
-    time
 }
 
 /// A file's bytes from `offset` on.

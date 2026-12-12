@@ -87,8 +87,7 @@ impl RankCursor {
         bytes
     }
 
-    /// From a job's checkpoint: `None` when it holds none (empty, or one
-    /// written before the order was kept).
+    /// From a job's checkpoint: `None` when it holds none.
     pub fn from_checkpoint(bytes: &[u8]) -> Option<Self> {
         let key = std::str::from_utf8(bytes.strip_prefix(CHECKPOINT)?).ok()?;
         (!key.is_empty()).then(|| Self(key.to_owned()))

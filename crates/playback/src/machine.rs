@@ -348,9 +348,6 @@ pub struct Dashboard {
     /// The server's time zone, which the buckets' hours and days are in
     /// (an IANA name), for the client to label them by.
     pub time_zone: String,
-    /// When Bosh began counting what it sent, in ms since 1970, where the
-    /// range holds minutes from before it, which counted nothing.
-    pub sent_since: Option<i64>,
 }
 
 /// The server's numbers. Cheap to clone.
@@ -617,19 +614,14 @@ impl Machine {
         let zone = playback.context().zone();
         let starts = bucket_starts(&zone, now, range);
         let from = starts.first().copied().unwrap_or(now);
-        // One read: the minutes, the plays and when counting began agree.
+        // One read: the minutes and the plays agree.
         let mut read = playback.db().read().begin().await?;
         let minutes = minutes(&mut read, from, now).await?;
         let plays = plays_between(&mut read, from, now).await?;
-        let since =
-            sqlx::query_scalar!("SELECT since FROM server_sent_since WHERE id = 1").fetch_optional(&mut *read).await?;
         drop(read);
         let video_limit = playback.conversion_limits().map(|(_, video)| u32::try_from(video).unwrap_or(u32::MAX));
         let mut dashboard = fold(&starts, now, range, &minutes, &plays, video_limit);
         dashboard.time_zone = zone.name().to_owned();
-        // Said only where the range has minutes from before it: Bosh ran
-        // then, counting nothing.
-        dashboard.sent_since = since.filter(|&since| minutes.iter().any(|m| m.minute < since));
         Ok(dashboard)
     }
 

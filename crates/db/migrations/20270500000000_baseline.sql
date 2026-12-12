@@ -65,9 +65,6 @@ CREATE TABLE libraries (
     -- were set for it, and stay (catalog.md#libraries).
     language_follows INTEGER NOT NULL DEFAULT 0 CHECK (language_follows IN (0, 1)),
     country_follows INTEGER NOT NULL DEFAULT 0 CHECK (country_follows IN (0, 1)),
-    -- Whether a library's built-in categories and collections were made:
-    -- once, so one an administrator deletes stays deleted.
-    collections_made INTEGER NOT NULL DEFAULT 0,
     -- The change number of the last removal from a library (catalog.md#changes):
     -- a movie, show, season or episode that left it or lost a copy there, or a
     -- collection of it deleted. What left isn't kept, so a client told what
@@ -1443,9 +1440,8 @@ INSERT INTO server_time_zone (id, name) VALUES (1, NULL);
 
 -- How far setup's later steps got (web.md#first-run-setup), so setup
 -- resumes from any browser: the step last open, those done and skipped (as
--- JSON arrays of step names), and whether it finished. No row is a server
--- set up before it was kept, or one with no account yet; a server that
--- already had an account counts as finished.
+-- JSON arrays of step names), and whether it finished. No row until the
+-- owner's account is made.
 CREATE TABLE setup_progress (
     id        INTEGER PRIMARY KEY CHECK (id = 1),
     at        TEXT NOT NULL,
@@ -1633,7 +1629,7 @@ CREATE TABLE server_minutes (
     streams INTEGER NOT NULL,              -- sessions through the transcoder, at most
     video INTEGER NOT NULL,                -- of them converting video, at most
     hardware INTEGER NOT NULL,             -- of those, with the hardware, at most
-    sent_home INTEGER,                     -- bytes; NULL in minutes kept before they were counted
+    sent_home INTEGER,                     -- bytes sent at home and away
     sent_away INTEGER
 ) WITHOUT ROWID;
 
@@ -1652,17 +1648,6 @@ CREATE TABLE quiet_hours (
 );
 
 INSERT INTO quiet_hours (id) VALUES (1);
-
-
--- When Bosh began counting what it sent, where it ran before without
--- counting: Activity's network chart says so, as its first counted hour
--- or day may be counted only in part (specs/web.md#activity). One row; none
--- where every minute kept was counted. Taken from the first minute
--- counted, or, with none counted yet, from this minute.
-CREATE TABLE server_sent_since (
-    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
-    since INTEGER NOT NULL                 -- ms since 1970
-);
 
 
 -- Converted downloads and the download queue
@@ -2108,10 +2093,7 @@ CREATE TABLE live_settings (
     -- channels of its pinned groups (or, until it pins any, of the groups its
     -- administrators picked to start on).
     jellyfin_channels TEXT NOT NULL DEFAULT 'all'
-    CHECK (jellyfin_channels IN ('all', 'favorites_and_pins')),
-    -- Lineups made before names were cleaned are made again once, at start,
-    -- without waiting for a refresh.
-    names_cleaned INTEGER NOT NULL DEFAULT 0
+    CHECK (jellyfin_channels IN ('all', 'favorites_and_pins'))
 ) STRICT;
 
 INSERT INTO live_settings (id) VALUES (1);

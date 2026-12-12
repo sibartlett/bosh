@@ -30,7 +30,6 @@ struct Server {
     clock: Arc<ManualClock>,
     db: db::Db,
     jobs: jobs::Jobs,
-    backups: Backups,
     moving_in: MovingIn,
     limits: limits::ProfileLimits,
     catalog: catalog::Catalog,
@@ -255,7 +254,6 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         clock,
         db,
         jobs,
-        backups,
         moving_in,
         limits,
         catalog,
@@ -620,22 +618,6 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     let undone = s.until(MoveStateName::Stopped).await;
     assert!(!undone.signed_in, "the sign-in is forgotten as the move stops");
     assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"));
-
-    // Restored with nothing noted, the older way tells: the restore backed
-    // the server up first, after the move's own backup.
-    s.clock.advance(Duration::from_secs(60));
-    s.backups.back_up(backups::Kind::BeforeRestore).await.unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("DELETE FROM restored_backups").execute(&mut *tx).await.unwrap();
-    sqlx::query("UPDATE moving_in_runs SET state = 'running', step = 'backup', why = NULL WHERE id = ?1")
-        .bind(run)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
-    let undone = s.until(MoveStateName::Stopped).await;
-    assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"), "by the before-restore backup");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1164,8 +1146,8 @@ impl Server {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO live_channels (id, name, number, guide, guide_channel, shown, rank, created)
-             VALUES (?1, 'Four', '4.1', ?2, 'ch4', 1, 0, 0)",
+            "INSERT INTO live_channels (id, name, search_name, number, guide, guide_channel, shown, rank, created)
+             VALUES (?1, 'Four', 'four', '4.1', ?2, 'ch4', 1, 0, 0)",
         )
         .bind(Uuid::from_u128(78))
         .bind(guide)
@@ -1175,8 +1157,8 @@ impl Server {
         for day in [1, 2] {
             let start = now + day * 86_400_000;
             sqlx::query(
-                "INSERT INTO live_programs (guide, channel, start, stop, title, season, episode)
-                 VALUES (?1, 'ch4', ?2, ?3, 'Severance', 1, ?4)",
+                "INSERT INTO live_programs (guide, channel, start, stop, title, search_title, season, episode)
+                 VALUES (?1, 'ch4', ?2, ?3, 'Severance', 'severance', 1, ?4)",
             )
             .bind(guide)
             .bind(start)

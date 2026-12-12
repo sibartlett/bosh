@@ -711,7 +711,7 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
 /**
  * Why a backup failed, in words: its reason worded here, with the folder
  * and what the system said put in as they are (specs/api.md#languages);
- * one without a reason known here, by the server's English.
+ * a reason not known here, by the server's English.
  */
 export function failedBecause(failure: BackupFailure): string {
   const values: Record<string, string | undefined> = failure.reason_values ?? {};

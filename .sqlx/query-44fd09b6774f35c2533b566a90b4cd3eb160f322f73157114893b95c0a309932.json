@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?2)))\n                 AND (?3 IS NULL OR c.group_id IN (SELECT unhex(value) FROM json_each(?3)))\n                 AND (?4 IS NULL OR (c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)) = ?4)\n                 AND (?5 IS NULL\n                      OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)\n                      OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))\n                 AND (?6 IS NULL OR instr(c.search_name, ?6) > 0 OR c.number = ?6)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "44fd09b6774f35c2533b566a90b4cd3eb160f322f73157114893b95c0a309932"
+}

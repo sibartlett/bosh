@@ -11,11 +11,9 @@
 //! [`PLATES_AT_ONCE`] at a time, after it's sent: the first answer doesn't
 //! wait for it. Those waiting are held once each, by channel and logo,
 //! without their bytes, read from `blobs/` when their turn comes; one whose
-//! reading fails, or panics, is on the mid plate. Logos kept
-//! without one (before plates were, or when reading
-//! failed) are read when they're next asked for, and at start
-//! ([`Live::plate_logos`]), from the copies in `blobs/`, never fetched
-//! again for it.
+//! reading fails, or panics, is on the mid plate. A logo kept without one
+//! (its store couldn't be read) is read when it's next asked for, from its
+//! copy in `blobs/`, never fetched again for it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -264,53 +262,6 @@ impl Live {
                 tracing::debug!(%channel, "a logo's plate can't be saved: {err}");
             }
         });
-    }
-
-    /// Reads the plate of every logo kept without one (fetched before
-    /// plates were), from its copy in `blobs/`, a hundred at a time. One
-    /// whose copy is gone loses its hash, so it's fetched again when it's
-    /// next shown, and read then.
-    pub async fn plate_logos(&self) -> Result<u64, LiveError> {
-        let Some(blobs) = self.0.blobs.as_ref() else { return Ok(0) };
-        let mut read = 0;
-        loop {
-            let rows = sqlx::query!(
-                r#"SELECT id AS "id: Uuid", logo_hash AS "hash!" FROM live_channels
-                   WHERE logo_hash IS NOT NULL AND logo_plate IS NULL LIMIT 100"#
-            )
-            .fetch_all(self.0.db.read())
-            .await?;
-            if rows.is_empty() {
-                return Ok(read);
-            }
-            let mut plates = Vec::with_capacity(rows.len());
-            for row in rows {
-                let plate = match plate_of(blobs, &row.hash).await {
-                    Read::Plate(plate) => Some(plate.as_str()),
-                    Read::Gone => None,
-                    // The store can't be read, or the pool is stopping: the
-                    // rest are read when they're asked for, or at the next start.
-                    Read::Later => return Ok(read),
-                };
-                plates.push((row.id, row.hash, plate));
-            }
-            let mut tx = self.0.db.write().await?;
-            for (id, hash, plate) in plates {
-                // Only while it's still that logo: a refresh may have changed it since.
-                sqlx::query!(
-                    "UPDATE live_channels SET logo_plate = ?3,
-                         logo_hash = CASE WHEN ?3 IS NULL THEN NULL ELSE logo_hash END
-                     WHERE id = ?1 AND logo_hash = ?2",
-                    id,
-                    hash,
-                    plate
-                )
-                .execute(&mut *tx)
-                .await?;
-                read += 1;
-            }
-            tx.commit().await?;
-        }
     }
 }
 

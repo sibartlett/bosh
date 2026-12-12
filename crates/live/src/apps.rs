@@ -398,7 +398,7 @@ impl Live {
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                       OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))
-                 AND (?9 IS NULL OR instr(IFNULL(c.search_name, lower(c.name)), ?9) > 0 OR c.number = ?9)
+                 AND (?9 IS NULL OR instr(c.search_name, ?9) > 0 OR c.number = ?9)
                ORDER BY CASE WHEN ?6 = 1
                              AND c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                         THEN 0 ELSE 1 END, c.rank
@@ -424,7 +424,7 @@ impl Live {
                  AND (?5 IS NULL
                       OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1)
                       OR c.group_id IN (SELECT unhex(value) FROM json_each(?5)))
-                 AND (?6 IS NULL OR instr(IFNULL(c.search_name, lower(c.name)), ?6) > 0 OR c.number = ?6)"#,
+                 AND (?6 IS NULL OR instr(c.search_name, ?6) > 0 OR c.number = ?6)"#,
             seeing.profile,
             groups,
             kinds,
@@ -601,7 +601,7 @@ impl Live {
                                        OR p.episode_id IS NOT NULL)
                                       AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
                                                       WHERE lower(a.value) LIKE b.value)) = ?18)
-                 AND (?22 IS NULL OR instr(IFNULL(p.search_title, lower(p.title)), ?22) > 0)
+                 AND (?22 IS NULL OR instr(p.search_title, ?22) > 0)
                ORDER BY CASE WHEN ?19 = 1 THEN j.key ELSE 0 END, p.start, j.key
                LIMIT ?20 OFFSET ?21"#,
                 ids,
@@ -662,7 +662,7 @@ impl Live {
                                        OR p.episode_id IS NOT NULL)
                                       AND NOT EXISTS (SELECT 1 FROM json_each(p.categories) a, json_each(?11) b
                                                       WHERE lower(a.value) LIKE b.value)) = ?18)
-                 AND (?19 IS NULL OR instr(IFNULL(p.search_title, lower(p.title)), ?19) > 0)"#,
+                 AND (?19 IS NULL OR instr(p.search_title, ?19) > 0)"#,
                     ids,
                     groups,
                     query.min_start,

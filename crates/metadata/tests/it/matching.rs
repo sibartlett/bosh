@@ -460,62 +460,6 @@ async fn a_match_past_the_runners_up_kept_is_ruled_out_by_the_runtime_all_the_sa
     assert_eq!(calls.items[0].call.settled, "votes", "of those whose runtime agrees");
 }
 
-#[tokio::test]
-async fn a_close_call_kept_before_what_was_searched_for_is_decided_again() {
-    let s = setup().await;
-    let wish = s.add("Wish", Some(2023), &[]).await;
-    assert_eq!(s.run().await.held, 1);
-    s.clock.advance(metadata::WAIT_FOR_PROBE);
-    assert_eq!(s.run().await.matched, 1);
-    // As kept before: without what it was searched for, nor to revisit.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE match_close_calls SET asked_title = NULL, asked_year = NULL, revisit = 0")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    probed(&s, wish, 13).await;
-    assert_eq!(s.run().await, Matched::default(), "not decided again as it is");
-
-    // Its file's name read at start: decided again, as one kept since.
-    let names = |path: &str| {
-        assert_eq!(path, "Wish 1.mkv");
-        catalog::Named { title: "Wish".to_owned(), year: Some(2023) }
-    };
-    let without_runtime = |settled: &str| metadata::score::Settled::named(settled).is_some_and(|s| s.without_runtime());
-    assert_eq!(s.catalog.ask_old_close_calls(&names, without_runtime).await.unwrap(), 1);
-    assert_eq!(s.catalog.ask_old_close_calls(&names, |_| unreachable!()).await.unwrap(), 0, "once");
-    let matched = s.run().await;
-    assert_eq!((matched.matched, matched.revisited), (1, 1), "{matched:?}");
-    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1136496"), "the short film, by its runtime");
-}
-
-#[tokio::test]
-async fn an_old_close_calls_title_and_year_each_come_from_where_they_came() {
-    let s = setup().await;
-    let wish = s.add("Wish", Some(2023), &[]).await;
-    assert_eq!(s.run().await.held, 1);
-    s.clock.advance(metadata::WAIT_FOR_PROBE);
-    assert_eq!(s.run().await.matched, 1);
-    // Its title from an NFO, its year from the match: as kept before.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE match_close_calls SET asked_title = NULL, asked_year = NULL, revisit = 0")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query("UPDATE works SET field_sources = json_set(field_sources, '$.title', 'local') WHERE id = ?1")
-        .bind(wish)
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    let names = |_: &str| catalog::Named { title: "Wish (file)".to_owned(), year: Some(2021) };
-    assert_eq!(s.catalog.ask_old_close_calls(&names, |_| true).await.unwrap(), 1);
-    let asked: (String, Option<i64>) =
-        sqlx::query_as("SELECT asked_title, asked_year FROM match_close_calls").fetch_one(s.db.read()).await.unwrap();
-    assert_eq!(asked, ("Wish".to_owned(), Some(2021)), "the NFO's title, the name's year");
-}
-
 /// Gives the work's copies a duration, as the probe would.
 async fn probed(s: &Setup, work: Uuid, minutes: i64) {
     let mut tx = s.db.write().await.unwrap();
