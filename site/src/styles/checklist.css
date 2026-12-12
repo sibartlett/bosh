@@ -1,0 +1,301 @@
+.checklist-intro {
+  padding-block: clamp(30px, 5vw, 64px);
+  background: var(--green);
+  color: var(--ink);
+}
+.checklist-intro .shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(22px, 5vw, 72px);
+}
+.checklist-lead p {
+  max-width: 42ch;
+  margin-top: 14px;
+  font-size: clamp(1.05rem, 1.7vw, 1.28rem);
+}
+.checklist-jump {
+  display: none;
+}
+.checklist-back {
+  margin-top: 8px;
+  color: inherit;
+}
+.checklist-back svg {
+  transform: rotate(90deg);
+}
+.checklist-key {
+  max-width: 440px;
+  margin: 0;
+}
+.checklist-key div {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.35fr) minmax(0, 1fr);
+  gap: 16px;
+  border-top: 1px solid #6e7c56;
+  padding-block: 10px;
+}
+.checklist-key dt {
+  font-weight: 760;
+}
+.checklist-key dd {
+  margin: 0;
+  color: #344b37;
+}
+.release-goals {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: clamp(20px, 5vw, 72px);
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  padding-block: clamp(30px, 4vw, 56px);
+}
+.release-goals h2 {
+  font-size: clamp(2rem, 3.6vw, 3rem);
+}
+.release-goals p {
+  margin-top: 12px;
+  max-width: 45ch;
+  color: var(--muted);
+}
+.release-goals ul {
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 28px;
+}
+.release-goals li {
+  break-inside: avoid;
+  margin-left: 1.1em;
+  padding-block: 5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.release-goals li::marker {
+  color: var(--green);
+}
+@media (max-width: 1050px) {
+  .release-goals {
+    grid-template-columns: 1fr 1fr;
+  }
+  .release-goals ul {
+    columns: 1;
+  }
+}
+.checklist-layout {
+  display: grid;
+  grid-template-columns: clamp(200px, 20vw, 270px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 5vw, 80px);
+  padding-block: clamp(30px, 4.5vw, 64px) clamp(50px, 7vw, 100px);
+}
+.checklist-index {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 8px;
+  margin: -8px;
+}
+.checklist-index-narrow {
+  display: none;
+}
+.checklist-index h2 {
+  margin-bottom: 10px;
+  font-size: 1rem;
+  line-height: 1.2;
+  letter-spacing: normal;
+}
+.checklist-index ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checklist-index a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  border-top: 1px solid var(--rule);
+  padding-block: 7px;
+  color: var(--muted);
+}
+.checklist-index a:hover {
+  color: var(--green);
+}
+.checklist-content {
+  display: grid;
+  gap: clamp(30px, 5vw, 64px);
+}
+.checklist-filter:not([hidden]) {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 24px;
+}
+.checklist-filter label {
+  font-weight: 760;
+}
+.checklist-filter select {
+  color-scheme: dark;
+  min-height: 44px;
+  border: 1px solid #78967c;
+  border-radius: 4px;
+  padding-inline: 10px;
+  background: #1f3428;
+  color: var(--text);
+  font: inherit;
+}
+.checklist-filter select:focus-visible {
+  outline-offset: 3px;
+}
+.checklist-topic h2 {
+  margin-bottom: 16px;
+  font-size: clamp(1.95rem, 4.4vw, 3.05rem);
+  line-height: 1.04;
+}
+.checklist-topic table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: start;
+}
+.checklist-topic .status-column {
+  width: clamp(110px, 16vw, 164px);
+}
+.checklist-topic th,
+.checklist-topic td {
+  border-bottom: 1px solid var(--rule);
+  padding: 12px 0;
+  vertical-align: top;
+}
+.checklist-topic th:first-child {
+  padding-inline: 12px 18px;
+}
+.checklist-topic th {
+  text-align: start;
+  font-weight: 400;
+}
+.checklist-topic thead th {
+  padding-block: 8px;
+  background: #243a2c;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 760;
+}
+.checklist-topic strong {
+  font-weight: 760;
+}
+.checklist-detail {
+  display: block;
+  max-width: 64ch;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.checklist-status {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 2px 8px;
+  background: #2b4630;
+  color: var(--green);
+  font-size: 0.875rem;
+  font-weight: 730;
+}
+.checklist-status.planned {
+  background: #423a23;
+  color: #f1d391;
+}
+@media (max-width: 800px) {
+  .checklist-jump {
+    display: inline-flex;
+    margin: 8px 16px 0 0;
+    color: inherit;
+  }
+  .release-goals,
+  .checklist-intro .shell,
+  .checklist-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .checklist-index {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    margin: 0;
+    background: var(--night);
+    border-block: 1px solid var(--rule);
+  }
+  .checklist-index.enhanced {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-block: 9px;
+  }
+  .checklist-filter:not([hidden]) {
+    display: block;
+    margin: 0;
+  }
+  .checklist-filter label {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .checklist-filter select {
+    font-size: 1rem;
+    padding-inline: 6px;
+  }
+  .enhanced .checklist-index-narrow nav {
+    position: absolute;
+    inset: 100% 0 auto;
+    background: var(--night);
+    border-bottom: 1px solid var(--rule);
+    max-height: calc(100dvh - 72px);
+    overflow: auto;
+    padding: 8px;
+  }
+  .enhanced .checklist-index-narrow {
+    position: static;
+  }
+  .checklist-index-wide {
+    display: none;
+  }
+  .checklist-index-narrow {
+    display: block;
+  }
+  .checklist-index-narrow summary {
+    min-height: 44px;
+    padding-block: 10px;
+    font-weight: 760;
+    cursor: pointer;
+  }
+  .checklist-index-narrow summary:focus-visible {
+    outline-offset: 3px;
+  }
+  .checklist-index-narrow summary::marker {
+    color: var(--green);
+  }
+  .checklist-index ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 16px;
+  }
+}
+@media (max-width: 560px) {
+  .checklist h1 {
+    font-size: clamp(2.6rem, 9vw, 3.15rem);
+    text-wrap: balance;
+  }
+  .checklist-index a,
+  .checklist-detail {
+    font-size: 0.93rem;
+  }
+  .checklist-topic .status-column {
+    width: 102px;
+  }
+  .checklist-topic th:first-child {
+    padding-inline: 8px 10px;
+  }
+  .checklist-status {
+    padding-inline: 6px;
+  }
+}

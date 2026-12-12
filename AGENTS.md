@@ -8,7 +8,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 1. **What's next:** the pinned [Backlog issue (#426)](https://github.com/sibartlett/bosh/issues/426). It lists batches
    in order, says whether the backlog is running or paused, and holds the questions waiting on the owner. Start a batch
    only when the owner says so.
-2. **What a part should do:** its spec in `specs/`, listed in [PLAN.md](PLAN.md). Interface work also reads
+2. **What to build:** [PLAN.md](PLAN.md) groups work and dependencies. The backlog sets the order. For behavior,
+   read the relevant spec in `specs/`. Interface work also reads
    [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md), and the mockup in `mockups/web`.
 3. **The issues a batch covers:** each is a checklist (below). Do the lines tagged with your batch.
 
@@ -79,8 +80,11 @@ An issue closes when every line is ticked.
 
 - **Never name Kometa** in interface text, server messages or the mockup. Say "a tool", or the name given to its
   token. Specs may name it.
-- **Copy:** a page's lede is one short sentence, or none. It never lists the fields below it. No hints or notices that
-  repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
+- **Web client copy:** A page's lede is one short sentence, or none. It never lists the fields below it. No hints or
+  notices that repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
+- **Public website copy:** Keep copy concise, natural and specific. Lead with the benefit to the reader. Use concrete
+  examples to explain what makes Bosh different. Avoid marketing clichés, exaggerated claims and unnecessary technical
+  language. Preserve the first-person voice of the founder's note.
 - **No buttons that save files to the device** anywhere in the web client. A copy kept inside the app for offline
   play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)

@@ -1,0 +1,192 @@
+---
+import { priorities, topics } from "../../data/feature-checklist";
+import Site from "../../layouts/Site.astro";
+import DemoInvite from "../../components/DemoInvite.astro";
+import "../../styles/checklist.css";
+
+const statusLabels = { implemented: "Implemented", planned: "Planned" };
+const features = topics.flatMap(topic => topic.features);
+const planned = features.filter(feature => feature[1] === "planned");
+const groups = [
+  ...topics.map(topic => ({ ...topic, roadmap: false })),
+  ...Object.entries(priorities).map(([key, title]) => ({
+    id: `roadmap-${key}`,
+    title,
+    features: planned.filter(feature => feature[3] === key),
+    roadmap: true,
+  })).filter(group => group.features.length),
+];
+const description = "Check what Bosh supports today and what is planned, from playback and offline downloads to Live TV, age limits, and Plex migration.";
+---
+
+<Site
+  title="Feature checklist · Bosh"
+  {description}
+  image="/assets/social-checklist.jpg"
+  imageAlt="Bosh feature checklist — Implemented and planned features"
+>
+  <main id="main" class="checklist" tabindex="-1">
+    <div class="checklist-intro">
+      <div class="shell">
+        <div class="checklist-lead">
+          <h1>Feature checklist</h1>
+          <p>See what Bosh can do today and what’s on the roadmap.</p>
+          <a class="feature-link checklist-jump" href="#features">Jump to checklist</a>
+          <a class="feature-link checklist-back" href="/features/">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg>
+            Features overview
+          </a>
+        </div>
+        <dl class="checklist-key">
+          <div>
+            <dt>Implemented</dt>
+            <dd>Working in Bosh today.</dd>
+          </div>
+          <div>
+            <dt>Planned</dt>
+            <dd>Our priorities for future releases. We haven’t set release dates.</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+
+    <section class="shell release-goals" aria-labelledby="release-title">
+      <div>
+        <h2 id="release-title">The road to 1.0</h2>
+        <p>With Bosh 1.0, everyone in your household can watch from one server, at home or away.</p>
+        <p>Our first public release will be 0.1. We’ll roll out improvements throughout the 0.x series.</p>
+      </div>
+      <ul>
+        <li>Reliable library browsing and playback</li>
+        <li>Individual profiles and parental controls</li>
+        <li>Offline downloads across devices</li>
+        <li>Live TV and DVR</li>
+        <li>Built-in requests and approvals</li>
+        <li>Migration from Plex</li>
+        <li>Compatibility with Jellyfin apps</li>
+      </ul>
+    </section>
+
+    <div class="shell checklist-layout" id="features" tabindex="-1">
+      <div class="checklist-index">
+        <div class="checklist-filter" hidden>
+          <label for="status-filter">Status</label>
+          <select id="status-filter">
+            <option value="all">All ({features.length})</option>
+            <option value="implemented">Implemented ({features.length - planned.length})</option>
+            <option value="planned">Planned ({planned.length})</option>
+          </select>
+        </div>
+        <nav class="checklist-index-wide" aria-labelledby="checklist-topics">
+          <h2 id="checklist-topics">On this page</h2>
+          <ul>
+            {groups.map(({ id, title, roadmap }) => <li hidden={roadmap}><a href={`#${id}`} data-topic-link>{title}</a></li>)}
+          </ul>
+        </nav>
+        <details class="checklist-index-narrow">
+          <summary>Jump to a topic</summary>
+          <nav aria-label="On this page">
+            <ul>
+              {groups.map(({ id, title, roadmap }) => <li hidden={roadmap}><a href={`#${id}`} data-topic-link>{title}</a></li>)}
+            </ul>
+          </nav>
+        </details>
+      </div>
+
+      <div class="checklist-content">
+        {groups.map(({ id, title, features, roadmap }) => (
+          <section class="checklist-topic" id={id} aria-labelledby={`${id}-heading`} data-topic hidden={roadmap} data-roadmap={roadmap ? "" : undefined}>
+            <h2 id={`${id}-heading`}>{title}</h2>
+            <table aria-labelledby={`${id}-heading`}>
+              <colgroup><col /><col class="status-column" /></colgroup>
+              <thead>
+                <tr><th scope="col">Feature</th><th scope="col">Status</th></tr>
+              </thead>
+              <tbody>
+                {features.map(([name, status, detail]) => (
+                  <tr data-status={status}>
+                    <th scope="row">
+                      <strong>{name}</strong>
+                      <span class="checklist-detail">{detail}</span>
+                    </th>
+                    <td>
+                      <span class:list={["checklist-status", status]}>{statusLabels[status]}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ))}
+      </div>
+    </div>
+    <DemoInvite
+      headingId="checklist-demo-title"
+      title="Try Bosh in your browser"
+      lede="Explore a sample library without installing anything or signing up."
+    />
+  </main>
+</Site>
+
+<script>
+  const filter = document.querySelector<HTMLSelectElement>("#status-filter");
+  const index = document.querySelector<HTMLElement>(".checklist-index");
+  const menu = index?.querySelector("details");
+  if (filter && index && menu) {
+    const sections = document.querySelectorAll<HTMLElement>("[data-topic]");
+    const links = index.querySelectorAll<HTMLAnchorElement>("[data-topic-link]");
+    const layout = index.closest<HTMLElement>(".checklist-layout")!;
+    const summary = menu.querySelector("summary")!;
+    const heading = index.querySelector("h2")!;
+
+    const update = () => {
+      const roadmap = filter.value === "planned";
+      heading.textContent = roadmap ? "Roadmap" : "Topics";
+      summary.textContent = roadmap ? "Roadmap" : "Topics";
+      menu.open = false;
+      for (const section of sections) {
+        section.hidden = section.hasAttribute("data-roadmap") !== roadmap;
+        if (section.hidden) continue;
+        for (const row of section.querySelectorAll<HTMLTableRowElement>("[data-status]")) {
+          row.hidden = filter.value === "implemented" && row.dataset.status === "planned";
+        }
+        section.hidden = !section.querySelector("[data-status]:not([hidden])");
+      }
+      for (const link of links) {
+        link.closest("li")!.hidden = document.getElementById(link.hash.slice(1))!.hidden;
+      }
+    };
+
+    const restore = () => {
+      const target = document.getElementById(location.hash.slice(1));
+      if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
+      else if (target?.hasAttribute("data-topic") && filter.value === "planned") filter.value = "all";
+      update();
+    };
+    restore();
+    index.classList.add("enhanced");
+    filter.parentElement!.hidden = false;
+    filter.addEventListener("change", () => {
+      history.replaceState(null, "", location.pathname + location.search);
+      update();
+      index.scrollTop = 0;
+      if (layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ behavior: "instant" });
+    });
+    document.addEventListener("click", event => {
+      if (menu.open && event.target instanceof Element && (!menu.contains(event.target) || event.target.closest("a"))) {
+        menu.open = false;
+      }
+    });
+    menu.addEventListener("focusout", event => {
+      if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+    index.addEventListener("keydown", event => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        summary.focus();
+      }
+    });
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("hashchange", restore);
+  }
+</script>

@@ -43,7 +43,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
   const recent = () => state.recentChannels ?? [];
   const byId = (id: string) => lineup.find((c) => c.id === id);
 
-  function programmes(id: string, from: number, to: number): Schema["ProgramView"][] {
+  function programs(id: string, from: number, to: number): Schema["ProgramView"][] {
     return (clocks.channel(id)?.programmes(from, to) ?? []).map((programme) => ({
       ...programme,
       categories: ["Animation"],
@@ -87,7 +87,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
     const id = sessions.get(session)!;
     const behind = report?.behind_ms ?? 0;
     const time = Date.now() - behind;
-    const now = programmes(id, time, time + 1)[0];
+    const now = programs(id, time, time + 1)[0];
     return {
       session,
       channel: channelView(byId(id)!, favorites()),
@@ -146,7 +146,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
           const channels = only ? lineup.filter((c) => c.id === only) : view(query);
           const { items, next } = page(channels, query, 100);
           return json({
-            rows: items.map((c) => ({ channel: channelView(c, favorites()), programs: programmes(c.id, from, to) })),
+            rows: items.map((c) => ({ channel: channelView(c, favorites()), programs: programs(c.id, from, to) })),
             total: channels.length,
             next,
           } satisfies Schema["GuidePage"]);
@@ -200,6 +200,7 @@ export function liveApi(assets: Assets, ready: Promise<boolean>, state: State, s
   }
   return {
     request: requestLive,
+    programs,
     watched,
     release: (session: string) => sessions.delete(session),
     clear: () => sessions.clear(),

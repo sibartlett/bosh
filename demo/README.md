@@ -6,6 +6,10 @@ TV channels in four groups. The library includes every released film in Blender 
 Movies catalog and the first Caminandes short. Playback progress and My List are
 stored in the browser, and Reset demo restores the sample household.
 
+Create a playlist with chosen titles, add or reorder entries, and play it in
+order or shuffled. Playlists are kept for each profile in this browser. The
+player's Up next queue also supports manual changes during playback.
+
 ## Run locally
 
 Install Bun, curl, FFmpeg (including ffprobe) and WebP's `cwebp`. From the repository root:
@@ -61,6 +65,10 @@ Browser Live TV playback needs HTTPS or localhost and an enabled service worker.
 Its playhead can differ from the program clock by a few seconds due to HLS
 buffering.
 
+As Alex, schedule or cancel a single airing from the guide and see it in
+Recordings → Coming up. The demo keeps the schedule for the visit and plays a
+sample completed recording. Newly scheduled airings stay on the sample schedule.
+
 The demo opens as Alex, the server owner. The profile picker can switch to
 Riley or Maya, each with its own browser-local watch progress, My List,
 look (theme, text size and fonts) and autoplay.
@@ -69,6 +77,14 @@ On the first visit, the demo saves a birthday that makes Maya eight in the
 browser's local calendar. The birthday advances the age limit on
 the first of that month each year. Maya's library and playback follow the age
 limit, and Live TV is off while the lineup is above it.
+Alex can edit Maya's age limit under Settings → Users → Maya → What Maya sees.
+Switch to Maya to see how the change affects her library and Live TV. Reset
+demo restores her original birthday-based limit.
+
+Downloads opens on Other devices, where Alex's iPhone and iPad show titles in
+several download states. You can queue a title for a sample device and rename or
+remove devices during the visit. The demo shows sample conversion and collection
+states, and new requests stay queued.
 
 Each browser tab seeds sample history, logs and account dates from its start
 time and keeps those timestamps through reloads. Live TV follows the current
@@ -79,5 +95,5 @@ Den TV (Google Cast) and Living Room Apple TV (AirPlay) simulate on-demand
 Play, Pause, Resume, and Stop for on-demand media. They also simulate tuning
 Live TV, following program changes, moving playback between devices, and
 stopping. Choose This browser or Watch here to play the actual media. Admin
-actions that would change a server, contact a service, manage accounts, or
-make recordings return a demo-only message.
+actions that would change a server, contact a service, or manage accounts
+return a demo-only message.

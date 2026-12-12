@@ -1,4 +1,5 @@
 import type { components } from "../web/src/schema";
+import type { DemoPlaylist } from "./playlists";
 import { ownerId } from "./household";
 import { clearDemoClock, demoStorageKey as key } from "./clock";
 
@@ -13,6 +14,7 @@ export interface WatchState {
 export interface State {
   watch: Record<string, WatchState>;
   list: string[];
+  playlists?: DemoPlaylist[];
   /** The profile's own ratings, 1 to 10, by work. */
   ratings?: Record<string, number>;
   /** Its look and whether it plays on, as Settings → Appearance and the queue set them. */
@@ -68,6 +70,42 @@ export function save(state: State, id: string) {
     localStorage.setItem(forProfile(id), JSON.stringify(state));
   } catch {
     // Keep using the current in-memory state.
+  }
+}
+
+type AgeLimit = components["schemas"]["AgeLimit"];
+const ageKey = (id: string) => `${key}:age-limit:${id}`;
+
+/**
+ * A profile's age limit as its main profile last set it, or `undefined` for none set: under its own key, apart from
+ * the profile's state, so a tab open on the profile doesn't write an older one back.
+ */
+export function loadAgeLimit(id: string): AgeLimit | null | undefined {
+  try {
+    const saved = localStorage.getItem(ageKey(id));
+    if (saved) return JSON.parse(saved) as AgeLimit | null;
+  } catch {
+    // None kept: the household keeps it for this visit.
+  }
+  return undefined;
+}
+
+/** Moves a limit earlier versions of the demo kept in the profile's state to its own key, once. */
+export function moveAgeLimit(id: string) {
+  const { ageLimit, ...rest } = load(id) as State & { ageLimit?: AgeLimit | null };
+  if (ageLimit === undefined) return;
+  if (loadAgeLimit(id) === undefined) saveAgeLimit(id, ageLimit);
+  save(rest, id);
+}
+
+/** Whether it was kept. */
+export function saveAgeLimit(id: string, limit: AgeLimit | null): boolean {
+  if (resetting) return false;
+  try {
+    localStorage.setItem(ageKey(id), JSON.stringify(limit));
+    return true;
+  } catch {
+    return false;
   }
 }
 

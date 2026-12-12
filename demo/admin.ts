@@ -17,55 +17,10 @@ const emptyPage = { items: [], total: 0 };
 export function serverRead(url: URL, startedAt: number, shown: typeof libraries): unknown {
   const path = url.pathname;
   const timeFrom = relativeTime(startedAt);
-  const rule: Schema["Rule"] = {
-    id: "demo-recording-rule",
-    profile: ownerId,
-    profile_name: "Alex",
-    library: "shows",
-    kind: "series",
-    title: "Caminandes Marathon",
-    padding_before: 0,
-    padding_after: 0,
-    keep: "all",
-    priority: "normal",
-    created: startedAt - day,
-  };
-  const recordedStart = new Date(startedAt);
-  recordedStart.setMinutes(0, 0, 0);
-  const recordedAt = recordedStart.getTime() - day;
   const now = new Date();
-  const currentHour = new Date(now);
-  currentHour.setMinutes(0, 0, 0);
-  const upcomingAt = currentHour.getTime() + hour;
   const nextBackup = new Date(now);
   nextBackup.setHours(3, 0, 0, 0);
   if (nextBackup <= now) nextBackup.setDate(nextBackup.getDate() + 1);
-  const recorded: Schema["RecordingView"] = {
-    id: "demo-recording",
-    profile: ownerId,
-    profile_name: "Alex",
-    library: "shows",
-    channel: channel.id,
-    channel_name: channel.name,
-    title: rule.title,
-    rule: rule.id,
-    program_start: recordedAt,
-    program_stop: recordedAt + hour / 2,
-    start: recordedAt,
-    stop: recordedAt + hour / 2,
-    state: "recorded",
-    conflicts: [],
-    incomplete: false,
-  };
-  const scheduled: Schema["RecordingView"] = {
-    ...recorded,
-    id: "demo-next-recording",
-    state: "scheduled",
-    program_start: upcomingAt,
-    program_stop: upcomingAt + hour / 2,
-    start: upcomingAt,
-    stop: upcomingAt + hour / 2,
-  };
   const watching: Schema["ActivitySession"] = {
     id: "demo-activity-session",
     profile: { id: "demo-riley", name: "Riley" },
@@ -262,9 +217,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
       })),
     },
     "/api/v1/live/discover": noItems,
-    "/api/v1/live/schedule": { items: [scheduled] },
-    "/api/v1/live/recordings": { items: [recorded], total: 1 },
-    "/api/v1/live/rules": { items: [rule] },
     "/api/v1/server/logs/levels": { configured: "info", raised: [] },
     "/api/v1/jobs/busy": { time_zone: zone, half_hours: [] },
     "/api/v1/jobs/kinds": noItems,
@@ -377,12 +329,6 @@ export function serverRead(url: URL, startedAt: number, shown: typeof libraries)
         })),
       } satisfies Schema["EditorPage"];
     }
-    case `/api/v1/live/rules/${rule.id}`:
-      return rule;
-    case `/api/v1/live/recordings/${recorded.id}`:
-      return recorded;
-    case `/api/v1/live/recordings/${scheduled.id}`:
-      return scheduled;
     case "/api/v1/live/providers/demo-provider/choice":
       return { regions: [] } satisfies Schema["Choice"];
     case "/api/v1/connections/demo-sd/schedules-direct":

@@ -8,6 +8,43 @@ builds the real client from it. What the client does is in
 
 The [public website homepage](site/src/pages/index.astro) uses Figtree, green
 and dark surfaces, a scroll tour, and a footer dedication.
+The hero introduces the library and household profiles. Its primary action
+opens the live demo, with the scroll tour as a secondary link. A development
+note links to GitHub below both actions. The tour
+ends with a link to Features, which links to the checklist at both ends.
+All three pages close with a demo invitation and shared footer navigation
+above Billy’s dedication. The tour covers
+Offline, Live TV, and Devices. On phones, Offline shows a season in
+offline Downloads. On wider screens it pairs that view with the laptop’s
+Other devices list. The tour’s sticky screenshots start at 900px wide
+when the viewport is at least 660px tall.
+After the tour, Your library, your rules covers hosting, local accounts,
+telemetry, and the open source license in three columns that stack on phones.
+Why I’m building Bosh follows with a first-person note about the
+household experience. Five design principles follow it. They cover the web
+app, family use, compatibility with Jellyfin apps, low resource use, and
+thoughtful defaults.
+The headings sit beside the text on wide screens and above it on phones.
+The public [Features page](site/src/pages/features.astro) keeps that palette
+and type. Its chapter links sit beside the lede on wide screens and below
+it on phones, with a Profiles and age limits link to the household section.
+Demo screenshots show the Open Movies collection, a movie queued for an iPad,
+the Live TV guide with a recording marked, and Maya’s birthday-based age limit.
+The Plex migration section has its own green
+band. The homepage's Take the tour stays on the homepage. The header's Features
+link opens the full overview. See the [marketing mockup](mockups/marketing/features.webp).
+The Plex migration guide connects three steps horizontally on wide screens
+and vertically on phones. It explains that Plex keeps working during the move.
+The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
+Its [social preview](site/public/assets/social-checklist.jpg) and green introduction identify the two statuses.
+The road to 1.0 sets out the single-server household goals above the tables
+and explains that public releases start at 0.1. On small screens a link skips
+straight to the checklist. The filter counts every
+status and stays with the index beside the tables, or above them on phones.
+All and Implemented group rows by topic. Planned groups the remaining work
+under Next, Later, and On the horizon, independently of internal phases.
+On phones the sticky menu switches between Topics and Roadmap. Without JavaScript the full list and its
+topic links still work. See the [checklist mockup](mockups/marketing/feature-checklist.webp).
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 

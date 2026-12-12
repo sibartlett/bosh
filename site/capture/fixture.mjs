@@ -6,6 +6,19 @@ export const artworkFiles = {
   wildCountry: "./artwork/wild-country.webp",
 };
 
+export const trainEpisodes = [
+  { work: "llama-drama", title: "Night Service" },
+  { work: "gran-dillama", title: "The Empty Platform" },
+  { work: "llamigos", title: "End of the Line" },
+].map(({ work, title }, index) => ({
+  work,
+  title,
+  id: `sample-download-${index + 1}`,
+  copy: `${work}-copy`,
+  size: "720p",
+  show: { id: "caminandes", title: "The Last Train", season: 1, number: index + 1 },
+}));
+
 // Fictional station marks drawn for the guide captures.
 const stationMarks = [
   ["N6", "#993d30", "#fff0df", "M3 25h58", 23],
@@ -27,7 +40,7 @@ export function channelLogo(index) {
 
 // Installed before the demo starts, in the capture browser only. The web client
 // renders these responses through the same components it uses on a real server.
-export function installCaptureFixture(artwork) {
+export function installCaptureFixture({ artwork, episodes, downloadSizes }) {
   const picture = (key, width = 1280, height = 720) => ({
     address: artwork[key],
     hash: key,
@@ -59,6 +72,13 @@ export function installCaptureFixture(artwork) {
     "llama-drama": { title: "Night Service", year: 2024, backdrop: picture("lastTrain") },
   };
   const showId = "caminandes";
+
+  if (downloadSizes && navigator.serviceWorker) {
+    // The demo's worker is scoped to /demo/. Use it to show both Downloads tabs.
+    const worker = navigator.serviceWorker;
+    const getRegistration = worker.getRegistration.bind(worker);
+    worker.getRegistration = (url) => getRegistration(url === "/" ? location.href : url);
+  }
 
   function home(data) {
     const cards = new Map(
@@ -280,6 +300,37 @@ export function installCaptureFixture(artwork) {
       return Response.json({ ...me, profile: { ...me.profile, picture: null } });
     }
     if (path === "/api/v1/home") return Response.json(home(await response.json()));
+    if (downloadSizes && path === "/api/v1/devices") {
+      const data = await response.json();
+      const devices = ["iPhone · Bosh app", "iPad · Bosh app"].map((name) => data.devices.find((d) => d.name === name));
+      if (devices.some((device) => !device))
+        throw new Error("Missing the demo iPhone or iPad for the Downloads capture");
+      return Response.json({ ...data, devices });
+    }
+    if (downloadSizes && path === "/api/v1/conversions") {
+      const { downloads } = await response.json();
+      const sample = downloads.find((item) => item.state === "on_device");
+      const queued = downloads.find((item) => item.state === "queued");
+      if (!sample || !queued) throw new Error("Missing a downloaded or queued item for the Downloads capture");
+      const season = episodes.map(({ show, ...episode }, index) => ({
+        ...sample,
+        ...episode,
+        bytes: downloadSizes[index],
+        collected: Date.now() - 30 * 60_000,
+      }));
+      return Response.json({ downloads: [...season, queued], others: [] });
+    }
+    if (downloadSizes) {
+      const episode = episodes.find(({ work }) => path === `/api/v1/works/${work}`);
+      if (episode) {
+        return Response.json({
+          ...(await response.json()),
+          title: episode.title,
+          show: episode.show,
+          backdrop: train.backdrop,
+        });
+      }
+    }
     if (path === `/api/v1/shows/${showId}`) {
       const show = await response.json();
       return Response.json({
@@ -291,13 +342,12 @@ export function installCaptureFixture(artwork) {
     }
     if (path === `/api/v1/shows/${showId}/seasons/1`) {
       const season = await response.json();
-      const titles = ["Night Service", "The Empty Platform", "End of the Line"];
       return Response.json({
         ...season,
         poster: trainPoster,
         episodes: season.episodes.map((episode, index) => ({
           ...episode,
-          title: titles[index],
+          title: episodes[index].title,
           still: train.backdrop,
           summary: null,
         })),
