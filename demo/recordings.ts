@@ -160,10 +160,10 @@ export function demoRecordings(
       skipped.delete(id);
       // The same airing recorded again since it was skipped: that recording stands.
       const again = scheduled.find((r) => r.channel === item.channel && r.program_start === item.program_start);
-      if (again) return json({ recording: again } satisfies Schema["RestoredRecording"]);
+      if (again) return json({ recording: live(again) } satisfies Schema["RestoredRecording"]);
       scheduled.push(item);
       scheduled.sort((a, b) => a.start - b.start);
-      return json({ recording: item } satisfies Schema["RestoredRecording"]);
+      return json({ recording: live(item) } satisfies Schema["RestoredRecording"]);
     }
   };
 }

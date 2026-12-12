@@ -88,13 +88,12 @@ type Chosen = {
 export function createHousehold(
   clock: DemoClock,
   chosen: (id: string) => Chosen,
-  ages: { load: (id: string) => unknown; keep: (id: string, limit: AgeLimit | null) => void },
+  ages: { load: (id: string) => unknown; keep: (id: string, limit: AgeLimit | null) => boolean },
 ) {
-  // Read each time, as another tab can have changed it; the last one set here when storage is unavailable.
-  let setHere: AgeLimit | null | undefined;
+  // Read each time, as another tab can have changed it; the one set here when it couldn't be kept.
+  let setHere: { limit: AgeLimit | null } | undefined;
   const childLimit = () => {
-    const stored = ages.load(childId);
-    const kept = stored === undefined ? setHere : stored;
+    const kept = setHere ? setHere.limit : ages.load(childId);
     return kept !== undefined && validAge(kept, currentMonth()) ? kept : clock.birthday;
   };
   const ageOfProfile = (id: string, now = currentMonth()) => profileAge(id, childLimit(), now);
@@ -356,8 +355,7 @@ export function createHousehold(
       )
     )
       return json({ code: "forbidden", message: "The demo supports changes to Maya’s age limit." }, { status: 403 });
-    setHere = age;
-    ages.keep(childId, age);
+    setHere = ages.keep(childId, age) ? undefined : { limit: age };
     return json(householdRead(path, viewer, new URLSearchParams()));
   }
 

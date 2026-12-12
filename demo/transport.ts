@@ -163,7 +163,8 @@ export function createTransport(
     const previous = sessions.get(body.replaces ?? body.queue_from ?? "");
     const earlier = previous ?? sessions.get(deviceSessions.get(body.device ?? "") ?? "");
     let source = previous ? previous.source : sourceOf(body.from, body.work);
-    let next = earlier?.next ?? [];
+    // Only what the profile can still see: its limit can have changed since.
+    let next = (earlier?.next ?? []).filter(({ work }) => data.filmById(work));
     const chosen = next.findIndex(({ id, work }) => id === body.entry && work === body.work);
     if (chosen >= 0) next = next.filter((_, index) => index !== chosen);
     else if (source && body.entry) {
