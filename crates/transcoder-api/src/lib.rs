@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this crate. Bumped on breaking changes.
-pub const API_VERSION: u32 = 2;
+pub const API_VERSION: u32 = 1;
 
 /// Environment variable carrying the shared secret: the server's managed
 /// transcoder gets it this way, and one started by hand should too (a
