@@ -41,11 +41,11 @@ pub const UPLOADS_AT_MOST: u64 = 2 * 1024 * 1024 * 1024;
 /// Who's signed in, apps waiting to (Quick Connect), and sessions ended:
 /// never in a backup, so never in a restored server (but for
 /// [`carry_ended_sessions`]).
-const SIGNED_IN: [&str; 4] = [
-    "DELETE FROM sessions",
-    "DELETE FROM jellyfin_tokens",
-    "DELETE FROM quick_connect_requests",
-    "DELETE FROM ended_sessions",
+const SIGNED_IN: [(&str, &str); 4] = [
+    ("sessions", "DELETE FROM sessions"),
+    ("jellyfin_tokens", "DELETE FROM jellyfin_tokens"),
+    ("quick_connect_requests", "DELETE FROM quick_connect_requests"),
+    ("ended_sessions", "DELETE FROM ended_sessions"),
 ];
 /// What's derived from what the server has, made again when next asked
 /// for: never in a backup (catalog.md#a-collections-cover). Its pictures
@@ -55,12 +55,12 @@ const SIGNED_IN: [&str; 4] = [
 /// backed up; so are browsers' push subscriptions for those devices, sent
 /// again by the web client (notifications.md#downloads-by-web-push). The
 /// server's VAPID key is kept, so the browsers' subscriptions still hold.
-const DERIVED: [&str; 5] = [
-    "DELETE FROM composed_covers",
-    "DELETE FROM downloads",
-    "DELETE FROM download_files",
-    "DELETE FROM push_subscriptions",
-    "DELETE FROM download_devices",
+const DERIVED: [(&str, &str); 5] = [
+    ("composed_covers", "DELETE FROM composed_covers"),
+    ("downloads", "DELETE FROM downloads"),
+    ("download_files", "DELETE FROM download_files"),
+    ("push_subscriptions", "DELETE FROM push_subscriptions"),
+    ("download_devices", "DELETE FROM download_devices"),
 ];
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
@@ -484,8 +484,12 @@ async fn fill(conn: &mut SqliteConnection, source: &Source<'_>, path: &Path) -> 
     // What's taken out is overwritten in the file, not only unlinked.
     sqlx::query("PRAGMA secure_delete = ON").execute(&mut *conn).await.map_err(&fail)?;
     let mut tx = conn.begin().await.map_err(&fail)?;
-    for delete in SIGNED_IN.into_iter().chain(DERIVED) {
-        sqlx::query(delete).execute(&mut *tx).await.map_err(&fail)?;
+    // The before-upgrade backup copies a database not yet migrated, which
+    // lacks a table a later migration adds.
+    for (table, delete) in SIGNED_IN.into_iter().chain(DERIVED) {
+        if has_table(&mut tx, table).await.map_err(&fail)? {
+            sqlx::query(delete).execute(&mut *tx).await.map_err(&fail)?;
+        }
     }
     let fingerprint: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT fingerprint FROM backup_keys").fetch_optional(&mut *tx).await.map_err(&fail)?;

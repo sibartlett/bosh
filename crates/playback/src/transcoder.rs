@@ -136,10 +136,15 @@ impl Transcoder {
             .build()
             .map_err(|err| TranscoderError::Unreachable(err.to_string()))?;
         let mut transcoder = Self { base, token: token.into(), client, info: Arc::new(TranscoderInfo::default()) };
-        let info: TranscoderInfo = transcoder.get_json("v1/info", INFO_TIMEOUT).await?;
-        if info.api_version != API_VERSION {
-            return Err(TranscoderError::Version { theirs: info.api_version });
+        // Its version first: another version's answer may not read as this one's.
+        let said: serde_json::Value = transcoder.get_json("v1/info", INFO_TIMEOUT).await?;
+        let version = said.get("api_version").and_then(serde_json::Value::as_u64);
+        if version != Some(u64::from(API_VERSION)) {
+            let theirs = version.and_then(|v| u32::try_from(v).ok()).unwrap_or(0);
+            return Err(TranscoderError::Version { theirs });
         }
+        let info: TranscoderInfo =
+            serde_json::from_value(said).map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
         transcoder.info = Arc::new(info);
         Ok(transcoder)
     }

@@ -313,6 +313,8 @@ pub fn translate(
         };
         match ours {
             Some(by) => rule["sort"] = json!({ "by": by, "descending": descending }),
+            // A sort naming nothing (`sort=`): none.
+            None if by.is_empty() => {}
             // With a limit, another order would choose others.
             None if filter.limit.is_some() => {
                 problems.push(not_kept("sort", "no_such_field", format!("Plex sorts by {by}, which rules here don't")))

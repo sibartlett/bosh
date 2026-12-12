@@ -5582,7 +5582,7 @@
             }
           },
           "422": {
-            "description": "`invalid`: too many works, a copy named for several, or subtitles named as well as the usual ones asked for; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why",
+            "description": "`invalid`: too many works, or a copy named for several; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why",
             "content": {
               "application/json": {
                 "schema": {

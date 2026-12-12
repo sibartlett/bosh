@@ -318,7 +318,7 @@ pub(crate) fn unreadable(err: impl std::fmt::Display) -> Response {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`details.reason`: `not_there`, the profile's limits don't let it download to the device; `not_sent`, it's for another device than the one asking, and the profile doesn't send downloads", body = ApiError),
         (status = 404, description = "No such work or device, or the profile may not download", body = ApiError),
-        (status = 422, description = "`invalid`: too many works, a copy named for several, or subtitles named as well as the usual ones asked for; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why", body = ApiError),
+        (status = 422, description = "`invalid`: too many works, or a copy named for several; `not_playable`: no copy of a work can be downloaded, `details.reasons` says why", body = ApiError),
         (status = 429, description = "`limit_reached`: the profile has 20 downloads waiting or kept on the server", body = ApiError),
         (status = 503, description = "Downloads aren't available yet", body = ApiError),
     ),

@@ -156,8 +156,9 @@ as `cargo fmt` (`bun run format` at the root; CI runs
   (`crates/db/migrations/20270500000000_baseline.sql`), with nothing kept
   for data, builds or clients from before it: no backfills, no "read
   again" passes, no fallbacks for older servers or transcoders. A
-  database from before it isn't upgraded (its steps are unknown, so it
-  reads as a newer version's): start again from an empty data folder.
+  database from before it isn't upgraded (the server says it's from
+  before the baseline, and doesn't start): start again from an empty data
+  folder; a backup from before it reads as a newer version's.
   Migrations are added after it as usual, each the next number; just
   before the first release they're squashed into a new baseline the same
   way, and from then on the rules above hold.

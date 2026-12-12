@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE OR IGNORE progress SET edition_key = ?3\n         WHERE work_id = ?1 AND edition_key = ?2 AND copy_id = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "78289df82349899ff5a247165ec4e1e6db679483f5edaf87c94233575d7e0a4c"
+}

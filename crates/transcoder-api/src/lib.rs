@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this crate. Bumped on breaking changes.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 /// Environment variable carrying the shared secret: the server's managed
 /// transcoder gets it this way, and one started by hand should too (a
@@ -1391,7 +1391,7 @@ pub struct JobRequest {
     pub variants: Vec<VariantRequest>,
     /// How the segments are packaged: MPEG-TS (`{n}.ts`), or fragmented MP4
     /// (`init.mp4` and `{n}.m4s`); [`JobCreated::segment_format`] says what
-    /// the job makes. A conversion, which makes one file, sends none.
+    /// the job makes. A conversion, which makes one file, leaves it `ts`.
     #[serde(default)]
     pub segment_format: SegmentFormat,
 }

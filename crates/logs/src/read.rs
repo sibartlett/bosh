@@ -200,7 +200,13 @@ fn parse(raw: &[u8]) -> Option<Line> {
 }
 
 fn oldest_time(files: &[File]) -> Option<String> {
-    let first_time = |bytes: &[u8]| lines_of(bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned));
+    // Every line starts with its time, so the first is read from the file's
+    // first bytes, however long that line runs.
+    let first_time = |bytes: &[u8]| {
+        time_of(bytes)
+            .map(str::to_owned)
+            .or_else(|| lines_of(bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned)))
+    };
     for file in files {
         let mut first = Vec::new();
         let read = std::fs::File::open(&file.path).and_then(|f| f.take(64 * 1024).read_to_end(&mut first));

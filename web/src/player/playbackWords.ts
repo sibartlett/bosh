@@ -55,15 +55,16 @@ export function playsAs(plays: Plays): PlayMethod {
 
 /** What a stream's video, audio and container come out as, for the Out column. */
 export function outWords(plays: Plays): { video: string; audio: string; container: string } {
-  const output = plays.output;
-  // Played as it is: the only way without an output.
-  if (plays.method === "direct" || !output) {
+  if (plays.method === "direct") {
     return {
       video: t("player:details.asItIs"),
       audio: t("player:details.asItIs"),
       container: t("player:details.byteRanges"),
     };
   }
+  const output = plays.output;
+  // A stream that doesn't say what it sends (a live channel's): HLS, its streams unsaid.
+  if (!output) return { video: "—", audio: "—", container: "HLS" };
   const { video, audio } = output;
   const videoWords = !video
     ? "—"

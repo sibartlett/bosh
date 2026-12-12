@@ -472,9 +472,9 @@ Then:
   only, at start, after the before-upgrade backup. Going back to an older
   version is restoring that backup with the older version. Until the first
   release, the schema starts from one baseline, squashed again just before
-  that release: a database from before the baseline isn't upgraded (it
-  reads as a newer version's), so a server from before it starts again from
-  an empty data folder ([practices.md](practices.md#the-database)).
+  that release: a database from before the baseline isn't upgraded (the
+  server says so and doesn't start), so a server from before it starts
+  again from an empty data folder ([practices.md](practices.md#the-database)).
 - **The transcoder and the server** are the same release: neither keeps
   fields or fallbacks for another's. They check each other's protocol
   version at connect; where it differs, the server shows Playback as
