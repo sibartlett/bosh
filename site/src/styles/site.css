@@ -498,6 +498,12 @@ h1 span {
 .foot-links a:hover {
   text-decoration: underline;
 }
+.foot-links a svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 5px;
+  flex: none;
+}
 .dedication {
   padding-block: 18px;
   font-size: 0.9rem;
