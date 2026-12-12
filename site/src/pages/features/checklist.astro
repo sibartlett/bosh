@@ -1,5 +1,5 @@
 ---
-import { milestones, topics } from "../../data/feature-checklist";
+import { priorities, topics } from "../../data/feature-checklist";
 import Site from "../../layouts/Site.astro";
 import "../../styles/checklist.css";
 
@@ -8,8 +8,8 @@ const features = topics.flatMap(topic => topic.features);
 const planned = features.filter(feature => feature[1] === "planned");
 const groups = [
   ...topics.map(topic => ({ ...topic, roadmap: false })),
-  ...Object.entries(milestones).map(([key, title]) => ({
-    id: `milestone-${key}`,
+  ...Object.entries(priorities).map(([key, title]) => ({
+    id: `roadmap-${key}`,
     title,
     features: planned.filter(feature => feature[3] === key),
     roadmap: true,
@@ -37,7 +37,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
           </div>
           <div>
             <dt>Planned</dt>
-            <dd>On the <a href="https://github.com/sibartlett/bosh/blob/main/PLAN.md">Bosh roadmap</a>, with no release date announced.</dd>
+            <dd>Our priorities for future releases. We haven’t set release dates.</dd>
           </div>
         </dl>
       </div>
@@ -121,8 +121,8 @@ const description = "Check what Bosh supports today and what is planned, from pl
 
     const update = () => {
       const roadmap = filter.value === "planned";
-      heading.textContent = roadmap ? "Milestones" : "Topics";
-      summary.textContent = roadmap ? "Milestones" : "Topics";
+      heading.textContent = roadmap ? "Roadmap" : "Topics";
+      summary.textContent = roadmap ? "Roadmap" : "Topics";
       menu.open = false;
       for (const section of sections) {
         section.hidden = section.hasAttribute("data-roadmap") !== roadmap;

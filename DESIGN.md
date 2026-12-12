@@ -38,8 +38,8 @@ The overview links to the [Feature checklist](site/src/pages/features/checklist.
 Its green introduction defines the two statuses. The filter counts every
 status and stays with the index beside the tables, or above them on phones.
 All and Implemented group rows by topic. Planned groups the remaining work
-by roadmap milestone, without dates. On phones the sticky menu switches
-between Topics and Milestones. Without JavaScript the full list and its
+under Next, Later, and On the horizon, independently of internal phases.
+On phones the sticky menu switches between Topics and Roadmap. Without JavaScript the full list and its
 topic links still work. See the [checklist mockup](mockups/marketing/feature-checklist.webp).
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
