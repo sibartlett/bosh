@@ -8,7 +8,11 @@ builds the real client from it. What the client does is in
 
 The [public website homepage](site/src/pages/index.astro) uses Figtree, green
 and dark surfaces, a scroll tour, and a footer dedication.
-The hero introduces the library and household profiles. The tour covers
+The hero introduces the library and household profiles. Its primary action
+opens the live demo, with the scroll tour as a secondary link. The tour
+ends with a link to Features, which links to the checklist at both ends.
+All three pages close with a demo invitation and shared footer navigation
+above Billy’s dedication. The tour covers
 Offline, Live TV, and Devices. On phones, Offline shows a season in
 offline Downloads. On wider screens it pairs that view with the laptop’s
 Other devices list. The tour’s sticky screenshots start at 900px wide

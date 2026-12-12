@@ -92,24 +92,6 @@
 .feature-list li::marker {
   color: var(--green);
 }
-.feature-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  margin-top: 10px;
-  color: var(--green);
-  font-weight: 730;
-}
-.feature-link:hover {
-  text-decoration-thickness: 2px;
-}
-.feature-link svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  transform: rotate(-90deg);
-}
 .feature-figure img {
   width: 100%;
   height: auto;
