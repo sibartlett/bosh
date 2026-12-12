@@ -1641,23 +1641,32 @@ async fn detect_gpu_pipelines(
     // A picture shown turned, turned by RGA as it scales (`vpp_rkrga`'s
     // `transpose`), the stream's display matrix set aside as jobs set it
     // aside, so that FFmpeg doesn't turn the frames again: from H.264 in 8
-    // bits, and from 10-bit HEVC in P010 for the tone mapper, into memory.
+    // bits by each turn jobs ask for, and from 10-bit HEVC in P010 for the
+    // tone mapper, into memory.
     let rga_turns_tests = futures::future::join_all(
-        [("h264", "nv12"), ("hevc10", "p010le")]
-            .into_iter()
-            .filter(|_| rkmpp && filters.contains("vpp_rkrga"))
-            .filter_map(|(key, format)| clips.iter().find(|(k, _)| *k == key).map(|(_, clip)| (key, format, clip)))
-            .map(|(key, format, clip)| {
-                let unturned = crate::plan::unturned(0);
-                let pre: Vec<&str> =
-                    crate::plan::RKMPP_DECODE.iter().copied().chain(unturned.iter().map(String::as_str)).collect();
-                let mut args = base("error", &pre, clip);
-                // A landscape clip shown as portrait.
-                let vf = format!("{},hwdownload,format={format}", crate::plan::rga_turn(rk_h, rk_w, format, "clock"));
-                args.extend(["-vf".to_string(), vf, "-f".into(), "null".into(), "-".into()]);
-                let test = run_rockchip_test(args, format!("{key} turned to memory in {format}"));
-                async move { (key, test.await) }
-            }),
+        [
+            ("h264", "nv12", "clock"),
+            ("h264", "nv12", "cclock"),
+            ("h264", "nv12", "reversal"),
+            ("hevc10", "p010le", "clock"),
+        ]
+        .into_iter()
+        .filter(|_| rkmpp && filters.contains("vpp_rkrga"))
+        .filter_map(|(key, format, transpose)| {
+            clips.iter().find(|(k, _)| *k == key).map(|(_, clip)| (key, format, transpose, clip))
+        })
+        .map(|(key, format, transpose, clip)| {
+            let unturned = crate::plan::unturned(0);
+            let pre: Vec<&str> =
+                crate::plan::RKMPP_DECODE.iter().copied().chain(unturned.iter().map(String::as_str)).collect();
+            let mut args = base("error", &pre, clip);
+            // A landscape clip shown as portrait, or upside down.
+            let (w, h) = if transpose == "reversal" { (rk_w, rk_h) } else { (rk_h, rk_w) };
+            let vf = format!("{},hwdownload,format={format}", crate::plan::rga_turn(w, h, format, transpose));
+            args.extend(["-vf".to_string(), vf, "-f".into(), "null".into(), "-".into()]);
+            let test = run_rockchip_test(args, format!("{key} turned {transpose} to memory in {format}"));
+            async move { (key, test.await) }
+        }),
     );
     // Dolby Vision from Rockchip's decoder, which reads its metadata from
     // HEVC's RPUs: that RGA brings every frame to memory with it
@@ -1774,10 +1783,13 @@ async fn detect_gpu_pipelines(
     let rkmpp_memory: Vec<String> =
         rkmpp_memory_results.iter().filter(|(_, nv12, _)| *nv12).map(|r| r.0.clone()).collect();
     let rkmpp_p010: Vec<String> = rkmpp_memory_results.iter().filter(|(.., p010)| *p010).map(|r| r.0.clone()).collect();
-    // Turned by RGA where both turns passed, in P010 only where RGA makes
-    // none for any clip.
-    let turned = |key: &str| rga_turns_results.iter().any(|(k, ok)| *k == key && *ok);
-    let rga_turns = turned("h264") && (turned("hevc10") || rkmpp_p010.is_empty());
+    // Turned by RGA where every turn passed: from 10-bit HEVC in P010
+    // only where RGA brings that to memory at all.
+    let turned = |key: &str| {
+        let tried: Vec<bool> = rga_turns_results.iter().filter(|(k, _)| *k == key).map(|(_, ok)| *ok).collect();
+        !tried.is_empty() && tried.iter().all(|ok| *ok)
+    };
+    let rga_turns = turned("h264") && (turned("hevc10") || !rkmpp_p010.iter().any(|k| k == "hevc10"));
     GpuDetection {
         vulkan_decode: ok_keys(vulkan_results),
         vaapi_vulkan_decode: ok_keys(vaapi_vulkan_results),

@@ -1182,22 +1182,32 @@ the start-up test.
   Dolby Vision in AV1 is decoded on the CPU: MPP reads RPUs from HEVC
   alone. Pley tone maps it on the Mali GPU too (`rkmpp_opencl_dovi`), on a
   route Bosh doesn't have yet.
-- **Turned pictures.** Where a start-up test passes (`rga_turns`: H.264 in
-  NV12, and 10-bit HEVC in P010 where RGA makes it), RGA turns a picture
-  shown turned by a quarter or a half as it scales it
-  (`vpp_rkrga=…:transpose=clock`, `cclock` or `reversal`, its size the
-  frames' before they turn), and the stream's display matrix is set aside
+- **Turned pictures.** Where start-up tests pass (`rga_turns`: H.264 in
+  NV12 by each of the three turns, and 10-bit HEVC in P010 where RGA
+  brings that to memory), RGA turns a picture shown turned by a quarter or
+  a half as it scales it (`vpp_rkrga=…:transpose=clock`, `cclock` or
+  `reversal`, its size the frames' before they turn, then `setsar` telling
+  the frames their pixels' shape turned, as FFmpeg's own turning does),
+  and the stream's display matrix is set aside
   (`-display_rotation:<index> 0`), so FFmpeg neither turns the frames
   again nor tells players to. Not where the matrix mirrors the picture as
   well (`MediaStream.mirrored`, which media info from before it was read
   gets from the file, as the pixel shape below), whose mirroring only
   FFmpeg's turning follows. Elsewhere turned video is decoded on the CPU,
   which turns it ([Turned pictures](#turned-pictures)). RGA's limits apply
-  to the frames as decoded, before they turn.
+  to the frames as decoded, before they turn. A process whose RGA turning
+  fails before it made anything (FFmpeg names `vpp_rkrga`) is taken for
+  MPP's decoder failing: the CPU decodes and turns for the next one.
+  Whether the picture is mirrored is read again from the file for any job
+  that converts it on such a board, a software encoder standing in
+  included.
 - **Saying why.** The start-up log lists the codecs MPP's decoder passed
-  for and those RGA brings to memory in 10 bits
+  for and those RGA brings to memory in 10 bits, 8-bit ones included
   (`Rockchip decodes [h264, hevc, hevc10], straight into its encoder
-  [h264, hevc, hevc10], in 10 bits for tone mapping [hevc10]`; straight
+  [h264, hevc, hevc10], in 10 bits for tone mapping [h264, hevc, hevc10]`;
+  then whether MPP brings Dolby Vision's metadata and RGA turns pictures,
+  `Dolby Vision's metadata from Rockchip's decoder, turned pictures turned
+  by RGA`; straight
   into its encoder only those that reached memory too, as the planner
   takes them), or that it
   decodes nothing, and why: FFmpeg lacks its decoder (`-hwaccel rkmpp`)

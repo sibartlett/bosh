@@ -548,10 +548,17 @@ impl VideoOut {
     }
 
     /// RGA's filter making `w`×`h` frames in `format` from Rockchip's
-    /// decoder, turning them too where the picture is shown turned.
+    /// decoder, turning them too where the picture is shown turned. Turned
+    /// frames are told their pixels' shape at the output's size
+    /// ([`VideoOut::rkmpp_sample_aspect`], square where it says none), as
+    /// FFmpeg's own turning swaps it and RGA's turning isn't known to: an
+    /// encoder that writes it (x264 standing in) would stretch the picture.
     fn rga(&self, w: i64, h: i64, format: &str) -> String {
         match self.rga_turn {
-            Some(transpose) => rga_turn(w, h, format, transpose),
+            Some(transpose) => {
+                let (num, den) = self.rkmpp_sample_aspect().unwrap_or((1, 1));
+                format!("{},setsar={num}/{den}", rga_turn(w, h, format, transpose))
+            }
             None => rkmpp_scale(w, h, format),
         }
     }
@@ -1110,15 +1117,15 @@ impl Plan {
                             "the video is interlaced".to_owned()
                         } else if turned_in_memory && !ff.caps.rga_turns {
                             "the picture is turned, and no start-up test showed RGA turning it".to_owned()
-                        } else if turned_in_memory && src.mirrored == Some(true) {
-                            "the picture is mirrored as well as turned, which RGA's turning doesn't follow".to_owned()
-                        } else if turned_in_memory && src.mirrored.is_none() {
-                            "the picture is turned, and its probe didn't say whether it is mirrored too".to_owned()
-                        } else if turned_in_memory {
+                        } else if turned_in_memory && rga_transpose(src.rotation_degrees()).is_none() {
                             format!(
                                 "the picture is turned by {} degrees, which RGA doesn't turn",
                                 src.rotation_degrees()
                             )
+                        } else if turned_in_memory && src.mirrored == Some(true) {
+                            "the picture is mirrored as well as turned, which RGA's turning doesn't follow".to_owned()
+                        } else if turned_in_memory {
+                            "the picture is turned, and its probe didn't say whether it is mirrored too".to_owned()
                         } else if !rga && coded_width < RGA_MIN_WIDTH {
                             format!(
                                 "RGA takes no video under {RGA_MIN_WIDTH} pixels wide ({coded_width}x{coded_height})"
@@ -4427,19 +4434,27 @@ mod tests {
             let args = args_string(&plan, 0, 2);
             assert!(args.contains("-display_rotation:0 0 -i file:"), "{args}");
             assert!(
-                args.contains(&format!("[0:0]vpp_rkrga=w=1080:h=608:format=nv12:transpose={transpose}[vout]")),
+                args.contains(&format!(
+                    "[0:0]vpp_rkrga=w=1080:h=608:format=nv12:transpose={transpose},setsar=1/1[vout]"
+                )),
                 "{args}"
             );
         }
         // Upside down: the same size.
         let args = args_string(&Plan::build(&request(), &phone(180), &ff, None).unwrap(), 0, 2);
-        assert!(args.contains("[0:0]vpp_rkrga=w=1920:h=1080:format=nv12:transpose=reversal[vout]"), "{args}");
+        assert!(
+            args.contains("[0:0]vpp_rkrga=w=1920:h=1080:format=nv12:transpose=reversal,setsar=1/1[vout]"),
+            "{args}"
+        );
 
         // A software encoder standing in: turned by RGA into memory.
         let plan = Plan::build(&request(), &phone(-90), &ff, None).unwrap();
         let args = args_string_with(&plan, Some(&ff.caps.encoders[1]), 0, 2);
         assert!(args.contains("-display_rotation:0 0"), "{args}");
-        assert!(args.contains("vpp_rkrga=w=1080:h=608:format=nv12:transpose=clock,hwdownload,format=nv12"), "{args}");
+        assert!(
+            args.contains("vpp_rkrga=w=1080:h=608:format=nv12:transpose=clock,setsar=1/1,hwdownload,format=nv12"),
+            "{args}"
+        );
         // The CPU decoding where Rockchip's decoder failed: FFmpeg turns
         // the frames in memory again.
         let args = args_string(&plan.without_rkmpp_decoding(), 0, 2);
@@ -4452,7 +4467,17 @@ mod tests {
         let mut hdr = ten_bit(phone(-90));
         hdr.streams[0].dynamic_range = Some(DynamicRange::Hdr10);
         let args = args_string(&Plan::build(&request(), &hdr, &ff, None).unwrap(), 0, 2);
-        assert!(args.contains("vpp_rkrga=w=1080:h=608:format=p010le:transpose=clock,hwdownload"), "{args}");
+        assert!(args.contains("vpp_rkrga=w=1080:h=608:format=p010le:transpose=clock,setsar=1/1,hwdownload"), "{args}");
+
+        // Anamorphic pixels turn with the picture: 1920×1080 at 4:3, turned
+        // a quarter, are 3:4, told at the output's size (608×1080), as
+        // MPP's stream is.
+        let mut wide = phone(-90);
+        wide.streams[0].sample_aspect_ratio = Some("4:3".into());
+        let plan = Plan::build(&request(), &wide, &ff, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().rkmpp_sample_aspect(), Some((3645, 4864)));
+        let args = args_string(&plan, 0, 2);
+        assert!(args.contains("transpose=clock,setsar=3645/4864[vout]"), "{args}");
 
         // Where RGA's turning wasn't tested, or by a turn it doesn't make:
         // the CPU decodes, and FFmpeg turns the frames.
