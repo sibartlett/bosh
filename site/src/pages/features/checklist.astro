@@ -1,0 +1,123 @@
+---
+import { topics } from "../../data/feature-checklist";
+import Site from "../../layouts/Site.astro";
+import "../../styles/checklist.css";
+
+const statusLabels = { implemented: "Implemented", planned: "Planned" };
+const total = topics.reduce((count, topic) => count + topic.features.length, 0);
+const description = "Check what Bosh supports today and what is planned, from playback and offline downloads to Live TV, age limits, and Plex migration.";
+---
+
+<Site title="Feature checklist · Bosh" {description}>
+  <main id="main" class="checklist" tabindex="-1">
+    <div class="checklist-intro">
+      <div class="shell">
+        <div class="checklist-lead">
+          <h1>Feature checklist</h1>
+          <p>See what Bosh can do today and what’s on the roadmap.</p>
+          <a class="checklist-back" href="/features/">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg>
+            Features overview
+          </a>
+        </div>
+        <dl class="checklist-key">
+          <div>
+            <dt>Implemented</dt>
+            <dd>Working in Bosh today. The first public release is in preparation.</dd>
+          </div>
+          <div>
+            <dt>Planned</dt>
+            <dd>On the <a href="https://github.com/sibartlett/bosh/blob/main/PLAN.md">Bosh roadmap</a>, with no release date announced.</dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+
+    <div class="shell checklist-layout">
+      <nav class="checklist-index checklist-index-wide" aria-labelledby="checklist-topics">
+        <h2 id="checklist-topics">On this page</h2>
+        <ul>
+          {topics.map(({ id, title }) => <li><a href={`#${id}`} data-topic-link>{title}</a></li>)}
+        </ul>
+      </nav>
+      <details class="checklist-index checklist-index-narrow">
+        <summary>Jump to a topic</summary>
+        <nav aria-label="On this page">
+          <ul>
+            {topics.map(({ id, title }) => <li><a href={`#${id}`} data-topic-link>{title}</a></li>)}
+          </ul>
+        </nav>
+      </details>
+
+      <div class="checklist-content">
+        <div class="checklist-filter" hidden>
+          <label for="status-filter">Status</label>
+          <select id="status-filter">
+            <option value="all">All statuses</option>
+            <option value="implemented">Implemented</option>
+            <option value="planned">Planned</option>
+          </select>
+          <output id="feature-count" for="status-filter">{total} features</output>
+        </div>
+
+        {topics.map(({ id, title, features }) => (
+          <section class="checklist-topic" id={id} aria-labelledby={`${id}-heading`} data-topic>
+            <h2 id={`${id}-heading`}>{title}</h2>
+            <table aria-labelledby={`${id}-heading`}>
+              <colgroup><col /><col class="status-column" /></colgroup>
+              <thead>
+                <tr><th scope="col">Feature</th><th scope="col">Status</th></tr>
+              </thead>
+              <tbody>
+                {features.map(([name, status, detail]) => (
+                  <tr data-status={status}>
+                    <th scope="row">
+                      <strong>{name}</strong>
+                      <span class="checklist-detail">{detail}</span>
+                    </th>
+                    <td>
+                      <span class:list={["checklist-status", status]}>{statusLabels[status]}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        ))}
+      </div>
+    </div>
+  </main>
+</Site>
+
+<script>
+  const filter = document.querySelector<HTMLSelectElement>("#status-filter");
+  const count = document.querySelector<HTMLOutputElement>("#feature-count");
+  if (filter && count) {
+    const sections = document.querySelectorAll<HTMLElement>("[data-topic]");
+    const links = document.querySelectorAll<HTMLAnchorElement>("[data-topic-link]");
+
+    const update = () => {
+      let visible = 0;
+      for (const section of sections) {
+        let matches = 0;
+        for (const row of section.querySelectorAll<HTMLTableRowElement>("[data-status]")) {
+          row.hidden = filter.value !== "all" && row.dataset.status !== filter.value;
+          if (!row.hidden) matches++;
+        }
+        section.hidden = matches === 0;
+        visible += matches;
+      }
+      for (const link of links) {
+        if (link.parentElement) {
+          link.parentElement.hidden = document.getElementById(link.hash.slice(1))?.hidden ?? false;
+        }
+      }
+      count.value = `${visible} ${visible === 1 ? "feature" : "features"}`;
+    };
+
+    update();
+    filter.closest<HTMLElement>(".checklist-filter")?.removeAttribute("hidden");
+    filter.addEventListener("change", update);
+    window.addEventListener("pageshow", update);
+  }
+</script>

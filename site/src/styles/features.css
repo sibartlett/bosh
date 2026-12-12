@@ -7,6 +7,9 @@
   color: var(--ink);
   padding-block: clamp(34px, 5vw, 68px);
 }
+.features-intro a:focus-visible {
+  outline-color: var(--ink);
+}
 .features-intro .shell {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
@@ -20,6 +23,9 @@
   max-width: 36ch;
   margin-top: 14px;
   font-size: clamp(1.05rem, 1.7vw, 1.32rem);
+}
+.features-checklist {
+  margin-top: 18px;
 }
 .features-index ul {
   display: grid;

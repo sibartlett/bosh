@@ -24,6 +24,15 @@ const pages = [
     sources: ["site/src/pages/features.astro", "site/src/styles/features.css", ...siteSources],
   },
   {
+    path: "/features/checklist/",
+    sources: [
+      "site/src/pages/features/checklist.astro",
+      "site/src/data/feature-checklist.ts",
+      "site/src/styles/checklist.css",
+      ...siteSources,
+    ],
+  },
+  {
     path: "/demo/",
     sources: [
       "demo",

@@ -102,6 +102,9 @@ p {
 .top nav a[aria-current="page"] {
   text-decoration: underline;
 }
+.top a:focus-visible {
+  outline-color: var(--ink);
+}
 .button {
   display: inline-flex;
   align-items: center;

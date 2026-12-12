@@ -21,6 +21,12 @@ the Live TV guide with a recording marked, and Maya’s birthday-based age limit
 The Plex migration section has its own green
 band. The homepage's Take the tour stays on the homepage. The header's Features
 link opens the full overview. See the [marketing mockup](mockups/marketing/features.webp).
+The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
+Its green introduction defines the two statuses. A topic index stays beside
+the tables on wide screens and opens from Jump to a topic on phones. Every row keeps
+the feature and its details together, with a text status in the right column.
+The status filter updates the row count and topic links. The full checklist
+and its links work without JavaScript. See the [checklist mockup](mockups/marketing/feature-checklist.webp).
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 

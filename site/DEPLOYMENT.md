@@ -14,7 +14,7 @@ cd site
 bun run build
 ```
 
-Astro emits the homepage and Features page into `site/dist/`. The build puts the compiled demo
+Astro emits the homepage, Features overview, and Feature checklist into `site/dist/`. The build puts the compiled demo
 under `site/dist/demo/` and excludes the separately hosted media. The homepage
 uses its checked-in screenshots. Use `bun run dev` from `site/` to work on the
 homepage or `bun run preview` after a build to exercise the combined routes
@@ -67,10 +67,12 @@ links canonicalize to `/demo/`, so only `/demo/` itself is indexed.
 
 [`public/robots.txt`](public/robots.txt) sets the content signals: search and AI
 answers yes, AI training no. It points to `/sitemap.xml`, which the build writes from
-[`src/pages/sitemap.xml.js`](src/pages/sitemap.xml.js): the homepage, `/features/`, and `/demo/`,
+[`src/pages/sitemap.xml.js`](src/pages/sitemap.xml.js): the homepage, `/features/`, `/features/checklist/`, and `/demo/`,
 each with the date of the newest commit to its sources as `<lastmod>`, left out
 without a full git clone.
 [`public/llms.txt`](public/llms.txt) describes the site for language models.
+Keep the [checklist data](src/data/feature-checklist.ts) in sync with the code,
+the build notes in the specs, and the roadmap.
 
 ## Screenshot refresh
 

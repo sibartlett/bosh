@@ -8,6 +8,7 @@ Run Bosh on your own hardware. It fills in artwork, sorts shows by season, and k
 
 - [Homepage](https://bosh.media/): what Bosh does, with screenshots
 - [Features](https://bosh.media/features/): playback, downloads, Live TV, profiles, devices, Plex migration, and hosting
+- [Feature checklist](https://bosh.media/features/checklist/): a detailed list of implemented and planned features
 - [Live demo](https://bosh.media/demo/): a sample library and live TV guide in the browser
 - [Source code](https://github.com/sibartlett/bosh): the GitHub repository
 - [README](https://github.com/sibartlett/bosh/blob/main/README.md): what is built so far and where the work stands
