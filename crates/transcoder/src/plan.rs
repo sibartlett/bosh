@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/plan.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd; Rockchip from commit f1abe05b7, #361; the automatic preset's rework from commit
-// b1699ddf1, #301), Copyright (c) 2026 the Pley authors.
+// b1699ddf1, #301; Rockchip's Dolby Vision, turning and 8-bit HDR from commit 20334b9a7, #498),
+// Copyright (c) 2026 the Pley authors.
 //! Turns a [`JobRequest`] plus [`MediaInfo`] into a concrete plan (segment
 //! layout, encoder, filters, tone mapping) and renders ffmpeg command lines for
 //! any window of segments.
@@ -412,6 +413,19 @@ impl Pipeline {
     }
 }
 
+/// RGA's turning of a picture shown turned ([`VideoOut::rga_turn`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RgaTurn {
+    /// `vpp_rkrga`'s `transpose`: `clock`, `cclock` or `reversal`.
+    pub transpose: &'static str,
+    /// The source's pixel shape, turned, at the output's size; `None` for
+    /// square pixels, or a shape the probe didn't say. The frames are told
+    /// it after RGA turns them, as FFmpeg's own turning swaps it and RGA's
+    /// isn't known to: an encoder that writes it (x264 standing in) would
+    /// stretch the picture otherwise.
+    pub sample_aspect: Option<(i64, i64)>,
+}
+
 #[derive(Debug, Clone)]
 pub struct VideoOut {
     pub stream_index: i64,
@@ -487,6 +501,11 @@ pub struct VideoOut {
     /// (`vpp_qsv`), where its decode and scale pipeline passed the start-up
     /// test for the codec.
     pub gpu_scale: Option<HwAccel>,
+    /// How RGA turns the frames of a picture shown turned, as it scales
+    /// them ([`rga_turn`]), where Rockchip's decoder brings them
+    /// ([`Capabilities::rga_turns`]); the stream's display matrix is set
+    /// aside then ([`unturned`]). `None` where FFmpeg turns them in memory.
+    pub rga_turn: Option<RgaTurn>,
     pub deinterlace: bool,
     pub preset: String,
     pub pipeline: Pipeline,
@@ -539,6 +558,19 @@ impl VideoOut {
     pub fn rkmpp_sample_aspect(&self) -> Option<(i64, i64)> {
         let (num, den) = self.sample_aspect?;
         sample_aspect_at(num * self.src_width * self.height, den * self.src_height * self.width)
+    }
+
+    /// RGA's filter making `w`×`h` frames in `format` from Rockchip's
+    /// decoder, turning them too where the picture is shown turned, and
+    /// telling the turned frames their pixels' shape ([`RgaTurn`]).
+    fn rga(&self, w: i64, h: i64, format: &str) -> String {
+        match self.rga_turn {
+            Some(turn) => {
+                let (num, den) = turn.sample_aspect.unwrap_or((1, 1));
+                format!("{},setsar={num}/{den}", rga_turn(w, h, format, turn.transpose))
+            }
+            None => rkmpp_scale(w, h, format),
+        }
     }
 
     /// Whether OpenCL tone maps the frames mapped to it from Direct3D 11's
@@ -856,6 +888,7 @@ impl Plan {
                         hw_decode: None,
                         qsv_fallback_decode: None,
                         gpu_scale: None,
+                        rga_turn: None,
                         deinterlace: false,
                         preset: String::new(),
                         pipeline: Pipeline::Software,
@@ -955,12 +988,27 @@ impl Plan {
                         && hdr.is_none()
                         && src.video_bit_depth().unwrap_or(8) <= 8
                         && burn.as_ref().is_some_and(|b| !matches!(b, Burn::Text { .. }));
-                    // RGA scales Rockchip's frames within its limits only.
-                    let rga = rga_fits((src_width, src_height), (width, height));
-                    // Turned frames stay in memory, where FFmpeg turns them.
-                    let pipeline = if !hardware_decoding || deinterlace || turned {
+                    // RGA scales Rockchip's frames within its limits only,
+                    // as they are decoded, before it turns them.
+                    let rga = if src.shown_sideways() {
+                        rga_fits((coded_width, coded_height), (height, width))
+                    } else {
+                        rga_fits((coded_width, coded_height), (width, height))
+                    };
+                    let on_rkmpp = |e: &EncoderInfo| e.accel == HwAccel::Rkmpp && e.hardware;
+                    let rockchip_job = on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp);
+                    // A picture shown turned stays on the chip where RGA
+                    // turns it as it scales, by a quarter or a half turn,
+                    // where its display matrix is known not to mirror it as
+                    // well, which only FFmpeg's turning follows. Other
+                    // turned frames stay in memory, where FFmpeg turns them.
+                    let rga_turn = (turned && rockchip_job && ff.caps.rga_turns && src.mirrored == Some(false))
+                        .then(|| rga_transpose(src.rotation_degrees()))
+                        .flatten();
+                    let turned_in_memory = turned && rga_turn.is_none();
+                    let pipeline = if !hardware_decoding || deinterlace || turned_in_memory {
                         Pipeline::Software
-                    } else if tonemap == Some(Tonemapper::Libplacebo) && vulkan_decode.contains(&key) {
+                    } else if tonemap == Some(Tonemapper::Libplacebo) && vulkan_decode.contains(&key) && !turned {
                         // Encoding on Vulkan too only when asked for: browsers
                         // don't play what h264_vulkan makes of 4K (and of
                         // anything, with B-frames). The frames go to the
@@ -1040,21 +1088,24 @@ impl Plan {
                     // where RGA makes P010 (RGA3), never in its own packed
                     // 10-bit format: where its tests didn't pass for the
                     // video, or RGA can't take its size, the CPU decodes.
-                    // Nor, as for Quick Sync, Dolby Vision that libplacebo or
-                    // OpenCL tone maps, or HDR10+ that libplacebo does. MPP's
-                    // decoder brings Dolby Vision's metadata too, but no tone
-                    // mapper has been tried reshaping RGA's P010 by it;
-                    // HDR10+'s only FFmpeg's own decoder brings.
-                    let on_rkmpp = |e: &EncoderInfo| e.accel == HwAccel::Rkmpp && e.hardware;
-                    let rockchip_job = on_rkmpp(&encoder) || too_large.as_ref().is_some_and(on_rkmpp);
+                    // Dolby Vision that OpenCL tone maps by its metadata
+                    // only where its start-up test saw RGA bring the
+                    // metadata it reads from 10-bit HEVC to memory with
+                    // every frame (`rkmpp_dovi`), from files whose packets
+                    // have presentation times, by which it matches the
+                    // metadata to the frames. Never what libplacebo reads
+                    // metadata of, which it doesn't tone map; HDR10+'s only
+                    // FFmpeg's own decoder brings.
                     // What Rockchip's start-up tests brought to memory.
                     let rkmpp = ff.caps.gpu_pipelines.iter().find(|p| p.accel == HwAccel::Rkmpp);
                     let rkmpp_to_memory = rkmpp.is_some_and(|p| p.to_memory.contains(&key));
+                    let timed = matches!(media.container.as_deref(), Some("mkv" | "mp4" | "mov" | "m4v" | "ts"));
+                    let rkmpp_reads_dovi = ff.caps.rkmpp_dovi && key == "hevc10" && timed && !scene_metadata;
                     let rkmpp_decodes = rockchip_job
                         && !deinterlace
-                        && !turned
+                        && !turned_in_memory
                         && rga
-                        && !metadata_read
+                        && (!metadata_read || rkmpp_reads_dovi)
                         && rkmpp_to_memory
                         && (!ten_bits || rkmpp.is_some_and(|p| p.p010.contains(&key)));
                     let hw_decode = match pipeline {
@@ -1074,20 +1125,44 @@ impl Plan {
                             "hardware decoding is off".to_owned()
                         } else if deinterlace {
                             "the video is interlaced".to_owned()
-                        } else if turned {
-                            "the picture is turned".to_owned()
-                        } else if !rga && src_width < RGA_MIN_WIDTH {
-                            format!("RGA takes no video under {RGA_MIN_WIDTH} pixels wide ({src_width}x{src_height})")
+                        } else if turned_in_memory && !ff.caps.rga_turns {
+                            "the picture is turned, and no start-up test showed RGA turning it".to_owned()
+                        } else if turned_in_memory && rga_transpose(src.rotation_degrees()).is_none() {
+                            format!(
+                                "the picture is turned by {} degrees, which RGA doesn't turn",
+                                src.rotation_degrees()
+                            )
+                        } else if turned_in_memory && src.mirrored == Some(true) {
+                            "the picture is mirrored as well as turned, which RGA's turning doesn't follow".to_owned()
+                        } else if turned_in_memory {
+                            "the picture is turned, and its probe didn't say whether it is mirrored too".to_owned()
+                        } else if !rga && coded_width < RGA_MIN_WIDTH {
+                            format!(
+                                "RGA takes no video under {RGA_MIN_WIDTH} pixels wide ({coded_width}x{coded_height})"
+                            )
                         } else if !rga {
                             format!(
                                 "RGA scales {RGA_MAX_SCALE} times at most, not {src_width}x{src_height} to \
                                  {width}x{height}"
                             )
-                        } else if metadata_read && dolby_vision_metadata {
-                            // MPP's decoder brings it too, untried (above).
-                            "the tone mapper reads its Dolby Vision metadata, untried from Rockchip's decoder"
-                                .to_owned()
-                        } else if metadata_read {
+                        } else if metadata_read && dolby_vision_metadata && !rkmpp_reads_dovi {
+                            if scene_metadata {
+                                "libplacebo reads its Dolby Vision metadata, from FFmpeg's decoder alone".to_owned()
+                            } else if key != "hevc10" {
+                                format!(
+                                    "the tone mapper reads its Dolby Vision metadata, which Rockchip's decoder reads \
+                                     from 10-bit HEVC alone, not {key}"
+                                )
+                            } else if !timed && ff.caps.rkmpp_dovi {
+                                "the tone mapper reads its Dolby Vision metadata, which Rockchip's decoder matches to \
+                                 frames by presentation times this file's packets may not have"
+                                    .to_owned()
+                            } else {
+                                "the tone mapper reads its Dolby Vision metadata, and no start-up test showed \
+                                 Rockchip's decoder bringing it"
+                                    .to_owned()
+                            }
+                        } else if metadata_read && !dolby_vision_metadata {
                             "the tone mapper reads its HDR10+ metadata, which only FFmpeg's decoder brings".to_owned()
                         } else if !rkmpp_to_memory && rkmpp.is_some_and(|p| p.codecs.contains(&key)) {
                             format!("no start-up test showed RGA bringing {key} to memory")
@@ -1101,14 +1176,6 @@ impl Plan {
                             "Rockchip's MPP can't read the device tree, so it decodes no HEVC, VP9 or AV1".to_owned()
                         } else if !rkmpp_to_memory {
                             format!("no start-up test showed Rockchip's decoder taking {key}")
-                        } else if !crate::ffmpeg::MAIN10_KEYS.contains(&key.as_str()) {
-                            // HDR by a key RGA's P010 test doesn't run for
-                            // (a probe that said 8 bits or none, H.264,
-                            // VP9, 4:2:2): only `MAIN10_KEYS`' clips do.
-                            format!(
-                                "RGA's 10-bit frames (P010) are tested from {} alone, not {key}",
-                                crate::ffmpeg::MAIN10_KEYS.join(" and ")
-                            )
                         } else {
                             format!("no start-up test showed RGA bringing {key} to memory in 10 bits (P010)")
                         };
@@ -1133,7 +1200,7 @@ impl Plan {
                     }
                     .filter(|accel| {
                         !deinterlace
-                            && !turned
+                            && !turned_in_memory
                             && (tonemap != Some(Tonemapper::Libplacebo)
                                 || matches!(accel, HwAccel::Qsv | HwAccel::Rkmpp))
                             // Rockchip's by its own test of frames to memory.
@@ -1211,6 +1278,17 @@ impl Plan {
                                 VideoCodec::Hevc => ff.caps.hevc_metadata,
                             })
                             .map(|(n, d)| if src.shown_sideways() { (d, n) } else { (n, d) }),
+                        // Only where the frames come through RGA.
+                        rga_turn: rga_turn.filter(|_| hw_decode.as_deref() == Some("rkmpp")).map(|transpose| {
+                            let shown =
+                                src.sample_aspect().map(|(n, d)| if src.shown_sideways() { (d, n) } else { (n, d) });
+                            RgaTurn {
+                                transpose,
+                                sample_aspect: shown.and_then(|(n, d)| {
+                                    sample_aspect_at(n * src_width * height, d * src_height * width)
+                                }),
+                            }
+                        }),
                         hw_decode,
                         qsv_fallback_decode,
                         gpu_scale,
@@ -1531,6 +1609,7 @@ impl Plan {
         {
             v.hw_decode = None;
             v.gpu_scale = None;
+            v.rga_turn = None;
             v.pipeline = Pipeline::Software;
         }
         plan
@@ -1560,6 +1639,7 @@ impl Plan {
         if let Some(v) = plan.video.as_mut().filter(|v| !v.copy && v.hw_decode.is_some()) {
             v.hw_decode = None;
             v.gpu_scale = None;
+            v.rga_turn = None;
             v.pipeline = Pipeline::Software;
         }
         plan
@@ -2006,6 +2086,10 @@ impl Plan {
         };
         partial_decode(&mut a);
         a.push_all(input_options(ctx.input).iter().copied());
+        // Frames RGA turns, unturned by FFmpeg.
+        if let Some(v) = self.video.as_ref().filter(|v| v.rga_turn.is_some() && self.decodes_on_rkmpp()) {
+            a.push_all(unturned(v.stream_index).iter().map(String::as_str));
+        }
         a.push("-i");
         a.push_os(input_arg(ctx.input));
         let mut inputs = 1;
@@ -2213,7 +2297,7 @@ impl Plan {
                 }
                 HwAccel::Qsv => format!("vpp_qsv=w={w}:h={h}:format={format}"),
                 HwAccel::Videotoolbox => format!("scale_vt=w={w}:h={h}"),
-                HwAccel::Rkmpp => rkmpp_scale(w, h, format),
+                HwAccel::Rkmpp => v.rga(w, h, format),
                 _ => format!("scale_cuda=w={w}:h={h}:format={format}"),
             };
             return format!("{input}{scaler}[vout]");
@@ -2262,7 +2346,7 @@ impl Plan {
                 let scaler = match accel {
                     HwAccel::Vaapi => format!("scale_vaapi=w={w}:h={h}:format={format}"),
                     HwAccel::Qsv => format!("vpp_qsv=w={w}:h={h}:format={format}"),
-                    HwAccel::Rkmpp => rkmpp_scale(w, h, format),
+                    HwAccel::Rkmpp => v.rga(w, h, format),
                     _ => format!("scale_cuda=w={w}:h={h}:format={format}"),
                 };
                 pre.push(format!("{scaler},hwdownload,format={format}"));
@@ -2549,6 +2633,33 @@ pub const RKMPP_DECODE: [&str; 8] = [
 /// is kept as the other GPUs' scalers keep it.
 pub fn rkmpp_scale(w: i64, h: i64, format: &str) -> String {
     format!("scale_rkrga=w={w}:h={h}:format={format}:force_original_aspect_ratio=disable")
+}
+
+/// RGA's scaler turning the frames by `transpose` too (`vpp_rkrga`, which
+/// keeps the size it is given), into `w`×`h` frames as they are shown.
+/// Its size is the frames' before they turn: swapped for a quarter turn.
+pub fn rga_turn(w: i64, h: i64, format: &str, transpose: &str) -> String {
+    let (w, h) = if matches!(transpose, "clock" | "cclock") { (h, w) } else { (w, h) };
+    format!("vpp_rkrga=w={w}:h={h}:format={format}:transpose={transpose}")
+}
+
+/// How RGA turns a picture whose display matrix turns it by `degrees`
+/// counterclockwise ([`MediaStream::rotation_degrees`]), as FFmpeg turns
+/// it in memory: `None` for a turn that isn't a quarter or a half.
+pub(crate) fn rga_transpose(degrees: i64) -> Option<&'static str> {
+    match degrees {
+        90 => Some("cclock"),
+        180 => Some("reversal"),
+        270 => Some("clock"),
+        _ => None,
+    }
+}
+
+/// An input option that sets video stream `index`'s display matrix aside,
+/// for frames RGA turns ([`VideoOut::rga_turn`]): FFmpeg would turn them
+/// again, and its output would tell players to turn them once more.
+pub fn unturned(index: i64) -> [String; 2] {
+    [format!("-display_rotation:{index}"), "0".into()]
 }
 
 /// Whether RGA scales `src` frames to `out`: within 8 times either way,
@@ -4086,8 +4197,16 @@ mod tests {
         eight.streams[0].bit_depth = Some(8);
         assert_eq!(
             cpu_decoding(&Plan::build(&request(), &eight, &ff, None).unwrap()).as_deref(),
-            Some("RGA's 10-bit frames (P010) are tested from hevc10 and av1 alone, not hevc")
+            Some("no start-up test showed RGA bringing hevc to memory in 10 bits (P010)")
         );
+        // It comes through RGA in P010 too where that passed from the
+        // 8-bit clip.
+        let both = rockchip(&["hevc", "hevc10"], &["hevc", "hevc10"]);
+        let plan = Plan::build(&request(), &eight, &both, None).unwrap();
+        let v = plan.video.as_ref().unwrap();
+        assert_eq!((v.hw_decode.as_deref(), v.gpu_scale), (Some("rkmpp"), Some(HwAccel::Rkmpp)));
+        let args = args_string(&plan, 0, 2);
+        assert!(args.contains("format=p010le:force_original_aspect_ratio=disable,hwdownload,format=p010le"), "{args}");
         // Nor HDR whose probe said no depth in a codec that has none of
         // its own to fall back on, decoded by its 8-bit key.
         for key in ["h264", "vp9"] {
@@ -4096,12 +4215,14 @@ mod tests {
             let ff = rockchip(&["hevc", "hevc10", key], &["hevc10"]);
             assert_eq!(
                 cpu_decoding(&Plan::build(&request(), &other, &ff, None).unwrap()),
-                Some(format!("RGA's 10-bit frames (P010) are tested from hevc10 and av1 alone, not {key}"))
+                Some(format!("no start-up test showed RGA bringing {key} to memory in 10 bits (P010)"))
             );
         }
 
         // Dolby Vision that OpenCL tone maps by its metadata: FFmpeg's own
-        // decoder brings it, on the CPU. HDR10 still comes through RGA.
+        // decoder brings it, on the CPU, where no start-up test saw
+        // Rockchip's bring it (`rockchip_tone_maps_dolby_vision_read_by_its_
+        // own_decoder`). HDR10 still comes through RGA.
         let mut opencl = rockchip(&["hevc", "hevc10"], &["hevc10"]);
         opencl.caps.tonemappers = vec![Tonemapper::Opencl, Tonemapper::Zscale];
         let dv = ten_bit(media(DynamicRange::DolbyVision, Some(8)));
@@ -4123,7 +4244,9 @@ mod tests {
         // The job says why the CPU decodes, and says nothing where it doesn't.
         assert_eq!(
             cpu_decoding(&Plan::build(&request(), &dv, &opencl, None).unwrap()).as_deref(),
-            Some("the tone mapper reads its Dolby Vision metadata, untried from Rockchip's decoder")
+            Some(
+                "the tone mapper reads its Dolby Vision metadata, and no start-up test showed Rockchip's decoder bringing it"
+            )
         );
         assert_eq!(cpu_decoding(&Plan::build(&request(), &hdr, &opencl, None).unwrap()), None);
         assert_eq!(cpu_decoding(&Plan::build(&request(), &plus, &opencl, None).unwrap()), None);
@@ -4223,6 +4346,222 @@ mod tests {
         assert_eq!(cpu_decoding(&plan).as_deref(), Some("no start-up test showed RGA bringing hevc10 to memory"));
         let args = args_string(&plan, 0, 2);
         assert!(!args.contains("drm_prime") && !args.contains("scale_rkrga"), "{args}");
+    }
+
+    /// Rockchip where its decoder brought Dolby Vision's metadata to memory
+    /// (`rkmpp_dovi`), OpenCL tone mapping with BT.2390.
+    fn rockchip_dovi() -> Ffmpeg {
+        let mut ff = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        ff.caps.tonemappers = vec![Tonemapper::Opencl, Tonemapper::Zscale];
+        (ff.caps.opencl_bt2390, ff.caps.rkmpp_dovi) = (true, true);
+        ff
+    }
+
+    #[test]
+    fn rockchip_tone_maps_dolby_vision_read_by_its_own_decoder() {
+        let ff = rockchip_dovi();
+        // Profiles 5 and 8.1: RGA brings the frames to memory with their
+        // metadata, which OpenCL tone maps them by.
+        for profile in [5, 8] {
+            let dv = ten_bit(media(DynamicRange::DolbyVision, Some(profile)));
+            let plan = Plan::build(&request(), &dv, &ff, None).unwrap();
+            let v = plan.video.as_ref().unwrap();
+            assert_eq!((v.tonemap, v.hw_decode.as_deref()), (Some(Tonemapper::Opencl), Some("rkmpp")), "{profile}");
+            assert_eq!(cpu_decoding(&plan), None);
+            let args = args_string(&plan, 0, 2);
+            assert!(
+                args.contains("format=p010le:force_original_aspect_ratio=disable,hwdownload,format=p010le,")
+                    && args.contains("format=p010,hwupload,tonemap_opencl="),
+                "{args}"
+            );
+            // Where Rockchip's decoder fails, FFmpeg's own brings it.
+            assert!(!args_string(&plan.without_rkmpp_decoding(), 0, 2).contains("rkrga"));
+        }
+
+        // Not where no start-up test saw the metadata come.
+        let mut untested = rockchip_dovi();
+        untested.caps.rkmpp_dovi = false;
+        let p5 = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
+        let plan = Plan::build(&request(), &p5, &untested, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().hw_decode, None);
+
+        // Nor from AV1, whose Dolby Vision Rockchip's decoder doesn't read.
+        let mut av1 = rockchip_dovi();
+        av1.caps.gpu_pipelines[0].to_memory.push("av1".into());
+        av1.caps.gpu_pipelines[0].p010.push("av1".into());
+        let mut dv_av1 = ten_bit(media(DynamicRange::DolbyVision, Some(10)));
+        dv_av1.streams[0].codec = "av1".into();
+        let plan = Plan::build(&request(), &dv_av1, &av1, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().hw_decode, None);
+        assert_eq!(
+            cpu_decoding(&plan).as_deref(),
+            Some(
+                "the tone mapper reads its Dolby Vision metadata, which Rockchip's decoder reads from 10-bit HEVC alone, not av1"
+            )
+        );
+        // AV1's HDR10 still comes through RGA.
+        let mut hdr_av1 = ten_bit(media(DynamicRange::Hdr10, None));
+        hdr_av1.streams[0].codec = "av1".into();
+        assert!(Plan::build(&request(), &hdr_av1, &av1, None).unwrap().decodes_on_rkmpp());
+
+        // Nor from a bare HEVC stream, whose packets have no presentation
+        // times to match the metadata to frames by.
+        let mut bare = ten_bit(media(DynamicRange::DolbyVision, Some(5)));
+        bare.container = Some("hevc".into());
+        let plan = Plan::build(&request(), &bare, &ff, None).unwrap();
+        assert!(!plan.decodes_on_rkmpp());
+        assert_eq!(
+            cpu_decoding(&plan).as_deref(),
+            Some(
+                "the tone mapper reads its Dolby Vision metadata, which Rockchip's decoder matches to frames by \
+                 presentation times this file's packets may not have"
+            )
+        );
+
+        // Nor what libplacebo reads the metadata of.
+        let mut placebo = rockchip_dovi();
+        placebo.caps.tonemappers = vec![Tonemapper::Libplacebo, Tonemapper::Zscale];
+        let plan = Plan::build(&request(), &p5, &placebo, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().tonemap, Some(Tonemapper::Libplacebo));
+        assert_eq!(
+            cpu_decoding(&plan).as_deref(),
+            Some("libplacebo reads its Dolby Vision metadata, from FFmpeg's decoder alone")
+        );
+    }
+
+    #[test]
+    fn rockchip_turns_a_turned_picture_on_rga() {
+        let mut ff = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        ff.caps.rga_turns = true;
+        let phone = |rotation: i64| {
+            let mut m = media(DynamicRange::Sdr, None);
+            (m.streams[0].width, m.streams[0].height, m.streams[0].rotation) = (Some(1920), Some(1080), Some(rotation));
+            m.streams[0].mirrored = Some(false);
+            m
+        };
+        // A quarter turn either way, as FFmpeg would turn it: 1920×1080
+        // frames shown 608×1080, RGA's size the frames' before they turn.
+        for (rotation, transpose) in [(-90, "clock"), (270, "clock"), (90, "cclock")] {
+            let plan = Plan::build(&request(), &phone(rotation), &ff, None).unwrap();
+            let v = plan.video.as_ref().unwrap();
+            assert_eq!(
+                (v.pipeline, v.hw_decode.as_deref(), v.rga_turn.map(|t| t.transpose)),
+                (Pipeline::Gpu(HwAccel::Rkmpp), Some("rkmpp"), Some(transpose)),
+                "{rotation}"
+            );
+            assert_eq!(cpu_decoding(&plan), None);
+            let args = args_string(&plan, 0, 2);
+            assert!(args.contains("-display_rotation:0 0 -i file:"), "{args}");
+            assert!(
+                args.contains(&format!(
+                    "[0:0]vpp_rkrga=w=1080:h=608:format=nv12:transpose={transpose},setsar=1/1[vout]"
+                )),
+                "{args}"
+            );
+        }
+        // Upside down: the same size.
+        let args = args_string(&Plan::build(&request(), &phone(180), &ff, None).unwrap(), 0, 2);
+        assert!(
+            args.contains("[0:0]vpp_rkrga=w=1920:h=1080:format=nv12:transpose=reversal,setsar=1/1[vout]"),
+            "{args}"
+        );
+
+        // A software encoder standing in: turned by RGA into memory.
+        let plan = Plan::build(&request(), &phone(-90), &ff, None).unwrap();
+        let args = args_string_with(&plan, Some(&ff.caps.encoders[1]), 0, 2);
+        assert!(args.contains("-display_rotation:0 0"), "{args}");
+        assert!(
+            args.contains("vpp_rkrga=w=1080:h=608:format=nv12:transpose=clock,setsar=1/1,hwdownload,format=nv12"),
+            "{args}"
+        );
+        // The CPU decoding where Rockchip's decoder failed: FFmpeg turns
+        // the frames in memory again.
+        let args = args_string(&plan.without_rkmpp_decoding(), 0, 2);
+        assert!(!args.contains("display_rotation") && !args.contains("rkrga"), "{args}");
+        assert!(args.contains("scale=608:1080:flags=bicubic"), "{args}");
+        let args = args_string(&plan.without_gpu_decoding(), 0, 2);
+        assert!(!args.contains("display_rotation") && !args.contains("rkrga"), "{args}");
+
+        // HDR tone mapped on the CPU, turned as RGA makes its P010.
+        let mut hdr = ten_bit(phone(-90));
+        hdr.streams[0].dynamic_range = Some(DynamicRange::Hdr10);
+        let args = args_string(&Plan::build(&request(), &hdr, &ff, None).unwrap(), 0, 2);
+        assert!(args.contains("vpp_rkrga=w=1080:h=608:format=p010le:transpose=clock,setsar=1/1,hwdownload"), "{args}");
+
+        // Anamorphic pixels turn with the picture: 1920×1080 at 4:3, turned
+        // a quarter, are 3:4, told at the output's size (608×1080), as
+        // MPP's stream is.
+        let mut wide = phone(-90);
+        wide.streams[0].sample_aspect_ratio = Some("4:3".into());
+        let plan = Plan::build(&request(), &wide, &ff, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().rkmpp_sample_aspect(), Some((3645, 4864)));
+        let args = args_string(&plan, 0, 2);
+        assert!(args.contains("transpose=clock,setsar=3645/4864[vout]"), "{args}");
+        // Told whatever writes it into MPP's stream: x264 standing in where
+        // FFmpeg has no filter for that.
+        let mut unwritten = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        unwritten.caps.rga_turns = true;
+        (unwritten.caps.h264_metadata, unwritten.caps.hevc_metadata) = (false, false);
+        let plan = Plan::build(&request(), &wide, &unwritten, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().rkmpp_sample_aspect(), None);
+        let args = args_string_with(&plan, Some(&unwritten.caps.encoders[1]), 0, 2);
+        assert!(args.contains("transpose=clock,setsar=3645/4864,hwdownload"), "{args}");
+
+        // Where RGA's turning wasn't tested, or by a turn it doesn't make:
+        // the CPU decodes, and FFmpeg turns the frames.
+        let untested = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        let plan = Plan::build(&request(), &phone(-90), &untested, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().hw_decode, None);
+        assert!(!args_string(&plan, 0, 2).contains("display_rotation"));
+        assert_eq!(
+            cpu_decoding(&plan).as_deref(),
+            Some("the picture is turned, and no start-up test showed RGA turning it")
+        );
+        let plan = Plan::build(&request(), &phone(45), &ff, None).unwrap();
+        assert_eq!(plan.video.as_ref().unwrap().rga_turn, None);
+        assert_eq!(cpu_decoding(&plan).as_deref(), Some("the picture is turned by 45 degrees, which RGA doesn't turn"));
+        // Nor a picture whose display matrix mirrors it too, or isn't
+        // known not to: FFmpeg follows the mirroring, RGA's turn doesn't.
+        for (mirrored, why) in [
+            (Some(true), "the picture is mirrored as well as turned, which RGA's turning doesn't follow"),
+            (None, "the picture is turned, and its probe didn't say whether it is mirrored too"),
+        ] {
+            let mut selfie = phone(90);
+            selfie.streams[0].mirrored = mirrored;
+            let plan = Plan::build(&request(), &selfie, &ff, None).unwrap();
+            assert_eq!(plan.video.as_ref().unwrap().hw_decode, None, "{mirrored:?}");
+            assert!(!args_string(&plan, 0, 2).contains("display_rotation"));
+            assert_eq!(cpu_decoding(&plan).as_deref(), Some(why));
+        }
+
+        // RGA's limits on the frames as they are decoded: 1920 wide and 60
+        // high, shown 60 wide, is within them; 60 wide, shown 1920 wide, isn't.
+        let mut req = request();
+        req.video.as_mut().unwrap().max_height = None;
+        let thin = |w: i64, h: i64| {
+            let mut m = phone(90);
+            (m.streams[0].width, m.streams[0].height) = (Some(w), Some(h));
+            Plan::build(&req, &m, &ff, None).unwrap()
+        };
+        assert!(thin(1920, 60).decodes_on_rkmpp());
+        assert_eq!(cpu_decoding(&thin(60, 1920)).as_deref(), Some("RGA takes no video under 68 pixels wide (60x1920)"));
+
+        // libplacebo on a Vulkan device that decodes the video doesn't take
+        // it: FFmpeg can't turn Vulkan's frames, and RGA isn't on that route.
+        let mut vulkan = rockchip(&["hevc", "hevc10"], &["hevc10"]);
+        vulkan.caps.rga_turns = true;
+        vulkan.caps.tonemappers = vec![Tonemapper::Libplacebo, Tonemapper::Zscale];
+        vulkan.caps.vulkan_decode = vec!["hevc10".into()];
+        let mut hdr = ten_bit(phone(-90));
+        hdr.streams[0].dynamic_range = Some(DynamicRange::Hdr10);
+        let v = Plan::build(&request(), &hdr, &vulkan, None).unwrap().video.unwrap();
+        assert_eq!(v.tonemap, Some(Tonemapper::Libplacebo));
+        assert!(!matches!(v.pipeline, Pipeline::Vulkan { .. }), "{:?}", v.pipeline);
+        // As it doesn't where nothing is turned.
+        let mut flat = hdr.clone();
+        flat.streams[0].rotation = None;
+        let v = Plan::build(&request(), &flat, &vulkan, None).unwrap().video.unwrap();
+        assert!(matches!(v.pipeline, Pipeline::Vulkan { .. }), "{:?}", v.pipeline);
     }
 
     /// Why the job says the CPU decodes for Rockchip's encoder, if it does.

@@ -303,12 +303,14 @@ impl Conversions {
             None => self.prober.probe(&input).await.context("probe failed")?,
         };
         // Media info from before probes read the pixels' shape, which
-        // Rockchip's encoder leaves out of its stream and Bosh writes in.
+        // Rockchip's encoder leaves out of its stream and Bosh writes in,
+        // and whether a turned picture is mirrored too, which RGA's turning
+        // doesn't follow.
         let rockchip = req.video.is_some()
-            && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata)
+            && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata || self.ff.caps.rga_turns)
             && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
         let media =
-            if rockchip { Arc::new(self.prober.with_sample_aspect(&input, &media, false).await) } else { media };
+            if rockchip { Arc::new(self.prober.with_rockchip_details(&input, &media, false).await) } else { media };
         // Made at full speed, from the start.
         req.options.throttle = false;
         req.start_ms = None;

@@ -531,6 +531,7 @@ mod tests {
             hw_decode: None,
             qsv_fallback_decode: None,
             gpu_scale: None,
+            rga_turn: None,
             deinterlace: false,
             preset: String::new(),
             pipeline: Pipeline::Software,
