@@ -313,12 +313,13 @@ pub fn translate(
         };
         match ours {
             Some(by) => rule["sort"] = json!({ "by": by, "descending": descending }),
+            // A sort naming nothing (`sort=`): Plex's own order, by title,
+            // as a rule without one lists.
+            None if by.is_empty() => {}
             // With a limit, another order would choose others.
             None if filter.limit.is_some() => {
                 problems.push(not_kept("sort", "no_such_field", format!("Plex sorts by {by}, which rules here don't")))
             }
-            // A sort naming nothing (`sort=`): none.
-            None if by.is_empty() => {}
             // Without one, it lists the same titles by title; the note
             // names Plex's sort, for the report to say in words.
             None => notes.push(not_kept(
@@ -1040,6 +1041,9 @@ mod tests {
         // A sort naming nothing is none, with nothing to note.
         let unnamed = read("/library/sections/2/all?type=2&sort=&label=86523");
         let found = translate(&unnamed, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
+        assert!(found.notes.is_empty(), "{:?}", found.notes);
+        let limited = read("/library/sections/2/all?type=2&sort=&limit=20&label=86523");
+        let found = translate(&limited, &owners_tags(RATINGS), &Collections::new(), Some("shows")).unwrap();
         assert!(found.notes.is_empty(), "{:?}", found.notes);
     }
 
