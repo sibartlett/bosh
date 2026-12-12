@@ -14,6 +14,9 @@
   margin-top: 14px;
   font-size: clamp(1.05rem, 1.7vw, 1.28rem);
 }
+.checklist-jump {
+  display: none;
+}
 .checklist-back {
   margin-top: 8px;
   color: inherit;
@@ -38,6 +41,46 @@
 .checklist-key dd {
   margin: 0;
   color: #344b37;
+}
+.release-goals {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: clamp(20px, 5vw, 72px);
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+  padding-block: clamp(30px, 4vw, 56px);
+}
+.release-goals h2 {
+  font-size: clamp(2rem, 3.6vw, 3rem);
+}
+.release-goals p {
+  margin-top: 12px;
+  max-width: 45ch;
+  color: var(--muted);
+}
+.release-goals ul {
+  margin: 0;
+  padding: 0;
+  columns: 2;
+  column-gap: 28px;
+}
+.release-goals li {
+  break-inside: avoid;
+  margin-left: 1.1em;
+  padding-block: 5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.release-goals li::marker {
+  color: var(--green);
+}
+@media (max-width: 1050px) {
+  .release-goals {
+    grid-template-columns: 1fr 1fr;
+  }
+  .release-goals ul {
+    columns: 1;
+  }
 }
 .checklist-layout {
   display: grid;
@@ -161,6 +204,12 @@
   color: #f1d391;
 }
 @media (max-width: 800px) {
+  .checklist-jump {
+    display: inline-flex;
+    margin: 8px 16px 0 0;
+    color: inherit;
+  }
+  .release-goals,
   .checklist-intro .shell,
   .checklist-layout {
     grid-template-columns: minmax(0, 1fr);

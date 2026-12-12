@@ -36,7 +36,10 @@ link opens the full overview. See the [marketing mockup](mockups/marketing/featu
 The Plex migration guide connects three steps horizontally on wide screens
 and vertically on phones. It explains that Plex keeps working during the move.
 The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
-Its [social preview](site/public/assets/social-checklist.jpg) and green introduction identify the two statuses. The filter counts every
+Its [social preview](site/public/assets/social-checklist.jpg) and green introduction identify the two statuses.
+The road to 1.0 sets out the single-server household goals above the tables
+and explains that public releases start at 0.1. On small screens a link skips
+straight to the checklist. The filter counts every
 status and stays with the index beside the tables, or above them on phones.
 All and Implemented group rows by topic. Planned groups the remaining work
 under Next, Later, and On the horizon, independently of internal phases.

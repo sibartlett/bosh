@@ -31,6 +31,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
         <div class="checklist-lead">
           <h1>Feature checklist</h1>
           <p>See what Bosh can do today and what’s on the roadmap.</p>
+          <a class="feature-link checklist-jump" href="#features">Jump to checklist</a>
           <a class="feature-link checklist-back" href="/features/">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg>
             Features overview
@@ -39,7 +40,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
         <dl class="checklist-key">
           <div>
             <dt>Implemented</dt>
-            <dd>Working in Bosh today. The first public release is in preparation.</dd>
+            <dd>Working in Bosh today.</dd>
           </div>
           <div>
             <dt>Planned</dt>
@@ -49,7 +50,24 @@ const description = "Check what Bosh supports today and what is planned, from pl
       </div>
     </div>
 
-    <div class="shell checklist-layout">
+    <section class="shell release-goals" aria-labelledby="release-title">
+      <div>
+        <h2 id="release-title">The road to 1.0</h2>
+        <p>With Bosh 1.0, everyone in your household can watch from one server, at home or away.</p>
+        <p>Our first public release will be 0.1. We’ll roll out improvements throughout the 0.x series.</p>
+      </div>
+      <ul>
+        <li>Reliable library browsing and playback</li>
+        <li>Individual profiles and parental controls</li>
+        <li>Offline downloads across devices</li>
+        <li>Live TV and DVR</li>
+        <li>Built-in requests and approvals</li>
+        <li>Migration from Plex</li>
+        <li>Compatibility with Jellyfin apps</li>
+      </ul>
+    </section>
+
+    <div class="shell checklist-layout" id="features" tabindex="-1">
       <div class="checklist-index">
         <div class="checklist-filter" hidden>
           <label for="status-filter">Status</label>
