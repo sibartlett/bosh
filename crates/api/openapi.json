@@ -25622,7 +25622,8 @@
         "required": [
           "at",
           "kind",
-          "error"
+          "error",
+          "reason"
         ],
         "properties": {
           "at": {
@@ -25630,17 +25631,14 @@
           },
           "error": {
             "type": "string",
-            "description": "Why, in English with what the system said in it, for logs and\ntools: clients word `reason`, and show this only for a failure\nwithout one."
+            "description": "Why, in English with what the system said in it, for logs and\ntools: clients word `reason`, and show this only for a reason they\ndon't know."
           },
           "kind": {
             "type": "string"
           },
           "reason": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why, as a code the client words: `no_folder`, `folder_unusable`,\n`cant_write`, `upload_unreadable`, `check_failed`, `database`,\n`uploads`, `no_keys`, `busy` or `other`. More may come. None for a\nfailure from before codes were kept."
+            "type": "string",
+            "description": "Why, as a code the client words: `no_folder`, `folder_unusable`,\n`cant_write`, `upload_unreadable`, `check_failed`, `database`,\n`uploads`, `no_keys`, `busy` or `other`. More may come."
           },
           "reason_values": {
             "type": "object",
@@ -28582,13 +28580,6 @@
             "type": "string",
             "description": "`24h`, `7d` or `30d`."
           },
-          "sent_since": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "When Bosh began counting what it sent, where the range holds\nminutes from before, when it ran counting nothing: the network\nchart is empty before it, and its hour or day counted in part."
-          },
           "time_zone": {
             "type": "string",
             "description": "The server's time zone (an IANA name): the buckets' hours and days\nare its, so they're labeled by it."
@@ -28928,15 +28919,14 @@
             "description": "The size, from the ladder, never bigger than the copy; or\n`original`, the copy's video as it is, where it can be copied (else\nthe ladder's largest within it)."
           },
           "subtitles": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             },
-            "description": "Subtitles' languages: a text track comes beside the file as WebVTT,\na picture one is burned in (the first asked for). Left out, none."
-          },
-          "usual_subtitles": {
-            "type": "boolean",
-            "description": "In place of `subtitles` (not with any): for each work, the track that shows as it\nplays, the profile's choice for it, else its subtitle setting, else\nthe file's flags (playback.md#subtitles), so a season's episodes\nfollow the profile one by one."
+            "description": "Subtitles' languages: a text track comes beside the file as WebVTT,\na picture one is burned in (the first asked for); `[]`, none. Left\nout, the usual: for each work, the track that shows as it plays, the\nprofile's choice for it, else its subtitle setting, else the file's\nflags (playback.md#subtitles), so a season's episodes follow the\nprofile one by one."
           },
           "works": {
             "type": "array",
@@ -35489,7 +35479,7 @@
           },
           "show": {
             "$ref": "#/components/schemas/ShowMode",
-            "description": "How the labels shown show: `as_well` as what the age allows (Plex\nshowed a label or a rating), or `instead` of the rest (only titles\nwith them). A plan saved before this was said meant `instead`, the\ndefault.",
+            "description": "How the labels shown show: `as_well` as what the age allows (Plex\nshowed a label or a rating), or `instead` of the rest (only titles\nwith them), the default.",
             "default": "instead"
           },
           "shown": {
@@ -36379,7 +36369,7 @@
               "string",
               "null"
             ],
-            "description": "Why a `rejected` file couldn't be read, as a code the client words:\n`ffprobe` (FFprobe rejected it: `reason` is what it said),\n`probe_too_long` (what FFprobe found is more than the catalog keeps),\n`answer_unreadable` (the transcoder's answer wasn't a probe) or\n`transcoder_refused` (the transcoder wouldn't read it).\nMore may come. None for a file rejected before codes were kept:\n`reason` says what was said."
+            "description": "Why a `rejected` file couldn't be read, as a code the client words:\n`ffprobe` (FFprobe rejected it: `reason` is what it said),\n`probe_too_long` (what FFprobe found is more than the catalog keeps),\n`answer_unreadable` (the transcoder's answer wasn't a probe) or\n`transcoder_refused` (the transcoder wouldn't read it).\nMore may come. None for an `unreadable` file."
           },
           "id": {
             "type": "string",

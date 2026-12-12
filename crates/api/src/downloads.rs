@@ -52,15 +52,12 @@ pub(crate) struct DownloadAskBody {
     /// (playback.md#audio), else the copy's default.
     audio: Option<String>,
     /// Subtitles' languages: a text track comes beside the file as WebVTT,
-    /// a picture one is burned in (the first asked for). Left out, none.
-    #[serde(default)]
-    subtitles: Vec<String>,
-    /// In place of `subtitles` (not with any): for each work, the track that shows as it
-    /// plays, the profile's choice for it, else its subtitle setting, else
-    /// the file's flags (playback.md#subtitles), so a season's episodes
-    /// follow the profile one by one.
-    #[serde(default)]
-    usual_subtitles: bool,
+    /// a picture one is burned in (the first asked for); `[]`, none. Left
+    /// out, the usual: for each work, the track that shows as it plays, the
+    /// profile's choice for it, else its subtitle setting, else the file's
+    /// flags (playback.md#subtitles), so a season's episodes follow the
+    /// profile one by one.
+    subtitles: Option<Vec<String>>,
     /// The device it's for, one of the account's that keeps downloads,
     /// and that the profile's limits let it download to.
     device: Uuid,
@@ -338,9 +335,6 @@ pub(crate) async fn ask(
     };
     let downloads = take!(downloads_of(&state));
     let effective = take!(crate::profile_limits::effective(&state, &viewer).await);
-    if body.usual_subtitles && !body.subtitles.is_empty() {
-        return ApiError::invalid("subtitles", "downloads.subtitlesTwice").into_response();
-    }
     let asker = Asker {
         account: viewer.account,
         profile: viewer.profile,
@@ -354,7 +348,7 @@ pub(crate) async fn ask(
         copy: body.copy,
         size: body.size.size(),
         audio: body.audio,
-        subtitles: (!body.usual_subtitles).then_some(body.subtitles),
+        subtitles: body.subtitles,
         device: body.device,
         from: body.from,
     };

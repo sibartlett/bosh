@@ -396,8 +396,7 @@ Without a track asked for, the server chooses, as Pley does:
     chose (on another device, mid-play) gets the track like the choice
     now.
   - The work's page (the subtitles that show), a download's usual
-    subtitles (that track, work by work, where they're asked for:
-    `usual_subtitles`) and the Jellyfin-compatible API's
+    subtitles (that track, work by work, where none are named) and the Jellyfin-compatible API's
     `DefaultSubtitleStreamIndex` in `PlaybackInfo` follow the same rule.
     An item's media sources in listings give only the person's (a choice,
     or the setting's track): apps send it back as the track asked for. A
@@ -1360,9 +1359,9 @@ the native apps. Jellyfin's apps only download files as they are
   [Audio](#audio) chooses, else the copy's default audio): a text subtitle comes
   as WebVTT beside the file, made from the copy's embedded track as
   streaming makes it; a picture subtitle is burned in, one at most.
-  Asked for as usual (`usual_subtitles`), they're the track that shows
+  Not named, they're the usual: the track that shows
   as it plays ([Subtitles](#subtitles)), if it's the file's (one beside
-  it, none); naming subtitles as well is refused. A show's
+  it, none). A show's
   season or a playlist can be asked for at once, as one download per
   episode, and sent to another device so: the audio and subtitles the
   person picked apply to every one, and those not picked follow the

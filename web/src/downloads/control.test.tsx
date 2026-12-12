@@ -395,7 +395,6 @@ describe("a film's Download menu", () => {
     const body = sent.find((s) => s.route === "POST /api/v1/conversions")?.body as Record<string, unknown>;
     expect(body.audio).toBeNull();
     expect("subtitles" in body).toBe(false);
-    expect(body.usual_subtitles).toBe(true);
   });
 });
 
