@@ -79,8 +79,11 @@ An issue closes when every line is ticked.
 
 - **Never name Kometa** in interface text, server messages or the mockup. Say "a tool", or the name given to its
   token. Specs may name it.
-- **Copy:** a page's lede is one short sentence, or none. It never lists the fields below it. No hints or notices that
-  repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
+- **Web client copy:** A page's lede is one short sentence, or none. It never lists the fields below it. No hints or
+  notices that repeat what the interface already shows. Copy speaks to what the person decides, not how Bosh was built.
+- **Public website copy:** Keep copy concise, natural and specific. Lead with the benefit to the reader. Use concrete
+  examples to explain what makes Bosh different. Avoid marketing clichés, exaggerated claims and unnecessary technical
+  language. Preserve the first-person voice of the founder's note.
 - **No buttons that save files to the device** anywhere in the web client. A copy kept inside the app for offline
   play is allowed (offline downloads, kept in the browser's private storage and reached only through Bosh); a file
   handed to the device (a `download` link, a save dialog, anything that lands in its Downloads folder or Files app)
