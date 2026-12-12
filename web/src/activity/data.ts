@@ -188,8 +188,7 @@ export function ioRows(session: Session): [string, string, string][] {
         .filter(Boolean)
         .join(" · ")
     : "—";
-  // An older server, which doesn't say what it sends: HLS, its streams unsaid.
-  const out = outWords(session) ?? { video: "—", audio: "—", container: "HLS" };
+  const out = outWords(session);
   return [
     [t("player:details.video"), videoIn, out.video],
     [t("player:details.audio"), audioIn, out.audio],

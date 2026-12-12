@@ -319,7 +319,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           if (typeof data.profile !== "string") return;
           const appearance =
             data.appearance && typeof data.appearance === "object" ? { appearance: known(data.appearance) } : {};
-          // An address, or null for none (left out by an older server: as it was).
+          // An address, or null for none (left out when only the appearance changed: as it was).
           const picture =
             typeof data.picture === "string"
               ? { picture: data.picture }

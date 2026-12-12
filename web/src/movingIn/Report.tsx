@@ -168,7 +168,6 @@ function People({ report }: { report: Report }) {
 /** A person's part: what they became, what of theirs came (their plays in a line of their own, where history came), and notes. */
 function PersonCard({ person, history }: { person: PersonProgress; history: boolean }) {
   const { t } = useTranslation("movingIn");
-  // A report from before plays came over (kept a week) has none.
   const played: number | undefined = person.plays;
   const notFound: number | undefined = person.plays_not_found;
   const out = person.state === "left_out";
@@ -404,7 +403,7 @@ function Collections({ report }: { report: Report }) {
         )}
         {reordered.map((c) => (
           <SumItem key={`${c.plex_key}-o`} icon="info">
-            {orderLine(c.title, c.not_kept?.find((k) => k.why === "order")?.part)}
+            {orderLine(c.title, c.not_kept?.find((k) => k.why === "order")?.part ?? "")}
           </SumItem>
         ))}
         {byTool.length > 0 && (

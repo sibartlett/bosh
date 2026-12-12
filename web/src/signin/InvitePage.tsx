@@ -121,7 +121,6 @@ function unusableWords(error: Failure): [string, string] {
       return [t("signin:invite.expiredTitle"), `${t("signin:invite.expired")} ${askNew}`];
     case "withdrawn":
       return [t("signin:invite.withdrawnTitle"), askNew];
-    // An older server doesn't say which.
     default:
       return [t("signin:invite.goneTitle"), `${t("signin:invite.gone")} ${askNew}`];
   }

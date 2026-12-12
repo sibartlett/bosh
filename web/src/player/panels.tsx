@@ -503,8 +503,6 @@ export function Details(props: {
   const { decision, copy } = props;
   const { t } = useTranslation(["player", "common"]);
   const method = playsAs(decision);
-  const convertsVideo = method === "transcode";
-  const convertsAudio = method === "transcode" || method === "audio";
   const picture = copy
     ? [
         copy.width && copy.height ? `${copy.width}×${copy.height}` : null,
@@ -516,12 +514,8 @@ export function Details(props: {
   const delivery = decision.subtitles?.delivery;
   const out = outWords(decision);
   const rows: [string, string, string][] = [
-    [t("details.video"), picture || "—", out?.video ?? (convertsVideo ? t("details.converted") : t("details.asItIs"))],
-    [
-      t("details.audio"),
-      props.audio ?? "—",
-      out?.audio ?? (convertsAudio ? t("details.converted") : t("details.asItIs")),
-    ],
+    [t("details.video"), picture || "—", out.video],
+    [t("details.audio"), props.audio ?? "—", out.audio],
     [
       t("details.subtitles"),
       props.subtitles ?? t("details.off"),
@@ -553,7 +547,7 @@ export function Details(props: {
       <section>
         <h4>{t("details.why")}</h4>
         <ul className="p-why">
-          {/* A way of playing a newer server has, this client doesn't name. */}
+          {/* A way of playing this client doesn't name: none. */}
           {method === "transcode" && decision.output?.audio && !decision.output.audio.copied ? (
             <li>{t("details.methods.transcodeAudio")}</li>
           ) : (

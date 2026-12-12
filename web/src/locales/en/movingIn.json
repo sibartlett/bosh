@@ -503,7 +503,6 @@
       "madeSmart_one": "{{list}} came over before as it was listed, and is smart now.",
       "madeSmart_other": "{{list}} came over before as they were listed, and are smart now.",
       "order": "{{title}}: sorted by title. Bosh can't sort by {{order}}, as Plex did.",
-      "orderUnnamed": "{{title}}: sorted by title. Bosh can't sort as Plex did.",
       "notMade": "Not made",
       "removedHere": "Removed here, so not made again.",
       "playlists_one": "{{n}} playlist.",
@@ -650,7 +649,6 @@
     "other_libraries": "{{part}}: it reaches into libraries that didn't come.",
     "poster": "{{part}}: its poster isn't kept.",
     "order": "its sort by {{part}}: it's sorted by title instead.",
-    "orderUnnamed": "its sort: it's sorted by title instead.",
     "other": "{{part}} isn't kept."
   },
   "ruleWhy": {
