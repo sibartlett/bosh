@@ -64,7 +64,7 @@ export function outWords(plays: Plays): { video: string; audio: string; containe
   }
   const output = plays.output;
   // A stream that doesn't say what it sends (a live channel's): HLS, its streams unsaid.
-  if (!output) return { video: "—", audio: "—", container: "HLS" };
+  if (!output) return { video: "—", audio: "—", container: t("player:details.hlsLive") };
   const { video, audio } = output;
   const videoWords = !video
     ? "—"

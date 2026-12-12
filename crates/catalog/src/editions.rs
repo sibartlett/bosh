@@ -34,8 +34,9 @@ pub(crate) async fn rekey_copy(
     Ok(())
 }
 
-/// Moves `work`'s places made in `copy` under key `old` to `new`: a profile with a place under both keeps the later. The
-/// profiles whose places moved.
+/// Moves `work`'s places made in `copy` under key `old` to `new`: a profile
+/// with a place under both keeps the later. The profiles whose places
+/// moved.
 async fn move_places(
     tx: &mut SqliteConnection,
     work: Uuid,

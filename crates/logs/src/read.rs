@@ -493,6 +493,25 @@ mod tests {
     }
 
     #[test]
+    fn a_log_reaches_back_to_its_oldest_line_however_long() {
+        let (_dir, base) = log();
+        let long = Line {
+            time: "2026-12-01T09:00:00.000Z".into(),
+            level: Level::Error,
+            area: "scan".into(),
+            target: "scan".into(),
+            message: "x".repeat(100 * 1024),
+            fields: Map::new(),
+            request: None,
+            route: None,
+        };
+        let oldest = sibling(&base, 2);
+        let rest = std::fs::read_to_string(&oldest).unwrap();
+        std::fs::write(&oldest, long.to_json() + "\n" + &rest).unwrap();
+        assert_eq!(reaches(&base).as_deref(), Some("2026-12-01T09:00:00.000Z"));
+    }
+
+    #[test]
     fn pages_go_back_from_the_newest_across_files() {
         let (_dir, base) = log();
         let filters = Filters::default();
