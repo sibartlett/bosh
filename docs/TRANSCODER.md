@@ -208,8 +208,11 @@ Errors are `{"code": "...", "message": "..."}`:
 | `limits` | `max_jobs`, `max_hw_jobs` |
 | `memory` | `{available, reason?, path?, budget_bytes}`: whether segments can be kept in memory ([Segments in memory](#segments-in-memory)) |
 
-`capabilities`. A flag an older transcoder lacks reads as `false`, so check it
-before using what it names:
+`capabilities`, every field always sent: the server talks only to a transcoder of
+its own release ([ops.md](../specs/ops.md#upgrades)), so what every build of it
+does (master playlists, Matroska subtitle tracks, conversions, variants, live
+channels, fMP4 segments, previews' progress, remote inputs, sample rates) isn't
+a flag:
 
 | Field | Meaning |
 |---|---|
@@ -240,21 +243,10 @@ before using what it names:
 | `readrate`, `readrate_catchup` | `-readrate` and `-readrate_catchup` work ([Throttling](#throttling)) |
 | `noise_drop` | the `noise` bitstream filter takes `drop` (FFmpeg 5.1), which cuts copied sound read apart from the video ([Segments on demand](#segments-on-demand)) |
 | `chromaprint` | `POST /v1/fingerprint` works |
-| `hls_master_playlist` | jobs have `master.m3u8`, and remuxes honor `dolby_vision` and `strip_hdr10plus` |
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
-| `subtitle_matroska` | `POST /v1/subtitles/mks` works |
-| `subtitle_matroska_partial` | `POST /v1/subtitles/mks` takes `partial` |
-| `conversions`, `conversions_mp4` | `POST /v1/conversions` works; it can make MP4 |
-| `hls_variants` | jobs make lower renditions (`variants`) |
-| `live_bitrate` | `POST /v1/jobs/{id}/bitrate` works |
-| `live` | `/v1/live` works |
-| `fmp4_segments` | jobs make fMP4 segments when `segment_format` asks for them, except jobs without video ([fMP4 segments](#fmp4-segments)) |
-| `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`); `0` from older transcoders |
-| `trickplay_runs` | how many seek-preview sets it makes at once; `0` from older transcoders, which make one at a time and give a set up after an hour of running |
-| `trickplay_progress` | it answers `GET /v1/trickplay/progress`; `false` from older transcoders |
-| `remote_inputs` | probes, jobs, conversions and subtitle tracks take an `http://` address in place of a path ([Remote inputs](#remote-inputs)) |
-| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip)), and a server probes again what an older version probed; `0` from older transcoders |
-| `audio_sample_rate` | jobs convert sound at `audio.sample_rate`; older transcoders ignore it, keeping the source's rate at 44.1 or 48 kHz, so the server asks none of them, and a copy's parts at both rates play each at its own, with a warning naming this capability |
+| `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`) |
+| `trickplay_runs` | how many seek-preview sets it makes at once |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip)), and a server probes again what an older version probed |
 
 ### Media
 
@@ -356,8 +348,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 - Sheets are JPEGs at FFmpeg's quality 7. `version` says how a set was
   made: it goes up whenever sets are made otherwise (1: quality 7 rather
   than 5), and a server makes the previews it keeps again when they are
-  older than the transcoder's `trickplay_version`. Sets older transcoders
-  made lack it (`0`).
+  older than the transcoder's `trickplay_version`.
 - A set is cached per file version for a day, or until every sheet has been
   fetched: fetch them all in one go and keep them.
 - `GET /v1/trickplay/progress` lists the sets being made now, by the
@@ -429,7 +420,7 @@ its palette, DVB) next to an HLS stream.
 - Otherwise FFmpeg copies the track out (`-vn -an -dn`), once no playback is
   starting, reading the whole file as one of the
   [passes over whole files](#ffmpeg-fallback).
-- With `partial` (capability `subtitle_matroska_partial`), it answers with
+- With `partial`, it answers with
   what has been copied so far, and `X-Bosh-Complete: 0` until it is whole:
   the blocks around the player as soon as they are written, else what
   FFmpeg has written within about 2 s, up to its last whole cluster. Every
@@ -499,7 +490,7 @@ variants, segment_format}`. See [How HLS jobs work](#how-hls-jobs-work).
 | `codec` | `aac` (default), `ac3` or `eac3` |
 | `channels?` | output channels (default 2), never more than the source |
 | `bitrate_kbps?` | defaults in [Audio](#audio) |
-| `sample_rate?` | in Hz: 8 000 to 96 000 for AAC, 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none (default: the source's at 44.1 or 48 kHz, else 48 kHz). Capability `audio_sample_rate`: older transcoders ignore it |
+| `sample_rate?` | in Hz: 8 000 to 96 000 for AAC, 32 000, 44 100 or 48 000 for AC-3 and E-AC-3; another is as none (default: the source's at 44.1 or 48 kHz, else 48 kHz). |
 
 `TranscodeOptions`:
 
@@ -525,14 +516,12 @@ Playlists and segments:
   `CODECS`, `SUPPLEMENTAL-CODECS`, `RESOLUTION`, `FRAME-RATE`,
   `VIDEO-RANGE`, `CLOSED-CAPTIONS=NONE` when the probe found no captions
   in the source video's frames (`MediaStream.closed_captions` false), and its
-  bandwidth. Capability `hls_master_playlist`.
+  bandwidth.
 - `GET /v1/jobs/{id}/v{k}.m3u8` and `v{k}-{n}.ts`: rendition `k`'s playlist
-  and segments (`v{k}-init.mp4` and `v{k}-{n}.m4s` for fMP4). Capability
-  `hls_variants`.
+  and segments (`v{k}-init.mp4` and `v{k}-{n}.m4s` for fMP4).
 
 `POST /v1/jobs/{id}/bitrate` takes `{max_bitrate_kbps}` and returns
-`{bitrate_kbps}`, the bitrate the transcode goes on at (capability
-`live_bitrate`):
+`{bitrate_kbps}`, the bitrate the transcode goes on at:
 
 - Kept between 1 Mbps and the job's own bitrate.
 - The segment its player asked for last and the next stay. Those after are
@@ -546,8 +535,7 @@ Playlists and segments:
 
 A conversion makes a `JobRequest` into one file in a single FFmpeg run: a
 download for a device that can't play the original (sound it doesn't decode,
-a picture too big for it). Capabilities `conversions`, and `conversions_mp4`
-for MP4.
+a picture too big for it), in Matroska or MP4.
 
 - `POST /v1/conversions` returns `ConversionStatus {id, state, progress,
   duration_ms, size?, error?, video?, audio?}`. The id comes from the input
@@ -1446,7 +1434,7 @@ the base layer's own static metadata, the Dolby Vision metadata unread
   ([Sharing the GPU](#sharing-the-gpu)). Pley's FFmpeg's OpenCL is told
   not to read the metadata either (`apply_dovi=0`).
 - HDR10+ in the base layer is the base layer's own: still read.
-- A minimal layer, a layer not known (probed by an older transcoder) and
+- A minimal layer, a layer not known and
   the other profiles aren't concerned: their metadata is read.
 - Seek previews and frame grabs are made from the base layer alone too.
 
@@ -1531,7 +1519,7 @@ Several jobs tone mapping with libplacebo share the GPU (`src/share.rs`):
   more.
 - **Tone mapping on Quick Sync.** Where the GPU falls behind (as for decoding
   on the CPU), HDR10 made SDR that Quick Sync decodes and scales is tone
-  mapped by its scaler instead (status `tonemap_quick_sync: true`), where
+  mapped by its scaler instead (status `tonemap: vpp_qsv`), where
   that passed a start-up test (`qsv_tonemap`), libplacebo isn't asked for
   (`tonemap=libplacebo`) and the video carries HDR10's static metadata
   (`MediaStream.hdr10_metadata`, the mastering display's): Quick Sync's
@@ -1996,8 +1984,8 @@ after them.
   pass as the key frames (`framecrc`): the largest packet at a time over
   200 bytes holds a picture, a smaller one clears it; no text. Each cue's
   text is cut at 200 characters. Subtitles that can't be read, or with more
-  than 4,000 cues there, leave `cues` out, as an older transcoder does:
-  a shortened list would lose the last cues.
+  than 4,000 cues there, leave `cues` out: a shortened list would lose the
+  last cues.
 - Shares the fingerprints' limit and priority.
 
 ## Reading ahead

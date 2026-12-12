@@ -489,15 +489,7 @@ nothing" ([scanning.md](scanning.md#needs-a-match)).
 
 A work's original language (`details.original_language`, for "The
 original language" audio, [playback.md](playback.md#audio)) is written
-with its other details, `''` when the provider has none, so it's asked
-once. Works matched before it was kept are asked for once more by the
-match run: movies, marked by a migration, by its credits catch-up; shows
-as a show with new episodes is filled, by a library of their text's
-language. Each is asked for in its text's language, so its text stays
-as it is: a work none of whose libraries has that language any more is
-still asked for in it (by any of its libraries, in that one's country),
-the asking library's language only for a movie whose text's language
-isn't known. Works locked against refreshes are left as they are.
+with its other details, and left out when the provider has none.
 
 ### Where to watch
 
@@ -1173,9 +1165,7 @@ make again):
 
 Music and audiobook libraries have Recently Added only. Built-in names
 are in each profile's language until an administrator renames them. Built
-for movie and show libraries: each library's are made once (with the
-library, or at the server's start for libraries from before, tried again
-in the background if the start couldn't), and one
+for movie and show libraries: each library's are made with it, and one
 deleted stays deleted until New collection makes it again.
 
 ### Pinned rows

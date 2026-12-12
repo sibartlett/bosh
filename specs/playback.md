@@ -327,11 +327,7 @@ Without a track asked for, the server chooses, as Pley does:
     language, from its details (TMDB's, for a film or a show; an episode
     or extra takes its show's or film's); then the profile's own
     language. A work whose original language isn't known goes straight to
-    the profile's own; one matched before Bosh kept it is asked of its
-    provider once more by the next match run, as movies matched before
-    credits are, unless it's locked against refreshes
-    ([catalog.md](catalog.md#refreshing)). Profiles left on the old empty value, which
-    played the file's default, moved to this.
+    the profile's own.
   - **A language**: that one.
 
   The work's page offers the same track as the one that plays, and so do

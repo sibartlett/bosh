@@ -120,6 +120,11 @@ questions](#open-questions)
 
 ## Versions
 
+- **Until the first release**, the web client served with the server is
+  `v1`'s only client, so `v1` changes with it: a field kept only for an
+  older meaning goes, and the client and the demo change in the same pull
+  request ([practices.md](practices.md#the-database)). From the first
+  release on, the rules below hold.
 - `v1` changes only by adding: new routes, new optional request fields,
   new answer fields, new values in lists a client is told to expect more
   of (row types, event types, error codes). Clients ignore what they don't

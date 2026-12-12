@@ -1570,7 +1570,7 @@
     const gbOf = (v) => +(v * (range === "24h" ? 0.15 : 1.6)).toFixed(1);
     const home = evening(range, 2, range === "24h" ? 70 : 60).map(gbOf),
       away = evening(range, 6, range === "24h" ? 24 : 20).map((v) => gbOf(v * 0.3));
-    // Bosh was running but not yet counting at first: no columns for the first two hours, or the first day.
+    // Bosh wasn't running at first: no columns for the first two hours, or the first day.
     const uncounted = range === "24h" ? 2 : range === "7d" ? 1 : 0;
     for (let i = 0; i < uncounted; i++) home[i] = away[i] = null;
     const memHost = series(11, L.length, 9.6, 0.4, 0.2),
@@ -1813,7 +1813,7 @@
           ])}
         </section>
         <section class="chart" aria-labelledby="c-net"><h2 id="c-net">The network</h2>
-          ${empty ? '<p class="chart-line">Nothing was sent in this time.</p>' : `<p class="chart-line">Busiest ${r === "24h" ? "at" : "on"} <b>${d.L[peak]}</b>: <b>${gbFmt(sent[peak])}</b> sent. <b>${awayShare}%</b> of everything sent went away from home.${d.uncounted ? ` Counting began ${r === "24h" ? "at" : "on"} <b>${d.L[d.uncounted]}</b>.` : ""}</p>`}
+          ${empty ? '<p class="chart-line">Nothing was sent in this time.</p>' : `<p class="chart-line">Busiest ${r === "24h" ? "at" : "on"} <b>${d.L[peak]}</b>: <b>${gbFmt(sent[peak])}</b> sent. <b>${awayShare}%</b> of everything sent went away from home.</p>`}
           <ul class="legend"><li class="key k-1">At home</li><li class="key k-3">Away from home</li></ul>
           ${plot("net", {
             L: d.L,

@@ -151,15 +151,29 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 - A migration never deletes people's data it can't rebuild; one that
   drops something says so in the release notes.
 - A patch release never migrates ([Versions](#versions)).
+- **One baseline until the first release.** Nothing has been released, so
+  on 2026-12-11 the migrations were squashed into one baseline
+  (`crates/db/migrations/20270500000000_baseline.sql`), with nothing kept
+  for data, builds or clients from before it: no backfills, no "read
+  again" passes, no fallbacks for older servers or transcoders. A
+  database from before it isn't upgraded (its steps are unknown, so it
+  reads as a newer version's): start again from an empty data folder.
+  Migrations are added after it as usual, each the next number; just
+  before the first release they're squashed into a new baseline the same
+  way, and from then on the rules above hold.
 
 ## API stability
 
 - `/api/v1` changes only by adding, as [api.md](api.md#versions) says;
   the OpenAPI document is made from the code, committed, and CI fails when
   it changes in a way `v1` doesn't allow.
-- The federation and transcoder protocols follow the same rule, with
-  their own versions ([pairing.md](pairing.md#versions),
-  [ops.md](ops.md#upgrades)).
+- Until the first release, `/api/v1` changes with the web client, its
+  only client ([api.md](api.md#versions)).
+- The federation protocol follows the same rule, with its own version
+  ([pairing.md](pairing.md#versions)). The transcoder protocol is the
+  same release's only: the server and the transcoder are built together,
+  and neither keeps fields or fallbacks for another release's
+  ([ops.md](ops.md#upgrades)).
 - The Jellyfin- and Plex-compatible APIs follow Jellyfin and Plex: their
   tests ([Testing](#testing)) are what keeps them working.
 
