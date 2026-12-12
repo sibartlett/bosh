@@ -1,4 +1,4 @@
-//! The move's tables (`20270129000000_moving_in.sql`): its runs, what a run
+//! The move's tables (`moving_in_*` in crates/db/migrations): its runs, what a run
 //! read of Plex until it's brought, and who and where each Plex person and
 //! library went, for moving in again.
 

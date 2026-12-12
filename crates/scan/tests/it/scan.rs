@@ -1304,7 +1304,7 @@ async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
     let s = setup().await;
     s.file("Videos/talk-0042.mkv", 300_000);
     s.text("Videos/talk-0042.nfo", SAVED_VIDEO_NFO, OLD);
-    // And a movie whose NFO says something, which the step below leaves.
+    // And a movie whose NFO says something.
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
     let scanned = s.scan().await;
@@ -1313,35 +1313,6 @@ async fn a_movies_nfo_written_as_an_episodes_names_it_without_its_ids() {
     assert!(s.ids("A Talk on Rivers").await.is_empty(), "an episode's ids aren't the movie's");
     let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
     assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
-
-    // An older server read it as saying nothing: the work had its file's
-    // name, and no lock. The step that has such NFOs read again makes the
-    // next scan read it, and only it.
-    let file = s.catalog.location_files(s.location).await.unwrap();
-    let file = file.into_iter().find(|f| f.path == "Videos/talk-0042.mkv").unwrap();
-    let said_nothing = catalog::NfoSidecar {
-        ids: Vec::new(),
-        title: None,
-        year: None,
-        edition: None,
-        locked: false,
-        ..file.nfo.clone().unwrap()
-    };
-    let name_of = |_: &str| catalog::Named { title: "talk-0042".into(), year: None };
-    s.catalog.set_nfo(file.id, Some(&said_nothing), None, &name_of).await.unwrap();
-    assert_eq!(s.works().await, ["Heat (1995): 1/1", "talk-0042: 1/1"]);
-    assert!(!s.work_fields("talk-0042").await.4, "no lock");
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::raw_sql(include_str!("../../../db/migrations/20270162000000_catalog_movie_nfos_read_again.sql"))
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    assert_eq!(s.scan().await.nfos, 1, "the episode's entry, read again; Heat's NFO isn't");
-    let (summary, _, _, _, locked) = s.work_fields("A Talk on Rivers").await;
-    assert_eq!((summary.as_deref(), locked), (Some("Saved from the web."), true));
-    assert_eq!(s.works().await, ["Heat (1995): 1/1", "A Talk on Rivers (2024): 1/1"]);
-    assert_eq!(s.scan().await, Scanned::default(), "read once");
 }
 
 /// An NFO that gave nothing, read again and still saying nothing, or one
