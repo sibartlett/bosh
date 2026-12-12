@@ -1,0 +1,20 @@
+---
+// The demo invitation each page closes with (DESIGN.md).
+interface Props {
+  title: string;
+  lede: string;
+  headingId: string;
+  id?: string;
+}
+const { title, lede, headingId, id } = Astro.props;
+---
+
+<section class="setup" {id} aria-labelledby={headingId}>
+  <div class="shell">
+    <div>
+      <h2 id={headingId}>{title}</h2>
+      <p>{lede}</p>
+    </div>
+    <a class="button" href="/demo/">Open the live demo</a>
+  </div>
+</section>

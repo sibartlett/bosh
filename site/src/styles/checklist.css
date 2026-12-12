@@ -1,13 +1,7 @@
-.checklist {
-  --checklist-rule: #4d6451;
-}
 .checklist-intro {
   padding-block: clamp(30px, 5vw, 64px);
   background: var(--green);
   color: var(--ink);
-}
-.checklist-intro a:focus-visible {
-  outline-color: var(--ink);
 }
 .checklist-intro .shell {
   display: grid;
@@ -21,17 +15,10 @@
   font-size: clamp(1.05rem, 1.7vw, 1.28rem);
 }
 .checklist-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 44px;
   margin-top: 8px;
-  font-weight: 730;
+  color: inherit;
 }
 .checklist-back svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
   transform: rotate(90deg);
 }
 .checklist-key {
@@ -85,7 +72,7 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  border-top: 1px solid var(--checklist-rule);
+  border-top: 1px solid var(--rule);
   padding-block: 7px;
   color: var(--muted);
 }
@@ -115,7 +102,6 @@
   font: inherit;
 }
 .checklist-filter select:focus-visible {
-  outline: 3px solid #de9f5d;
   outline-offset: 3px;
 }
 .checklist-topic h2 {
@@ -134,7 +120,7 @@
 }
 .checklist-topic th,
 .checklist-topic td {
-  border-bottom: 1px solid var(--checklist-rule);
+  border-bottom: 1px solid var(--rule);
   padding: 12px 0;
   vertical-align: top;
 }
@@ -186,7 +172,7 @@
     padding: 0;
     margin: 0;
     background: var(--night);
-    border-block: 1px solid var(--checklist-rule);
+    border-block: 1px solid var(--rule);
   }
   .checklist-index.enhanced {
     position: sticky;
@@ -213,7 +199,7 @@
     position: absolute;
     inset: 100% 0 auto;
     background: var(--night);
-    border-bottom: 1px solid var(--checklist-rule);
+    border-bottom: 1px solid var(--rule);
     max-height: calc(100dvh - 72px);
     overflow: auto;
     padding: 8px;
@@ -234,7 +220,6 @@
     cursor: pointer;
   }
   .checklist-index-narrow summary:focus-visible {
-    outline: 3px solid #de9f5d;
     outline-offset: 3px;
   }
   .checklist-index-narrow summary::marker {

@@ -1,6 +1,7 @@
 ---
 import { priorities, topics } from "../../data/feature-checklist";
 import Site from "../../layouts/Site.astro";
+import DemoInvite from "../../components/DemoInvite.astro";
 import "../../styles/checklist.css";
 
 const statusLabels = { implemented: "Implemented", planned: "Planned" };
@@ -30,7 +31,7 @@ const description = "Check what Bosh supports today and what is planned, from pl
         <div class="checklist-lead">
           <h1>Feature checklist</h1>
           <p>See what Bosh can do today and what’s on the roadmap.</p>
-          <a class="checklist-back" href="/features/">
+          <a class="feature-link checklist-back" href="/features/">
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><use href="#icon-arrow"/></svg>
             Features overview
           </a>
@@ -101,15 +102,11 @@ const description = "Check what Bosh supports today and what is planned, from pl
         ))}
       </div>
     </div>
-    <section class="setup" aria-labelledby="checklist-demo-title">
-      <div class="shell">
-        <div>
-          <h2 id="checklist-demo-title">Try Bosh in your browser</h2>
-          <p>Explore a sample library without installing anything or signing up.</p>
-        </div>
-        <a class="button" href="/demo/">Open the live demo</a>
-      </div>
-    </section>
+    <DemoInvite
+      headingId="checklist-demo-title"
+      title="Try Bosh in your browser"
+      lede="Explore a sample library without installing anything or signing up."
+    />
   </main>
 </Site>
 

@@ -1,5 +1,6 @@
 ---
 import Site from "../layouts/Site.astro";
+import DemoInvite from "../components/DemoInvite.astro";
 
 const image = "/assets/social.jpg";
 const description =
@@ -56,7 +57,7 @@ const structuredData = {
           <p>Bosh is a self-hosted media server for the whole family. Watch movies, shows, and live TV in your browser and send downloads to your other devices.</p>
           <div class="pitch-actions">
             <a class="button" href="/demo/">Try the live demo</a>
-            <a href="#offline">Take the tour <svg fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
+            <a class="pitch-tour" href="#offline">Take the tour <svg fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
           </div>
           <p class="release-note">Bosh is in development. <a href={repository}>Follow progress on GitHub</a>.</p>
         </div>
@@ -165,15 +166,12 @@ const structuredData = {
       </div>
     </div>
   </section>
-  <section class="setup" id="try-bosh" aria-labelledby="try-bosh-title">
-    <div class="shell">
-      <div>
-        <h2 id="try-bosh-title">Take Bosh for a spin</h2>
-        <p>Explore a sample library and live TV guide while we prepare the first release.</p>
-      </div>
-      <a class="button" href="/demo/">Open the live demo</a>
-    </div>
-  </section>
+  <DemoInvite
+    id="try-bosh"
+    headingId="try-bosh-title"
+    title="Take Bosh for a spin"
+    lede="Explore a sample library and live TV guide while we prepare the first release."
+  />
 </main>
 <script>
   import "../scripts/tour.js";

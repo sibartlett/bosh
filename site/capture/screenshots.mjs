@@ -44,61 +44,33 @@ const captures = [
   { name: "social", file: "social.jpg", width: 1200, height: 630, path: "", title: "Home", artwork: "lowWater" },
 ];
 
+/** A view captured at desktop and phone sizes, the phone's named `-phone`. */
+const pair = (view, desktop, phone) => [
+  { ...view, ...desktop },
+  { ...view, ...phone, name: `${view.name}-phone` },
+];
+
 const features = [
-  {
-    name: "features-collection",
-    width: 1120,
-    height: 790,
-    path: "collections/demo-open-movies",
-    title: "Open Movies",
-    clip: { x: 205, y: 66, width: 895, height: 705 },
-    subject: sortCollection,
-  },
-  {
-    name: "features-collection-phone",
-    width: 390,
-    height: 720,
-    path: "collections/demo-open-movies",
-    title: "Open Movies",
-    clip: { x: 0, y: 54, width: 390, height: 605 },
-    subject: sortCollection,
-  },
-  {
-    name: "features-download",
-    width: 1120,
-    height: 900,
-    path: "works/tears-of-steel",
-    title: "Tears of Steel",
-    clip: { x: 216, y: 68, width: 880, height: 704 },
-    subject: showQueuedDownload,
-  },
-  {
-    name: "features-download-phone",
-    width: 390,
-    height: 760,
-    path: "works/tears-of-steel",
-    title: "Tears of Steel",
-    clip: { x: 0, y: 62, width: 390, height: 698 },
-    subject: showQueuedDownload,
-  },
-  {
-    name: "features-dvr",
-    width: 1120,
-    height: 720,
-    path: "live",
-    title: "Live TV",
-    clip: { x: 205, y: 65, width: 895, height: 635 },
-    subject: scheduleGuideRecording,
-  },
-  {
-    name: "features-dvr-phone",
-    width: 390,
-    height: 720,
-    path: "live",
-    title: "Live TV",
-    clip: { x: 0, y: 61, width: 390, height: 595 },
-    subject: scheduleGuideRecording,
-  },
+  ...pair(
+    {
+      name: "features-collection",
+      path: "collections/demo-open-movies",
+      title: "Open Movies",
+      subject: sortCollection,
+    },
+    { width: 1120, height: 790, clip: { x: 205, y: 66, width: 895, height: 705 } },
+    { width: 390, height: 720, clip: { x: 0, y: 54, width: 390, height: 605 } },
+  ),
+  ...pair(
+    { name: "features-download", path: "works/tears-of-steel", title: "Tears of Steel", subject: showQueuedDownload },
+    { width: 1120, height: 900, clip: { x: 216, y: 68, width: 880, height: 704 } },
+    { width: 390, height: 760, clip: { x: 0, y: 62, width: 390, height: 698 } },
+  ),
+  ...pair(
+    { name: "features-dvr", path: "live", title: "Live TV", subject: scheduleGuideRecording },
+    { width: 1120, height: 720, clip: { x: 205, y: 65, width: 895, height: 635 } },
+    { width: 390, height: 720, clip: { x: 0, y: 61, width: 390, height: 595 } },
+  ),
   {
     name: "features-age",
     width: 800,

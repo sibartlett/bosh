@@ -1,5 +1,6 @@
 ---
 import Site from "../layouts/Site.astro";
+import DemoInvite from "../components/DemoInvite.astro";
 import "../styles/features.css";
 
 const description =
@@ -196,14 +197,10 @@ const sections = [
       </section>
     </div>
 
-    <section class="setup" aria-labelledby="features-demo-title">
-      <div class="shell">
-        <div>
-          <h2 id="features-demo-title">Try it with a sample library</h2>
-          <p>Play a short, schedule a sample recording, or switch profiles in the browser demo.</p>
-        </div>
-        <a class="button" href="/demo/">Open the live demo</a>
-      </div>
-    </section>
+    <DemoInvite
+      headingId="features-demo-title"
+      title="Try it with a sample library"
+      lede="Play a short, schedule a sample recording, or switch profiles in the browser demo."
+    />
   </main>
 </Site>

@@ -13,6 +13,7 @@
   --night: #13221a;
   --text: #eef1e7;
   --muted: #b7c9b8;
+  --rule: #4d6451;
   --gutter: clamp(18px, 5.6vw, 94px);
 }
 *,
@@ -36,7 +37,9 @@ a {
   text-underline-offset: 0.24em;
 }
 a:focus-visible,
-[tabindex]:focus-visible {
+[tabindex]:focus-visible,
+select:focus-visible,
+summary:focus-visible {
   outline: 3px solid #de9f5d;
   outline-offset: 5px;
 }
@@ -102,7 +105,7 @@ p {
 .top nav a[aria-current="page"] {
   text-decoration: underline;
 }
-:is(.top, .hero, .foot, .setup, .ownership) a:focus-visible {
+:is(.top, .hero, .foot, .setup, .ownership, .features-intro, .feature-migration, .checklist-intro) a:focus-visible {
   outline-color: var(--ink);
 }
 .button {
@@ -173,7 +176,7 @@ h1 span {
   align-items: center;
   margin-top: 22px;
 }
-.pitch-actions a[href="#offline"] {
+.pitch-tour {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -209,7 +212,7 @@ h1 span {
   z-index: 3;
   top: 0;
   background: var(--night);
-  border-bottom: 1px solid #4d6451;
+  border-bottom: 1px solid var(--rule);
 }
 .chapter-nav .shell {
   display: grid;
@@ -329,7 +332,7 @@ h1 span {
   padding-block: 28px;
 }
 [data-scroll-tour] .chapter + .chapter {
-  border-top: 1px solid #4d6451;
+  border-top: 1px solid var(--rule);
 }
 /* Keep the last screenshot below the sticky tabs when its chapter is opened. */
 [data-scroll-tour] .chapter:last-child {
