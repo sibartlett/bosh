@@ -9,7 +9,8 @@ builds the real client from it. What the client does is in
 The [public website homepage](site/src/pages/index.astro) uses Figtree, green
 and dark surfaces, a scroll tour, and a footer dedication.
 The hero introduces the library and household profiles. Its primary action
-opens the live demo, with the scroll tour as a secondary link. The tour
+opens the live demo, with the scroll tour as a secondary link. A development
+note links to GitHub below both actions. The tour
 ends with a link to Features, which links to the checklist at both ends.
 All three pages close with a demo invitation and shared footer navigation
 above Billy’s dedication. The tour covers
@@ -35,7 +36,7 @@ link opens the full overview. See the [marketing mockup](mockups/marketing/featu
 The Plex migration guide connects three steps horizontally on wide screens
 and vertically on phones. It explains that Plex keeps working during the move.
 The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
-Its green introduction defines the two statuses. The filter counts every
+Its [social preview](site/public/assets/social-checklist.jpg) and green introduction identify the two statuses. The filter counts every
 status and stays with the index beside the tables, or above them on phones.
 All and Implemented group rows by topic. Planned groups the remaining work
 under Next, Later, and On the horizon, independently of internal phases.

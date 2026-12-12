@@ -156,6 +156,16 @@ h1 span {
   font-size: clamp(1.04rem, 1.48vw, 1.35rem);
   max-width: 29ch;
 }
+.pitch .release-note {
+  margin-top: 14px;
+  max-width: none;
+  color: #344b37;
+  font-size: 0.92rem;
+  text-wrap: balance;
+}
+.release-note a {
+  font-weight: 730;
+}
 .pitch-actions {
   display: flex;
   flex-wrap: wrap;
