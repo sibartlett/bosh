@@ -1,10 +1,20 @@
 ---
-import { topics } from "../../data/feature-checklist";
+import { milestones, topics } from "../../data/feature-checklist";
 import Site from "../../layouts/Site.astro";
 import "../../styles/checklist.css";
 
 const statusLabels = { implemented: "Implemented", planned: "Planned" };
-const total = topics.reduce((count, topic) => count + topic.features.length, 0);
+const features = topics.flatMap(topic => topic.features);
+const planned = features.filter(feature => feature[1] === "planned");
+const groups = [
+  ...topics.map(topic => ({ ...topic, roadmap: false })),
+  ...Object.entries(milestones).map(([key, title]) => ({
+    id: `milestone-${key}`,
+    title,
+    features: planned.filter(feature => feature[3] === key),
+    roadmap: true,
+  })).filter(group => group.features.length),
+];
 const description = "Check what Bosh supports today and what is planned, from playback and offline downloads to Live TV, age limits, and Plex migration.";
 ---
 
@@ -34,34 +44,34 @@ const description = "Check what Bosh supports today and what is planned, from pl
     </div>
 
     <div class="shell checklist-layout">
-      <nav class="checklist-index checklist-index-wide" aria-labelledby="checklist-topics">
-        <h2 id="checklist-topics">On this page</h2>
-        <ul>
-          {topics.map(({ id, title }) => <li><a href={`#${id}`} data-topic-link>{title}</a></li>)}
-        </ul>
-      </nav>
-      <details class="checklist-index checklist-index-narrow">
-        <summary>Jump to a topic</summary>
-        <nav aria-label="On this page">
-          <ul>
-            {topics.map(({ id, title }) => <li><a href={`#${id}`} data-topic-link>{title}</a></li>)}
-          </ul>
-        </nav>
-      </details>
-
-      <div class="checklist-content">
+      <div class="checklist-index">
         <div class="checklist-filter" hidden>
           <label for="status-filter">Status</label>
           <select id="status-filter">
-            <option value="all">All statuses</option>
-            <option value="implemented">Implemented</option>
-            <option value="planned">Planned</option>
+            <option value="all">All ({features.length})</option>
+            <option value="implemented">Implemented ({features.length - planned.length})</option>
+            <option value="planned">Planned ({planned.length})</option>
           </select>
-          <output id="feature-count" for="status-filter">{total} features</output>
         </div>
+        <nav class="checklist-index-wide" aria-labelledby="checklist-topics">
+          <h2 id="checklist-topics">On this page</h2>
+          <ul>
+            {groups.map(({ id, title, roadmap }) => <li hidden={roadmap}><a href={`#${id}`} data-topic-link>{title}</a></li>)}
+          </ul>
+        </nav>
+        <details class="checklist-index-narrow">
+          <summary>Jump to a topic</summary>
+          <nav aria-label="On this page">
+            <ul>
+              {groups.map(({ id, title, roadmap }) => <li hidden={roadmap}><a href={`#${id}`} data-topic-link>{title}</a></li>)}
+            </ul>
+          </nav>
+        </details>
+      </div>
 
-        {topics.map(({ id, title, features }) => (
-          <section class="checklist-topic" id={id} aria-labelledby={`${id}-heading`} data-topic>
+      <div class="checklist-content">
+        {groups.map(({ id, title, features, roadmap }) => (
+          <section class="checklist-topic" id={id} aria-labelledby={`${id}-heading`} data-topic hidden={roadmap} data-roadmap={roadmap ? "" : undefined}>
             <h2 id={`${id}-heading`}>{title}</h2>
             <table aria-labelledby={`${id}-heading`}>
               <colgroup><col /><col class="status-column" /></colgroup>
@@ -100,33 +110,63 @@ const description = "Check what Bosh supports today and what is planned, from pl
 
 <script>
   const filter = document.querySelector<HTMLSelectElement>("#status-filter");
-  const count = document.querySelector<HTMLOutputElement>("#feature-count");
-  if (filter && count) {
+  const index = document.querySelector<HTMLElement>(".checklist-index");
+  const menu = index?.querySelector("details");
+  if (filter && index && menu) {
     const sections = document.querySelectorAll<HTMLElement>("[data-topic]");
-    const links = document.querySelectorAll<HTMLAnchorElement>("[data-topic-link]");
+    const links = index.querySelectorAll<HTMLAnchorElement>("[data-topic-link]");
+    const layout = index.closest<HTMLElement>(".checklist-layout")!;
+    const summary = menu.querySelector("summary")!;
+    const heading = index.querySelector("h2")!;
 
     const update = () => {
-      let visible = 0;
+      const roadmap = filter.value === "planned";
+      heading.textContent = roadmap ? "Milestones" : "Topics";
+      summary.textContent = roadmap ? "Milestones" : "Topics";
+      menu.open = false;
       for (const section of sections) {
-        let matches = 0;
+        section.hidden = section.hasAttribute("data-roadmap") !== roadmap;
+        if (section.hidden) continue;
         for (const row of section.querySelectorAll<HTMLTableRowElement>("[data-status]")) {
-          row.hidden = filter.value !== "all" && row.dataset.status !== filter.value;
-          if (!row.hidden) matches++;
+          row.hidden = filter.value === "implemented" && row.dataset.status === "planned";
         }
-        section.hidden = matches === 0;
-        visible += matches;
+        section.hidden = !section.querySelector("[data-status]:not([hidden])");
       }
       for (const link of links) {
-        if (link.parentElement) {
-          link.parentElement.hidden = document.getElementById(link.hash.slice(1))?.hidden ?? false;
-        }
+        link.closest("li")!.hidden = document.getElementById(link.hash.slice(1))!.hidden;
       }
-      count.value = `${visible} ${visible === 1 ? "feature" : "features"}`;
     };
 
-    update();
-    filter.closest<HTMLElement>(".checklist-filter")?.removeAttribute("hidden");
-    filter.addEventListener("change", update);
-    window.addEventListener("pageshow", update);
+    const restore = () => {
+      const target = document.getElementById(location.hash.slice(1));
+      if (target?.hasAttribute("data-roadmap")) filter.value = "planned";
+      else if (target?.hasAttribute("data-topic") && filter.value === "planned") filter.value = "all";
+      update();
+    };
+    restore();
+    index.classList.add("enhanced");
+    filter.parentElement!.hidden = false;
+    filter.addEventListener("change", () => {
+      history.replaceState(null, "", location.pathname + location.search);
+      update();
+      index.scrollTop = 0;
+      if (layout.getBoundingClientRect().top < 0) layout.scrollIntoView({ behavior: "instant" });
+    });
+    document.addEventListener("click", event => {
+      if (menu.open && event.target instanceof Element && (!menu.contains(event.target) || event.target.closest("a"))) {
+        menu.open = false;
+      }
+    });
+    menu.addEventListener("focusout", event => {
+      if (event.relatedTarget instanceof Node && !menu.contains(event.relatedTarget)) menu.open = false;
+    });
+    index.addEventListener("keydown", event => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        summary.focus();
+      }
+    });
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("hashchange", restore);
   }
 </script>

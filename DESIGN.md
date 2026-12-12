@@ -35,11 +35,12 @@ link opens the full overview. See the [marketing mockup](mockups/marketing/featu
 The Plex migration guide connects three steps horizontally on wide screens
 and vertically on phones. It explains that Plex keeps working during the move.
 The overview links to the [Feature checklist](site/src/pages/features/checklist.astro).
-Its green introduction defines the two statuses. A topic index stays beside
-the tables on wide screens and opens from Jump to a topic on phones. Every row keeps
-the feature and its details together, with a text status in the right column.
-The status filter updates the row count and topic links. The full checklist
-and its links work without JavaScript. See the [checklist mockup](mockups/marketing/feature-checklist.webp).
+Its green introduction defines the two statuses. The filter counts every
+status and stays with the index beside the tables, or above them on phones.
+All and Implemented group rows by topic. Planned groups the remaining work
+by roadmap milestone, without dates. On phones the sticky menu switches
+between Topics and Milestones. Without JavaScript the full list and its
+topic links still work. See the [checklist mockup](mockups/marketing/feature-checklist.webp).
 The [site deployment guide](site/DEPLOYMENT.md) covers the build, demo routing,
 and screenshot refresh.
 

@@ -1,5 +1,21 @@
-type Status = "implemented" | "planned";
-type Feature = readonly [name: string, status: Status, detail: string];
+export const milestones = {
+  plex: "Plex migration and tools",
+  release: "First public release",
+  extras: "Playback and integrations",
+  servers: "Your own servers",
+  tv: "Live TV and DVR",
+  friends: "Sharing with friends",
+  v1: "Version 1.0",
+  audio: "Music and audiobooks",
+  apps: "Native apps",
+  automation: "Radarr and Sonarr",
+  requests: "Requests and approvals",
+  storage: "More storage options",
+} as const;
+
+type Feature =
+  | readonly [name: string, status: "implemented", detail: string]
+  | readonly [name: string, status: "planned", detail: string, milestone: keyof typeof milestones];
 type Topic = { id: string; title: string; features: readonly Feature[] };
 
 // Check implemented rows against the current code and the specs' build notes.
@@ -27,8 +43,13 @@ export const topics: readonly Topic[] = [
         "Group titles by hand or have rules keep a collection up to date.",
       ],
       ["Playlists", "implemented", "Order titles for playback, shuffle them, or save the current queue as a playlist."],
-      ["Music libraries", "planned", "Artists, albums, and tracks with MusicBrainz metadata and gapless playback."],
-      ["Audiobooks", "planned", "Chapters, bookmarks, a sleep timer, and progress across devices."],
+      [
+        "Music libraries",
+        "planned",
+        "Artists, albums, and tracks with MusicBrainz metadata and gapless playback.",
+        "audio",
+      ],
+      ["Audiobooks", "planned", "Chapters, bookmarks, a sleep timer, and progress across devices.", "audio"],
     ],
   },
   {
@@ -55,8 +76,9 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Adjust playback speed or use a floating video window in a supported browser.",
       ],
-      ["Watch together", "planned", "Synchronize playback across devices on the same account."],
-      ["Online subtitle search", "planned", "Find subtitles through OpenSubtitles from the player."],
+      ["Watch together", "planned", "Synchronize playback across devices on the same account.", "extras"],
+      ["Where to watch", "planned", "Find streaming options for a title on its details page.", "extras"],
+      ["Online subtitle search", "planned", "Find subtitles through OpenSubtitles from the player.", "extras"],
     ],
   },
   {
@@ -83,6 +105,11 @@ export const topics: readonly Topic[] = [
         "Offline watch progress",
         "implemented",
         "Send your offline playback progress back to the server when you reconnect.",
+      ],
+      [
+        "Download queue and storage",
+        "implemented",
+        "Monitor conversions in Activity and set a storage budget for converted downloads.",
       ],
       ["Download notifications", "implemented", "Use web push to hear when a download is ready or stalls."],
     ],
@@ -117,8 +144,9 @@ export const topics: readonly Topic[] = [
         "Recording calendar and alerts",
         "planned",
         "See upcoming recordings in the calendar and get recording notifications.",
+        "tv",
       ],
-      ["Live TV across servers", "planned", "Share Live TV with viewers on paired Bosh servers."],
+      ["Live TV across servers", "planned", "Share Live TV between your own paired Bosh servers.", "tv"],
     ],
   },
   {
@@ -154,8 +182,8 @@ export const topics: readonly Topic[] = [
         "Decide whether unrated titles appear and allow or hide particular titles with labels.",
       ],
       ["Check a title", "implemented", "See whether a profile can watch a particular title under its current limits."],
-      ["Two-step sign-in", "planned", "Add a second step when signing in with a password."],
-      ["OpenID Connect", "planned", "Sign in through a self-hosted identity provider."],
+      ["Two-step sign-in", "planned", "Add a second step when signing in with a password.", "release"],
+      ["OpenID Connect", "planned", "Sign in through a self-hosted identity provider.", "release"],
     ],
   },
   {
@@ -182,12 +210,14 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Send movies, episodes, or live channels from Bosh to a compatible receiver.",
       ],
+      ["Signed-in devices", "implemented", "Review active sessions and sign out a device remotely."],
       ["Remote control", "implemented", "Control playback on another device signed into your account."],
-      ["Bosh apps for Apple devices", "planned", "First-party apps for iPhone, iPad, and Apple TV."],
+      ["Bosh apps for Apple devices", "planned", "First-party apps for iPhone, iPad, and Apple TV.", "apps"],
       [
         "Bosh apps for Android and TVs",
         "planned",
         "First-party apps for Android phones and TVs, Samsung TVs, and LG TVs.",
+        "apps",
       ],
     ],
   },
@@ -226,6 +256,7 @@ export const topics: readonly Topic[] = [
         "Plex matches and earlier dates added",
         "planned",
         "Carry over matches that differ in Bosh and keep earlier library dates from Plex.",
+        "plex",
       ],
     ],
   },
@@ -250,21 +281,26 @@ export const topics: readonly Topic[] = [
         "Remote access setup guides",
         "planned",
         "Set up and check access away from home using Tailscale, Funnel, or a reverse proxy.",
+        "release",
       ],
       [
         "Windows installer and Unraid template",
         "planned",
         "Provide dedicated installation options for Windows and Unraid.",
+        "v1",
       ],
+      ["Pair your own servers", "planned", "Use another Bosh server you own as a library source.", "servers"],
       [
-        "Pair and share Bosh servers",
+        "Share with friends",
         "planned",
-        "Use another Bosh server as a library source or share selected media with friends.",
+        "Invite another household to share selected media between Bosh servers.",
+        "friends",
       ],
       [
         "Object storage and WebDAV",
         "planned",
         "Read libraries from supported remote storage, including S3-compatible buckets.",
+        "storage",
       ],
     ],
   },
@@ -277,19 +313,27 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Browse libraries and control playback through Home Assistant’s Jellyfin integration. Live-app checks are planned.",
       ],
-      ["Seerr integration", "planned", "Use Bosh as a library source for Seerr requests."],
+      ["Seerr integration", "planned", "Use Bosh as a library source for Seerr requests.", "extras"],
       [
         "Plex-compatible tools",
         "planned",
         "Connect tools for collection management and activity monitoring through a Plex-compatible API.",
+        "plex",
       ],
-      ["Follow shows and get alerts", "planned", "Follow a series and receive new-episode notifications."],
-      ["Release and episode calendar", "planned", "See upcoming films and episodes together."],
-      ["Radarr and Sonarr", "planned", "Send wanted titles to connected services and see their progress in Bosh."],
+      ["Follow shows and get alerts", "planned", "Follow a series and receive new-episode notifications.", "release"],
+      ["Episode calendar", "planned", "See when upcoming episodes air.", "extras"],
+      ["Movie release calendar", "planned", "See upcoming movie releases alongside episodes.", "automation"],
+      [
+        "Radarr and Sonarr",
+        "planned",
+        "Send wanted titles to connected services and see their progress in Bosh.",
+        "automation",
+      ],
       [
         "Requests and approvals",
         "planned",
         "Let household members ask for movies or seasons, with approval rules and profile limits.",
+        "requests",
       ],
     ],
   },
