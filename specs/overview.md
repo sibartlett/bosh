@@ -4,7 +4,7 @@ Status: **draft**.
 
 What the server is, what it must do, and how its parts fit together. The
 detailed specs say how each part works and name the requirements here that
-they meet. [PLAN.md](../PLAN.md) has the order of work.
+they meet. [PLAN.md](../PLAN.md) groups related work and describes release goals.
 
 Contents: [Goals](#goals) · [Non-goals](#non-goals) ·
 [Media](#media) · [Who it's for](#who-its-for) ·
@@ -21,15 +21,12 @@ A self-hosted media server, in Rust, under the AGPL-3.0-only, that:
    can write one. Features beyond the core can be built outside it, on
    that API with its own tokens and scopes; an extension system of its
    own is under consideration.
-2. **Takes files from other servers as sources.** Your NAS, your seedbox and
-   a friend's server feed one library, which your server keeps, with no
-   central service in between.
-3. **Has wanting and recording built in.** Wanting a title, getting it
-   and adding it to the library are one flow in one catalog. Version 1
-   has recording; phase 7 wants any title and sends it to Radarr or
-   Sonarr, showing their progress; phase 8 brings requests into the
-   server, which come from Seerr through the Jellyfin-compatible API until
-   then. Downloads of the server's own are under consideration.
+2. **Serves a household from one server in version 1.** After 1.0,
+   pairing lets your NAS, your seedbox and a friend's server feed one
+   library without a central service.
+3. **Has requesting and recording built in.** In version 1, Bosh handles
+   requests and approvals, tracks fulfillment through Radarr and Sonarr,
+   and adds recordings and imported titles to the same library.
 
 ## Non-goals
 
@@ -204,11 +201,12 @@ keeps its number; one dropped is marked dropped, not reused.
 
 ### Automation (AUTO)
 
-Version 1 meets AUTO-6 and AUTO-7, and AUTO-1 as far as Live TV's
-recording rules want airings; requests come from Seerr, through the
-Jellyfin-compatible API (JF-7). Phase 7 meets AUTO-1 in full and AUTO-9;
-phase 8 meets AUTO-5 and AUTO-8's Seerr half. AUTO-2 to AUTO-4 and the
-rest of AUTO-8 are [under consideration](../PLAN.md#under-consideration).
+Version 1 covers wants, approvals, the episode and recording calendar,
+optional automation and Radarr and Sonarr fulfillment (AUTO-1, AUTO-5,
+AUTO-6 in part, AUTO-7 and AUTO-9). Movie release dates and importing
+Seerr requests (part of AUTO-8) are separate follow-ups.
+AUTO-2 to AUTO-4 and the rest of AUTO-8 are
+[under consideration](../PLAN.md#under-consideration).
 
 - **AUTO-1** Any work can be wanted: from its page or search, a show to
   keep up to date, a request (phase 8), and, if they're taken on, a list.
@@ -222,7 +220,7 @@ rest of AUTO-8 are [under consideration](../PLAN.md#under-consideration).
 - **AUTO-7** Works the same with automation off, for owners who add files
   by hand.
 - **AUTO-8** Moving in from Seerr (its requests, who asked, their states;
-  phase 8), and from Radarr and Sonarr (monitored titles, quality
+  after phase 8), and from Radarr and Sonarr (monitored titles, quality
   settings) if built-in downloads are taken on.
 - **AUTO-9** Wanted works, approved requests among them, can be sent to Radarr or Sonarr, whose progress shows on the
   work, and what they import is added as it arrives.
@@ -334,8 +332,6 @@ Jellyfin's own apps and the apps built for Jellyfin.
   groups for watching together.
 - **JF-6** Tested against Jellyfin's main apps on each platform, listed in
   [jellyfin.md](jellyfin.md), with what each can't do.
-- **JF-7** Seerr works against it, for requests, until the server has its
-  own.
 
 ### Notifications (NOTE)
 
@@ -477,8 +473,7 @@ interfaces settle before they're split.
 - **Playing**: a client asks `playback` with its device profile; `playback`
   picks a copy and decides how; the client streams from the server, the
   transcoder, or a source server through a grant.
-- **Wanting**: in version 1, Seerr sends a requested title to Radarr or
-  Sonarr, and `scan` sees the file they import. From phase 7, `automation`
+- **Wanting**: once a request is approved, `automation`
   sends a wanted work to a Radarr or Sonarr connection and follows its
   progress, and `scan` sees what they import. Built-in downloads, if
   taken on, would search, choose, send to a download client and import

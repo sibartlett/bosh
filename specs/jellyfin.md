@@ -32,9 +32,9 @@ size apps ask for ([Pictures](#pictures)). Seek previews are
 ([Collections, playlists and editing](#collections-playlists-and-editing),
 [Box sets](#box-sets)); Home Assistant signs in with an app password;
 Infuse's startup probes are answered. Not yet: tool tokens and their
-scopes (so activity monitors and Seerr), editing metadata, SyncPlay,
+scopes for activity monitors, editing metadata, SyncPlay,
 music, and the rest of phase 1c.
-Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
+Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,
 remote control, discovery, and copies on other servers.
@@ -52,7 +52,7 @@ what](#what-maps-to-what) · [Shows](#shows) · [Playing](#playing) · [Live TV]
 control](#sessions-and-remote-control) · [Discovery](#discovery) ·
 [Collections, playlists and editing](#collections-playlists-and-editing) ·
 [Box sets](#box-sets) · [Activity monitors](#activity-monitors) · [Home Assistant](#home-assistant)
-· [Seerr](#seerr) · [SyncPlay](#syncplay) · [Not offered](#not-offered) ·
+· [SyncPlay](#syncplay) · [Not offered](#not-offered) ·
 [Security](#security) · [Apps tested](#apps-tested) ·
 [Open questions](#open-questions)
 
@@ -1417,38 +1417,6 @@ so people get it without installing anything:
   plays, so a profile in the account can load the poster of a title
   its limits hide by asking without its token.
 
-## Seerr
-
-Not built yet: it waits on tool tokens, and on `/Library/VirtualFolders`,
-which answers `403` to every token now.
-
-Until the server has requests of its own (phase 8), people ask for titles
-in Seerr (Overseerr and Jellyseerr, merged), set up for a Jellyfin server.
-Seerr shows what's available from the library, takes requests with its
-own approvals and limits, sends them to Radarr and Sonarr, and tells people
-when a title arrives.
-
-- **Setting it up**: Seerr signs in as an administrator by name and
-  password (an app password where two-step sign-in is on). For its syncs
-  it keeps a tool token for the Jellyfin-compatible API, which an
-  administrator makes with `library` and `activity` in the web client (Apps and devices
-  → New token) and gives Seerr as its API key; that token is what lists
-  every profile to it at `/Users`
-  ([Profiles and users](#profiles-and-users)).
-  Signing in by password alone gives a token without `activity`, which
-  lists only the administrator's own profile.
-- **People** sign in to Seerr with their own name and password (or an app
-  password); Seerr imports the server's users, which are profiles
-  ([Profiles and users](#profiles-and-users)).
-- **What it reads**: `/System/Info`, `/Users`, `/Library/VirtualFolders`,
-  and the libraries' movies, shows, seasons and episodes from `/Items`
-  with their `ProviderIds` (TMDB, TheTVDB, IMDb), which is how it knows a
-  title is already there; recently added items for its quick sync.
-- **What it can't see**: works a profile's limits hide are hidden from
-  Seerr too, by the profile it signed in as; an administrator's token sees
-  every library.
-- It's to be tested against a test server ([Apps tested](#apps-tested)).
-
 ## SyncPlay
 
 Jellyfin's SyncPlay is the server's watching together
@@ -1475,8 +1443,7 @@ join the other's.
 ## Not offered
 
 - Administration: the dashboard, changing users and libraries, plugins,
-  scheduled tasks, logs. A read-only library listing at
-  `/Library/VirtualFolders` is planned for [Seerr](#seerr).
+  scheduled tasks, logs.
 - jellyfin-web itself: the server's own web client takes its place.
 - Jellyfin's Samsung (Tizen) and LG (webOS) apps. They are jellyfin-web in
   a wrapper, so they would need the server to serve jellyfin-web and answer
@@ -1594,10 +1561,6 @@ which its SDKs are generated from):
 - Jellyfin's Kotlin and TypeScript SDKs themselves reading every answer
   into their models;
 - Tracearr and WatchState against a test server (with tool tokens);
-- Seerr against a test server: setup as an administrator, importing users,
-  a full and a recent sync finding a movie and a show's seasons by their
-  TMDB and TheTVDB ids, and a person signing in (with tool tokens and
-  `/Library/VirtualFolders`);
 - Home Assistant's Jellyfin integration, in Home Assistant run in Docker,
   configured against a test server: signing in with a password and an
   app password, its media players following and controlling a session, its

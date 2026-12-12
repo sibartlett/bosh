@@ -835,7 +835,7 @@ data, with two exceptions for administrators' tokens: a Plex `manage` tool
 token sees files' paths, for Kometa's asset folders
 ([plex.md](plex.md#kometa)), and a Jellyfin tool token with `activity`
 lists every profile as a user, by id, name and picture only, for tools that
-import users and for Seerr's import
+import users
 ([jellyfin.md](jellyfin.md#profiles-and-users)). Neither is built yet: there
 are no tool tokens, and a Jellyfin token's `/Users` lists only its own
 profile, an administrator's included.

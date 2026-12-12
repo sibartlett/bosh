@@ -186,7 +186,7 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 | Conformance | Each role's suite (`sources_api`, `live_api`…) against every integration, and the recorded answers of the client API ([the overview's clients](overview.md#clients)) | Every change |
 | Server | A running server with a fixture library of short test files: scanning, playing direct and converted, Live TV against fakes, pairing two servers over iroh on one machine | Every change |
 | Web | Vitest; Playwright against a running server, not built yet ([web.md](web.md#testing)) | Every change to the web app or the API |
-| Other tools | Not built yet: Jellyfin's SDKs, Seerr, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates, and nightly |
+| Other tools | Not built yet: Jellyfin's SDKs, Home Assistant ([jellyfin.md](jellyfin.md#apps-tested)); Plex's OpenAPI document and Kometa ([plex.md](plex.md#testing)); Authelia, Authentik and tsidp ([accounts.md](accounts.md#single-sign-on)). Apps' calls replayed in the crates' tests stand in for some ([jellyfin.md](jellyfin.md#apps-tested)) | Every change to those crates, and nightly |
 | Migrations | Upgrading from the previous release's database | Every change to the schema |
 | Benchmarks | The quality targets: memory, listings, first scan, start, against a generated library at the target size; not built yet (`tools/first-impression` times a real server by hand) | Nightly, and before a release; a slip of more than 10% fails |
 | Devices | The two tiers in [Devices](#devices), and the apps in [jellyfin.md](jellyfin.md#apps-tested), by the checks in [hand-checks.md](hand-checks.md) | By hand: critical ones for every phase and release, secondary ones before a release, and those a pull request names ([Review](#review)) |
@@ -298,8 +298,9 @@ transcoder and the web app it embeds:
 | Major (1 → 2) | Something the owner must act on: a platform dropped, a setting removed, backups from old versions no longer read | As for a minor version; the release notes say what to do first |
 
 - **0.x until version 1**: phase 1d's release is the first public one, 0.1;
-  step 1e's pieces and phases 2 to 4 follow as 0.x releases, and version 1
-  of the plan is 1.0.0. Steps 0 to 1c are tagged builds, not
+  subsequent 0.x releases build toward the [single-server household
+  release](../PLAN.md#version-1), 1.0.0. Federation follows 1.0.
+  Steps 0 to 1c are tagged builds, not
   released. While it's 0.x, a minor version can change anything, and the
   release notes say what.
 - **Separate from the protocols**: `/api/v1`, `bosh/federation/1`

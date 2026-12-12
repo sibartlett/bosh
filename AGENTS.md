@@ -8,7 +8,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 1. **What's next:** the pinned [Backlog issue (#426)](https://github.com/sibartlett/bosh/issues/426). It lists batches
    in order, says whether the backlog is running or paused, and holds the questions waiting on the owner. Start a batch
    only when the owner says so.
-2. **What a part should do:** its spec in `specs/`, listed in [PLAN.md](PLAN.md). Interface work also reads
+2. **What to build:** [PLAN.md](PLAN.md) groups work and dependencies. The backlog sets the order. For behavior,
+   read the relevant spec in `specs/`. Interface work also reads
    [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md), and the mockup in `mockups/web`.
 3. **The issues a batch covers:** each is a checklist (below). Do the lines tagged with your batch.
 

@@ -1,14 +1,34 @@
 # Plan
 
-The order of work for **Bosh** (binaries and ids `bosh`), a new
-self-hosted media server, in Rust, under the
-AGPL-3.0-only, that learns from Pley, Plex and Jellyfin. What it is and must
-do, its architecture and the reasons are in
-[specs/overview.md](specs/overview.md); this page is the roadmap.
+Bosh is a self-hosted media server written in Rust and licensed under
+AGPL-3.0-only. See the [overview](specs/overview.md) for its goals and architecture.
 
-Contents: [Specs](#specs) · [Phases](#phases) · [Version 1](#version-1) ·
+This is a working plan. Phase numbers group related work and give the
+specs stable references. We build features out of order when priorities
+change or an opportunity comes up. Technical dependencies still apply.
+
+The [public roadmap](https://bosh.media/features/checklist/#roadmap-next)
+shows product priorities. The [backlog (#426)](https://github.com/sibartlett/bosh/issues/426)
+sets the order of active batches and records what’s paused.
+
+Contents: [Priorities](#priorities) · [Specs](#specs) · [Phases](#phases) · [Version 1](#version-1) ·
 [Reused from Pley](#reused-from-pley) · [Risks](#risks) ·
 [Open questions](#open-questions)
+
+## Priorities
+
+The [feature checklist](site/src/data/feature-checklist.ts) lists individual
+features. These groups carry no dates or release commitments.
+
+- **Next** — Finish Plex migration and tool support, add two-step sign-in,
+  OpenID Connect and remote access guides. Add subtitle search, episode and
+  recording calendars, and alerts for shows and recordings. Connect Radarr
+  and Sonarr so Bosh can handle requests and approvals directly.
+- **Later** — Watch together, show where to stream a title, add Windows and
+  Unraid installation options, pair servers you own, import existing Seerr
+  requests and add movie releases to the calendar.
+- **On the horizon** — Music, audiobooks, native Apple, Android and TV apps,
+  Live TV across servers, sharing with friends, object storage and WebDAV.
 
 ## Specs
 
@@ -26,7 +46,7 @@ overview it meets, and its opening says what of it is built. Status as of 2026-1
 | [playback.md](specs/playback.md) | Device profiles, the decision, choosing a copy, tracks, HDR, quality and Automatic on the server, sessions, streams, copies on other servers, markers | Partly built |
 | [accounts.md](specs/accounts.md) | Accounts and profiles, roles, limits, invitations, passwords, PINs, passkeys, two-step sign-in, single sign-on, confirming for administration, sessions, switching profile, app passwords, app, Jellyfin and tool tokens, scopes, Quick Connect approval | Partly built |
 | [api.md](specs/api.md) | Conventions, versions, types, sign-in and scopes, errors, keyset listings, server-composed screens, media addresses, events, remote control, the OpenAPI document | Partly built |
-| [web.md](specs/web.md) | The web client: stack, shape, signing in, first-run setup, home, libraries, a work's page, search, the player, music, Live TV, the calendar, requests (phase 8), casting and remote, account, administration, activity, accessibility, languages, browsers, performance, security, testing | Partly built |
+| [web.md](specs/web.md) | The web client: stack, shape, signing in, first-run setup, home, libraries, a work's page, search, the player, offline downloads, music, Live TV, the calendar, requests (phase 8), casting and remote, account, administration, activity, accessibility, languages, browsers, performance, security, testing | Partly built |
 | [notifications.md](specs/notifications.md) | Notifications: kinds for everyone, security and administrators, channels (web client, web push, email, ntfy, Discord), choosing, grouping, quiet hours, the `Notifier` role | Web push for downloads' kinds built ahead; the rest not started |
 | [integrations.md](specs/integrations.md) | The shared layer for everything outside: integrations, connections, roles, settings and secrets, health, budgets, the read proxy | Partly built |
 | [sources.md](specs/sources.md) | The source layer: one Rust trait for local folders, shares, other servers, S3, debrid | Partly built (the `local` backend) |
@@ -55,21 +75,26 @@ languages come with the version 1 release.
 | 1b3. Activity | Administrators' Activity ([web.md](specs/web.md#activity)): the server's numbers (the computer's and Bosh's processor and memory sampled every 10 seconds, an hour kept in memory and minute averages for 30 days; conversions counted by hardware and processor; free space per disk) ([ops.md](specs/ops.md#metrics)); the activity routes and events, the jobs routes (pause and resume a kind, run now, cancel) and the history query, each following who sees whose sessions ([accounts.md](specs/accounts.md#sessions)); and the web client's Now playing, Stop with a message, Tasks, Dashboard and History | With a movie playing in the browser and an episode on the Apple TV in Swiftfin, the owner sees both, each with its play mode, and stops the Apple TV's with a message Swiftfin shows; an administrator who isn't the owner doesn't see the owner's; a kind paused in Tasks stays paused across a restart; and the numbers agree with `top` on the Synology within 5 points |
 | 1c. Leaving Plex | Moving in from Plex (users as profiles, libraries and matches, watch state, progress, ratings, collections and smart collections, playlists, edits, artwork, markers); the rest of the Jellyfin-compatible API, for all of 1a, 1b and 1b2, with Jellyfin tokens, Quick Connect, remote control and discovery, checked with Swiftfin and Infuse on Apple TV, iPhone and iPad, and Infuse and Jellyfin Media Player on the Mac, and Jellyfin for Android TV on Fire TV (a secondary check); tool tokens, and the Plex-compatible API for tools with Kometa tested. Built ahead, by 2026-12-04: moving in from Plex, all but matches Plex made differently and earlier dates added; collections and playlists, My List, seek previews, markers and resized pictures, which moving in and Jellyfin's apps use; and of the Jellyfin-compatible API, Quick Connect, remote control, discovery, favorites, BoxSets and Playlists, `Trickplay`, `MediaSegments`, and what Swiftfin needs to play and browse. Still to do: matches and dates added from Plex; Infuse, Jellyfin Media Player and Jellyfin for Android TV checked; tool tokens and their scopes, with editing metadata through the Jellyfin-compatible API; and the Plex-compatible API with Kometa tested | A household moves off Plex, keeps its place in every show, and watches on it on the Apple TV for a month with Plex turned off, served from the Synology; Kometa runs its collections and overlays against it |
 | 1d. Ready for others | The first public release: the repository made public under the project's own organization ([practices.md](specs/practices.md#ci)); the Docker image and the Synology package, and a getting-started guide in the user docs; two-step sign-in, and single sign-on through OpenID Connect, tested against Authelia, Authentik and tsidp; app passwords; notifications in the web client, by web push, email, ntfy and Discord, with following shows, which new-episode notifications go by; reaching the server from away: the guides for Tailscale, Funnel and a reverse proxy, and the check from outside ([remote.md](specs/remote.md)). Built ahead, by 2026-12-04: the repository public, under the owner's account; the Docker image and the Synology package; app passwords; and by 2026-12-09, named reverse proxies (`trusted_proxies`, RP1). Still to do: the project's own organization, the getting-started guide, two-step sign-in, single sign-on, notifications and following shows, the guides for reaching the server from away, and the release | 0.1 is released and installs on the Synology, by its package and in Docker, and a phone on mobile data plays from it through Tailscale Funnel after the guide's check |
-| 1e. Tools and extras | Each shipped as its own 0.x release when ready: Tautulli tested against the Plex-compatible API; requests through Seerr and Home Assistant, each tested against the Jellyfin-compatible API; watching together across an account's own devices, in the web client and through Jellyfin's SyncPlay; where to watch on a work's page; the calendar of episodes to come; subtitles found on OpenSubtitles from the player ([playback.md](specs/playback.md#subtitles)); `.strm` files; Android phone apps checked in the emulator. Built ahead: Home Assistant's calls tested in CI, not yet against a real Home Assistant | A title requested in Seerr arrives through Sonarr and plays, and Home Assistant shows and controls a session; a laptop's web client and Jellyfin Media Player on the same account play a movie together and stay within 100 ms through a pause and a seek, with one resume point written |
-| 1f. Offline in the web client | Taken on 2026-12-09 ([web.md](specs/web.md#offline-downloads)), in batches: converted downloads brought forward from phase 6 to the server, with a download queue any device adds to and the device it's for collects, one file shared by downloads alike, collection in checked chunks, and progress made offline sent back ([playback.md](specs/playback.md#converted-downloads)); then clearing up and the queue in Activity; then the web client installed as an app that opens offline, keeps the copies inside itself and plays them; then web push nudges for downloads ready or stalled. Built ahead: the installed app opening offline, the server's queue, converting, sharing and collecting, clearing up (the grace period, the budget, disk space, ended records) with the queue in Activity's API, the web client keeping and playing the copies, and the web push nudges, the server's and the web client's ([notifications.md](specs/notifications.md#downloads-by-web-push)). Still to do: the budget and the queue in the web client, and the hand checks (CLI-22, CLI-23, CLI-24) | A season asked for on the laptop is on the phone by the evening, collected while the app was open, and plays on a flight with no signal; what was watched there is the server's once the phone is back online |
-| 2. Your own servers | The `server` backend between servers under one owner: server keys, `own` pairings made from the home server ([pairing.md](specs/pairing.md#pairing-your-own-servers)), grants with every right, source mode, the change feed, owner's metadata, relaying, port mapping as an opt-in, and pairings' notifications ([federation.md](specs/federation.md)) | A movie on the Mac plays on the Apple TV from the Synology's library, with the Synology as the home server and the Mac as a source |
-| 3. Live TV | IPTV and HDHomeRun, providers combined into one channel list, feed choice, guides (XMLTV, the providers' own, and Schedules Direct) with programs matched to works, the live buffer, recordings by rule imported as library items, with their notifications; recordings on the calendar; Plex's DVR recording rules brought when moving in; HDHomeRun tested against Threadfin and a fake; Live TV in the Jellyfin-compatible API; casting channels; Live TV shared with your own paired servers' viewers, after local ones. Built ahead, by 2026-12-04: the providers and guides, programs matched to works, the live buffer, recordings by rule imported into libraries, Live TV in the Jellyfin-compatible API, the web client's guide, player and recordings, casting channels to Google Cast and AirPlay devices, and Plex's DVR rules brought when moving in. Still to do: recordings on the calendar and their notifications, HDHomeRun tested against Threadfin, and sharing with paired servers (after phase 2) | A recorded episode appears in its show beside downloaded ones and plays, and a channel plays on the Apple TV (in Swiftfin or Infuse where they show Jellyfin's Live TV, else in the web client on the Mac) |
-| 4. Friends' servers | `friend` pairings with servers under another owner: invitation links, grants with chosen rights and limits, what each side sees, sharing back, changing and ending a pairing ([pairing.md](specs/pairing.md#invitations)), and Live TV shared with friends' viewers after local ones | A show shared by a server under another owner plays (one on Proxmox set up as a friend's, and a real friend's in the beta) |
-| Version 1 release | A beta with real households; the Windows installers, the Unraid template and the release archives, and every release file signed ([practices.md](specs/practices.md#releases)); the secondary platforms checked ([practices.md](specs/practices.md#devices)); the interface and the user docs translated into the languages chosen, and the user docs complete; a security review; the benchmarks meeting the quality targets ([overview.md](specs/overview.md#quality-targets)). Built ahead: the words in catalogs, ready for other languages | 1.0.0 is released, after a beta with no known bug that loses data or breaks a pairing |
+| 1e. Tools and extras | Each shipped as its own 0.x release when ready: Tautulli tested against the Plex-compatible API; Home Assistant tested against the Jellyfin-compatible API; watching together across an account's own devices, in the web client and through Jellyfin's SyncPlay; where to watch on a work's page; the calendar of episodes to come; subtitles found on OpenSubtitles from the player ([playback.md](specs/playback.md#subtitles)); `.strm` files; Android phone apps checked in the emulator. Built ahead: Home Assistant's calls tested in CI, not yet against a real Home Assistant | Home Assistant shows and controls a session; a laptop's web client and Jellyfin Media Player on the same account play a movie together and stay within 100 ms through a pause and a seek, with one resume point written |
+| 1f. Offline in the web client | Built: the [installed web app](specs/web.md#offline-downloads) collects queued downloads, plays them offline and syncs progress on reconnect. The server [converts and shares copies](specs/playback.md#converted-downloads), checks chunks and cleans up storage. The web client shows the queue in Activity and sets the storage budget in Playback. [Web push](specs/notifications.md#downloads-by-web-push) covers ready and stalled downloads. Pending device checks: CLI-22, CLI-23 and CLI-24. | A season asked for on the laptop is on the phone by the evening, collected while the app was open, and plays on a flight with no signal; what was watched there is the server's once the phone is back online |
+| 2. Your own servers (after 1.0) | The `server` backend between servers under one owner: server keys, `own` pairings made from the home server ([pairing.md](specs/pairing.md#pairing-your-own-servers)), grants with every right, source mode, the change feed, owner's metadata, relaying, port mapping as an opt-in, and pairings' notifications ([federation.md](specs/federation.md)) | A movie on the Mac plays on the Apple TV from the Synology's library, with the Synology as the home server and the Mac as a source |
+| 3. Live TV | IPTV and HDHomeRun, providers combined into one channel list, feed choice, guides (XMLTV, the providers' own, and Schedules Direct) with programs matched to works, the live buffer, recordings by rule imported as library items, with their notifications; recordings on the calendar; Plex's DVR recording rules brought when moving in; HDHomeRun tested against Threadfin and a fake; Live TV in the Jellyfin-compatible API; casting channels; Live TV shared with your own paired servers' viewers, after local ones. Built ahead, by 2026-12-04: the providers and guides, programs matched to works, the live buffer, recordings by rule imported into libraries, Live TV in the Jellyfin-compatible API, the web client's guide, player and recordings, casting channels to Google Cast and AirPlay devices, and Plex's DVR rules brought when moving in. Still to do: recordings on the calendar and their notifications, HDHomeRun tested against Threadfin, and sharing with paired servers (after 1.0 and phase 2) | A recorded episode appears in its show beside downloaded ones and plays, and a channel plays on the Apple TV (in Swiftfin or Infuse where they show Jellyfin's Live TV, else in the web client on the Mac) |
+| 4. Friends' servers (after 1.0) | `friend` pairings with servers under another owner: invitation links, grants with chosen rights and limits, what each side sees, sharing back, changing and ending a pairing ([pairing.md](specs/pairing.md#invitations)), and Live TV shared with friends' viewers after local ones | A show shared by a server under another owner plays (one on Proxmox set up as a friend's, and a real friend's in the beta) |
+| Version 1 release | A beta with real households; the Windows installers, the Unraid template and the release archives, and every release file signed ([practices.md](specs/practices.md#releases)); the secondary platforms checked ([practices.md](specs/practices.md#devices)); the interface and the user docs translated into the languages chosen, and the user docs complete; a security review; the benchmarks meeting the quality targets ([overview.md](specs/overview.md#quality-targets)). Built ahead: the words in catalogs, ready for other languages | The household workflows below pass in beta with no known data-loss bugs |
 | 5a. Music | Artists, albums, tracks, MusicBrainz, the queue, gapless playback, casting to AirPlay and Cast speakers and speaker groups; music in the Jellyfin-compatible API (Finamp, Symfonium) | An album plays gaplessly from the web client and in Finamp |
 | 5b. Audiobooks | On music's audio playback: books, chapters across one file or many, progress across devices, playback speed, sleep timer, bookmarks, authors, narrators and series from Audnexus and Open Library; audiobooks in the Jellyfin-compatible API | A book resumes at its chapter on another device |
 | 6a. Apple apps | The apps' license decided first (below, under Risks); iPhone, iPad and Apple TV, with the Swift client library: downloads the app keeps and manages offline, as they are or converted smaller on the server ([playback.md](specs/playback.md#converted-downloads)), audiobooks with offline listening, and watching together with the account's other devices | The Apple apps play, resume and download for offline on an iPhone and an Apple TV |
 | 6b. Other apps | Android (phone and TV), Samsung and LG, in an order decided then, with the Kotlin client library | Each app plays, resumes and downloads for offline on its devices |
-| 7. Radarr and Sonarr | Wanting any work from its page or search (AUTO-1), sent to a Radarr or Sonarr connection with the `Fulfiller` role, whose progress shows on the work and whose imports are added as they arrive (AUTO-9); Radarr's and Sonarr's monitored titles shown as wants; movie releases on the calendar. Requests stay with Seerr ([automation.md](specs/automation.md#phase-7-radarr-and-sonarr)) | A movie wanted from its page in the web client arrives through Radarr and plays, and its progress showed on the work while it downloaded |
-| 8. Requests | Requests in the server (AUTO-5): Discover (TMDB's trending, popular and upcoming), asking for a movie or a show's seasons, approval by administrators or by rules, limits per profile, the requests page and its notifications; an approved request becomes a want sent to Radarr or Sonarr through phase 7; Seerr's requests, who asked and their states, moved in (AUTO-8's Seerr half). Needs only phase 7 ([automation.md](specs/automation.md#phase-8-requests)) | A member asks for a show in the web client, an administrator approves it, Sonarr gets it and the member is told it's ready; and a household's open requests in Seerr come across with who asked |
+| 7. Radarr and Sonarr | Wanting any work from its page or search (AUTO-1), sent to a Radarr or Sonarr connection with the `Fulfiller` role, whose progress shows on the work and whose imports are added as they arrive (AUTO-9); Radarr's and Sonarr's monitored titles shown as wants; movie releases on the calendar follow later ([automation.md](specs/automation.md#phase-7-radarr-and-sonarr)) | A movie wanted from its page in the web client arrives through Radarr and plays, and its progress showed on the work while it downloaded |
+| 8. Requests | Native requests and approvals (AUTO-5). Discover titles, request movies or seasons, apply profile limits and approve manually or by rule. Phase 7 handles fulfillment. See [automation.md](specs/automation.md#phase-8-requests). | A member requests a season, an administrator approves it, Sonarr gets it and Bosh tells the member when it’s ready |
+| 8 follow-up. Seerr import | One-time import of existing requests (AUTO-8) after native requests work | Imported requests retain their status and the requester’s Bosh profile |
 | 9. More backends | The `object` backend (S3-compatible buckets, Google Cloud, Azure, WebDAV), debrid services as sources, the read cache, then native SMB | A library on a bucket plays without the server reading files in full, and a file in a debrid account plays without being copied |
 
-**Where it stands** (2026-12-04): phases 1a, 1b, 1b2 and 1b3 are built,
+**Offline downloads (1f)** are built in the server and installed web app.
+The remaining [device checks](specs/hand-checks.md#waiting) cover iPhone
+storage, Android background fetching and phone notifications.
+
+**Earlier progress (2026-12-04)**: phases 1a, 1b, 1b2 and 1b3 are built,
 and wait on their hand checks, which the owner runs together on the
 Synology; none is written up in `bench-results/` yet
 ([hand-checks.md](specs/hand-checks.md#waiting)). Since the last note
@@ -200,27 +225,32 @@ stays unless there's a reason to remove it.
 
 ## Version 1
 
-Phases 0 to 4 and the release step after them: movies, shows, your own
-servers as sources, Live TV and DVR, and friends' servers, with the web client as the only first-party client, the
-Jellyfin-compatible API for phones, TVs and other players, and the
-Plex-compatible API for tools such as Kometa. Music and audiobooks come
-after version 1, in phase 5. The phases can overlap once phase 1c is
-done.
+**Bosh 1.0 is for a household running one server.** The first public
+release is 0.1 (phase 1d). The [0.x releases](specs/practices.md#versions)
+let households try features as they become ready. The 1.0 beta should
+demonstrate that a household can:
 
-Steps 0 to 1c are tagged builds, used privately, not released. Phase 1d's 0.x release is the first public one; 1e and phases 2 to 4 follow as 0.x releases
-([practices.md](specs/practices.md#versions)).
+- Set up a server, add movies and shows, bring over a Plex library, and
+  restore a backup without losing profiles, settings or watch history.
+- Give each person a profile, enforce parental controls and manage devices.
+- Play and resume reliably in the web app and compatible Jellyfin apps,
+  cast to a TV, and use the Plex-compatible API for tools.
+- Send downloads to another device, watch offline and sync progress
+  when it reconnects (phase 1f).
+- Watch and record Live TV, then play recordings from the library
+  (the single-server parts of phase 3).
+- Request a movie or season, approve it manually or by rule, track it
+  through Radarr or Sonarr and watch it when it arrives (phases 7 and 8).
+  Households that add files themselves can leave automation off.
 
-Version 1 has wanted works (for Live TV's recordings) and the calendar,
-but no requests of its own and no built-in downloads. Requests come from
-Seerr (Overseerr and Jellyseerr, merged), which people may already run: it
-signs in through the Jellyfin-compatible API, sees what the library has,
-and sends titles to Radarr and Sonarr, whose imports show up as they
-arrive. Phase 7 lets the server want any work itself and send it to
-Radarr or Sonarr, showing their progress, and phase 8 brings requests
-into the server, so Seerr is no longer needed. Built-in downloads are
-[under consideration](#under-consideration). Phases 7 to 9 come after
-native apps, though they can swap with them; nothing before them depends
-on them.
+The web app remains the only first-party client for 1.0. Pairing your own
+servers (phase 2), sharing with friends (phase 4) and sharing Live TV
+across servers follow 1.0. The one-time Seerr import and movie release
+calendar are separate follow-ups to native requests and fulfillment.
+Music, audiobooks and native apps also follow 1.0.
+
+[Built-in downloads](#under-consideration) here means finding and fetching
+new media. Offline playback of media already in the library is built.
 
 Moving in from Jellyfin isn't planned: its sketch stays in
 [moving-in.md](specs/moving-in.md#from-jellyfin) for anyone who will build
@@ -278,19 +308,12 @@ the schema (redesigned for global ids, sources and every kind of media).
   for it is decided before it's taken on ([considered/away-relay.md](specs/considered/away-relay.md#open-questions));
   everything else works without it.
 
-- **Scope.** Version 1 holds two large ideas (one library from many
-  sources, and Live TV), two compatibility APIs and moving in from Plex,
-  mostly built by one person; automation beyond wanting comes after it,
-  narrowed to Radarr and Sonarr. Each step ends usable, from 1d as a public 0.x release, and
-  sources wait until the library is solid. If version 1 runs long, these
-  go first, in this order, to a release after it: friends' servers (phase
-  4; own servers stay), HDHomeRun tuners (IPTV stays), Tautulli. Kometa and moving in from
-  Plex stay.
-- **Leaning on Seerr.** Until phase 8, requests depend on Seerr, which
-  reads the library through the Jellyfin-compatible API and could break on
-  a change on either side. A CI test runs Seerr against a test server
-  ([jellyfin.md](specs/jellyfin.md#seerr)); if it can't be kept working,
-  the server has no requests until phase 8, and phase 8 moves earlier, ahead of the native apps if need be.
+- **Scope.** Test the household workflows together during the 0.x releases.
+  Track the Seerr import and movie release calendar separately so neither
+  delays native requests. Keep federation out of the 1.0 release criteria.
+- **Importing requests.** A Seerr account may have no matching Bosh
+  profile. Decide how an administrator resolves unmatched requesters before
+  building the importer.
 - **Automation and the law.** Built-in downloads, if taken on, must keep the server a
   neutral tool: no bundled indexers, no defaults that point anywhere, docs
   that say plainly people are responsible for what they download.

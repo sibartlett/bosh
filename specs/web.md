@@ -1390,8 +1390,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 
 ## Requests and the calendar
 
-Requests come in phase 8; until then people ask in Seerr
-([jellyfin.md](jellyfin.md#seerr)), and the calendar is in version 1.
+Bosh handles requests and approvals in phase 8. Approved requests use
+the phase 7 connections. The calendar is in version 1.
 
 - **Wanting** (phase 7): "Want" on a work's page or in search, for a
   profile allowed to ([accounts.md](accounts.md#limits)), sends it to
@@ -1404,7 +1404,7 @@ Requests come in phase 8; until then people ask in Seerr
   approval, approved, searching, downloading through Radarr or Sonarr,
   available); for administrators, everyone's, to approve or decline, and
   the approval rules.
-- **Calendar**: episodes and recordings to come (and, from phase 7,
+- **Calendar**: episodes and recordings to come (and, later,
   releases), by week or month, for the shows the profile follows, with a
   list on phones; administrators can see everything. A button gives the
   profile's calendar feed for other calendar apps

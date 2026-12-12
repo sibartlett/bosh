@@ -4,19 +4,14 @@ Status: **draft**. Expect changes. Built so far: the minimal
 [wants](#wants) Live TV's recordings make, kept in `crates/live`
 ([live.md](live.md#as-built-recordings)). Not yet: the wanted list,
 following and the calendar.
-Version 1 meets AUTO-6 and AUTO-7 in the
-[overview](overview.md#automation-auto), and AUTO-1 as far as Live TV's
-recording rules want airings. Phase 7 adds wanting any work and Radarr
-and Sonarr connections, outlined at the end and specified when that phase
-starts; phase 8 adds requests and moving in from Seerr, outlined after it.
-Built-in downloads and moving in from Radarr and Sonarr are
-[under consideration](../PLAN.md#under-consideration), outlined last so
-the design leaves room.
+Version 1 includes recording rules, following shows, the episode and
+recording calendar, and native requests and approvals. Phase 7 provides
+Radarr and Sonarr fulfillment for phase 8 requests. The movie release
+calendar and a one-time import from Seerr follow separately. See the
+[automation requirements](overview.md#automation-auto).
 
-Wanting a work and seeing what's coming. In version 1 that is wanted works
-(which Live TV's recording rules make), following shows, and the
-calendar. Requests come from Seerr until phase 8
-([jellyfin.md](jellyfin.md#seerr)).
+Built-in acquisition and moving in from Radarr and Sonarr remain
+[under consideration](../PLAN.md#under-consideration).
 
 Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
 [The calendar](#the-calendar) · [Automation off](#automation-off) ·
@@ -33,7 +28,7 @@ Contents: [Terms](#terms) · [Wants](#wants) · [Following](#following) ·
 | Want | A record that a work should have a copy here: the work, why, for which library, by whom, and its state |
 | Met | A want whose work has gained a copy that satisfies it |
 | Following | A profile's interest in a show, which decides its calendar and its new-episode notifications |
-| Calendar entry | An episode airing, a recording scheduled, or (phase 7) a movie's release, on a day |
+| Calendar entry | An episode airing, a recording scheduled, or (later) a movie's release, on a day |
 
 ## Wants
 
@@ -94,7 +89,7 @@ AUTO-6. What's coming, by day, in the profile's time zone:
 |---|---|---|
 | Episodes airing | Yes (phase 1e) | The providers' air dates and times, in the network's time zone, refreshed daily for shows airing now ([scanning.md](scanning.md#refreshing)) |
 | Recordings scheduled | Yes (phase 3) | Recording rules' wants, with their channel, time and any conflict ([live.md](live.md#recordings)) |
-| Movie releases | Phase 7 | Wanted movies' theatrical, digital and disc dates for the server's country, from TMDB |
+| Movie releases | Later | Wanted movies' theatrical, digital and disc dates for the server's country, from TMDB |
 
 - **Whose**: a profile sees the shows it follows and its own recordings;
   administrators can switch to everything in the library, and every
@@ -144,7 +139,7 @@ AUTO-7. Nothing in the server depends on automation:
 
 ## Phase 7: Radarr and Sonarr
 
-Specified when phase 7 starts; recorded here so version 1 leaves room:
+Phase 7 scope for version 1:
 
 - **Wanting any work** (AUTO-1): "Want" on a movie's or episode's page,
   or a show's for its coming episodes, from search too, for profiles whose
@@ -157,11 +152,12 @@ Specified when phase 7 starts; recorded here so version 1 leaves room:
   added as it arrives, through `scan`. Their monitored titles show as
   `fulfiller` wants, so the calendar and the work's page know what's
   coming either way.
-- **Movie releases** on the calendar.
+
+Movie release dates are a separate calendar follow-up.
 
 ## Phase 8: Requests
 
-Specified when phase 8 starts; recorded here so version 1 leaves room:
+Phase 8 scope and follow-up:
 
 - **Requests** (AUTO-5): Discover (TMDB's trending, popular and
   upcoming), asking for a movie or a show's seasons, approval by
@@ -170,12 +166,10 @@ Specified when phase 8 starts; recorded here so version 1 leaves room:
   ([notifications.md](notifications.md#for-everyone)). An approved
   request makes a want with `reason: request`, sent to Radarr or Sonarr
   as any want is in phase 7.
-- **Moving in from Seerr** (AUTO-8's Seerr half): its requests, who asked
-  (matched to profiles by the Jellyfin user ids Seerr kept), and their
-  states, so nothing a household asked for is lost when Seerr is turned
-  off.
-- **Seerr can stay**: the Jellyfin-compatible API keeps answering it, for
-  households that prefer it.
+- **Importing from Seerr** (AUTO-8, later): import existing requests once,
+  preserving their states and matching requesters to Bosh profiles.
+  The importer needs a way to handle unmatched accounts. Bosh handles
+  new requests itself, without ongoing synchronization with Seerr.
 
 ## Under consideration
 
