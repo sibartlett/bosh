@@ -1517,11 +1517,6 @@ impl Playback {
                     );
                     read.skipped.is_some() || read.stopped
                 }
-                // Refused: nothing lost, and not asked again sooner.
-                Err(err @ TranscoderError::Refused { status: 404 | 405, .. }) => {
-                    tracing::debug!("the transcoder doesn't read ahead: {err}");
-                    false
-                }
                 Err(err) => {
                     tracing::debug!("the transcoder can't read ahead now: {err}");
                     true

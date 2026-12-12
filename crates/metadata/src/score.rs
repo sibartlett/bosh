@@ -154,13 +154,6 @@ impl Settled {
         matches!(self, Self::Year | Self::Votes | Self::Popularity | Self::Order)
     }
 
-    /// The one named `name`, as [`Settled::name`] gives it.
-    pub fn named(name: &str) -> Option<Self> {
-        [Self::Score, Self::Title, Self::Runtime, Self::Year, Self::Votes, Self::Popularity, Self::Order]
-            .into_iter()
-            .find(|s| s.name() == name)
-    }
-
     /// Its name in the catalog and the API: `score`, `title`, `runtime`,
     /// `year`, `votes`, `popularity` or `order`.
     pub fn name(self) -> &'static str {

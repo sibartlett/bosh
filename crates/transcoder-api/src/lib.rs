@@ -886,7 +886,6 @@ pub struct TranscoderStatus {
     pub memory_bytes: u64,
     /// Background FFmpeg runs (seek previews, fingerprints, keyframe scans)
     /// paused while a playback starts.
-    #[serde(default)]
     pub background_paused: u32,
     /// Seek-preview sets being made now, paused ones included.
     pub trickplay_running: u32,
@@ -1392,7 +1391,8 @@ pub struct JobRequest {
     pub variants: Vec<VariantRequest>,
     /// How the segments are packaged: MPEG-TS (`{n}.ts`), or fragmented MP4
     /// (`init.mp4` and `{n}.m4s`); [`JobCreated::segment_format`] says what
-    /// the job makes.
+    /// the job makes. A conversion, which makes one file, sends none.
+    #[serde(default)]
     pub segment_format: SegmentFormat,
 }
 
@@ -1408,10 +1408,6 @@ pub enum SegmentFormat {
 }
 
 impl SegmentFormat {
-    pub fn is_ts(&self) -> bool {
-        *self == Self::Ts
-    }
-
     /// The segments' extension.
     pub fn extension(self) -> &'static str {
         match self {
@@ -1474,7 +1470,6 @@ pub struct VideoPlan {
     pub dynamic_range_out: Option<DynamicRange>,
     pub dv_profile: Option<i64>,
     /// Dolby Vision base-layer compatibility id (1 HDR10, 2 SDR, 4 HLG; 0 none).
-    #[serde(default)]
     pub dv_bl_compat: Option<i64>,
     pub tonemap: Option<Tonemapper>,
     /// What libplacebo does of its work (`tonemap` libplacebo only).
@@ -1535,7 +1530,6 @@ pub struct JobCreated {
     pub warnings: Vec<String>,
     /// The lower renditions made of [`JobRequest::variants`]: with any, the
     /// job is played from its `master.m3u8`.
-    #[serde(default)]
     pub variants: u32,
     /// How its segments are packaged: fragmented MP4 only when asked for
     /// and the job has video.
@@ -1641,7 +1635,6 @@ pub struct JobStatus {
     #[serde(default)]
     pub rendition: u32,
     /// How many lower renditions the job has.
-    #[serde(default)]
     pub variants: u32,
     /// Its segments go to memory now ([`TranscodeOptions::in_memory`]);
     /// those made before may be on disk, or the other way round.

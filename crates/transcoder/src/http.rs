@@ -884,7 +884,7 @@ mod tests {
         let addr = serve(dir.path(), None).await;
         let input = dir.path().join("movie.mkv");
         std::fs::write(&input, b"x").unwrap();
-        let body = serde_json::json!({"input": input, "segment_format": "ts"}).to_string();
+        let body = serde_json::json!({"input": input}).to_string();
         let answer = request(addr, "POST", "/v1/conversions", None, Some(body)).await;
         assert_eq!((answer.status, answer.code()), (500, "ffmpeg_failed".to_owned()), "{}", answer.body);
     }
@@ -930,7 +930,7 @@ mod tests {
         // still sends that name: it reads nothing, converts nothing.
         let input = dir.path().join("movie.mkv");
         std::fs::write(&input, b"x").unwrap();
-        let conversion = serde_json::json!({"input": input, "segment_format": "ts"}).to_string();
+        let conversion = serde_json::json!({"input": input}).to_string();
         let subtitles = serde_json::json!({"path": dir.path().join("movie.vtt")}).to_string();
         for host in ["attacker.example", "attacker.example:7540", "localhost.attacker.example", "127.0.0.1.nip.io"] {
             for (method, path, body) in [
@@ -1121,7 +1121,7 @@ mod tests {
         let addr = serve(dir.path(), None).await;
         let input = dir.path().join("movie.mkv");
         std::fs::write(&input, b"not really a movie").unwrap();
-        let job = serde_json::json!({"input": input, "video": {}, "audio": {}, "segment_format": "ts"}).to_string();
+        let job = serde_json::json!({"input": input, "video": {}, "audio": {}}).to_string();
         let answer = request(addr, "POST", "/v1/jobs", None, Some(job)).await;
         assert_eq!((answer.status, answer.code()), (500, "ffmpeg_failed".to_owned()));
         let jobs = request(addr, "GET", "/v1/jobs", None, None).await;

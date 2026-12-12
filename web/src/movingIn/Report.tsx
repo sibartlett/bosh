@@ -360,7 +360,10 @@ function Collections({ report }: { report: Report }) {
   const boxSets = of(cols, "box_set");
   const byTool = cols.filter((c) => c.by_a_tool);
   const madeSmart = smart.filter((c) => (c as CollectionBrought).made_smart);
-  const reordered = [...smart, ...of(lists, "smart")].filter((c) => c.not_kept?.some((k) => k.why === "order"));
+  const reordered = [...smart, ...of(lists, "smart")].flatMap((c) => {
+    const order = c.not_kept?.find((k) => k.why === "order");
+    return order ? [{ ...c, order: order.part }] : [];
+  });
   const differs = smart.filter(
     (c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0),
   );
@@ -403,7 +406,7 @@ function Collections({ report }: { report: Report }) {
         )}
         {reordered.map((c) => (
           <SumItem key={`${c.plex_key}-o`} icon="info">
-            {orderLine(c.title, c.not_kept?.find((k) => k.why === "order")?.part ?? "")}
+            {orderLine(c.title, c.order)}
           </SumItem>
         ))}
         {byTool.length > 0 && (

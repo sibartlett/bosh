@@ -409,12 +409,8 @@ impl Transcoder {
 
     /// Holds the transcoder's background work while a playback it doesn't
     /// run itself (a direct play) goes on, for `ms` (a minute at most).
-    /// Transcoders before holds answer `404`, which is no failure.
     pub async fn hold(&self, ms: u64) -> Result<(), TranscoderError> {
-        match self.post("v1/hold", &HoldRequest { ms: ms.min(60_000) }, SHORT_TIMEOUT).await {
-            Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
-            Err(err) => Err(err),
-        }
+        self.post("v1/hold", &HoldRequest { ms: ms.min(60_000) }, SHORT_TIMEOUT).await.map(drop)
     }
 
     /// Reads ahead what a playback of the file at `path` from `start_ms`

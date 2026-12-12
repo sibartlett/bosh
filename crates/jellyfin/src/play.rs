@@ -660,8 +660,6 @@ struct Showable {
     beside: bool,
     burn_text: bool,
     burn_pictures: bool,
-    /// fMP4 segments, as well as MPEG-TS ones: a transcoder runs.
-    fmp4: bool,
     /// A stream at all, as the profile's limits allow: text named in its
     /// playlist.
     streams: bool,
@@ -681,7 +679,6 @@ fn showable(jellyfin: &Jellyfin, conversion: bool) -> Showable {
         burn_pictures: converts
             && caps.subtitle_burn_image
             && settings.picture_subtitles == playback::PictureSubtitles::Burn,
-        fmp4: true,
         streams: conversion,
     }
 }
@@ -712,7 +709,7 @@ fn deliver_subtitles(
     let streams = showable.streams
         && profile.hls.as_ref().is_some_and(|hls| {
             hls.segments.contains(&playback::profile::Segments::Ts)
-                || (showable.fmp4 && hls.segments.contains(&playback::profile::Segments::Fmp4))
+                || hls.segments.contains(&playback::profile::Segments::Fmp4)
         });
     // Text named in a stream's playlist needs video to show over.
     let video = source.media_streams.iter().any(|s| s.kind == "Video");
