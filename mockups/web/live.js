@@ -1594,6 +1594,7 @@
         empty
           ? `<div class="empty-state lv-empty">${icon("search")}<h2>No channel called “${esc(S.find)}”</h2><p>Try its number, or part of its name.</p><button type="button" data-lv-clear>Show every channel</button></div>`
           : `<div class="lv-guide" style="--ppm:${ppm}px;--w:${width}px" data-lv-guide>
+        <div class="lv-selection" aria-hidden="true"></div>
         <div class="lv-guide-scroll" tabindex="-1">
           <div class="lv-times" aria-hidden="true"><span class="lv-corner">${dayLabel(d)}</span><div class="lv-ticks" style="width:${width}px">${ticks.join("")}${d === 0 ? `<span class="lv-now-flag" style="left:${nowX}px">${clock(NOW)}</span>` : ""}</div></div>
           <div class="lv-rows" role="grid" aria-label="Guide, ${dayLong(d)}" aria-rowcount="${total}">${rows}
@@ -1912,6 +1913,19 @@
       x.tabIndex = -1;
     });
     if (first) first.tabIndex = 0;
+    if (isTV()) {
+      const selection = g.querySelector(".lv-selection");
+      const describe = (cell) => {
+        const program = cell.dataset.lvProgram && progById(cell.dataset.lvProgram);
+        selection.textContent = program
+          ? program.title + " · " + span(program.at, program.at + program.len)
+          : cell.getAttribute("aria-label");
+      };
+      if (first) describe(first);
+      g.addEventListener("focusin", (event) => {
+        if (event.target.matches(".lv-cell, .lv-chan-link")) describe(event.target);
+      });
+    }
     if (focusId && first) {
       first.focus({ preventScroll: true });
       first.scrollIntoView({ block: "nearest", inline: "nearest" });

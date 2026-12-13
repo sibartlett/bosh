@@ -713,6 +713,12 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+.mv-sum-list .mv-correct {
+  display: block;
+  width: fit-content;
+  padding-block: 8px;
+  font-weight: 500;
+}
 .mv-sum-list strong {
   font-weight: 600;
 }

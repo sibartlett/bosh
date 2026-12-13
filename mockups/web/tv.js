@@ -65,11 +65,28 @@
   // page that's current), not on whatever happens to sit level with focus.
   // The logo is left out: Home, just below it, goes to the same place.
   function nearest(from, key) {
-    const sets = reachable(
-      from,
-      key,
-      candidates(from).filter((el) => !el.closest(".rail-head")),
-    );
+    const all = candidates(from).filter((el) => !el.closest(".rail-head"));
+    const shelf = from.closest(".movie-shelf");
+    if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
+      const cards = all.filter((el) => shelf.contains(el) && el.matches(".entry, .resume-card"));
+      const adjacent = closest(from, key, cards);
+      if (adjacent || key === "ArrowRight") return adjacent;
+      return (
+        document.querySelector(".rail [aria-current]") ||
+        closest(
+          from,
+          key,
+          all.filter((el) => part(el) === "rail"),
+        )
+      );
+    }
+    const activeTab = document.querySelector(".library-sections [aria-current]");
+    if (activeTab) {
+      const first = document.querySelector("main .movie-shelf :is(.resume-card, .entry):not([aria-disabled=true])");
+      if (first && key === "ArrowDown" && from.closest(".library-sections")) return first;
+      if (key === "ArrowUp" && shelf && shelf.contains(first)) return activeTab;
+    }
+    const sets = reachable(from, key, all);
     for (const set of Array.isArray(sets[0]) ? sets : [sets]) {
       let found = closest(from, key, set);
       // Into a row of tabs, focus lands on the chosen one (a show's season), not the nearest.
@@ -256,14 +273,21 @@
     }
     const from = here && here !== document.body && !here.matches("main") ? here : null;
     const next = from ? nearest(from, e.key) : candidates(null).find((el) => el.closest("main"));
-    if (!next) return;
+    if (!next && !(e.key === "ArrowRight" && from?.closest(".movie-shelf"))) return;
     e.preventDefault();
-    move(next, e.key);
+    if (next) move(next, e.key);
   });
   // A page opens with focus on its first action, so the remote has somewhere to start.
   function focusFirst() {
     const here = document.activeElement;
     if (here && here !== document.body && !here.matches("main") && shown(here)) return false;
+    const task = document.querySelector("[data-mv-pick-open], .mv-pin-input, #mv-comes-h");
+    if (task) {
+      if (task.matches("h2")) task.tabIndex = -1;
+      task.focus();
+      task.scrollIntoView({ block: "nearest" });
+      return true;
+    }
     const first =
       document.querySelector(".home-continue .resume-card:not([aria-disabled=true])") ||
       document.querySelector(

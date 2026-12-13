@@ -9435,7 +9435,14 @@
       back.href = searchOrigin.query;
       back.textContent = "← Search results";
       back.onclick = (event) => {
-        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || shownHash !== searchOrigin?.work)
+        if (
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          event.altKey ||
+          shownHash !== searchOrigin?.work ||
+          searchOrigin.played
+        )
           return;
         event.preventDefault();
         history.back();
@@ -10108,8 +10115,13 @@
     });
     addEventListener("hashchange", () => {
       const returning = searchOrigin?.query === location.hash;
-      if (searchOrigin && !returning && location.hash.split("/").slice(0, 2).join("/") !== searchOrigin.work)
-        searchOrigin = null;
+      if (searchOrigin && !returning) {
+        const [page, id] = location.hash.split("/");
+        // Leaving playback adds a history entry. The explicit link must then
+        // go to the query itself, since Back would reopen the player.
+        if (page === "#play" && id === searchOrigin.work.split("/")[1]) searchOrigin.played = true;
+        else if (page + "/" + id !== searchOrigin.work) searchOrigin = null;
+      }
       route();
       if (returning) {
         const card = [...view.querySelectorAll(".movie-shelf a")].find((a) => a.hash === searchOrigin.work);

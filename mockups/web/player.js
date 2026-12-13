@@ -1380,6 +1380,32 @@
     P.time = at;
     fail(s);
   }
+  // Keep the current corner until it covers keyboard or remote focus.
+  // Scrolling can move a focused control under the player after focusin.
+  function clearFocus() {
+    const target = document.activeElement;
+    if (
+      !document.body.classList.contains("has-mini") ||
+      !target?.matches(":focus-visible") ||
+      target.matches("body, main")
+    )
+      return;
+    const mini = document.querySelector(".player.mini:not([hidden])");
+    if (!mini || mini.contains(target)) return;
+    const box = target.getBoundingClientRect();
+    const player = mini.getBoundingClientRect();
+    if (
+      box.right + 12 < player.left ||
+      box.left - 12 > player.right ||
+      box.bottom + 12 < player.top ||
+      box.top - 12 > player.bottom
+    )
+      return;
+    mini.classList.toggle("mini-top", box.top + box.bottom > innerHeight);
+  }
+  document.addEventListener("focusin", clearFocus);
+  document.addEventListener("scroll", clearFocus, true);
+  window.addEventListener("resize", clearFocus);
   function minimize() {
     if (!P.open) return;
     closePanels();
@@ -1399,7 +1425,9 @@
     P.mini = true;
     P.idle = false;
     document.body.classList.add("has-mini");
+    root.classList.remove("mini-top");
     sync();
+    clearFocus();
   }
   function stop() {
     clearTimeout(startTimer);

@@ -431,7 +431,7 @@
         chosen = M.askChosen[l.id],
         dir = M.askOpen[l.id];
       const q = `Where is <span class="mono">${esc(l.plex[0])}</span> on this server?`;
-      const needs = !chosen && M.triedOn;
+      const needs = !fixing && !chosen && M.triedOn;
       const kids = dir !== undefined ? PICK[dir] || [] : [];
       const panel =
         dir === undefined
@@ -489,6 +489,9 @@
 
   // What each Home user becomes. A member with their own Plex account may
   // also become an account of their own; a name already here can be joined.
+  function pinField(p) {
+    return `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`;
+  }
   function personRow(p) {
     const b = M.becomes[p.id],
       out = b === "out";
@@ -521,7 +524,7 @@
         : `<ul class="mv-limits" aria-label="${esc(p.name)}'s limits"><li>${svg("check")}No limits on Plex, so none here</li></ul>`;
     const pin =
       p.pin && p.plex !== "owner" && !out
-        ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg("check")}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : `<form class="mv-pin-form" data-mv-pin="${p.id}" novalidate><div class="field"><label for="mv-pin-${p.id}">${esc(p.name)}'s Plex PIN</label><div class="row"><input id="mv-pin-${p.id}" class="mono mv-pin-input" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="mv-pin-${p.id}-hint" value="${typed(`mv-pin-${p.id}`)}"><button class="btn secondary">Check with Plex</button></div><p class="hint" id="mv-pin-${p.id}-hint">Plex asks for it before Bosh can read what ${esc(p.name)} watched. Ask them to type it, or leave them out.</p></div></form>`}</div>`
+        ? `<div class="mv-pin-row">${M.pins[p.id] ? `<p class="mv-pin-ok">${svg("check")}<span>${esc(p.name)}'s Plex PIN, checked with Plex. It becomes the profile's PIN.</span><button type="button" class="link-btn" data-mv-pin-clear="${p.id}">Change</button></p>` : pinField(p)}</div>`
         : "";
     return `<li class="mv-person${out ? " is-off" : ""}${pinMissing && !out ? " is-look" : ""}">
       <div class="mv-person-head">${avatar(p)}<div class="mv-person-title"><h3>${esc(p.name)}</h3><p>${kind}</p></div>${pinMissing && !out ? '<span class="pill mv-look">Needs a PIN</span>' : ""}</div>
@@ -563,17 +566,21 @@
   }
 
   // The last look, the dry run's sum: what comes, what doesn't, and what happens first.
+  const review = at + "/plan/check";
+  const correction = (step, item, label) =>
+    `<a class="mv-correct" href="${at}/plan/${step}/${item.id}" aria-label="${label} for ${esc(item.name)}">${label}</a>`;
   function checkPage() {
     const c = counts(),
       libs = libsComing();
     const left = [
       ...LIBS.filter((l) => M.off[l.id] || fateOf(l) === "ask").map(
         (l) =>
-          `${esc(l.name)}${fateOf(l) === "ask" && !M.off[l.id] ? ": Bosh doesn't know where its folder is" : ", left out"}`,
+          `${esc(l.name)}${M.off[l.id] ? ", left out" : `: Folder not found. ${correction("libraries", l, "Choose folder")}`}`,
       ),
       "Photos: Bosh has no photos",
       ...PEOPLE.filter((p) => !c.people.includes(p)).map(
-        (p) => `${esc(p.name)}${M.becomes[p.id] === "out" ? ", left out" : `: Plex asks for ${esc(p.name)}'s PIN`}`,
+        (p) =>
+          `${esc(p.name)}${M.becomes[p.id] === "out" ? ", left out" : `: Plex asks for ${esc(p.name)}'s PIN. ${correction("people", p, "Enter PIN")}`}`,
       ),
       `${and(FRIENDS)}: friends, not Home`,
     ];
@@ -921,7 +928,10 @@
 
   /* ---------- The area ---------- */
 
+  // Only the review's correction links bypass the remaining wizard steps.
+  let fixing;
   function page(parts) {
+    fixing = null;
     const [, , sub = "", sub2 = ""] = parts;
     if (sub === "connect") return connectPage(sub2);
     if (M.catching && sub === "plan" && sub2 === "check") return checkPage();
@@ -930,6 +940,20 @@
     if (sub === "plan") {
       if (M.state === "never") return introPage();
       if (!M.looked) return lookingPage();
+      const id = parts[4];
+      if (id && sub2 === "libraries") fixing = LIBS.find((l) => l.id === id && !M.off[id] && fateOf(l) === "ask");
+      if (id && sub2 === "people")
+        fixing = PEOPLE.find(
+          (p) => p.id === id && p.pin && !M.pins[id] && M.becomes[id] !== "out" && p.plex !== "owner",
+        );
+      if (fixing) {
+        const folder = sub2 === "libraries";
+        const title = folder ? "Choose a folder for " + fixing.name : "Enter " + fixing.name + "’s PIN";
+        return (
+          A.areaHead("moving-in", { title, back: [review, "Back to review"] }) +
+          (folder ? folderLine(fixing) : pinField(fixing))
+        );
+      }
       return (
         { libraries: libsPage, people: peoplePage, bring: bringPage, check: checkPage }[sub2 || "libraries"]?.() ||
         libsPage()
@@ -1030,6 +1054,33 @@
 
   /* ---------- What it does ---------- */
 
+  // Run after the page's normal hash navigation has focused main.
+  window.addEventListener("hashchange", (event) => {
+    if (!location.hash.startsWith(at + "/plan/")) return;
+    const previous = new URL(event.oldURL).hash;
+    if (
+      location.hash === review &&
+      (previous.startsWith(at + "/plan/libraries/") || previous.startsWith(at + "/plan/people/"))
+    ) {
+      const heading = view.querySelector(".settings-body .flash, #mv-stays-h");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+        heading.scrollIntoView({ block: "center" });
+      }
+    } else if (fixing && location.hash.endsWith("/" + fixing.id)) {
+      const field = document.getElementById("mv-pin-" + fixing.id);
+      const button = document.getElementById("mv-ask-" + fixing.id);
+      if (button?.getAttribute("aria-expanded") === "false") button.click();
+      const target = field || document.getElementById("mv-pick-" + fixing.id);
+      target?.focus();
+      target?.scrollIntoView({ block: "center" });
+    }
+  });
+  function finishCorrection() {
+    M.flash = esc(fixing.name) + " will come over.";
+    location.replace(review);
+  }
   const redraw = (focus) => {
     const y = scrollY;
     route();
@@ -1105,7 +1156,8 @@
         if (/anime/i.test(v)) {
           M.asked[id] = v;
           save();
-          redraw(`#${id} h3`);
+          if (fixing?.id === id) finishCorrection();
+          else redraw(`#${id} h3`);
           A.say(`Found: all 640 of Plex's Anime files are in ${v}.`);
         } else {
           M.askErr[id] = v;
@@ -1301,7 +1353,8 @@
         M.pins[id] = "checked";
         delete M.typed[`mv-pin-${id}`];
         save();
-        redraw(`[data-mv-pin-clear="${id}"]`);
+        if (fixing?.id === id) finishCorrection();
+        else redraw(`[data-mv-pin-clear="${id}"]`);
       }, 800);
     }
   });

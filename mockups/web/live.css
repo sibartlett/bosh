@@ -2537,6 +2537,20 @@ html.tv .lv-guide {
   --chw: 300px;
   --rowh: 92px;
 }
+.lv-selection {
+  display: none;
+}
+html.tv .lv-selection {
+  display: block;
+  padding: 12px 16px;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  border-bottom: 1px solid var(--color-line);
+}
+html.tv .lv-guide-scroll {
+  max-height: calc(100dvh / var(--tv-zoom, 1) - 152px);
+  scroll-padding-block: 60px 12px;
+}
 html.tv .lv-times {
   height: 52px;
 }
@@ -3243,15 +3257,6 @@ html.tv .lv-jump {
 }
 .lv-pin[aria-pressed="true"] .lv-icon {
   fill: currentColor;
-}
-/* The small player sits over the guide's foot: a focused cell scrolls clear of it */
-body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
-  scroll-margin-bottom: 300px;
-}
-@media (max-width: 700px) {
-  body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
-    scroll-margin-bottom: 200px;
-  }
 }
 .lv-groups-many {
   scroll-padding-inline: 8px;

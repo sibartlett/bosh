@@ -1345,6 +1345,10 @@ body.player-full {
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
+.player.mini.mini-top {
+  top: max(var(--space-gutter), env(safe-area-inset-top));
+  bottom: auto;
+}
 .player.mini :focus-visible {
   outline-color: var(--color-focus);
 }

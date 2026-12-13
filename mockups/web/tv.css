@@ -16,7 +16,11 @@ html.tv {
 /* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
 @media (min-width: 1600px) {
   html.tv {
-    zoom: 1.5;
+    --tv-zoom: 1.5;
+    zoom: var(--tv-zoom);
+  }
+  html.tv .confirm-wrap {
+    min-height: calc(100dvh / var(--tv-zoom) - 60px - 2 * var(--space-gutter));
   }
 }
 
@@ -49,7 +53,10 @@ html.tv {
   color: var(--color-primary-strong);
 }
 :is(.tv, .pad) .poster-row {
-  padding-block: 14px 18px;
+  margin-inline: -20px;
+  padding: 16px 20px 18px;
+  scroll-padding-inline: 20px;
+  column-gap: 24px;
 }
 /* Continue Watching's ×: only on the card with focus, so the remote reaches
    it from that card alone (Up), never by passing over the row. */

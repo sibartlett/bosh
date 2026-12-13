@@ -511,7 +511,9 @@ and balance; numbers that change in place (times, counts) are tabular.
 The player is a layer over the whole window, not a page in `main`: it
 covers the shell on every width and is full screen on phones. Leaving it
 while it plays shrinks it to the small player in a corner, above the bottom
-bar on phones. Live TV's does too, with its own state in words ([Live
+bar on phones. If the small player covers keyboard or remote focus, it
+moves to the other vertical corner and stays there until it gets in
+the way again. Live TV's does too, with its own state in words ([Live
 TV](#live-tv)).
 
 ## Components
@@ -555,6 +557,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   appear on wider screens when it overflows and are hidden on phones.
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
+  On TV and with a controller, 20px on each side leaves room for the
+  enlarged card and its ring. Right stops on the last card. Down from
+  library tabs enters the first playable row and Up returns to the selected tab.
 - Home opens with **Continue Watching** with Undo, then recent arrivals,
   **My List**, and the rows administrators pin. Empty rows are left out.
   Home's `h1` is for screen readers. Below each shelf poster, reserve
@@ -588,7 +593,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   on `forest`, with the back link on art (on a
   `night` pill there, so it reads over any picture; without a backdrop
   it's a plain link). From a search, "← Search results" returns to the
-  query, filter, scroll position and result that opened the work. Otherwise
+  query, filter, scroll position and result that opened the work, even
+  after leaving playback of that work. Otherwise
   the link names the library. The
   poster overlaps the banner, followed by the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`). The side facts
@@ -3415,7 +3421,11 @@ every state below.
   and 14 playlists".
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
   behind** as icon lists built from the choices (the libraries and people
-  coming by name, with every name visible), then a
+  coming by name, with every name visible). **Choose folder** and
+  **Enter PIN** lead straight to the existing picker or PIN field.
+  Success returns to the updated review. **Back to review** returns
+  without changing the selection. Unsupported and deliberately excluded
+  items have no action. The lists are followed by a
   `sunken` block of what happens: the backup first, so it can be undone;
   Plex not changed; that it can take a while, and the page can be left.
   **Move in now**. If Bosh restarted
@@ -4720,7 +4730,9 @@ What the mockup uses, and the rules for the client:
 - **Live TV's keys**: the guide is one stop in the tab order (a roving
   focus): the arrows move by program across and by channel down, Home and
   End to a row's ends, Enter opens the program, a channel's cell watches
-  it; numbers typed go to that channel. In the live player, Page Up and
+  it; numbers typed go to that channel. On TV a line above the time
+  scale shows the focused program’s full name and time, even for a
+  narrow cell. In the live player, Page Up and
   Page Down change channel, E goes back to live, G opens the guide, R
   record; Esc leaves it for the small player, which takes no player keys.
 

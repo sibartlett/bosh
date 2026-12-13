@@ -790,6 +790,9 @@ time left on the end's status.
 - Media libraries have three sections, and movie libraries a fourth,
   **Box sets**. Section names stay on one line. When they overflow, the
   strip scrolls horizontally and keeps the selected section in view.
+  On a remote, Down from the tabs enters the first playable shelf.
+  Up from that shelf returns to the active tab. Right at the end of a
+  shelf keeps focus on its last card.
   Recommended uses the same two-line title and facts areas as Home,
   including while poster shelves load. A library opens on Recommended, from the sidebar, search
   and a work's way back. Playlists uses a single list view. **Recommended** shows its server-composed
@@ -1006,7 +1009,8 @@ value when it showed.
 ## Search
 
 - A film or show opened from results links back to Search results, keeping
-  the query, filter, scroll position and focus on the result.
+  the query, filter, scroll position and focus on the result. Playing the
+  selected work and leaving playback keeps that return path.
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
@@ -1162,7 +1166,8 @@ reports what it sees and does what the server answers.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
 - **Leaving** the player keeps playing in a small player in a corner while
-  browsing, until closed.
+  browsing, until closed. It changes corners when it would cover the
+  keyboard or remote focus.
 
 ## Music
 
@@ -1197,7 +1202,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - The keyboard: the guide is one stop in the tab order; the arrows move
     by program and channel. Up and Down keep the selected time. Home and
     End move to the ends of the row. Enter opens a program. A TV remote
-    moves the same way.
+    moves the same way. On TV the full title and time of the focused
+    program appear above the grid.
   - Choosing a program opens its detail; choosing a channel watches it.
 - **Many groups** ([live.md](live.md#a-large-lineup)). A row of group
   pills holds a dozen groups. A lineup with more has **Groups** instead,
