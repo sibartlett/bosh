@@ -91,6 +91,30 @@
   font-size: var(--text-xs);
   color: var(--color-media-meta);
 }
+/* Reserve the same two lines per caption in the skeleton and on the shelf. */
+.shelf .entry > :is(strong, small) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  block-size: 2lh;
+  overflow: hidden;
+}
+.shelf .entry:has(> strong:last-child)::after {
+  content: "";
+  display: block;
+  font-size: var(--text-xs);
+  block-size: 2lh;
+  margin-top: 2px;
+}
+.shelf-title-bone,
+.shelf-facts-bone {
+  height: 0.8em;
+  margin-top: 0.25em;
+  width: 75%;
+}
+.shelf-facts-bone {
+  width: 48%;
+}
 .entry:hover strong {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -234,6 +258,10 @@
   align-items: center;
   column-gap: 16px;
   margin-bottom: var(--space-stack);
+}
+.shelf .heading {
+  /* Match one line of heading text and leave room for desktop controls. */
+  min-height: max(var(--controls-height, 32px), calc(var(--text-subheading) * var(--text-subheading--line-height)));
 }
 .heading h2 {
   font-size: var(--text-subheading);
@@ -939,6 +967,9 @@ progress::-moz-progress-bar {
     -webkit-line-clamp: 3;
     overflow: hidden;
     font-size: var(--text-md);
+  }
+  .shelf .heading {
+    --controls-height: 0px;
   }
   .shelf-controls {
     display: none;

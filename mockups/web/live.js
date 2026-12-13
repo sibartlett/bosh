@@ -1917,6 +1917,8 @@
       first.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
+  // Keep a time on the guide, independent of scroll position and program length.
+  let guideAnchor;
   function moveInGuide(from, key) {
     const g = from.closest("[data-lv-guide]");
     let row = from.closest(".lv-row"),
@@ -1932,8 +1934,8 @@
       row = from.closest(".lv-row");
       rows = [...g.querySelectorAll(".lv-row")];
     }
-    const r = from.getBoundingClientRect(),
-      mid = r.left + Math.min(r.width, 160) / 2;
+    const time =
+      guideAnchor?.cell === from ? guideAnchor.time : from.matches(".is-now") ? NOW : FROM + from.offsetLeft / PPM();
     let to = null;
     if (key === "ArrowLeft" || key === "ArrowRight") {
       const here = [...row.querySelectorAll(".lv-chan-link, .lv-cell")];
@@ -1947,21 +1949,24 @@
       if (from.matches(".lv-chan-link")) to = next.querySelector(".lv-chan-link");
       else {
         const cs = [...next.querySelectorAll(".lv-cell")];
-        to =
-          cs.find((c) => {
-            const b = c.getBoundingClientRect();
-            return b.left <= mid && mid < b.right;
-          }) ||
-          cs.find((c) => c.getBoundingClientRect().right > mid) ||
-          next.querySelector(".lv-chan-link");
+        const x = (time - FROM) * PPM();
+        to = cs.find((c) => c.offsetLeft + c.offsetWidth + 2 > x) || cs.at(-1) || next.querySelector(".lv-chan-link");
       }
     }
     if (!to) return false;
     g.querySelectorAll('[tabindex="0"]').forEach((x) => {
       if (x.matches(".lv-cell, .lv-chan-link")) x.tabIndex = -1;
     });
+    guideAnchor = step ? { cell: to, time } : null;
     to.tabIndex = 0;
     to.focus({ preventScroll: true });
+    if (step) {
+      const sc = g.querySelector(".lv-guide-scroll");
+      const left = sc.scrollLeft;
+      to.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      sc.scrollLeft = left;
+      return true;
+    }
     to.scrollIntoView({
       block: "nearest",
       inline: to.matches(".lv-chan-link") ? "nearest" : "center",
@@ -2287,9 +2292,10 @@
     const canFix = seesRule(missed.r);
     const who = (x) =>
       seesRule(x.r) ? (mock.admin && !mine(x.r) ? `${esc(nameOf(x.r.by))}’s` : "Your") : "Another profile’s";
-    return `<section class="lv-clash" aria-labelledby="clash-h">
-      <div class="lv-clash-head">${icon("alert")}<div><h2 id="clash-h">${dayLabel(k.day)} at ${clock(k.at)}: 3 recordings, 2 connections</h2>
-        <p>${esc(k.provider.name)} plays 2 channels at once. The lowest priority, <strong>${seesRule(missed.r) ? esc(missed.p.title) : "another recording"}</strong>, will be missed unless something changes.</p></div></div>
+    const title = seesRule(missed.r) ? esc(missed.p.title) : "Another recording";
+    return `<details class="lv-clash">
+      <summary>${icon("alert")}<span><strong>${title} will be missed</strong><small>${dayLabel(k.day)} at ${clock(k.at)} · 3 recordings, 2 connections</small></span></summary>
+      <p class="lv-clash-label">${esc(k.provider.name)} can record two channels at once. ${title} has the lowest priority.</p>
       <ol class="lv-clash-list">${k.list
         .map(
           (
@@ -2308,7 +2314,7 @@
       </div>`
           : `<p class="lv-clash-label">${mock.admin ? "" : "It isn’t yours to change: ask whoever made the rule."}</p>`
       }
-    </section>`;
+    </details>`;
   }
   // What ended: a row each with its time, the channel's plate, what it is (a link to its work once recorded), how it went, and Delete.
   function recordedList() {
@@ -2567,7 +2573,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : "Leave the player (it keeps playing)"}" title="${LP.state ? "Back to the guide" : "Leave the player"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h2><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
@@ -2948,7 +2954,7 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : `Leave the remote (${d} keeps playing)`}" title="${LP.state ? "Back to the guide" : "Leave the remote"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h2>${esc(p?.title || c.name)}${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h2><span class="lv-program-title">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h2><p>${esc(chLabel(c))}${p ? ` · ${progLine(p) ? esc(progLine(p)) + " · " : ""}${span(p.at, p.at + p.len)}` : ""}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
         ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop ${esc(c.name)} on ${d}" title="Stop on ${d}: frees the connection">${icon("stop")}</button>`}
@@ -3283,7 +3289,7 @@
           ? `<p class="p-hint">${recMark(recNow(p) ? "Recording now" : "Will record")} ${ruleOf(p) && seesRule(ruleOf(p)) ? `by the “${esc(ruleOf(p).title)}” rule` : ""}, to ${clock(p.at + p.len + (ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).after : 2))}.</p>
         <div class="p-rows"><a class="p-row" href="#live/rule/${ruleOf(p) && seesRule(ruleOf(p)) ? ruleOf(p).id : "new-" + p.id}">${icon("pencil")}${ruleOf(p) && seesRule(ruleOf(p)) ? "Change the rule" : "Recording options"}${icon("right")}</a>${S.recording[p.id] ? `<button class="p-row" data-lv-p="unrecord">${icon("close")}Stop recording this</button>` : ""}</div>`
           : `<div class="p-rows lv-recrows">
-          <button class="p-row" data-lv-p="rec-one">${icon("rec")}<span>This ${workOf(p)?.kind === "film" ? "movie" : "program"}<small>${esc(p.title)}, from ${clock(p.at)}: what’s aired is in the buffer only, so it starts from now</small></span></button>
+          <button class="p-row" data-lv-p="rec-one">${icon("rec")}<span>Record ${NOW > p.at ? "the rest of " : ""}${esc(p.title)}<small>${NOW > p.at ? `The first ${mins(NOW - p.at)} won’t be recorded.` : "Starts now."}</small></span></button>
           ${series ? `<button class="p-row" data-lv-p="rec-series">${icon("series")}<span>The series<small>Every episode of ${esc(p.title)} the guide shows, on any channel</small></span></button>` : ""}
           <a class="p-row" href="#live/rule/new-${p.id}">${icon("pencil")}<span>Options<small>Padding, how many to keep, priority</small></span>${icon("right")}</a>
         </div>`
@@ -3788,6 +3794,7 @@
       return;
     }
     if (t.closest("[data-lv-now]")) {
+      guideAnchor = null;
       if (S.day) {
         location.hash = "#live";
         return;

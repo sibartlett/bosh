@@ -1178,6 +1178,7 @@
     } /* A shelf's title is a label for its row, a step under a page's sections
    (Cast & crew, Episodes, Extras), so the posters lead. */
     .movie-shelf h2 {
+      text-wrap: balance;
       font-size: var(--text-subheading);
       line-height: var(--text-subheading--line-height);
       letter-spacing: calc(-0.01em * var(--font-display-tracking));
@@ -1213,6 +1214,14 @@
     }
     .poster-row .entry {
       scroll-snap-align: start;
+    }
+    /* Shelf captions share baselines, including the menu beside the facts. */
+    .movie-shelf .poster-row .entry > :is(strong, small) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      block-size: 2lh;
+      overflow: hidden;
     }
     .collection-cover .lettering {
       font-size: 17cqw;
@@ -2821,6 +2830,28 @@
       }
     }
 
+    /* Keep the entire label on one line, even at larger text sizes. */
+    .library-sections {
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .library-sections::-webkit-scrollbar {
+      display: none;
+    }
+    .library-sections a {
+      flex: none;
+      white-space: nowrap;
+    }
+    @media (max-width: 680px) {
+      .library-sections {
+        width: 100%;
+      }
+      .library-sections a {
+        flex: 1 0 auto;
+        padding-inline: 4px;
+      }
+    }
+
     .feature-top {
       position: absolute;
       z-index: 1;
@@ -2873,7 +2904,19 @@
       min-height: clamp(290px, 27vw, 390px);
       touch-action: pan-y pinch-zoom;
     }
+    /* Stack the slides so the tallest sets the height at any text size. */
+    .feature-slide {
+      display: grid;
+      align-items: end;
+      min-width: 0;
+    }
+    .feature-hero .hero-copy[inert] {
+      visibility: hidden;
+    }
     .feature-hero .hero-copy {
+      grid-area: 1 / 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
       padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
     }
     .feature-hero .summary {
@@ -3017,8 +3060,46 @@
       text-underline-offset: 0.2em;
       cursor: pointer;
     }
-    .home .hero + .movie-shelf {
-      margin-top: var(--space-section);
+    .home-continue {
+      margin-block: 0 24px;
+    }
+    .home-continue h2 {
+      font-size: var(--text-heading);
+    }
+    .home-continue:has(.resume-item) + .home-feature .feature-hero {
+      min-height: clamp(230px, 19vw, 300px);
+    }
+    .home-continue:has(.resume-item) + .home-feature .hero-copy {
+      padding-block: 62px 22px;
+    }
+    .home-continue:has(.resume-item) + .home-feature .hero-title {
+      font-size: clamp(36px, 4vw, 64px);
+      text-wrap: balance;
+    }
+    .home-continue:has(.resume-item) + .home-feature .summary {
+      display: none;
+    }
+    .resume-row .resume-card small {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .resume-row .resume-card small::before {
+      content: "";
+      border-block: 5px solid transparent;
+      border-left: 8px solid var(--color-ink);
+    }
+    @media (hover: none) {
+      html:not(.tv, .pad) .resume-item .resume-hide {
+        inset: auto 0 0 auto;
+        width: 44px;
+        height: 44px;
+        color: var(--color-muted);
+        background: var(--color-well);
+      }
+      html:not(.tv, .pad) .resume-item .resume-card > :is(strong, span.resume-episode, small) {
+        margin-right: 50px;
+      }
     }
     .resume-card img {
       background: var(--color-forest);
@@ -3054,6 +3135,9 @@
     }
     .episodes-head h2 {
       margin: 0;
+    }
+    .episodes {
+      scroll-margin-top: 80px;
     }
     .season-tabs {
       display: flex;
@@ -6577,6 +6661,7 @@
     const searchForm = document.querySelector(".catalog-search");
     const searchBox = searchForm.querySelector("input");
     function runSearch() {
+      searchOrigin = null;
       const query = searchBox.value.trim();
       const isSearch = location.hash.startsWith("#search/");
       if (!query && !isSearch) return;
@@ -8356,7 +8441,7 @@
         copy = window.boshCopies?.(id);
       // A copy that's offline is the administrators' to fix: watchers find why in How it plays.
       const q = copy
-        ? `${escapeText(copy.summary)}${copy.offline && mock.admin ? ` <span class="off">(${escapeText(copy.offline)} offline)</span>` : ""}`
+        ? `${escapeText(copy.summary)}${copy.offline && mock.admin ? ` <span class="off">(${escapeText(copy.offline)} unavailable)</span>` : ""}`
         : escapeText(quality);
       const subs = p.subs === "off" ? "Subtitles off" : `${trackName("subs", p.subs)} subtitles`;
       return `${q} · ${escapeText(trackName("audio", p.audio))} · ${escapeText(subs)}`;
@@ -9115,7 +9200,7 @@
  <section class="film-sheet">
  <aside class="sheet-side"><img class="sheet-poster" src="${show.poster}" alt=""><dl><dt>First aired</dt><dd>${dateLabel(seasonOrder(show)[0].episodes[0][3], { dateStyle: "long" })}</dd><dt>Watched</dt><dd>${sum.watched} of ${sum.aired.length} episodes</dd>${sum.missing ? `<dt>In the library</dt><dd>${sum.aired.length} of ${sum.aired.length + sum.missing} aired episodes</dd>` : ""}</dl></aside>
  <div class="sheet-main"><div class="sheet-info"><h1>${title}</h1>
- <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><span>${seasons}</span><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0, 2).map(escapeText).join(", ")}</span>${following.has(show.id) ? `<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>` : ""}</div></div>
+ <div class="sheet-facts"><span class="media-meta">${years}</span><span aria-hidden="true">·</span><button type="button" class="link-button" data-episodes aria-label="${seasons}, jump to episodes">${seasons}</button><span class="sheet-rating">${escapeText(show.rating)}</span><span>${show.genres.slice(0, 2).map(escapeText).join(", ")}</span>${following.has(show.id) ? `<span class="following-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z M10 20.5a2 2 0 0 0 4 0"/></svg>Following</span>` : ""}</div></div>
  <div class="sheet-actions">${playGroup(splitPlay(next ? `${show.id}/${next.season}/${next.ep[0]}/${next.state.kind === "playing" ? "resume" : "start"}` : `${show.id}/${seasonOrder(show)[0].number}/${seasonOrder(show)[0].episodes[0][0]}/start`, primary), next ? `<p class="next-note">${note}</p>` : "")}${playing ? `<button class="sheet-secondary tv-start" data-play="${show.id}/${next.season}/${next.ep[0]}/start" aria-label="Play ${epCode(show, next.season, next.ep)} from the start">${icon("restart")}From the start</button>` : ""}
  <button class="sheet-secondary" data-save-film="${show.id}" aria-pressed="${myList.has(show.id)}">${listLabel(myList.has(show.id))}</button>
  ${ratingChip(show.id, show.title)}${moreMenu({ id: show.id, name: show.title, watched: sum.aired.length > 0 && sum.watched === sum.aired.length, what: "show", aired: sum.aired.length, follows: following.has(show.id), queue: next ? `${show.id}/${next.season}/${next.ep[0]}` : "" })}${playLine(show.id, show.title, "show", plainCopy(showCopies[show.id] || "1080p · SDR"))}
@@ -9223,12 +9308,24 @@
         .sort((a, b) => a.order - b.order)
         .slice(0, 6);
     }
-    function featureSlide(item) {
-      return `${item.art ? `<img class="backdrop" src="${item.art}" alt="">` : ""}
-   <div class="hero-copy">
+    function featureBackdrop(item) {
+      return item.art ? `<img class="backdrop" src="${item.art}" alt="">` : "";
+    }
+    function featureCopy(item, index) {
+      // Short sample synopses for the six arrivals. Full stories stay on the work pages.
+      const excerpt =
+        {
+          "film-6821732138": "After the Trojan War, Odysseus faces gods and monsters on his voyage home.",
+          "show-stick": "A former golf pro bets his comeback on a teenage prodigy.",
+          "film-6808370288": "A veteran and his dog must survive the wilderness after a plane crash.",
+          "show-dark-matter": "Jason Dessen wakes up in a life he could have lived.",
+          "film-6793590242": "Peter Parker fights crime in a city that has forgotten him.",
+          "show-slow-horses": "A team of MI5 misfits works under the exasperating Jackson Lamb.",
+        }[item.id] || item.summary;
+      return `<div class="hero-copy"${index ? " inert" : ""}>
      <h2 class="hero-title"><a href="${item.href}">${escapeText(item.title)}</a></h2>
      <p class="film-meta">${escapeText(item.meta)}</p>
-     ${item.summary ? `<p class="summary" dir="auto">${escapeText(item.summary)}</p>` : ""}
+     ${excerpt ? `<p class="summary" dir="auto">${escapeText(excerpt)}</p>` : ""}
      <div class="hero-actions"><a class="detail-link" href="${item.href}">Details</a></div>
    </div>`;
     }
@@ -9237,12 +9334,13 @@
       return `<section class="home-feature" aria-label="Recently added"><div class="hero feature-hero">
  <div class="feature-top"><p class="feature-library">New in ${escapeText(items[0].library)}</p>
    ${items.length > 1 ? `<div class="feature-controls"><button type="button" data-feature-step="-1" aria-label="Previous title" aria-disabled="true">${icon("left")}</button><span class="feature-position">1 / ${items.length}</span><button type="button" data-feature-step="1" aria-label="Next title">${icon("right")}</button></div>` : ""}
- </div><div class="feature-slide">${featureSlide(items[0])}</div></div><p class="sr-only feature-status" aria-live="polite"></p></section>`;
+ </div>${featureBackdrop(items[0])}<div class="feature-slide">${items.map(featureCopy).join("")}</div></div><p class="sr-only feature-status" aria-live="polite"></p></section>`;
     }
     function mountFeatureCarousel(items) {
       const carousel = view.querySelector(".home-feature");
       if (!carousel || items.length < 2) return;
       const hero = carousel.querySelector(".feature-hero");
+      const copies = hero.querySelectorAll(".hero-copy");
       const previous = carousel.querySelector('[data-feature-step="-1"]'),
         next = carousel.querySelector('[data-feature-step="1"]');
       let current = 0,
@@ -9250,8 +9348,11 @@
       function move(step) {
         const index = current + step;
         if (index < 0 || index >= items.length) return;
+        copies[current].setAttribute("inert", "");
         current = index;
-        hero.querySelector(".feature-slide").innerHTML = featureSlide(items[current]);
+        copies[current].removeAttribute("inert");
+        hero.querySelector(".backdrop")?.remove();
+        hero.insertAdjacentHTML("afterbegin", featureBackdrop(items[current]));
         hero.querySelector(".feature-library").textContent = `New in ${items[current].library}`;
         carousel.querySelector(".feature-position").textContent = `${current + 1} / ${items.length}`;
         carousel.querySelector(".feature-status").textContent =
@@ -9285,20 +9386,20 @@
       );
     }
     function homePage(features) {
-      const rest = continueItems();
+      const rest = new URLSearchParams(location.search).has("fresh") ? "" : continueItems();
       const list = myListItems();
       // The rows administrators put on Home, in their order (collections.js).
       const pinned = window.boshHomeRows
         ? window.boshHomeRows()
         : collections.filter((c) => c.category === "Spotlight");
       return `<h1 class="sr-only">Home</h1>
- ${featureCarousel(features)}
  ${
    rest.length
      ? `<section class="movie-shelf home-continue" aria-labelledby="row-continue"><div class="heading"><h2 id="row-continue">Continue Watching</h2>${shelfControls("Continue Watching")}</div><p class="row-note" role="status"></p>
    <div class="poster-row resume-row">${rest}</div></section>`
      : ""
  }
+ ${featureCarousel(features)}
  ${list.length ? shelf("My List", list.join(""), '<a href="#my-list">All of My List</a>') : ""}
  ${pinned.map((c) => `<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}" aria-label="View ${escapeText(c.name)} collection">View collection</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join("")}`;
     }
@@ -9327,6 +9428,19 @@
 
     // The address the page was last drawn for, so a redraw in place is told from arriving.
     let shownHash = "";
+    let searchOrigin;
+    function setSearchBackLink() {
+      const back = view.querySelector(".film-banner .back");
+      if (!back || !searchOrigin) return;
+      back.href = searchOrigin.query;
+      back.textContent = "← Search results";
+      back.onclick = (event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || shownHash !== searchOrigin?.work)
+          return;
+        event.preventDefault();
+        history.back();
+      };
+    }
     function render() {
       const arriving = location.hash !== shownHash;
       shownHash = location.hash;
@@ -9430,7 +9544,7 @@
             return `<a href="#${href}" ${section === key ? 'aria-current="page"' : ""}>${label}</a>`;
           })
           .join("");
-        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
+        view.innerHTML = `<div class="library-head">${heading}<nav class="section-links library-sections" aria-label="${lib.name} sections">${sections}</nav></div>`;
         if (section === "recommended") {
           if (page === movieHome()) {
             view.insertAdjacentHTML("beforeend", recommendedMovies());
@@ -9480,6 +9594,7 @@
       if (page === "title") {
         view.innerHTML = filmDetails(film);
         attachBackdrop(film[0]);
+        setSearchBackLink();
       }
       if (page === "show") {
         // #show/id/season-5/episode-4 opens the show on that season, with that episode's row open.
@@ -9489,6 +9604,7 @@
         const opening = Boolean(episode && season && arriving);
         openEpisode = episode && season ? `${show.id}/${season}/${episode}` : "";
         view.innerHTML = showDetails(show, collectionId);
+        setSearchBackLink();
         if (opening) {
           const row = document.getElementById(`ep-${season}-${episode}`);
           if (row)
@@ -9558,6 +9674,14 @@
         input.value = "";
         filterCredits(input);
         input.focus();
+        return;
+      }
+      if (e.target.closest("[data-episodes]")) {
+        const episodes = view.querySelector(".episodes");
+        const target = episodes.querySelector('[role="tab"][aria-selected="true"]') || episodes.querySelector("h2");
+        if (target.tagName === "H2") target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        episodes.scrollIntoView({ block: "start" });
         return;
       }
       const seasonTab = e.target.closest("[data-season]");
@@ -9778,13 +9902,29 @@
         return;
       }
       if (e.target.closest("[data-clear-recent]")) {
+        const previous = recent;
         recent = [];
         try {
-          localStorage.removeItem(recentKey);
+          localStorage.setItem(recentKey, "[]");
         } catch {}
         searchStart();
-        view.querySelector(".search-browse a")?.focus();
+        const message = view.querySelector(".search-hint");
+        message.innerHTML = 'Recent searches cleared. <button type="button" class="link-button">Undo</button>';
+        const undo = message.querySelector("button");
+        undo.onclick = () => {
+          recent = previous;
+          try {
+            localStorage.setItem(recentKey, JSON.stringify(recent));
+          } catch {}
+          searchStart();
+          view.querySelector(".recent-list a")?.focus();
+        };
+        undo.focus();
         return;
+      }
+      const result = e.target.closest('.movie-shelf a:is([href^="#title/"], [href^="#show/"])');
+      if (result && location.hash.startsWith("#search/") && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+        searchOrigin = { query: location.hash, work: result.hash, y: scrollY };
       }
       // Opening a result keeps its search among the recent ones.
       if (location.hash.startsWith("#search/") && e.target.closest(".movie-shelf a, .movie-shelf button")) {
@@ -9804,11 +9944,22 @@
       }
       if (e.target.closest("[data-play]")) openPlayer(e.target.closest("[data-play]").dataset.play);
     });
+    function revealLibraryTab() {
+      const tabs = view.querySelector(".library-sections");
+      const active = tabs?.querySelector("[aria-current]");
+      if (!active || tabs.scrollWidth <= tabs.clientWidth) return;
+      const box = tabs.getBoundingClientRect(),
+        link = active.getBoundingClientRect();
+      tabs.scrollLeft += (link.left + link.right - box.left - box.right) / 2;
+    }
+    window.addEventListener("resize", revealLibraryTab);
+    document.fonts.ready.then(revealLibraryTab);
     function route() {
       if (!location.hash.startsWith("#person/")) personFrom = null;
       render();
       paintWhere();
       renderHooks.forEach((hook) => hook(location.hash.slice(1).split("/")));
+      revealLibraryTab();
     }
     // Redraw a work's page in place after a change to it, keeping the scroll and focus.
     let undoMark = null,
@@ -9956,7 +10107,16 @@
       if (stars && !stars.contains(e.relatedTarget)) stars.classList.remove("is-hover");
     });
     addEventListener("hashchange", () => {
+      const returning = searchOrigin?.query === location.hash;
+      if (searchOrigin && !returning && location.hash.split("/").slice(0, 2).join("/") !== searchOrigin.work)
+        searchOrigin = null;
       route();
+      if (returning) {
+        const card = [...view.querySelectorAll(".movie-shelf a")].find((a) => a.hash === searchOrigin.work);
+        scrollTo(0, searchOrigin.y);
+        (card || view).focus({ preventScroll: true });
+        return;
+      }
       scrollTo(0, 0);
       view.focus({ preventScroll: true });
     });

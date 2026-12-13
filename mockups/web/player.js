@@ -1134,6 +1134,7 @@
   function focusPlayer() {
     if (P.mini) return;
     setTimeout(() => {
+      if (root.querySelector(".p-queue:not([hidden])")) return;
       const target =
         root.querySelector(".p-overlay:not([hidden]) .p-action, .p-overlay:not([hidden]) .p-quiet") ||
         root.querySelector(".p-play");
@@ -1508,6 +1509,7 @@
         : "Direct Play";
     if (b.firstElementChild.textContent !== words) {
       b.firstElementChild.textContent = words;
+      $('[data-p="details"] .p-value').textContent = words;
       b.setAttribute("aria-label", `How it plays: ${words}`);
     }
     b.setAttribute("aria-expanded", String(!$(".p-details").hidden));

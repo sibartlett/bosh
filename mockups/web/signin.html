@@ -806,7 +806,8 @@
         border-radius: var(--radius-lg);
         background: var(--color-sunken);
       }
-      .where h2 {
+      .where summary {
+        cursor: pointer;
         font: 600 var(--text-md)/1.4 var(--font-sans);
         letter-spacing: 0;
       }
@@ -1994,13 +1995,12 @@
       const screen = document.getElementById("screen");
       let firstRender = true;
 
-      // Setup's steps. The first two are needed; the rest can be skipped and
-      // found later in Settings. "How to start" joins them in phase 1c, when
-      // there's a Plex server to bring over; until then it's left out.
+      // Both setup paths have six steps. Plex replaces Libraries on a move.
       const setupSteps = [
         { id: "code", name: "Setup code" },
         { id: "account", name: "Your account", rail: "Account" },
         { id: "server", name: "Your server", rail: "Server", later: "Settings → Server" },
+        { id: "start", name: "How to start" },
         { id: "libraries", name: "Libraries", later: "Settings → Libraries" },
         { id: "playback", name: "Playback", later: "Settings → Playback" },
       ];
@@ -2047,21 +2047,13 @@
       function renderSide(route) {
         progress.hidden = route.page !== "setup";
         if (route.page !== "setup") return;
-        // Phase 1c's "How to start" sits between Your server and Libraries; bringing
-        // a Plex server over puts Your Plex server in Libraries' place.
         const plexPath = route.step === "plex" || (plexChosen() && route.step === "playback");
         const list = plexPath
-          ? [
-              ...setupSteps.slice(0, 3),
-              { id: "start", name: "How to start" },
-              { id: "plex", name: "Your Plex server", rail: "Plex server" },
-              setupSteps[4],
-            ]
-          : route.step === "start"
-            ? [...setupSteps.slice(0, 3), { id: "start", name: "How to start" }, ...setupSteps.slice(3)]
-            : setupSteps;
-        const at =
-          plexPath || route.step === "start" ? list.findIndex((st) => st.id === route.step) : stepIndex(route.step);
+          ? setupSteps.map((step) =>
+              step.id === "libraries" ? { id: "plex", name: "Your Plex server", rail: "Plex server" } : step,
+            )
+          : setupSteps;
+        const at = route.step === "plex" ? stepIndex("libraries") : stepIndex(route.step);
         const total = list.length;
         const opened = at >= 2;
         const item = (st, i) => {
@@ -2309,20 +2301,8 @@
             locked = route.step === "locked";
           return `<div class="panel wide">
    <h1 tabindex="-1">Enter the setup code</h1>
-   <p class="lede">Bosh prints a setup code in its log when it starts. It proves you're the one running the server.</p>
+   <p class="lede">Use the code in the server log to confirm you run this server.</p>
    <div class="notice ${locked ? "problem" : ""}" id="code-notice" role="alert" data-say="${locked ? esc(`${icon("alert")}<p>Too many tries. Try again in 12 minutes.</p>`) : ""}"></div>
-   <section class="where" aria-labelledby="where-title">
-    <h2 id="where-title">Where to find the code</h2>
-    <fieldset class="where-choice">
-     <legend>How do you run Bosh?</legend>
-     <div class="where-track">${whereWays.map((w) => `<label><input type="radio" name="where" value="${w.id}"${w.id === whereWay ? " checked" : ""}>${w.name}</label>`).join("")}</div>
-    </fieldset>
-    ${whereWays.map((w) => `<p class="where-how${w.id === "docker" ? " command" : ""}" data-where="${w.id}"${w.id === whereWay ? "" : " hidden"}>${w.how()}</p>`).join("")}
-    <p class="where-line">Look for this line:</p>
-    <pre class="log-line"><code>Bosh has no account yet: open http://localhost:2674/setup?code=… to make the first one (… the setup code is <mark>XXXX-XXXX-XXXX</mark>, …)</code></pre>
-    <p class="where-line">Open the link in that line, or type its code below.</p>
-    <p class="where-note">Restarting the server makes a new code, so use the newest line.</p>
-   </section>
    <form id="setup-form" novalidate>
     <div class="field"><label for="setup-code">Setup code</label>
      <div class="control"><input id="setup-code" class="code" placeholder="XXXX-XXXX-XXXX" autocomplete="off" ${plain.replace("none", "characters")} aria-describedby="${wrong ? "setup-code-error " : ""}setup-code-hint" ${wrong ? 'aria-invalid="true" value="K7QF-3MXR-9WDF"' : ""} ${locked ? 'value="K7QF-3MXR-9WDT"' : ""}></div>
@@ -2331,6 +2311,18 @@
     </div>
     <div class="actions"><button class="button"${locked ? ' aria-disabled="true"' : ""}>Continue</button></div>
    </form>
+   <details class="where"${wrong ? " open" : ""}>
+    <summary>Where to find the code</summary>
+    <fieldset class="where-choice">
+     <legend>How do you run Bosh?</legend>
+     <div class="where-track">${whereWays.map((w) => `<label><input type="radio" name="where" value="${w.id}"${w.id === whereWay ? " checked" : ""}>${w.name}</label>`).join("")}</div>
+    </fieldset>
+    ${whereWays.map((w) => `<p class="where-how${w.id === "docker" ? " command" : ""}" data-where="${w.id}"${w.id === whereWay ? "" : " hidden"}>${w.how()}</p>`).join("")}
+    <p class="where-line">Look for this line:</p>
+    <pre class="log-line"><code>Bosh has no account yet: open http://localhost:2674/setup?code=… to make the first one (… the setup code is <mark>XXXX-XXXX-XXXX</mark>, …)</code></pre>
+    <p class="where-line">Open the link in that line, or paste its code above.</p>
+    <p class="where-note">Restarting the server makes a new code, so use the newest line.</p>
+   </details>
    <p class="restore-link">Moving a server, or starting again after losing one? <a href="#restore">Restore it from a backup</a> instead of setting up afresh.</p>
   </div>`;
         },
@@ -2519,18 +2511,20 @@
    ${setupNotice(route)}
    ${failed ? `<div class="notice problem" id="playback-notice" role="alert" data-say="${esc(`${icon("alert")}<div class="notice-body"><p>The transcoder isn't answering at 127.0.0.1:2675. Bosh started it, and it stopped soon after. Files a device can play as they are still play.</p><button type="button" class="button ghost" data-retry-transcoder>Try again</button></div>`)}"></div>` : ""}
    ${!hw && !failed ? `<div class="notice trouble" role="status">${icon("info")}<p>Converting 4K is slow without a hardware encoder. If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <code>--device /dev/dri</code> (Intel and AMD) or <code>--gpus all</code> (NVIDIA).</p></div>` : ""}
-   ${found}
    <form id="playback-form" novalidate>
     ${
       failed
         ? ""
-        : `<fieldset class="limits">
+        : `<details class="where" ${hw ? "" : "open"}>
+     <summary>Playback limits · <span id="limit-count">${conversions} conversion${conversions === 1 ? "" : "s"}, ${conversions * 2} streams</span></summary>
+     ${found}
+     <fieldset class="limits">
      <legend>At once</legend>
      <div class="field"><label for="conversions">Video conversions</label><div class="stepper"><button type="button" data-step-for="conversions" data-by="-1" aria-label="Fewer video conversions">${icon("minus")}</button><input id="conversions" class="field-input" inputmode="numeric" value="${conversions}" aria-describedby="conversions-hint"><button type="button" data-step-for="conversions" data-by="1" aria-label="More video conversions">${icon("plus")}</button></div>
       <p class="hint" id="conversions-hint">${hw ? "4 with a hardware encoder." : "1 for every 4 cores without a hardware encoder."} Each one plays to one device.</p></div>
      <div class="field"><label for="streams">All streams</label><div class="stepper"><button type="button" data-step-for="streams" data-by="-1" aria-label="Fewer streams">${icon("minus")}</button><input id="streams" class="field-input" inputmode="numeric" value="${conversions * 2}" aria-describedby="streams-hint"><button type="button" data-step-for="streams" data-by="1" aria-label="More streams">${icon("plus")}</button></div>
       <p class="hint" id="streams-hint">Twice the conversions, since playing a file as it is, or converting only its sound, costs little.</p></div>
-    </fieldset>`
+    </fieldset></details>`
     }
     ${
       setup.skipped.length
@@ -2554,7 +2548,6 @@
     <button type="button" class="start-choice" data-go="#setup/libraries"><span class="added-icon">${icon("fresh")}</span><span class="start-text"><span class="start-name">Start fresh</span><span class="start-about">Add your folders, and Bosh finds what's in them.</span></span></button>
     <button type="button" class="start-choice" data-plex-start><span class="added-icon">${icon("move")}</span><span class="start-text"><span class="start-name">Bring over my Plex server</span><span class="start-about">Its libraries, its people and what each of them watched, collections and playlists. Plex keeps working: Bosh only reads it.</span></span></button>
    </div>
-   <p class="sample-note">Joins setup in phase 1c, when moving in from Plex arrives; until then setup goes from Your server straight to Libraries. Choosing what comes over is the same page as Settings → Moving in, opened from the end of setup.</p>
   </div>`;
         },
       };
@@ -2727,7 +2720,7 @@
           el = document.createElement("p");
           el.className = "field-error";
           el.id = id;
-          input.closest(".control").after(el);
+          input.closest(".control, .stepper").after(el);
         }
         el.innerHTML = icon("alert") + message;
         input.setAttribute("aria-invalid", "true");
@@ -2750,6 +2743,13 @@
       };
       const later = (fn, ms = 1100) => setTimeout(fn, ms);
       let restoreTimer = null;
+      document.addEventListener("input", (event) => {
+        if (!event.target.matches("#conversions, #streams")) return;
+        const n = document.getElementById("conversions").value;
+        const m = document.getElementById("streams").value;
+        document.getElementById("limit-count").textContent =
+          `${n} conversion${n === "1" ? "" : "s"}, ${m} stream${m === "1" ? "" : "s"}`;
+      });
       // After an optional step: on to the next, or Home when it was the last.
       function nextStep(id) {
         setup.skipped = setup.skipped.filter((x) => x !== id);
@@ -2884,6 +2884,7 @@
           clearFieldError(input);
           const raw = input.value.toUpperCase().replace(/[\s-]/g, "");
           if (raw.length !== 12 || raw.replace(codeLetters, "").length !== 12) {
+            document.querySelector("details.where").open = true;
             showFieldError(
               input,
               raw.length === 12
@@ -2960,11 +2961,13 @@
             const n = Number(c.value),
               m = Number(st.value);
             if (!Number.isInteger(n) || n < 1 || n > 32) {
+              c.closest("details").open = true;
               showFieldError(c, "Use a whole number from 1 to 32.");
               c.focus();
               return;
             }
             if (!Number.isInteger(m) || m < n || m > 64) {
+              st.closest("details").open = true;
               showFieldError(
                 st,
                 m < n ? "All streams can't be fewer than the video conversions." : "Use a whole number up to 64.",
@@ -3083,6 +3086,7 @@
         if (goto) {
           if (goto.dataset.go === "#setup/libraries") {
             setup.plex = false;
+            if (!setup.done.includes("start")) setup.done.push("start");
             setup.done = setup.done.filter((x) => x !== "plex");
             saveSetup();
           }
@@ -3099,6 +3103,7 @@
           const input = document.getElementById(stepBy.dataset.stepFor);
           const next = Math.min(64, Math.max(1, (Number(input.value) || 0) + Number(stepBy.dataset.by)));
           input.value = next;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
           clearFieldError(input);
           announce(`${input.closest(".field").querySelector("label").textContent}: ${next}`);
           return;

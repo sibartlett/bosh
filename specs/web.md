@@ -343,7 +343,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   profile, and removable), and is the only one with Rename, Remove
   device and Remove downloads once watched. The storage panel splits
   Bosh's use by profile for one who manages, and into "Yours" and
-  "Other profiles" for anyone else.
+  "Other profiles" for anyone else. Open the panel from the device name and
+  free space. Start expanded under 2 GB free. On touch screens show a play
+  mark on every playable download.
 - **Two tabs**: This device (`#downloads`, the default) and Other
   devices (`#downloads/other`), also in Safari on an iPhone or iPad
   outside the Home Screen app where the profile may download on it, This
@@ -685,8 +687,8 @@ question about casting (it comes with casting), and the first scan's
 time left on the end's status.
 
 1. **Setup code**, from the server's log
-   ([accounts.md](accounts.md#first-start)). Above the field, where to
-   find it: one way of running at a time, chosen from Docker
+   ([accounts.md](accounts.md#first-start)). Below Continue, **Where to
+   find the code** opens on request or after a wrong code. Show one way of running at a time, chosen from Docker
    (`docker logs bosh`), a service (`logs/bosh.log` in the data folder)
    and a start by hand (the terminal), Docker first when the server says
    it runs in a container and the service otherwise, until one is chosen
@@ -724,10 +726,10 @@ time left on the end's status.
    server's computer with the folder picker (closed until **Choose
    folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with a plain note when the server runs in Docker
    (it sees only what's mounted). More can be added later.
-6. **Playback**: what the transcoder found (hardware encoder or not, its
-   cores) and the conversion limits that follow
-   ([playback.md](playback.md#the-transcoder)), to confirm or change;
-   whether to look for TVs and speakers to cast to, saying what that means
+6. **Playback**: show the limits first. Expand them to change them and
+   see the hardware encoder and core count
+   ([playback.md](playback.md#the-transcoder)). Show failures immediately.
+   Ask whether to look for TVs and speakers to cast to, saying what that means
    ([casting.md](casting.md#finding-devices)).
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
@@ -735,7 +737,7 @@ time left on the end's status.
    was added, Add a library first and the empty Home second.
 
 - **Progress**: the steps are listed in the sidebar under the logo, each
-  marked done, skipped or current; on phones, "Step 3 of 5" with the
+  marked done, skipped or current; on phones, "Step 3 of 6" with the
   step's name. Once the owner's account exists, the later steps can be
   visited in any order, and "Finish setup later" goes Home for the rest
   of the visit (the tab).
@@ -758,6 +760,14 @@ time left on the end's status.
 
 ## Home
 
+- **Arrivals** follow Continue Watching in a compact carousel without a
+  synopsis. When there is nothing to continue, the full carousel leads.
+  Changing slides keeps the carousel height and the shelves below it
+  stable. Only the current slide is available to focus and screen readers.
+  Home poster titles and facts each have two lines, with longer text
+  clipped visually and the full name available to assistive technology.
+  On TV the first playable card in Continue Watching gets focus, falling
+  back to Details on the featured arrival.
 - **Rows** as the server composes them
   ([api.md](api.md#screens-the-server-composes)): in
   [catalog.md](catalog.md#home-and-rows)'s order (Continue Watching with
@@ -778,7 +788,10 @@ time left on the end's status.
 ## Libraries
 
 - Media libraries have three sections, and movie libraries a fourth,
-  **Box sets**. A library opens on Recommended, from the sidebar, search
+  **Box sets**. Section names stay on one line. When they overflow, the
+  strip scrolls horizontally and keeps the selected section in view.
+  Recommended uses the same two-line title and facts areas as Home,
+  including while poster shelves load. A library opens on Recommended, from the sidebar, search
   and a work's way back. Playlists uses a single list view. **Recommended** shows its server-composed
   rows, beginning with Continue Watching for a video library and followed by
   one row per featured collection. **Library** browses all items in a grid, and **Collections**
@@ -992,6 +1005,8 @@ value when it showed.
 
 ## Search
 
+- A film or show opened from results links back to Search results, keeping
+  the query, filter, scroll position and focus on the result.
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
@@ -1000,6 +1015,7 @@ value when it showed.
 - Recent searches per profile, each removable and all clearable: with
   nothing typed, the search page shows them, then the libraries to browse.
   A search is kept when it's sent or one of its results is opened.
+  Clearing all offers Undo. On TV start on the first recent search if present.
 - People are matched from the start of any word of their name, and
   ordered by how many titles of theirs are in the libraries; the best
   match's works follow, so searching a name finds what they made.
@@ -1132,8 +1148,8 @@ reports what it sees and does what the server answers.
   is), "Direct Stream" (video and audio copied into HLS), "Streamed · Audio
   converted", "Video Transcoding", "Video and Audio Transcoding". Each new
   stream (a step of Automatic, a quality or track changed) says its own.
-  On phones it shows too, cut short with an ellipsis where it doesn't
-  fit; its name says it whole.
+  On phones, Settings shows the streaming status beside How it plays
+  and the control bar leaves it out.
 - **Picture in picture**: subtitles are sized from the picture-in-picture
   window's height while it's open (the person's size as a share of it:
   5.5 % for Medium, at least 12 px), following it as it's resized, and
@@ -1179,8 +1195,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - A channel with no guide shows "No guide" across its row and still
     plays; where a guide runs out, its rows say so from there on.
   - The keyboard: the guide is one stop in the tab order; the arrows move
-    by program and channel, Home and End to a row's ends, Enter opens a
-    program; a TV's remote moves the same way.
+    by program and channel. Up and Down keep the selected time. Home and
+    End move to the ends of the row. Enter opens a program. A TV remote
+    moves the same way.
   - Choosing a program opens its detail; choosing a channel watches it.
 - **Many groups** ([live.md](live.md#a-large-lineup)). A row of group
   pills holds a dozen groups. A lineup with more has **Groups** instead,

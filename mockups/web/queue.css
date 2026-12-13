@@ -529,10 +529,15 @@
 /* On a TV, Move and Remove show on the row holding focus, as Continue
    Watching's × does, so the remote reaches them from that row alone. */
 :is(.tv, .pad) .q-row[data-entry] .q-actions {
+  position: static;
+  transform: none;
+  box-shadow: none;
+  background: transparent;
   opacity: 0;
   visibility: hidden;
 }
 :is(.tv, .pad) .q-row[data-entry]:focus-within .q-actions {
+  pointer-events: auto;
   opacity: 1;
   visibility: visible;
 }

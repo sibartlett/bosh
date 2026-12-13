@@ -716,6 +716,10 @@
 .bone {
   display: block;
   border-radius: var(--radius-sm);
+}
+.bone,
+.loading-shelf .cover.bone,
+.loading-shelf .feature-hero.bone {
   background: linear-gradient(90deg, var(--color-well) 30%, var(--color-sunken) 50%, var(--color-well) 70%) 0 0/300%
     100%;
   animation: states-shimmer 1.6s linear infinite;
@@ -731,6 +735,39 @@
 .bone-page {
   display: grid;
   gap: var(--space-stack);
+}
+/* Keep the content in layout without exposing actions before loading. */
+.loading-shelf,
+.loading-shelf .bone > *,
+.loading-shelf .bone::after {
+  visibility: hidden;
+}
+.loading-shelf .bone {
+  visibility: visible;
+  box-shadow: none;
+}
+.loading-shelf .feature-hero.bone::after,
+.loading-shelf .cover.bone::after {
+  display: none;
+}
+.bone-still {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+.loading-shelf .bone-caption {
+  position: relative;
+}
+.bone-caption > .bone {
+  position: absolute;
+  inset: 0.25em auto auto 0;
+  width: 75%;
+  height: 0.8em;
+}
+small.bone-caption > .bone {
+  width: 48%;
+}
+h2.bone-caption > .bone {
+  width: min(100%, 180px);
 }
 .bone-hero {
   min-height: clamp(360px, 35vw, 510px);

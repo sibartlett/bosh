@@ -1478,6 +1478,10 @@ body.has-mini:not(.player-full) .mock {
   .p-upnext-actions [data-p="queue-from-card"] {
     flex: 0 0 auto;
   }
+  /* Settings keeps How it plays. A downloaded copy still names its quality. */
+  button.p-mode {
+    display: none;
+  }
   .p-mode > span {
     max-width: none;
   }

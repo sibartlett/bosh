@@ -175,7 +175,7 @@
     const href = show ? `#show/${id}` : `#title/${id}`;
     return `<a class="entry is-raw" href="${href}" data-work="${id}" aria-label="${escapeText(title)}${year ? ", " + year : ""}, ${note.toLowerCase()}">
     <span class="cover placeholder missing-art" aria-hidden="true">${placeholderArt(kind === "arriving" ? ticketMark : show ? paths.tv : movieIcon)}${badge(kind)}</span>
-    <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span> · ` : ""}${note}</small></a>`;
+    <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span>` : ""}${kind === "match" ? "" : (year ? " · " : "") + note}</small></a>`;
   }
 
   // ---- Home's status strip: one slim line above the rows for a move from
@@ -637,6 +637,24 @@
       () =>
         `<span class="bone-entry">${bone("bone-cover")}${bone("bone-line", "inline-size:80%")}${bone("bone-line short")}</span>`,
     ).join("");
+  // The fixture already knows which shelves will arrive. Keep their actual
+  // measurements, including the tallest slide and the caption line boxes.
+  function shelfSkeletons() {
+    for (const section of view.querySelectorAll(".home-feature, .movie-shelf")) {
+      section.setAttribute("inert", "");
+      section.classList.add("loading-shelf");
+      for (const shape of section.querySelectorAll(".feature-hero, .cover, .resume-card > :is(img, .missing-art)")) {
+        if (shape.matches(".resume-card > *")) shape.outerHTML = bone("bone-still");
+        else shape.classList.add("bone");
+      }
+      for (const text of section.querySelectorAll(
+        "h2:not(.hero-title), .entry > :is(strong, small), .resume-card > :is(strong, small, .resume-episode)",
+      )) {
+        text.classList.add("bone-caption");
+        text.insertAdjacentHTML("beforeend", bone());
+      }
+    }
+  }
   function skeleton(parts) {
     const [route] = parts;
     const lib = accessibleLibraries.find((l) => l.id === route);
@@ -738,7 +756,12 @@
     const page = view.className;
     view.removeAttribute("aria-busy");
     if (!loaded) {
-      view.innerHTML = skeleton(parts);
+      if (page === "home" || (page === "library" && id === "recommended")) {
+        // Movie libraries add their shelves after this hook.
+        queueMicrotask(() => {
+          if (!loaded && !view.querySelector(".loading-shelf")) shelfSkeletons();
+        });
+      } else view.innerHTML = skeleton(parts);
       view.setAttribute("aria-busy", "true");
       say("Loading.");
       return;
@@ -813,6 +836,7 @@
   const group = addMock(
     "States",
     `${state === "empty" || state === "filling" || state === "loading" ? "" : links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
+  <label><input type="checkbox" data-fresh${new URLSearchParams(location.search).has("fresh") ? " checked" : ""}> Home without Continue Watching</label>
   <label><input type="checkbox" data-mock-admin${mock.admin ? " checked" : ""}> Signed in as an administrator</label>
   <label><input type="checkbox" data-mock-away> Away from home</label>
   ${scan ? '<button type="button" class="mock-button" data-skip>Skip ahead a minute</button><button type="button" class="mock-button" data-finish>Finish the scan</button>' : ""}
@@ -847,6 +871,13 @@
       route();
     }
   });
+  group.querySelector("[data-fresh]").onchange = (e) => {
+    const url = new URL(location.href);
+    if (e.target.checked) url.searchParams.set("fresh", "1");
+    else url.searchParams.delete("fresh");
+    url.hash = "home";
+    location.href = url.href;
+  };
   group.querySelector("[data-mock-away]").onchange = (e) => {
     away = e.target.checked;
     route();

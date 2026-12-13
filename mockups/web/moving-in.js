@@ -316,21 +316,15 @@
 
   function introPage() {
     const choosing = M.state === "planning";
-    return `${A.areaHead("moving-in")}${flash()}
+    return `${A.areaHead("moving-in", { title: "Move from Plex" })}${flash()}
       ${choosing ? `<div class="notice trouble mv-resume" role="status">${svg("mvMove")}<div><p><strong>You were choosing what comes over from ${esc(PLEX.name)}.</strong> Nothing has been brought yet.</p><a class="btn secondary" href="${at}/plan/libraries">Go on choosing</a></div></div>` : ""}
-      <section class="mv-intro" aria-labelledby="mv-intro-h">
-        <h2 id="mv-intro-h">From Plex, without starting again</h2>
-        <p class="area-sub">Everyone keeps their place in every show. Bosh only reads from Plex and never changes it, so Plex keeps working until you're ready to turn it off.</p>
-        <ol class="mv-how">
-          <li><span class="mv-how-n">1</span><div><strong>Sign in with Plex</strong><p>With the Plex account that owns the server. Bosh forgets the sign-in when the move ends.</p></div></li>
-          <li><span class="mv-how-n">2</span><div><strong>Check what was found</strong><p>Where each library goes, who becomes which profile, and what to bring. Nothing is written yet.</p></div></li>
-          <li><span class="mv-how-n">3</span><div><strong>Move in</strong><p>Bosh backs up first, then brings it over while Plex keeps playing. Run it again later to catch up.</p></div></li>
-        </ol>
+      <div class="mv-intro">
+        <p class="area-sub">Sign in as the server owner to review what to bring over without changing Plex.</p>
         <div class="row-actions mv-start">
           <button type="button" class="btn primary" data-mv-signin>${svg("mvMove")}Sign in with Plex</button>
           <a class="btn quiet" href="${at}/connect/token">Use a server address and token instead</a>
         </div>
-      </section>
+      </div>
       <section class="pb-section mv-lists" aria-label="What comes over and what stays behind">
         <div><h2>Comes over</h2><ul class="mv-bullets">
           <li>Movie and show libraries, into the ones here that have their files, or new ones</li>
@@ -459,6 +453,9 @@
     return `<p class="mv-dest quiet">${svg("minus")}<span>Stays behind: Bosh has no photo libraries.</span></p>`;
   }
   function libsPage() {
+    // Keep rows stable as folders are confirmed.
+    const rank = { ask: 0, check: 1, new: 2, here: 3, behind: 4 };
+    const ordered = [...LIBS].sort((a, b) => rank[a.fate] - rank[b.fate]);
     const found = LIBS.filter((l) => l.fate === "new").length,
       ask = LIBS.filter((l) => fateOf(l) === "ask").length,
       check = LIBS.filter((l) => fateOf(l) === "check").length;
@@ -471,15 +468,17 @@
     };
     return `${A.areaHead("moving-in", { title: `What's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("libraries")}${flash()}${forgotNotice()}
       <p class="area-sub mv-lede">Plex and Bosh see the same files at different paths here (Plex <span class="mono">/data/media</span>, Bosh <span class="mono">/volume1/media</span>). Bosh found ${found === 1 ? "one new folder" : `${found} new folders`} by Plex's own files${ask || check ? `; ${and([check ? `${check} ${check === 1 ? "library needs" : "libraries need"} a look` : "", ask ? `${ask} ${ask === 1 ? "folder" : "folders"} it couldn't find` : ""].filter(Boolean))}.` : "."}</p>
-      <ul class="mv-libs">${LIBS.map((l) => {
-        const fate = fateOf(l),
-          off = !!M.off[l.id],
-          behind = fate === "behind";
-        return `<li class="mv-lib${off ? " is-off" : ""}${behind ? " is-behind" : ""}${fate === "ask" || fate === "check" ? " is-look" : ""}" id="${l.id}">
+      <ul class="mv-libs">${ordered
+        .map((l) => {
+          const fate = fateOf(l),
+            off = !!M.off[l.id],
+            behind = fate === "behind";
+          return `<li class="mv-lib${off ? " is-off" : ""}${behind ? " is-behind" : ""}${fate === "ask" || fate === "check" ? " is-look" : ""}" id="${l.id}">
           <div class="mv-lib-head"><span class="lib-kind">${svg(kindIcon(l.kind))}</span><div class="mv-lib-title"><h3>${esc(l.name)}</h3><p>${l.count}</p></div>${pills[fate]}
           ${behind ? "" : `<label class="switch mv-bring" for="mv-bring-${l.id}"><input type="checkbox" role="switch" id="mv-bring-${l.id}" data-mv-lib="${l.id}"${off ? "" : " checked"}><span class="track" aria-hidden="true"></span><span class="switch-label">Bring it<span class="adm-sr">: ${esc(l.name)}</span></span></label>`}</div>
           <div class="mv-lib-body">${off ? `<p class="mv-dest quiet">${svg("minus")}<span>Left out. Nothing in it comes over, and nobody's history of it.</span></p>` : folderLine(l)}</div></li>`;
-      }).join("")}</ul>
+        })
+        .join("")}</ul>
       ${libsFoot()}`;
   }
   // Continue doesn't go on while a library is brought without its folder.
@@ -567,8 +566,6 @@
   function checkPage() {
     const c = counts(),
       libs = libsComing();
-    const some = (names) =>
-      names.length > 4 ? `${and([...names.slice(0, 3), `${names.length - 3} more`])}` : and(names);
     const left = [
       ...LIBS.filter((l) => M.off[l.id] || fateOf(l) === "ask").map(
         (l) =>
@@ -608,9 +605,8 @@
             ["mvTag", "Nothing twice: what was brought before, and what changed here since, stays as it is"],
           ]
         : [
-            // Names, the first three and how many more past four.
-            libs.length ? ["film", some(libs.map((l) => esc(l.name)))] : null,
-            c.people.length ? ["mvPerson", some(c.people.map((p) => esc(p.name)))] : null,
+            libs.length ? ["film", and(libs.map((l) => esc(l.name)))] : null,
+            c.people.length ? ["mvPerson", and(c.people.map((p) => esc(p.name)))] : null,
             M.bring.history
               ? [
                   "mvPlayed",

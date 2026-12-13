@@ -8,9 +8,9 @@
 // collection beside the order, and arrange the rows in place, from a quiet
 // link at Recommended's foot.
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink, useSearchParams } from "react-router";
+import { Link, NavLink, useLocation, useSearchParams } from "react-router";
 import { isAdmin, type Library, type Me } from "../api";
 import { GridSkeleton, PosterCard, POSTER_ROW, Shelf, ShelfSkeleton } from "../browse";
 import { count } from "../format";
@@ -22,6 +22,27 @@ import { CollectionCard } from "./covers";
 /** The section links under a library's name. */
 export function LibrarySections({ library }: { library: Pick<Library, "id" | "name" | "kind"> }) {
   const { t } = useTranslation("collections");
+  const tabs = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // On narrow screens and after a font change, reveal the selected link
+  // without scrolling the page itself.
+  useLayoutEffect(() => {
+    const strip = tabs.current;
+    const active = strip?.querySelector("[aria-current]");
+    if (!strip || !active) return;
+    const reveal = () => {
+      if (strip.scrollWidth <= strip.clientWidth) return;
+      const box = strip.getBoundingClientRect();
+      const link = active.getBoundingClientRect();
+      strip.scrollLeft += (link.left + link.right - box.left - box.right) / 2;
+    };
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    observer.observe(active);
+    return () => observer.disconnect();
+  }, [pathname]);
   const sections = [
     { to: `/libraries/${library.id}/recommended`, label: t("sections.recommended") },
     { to: `/libraries/${library.id}`, label: t("sections.library"), end: true },
@@ -29,7 +50,7 @@ export function LibrarySections({ library }: { library: Pick<Library, "id" | "na
     ...(library.kind === "movies" ? [{ to: `/libraries/${library.id}/box-sets`, label: t("sections.boxSets") }] : []),
   ];
   return (
-    <nav className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>
+    <nav ref={tabs} className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>
       {sections.map((section) => (
         <NavLink key={section.to} to={section.to} end={section.end}>
           {section.label}

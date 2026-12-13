@@ -298,7 +298,12 @@ export function ShelfSkeleton({ count = 6 }: { count?: number }) {
         {Array.from({ length: count }, (_, i) => (
           <span key={i} className="entry">
             <Skeleton className="cover" />
-            <Skeleton className="line-bone" />
+            <strong>
+              <Skeleton className="shelf-title-bone" />
+            </strong>
+            <small>
+              <Skeleton className="shelf-facts-bone" />
+            </small>
           </span>
         ))}
       </div>

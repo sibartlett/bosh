@@ -40,7 +40,7 @@
   // Where the arrows can go: the open menu or dialog, else the page (not the mockup panel).
   function scope() {
     const open = [...document.querySelectorAll("dialog[open], [popover]:popover-open")].pop();
-    return open || document;
+    return open || document.querySelector("section.player:not([hidden]):not(.mini) .p-queue:not([hidden])") || document;
   }
   function candidates(from) {
     const inMock = from?.closest?.("details.mock");
@@ -265,7 +265,12 @@
     const here = document.activeElement;
     if (here && here !== document.body && !here.matches("main") && shown(here)) return false;
     const first =
-      document.querySelector("main .action, main .profile-choice") || candidates(null).find((el) => el.closest("main"));
+      document.querySelector(".home-continue .resume-card:not([aria-disabled=true])") ||
+      document.querySelector(
+        ".home-feature .hero-copy:not([inert]) .detail-link, main .action, main .profile-choice",
+      ) ||
+      document.querySelector(".recent-list a, .library-head .section-links [aria-current=page]") ||
+      candidates(null).find((el) => el.closest("main") && el.getAttribute("aria-disabled") !== "true");
     first?.focus({ preventScroll: true });
     return true;
   }

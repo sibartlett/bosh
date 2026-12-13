@@ -1948,10 +1948,27 @@
 .q-add-pl {
   margin-inline-start: auto;
 }
+/* Keep the entire label on one line, even at larger text sizes. */
 .library-sections {
   margin-top: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.library-sections::-webkit-scrollbar {
+  display: none;
+}
+.section-links.library-sections a {
+  flex: none;
+  white-space: nowrap;
 }
 @media (max-width: 680px) {
+  .library-sections {
+    width: 100%;
+  }
+  .section-links.library-sections a {
+    flex: 1 0 auto;
+    padding-inline: 4px;
+  }
   .rows-ctl {
     gap: 0;
   }

@@ -83,8 +83,7 @@ html.tv {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E")
     center/15px no-repeat;
 }
-/* A shorter hero, its story kept to two lines, so the first screen shows
-   Continue Watching below it. */
+/* Only the full discovery hero has a story. */
 .tv .hero .summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
