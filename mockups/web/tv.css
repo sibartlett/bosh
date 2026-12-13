@@ -206,6 +206,9 @@ html.tv .device-trigger,
 html.tv .split-play .play-where {
   display: none;
 }
+:is(.tv, .pad) .sheet-actions {
+  scroll-margin-block: 72px 24px;
+}
 /* With no ▾, From the start is a button of its own. */
 html.tv .sheet-actions .tv-start {
   display: inline-flex;

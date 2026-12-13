@@ -349,11 +349,8 @@
     add(
       "show-slow-horses/5/4",
       "720p",
-      dlParam === "room"
-        ? { state: "room" }
-        : dlParam === "behind"
-          ? { state: "ready" }
-          : { state: "collecting", pct: 35 },
+      // The episode fits. Only the larger film ahead of it needs room.
+      dlParam === "room" || dlParam === "behind" ? { state: "ready" } : { state: "collecting", pct: 35 },
     );
     add("show-slow-horses/5/5", "720p", dlParam === "room" ? { state: "queued" } : { state: "ready" });
     add("show-slow-horses/5/6", "720p", { state: "queued" });

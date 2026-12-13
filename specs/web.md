@@ -477,6 +477,8 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   longer knows (removed elsewhere) says so again, as a new one.
 - **Coming in**, one at a time, oldest asked first: the one being
   collected shows how much has come, the rest "Waiting" until it's done.
+  If the first file needs more space, a later file that fits still says
+  "Waiting" and does not ask the viewer to remove a download.
   An episode outside its show's group, and the dialog that removes one,
   name it by its show and code ("Slow Horses S5 E1").
 - **Collecting**: in `Range` requests of the check-in's chunk size at the
@@ -1008,9 +1010,11 @@ value when it showed.
 
 ## Search
 
-- A film or show opened from results links back to Search results, keeping
-  the query, filter, scroll position and focus on the result. Playing the
-  selected work and leaving playback keeps that return path.
+- Films, shows, people, collections, box sets and playlists opened from
+  results link back to Search results, keeping the query, filter, scroll
+  position and focus on the result. Playing the selected work and leaving
+  playback keeps that return path. On TV the initial Play or Resume
+  action stays visible even when the title wraps.
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
@@ -1167,7 +1171,9 @@ reports what it sees and does what the server answers.
   title, artwork, play, pause, seek, next.
 - **Leaving** the player keeps playing in a small player in a corner while
   browsing, until closed. It changes corners when it would cover the
-  keyboard or remote focus.
+  keyboard or remote focus. Back returns to the page that opened playback.
+  Another Back continues through the browsing history. Queue advances
+  share one player history entry.
 
 ## Music
 
@@ -1202,7 +1208,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - The keyboard: the guide is one stop in the tab order; the arrows move
     by program and channel. Up and Down keep the selected time. Home and
     End move to the ends of the row. Enter opens a program. A TV remote
-    moves the same way. On TV the full title and time of the focused
+    moves the same way. On TV, entering today's grid starts on what is
+    airing now. Re-entering preserves a deliberate choice until Now is
+    selected. On TV the full title and time of the focused
     program appear above the grid.
   - Choosing a program opens its detail; choosing a channel watches it.
 - **Many groups** ([live.md](live.md#a-large-lineup)). A row of group

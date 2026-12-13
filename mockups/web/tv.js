@@ -96,6 +96,11 @@
         const here = document.querySelector(".rail [aria-current]");
         return here && shown(here) ? here : found;
       }
+      // Enter at the guide's tab stop (initially on now), not whichever
+      // program happens to line up with the filter above it.
+      const guide = found?.closest("[data-lv-guide]");
+      if (guide && key === "ArrowDown" && !guide.contains(from))
+        return guide.querySelector('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]') || found;
       if (found) return found;
     }
     return null;
@@ -296,6 +301,16 @@
       document.querySelector(".recent-list a, .library-head .section-links [aria-current=page]") ||
       candidates(null).find((el) => el.closest("main") && el.getAttribute("aria-disabled") !== "true");
     first?.focus({ preventScroll: true });
+    if (first?.matches(".action")) {
+      // A wrapped title can push Play below the bottom of the TV.
+      const reveal = () => {
+        if (document.activeElement !== first) return;
+        const row = first.closest(".sheet-actions") || first;
+        row.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      };
+      reveal();
+      document.fonts.ready.then(reveal);
+    }
     return true;
   }
   const start = () => {

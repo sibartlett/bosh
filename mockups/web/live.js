@@ -3818,7 +3818,13 @@
         left: Math.max(0, nowLeft()),
         behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
       });
-      view.querySelector(".lv-cell.is-now")?.focus({ preventScroll: true });
+      const now = view.querySelector(".lv-cell.is-now");
+      if (now) {
+        const previous = sc.querySelector('[tabindex="0"]');
+        if (previous) previous.tabIndex = -1;
+        now.tabIndex = 0;
+        now.focus({ preventScroll: true });
+      }
       return;
     }
     if (t.closest("[data-lv-clear]")) {

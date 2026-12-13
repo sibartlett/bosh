@@ -1035,6 +1035,8 @@
   function playNext(route) {
     if (!route) return;
     if (location.hash === route) open(route.slice(1).split("/"));
+    // Next, previous and queue items share the original player history entry.
+    else if (P.open) location.replace(route);
     else location.hash = route;
   }
   // ---- The queue (queue.js keeps it; specs/playback.md → The queue) ----------
@@ -1450,8 +1452,10 @@
       rerenderWork("", "[data-none]");
   }
   function leave(to) {
-    const target = to || P.returnTo || P.item?.back || "#home";
-    location.hash = target.startsWith("#play/") ? P.item.back : target;
+    // Pop the player so another Back continues through the browsing history.
+    // A direct player link has no originating page in this tab.
+    if (P.returnTo && (!to || to === P.returnTo)) history.back();
+    else location.replace(to || P.item?.back || "#home");
   }
   function mediaSession() {
     if (!("mediaSession" in navigator) || !window.MediaMetadata) return;
@@ -1758,7 +1762,7 @@
       // A download played in the online app: its stream, from where it is.
       "stream-instead": () => {
         closePanels();
-        location.hash = `#play/${P.item.key}/resume`;
+        location.replace(`#play/${P.item.key}/resume`);
       },
       "panel-tracks": () => (P.panel === "tracks" ? closePanels() : openPanel("tracks")),
       "panel-settings": () => (P.panel === "settings" ? closePanels() : openPanel("settings")),
@@ -1815,7 +1819,7 @@
       leave: () => leave(),
       "leave-to-work": () => {
         stop();
-        location.hash = it.back;
+        leave(it.back);
       },
       "other-copy": () => {
         const q = b.dataset.copy;
@@ -1828,13 +1832,13 @@
       // Casting picks its device on the work's page, from its Play button's ▾.
       "play-on": () => {
         stop();
-        location.hash = it.back;
+        leave(it.back);
         setTimeout(() => document.querySelector("#view .play-where")?.click(), 120);
       },
       "to-settings": () => {
         const to = b.dataset.to;
         stop();
-        location.hash = to;
+        location.replace(to);
       },
       close: () => {
         const full = P.open;
@@ -1844,7 +1848,7 @@
           dropQueueActions();
           return;
         }
-        location.hash = P.returnTo && !P.returnTo.startsWith("#play/") ? P.returnTo : back;
+        leave(P.returnTo || back);
       },
       expand: () => {
         location.hash = "#play/" + P.item.key;
@@ -2082,7 +2086,7 @@
     const full = P.open,
       back = P.item?.back;
     stop();
-    if (full && back) location.hash = back;
+    if (full && back) leave(back);
   };
   // The play triggers: data-play="<id>[/<season>/<episode>][/resume|/start]".
   window.openPlayer = (value) => {

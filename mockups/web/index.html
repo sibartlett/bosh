@@ -9430,23 +9430,24 @@
     let shownHash = "";
     let searchOrigin;
     function setSearchBackLink() {
-      const back = view.querySelector(".film-banner .back");
-      if (!back || !searchOrigin) return;
+      if (!searchOrigin || !onSearchResult()) return;
+      const back = view.querySelector("a.back");
+      if (!back) return;
       back.href = searchOrigin.query;
       back.textContent = "← Search results";
       back.onclick = (event) => {
-        if (
-          event.ctrlKey ||
-          event.metaKey ||
-          event.shiftKey ||
-          event.altKey ||
-          shownHash !== searchOrigin?.work ||
-          searchOrigin.played
-        )
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || shownHash !== searchOrigin?.result)
           return;
         event.preventDefault();
         history.back();
       };
+    }
+    function onSearchResult() {
+      // A show keeps its origin while the viewer chooses seasons and episodes.
+      return (
+        location.hash === searchOrigin.result ||
+        (searchOrigin.result.startsWith("#show/") && location.hash.startsWith(searchOrigin.result + "/"))
+      );
     }
     function render() {
       const arriving = location.hash !== shownHash;
@@ -9601,7 +9602,6 @@
       if (page === "title") {
         view.innerHTML = filmDetails(film);
         attachBackdrop(film[0]);
-        setSearchBackLink();
       }
       if (page === "show") {
         // #show/id/season-5/episode-4 opens the show on that season, with that episode's row open.
@@ -9611,7 +9611,6 @@
         const opening = Boolean(episode && season && arriving);
         openEpisode = episode && season ? `${show.id}/${season}/${episode}` : "";
         view.innerHTML = showDetails(show, collectionId);
-        setSearchBackLink();
         if (opening) {
           const row = document.getElementById(`ep-${season}-${episode}`);
           if (row)
@@ -9929,9 +9928,9 @@
         undo.focus();
         return;
       }
-      const result = e.target.closest('.movie-shelf a:is([href^="#title/"], [href^="#show/"])');
+      const result = e.target.closest('.movie-shelf a[href^="#"]');
       if (result && location.hash.startsWith("#search/") && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-        searchOrigin = { query: location.hash, work: result.hash, y: scrollY };
+        searchOrigin = { query: location.hash, result: result.hash, y: scrollY };
       }
       // Opening a result keeps its search among the recent ones.
       if (location.hash.startsWith("#search/") && e.target.closest(".movie-shelf a, .movie-shelf button")) {
@@ -9966,6 +9965,8 @@
       render();
       paintWhere();
       renderHooks.forEach((hook) => hook(location.hash.slice(1).split("/")));
+      // Collections and box sets finish drawing their pages in render hooks.
+      setSearchBackLink();
       revealLibraryTab();
     }
     // Redraw a work's page in place after a change to it, keeping the scroll and focus.
@@ -10115,16 +10116,10 @@
     });
     addEventListener("hashchange", () => {
       const returning = searchOrigin?.query === location.hash;
-      if (searchOrigin && !returning) {
-        const [page, id] = location.hash.split("/");
-        // Leaving playback adds a history entry. The explicit link must then
-        // go to the query itself, since Back would reopen the player.
-        if (page === "#play" && id === searchOrigin.work.split("/")[1]) searchOrigin.played = true;
-        else if (page + "/" + id !== searchOrigin.work) searchOrigin = null;
-      }
+      if (searchOrigin && !returning && !location.hash.startsWith("#play/") && !onSearchResult()) searchOrigin = null;
       route();
       if (returning) {
-        const card = [...view.querySelectorAll(".movie-shelf a")].find((a) => a.hash === searchOrigin.work);
+        const card = [...view.querySelectorAll(".movie-shelf a")].find((a) => a.hash === searchOrigin.result);
         scrollTo(0, searchOrigin.y);
         (card || view).focus({ preventScroll: true });
         return;

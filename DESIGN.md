@@ -513,7 +513,9 @@ covers the shell on every width and is full screen on phones. Leaving it
 while it plays shrinks it to the small player in a corner, above the bottom
 bar on phones. If the small player covers keyboard or remote focus, it
 moves to the other vertical corner and stays there until it gets in
-the way again. Live TV's does too, with its own state in words ([Live
+the way again. Back leaves playback for the page that opened it. The
+next Back continues through the browsing history, even after playing
+several items in a queue. Live TV's small player moves too, with its own state in words ([Live
 TV](#live-tv)).
 
 ## Components
@@ -593,10 +595,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   on `forest`, with the back link on art (on a
   `night` pill there, so it reads over any picture; without a backdrop
   it's a plain link). From a search, "← Search results" returns to the
-  query, filter, scroll position and result that opened the work, even
-  after leaving playback of that work. Otherwise
-  the link names the library. The
-  poster overlaps the banner, followed by the sheet: `title`, facts, actions, story and
+  query, filter, scroll position and selected result, even after playback.
+  The link names the library when the viewer opens a work from there.
+  People, collections, box sets and playlists also link back to the search
+  that opened them. On TV the action row scrolls just far enough to keep
+  Play and its focus ring visible when a title wraps. The poster overlaps the banner, followed by the sheet: `title`, facts, actions, story and
   the side facts (`index.html#title/film-1538251548`). The side facts
   don't repeat the actions: no copy (the playback line has it) and
   Watch status only once it's watched (the bar under Resume says the
@@ -2049,7 +2052,9 @@ Nobody else has the control: they see their own.
   say "Waiting · it downloads once the one before it is done", never a
   bar at 0; those still on the server say "Queued to be converted on the
   server." or how far converting has got. The section runs by stage: the
-  one coming in, those waiting behind it, converting, queued. One whose
+  one coming in, those waiting behind it, converting, queued. Only the
+  file blocked by storage asks for room. Smaller files behind it that fit
+  show Waiting. One whose
   file was cleared before it came is queued again as this device opens
   Bosh: "Queued", "Its file was cleared, so it's being made again."
   Offline it says "Cleared", "Made again when Bosh is reached." An
@@ -4730,7 +4735,9 @@ What the mockup uses, and the rules for the client:
 - **Live TV's keys**: the guide is one stop in the tab order (a roving
   focus): the arrows move by program across and by channel down, Home and
   End to a row's ends, Enter opens the program, a channel's cell watches
-  it; numbers typed go to that channel. On TV a line above the time
+  it; numbers typed go to that channel. On TV, Down into today's guide
+  starts on the current program. Returning to the grid keeps the chosen
+  time until the viewer selects Now. A line above the time
   scale shows the focused program’s full name and time, even for a
   narrow cell. In the live player, Page Up and
   Page Down change channel, E goes back to live, G opens the guide, R
