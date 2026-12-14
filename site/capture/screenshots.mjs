@@ -17,6 +17,7 @@ Set BOSH_CHROME_PATH to use a different Chrome or Chromium executable.`;
 
 const captures = [
   { name: "library", width: 1440, height: 960, path: "", title: "Home", artwork: "lowWater" },
+  { name: "tv", width: 1366, height: 768, path: "?tv", title: "Home", artwork: "lowWater" },
   { name: "home-small", width: 390, height: 720, path: "", title: "Home", artwork: "lowWater" },
   {
     name: "downloads",
@@ -32,9 +33,10 @@ const captures = [
   { name: "guide", width: 1440, height: 850, path: "live", title: "Live TV" },
   { name: "guide-small", width: 390, height: 720, path: "live", title: "Live TV" },
   {
-    name: "mobile",
-    width: 390,
-    height: 660,
+    name: "casting",
+    width: 320,
+    height: 480,
+    clip: { x: 0, y: 150, width: 320, height: 330 },
     path: "works/caminandes",
     title: "The Last Train",
     artwork: "lastTrain",
@@ -171,7 +173,7 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
   const base = offline ? fixture.origin : fixture.demo;
   const page = await browser.newPage({
     viewport: { width, height },
-    deviceScaleFactor: 1,
+    deviceScaleFactor: casting ? 2 : 1,
     isMobile: width < 500,
     hasTouch: width < 500,
     colorScheme: "dark",
@@ -232,6 +234,7 @@ async function takeScreenshot(browser, capture, fixture, directory, encoder) {
     }
     await page.goto(new URL(path, base).href);
     await page.getByRole("heading", { name: title, exact: true }).first().waitFor();
+    if (name === "tv") await page.locator(".resume-card:focus-visible").waitFor();
     if (casting) {
       await page.getByRole("button", { name: "Casting and remote control" }).click();
       await page.getByText("Den TV", { exact: true }).waitFor();

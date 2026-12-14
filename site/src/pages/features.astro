@@ -10,7 +10,8 @@ const sections = [
   ["offline", "Offline downloads"],
   ["live-tv", "Live TV and DVR"],
   ["household", "Profiles and age limits"],
-  ["devices", "Devices and apps"],
+  ["controls", "Navigation and controls"],
+  ["devices", "Casting and apps"],
   ["plex", "Moving from Plex"],
   ["server", "Running Bosh"],
 ];
@@ -132,23 +133,48 @@ const sections = [
         </dl>
       </section>
 
-      <section id="devices" class="feature-section feature-split feature-details" aria-labelledby="devices-title">
+      <section id="controls" class="feature-section feature-split feature-details" aria-labelledby="controls-title">
         <div class="feature-copy">
-          <h2 id="devices-title">Watch on your devices</h2>
-          <p>Open Bosh in a browser or use a compatible app. Available controls vary by device and app.</p>
+          <h2 id="controls-title">Navigation and controls</h2>
+          <p>On a computer connected to your TV, turn on TV mode from your profile menu for larger text and a clear focus ring.</p>
         </div>
         <dl class="feature-facts">
           <div>
-            <dt>Web app</dt>
-            <dd>Browse and play in a browser on your computer, phone, tablet, or TV. Use the web app on a supported device for offline downloads.</dd>
+            <dt>Keyboard</dt>
+            <dd>Use the arrow keys to browse titles on your computer. Press Enter to open the one you want.</dd>
+          </div>
+          <div>
+            <dt>TV remote</dt>
+            <dd>Move left and right through titles and press OK to open one. Each row remembers where you left off.</dd>
+          </div>
+          <div>
+            <dt>Game controller</dt>
+            <dd>Browse with the D-pad or left stick. Press A to select and B to go back. During playback, use the shoulder buttons to skip back or forward 10 seconds.</dd>
+          </div>
+          <div>
+            <dt>Touchscreen</dt>
+            <dd>Swipe through new arrivals on your phone or tablet and tap Details to see more about a title.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section id="devices" class="feature-section feature-split feature-details" aria-labelledby="devices-title">
+        <div class="feature-copy">
+          <h2 id="devices-title">Casting and compatible apps</h2>
+          <p>Watch in your browser or connect a compatible app. Available controls vary by device and app.</p>
+        </div>
+        <dl class="feature-facts">
+          <div>
+            <dt>AirPlay and Google Cast</dt>
+            <dd>Send a movie, episode, or live channel directly from your browser to a compatible TV or receiver.</dd>
+          </div>
+          <div>
+            <dt>Use your phone as a remote</dt>
+            <dd>Control playback on another device signed in to your Bosh account.</dd>
           </div>
           <div>
             <dt>Compatible Jellyfin apps</dt>
-            <dd>Connect apps such as Swiftfin on iPhone, iPad, and Apple TV, or Jellyfin on Android TV.</dd>
-          </div>
-          <div>
-            <dt>AirPlay and Google Cast</dt>
-            <dd>Send a movie, episode, or live channel from Bosh to a compatible TV or receiver.</dd>
+            <dd>Connect to your Bosh server with Swiftfin on iPhone, iPad, and Apple TV, or Jellyfin on Android and Android TV.</dd>
           </div>
         </dl>
       </section>

@@ -181,11 +181,16 @@ export const topics: readonly Topic[] = [
     id: "devices",
     title: "Devices, apps, and casting",
     features: [
+      ["Web player", "implemented", "Watch in a supported browser on your computer, phone, tablet, or TV."],
+      ["TV mode", "implemented", "Switch to larger text and a prominent focus ring from the profile menu."],
+      ["Keyboard navigation", "implemented", "Browse titles with the arrow keys and press Enter to open one."],
+      ["TV remote navigation", "implemented", "Move between titles and rows with the directional buttons."],
       [
-        "Web player and TV layout",
+        "Game controller navigation",
         "implemented",
-        "Watch in a supported browser, with a layout for navigating by TV remote or controller.",
+        "Browse with the D-pad or left stick and control playback with a supported controller.",
       ],
+      ["Touch navigation", "implemented", "Swipe through shelves and new arrivals on a phone or tablet."],
       [
         "Jellyfin-compatible apps",
         "implemented",
@@ -199,10 +204,10 @@ export const topics: readonly Topic[] = [
       [
         "Google Cast and AirPlay",
         "implemented",
-        "Send movies, episodes, or live channels from Bosh to a compatible receiver.",
+        "Cast movies, episodes, or live channels from your browser to a compatible TV or receiver.",
       ],
       ["Signed-in devices", "implemented", "Review active sessions and sign out a device remotely."],
-      ["Remote control", "implemented", "Control playback on another device signed into your account."],
+      ["Control another device", "implemented", "Control playback on another device signed into your account."],
       ["Bosh apps for Apple devices", "planned", "First-party apps for iPhone, iPad, and Apple TV.", "horizon"],
       [
         "Bosh apps for Android and TVs",
