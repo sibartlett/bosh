@@ -455,6 +455,9 @@ and balance; numbers that change in place (times, counts) are tabular.
   data join it when they're built. An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
+- **Settings → Libraries** gives the library name and folder count their
+  own row above the actions on phones. In setup and Settings, Add a library
+  offers the kinds the server scans. Existing libraries stay editable.
 - **Activity** leads with its tabs and live status. Keep the selected
   tab in view when the strip scrolls or the window changes width.
 - **Who's watching?** is the warmest screen: the title at `title` size,
@@ -4716,7 +4719,8 @@ What the mockup uses, and the rules for the client:
   nearest control that way, preferring one in line. Up and Down keep to
   the part focus is in, since the sidebar and top bar stay put while the
   page scrolls: the sidebar is reached with Left, the top bar with Up from
-  the top of the page. Up from a card reaches a button in its corner
+  the top of the page. Skip to content stays in Tab order only.
+  Up from a card reaches a button in its corner
   (Remove from Continue Watching), Down goes back to the card. A text
   field keeps Left and Right until its caret reaches the end; radios and
   tabs keep Left and Right; a closed select keeps none (OK opens it).

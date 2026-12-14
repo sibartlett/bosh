@@ -347,6 +347,10 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
 Rows and sections are the server's, so every client shows the same, and a
 new row needs no client change beyond drawing its type:
 
+- Library lists, including the shared order, return `scan_kinds` in catalog
+  order even when the list is empty. These are the kinds the scanner can
+  read (currently `movies` and `shows`). Other kinds remain valid for stored
+  libraries and API clients.
 - `GET /api/v1/libraries` may include a boolean `resume_layout` for Home
   and on each video library for Recommended. It predicts a Continue Watching
   row from the profile's accessible cards. Hidden libraries don't lead Home.

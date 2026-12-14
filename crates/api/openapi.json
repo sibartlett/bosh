@@ -32231,6 +32231,7 @@
         "type": "object",
         "description": "The libraries, in the profile's order.",
         "required": [
+          "scan_kinds",
           "items"
         ],
         "properties": {
@@ -32246,6 +32247,13 @@
               "null"
             ],
             "description": "Home excludes the profile's hidden libraries."
+          },
+          "scan_kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Kinds this server can scan, including when there are no libraries yet."
           }
         }
       },

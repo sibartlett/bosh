@@ -779,7 +779,30 @@ test("a country nothing follows is just said, and library names keep their case"
   expect(await screen.findByText(/^iTunes now follows United Kingdom/)).toBeTruthy();
 });
 
-test("only movie libraries offer Scan now", async () => {
+test("the creation form follows the server's scan capabilities", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [], scan_kinds: ["shows"] } }),
+  });
+  start("/settings/libraries/new");
+  const field = (await screen.findByLabelText("Kind")) as HTMLSelectElement;
+  expect(Array.from(field.options, (option) => option.value)).toEqual(["shows"]);
+  expect(field.value).toBe("shows");
+});
+
+test("existing unsupported libraries remain editable without scan controls", async () => {
+  const music = { id: "l3", name: "Albums", kind: "music" };
+  signedIn({
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [music], scan_kinds: ["movies", "shows"] } }),
+    "GET /api/v1/libraries/l3": () => ({ status: 200, body: detail(music, "/media/Albums") }),
+  });
+  start("/settings/libraries");
+  await screen.findByText("/media/Albums");
+  expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: /Edit Albums/ }));
+  expect(await screen.findByDisplayValue("Albums")).toBeTruthy();
+});
+
+test("movie and show libraries offer Scan now", async () => {
   signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
@@ -787,7 +810,7 @@ test("only movie libraries offer Scan now", async () => {
   });
   start("/settings/libraries");
   expect(await screen.findByText("/media/Shows")).toBeTruthy();
-  expect(screen.getAllByRole("button", { name: "Scan now" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Scan now" })).toHaveLength(2);
 });
 
 test("an order the server refuses goes back, and the list is read again", async () => {

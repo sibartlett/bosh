@@ -9,6 +9,7 @@ import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { Library } from "../api";
 import { useSay } from "../settings/common";
+import { scanKinds } from "../scanKinds";
 import { libraryQuery, NewLibrary } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Lede, Panel, Title } from "../signin/Door";
@@ -60,6 +61,7 @@ export function LibrariesStep(props: StepProps) {
       {libraries.data && adding && (
         <div className="mt-8 flex flex-col gap-5">
           <NewLibrary
+            choices={scanKinds(libraries.data)}
             folderHelp={docker ? { label: t("libraries.docker.help"), content: <DockerNote /> } : undefined}
             onAdded={(library, said) => {
               // In the list at once, so the form that added it closes

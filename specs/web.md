@@ -733,6 +733,10 @@ time left on the end's status.
    server's computer with the folder picker (closed until **Choose
    folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with **Can't find your folder?** beside the picker in Docker.
    This explains mounts and opens automatically if the top level is empty. More can be added later.
+   Here and in Settings, offer only the server's `scan_kinds` when adding a
+   library. For older servers that omit the field, offer Movies and TV shows.
+   Existing libraries of other kinds stay visible and editable without scan
+   controls. On phones, give the name and folder count a row above the controls.
 6. **Playback**: show the limits first. Expand them to change them and
    see the hardware encoder and core count
    ([playback.md](playback.md#the-transcoder)). Show failures immediately.
@@ -741,7 +745,8 @@ time left on the end's status.
 7. **Done**: a moment to arrive, saying the server is ready and what
    happens next, then Home when the owner chooses: with the first scan's
    progress and, for a move from Plex, the move's; or, when no library
-   was added, Add a library first and the empty Home second.
+   was added, Add a library first and the empty Home second. Count only
+   scannable libraries. If the library list fails to load, offer Try again.
 
 - **Progress**: the steps are listed in the sidebar under the logo, each
   marked done, skipped or current; on phones, "Step 3 of 6" with the
@@ -1026,6 +1031,9 @@ value when it showed.
   query without removing it from history. Playing the selected work and leaving
   playback keeps that return path. On TV the initial Play or Resume
   action stays visible even when the title wraps.
+- Typing from another page adds one history entry. Further edits replace it.
+  Older results or address changes from typing never overwrite newer input.
+  Back and Forward restore the query in the address.
 - As the person types, results grouped by kind (titles, then channels and
   programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
@@ -2054,7 +2062,8 @@ confirmed web-client session:
   ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
   the stopgap until their native apps in phase 6b, get a layout that fits
   the screen and works with the remote's arrows, but no tuning beyond
-  that.
+  that. Up from the top of the page reaches the top bar. Skip to content
+  stays in the keyboard Tab order, outside directional navigation.
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
   shows; another layout (a wheel's, a flight stick's) is left alone.

@@ -42,19 +42,16 @@
     }
   },
   "ready": {
-    "reading": "{{reading}} Films arrive on Home as they're found, and each plays as soon as it's there.",
-    "readingAll_one": "It's reading your library now.",
-    "readingAll_other": "It's reading your {{shown}} libraries now.",
-    "readingMovies_one": "It's reading your movie library now.",
-    "readingMovies_other": "It's reading your {{shown}} movie libraries now.",
     "pageTitle": "Ready · {{name}}",
     "title": "{{name}} is ready",
     "goHome": "Go to Home",
     "add": "Add a library",
-    "notYet": "Bosh reads movie libraries for now. Add a movie library, and Home fills as Bosh reads it.",
+    "notYet": "Add a library this server can scan to see titles on Home.",
     "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it.",
     "plex": "Bosh has finished looking through {{name}}. Choose what to bring over.",
-    "choose": "Choose what comes over"
+    "choose": "Choose what comes over",
+    "reading_one": "It's reading your library now. Titles appear on Home as they're found.",
+    "reading_other": "It's reading your {{shown}} libraries now. Titles appear on Home as they're found."
   },
   "libraries": {
     "titleSome": "Your libraries",

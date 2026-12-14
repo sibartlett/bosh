@@ -1,5 +1,5 @@
 import { focusManager, onlineManager } from "@tanstack/react-query";
-import { act, cleanup, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
@@ -83,6 +83,20 @@ test("the search field keeps what's typed, and follows the address when it chang
   expect(field.value).toBe("");
   act(() => at.go(-1));
   await vi.waitFor(() => expect(field.value).toBe("heat "));
+});
+
+test("burst typing creates one search history entry and Back clears the field", async () => {
+  signedIn({ "GET /api/v1/search": () => ({ status: 200, body: { titles: [] } }) });
+  start();
+  const field = (await screen.findByLabelText("Search")) as HTMLInputElement;
+  act(() => {
+    for (const value of ["s", "si", "sin", "sintel"]) fireEvent.change(field, { target: { value } });
+  });
+  await vi.waitFor(() => expect(at.current).toBe("/search?q=sintel"));
+  expect(field.value).toBe("sintel");
+  act(() => at.go(-1));
+  await vi.waitFor(() => expect(at.current).toBe("/"));
+  expect(field.value).toBe("");
 });
 
 test("the phone bar links straight to My List and opens a picker for libraries", async () => {

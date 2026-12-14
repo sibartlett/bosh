@@ -79,6 +79,8 @@ pub(crate) async fn work_counts(
 /// The libraries, in the profile's order.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct LibraryList {
+    /// Kinds this server can scan, including when there are no libraries yet.
+    scan_kinds: Vec<&'static str>,
     items: Vec<LibraryInfo>,
     /// Home excludes the profile's hidden libraries.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -405,7 +407,12 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
             if seen.is_empty() {
-                return Json(LibraryList { items: Vec::new(), resume_layout: None }).into_response();
+                return Json(LibraryList {
+                    scan_kinds: scan::scanned_kinds().collect(),
+                    items: Vec::new(),
+                    resume_layout: None,
+                })
+                .into_response();
             }
             let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
             // One bounded sample across all libraries. A slow hint mustn't hold up navigation.
@@ -432,7 +439,7 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
                     item
                 })
                 .collect();
-            Json(LibraryList { items, resume_layout }).into_response()
+            Json(LibraryList { scan_kinds: scan::scanned_kinds().collect(), items, resume_layout }).into_response()
         }
         Err(err) => internal(&err),
     }
@@ -881,7 +888,8 @@ pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderM
                     LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false, works, resume_layout: None }
                 })
                 .collect();
-            Json(LibraryList { items, resume_layout: None }).into_response()
+            Json(LibraryList { scan_kinds: scan::scanned_kinds().collect(), items, resume_layout: None })
+                .into_response()
         }
         Err(err) => internal(&err),
     }

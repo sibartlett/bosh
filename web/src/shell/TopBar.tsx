@@ -1,6 +1,6 @@
-import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useMatch, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from "react-router";
 import type { Me } from "../api";
 import { Icon } from "../ui";
 import { leaveThen } from "../collections/leaving";
@@ -24,26 +24,28 @@ export function TopBar({ me }: { me: Me }) {
   const [params] = useSearchParams();
   const asked = onSearch ? (params.get("q") ?? "") : "";
   const [typed, setTyped] = useState(asked);
-  // What this field last put in the address: the field follows the
-  // address only when something else changed it (back and forward, a
-  // link), so it never undoes what's being typed.
-  const sent = useRef(asked);
-  useEffect(() => {
-    if (asked === sent.current) return;
-    sent.current = asked;
-    setTyped(asked);
-  }, [asked]);
-  // Sent with Enter: the search page keeps it among the recent ones.
-  const go = (q: string, replace: boolean, send = false) => {
-    sent.current = q.trim() ? q : "";
+  const location = useLocation();
+  const action = useNavigationType();
+  // Several keystrokes can arrive before the first navigation commits.
+  // Push once, then replace even while the previous page is still drawn.
+  const entering = useRef(false);
+  useLayoutEffect(() => {
+    entering.current = false;
+    // An older echo of our own typing must never replace newer input.
+    // Back and Forward restore the field even for entries we wrote.
+    if (action === "POP" || !location.state?.searchField) setTyped(asked);
+  }, [location, action, asked]);
+  const go = (q: string, send = false) => {
+    const replace = !!onSearch || entering.current;
+    entering.current = true;
     navigate(q.trim() ? `/search?q=${encodeURIComponent(q)}` : "/search", {
       replace,
-      state: send ? { sent: true } : null,
+      state: { searchField: true, sent: send },
     });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    leaveThen(() => go(typed, !!onSearch, true));
+    leaveThen(() => go(typed, true));
   };
   return (
     <header
@@ -66,7 +68,7 @@ export function TopBar({ me }: { me: Me }) {
             const value = e.target.value;
             setTyped(value);
             leaveThen(
-              () => go(value, !!onSearch),
+              () => go(value),
               () => setTyped(asked),
             );
           }}

@@ -172,6 +172,30 @@ test("Right leaves the sidebar on the card that opened it", () => {
   expect(focused()).toBe("1");
 });
 
+test("Up reaches the top bar past the keyboard skip link", () => {
+  render(
+    <>
+      <a href="#content" data-n="3">
+        Skip to content
+      </a>
+      <header data-tv="bar">
+        <input type="search" data-n="0" />
+      </header>
+      <main id="content">
+        <button data-n="6">Resume</button>
+      </main>
+    </>,
+  );
+  const pad = makePad();
+  plug(pad);
+  frame();
+  expect(focused()).toBe("6");
+  press(pad, "up");
+  expect(focused()).toBe("0");
+  press(pad, "down");
+  expect(focused()).toBe("6");
+});
+
 test("Down skips closed setup help and reaches Restore", () => {
   render(
     <main>

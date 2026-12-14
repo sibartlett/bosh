@@ -436,6 +436,7 @@ export function createTransport(
             data.home(id).rows.some((row) => row.kind === "continue_watching" && row.items.length > 0);
           return json({
             items: data.libraries.map((library) => ({ ...library, resume_layout: resume(library.id) })),
+            scan_kinds: ["movies", "shows"],
             resume_layout: resume(),
           });
         }

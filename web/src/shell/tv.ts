@@ -44,7 +44,11 @@ function scope(): ParentNode {
 }
 
 function candidates(from: Element | null): HTMLElement[] {
-  return [...scope().querySelectorAll<HTMLElement>(focusable)].filter((el) => el !== from && shown(el));
+  // The skip link stays first in Tab order. Its clipped box would catch
+  // Up from the first row before the remote can reach the top bar.
+  return [...scope().querySelectorAll<HTMLElement>(focusable)].filter(
+    (el) => el !== from && !el.matches('a[href="#content"]') && shown(el),
+  );
 }
 
 type Part = "rail" | "bar" | "panel" | "page";

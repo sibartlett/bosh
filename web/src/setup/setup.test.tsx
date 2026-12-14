@@ -881,24 +881,21 @@ test("a library added closes its form at once, so it isn't sent twice", async ()
   expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1);
 });
 
-test("a shows library added says it fills later, and the end doesn't say it's being read", async () => {
+test("setup offers only scannable kinds and starts reading shows", async () => {
   midway({ at: "libraries" });
   const user = userEvent.setup();
   start("/setup/libraries");
   await user.type(await screen.findByLabelText("Name"), "Shows");
-  await user.selectOptions(screen.getByLabelText("Kind"), "shows");
+  const kind = screen.getByLabelText("Kind") as HTMLSelectElement;
+  expect(Array.from(kind.options, (option) => option.value)).toEqual(["movies", "shows"]);
+  await user.selectOptions(kind, "shows");
   await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await user.click(screen.getByRole("button", { name: "Add library" }));
-  expect(await within(screen.getByRole("main")).findByText(/Bosh reads movie libraries for now/)).toBeTruthy();
+  expect(await within(screen.getByRole("main")).findByText(/Added Shows. Its first scan has started/)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Continue" }));
   await user.click(await screen.findByRole("button", { name: "Finish setup" }));
-  expect(
-    await screen.findByText(
-      "Bosh reads movie libraries for now. Add a movie library, and Home fills as Bosh reads it.",
-    ),
-  ).toBeTruthy();
-  expect(screen.queryByText(/It's reading/)).toBeNull();
+  expect(await screen.findByText(/It's reading your library now/)).toBeTruthy();
 });
 
 test("a server set up before setup's progress was kept goes Home from a step's address, and starts none", async () => {
@@ -1003,7 +1000,26 @@ test("where the browser's storage is full, the steps taken still count", async (
   ).toBeTruthy();
 });
 
-test("the end of setup with movies and shows says only the films arrive now", async () => {
+test("Ready retries a failed library lookup instead of asking for another library", async () => {
+  let failed = true;
+  midway(
+    { at: "playback", finished: true },
+    {
+      "GET /api/v1/libraries": () =>
+        failed
+          ? { status: 500, body: { code: "internal", message: "Lookup failed." } }
+          : { status: 200, body: { items: [{ id: "l1", name: "Shows", kind: "shows" }] } },
+    },
+  );
+  start("/setup/ready");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByRole("link", { name: "Add a library" })).toBeNull();
+  failed = false;
+  await userEvent.click(retry);
+  expect(await screen.findByText(/It's reading your library now/)).toBeTruthy();
+});
+
+test("the end of setup counts both movies and shows", async () => {
   midway(
     { at: "playback", finished: true },
     {
@@ -1020,9 +1036,7 @@ test("the end of setup with movies and shows says only the films arrive now", as
   );
   start("/setup/ready");
   expect(
-    await screen.findByText(
-      "It's reading your movie library now. Films arrive on Home as they're found, and each plays as soon as it's there.",
-    ),
+    await screen.findByText("It's reading your 2 libraries now. Titles appear on Home as they're found."),
   ).toBeTruthy();
 });
 

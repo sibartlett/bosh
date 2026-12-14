@@ -916,14 +916,27 @@ test("a chosen copy gone offline names the other offline copies too", async () =
   expect(await screen.findByRole("button", { name: "4K (offline; SD offline)" })).toBeTruthy();
 });
 
-test("only films have Scan now, as only films are read", async () => {
+test("an existing unscannable library never suggests a scan", async () => {
+  signedIn({
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: "l2", name: "Albums", kind: "music" }], scan_kinds: ["movies", "shows"] },
+    }),
+    "GET /api/v1/libraries/l2/works": () => ({ status: 200, body: { total: 0, items: [] } }),
+  });
+  start("/libraries/l2");
+  expect(await screen.findByText(/can't scan this kind/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
+});
+
+test("an administrator can scan a shows library from its grid", async () => {
   signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l2", name: "Shows", kind: "shows" }] } }),
     "GET /api/v1/libraries/l2/works": () => ({ status: 200, body: { total: 0, items: [] } }),
   });
   start("/libraries/l2");
   expect(await screen.findByRole("heading", { level: 1, name: "Shows" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Scan now" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Scan now" })).toBeTruthy();
 });
 
 test("a library filling shows what arrives while it's scanned, and a page that failed isn't asked for again by itself", async () => {

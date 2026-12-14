@@ -23,6 +23,7 @@ import {
   useResumeLayout,
 } from "./browse";
 import { cancelPreload, preload, wideWidths } from "./pictures";
+import { scanKinds } from "./scanKinds";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle } from "./ui";
@@ -156,7 +157,9 @@ export function HomePage({ me }: { me: Me }) {
         ))}
       {empty && (
         <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
-          {t("empty.body")}
+          {libraries.data.items.some((library) => scanKinds(libraries.data).includes(library.kind))
+            ? t("empty.body")
+            : t("empty.unsupported")}
         </EmptyState>
       )}
       {!empty && isAdmin(me) && !onTv() && (

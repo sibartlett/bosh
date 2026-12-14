@@ -17,6 +17,7 @@ import { api, call, Failure, isAdmin, type Me } from "./api";
 import { count } from "./format";
 import { librariesQuery, useScanning } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
+import { scanKinds } from "./scanKinds";
 import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
@@ -221,9 +222,9 @@ function Library({ id, me }: { id: string; me: Me }) {
   const filterable = library?.kind === "movies" || library?.kind === "shows";
   const noun = (n: number) =>
     library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) });
-  // Only films are read for now. At the bar's end, so the head and its
-  // sections stay put from tab to tab.
-  const scanNow = isAdmin(me) && library?.kind === "movies" && (
+  // At the bar's end, so the head and its sections stay put from tab to tab.
+  const canScan = library && scanKinds(libraries.data).includes(library.kind);
+  const scanNow = isAdmin(me) && canScan && (
     <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
       {t("scanNow")}
     </Button>
@@ -275,7 +276,7 @@ function Library({ id, me }: { id: string; me: Me }) {
           </EmptyState>
         ) : items.length === 0 ? (
           <EmptyState icon={kindIcon(library?.kind ?? "")} title={t("empty.title")}>
-            {isAdmin(me) ? t("empty.admin") : t("empty.member")}
+            {canScan === false ? t("empty.unsupported") : isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>
         ) : (
           <PosterGrid works={items} place={`library:${id}:${listed}`} />
