@@ -81,6 +81,8 @@ test("the search field keeps what's typed, and follows the address when it chang
   const nav = screen.getByRole("navigation", { name: "Main navigation" });
   await user.click(within(nav).getByRole("link", { name: "Home" }));
   expect(field.value).toBe("");
+  act(() => at.go(-1));
+  await vi.waitFor(() => expect(field.value).toBe("heat "));
 });
 
 test("the phone bar links straight to My List and opens a picker for libraries", async () => {

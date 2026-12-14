@@ -65,7 +65,7 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
         <span className="resume-episode">
           <bdi>{line}</bdi>
         </span>
-        <small>{detail}</small>
+        <small className="resume-time">{detail}</small>
       </button>
       {status}
     </>
@@ -102,7 +102,7 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
           <bdi>{work.title}</bdi>
         </strong>
         {work.year != null && <small>{work.year}</small>}
-        {left && <small>{left}</small>}
+        {left && <small className="resume-time">{left}</small>}
       </button>
       {status}
     </>

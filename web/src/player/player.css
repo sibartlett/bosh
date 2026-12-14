@@ -1298,6 +1298,16 @@ html.tv .p-preview {
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
+@media (min-width: 681px) {
+  body.mini-left .player.mini {
+    left: var(--space-gutter);
+    right: auto;
+  }
+}
+body.mini-top .player.mini {
+  top: max(var(--space-gutter), env(safe-area-inset-top));
+  bottom: auto;
+}
 .player.mini :focus-visible {
   outline-color: var(--color-focus);
 }

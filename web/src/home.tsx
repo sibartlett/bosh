@@ -98,7 +98,6 @@ export function HomePage({ me }: { me: Me }) {
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
       <HomeStatus me={me} line={home.data.moving_in} />
-      {features.length > 0 && <HomeCarousel items={features} libraries={libraries.data.items} />}
       <ContinueRow
         title={continuing?.title ?? t("continue.title")}
         items={continuing?.items ?? []}
@@ -106,6 +105,7 @@ export function HomePage({ me }: { me: Me }) {
         removed={removed}
         setRemoved={setRemoved}
       />
+      {features.length > 0 && <HomeCarousel compact={!!continuing} items={features} libraries={libraries.data.items} />}
       {rows
         .filter((row) => row.kind !== "continue_watching")
         .map((row) => (
@@ -258,7 +258,7 @@ function ContinueRow({
     </p>
   );
   return (
-    <div ref={shelf}>
+    <div className="home-continue" ref={shelf}>
       <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
           <div key={work.id} className="resume-item" data-work={work.id}>
@@ -295,7 +295,15 @@ const backdropSizes = "100vw";
 // How long a backdrop, shown or fetched ahead, may keep the next waiting.
 const fetchAheadWait = 10_000;
 
-function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
+function HomeCarousel({
+  items,
+  libraries,
+  compact,
+}: {
+  compact: boolean;
+  items: HomeFeature[];
+  libraries: { id: string; name: string }[];
+}) {
   const { t } = useTranslation("home");
   // The work shown stays shown as arrivals come in during a scan.
   const [selected, setSelected] = useState(() => items[0]?.work.id);
@@ -306,7 +314,7 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     0,
     items.findIndex(({ work }) => work.id === selected),
   );
-  const { work, library, season } = items[index]!;
+  const { work, library } = items[index]!;
   // Every slide's backdrop is fetched once the one shown has come (or
   // failed, or there's none, or kept it waiting too long), one at a time
   // from the shown one on, so moving doesn't wait for it, nor does what's
@@ -369,7 +377,6 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     [],
   );
   const name = libraries.find((entry) => entry.id === library)?.name;
-  const details = `/works/${work.id}`;
   const move = (step: number) => {
     const next = items[index + step];
     if (!next) return;
@@ -382,9 +389,8 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
       text: t("hero.slide", { title: next.work.title, at, total: items.length }),
     });
   };
-  const facts = season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
   return (
-    <section className="home-feature" aria-label={t("hero.recentlyAdded")}>
+    <section className={compact ? "home-feature compact" : "home-feature"} aria-label={t("hero.recentlyAdded")}>
       <div
         className="hero feature-hero"
         onTouchStart={(event) => {
@@ -440,24 +446,31 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
             </div>
           )}
         </div>
-        <div className="hero-copy">
-          <h2 className="hero-title">
-            <Link to={details}>
-              <bdi>{work.title}</bdi>
-            </Link>
-          </h2>
-          {facts != null && <p className="film-meta">{facts}</p>}
-          {work.summary && (
-            <p className="summary" dir="auto">
-              {work.summary}
-            </p>
-          )}
-          <div className="hero-actions">
-            <Link className="detail-link" to={details}>
-              {t("hero.details")}
-            </Link>
-          </div>
-        </div>
+        {items.map(({ work, season }, i) => {
+          const details = `/works/${work.id}`;
+          const facts =
+            season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
+          return (
+            <div key={work.id} className="hero-copy" inert={i !== index} aria-hidden={i !== index || undefined}>
+              <h2 className="hero-title">
+                <Link to={details}>
+                  <bdi>{work.title}</bdi>
+                </Link>
+              </h2>
+              {facts != null && <p className="film-meta">{facts}</p>}
+              {!compact && work.summary && (
+                <p className="summary" dir="auto">
+                  {work.summary}
+                </p>
+              )}
+              <div className="hero-actions">
+                <Link className="detail-link" to={details}>
+                  {t("hero.details")}
+                </Link>
+              </div>
+            </div>
+          );
+        })}
       </div>
       <p className="sr-only" aria-live="polite">
         {said && said.work === work.id && said.at === index + 1 && said.total === items.length ? said.text : ""}

@@ -108,6 +108,36 @@ const heat = work("w1", "Heat", 1995, {
   poster: poster("w1"),
 });
 
+test("Home keeps the full feature when there is nothing to resume", async () => {
+  signedIn({
+    "GET /api/v1/home": () => ({ status: 200, body: { featured: [{ work: heat, library: "l1" }], rows: [] } }),
+  });
+  start();
+  const hero = await screen.findByRole("region", { name: "Recently added" });
+  expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
+  expect(hero.classList.contains("compact")).toBe(false);
+});
+
+test("Back restores the tapped poster and its shelf even when the tap did not move focus", async () => {
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [{ kind: "recently_added", title: "Recent", library: "l1", items: [heat, work("w3", "Tenet", 2020)] }],
+      },
+    }),
+  });
+  start();
+  const card = await screen.findByRole("link", { name: /^Tenet,/ });
+  card.closest(".poster-row")!.scrollLeft = 180;
+  fireEvent.click(card.querySelector("strong") ?? card);
+  expect(at.current).toBe("/works/w3");
+  act(() => at.go(-1));
+  const back = await screen.findByRole("link", { name: /^Tenet,/ });
+  await waitFor(() => expect(document.activeElement === back).toBe(true));
+  expect(back.closest(".poster-row")?.scrollLeft).toBe(180);
+});
+
 test("Home features recent arrivals and keeps every Continue Watching item", async () => {
   signedIn({
     "GET /api/v1/home": () => ({
@@ -153,7 +183,9 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   start();
 
   const hero = await screen.findByRole("region", { name: "Recently added" });
-  expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
+  expect(hero.previousElementSibling?.classList.contains("home-continue")).toBe(true);
+  expect(within(hero).queryByText("A thief and a detective.")).toBeNull();
+  expect(hero.querySelectorAll(".hero-copy[inert]")).toHaveLength(1);
   expect(within(hero).getByText("New in Movies")).toBeTruthy();
   expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/w1");
   // Its title is a heading, and opens it too.

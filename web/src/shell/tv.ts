@@ -259,7 +259,7 @@ function focusFirst(tries = 0, waited = 0) {
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = document.querySelector<HTMLElement>(
-    "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action",
+    "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue .resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
   );
   // What's loading (not a list's next page, under it).
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {

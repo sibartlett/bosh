@@ -221,12 +221,26 @@ test("leaving the player keeps it playing in a corner, until it's closed", async
   expect(document.body.classList.contains("has-mini")).toBe(true);
   expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(false);
 
+  // A poster under the player moves it sideways. A full-width row needs the other edge.
+  const mini = playing.closest(".player.mini")!;
+  const card = render(<button className="entry">Another film</button>).getByText("Another film");
+  const x = window.innerWidth - 320;
+  const y = window.innerHeight - 200;
+  vi.spyOn(mini, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, 300, 180));
+  const box = vi.spyOn(card, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, 120, 160));
+  card.focus();
+  expect(document.body.classList.contains("mini-left")).toBe(true);
+  box.mockReturnValue(new DOMRect(0, y, window.innerWidth, 80));
+  fireEvent.scroll(document);
+  expect(document.body.classList.contains("mini-top")).toBe(true);
+
   // Opened again, it's the same playing, not a new one.
   await user.click(screen.getByRole("button", { name: "Open the player" }));
   expect(at.current).toBe("/play/w1");
   expect(await screen.findByRole("button", { name: "Leave the player (it keeps playing)" })).toBeTruthy();
   expect(screen.getByLabelText("Video")).toBe(playing);
   expect(plays(sent)).toHaveLength(1);
+  expect(document.body.matches(".mini-left, .mini-top")).toBe(false);
 
   // Escape leaves too; the corner's × stops it.
   await user.keyboard("{Escape}");

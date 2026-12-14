@@ -1291,7 +1291,14 @@ progress.home-strip-bar {
   min-height: clamp(290px, 27vw, 390px);
   touch-action: pan-y pinch-zoom;
 }
+/* All slides size the same grid cell, including the tallest translation. */
+.feature-hero .hero-copy[inert] {
+  visibility: hidden;
+}
 .feature-hero .hero-copy {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
 }
 .feature-hero .summary {
@@ -1364,6 +1371,40 @@ progress.home-strip-bar {
 }
 
 /* ---- Continue Watching ---- */
+.home-continue .shelf {
+  margin-block: 0 24px;
+}
+.home-continue h2 {
+  font-size: var(--text-heading);
+}
+.home-feature.compact .feature-hero {
+  min-height: clamp(230px, 19vw, 300px);
+}
+.home-feature.compact .hero-copy {
+  padding-block: 62px 22px;
+}
+.home-feature.compact .hero-title {
+  font-size: clamp(36px, 4vw, 64px);
+}
+.home-continue .resume-time::before {
+  content: "";
+  display: inline-block;
+  margin-inline-end: 6px;
+  border-block: 5px solid transparent;
+  border-left: 8px solid currentColor;
+}
+@media (hover: none) {
+  html:not(.tv, .pad) .home-continue .resume-hide {
+    inset: auto 0 0 auto;
+    width: 44px;
+    height: 44px;
+    color: var(--color-muted);
+    background: var(--color-well);
+  }
+  html:not(.tv, .pad) .home-continue .resume-card > :is(strong, .resume-episode, small) {
+    margin-right: 50px;
+  }
+}
 .resume-row {
   grid-auto-columns: clamp(240px, 24vw, 320px);
 }
