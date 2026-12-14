@@ -785,8 +785,12 @@ time left on the end's status.
   the sidebar and Right at the end stops. Up and Down restore the last
   focused card in each mounted row. TV hides the paging buttons and keeps
   the slide count. Desktop retains pointer and Tab access to the buttons.
-  Home poster titles and facts each have two lines, with longer text
-  clipped visually and the full name available to assistive technology.
+  Shelf poster titles and facts each use up to two lines. Continue Watching
+  has up to two title lines followed by the episode or year and playback
+  status. Keep these lines together, with unused space below the caption.
+  The whole block keeps the same height across short titles, long titles
+  and skeletons. Clip longer text visually and keep the full name
+  available to assistive technology.
   On TV the first playable card in Continue Watching gets focus, falling
   back to Details on the featured arrival. If loading fails, focus goes
   to Try again. After a successful retry, restore the usual Home focus.

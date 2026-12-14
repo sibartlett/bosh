@@ -91,20 +91,56 @@
   font-size: var(--text-xs);
   color: var(--color-media-meta);
 }
-/* Reserve the same two lines per caption in the skeleton and on the shelf. */
-.shelf .entry > :is(strong, small) {
+/* Reserve the whole caption, leaving any unused space after its last line.
+   The empty final track takes the slack, including on loading cards. */
+.shelf .entry,
+.resume-row .resume-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto repeat(3, max-content) minmax(0, 1fr);
+}
+.shelf .entry::after,
+.resume-row .resume-card::after {
+  content: "";
+  grid-area: 2 / 1 / -1;
+  pointer-events: none;
+}
+.shelf {
+  /* Two title lines, two facts lines and their margins. */
+  --poster-caption: calc(12px + 2 * 1.35 * var(--text-md) + 2 * 1.5 * var(--text-xs));
+}
+.shelf .entry::after {
+  block-size: var(--poster-caption);
+}
+.shelf .card-more {
+  /* Keep the menu beside the first lines even when the caption is short. */
+  bottom: calc(var(--poster-caption) - 44px);
+}
+.resume-row .resume-card::after {
+  /* Two title lines, one episode or year and one playback status. */
+  block-size: calc(8px + 2lh + 1.5 * (var(--text-sm) + var(--text-xs)));
+}
+.shelf .entry > strong,
+.resume-row .resume-card > strong {
+  grid-area: 2 / 1;
+}
+.shelf .entry > small,
+.resume-row .resume-episode {
+  grid-area: 3 / 1;
+}
+.resume-row .resume-card > small {
+  grid-area: 4 / 1;
+}
+.shelf .entry > :is(strong, small),
+.resume-row .resume-card > strong {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  block-size: 2lh;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
-.shelf .entry:has(> strong:last-child)::after {
-  content: "";
-  display: block;
-  font-size: var(--text-xs);
-  block-size: 2lh;
-  margin-top: 2px;
+.skeleton :is(.entry, .resume-card) > :is(strong, .resume-episode, small) {
+  min-block-size: 1lh;
 }
 .shelf-title-bone,
 .shelf-facts-bone {
@@ -1480,19 +1516,9 @@ progress.home-strip-bar {
   margin: 0;
   background: color-mix(in srgb, var(--color-night) 60%, transparent);
 }
-/* The same caption slots for a film, an episode and their loading cards. */
-.resume-card > :is(.resume-episode, small) {
-  min-height: 1lh;
-}
 .resume-card strong {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  height: 2lh;
-  overflow: hidden;
   margin-top: 8px;
   font-weight: 500;
-  overflow-wrap: anywhere;
 }
 .resume-episode {
   font-size: var(--text-sm);

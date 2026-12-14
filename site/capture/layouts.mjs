@@ -81,10 +81,41 @@ try {
         const after = await measure();
         assert.ok(before[path ? 3 : 2], width + " " + path + " " + mode + " missing poster row");
         assert.deepEqual(before, after, width + " " + path + " " + mode);
+        if (!path && mode === "resume") await checkCaptions(page, width);
       }
     }
     await page.close();
   }
 } finally {
   await browser.close();
+}
+
+// A title can wrap without leaving a blank line above its facts or moving the next shelf.
+async function checkCaptions(page, width) {
+  for (const selector of [".resume-row .resume-card", ".shelf .entry:has(> small)"]) {
+    const [short, long] = await page
+      .locator(selector)
+      .first()
+      .evaluate((card) => {
+        const title = card.querySelector(":scope > strong");
+        const facts = title.nextElementSibling;
+        const original = [...title.childNodes];
+        const measureTitle = (name) => {
+          title.textContent = name;
+          const box = title.getBoundingClientRect();
+          return {
+            height: card.getBoundingClientRect().height,
+            title: box.height,
+            gap: facts.getBoundingClientRect().top - box.bottom,
+          };
+        };
+        const sizes = [measureTitle("Up"), measureTitle("A title long enough to wrap ".repeat(4))];
+        title.replaceChildren(...original);
+        return sizes;
+      });
+    const label = width + " " + selector;
+    assert.ok(Math.abs(long.title - 2 * short.title) < 1, label + " title clamp");
+    assert.ok(short.gap >= 0 && short.gap <= 4, label + " facts follow the title");
+    assert.ok(Math.abs(short.height - long.height) < 1, label + " stable card height");
+  }
 }

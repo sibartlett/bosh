@@ -568,10 +568,14 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   library tabs enters the first playable row and Up returns to the selected tab.
 - Home opens with **Continue Watching** with Undo, then recent arrivals,
   **My List**, and the rows administrators pin. Empty rows are left out.
-  Home's `h1` is for screen readers. Below each shelf poster, reserve
-  two lines for the title and two for its facts. Longer text ends in
-  an ellipsis. The full name stays in the link's accessible name and
-  on the work page. Facts and menus line up across the shelf.
+  Home's `h1` is for screen readers. Shelf posters reserve one caption
+  block for up to two title lines and two lines of facts. Continue
+  Watching reserves two title lines, one episode or year line and one
+  playback line. Details follow the title directly. Spare space goes
+  below the caption so cards and loading placeholders stay the same
+  height. The poster menu sits beside the first lines. Longer text ends
+  in an ellipsis. The full name stays in the link's accessible name and
+  on the work page.
 - Library tabs stay on one line. On phones they share the width. If the
   labels need more room, the strip scrolls sideways and brings the
   selected tab into view.
