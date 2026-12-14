@@ -206,9 +206,9 @@ afterEach(() => {
 test("with no move, the area says what comes over and what stays, and how to begin", async () => {
   signedIn();
   start("/settings/moving-in");
-  expect(await screen.findByRole("heading", { name: "Bring your Plex server over" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Move from Plex" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Sign in with Plex" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Use an address and token" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Use a server address and token instead" })).toBeTruthy();
   const lists = screen.getByRole("region", { name: "What comes over and what stays behind" });
   expect(within(lists).getByRole("heading", { name: "Comes over" })).toBeTruthy();
   expect(within(lists).getByText("Your files: they stay where they are")).toBeTruthy();
@@ -236,7 +236,7 @@ test("signing in with an address and a token, then choosing the server, opens th
   });
   const user = userEvent.setup();
   start("/settings/moving-in");
-  await user.click(await screen.findByRole("link", { name: "Use an address and token" }));
+  await user.click(await screen.findByRole("link", { name: "Use a server address and token instead" }));
   await user.click(await screen.findByRole("button", { name: "Connect" }));
   expect(await screen.findByText("Enter the Plex server's address.")).toBeTruthy();
   await user.type(screen.getByLabelText("Plex server address"), "192.168.1.20:32400");

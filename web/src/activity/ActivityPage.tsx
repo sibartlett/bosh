@@ -7,6 +7,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-route
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { isAdmin, type Me } from "../api";
+import { useActiveTab } from "../ui/useActiveTab";
 import { useLive } from "../shell";
 import { Announcer } from "../settings/common";
 import { buttonClass, Button, EmptyState, Icon, Notice, usePageTitle } from "../ui";
@@ -68,6 +69,7 @@ export default function ActivityPage({ me }: { me: Me }) {
 
 /** "Activity", what it holds, Live, and the tabs; a trouble notice while live updates are lost. */
 function Head() {
+  const tabs = useActiveTab();
   const { t } = useTranslation(["activity", "shell"]);
   const live = useLive();
   // The count beside Now playing: what the page shows, from the same query.
@@ -88,7 +90,6 @@ function Head() {
       <div className="act-head">
         <div>
           <h1 tabIndex={-1}>{t("title")}</h1>
-          <p className="area-line">{t("line")}</p>
         </div>
         {lostAt === null ? (
           <span className="live">{t("live")}</span>
@@ -96,7 +97,7 @@ function Head() {
           <span className="live is-stale">{t("updatedAt", { time: timeOfDay(lostAt) })}</span>
         )}
       </div>
-      <nav className="section-links act-tabs" aria-label={t("tabs.label")}>
+      <nav ref={tabs} className="section-links act-tabs" aria-label={t("tabs.label")}>
         <NavLink to="/activity" end>
           {t("tabs.now")}
           {playing !== undefined && <span className="count"> {playing}</span>}

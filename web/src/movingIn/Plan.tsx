@@ -227,6 +227,11 @@ function Libraries({ plan }: { plan: Plan }) {
   const look = plan.libraries.filter((l) => l.status === "check_this").length;
   const ask = plan.libraries.filter((l) => l.status === "where_is_it").length;
   const list = useRef<HTMLUListElement>(null);
+  // Keep a library in place while the owner fixes its folders.
+  const [order] = useState(() => {
+    const statuses = ["where_is_it", "check_this", "new", "already_here", "stays_behind"];
+    return new Map(plan.libraries.map((library) => [library.section, statuses.indexOf(library.status)]));
+  });
   const [tried, setTried] = useState(false);
   // Brought without its folder found: the move would leave it out.
   const unplaced = plan.libraries.filter((l) => l.status === "where_is_it" && libraryChoice(l, chosen).bring).length;
@@ -256,10 +261,7 @@ function Libraries({ plan }: { plan: Plan }) {
       ) : (
         <ul ref={list} className="flex max-w-[52rem] flex-col gap-3">
           {[...plan.libraries]
-            .sort((a, b) => {
-              const order = ["where_is_it", "check_this", "new", "already_here", "stays_behind"];
-              return order.indexOf(a.status) - order.indexOf(b.status);
-            })
+            .sort((a, b) => (order.get(a.section) ?? 5) - (order.get(b.section) ?? 5))
             .map((library) => (
               <LibraryCard key={library.section} library={library} chosen={chosen} tried={tried} />
             ))}
@@ -1199,7 +1201,7 @@ export function SumList({
 }) {
   return (
     <section aria-labelledby={id} className="flex max-w-[52rem] flex-col gap-3">
-      <h2 id={id} className="font-display text-subheading">
+      <h2 id={id} tabIndex={-1} className="font-display text-subheading">
         {title}
       </h2>
       <ul className={cx("flex flex-col gap-2.5", quiet && "text-ink-soft")}>

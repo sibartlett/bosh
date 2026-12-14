@@ -211,7 +211,11 @@ test("the code step says where to find the code, one way of running at a time", 
   const user = userEvent.setup();
   start("/setup");
   expect(await screen.findByRole("heading", { name: "Enter the setup code" })).toBeTruthy();
-  const where = screen.getByRole("region", { name: "Where to find the code" });
+  const summary = screen.getByText("Where to find the code");
+  const where = summary.closest("details")!;
+  expect(where.open).toBe(false);
+  await user.click(summary);
+  expect(where.open).toBe(true);
   expect(within(where).getByText("docker logs bosh")).toBeTruthy();
   expect(within(where).getByText("XXXX-XXXX-XXXX").tagName).toBe("MARK");
   expect(within(where).getByText(/Restarting the server makes a new code/)).toBeTruthy();
@@ -231,7 +235,7 @@ test("the code step says where to find the code, one way of running at a time", 
 test("outside Docker, the code step starts with the service's log", async () => {
   newServer();
   start("/setup");
-  const where = await screen.findByRole("region", { name: "Where to find the code" });
+  const where = (await screen.findByText("Where to find the code")).closest("details")!;
   expect((within(where).getByLabelText("Service") as HTMLInputElement).checked).toBe(true);
   expect(within(where).queryByText("docker logs bosh")).toBeNull();
 });
@@ -259,6 +263,7 @@ test("a wrong code is said beside the field", async () => {
   await user.type(await screen.findByLabelText("Setup code"), "ABCD-EFGH-JKLM");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByText(/That code doesn't match/)).toBeTruthy();
+  expect(screen.getByText("Where to find the code").closest("details")?.open).toBe(true);
   expect(screen.getByLabelText("Setup code").getAttribute("aria-invalid")).toBe("true");
 });
 
@@ -528,6 +533,9 @@ test("Playback: what was found, limits changed, and Finish setup arrives", async
   const { sent } = midway({ at: "playback", done: ["server"], skipped: ["libraries"] });
   const user = userEvent.setup();
   start("/setup/playback");
+  const limits = await screen.findByText(/Playback limits/);
+  expect(limits.closest("details")?.open).toBe(false);
+  await user.click(limits);
   const found = await screen.findByRole("region", { name: "What Bosh found" });
   expect(within(found).getByText("Intel Quick Sync")).toBeTruthy();
   expect(within(found).getByText("4 cores")).toBeTruthy();
@@ -554,6 +562,7 @@ test("all streams can't be fewer than the video conversions", async () => {
   const { sent } = midway({ at: "playback" });
   const user = userEvent.setup();
   start("/setup/playback");
+  await user.click(await screen.findByText(/Playback limits/));
   for (let i = 0; i < 5; i++) await user.click(await screen.findByRole("button", { name: "More: Video conversions" }));
   await user.click(screen.getByRole("button", { name: "Fewer: All streams" }));
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
@@ -795,6 +804,7 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
   docker = true;
   newServer();
   start("/setup");
+  await user.click(await screen.findByText("Where to find the code"));
   await user.click(await screen.findByRole("button", { name: "Copy" }));
   expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   expect(written).toEqual(["docker logs bosh"]);

@@ -87,6 +87,7 @@ function Record(props: {
   useEffect(() => () => onAsking(false), [onAsking]);
   const { mark } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
+  const elapsed = Math.floor((Date.now() - program.start) / 60000);
   const label = mark ? markWords(mark) : t("program.record");
   useEffect(() => {
     if (props.open) panel.current?.querySelector<HTMLElement>("button")?.focus();
@@ -187,7 +188,13 @@ function Record(props: {
                 <PIcon name="record" />
                 <span>
                   {recording.movie ? t("recPanel.thisMovie") : t("recPanel.thisProgram")}
-                  <small>{program.start <= Date.now() ? t("recPanel.fromNow") : t("recPanel.whenOn")}</small>
+                  <small>
+                    {elapsed > 0
+                      ? t("recPanel.missed", { count: elapsed })
+                      : elapsed === 0
+                        ? t("recPanel.fromNow")
+                        : t("recPanel.whenOn")}
+                  </small>
                 </span>
               </button>
               {!recording.movie && (

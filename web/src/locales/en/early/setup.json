@@ -13,7 +13,7 @@
       "hand": "Started by hand"
     },
     "codeTitle": "Enter the setup code",
-    "codeLede": "Bosh prints a setup code in its log when it starts. It proves you're the one running the server.",
+    "codeLede": "Use the code in the server log to confirm you run this server.",
     "codeLabel": "Setup code",
     "codeHint": "Dashes and capitals don't matter. You can paste the whole log line.",
     "continue": "Continue",
@@ -26,7 +26,7 @@
     "inLogFile": "In its log file, <log/> in the server's data folder.",
     "inTerminal": "In the terminal you started it from.",
     "lookFor": "Look for this line:",
-    "openLink": "Open the link in that line, or type its code below.",
+    "openLink": "Open the link in that line, or paste its code above.",
     "restartNewCode": "Restarting the server makes a new code, so use the newest line.",
     "rules": {
       "label": "Password rules",

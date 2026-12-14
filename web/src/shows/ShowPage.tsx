@@ -138,7 +138,22 @@ function Loaded({
   );
   const facts = [
     years(show),
-    count.seasons > 0 ? t("facts.seasons", { count: count.seasons }) : null,
+    count.seasons > 0 && shown !== null ? (
+      <button
+        type="button"
+        className="link-button"
+        aria-label={t("facts.jump", { seasons: t("facts.seasons", { count: count.seasons }) })}
+        onClick={() => {
+          const target = document.querySelector<HTMLElement>(
+            '.episodes [aria-selected="true"], .episodes:not(:has(.season-tabs)) .episodes-head h2',
+          );
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView?.({ block: "center" });
+        }}
+      >
+        {t("facts.seasons", { count: count.seasons })}
+      </button>
+    ) : null,
     show.original_title && show.original_title !== show.title ? show.original_title : null,
     admin && waiting ? t("work:namedFromFolder") : null,
   ].filter((fact) => fact != null);

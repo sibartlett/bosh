@@ -96,6 +96,8 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries/l1/scan": () => scanStatus(),
     ...routes,
   });
@@ -1732,6 +1734,35 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   const theirs = await screen.findByRole("link", { name: "Beast, 2026, waiting for its details" });
   expect(within(theirs).queryByText("Not matched")).toBeNull();
   expect(within(theirs).getByText("2026 · Waiting for its details")).toBeTruthy();
+});
+
+test("Search includes matching collections and only the profile's matching playlists", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({ status: 200, body: { titles: [], people: [] } }),
+    "GET /api/v1/libraries/l1/collections": (_, url) => ({
+      status: 200,
+      body: {
+        items:
+          url.searchParams.get("q") === "night" ? [{ id: "c1", title: "Late Night", library: "l1", count: 2 }] : [],
+      },
+    }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [
+          { id: "p1", title: "Film Night", count: 1, covers: [] },
+          { id: "p2", title: "Morning", count: 1, covers: [] },
+        ],
+      },
+    }),
+  });
+  start("/search?q=night");
+  expect((await screen.findByRole("link", { name: /Late Night/ })).getAttribute("href")).toBe("/collections/c1");
+  expect((await screen.findByRole("link", { name: /Film Night/ })).getAttribute("href")).toBe("/playlists/p1");
+  expect(screen.queryByText("Morning")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: /Playlists 1/ }));
+  await userEvent.click(screen.getByRole("link", { name: /Film Night/ }));
+  expect(at.state).toMatchObject({ searchFrom: "/search?q=night&kind=playlists" });
 });
 
 test("a result returns to its filtered search and restores focus", async () => {

@@ -25,6 +25,7 @@
     }
   },
   "facts": {
+    "jump": "{{seasons}}, jump to episodes",
     "seasons_one": "{{count, number}} season",
     "seasons_other": "{{count, number}} seasons"
   },

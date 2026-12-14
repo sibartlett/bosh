@@ -43,8 +43,11 @@ or one not in a folder on this server); a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles,
-people and box sets, with the recent searches (kept in the browser for now) and
-the libraries to browse; the event stream, for libraries changed, their
+people, box sets, collections and playlists, with the recent searches (kept in the browser for now) and
+the libraries to browse. Search adds the first page of matching collections
+from each accessible library and filters the current profile’s playlists by
+name. A failed lookup can be retried without hiding the other results.
+The event stream, for libraries changed, their
 works changed after a scan (`works_changed`: matched, their pictures
 fetched or refreshed in another language, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
@@ -1380,7 +1383,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     recordings' own answers: the guide, Recordings and the player's Record
     never read the accounts, so they never ask for administration's
     password.
-  - A conflict says which recordings need more connections than there
+  - Each conflict starts collapsed, with the time and the number of competing
+    recordings when known. Opening it shows which recordings need more connections than there
     are, which will be missed and why, and offers its fixes: another
     airing where the guide has one, raising a priority (for the rule's
     owner or an administrator), and for administrators adding a

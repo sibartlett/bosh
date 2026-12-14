@@ -782,7 +782,7 @@ export default function LivePlayer(props: {
               <ChannelLogo {...logo} className="lv-ptitle-logo" />
               <div>
                 <h2 id="lv-p-title">
-                  {programTitle ?? name}
+                  <span className="lv-program-title">{programTitle ?? name}</span>
                   <RecordingPill channel={view} program={now.now} />
                 </h2>
                 <p>

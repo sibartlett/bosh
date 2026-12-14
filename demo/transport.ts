@@ -474,7 +474,12 @@ export function createTransport(
       if (library) {
         const id = library[1]!;
         if (library[2] === "home") return json(data.home(id));
-        if (library[2] === "collections") return json({ items: id === movies.id ? [collection] : [] });
+        if (library[2] === "collections") {
+          const query = url.searchParams.get("q")?.trim().toLowerCase() ?? "";
+          return json({
+            items: id === movies.id && collection.title.toLowerCase().includes(query) ? [collection] : [],
+          });
+        }
         if (library[2] === "box-sets") return json({ items: [], total: 0 });
         const ids = id === movies.id ? data.movieIds : data.top.filter((work) => work === showId);
         if (library[2] === "genres") {

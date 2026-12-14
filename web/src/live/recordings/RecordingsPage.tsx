@@ -233,7 +233,7 @@ function byDay(items: readonly Recording[]): [number, Recording[]][] {
 function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | null }) {
   const { t } = useTranslation("live");
   const { query, context } = props;
-  // The conflict opened on a phone (where each is one row until opened), and
+  // The conflict opened (where each is one row until opened), and
   // the one to show when its airing's "See above" is pressed.
   const [opened, setOpened] = useState<string | null>(null);
   const [shown, setShown] = useState<{ id: string } | null>(null);
@@ -513,7 +513,6 @@ function ClashCard(props: {
       className={props.open ? "lv-clash is-open" : "lv-clash"}
       aria-labelledby={`lv-clash-${missed.id}`}
     >
-      {/* On a phone, one row until it's opened. */}
       <button
         type="button"
         className="lv-clash-sum"
@@ -524,6 +523,9 @@ function ClashCard(props: {
         <Icon name="alert" className="lv-icon" />
         <span className="lv-grow">
           {t("rec.clashSummary", { title: missed.title, count: (rule && higher ? 1 : 0) + (rule ? 2 : 0) })}
+          <small>
+            {upFirst(whenWords(missed.start))} · {rows.length > 1 ? t("rec.overlap", { count: rows.length }) : reason}
+          </small>
         </span>
         <Icon name={props.open ? "up" : "down"} className="lv-icon" />
       </button>

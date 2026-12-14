@@ -75,7 +75,19 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
  * sits level with focus.
  */
 function nearest(from: Element, key: string): HTMLElement | null {
-  for (const set of reachable(from, key, candidates(from))) {
+  const all = candidates(from).filter((el) => !el.closest(".rail-head"));
+  const row = from.closest(".poster-row");
+  if (row && from.matches(".entry,.resume-card") && (key === "ArrowLeft" || key === "ArrowRight")) {
+    const next = closest(
+      from,
+      key,
+      all.filter((el) => row.contains(el) && el.matches(".entry,.resume-card")),
+    );
+    if (next || key === "ArrowRight") return next;
+    const rail = all.filter((el) => part(el) === "rail");
+    return rail.find((el) => el.hasAttribute("aria-current")) ?? closest(from, key, rail);
+  }
+  for (const set of reachable(from, key, all)) {
     const found = closest(from, key, set);
     // Enter the guide at its roving tab stop (Now or the selected program).
     if (key === "ArrowDown" && found?.closest(".lv-guide") && !from.closest(".lv-guide")) {
@@ -271,7 +283,7 @@ function focusFirst(tries = 0, waited = 0) {
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = document.querySelector<HTMLElement>(
-    "main .library-sections [aria-current], main .recent-list a, main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue .resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
+    "main #mv-comes, main .library-sections [aria-current], main .recent-list a, main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue .resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
   );
   // What's loading (not a list's next page, under it).
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
@@ -294,8 +306,18 @@ function focusFirst(tries = 0, waited = 0) {
   const to = first ?? candidates(null).find((el) => el.closest("main"));
   to?.focus({ preventScroll: true });
   // Play may sit below a tall title: brought into sight from the top.
-  if (to && to === first && window.scrollY === 0 && document.activeElement === to)
-    to.scrollIntoView?.({ block: "nearest" });
+  if (to && to === first && window.scrollY === 0) {
+    const reveal = () => {
+      if (document.activeElement === to)
+        (to.closest(".sheet-actions") ?? to).scrollIntoView?.({
+          block: "nearest",
+          inline: "nearest",
+          behavior: "instant",
+        });
+    };
+    reveal();
+    if (to.closest(".sheet-actions")) void document.fonts?.ready.then(reveal);
+  }
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);

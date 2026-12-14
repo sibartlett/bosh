@@ -14,7 +14,9 @@
     "episodes": "Episodes",
     "people": "People",
     "all": "All",
-    "boxSets": "Box sets"
+    "boxSets": "Box sets",
+    "collections": "Collections",
+    "playlists": "Playlists"
   },
   "matches_one": "{{shown}} match",
   "matches_other": "{{shown}} matches",

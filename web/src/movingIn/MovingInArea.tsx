@@ -136,7 +136,7 @@ function Intro({ flash }: { flash: ReactNode }) {
   const choosing = sign.data?.signed_in && sign.data.server;
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="moving-in" line={false} />
+      <AreaHead area="moving-in" title={t("intro.title")} />
       {flash}
       {choosing && (
         <Notice
@@ -153,34 +153,15 @@ function Intro({ flash }: { flash: ReactNode }) {
           {t("intro.choosingLine")}
         </Notice>
       )}
-      <section aria-labelledby="mv-intro" className="flex max-w-[52rem] flex-col gap-4">
-        <h2 id="mv-intro" className="font-display text-subheading">
-          {t("intro.title")}
-        </h2>
+      <div className="flex max-w-[52rem] flex-col gap-4">
         <p className="max-w-[44rem] text-base text-ink-soft">{t("intro.line")}</p>
-        <ol className="grid gap-3 wide:grid-cols-3">
-          {(["signIn", "check", "move"] as const).map((step, n) => (
-            <li key={step} className="flex gap-3 rounded-md bg-sunken p-4">
-              <span
-                className="grid size-7 shrink-0 place-items-center rounded-full border border-line-control text-sm font-semibold tabular-nums"
-                aria-hidden="true"
-              >
-                {n + 1}
-              </span>
-              <div className="flex flex-col gap-1">
-                <strong className="font-semibold">{t(`intro.how.${step}.title`)}</strong>
-                <p className="text-sm text-ink-soft">{t(`intro.how.${step}.line`)}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
         <div className="flex flex-wrap items-center gap-3">
           <SignInButton after="plan" />
           <Link className={buttonClass("quiet")} to={`${area}/connect/token`}>
             {t("intro.useToken")}
           </Link>
         </div>
-      </section>
+      </div>
       <section
         aria-label={t("intro.listsLabel")}
         className="grid max-w-[52rem] gap-6 border-t border-line pt-6 wide:grid-cols-2"

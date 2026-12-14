@@ -64,7 +64,15 @@ export function worksWord(libraryKind: string | undefined, n: number): string {
  * A collection as a poster: its cover, its name and how many, and its ⋯.
  * Administrators also read what keeps it ("Smart · 12 films").
  */
-export function CollectionCard({ collection, libraryKind }: { collection: Collection; libraryKind?: string }) {
+export function CollectionCard({
+  collection,
+  libraryKind,
+  searchFrom,
+}: {
+  collection: Collection;
+  libraryKind?: string;
+  searchFrom?: string;
+}) {
   const { t } = useTranslation("collections");
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const made = madeKind(collection);
@@ -75,6 +83,7 @@ export function CollectionCard({ collection, libraryKind }: { collection: Collec
     <Link
       className="entry"
       to={`/collections/${collection.id}`}
+      state={searchFrom ? { searchFrom } : null}
       aria-label={t("card.label", { title: collection.title, line })}
       {...handlers}
     >

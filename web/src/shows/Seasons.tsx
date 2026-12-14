@@ -50,12 +50,13 @@ export function Episodes({
 }) {
   const { t } = useTranslation("shows");
   const navigate = useNavigate();
+  const { state } = useLocation();
   const heading = useId();
   const ids = useId();
   const tabs = useRef<HTMLDivElement>(null);
   const seasons = show.seasons;
   const choose = (number: number, focus = false) => {
-    navigate(episodePath(show.id, number), { replace: true });
+    navigate(episodePath(show.id, number), { replace: true, state });
     if (focus) requestAnimationFrame(() => document.getElementById(`${ids}-tab-${number}`)?.focus());
   };
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -85,7 +86,9 @@ export function Episodes({
   return (
     <section className="episodes" aria-labelledby={heading}>
       <div className="episodes-head">
-        <h2 id={heading}>{t("episodes.title")}</h2>
+        <h2 id={heading} tabIndex={-1}>
+          {t("episodes.title")}
+        </h2>
       </div>
       {seasons.length > 1 ? (
         <div className="season-tabs" role="tablist" aria-label={t("episodes.seasons")} ref={tabs} onKeyDown={move}>
@@ -138,6 +141,7 @@ function Season({
   const { t } = useTranslation("shows");
   const client = useQueryClient();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const season = useQuery(seasonQuery(show.id, number));
   const [said, setSaid] = useState<Note | null>(null);
   const [busy, setBusy] = useState(false);
@@ -213,9 +217,7 @@ function Season({
     // Only a change of address runs the effect that reads this.
     if (to === episode) return;
     toggled.current = true;
-    navigate(episodePath(show.id, number, to), {
-      replace: true,
-    });
+    navigate(episodePath(show.id, number, to), { state, replace: true });
   };
   return (
     <>

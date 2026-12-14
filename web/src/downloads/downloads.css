@@ -1341,11 +1341,35 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 
 .dl-storage summary {
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin-block: -8px;
+  list-style: none;
+}
+.dl-storage summary::-webkit-details-marker {
+  display: none;
+}
+.dl-storage summary strong {
   overflow-wrap: anywhere;
 }
-.dl-storage summary bdi {
-  margin-inline: 8px;
-  color: var(--color-ink-soft);
+.dl-storage summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.dl-storage[open] summary::after {
+  transform: rotate(225deg);
+}
+.dl-storage .dl-free-here {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  font-size: var(--text-sm);
 }
 .dl-storage[open] summary {
   margin-bottom: 12px;
@@ -1353,5 +1377,11 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
 @media (hover: hover) and (pointer: fine) {
   .dl-row:not(:hover, :focus-within) .dl-x {
     opacity: 0;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  a.dl-main .play-mark {
+    opacity: 1;
   }
 }

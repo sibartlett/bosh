@@ -53,23 +53,9 @@
     "anotherAccount": "Sign in with another Plex account"
   },
   "intro": {
-    "title": "Bring your Plex server over",
-    "line": "Bosh copies what's on your Plex server: libraries, people, what everyone watched, collections and playlists. Plex keeps working as it was, so you can go on using it while you settle in.",
-    "how": {
-      "signIn": {
-        "title": "Sign in with Plex",
-        "line": "Bosh asks Plex what it has. Your Plex token is never stored."
-      },
-      "check": {
-        "title": "Check what's coming",
-        "line": "See each library and person, and choose what each becomes here."
-      },
-      "move": {
-        "title": "Move in",
-        "line": "A backup comes first, so you can undo the whole move."
-      }
-    },
-    "useToken": "Use an address and token",
+    "title": "Move from Plex",
+    "line": "Sign in as the server owner to review what to bring over without changing Plex.",
+    "useToken": "Use a server address and token instead",
     "listsLabel": "What comes over and what stays behind",
     "comes": {
       "title": "Comes over",

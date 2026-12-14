@@ -895,7 +895,10 @@ function Storage(props: {
   return (
     <details className="dl-storage" open={low}>
       <summary>
-        <strong>{t("storage.title")}</strong> <bdi>{device}</bdi>{" "}
+        <span className="sr-only">{t("storage.title")}</span>
+        <strong>
+          <bdi>{device}</bdi>
+        </strong>
         {free !== null && (
           <span className={cx("dl-free-here", low && "is-low")}>{t("storage.free", { free: bytesWords(free) })}</span>
         )}

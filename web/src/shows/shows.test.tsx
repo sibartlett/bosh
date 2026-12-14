@@ -193,7 +193,8 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
 
   expect(await screen.findByRole("heading", { level: 1, name: "Slow Horses" })).toBeTruthy();
   expect(screen.getByText("2022–2025")).toBeTruthy();
-  expect(screen.getByText("2 seasons")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "2 seasons, jump to episodes" }));
+  expect(document.activeElement === screen.getByRole("tab", { name: "Season 1" })).toBe(true);
   expect(screen.getByLabelText("Rated TV-MA")).toBeTruthy();
   // Play names the episode; its title and the time left hang under it.
   expect(await screen.findByRole("button", { name: "Resume S1 E2" })).toBeTruthy();

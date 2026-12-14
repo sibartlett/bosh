@@ -1,9 +1,9 @@
 // Search (specs/web.md#search, DESIGN.md#the-shell): what the words in the
 // top bar find as they're typed, best first, the posters leading; with
 // nothing typed, the recent searches and the libraries to browse. Titles,
-// then people credited in them, then box sets; channels and collections
+// then people credited in them, then box sets; collections and playlists
 // join them, each under its own heading.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -12,6 +12,9 @@ import { caseless } from "./caseless";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, Picture, PosterCard } from "./browse";
+import { PlaylistRows } from "./collections/Playlists";
+import { CollectionCard } from "./collections/covers";
+import { libraryCollectionsPage, playlistsQuery } from "./collections/data";
 import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
 import { knownAs, Portrait } from "./person";
@@ -88,6 +91,19 @@ export function SearchPage({ me }: { me: Me }) {
     enabled: query !== "",
   });
 
+  // Share the library filters and the current profile's playlist cache.
+  const enabled = query !== "" && typed === query;
+  const libraries = useQuery({ ...librariesQuery, enabled });
+  const lists = useQuery({ ...playlistsQuery, enabled, retry: false });
+  const pages = useQueries({
+    queries: enabled
+      ? (libraries.data?.items ?? []).map((library) => ({
+          queryKey: ["collections", "library", library.id, "search", query],
+          queryFn: () => libraryCollectionsPage(library.id, "title", query, ""),
+          retry: false,
+        }))
+      : [],
+  });
   if (typed === "") return <Start recent={recent} />;
   if (found.error && !found.data) return <Problem error={found.error} retry={() => void found.refetch()} />;
   if (!found.data || query !== typed) {
@@ -103,7 +119,19 @@ export function SearchPage({ me }: { me: Me }) {
   const episodes = found.data.titles.filter((work) => work.kind === "episode" && work.show);
   const { people } = found.data;
   const boxSets = found.data.box_sets ?? [];
-  const total = titles.length + episodes.length + people.length + boxSets.length;
+  const collections = pages.flatMap((page) => page.data?.items ?? []);
+  const playlists = (lists.data?.items ?? []).filter((item) => caseless(item.title).includes(caseless(query)));
+  const total =
+    titles.length + episodes.length + people.length + boxSets.length + collections.length + playlists.length;
+  const extras = [lists, libraries, ...pages];
+  if (!total && extras.some((result) => result.isPending))
+    return (
+      <div className="search" aria-busy="true">
+        <GridSkeleton count={6} />
+      </div>
+    );
+  const problem = extras.find((result) => result.error);
+  if (!total && problem?.error) return <Problem error={problem.error} retry={() => void problem.refetch()} />;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = (
     <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />
@@ -143,6 +171,8 @@ export function SearchPage({ me }: { me: Me }) {
       ["episodes", t("kinds.episodes"), episodes.length],
       ["people", t("kinds.people"), people.length],
       ["box-sets", t("kinds.boxSets"), boxSets.length],
+      ["collections", t("kinds.collections"), collections.length],
+      ["playlists", t("kinds.playlists"), playlists.length],
     ] as const
   ).filter(([, , n]) => n > 0);
   const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
@@ -269,6 +299,29 @@ export function SearchPage({ me }: { me: Me }) {
           </ul>
         </section>
       )}
+      {shows("collections") && collections.length > 0 && (
+        <section className="search-kind" aria-label={t("kinds.collections")}>
+          <h2>{t("kinds.collections")}</h2>
+          <ul className="poster-grid" role="list">
+            {collections.map((collection) => (
+              <li key={collection.id} onClickCapture={() => recent.keep(query)}>
+                <CollectionCard
+                  collection={collection}
+                  libraryKind={libraries.data?.items.find((l) => l.id === collection.library)?.kind}
+                  searchFrom={searchFrom}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {shows("playlists") && playlists.length > 0 && (
+        <section className="search-kind" aria-label={t("kinds.playlists")}>
+          <h2>{t("kinds.playlists")}</h2>
+          <PlaylistRows items={playlists} searchFrom={searchFrom} onSelect={() => recent.keep(query)} />
+        </section>
+      )}
+      {problem?.error && <Stale error={problem.error} retry={() => void problem.refetch()} />}
     </div>
   );
 }

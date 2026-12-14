@@ -347,6 +347,10 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   );
   start("/live/recordings");
   const clash = await screen.findByRole("region", { name: /The Night Desk will be missed/ });
+  const summary = within(clash).getByRole("button", { name: /The Night Desk will be missed/ });
+  expect(summary.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(summary);
+  expect(summary.getAttribute("aria-expanded")).toBe("true");
   expect(within(clash).getByText("Another recording")).toBeTruthy();
   expect(within(clash).getByText(/Another profile’s recording/)).toBeTruthy();
   expect(within(clash).getByText(/Another recording took the connection it needed/)).toBeTruthy();

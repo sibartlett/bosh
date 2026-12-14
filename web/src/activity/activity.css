@@ -482,11 +482,6 @@
 .act-head h1:focus {
   outline: none;
 }
-.act-head .area-line {
-  margin-top: 6px;
-  color: var(--color-muted);
-  font-size: var(--text-base);
-}
 .act-tabs {
   margin-bottom: 24px;
 }

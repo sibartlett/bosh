@@ -422,7 +422,6 @@
 /* A conflict comes first: what will be missed, why, and the ways to fix it */
 .lv-clash {
   margin-bottom: 28px;
-  padding: 16px 18px 18px;
   border-radius: var(--radius-lg);
   background: var(--color-caution-soft);
 }
@@ -433,9 +432,39 @@
   outline: 2px solid var(--color-focus, currentColor);
   outline-offset: 2px;
 }
-/* On a phone, a conflict is one row until it's opened. */
+.lv-clash {
+  padding: 6px 14px;
+}
+.lv-clash.is-open {
+  padding-bottom: 16px;
+}
 .lv-clash-sum {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  gap: 10px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: 600 var(--text-sm)/1.35 var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+.lv-clash-sum > .lv-icon:first-child {
+  color: var(--color-caution);
+}
+.lv-clash:not(.is-open) .lv-clash-body {
   display: none;
+}
+.lv-clash-body .lv-clash-head > .lv-icon {
+  display: none;
+}
+.lv-clash-sum small {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
 }
 .lv-see-above {
   padding: 0;
@@ -626,35 +655,6 @@
 }
 
 @media (max-width: 680px) {
-  .lv-clash {
-    padding: 6px 14px;
-  }
-  .lv-clash.is-open {
-    padding-bottom: 16px;
-  }
-  .lv-clash-sum {
-    display: flex;
-    width: 100%;
-    min-height: 44px;
-    gap: 10px;
-    align-items: center;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--color-ink);
-    font: 600 var(--text-sm)/1.35 var(--font-sans);
-    text-align: start;
-    cursor: pointer;
-  }
-  .lv-clash-sum > .lv-icon:first-child {
-    color: var(--color-caution);
-  }
-  .lv-clash:not(.is-open) .lv-clash-body {
-    display: none;
-  }
-  .lv-clash-body .lv-clash-head > .lv-icon {
-    display: none;
-  }
   .lv-srow {
     grid-template-columns: 64px minmax(0, 1fr);
     row-gap: 6px;

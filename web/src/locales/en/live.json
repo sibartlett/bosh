@@ -1164,6 +1164,8 @@
     "stopYes": "Stop recording",
     "stopping": "Stopping…",
     "stopLine": "What it’s recorded so far is deleted, and it isn’t recorded again.",
+    "overlap_one": "One recording",
+    "overlap_other": "{{count, number}} recordings competing for connections",
     "clashTitle_one": "{{when}}: {{title}} will be missed",
     "clashTitle_other": "{{when}}: {{count, number}} recordings, and {{title}} will be missed",
     "clashSummary_zero": "{{title}} will be missed",
@@ -1226,6 +1228,8 @@
   "recPanel": {
     "thisProgram": "This program",
     "thisMovie": "This movie",
+    "missed_one": "Record the rest. The first minute won’t be saved.",
+    "missed_other": "Record the rest. The first {{count, number}} minutes won’t be saved.",
     "fromNow": "From now: what aired is in the pause buffer only",
     "whenOn": "When it airs",
     "theSeries": "The series",
