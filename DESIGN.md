@@ -688,7 +688,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   work's page doesn't open the cast menu. While the device Play goes to
   is already playing this title (the same episode), Play is its pause:
   "Pause on Kitchen TV" with the pause mark, then "Continue on Kitchen
-  TV"; it never starts it over, which is From the start's, in the ▾. The server casts, not the
+  TV". To restart, choose From the start. The server casts, not the
   browser: each cast is its own session on its device, so two films can
   play on two TVs at once. The top bar's cast menu, **Casting**, opens on
   **Now playing** when anything casts, then **Play and Resume go to**, which sets
@@ -703,8 +703,9 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   button is `tint-soft` with its icon in `primary-strong` and, from
   900px, the device's name beside it ("Kitchen TV"); its name says so to
   screen readers ("Casting and remote control, Play goes to Kitchen
-  TV"). The cast icon carries an `accent` dot while anything casts. A Live TV channel in Now playing has its logo, Live, channel up and down and Stop, and Open the remote where a film's queue line goes ([Live TV → Casting a channel](#live-tv)). On a TV's browser there's no ▾ and no cast
-  menu. More holds Mark as watched or unwatched (for a show, Mark all as
+  TV"). The cast icon carries an `accent` dot while anything casts. A Live TV channel in Now playing has its logo, Live, channel up and down and Stop, and Open the remote where a film's queue line goes ([Live TV → Casting a channel](#live-tv)). TV layout keeps
+  the cast menu and shows Play’s ▾ when another playback option is available.
+  More holds Mark as watched or unwatched (for a show, Mark all as
   watched or unwatched: its aired episodes here at once) and, for a show, Follow or Stop following (a bell,
   "An alert when new episodes arrive"), said under the actions with
   **Undo**. A followed show says so after its facts: a bell and
