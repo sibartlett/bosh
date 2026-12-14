@@ -502,7 +502,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); casting follows the available destinations on every layout, including TV (From the start is a separate button); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv)) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
@@ -588,7 +588,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   (`?fresh=1#home` in the mockup). The tallest slide sets the height
   for the whole carousel at the current width and text size. The copy
   sits at the bottom so **Details** and the shelf below stay in place
-  as the person swipes or uses the arrows.
+  as the person swipes or uses the arrows. The compact carousel and its loading
+  placeholder reserve three title lines on phones and two on larger screens.
 - A work's banner uses a 2.7:1 crop on desktop and 16:9 on phones. On
   desktop the banner and detail sheet share a width of at most 1120px,
   narrowed on short windows so the banner takes at most 40% of their
@@ -633,7 +634,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   E4", "on Kitchen TV" added while Play goes there), never the time
   left. The place hangs from it, no wider than the button (▾
   included): a film's bar and "42 min left" on one line; a show's bar
-  alone, with the episode and time beneath; on a TV, where Play has no ▾,
+  alone, with the episode and time beneath; on a TV,
   the bar and the time beneath; the same on the hero. Its fill follows the
   surface: `spring-soft` on art, `primary` on paper.
   The filled button is split: its ▾ (a hairline apart, "More ways to
@@ -646,8 +647,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   ("Play and Resume go to **This browser**", and **Change**, which opens
   Casting from its own button in the top bar, focus on the chosen
   device). Choosing one plays this title there at once and
-  changes nothing else. On a TV, which has no ▾, From the start is a
-  quiet button of its own after Play.
+  changes nothing else. On a TV, From the start is a quiet button of its own after Play.
+  Show ▾ there when a remote destination or a local download offers another way to play.
   **A download kept here** (`?state=offline#title/film-1538251548`, with
   Heat downloaded to this device in the mockup's Downloads; States →
   Away from home for away): while Bosh can't be reached, and away from
@@ -4064,8 +4065,9 @@ the device plays from live with no pause or seek. The mock's **Live TV
   the dialog's ▾ opens as a sheet; the device's name leaves the remote's
   cast button (it's in the middle already) and the guide's channel cell
   keeps only the cast icon (its name still says the device).
-- **A TV's browser** has no casting: no cast button in the player, no ▾
-  on Watch, and Watch always plays there.
+- **TV layout** keeps the same casting choices. Show Watch’s ▾ and the
+  live player’s cast button when a reachable device can play a channel.
+  With no compatible destination selected, Watch plays here.
 - **Said to screen readers**: moving ("Seven is starting on Kitchen TV.
   This player is its remote now."), playing, changing channel, stopping
   ("Stopped Seven on Kitchen TV."), and a card's reason, as an alert.

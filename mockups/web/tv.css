@@ -112,8 +112,11 @@ html.tv {
   .tv .rail {
     z-index: 6;
     width: 88px;
+    height: calc(100dvh / var(--tv-zoom, 1));
     padding-inline: 14px;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
     transition:
       width 0.2s ease-out,
       box-shadow 0.2s ease-out;
@@ -201,9 +204,8 @@ html.tv {
   }
 }
 
-/* On a TV, things play on the TV: no casting menu, and no ▾ on Play. */
-html.tv .device-trigger,
-html.tv .split-play .play-where {
+/* Keep the menu when there is another way to play. */
+html.tv .split-play:not([data-alternatives]) .play-where {
   display: none;
 }
 :is(.tv, .pad) .sheet-actions {
@@ -213,7 +215,7 @@ html.tv .split-play .play-where {
 html.tv .sheet-actions .tv-start {
   display: inline-flex;
 }
-html.tv .split-play .action:first-child {
+html.tv .split-play:not([data-alternatives]) .action:first-child {
   border-radius: var(--radius-full);
 }
 /* Play alone is narrower, so its place stacks: the bar at its width, the time beneath. */

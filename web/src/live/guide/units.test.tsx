@@ -4,7 +4,15 @@ import { render } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { ChannelLogo } from "../logo";
 import type { ProgramView } from "../watch";
-import { unitsOf } from "./Guide";
+import { clockCenter, unitsOf } from "./Guide";
+
+test("the guide clock stays clear of the channel column and disappears outside the visible hours", () => {
+  expect(clockCenter(100, 100, 400, 60)).toBe(130);
+  expect(clockCenter(200, 100, 400, 60)).toBe(200);
+  expect(clockCenter(399, 100, 400, 60)).toBe(370);
+  expect(clockCenter(99, 100, 400, 60)).toBeNull();
+  expect(clockCenter(401, 100, 400, 60)).toBeNull();
+});
 
 const MIN = 60_000;
 const p = (start: number, minutes: number, title = `At ${start}`): ProgramView => ({

@@ -879,8 +879,8 @@ What it shows and in what order comes with the work from the server:
   the cast button sends Play to a device ("Resume on Kitchen TV"), and
   its ▾ holds the other ways to play it: from the start, and just this
   time here or on a device from the cast list, without changing where
-  Play goes ([Casting](#casting-and-remote-control)). A TV's browser has
-  no ▾, so from the start is a button of its own there. While the title plays
+  Play goes ([Casting](#casting-and-remote-control)). TV layout gives From the start its own button and keeps ▾
+  for a chosen remote destination or a download. While the title plays
   on a device, the page says so under Play, with Stop, and while that's
   the device Play goes to, Play pauses and continues it there rather
   than starting it again; for a
@@ -1368,7 +1368,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   channel under Now playing with channel up and down and Stop. A cast
   refused for no free connection shows the player's card for that
   device, whose Take over takes the connection and casts again; a cast
-  that stops says why. A TV's browser doesn't cast.
+  that stops says why. Show channel casting controls when the server lists a reachable
+  Google Cast or AirPlay device, including in TV layout.
 - **Recording**: from a program, record this or the series, with padding
   and how many to keep; the recordings list; rules, their conflicts by
   priority, and what's coming; recorded programs play from their work's
@@ -1478,8 +1479,8 @@ the device name and playback protocol.
   own ([casting.md](casting.md#the-cast-session)), so several devices
   can play different things at once. While Play goes to a device, the
   cast button names it; a Play button's ▾ says where Play goes, with
-  Change, which opens the cast button's list. A TV's browser has no cast
-  button.
+  Change, which opens the cast button's list. The menu stays available for discovery and remote control in TV layout.
+  Changing layout never changes where Play goes.
 - **AirPlay PIN**: when a device wants one, the web client asks the server
   to have it shown and takes the code
   ([casting.md](casting.md#airplay-pairing)).

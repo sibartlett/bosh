@@ -59,8 +59,8 @@
   "libraries": {
     "titleSome": "Your libraries",
     "titleNone": "Add a library",
-    "ledeSome": "Bosh starts reading these as soon as they're added. You can add more now, or later in Settings.",
-    "ledeNone": "A library is a kind of media and the folders it's in. Start with one: you can add more now, or later in Settings.",
+    "ledeSome": "Bosh starts scanning each library as soon as you add it.",
+    "ledeNone": "Choose the folders Bosh should scan for this library.",
     "added": "Libraries added",
     "emptyHome": "Home stays empty until you add a library in Settings.",
     "continue": "Continue",

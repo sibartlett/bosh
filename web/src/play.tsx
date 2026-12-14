@@ -271,7 +271,7 @@ export function PlayButton(props: {
   const label = downloaded ? t("play.verbDownloaded", { verb }) : where ? t("play.verbOn", { verb, where }) : verb;
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
-      <span className="split-play">
+      <span className="split-play" data-alternatives={where || kept ? "" : undefined}>
         <button
           type="button"
           className="action"
@@ -390,9 +390,8 @@ function OtherWay(props: { kept: Kept; downloaded: boolean; verb: string; onChoo
 }
 
 /**
- * From the start as a quiet button of its own, after Play: a TV's
- * browser, where Play has no ▾ (DESIGN.md#hero-and-banner). Drawn only
- * there (shell/tv.css).
+ * TV layout gives From the start its own button after Play
+ * (DESIGN.md#hero-and-banner, shell/tv.css).
  */
 export function FromTheStart(props: {
   work: string;

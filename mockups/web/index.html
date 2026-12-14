@@ -715,6 +715,12 @@
       width: 38px;
       height: 38px;
     }
+    @media (pointer: coarse) {
+      .toolbar :is(.catalog-search input, .device-trigger, .profile) {
+        min-height: 44px;
+        min-width: 44px;
+      }
+    }
     .device-trigger {
       display: grid;
       place-items: center;
@@ -3067,7 +3073,20 @@
       font-size: var(--text-heading);
     }
     .home-continue:has(.resume-item) + .home-feature .feature-hero {
+      --arrival-lines: 2;
       min-height: clamp(230px, 19vw, 300px);
+    }
+    .home-continue:has(.resume-item) + .home-feature .feature-hero::before {
+      content: "";
+      grid-area: 1 / 1;
+      font-size: clamp(36px, 4vw, 64px);
+      line-height: 1.04;
+      height: calc(var(--arrival-lines) * 1lh + 167px + 1.5 * var(--text-sm));
+    }
+    @media (max-width: 680px) {
+      .home-continue:has(.resume-item) + .home-feature .feature-hero {
+        --arrival-lines: 3;
+      }
     }
     .home-continue:has(.resume-item) + .home-feature .hero-copy {
       padding-block: 62px 22px;
@@ -6379,11 +6398,19 @@
         devicePicker.style.cssText = "";
         return;
       }
-      const anchor = deviceAnchor.getBoundingClientRect();
+      // The TV layout zooms the page, including the popover.
+      const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const rect = deviceAnchor.getBoundingClientRect();
+      const anchor = {
+        top: rect.top / zoom,
+        bottom: rect.bottom / zoom,
+        left: rect.left / zoom,
+        right: rect.right / zoom,
+      };
       const gap = 8,
         edge = 12;
-      const height = document.documentElement.clientHeight,
-        width = document.documentElement.clientWidth;
+      const height = document.documentElement.clientHeight / zoom,
+        width = document.documentElement.clientWidth / zoom;
       const above = anchor.top - gap - edge,
         below = height - anchor.bottom - gap - edge;
       const openAbove = below < devicePicker.scrollHeight + 2 && above > below;
@@ -8248,8 +8275,7 @@
     // then on every Play and Resume says so and plays there. A work's main button
     // is split: its ▾ chooses where for this one title (here, or a device).
     const castIcon = "M3 9V5h18v14h-7M3 13a8 8 0 0 1 8 8M3 17a4 4 0 0 1 4 4M3 21h.1";
-    const playsOn = () =>
-      selectedDevice === null || document.documentElement.classList.contains("tv") ? null : devices[selectedDevice][0];
+    const playsOn = () => (selectedDevice === null ? null : devices[selectedDevice][0]);
     // Play and its place, as one: the place no wider than the button.
     const playGroup = (play, place) => (place ? `<div class="play-group">${play}${place}</div>` : play);
     function splitPlay(spec, label, name = "") {
@@ -8291,6 +8317,7 @@
       const where = view.querySelector(".play-where"),
         menu = document.getElementById("play-where");
       if (!where || !menu) return;
+      where.parentElement.toggleAttribute("data-alternatives", !!on || !!keptHere(where.dataset.spec));
       const verb = where.dataset.verb,
         symbols = { TV: tvIcon, Computer: "M4 4h16v12H4z M4 16l-2 4h20l-2-4" };
       const playing = (i) =>
@@ -8350,7 +8377,7 @@
     // play on. The work's page says so under its Play; elsewhere the cast menu
     // opens on what's now playing.
     function castPlay(spec, device = selectedDevice, open = true) {
-      if (device === null || document.documentElement.classList.contains("tv")) return false;
+      if (device === null) return false;
       const title = titleOf(spec);
       casts.delete(device);
       casts.set(device, { title, spec, paused: false });

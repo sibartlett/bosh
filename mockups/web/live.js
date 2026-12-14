@@ -1865,7 +1865,19 @@
     const target = S.day === 0 ? nowLeft() : (18 * 60 - FROM) * PPM();
     sc.scrollLeft = keepX ?? target;
     // A section's heading spans what's in view, not the whole day.
-    const fit = () => g.style.setProperty("--scw", sc.clientWidth + "px");
+    const flag = g.querySelector(".lv-now-flag");
+    const placeClock = () => {
+      if (!flag) return;
+      const left = sc.scrollLeft,
+        right = left + sc.clientWidth - flag.parentElement.offsetLeft;
+      const half = flag.offsetWidth / 2;
+      flag.style.visibility = nowX < left || nowX > right ? "hidden" : "";
+      flag.style.left = Math.max(left + half, Math.min(right - half, nowX)) + "px";
+    };
+    const fit = () => {
+      g.style.setProperty("--scw", sc.clientWidth + "px");
+      placeClock();
+    };
     fit();
     new ResizeObserver(fit).observe(sc);
     // A long list draws its window: measured once, so phones' and TVs' row heights count.
@@ -1897,7 +1909,10 @@
       "scroll",
       () => {
         cancelAnimationFrame(raf);
-        raf = requestAnimationFrame(() => fillWindow());
+        raf = requestAnimationFrame(() => {
+          placeClock();
+          fillWindow();
+        });
       },
       { passive: true },
     );
@@ -2464,10 +2479,10 @@
     const sample = (parts.find((x) => x?.startsWith("state-")) || "").slice(6);
     // Where it plays: a device the address names (Watch on, just this time), else the
     // device already playing this channel for this profile (its remote opens), else
-    // where Play goes. "here" is this browser, just this time. A TV's browser never casts.
+    // where Play goes. "here" is this browser, just this time.
     const onArg = parts.find((x) => /^on-\d+$/.test(x || ""));
-    let to = isTV() || parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
-    if (to !== null && !devices[to]) to = null;
+    let to = parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
+    if (to !== null && (!devices[to] || ownPlayer(to))) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
     if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && !LP.state) to = null;
     if ((sample && !sample.startsWith("cast-")) || sample.startsWith("cast-panel")) to = null;
@@ -2725,7 +2740,7 @@
   }
   // Where Play (and Watch) go: a device, or null for this browser.
   function playsTo() {
-    return isTV() ? null : selectedDevice;
+    return selectedDevice !== null && ownPlayer(selectedDevice) ? null : selectedDevice;
   }
   // Another channel from the player stays where this one plays: on the remote's device, or here (even while Play goes to a device).
   function staySuffix() {
@@ -2785,18 +2800,17 @@
     if (on !== null)
       return `<a class="lv-btn primary" href="#live/watch/${c.id}" data-lv-go>${icon("cast")}Open ${esc(devName(on))}’s remote</a>`;
     const main = `<a class="lv-btn primary" href="#live/watch/${c.id}${to !== null ? "/on-" + to : ""}" data-lv-go>${icon(to !== null ? "cast" : "play")}Watch${to !== null ? ` on ${esc(devName(to))}` : ""}</a>`;
-    if (isTV()) return main;
+    if (!devices.some((_, i) => !ownPlayer(i))) return main;
     return `<span class="lv-split">${main}<button type="button" class="lv-btn primary lv-split-more" popovertarget="lv-watch-where" aria-label="More ways to watch" title="More ways to watch">${icon("down")}</button></span>
       <div class="flyout more-menu where-menu lv-where" id="lv-watch-where" popover aria-label="Where to watch">
         <p class="menu-head">Just this time</p>
         <a href="#live/watch/${c.id}/here" data-lv-go>${icon("computer")}<span>Watch here<small>This browser, with pause and rewind</small></span></a>
-        ${devices.map(([name, kind], i) => `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`).join("")}
+        ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<a href="#live/watch/${c.id}/on-${i}" data-lv-go>${devIcon(i)}<span>Watch on ${esc(name)}<small>${esc(kind)}${playingOn(i)}</small></span></a>`)).join("")}
         <div class="where-default"><p>Play and Resume go to <strong>${to !== null ? esc(devName(to)) : "This browser"}</strong></p><button type="button" data-lv-where-change aria-label="Change where Play and Resume go">Change</button></div>
       </div>`;
   }
   // The player's cast button: Watch on another device; on the remote, the device it plays on.
   function castButton() {
-    if (isTV()) return "";
     const open = `aria-expanded="${LP.panel === "cast"}" aria-controls="lv-cast"`;
     if (LP.cast === null)
       return `<button class="p-button lv-castbtn" data-lv-p="cast" aria-label="Watch on another device" title="Watch on another device" ${open}>${icon("cast")}</button>`;
@@ -2804,7 +2818,6 @@
     return `<button class="p-button lv-castbtn is-on" data-lv-p="cast" aria-label="Playing on ${d}: choose where it plays" title="Playing on ${d}" ${open}>${icon("cast")}<span>${d}</span></button>`;
   }
   function castPanel(c) {
-    if (isTV()) return "";
     const here = LP.cast === null;
     const hint = here
       ? LP.behind >= 2
@@ -2816,7 +2829,7 @@
       <p class="p-hint">${hint}</p>
       <div class="p-rows">
         <button class="p-row" data-lv-cast-to="here" aria-pressed="${here}">${icon("computer")}<span>This browser<small>${here ? "Playing here" : "With pause and rewind"}</small></span>${here ? icon("check", "lv-castcheck") : ""}</button>
-        ${devices.map(([name, kind], i) => `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "lv-castcheck") : ""}</button>`).join("")}
+        ${devices.map(([name, kind], i) => (ownPlayer(i) ? "" : `<button class="p-row" data-lv-cast-to="${i}" aria-pressed="${LP.cast === i}">${devIcon(i)}<span>${esc(name)}<small>${esc(kind)}${LP.cast === i ? ` · Playing ${esc(c.name)}` : playingOn(i)}</small></span>${LP.cast === i ? icon("check", "lv-castcheck") : ""}</button>`)).join("")}
       </div></div>`;
   }
   // Choosing where in the player's panel: like the top bar's choice, it moves the channel there and makes it where Play goes.
@@ -3222,7 +3235,7 @@
       const dev = b.closest("#device-list [data-device]");
       if (dev && dev.dataset.device !== "here" && !lp.hidden && LP.cast === null && !LP.state) {
         const i = Number(dev.dataset.device);
-        if (i === selectedDevice) return;
+        if (i === selectedDevice || ownPlayer(i)) return;
         e.stopPropagation();
         moveToDevice(i);
         updateDevices();
@@ -3269,11 +3282,13 @@
       const m = e.target,
         b = dlg.querySelector(".lv-split-more");
       if (!b) return;
-      const r = b.getBoundingClientRect(),
+      const zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+      const rect = b.getBoundingClientRect(),
+        r = { top: rect.top / zoom, bottom: rect.bottom / zoom, right: rect.right / zoom },
         w = m.offsetWidth,
         h = m.offsetHeight,
-        vw = document.documentElement.clientWidth,
-        vh = document.documentElement.clientHeight;
+        vw = document.documentElement.clientWidth / zoom,
+        vh = document.documentElement.clientHeight / zoom;
       if (matchMedia("(max-width:680px)").matches) {
         m.style.cssText = "";
         return;

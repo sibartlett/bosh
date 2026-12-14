@@ -70,7 +70,7 @@ export function TopBar({ me }: { me: Me }) {
               () => setTyped(asked),
             );
           }}
-          className="peer h-10 w-full rounded-full border border-line bg-sunken pr-4 pl-10 text-base text-ink placeholder:text-muted wide:pointer-fine:pr-10"
+          className="peer h-10 w-full rounded-full border border-line bg-sunken pr-4 pl-10 text-base text-ink placeholder:text-muted pointer-coarse:min-h-[44px] wide:pointer-fine:pr-10"
         />
         {/* On desktop, while empty: the key that brings focus here. */}
         <kbd

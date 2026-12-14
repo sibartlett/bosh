@@ -56,6 +56,12 @@ const onPhone = () => !onTv() && matches(PHONE);
 /** A phone, or a short window (a phone on its side): the guide fills the window. */
 const filling = () => !onTv() && matches("(max-width: 680px), (max-height: 500px)");
 
+/** The flag can move away from the line only at the visible edges. */
+export function clockCenter(now: number, left: number, right: number, width: number): number | null {
+  if (now < left || now > right || right - left < width) return null;
+  return Math.max(left + width / 2, Math.min(now, right - width / 2));
+}
+
 /** Pixels a minute: 5.2 on a desktop, 5 on a phone (a half hour holds a two-line title), 6 on a TV. */
 function pixelsAMinute(): number {
   if (onTv()) return 6;
@@ -402,6 +408,7 @@ export function Guide(props: {
         if (scroll.scrollLeft !== left) {
           left = scroll.scrollLeft;
           markEdge(true);
+          placeClock();
         }
       });
     };
@@ -579,21 +586,44 @@ export function Guide(props: {
   for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE)
     ticks.push({ x: xOf(ms), label: timeOfDay(ms) });
 
-  // A half hour's label gives way to the now flag where they'd touch, as
-  // drawn: the label runs right of its mark and the flag is centered on now,
-  // and both widths change with the language and the TV's larger type. The
-  // mark itself stays.
+  // Keep the clock on the visible side of the sticky channel column.
+  // The line still marks the exact time. Don't pin a clock for an offscreen time.
   const ticksBox = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
+  function placeClock() {
     const box = ticksBox.current;
-    if (!box) return;
-    const flag = box.querySelector<HTMLElement>(".lv-now-flag")?.getBoundingClientRect();
+    const scroll = scroller.current;
+    if (!box || !scroll) return;
+    const flag = box.querySelector<HTMLElement>(".lv-now-flag");
+    if (flag) {
+      const now = Number(flag.dataset.x);
+      const left = scroll.scrollLeft;
+      const right = left + scroll.clientWidth - box.offsetLeft;
+      const center = clockCenter(now, left, right, flag.offsetWidth);
+      flag.style.visibility = center === null ? "hidden" : "";
+      if (center !== null) flag.style.left = center + "px";
+    }
+    // Measure in layout pixels, including on a zoomed TV.
+    const middle = flag?.offsetLeft ?? 0;
+    const radius = (flag?.offsetWidth ?? 0) / 2 + 6;
     for (const tick of box.querySelectorAll<HTMLElement>(".lv-tick")) {
-      const r = tick.getBoundingClientRect();
-      const covered = !!flag && flag.width > 0 && r.width > 0 && flag.left < r.right + 6 && flag.right > r.left - 6;
+      const covered =
+        !!flag &&
+        !flag.style.visibility &&
+        tick.offsetLeft < middle + radius &&
+        tick.offsetLeft + tick.offsetWidth > middle - radius;
       tick.classList.toggle("is-covered", covered);
     }
-  });
+  }
+  useLayoutEffect(placeClock);
+  useLayoutEffect(() => {
+    const scroll = scroller.current;
+    if (!scroll || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(placeClock);
+    observer.observe(scroll);
+    const flag = ticksBox.current?.querySelector(".lv-now-flag");
+    if (flag) observer.observe(flag);
+    return () => observer.disconnect();
+  }, [props.today]);
 
   return (
     <>
@@ -633,7 +663,7 @@ export function Guide(props: {
                 </span>
               ))}
               {nowX !== null && nowX >= 0 && nowX <= width && (
-                <span className="lv-now-flag" style={{ left: nowX }}>
+                <span className="lv-now-flag" data-x={nowX}>
                   {timeOfDay(now)}
                 </span>
               )}

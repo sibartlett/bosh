@@ -62,23 +62,28 @@ export function HomePage({ me }: { me: Me }) {
     return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {
     return (
-      <div className="home" aria-busy="true">
-        <h1 className="sr-only">{t("title")}</h1>
-        {resumeLayout === undefined || libraries.data?.items.length === 0 ? (
-          <PendingShelf />
-        ) : (
-          <>
-            {resumeLayout && (
-              <div className="home-continue">
-                <ResumeSkeleton />
+      <div className="home relative">
+        <p role="status" className="absolute top-0 left-0 z-10 rounded-sm bg-paper text-base text-ink-soft">
+          {home.failureCount || libraries.failureCount ? t("retrying") : null}
+        </p>
+        <div aria-busy="true">
+          <h1 className="sr-only">{t("title")}</h1>
+          {resumeLayout === undefined || libraries.data?.items.length === 0 ? (
+            <PendingShelf />
+          ) : (
+            <>
+              {resumeLayout && (
+                <div className="home-continue">
+                  <ResumeSkeleton />
+                </div>
+              )}
+              <div className={resumeLayout ? "home-feature compact" : "home-feature"}>
+                <Skeleton className="hero feature-hero" />
               </div>
-            )}
-            <div className={resumeLayout ? "home-feature compact" : "home-feature"}>
-              <Skeleton className="hero feature-hero" />
-            </div>
-            <ShelfSkeleton />
-          </>
-        )}
+              <ShelfSkeleton />
+            </>
+          )}
+        </div>
       </div>
     );
   }

@@ -121,6 +121,81 @@ test("a connected controller turns TV mode on for the tab and focus to the page"
   expect(frames).toHaveLength(1);
 });
 
+test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
+  const { rerender } = render(
+    <main>
+      <div aria-busy="true" className="home-continue">
+        <span className="resume-card" data-n="0" />
+      </div>
+    </main>,
+  );
+  plug(makePad());
+  frame();
+  rerender(
+    <main>
+      <div className="home-continue">
+        <button className="resume-card" data-n="1">
+          Resume
+        </button>
+      </div>
+    </main>,
+  );
+  await vi.waitFor(() => expect(focused()).toBe("1"));
+});
+
+test("Right leaves the sidebar on the card that opened it", () => {
+  render(
+    <>
+      <aside data-tv="rail">
+        <a href="/" aria-current="page" data-n="0">
+          Home
+        </a>
+        <a href="/settings" data-n="3">
+          Settings
+        </a>
+      </aside>
+      <main>
+        <button data-n="1">Resume</button>
+        <button data-n="4">Details</button>
+      </main>
+    </>,
+  );
+  const pad = makePad();
+  plug(pad);
+  frame();
+  expect(focused()).toBe("1");
+  press(pad, "left");
+  expect(focused()).toBe("0");
+  press(pad, "down");
+  expect(focused()).toBe("3");
+  press(pad, "right");
+  expect(focused()).toBe("1");
+});
+
+test("Down skips closed setup help and reaches Restore", () => {
+  render(
+    <main>
+      <details>
+        <summary data-n="0">Help</summary>
+        <button data-n="3">Copy</button>
+      </details>
+      <a href="/restore" data-n="6">
+        Restore
+      </a>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  frame();
+  expect(focused()).toBe("0");
+  press(pad, "down");
+  expect(focused()).toBe("6");
+  press(pad, "up");
+  press(pad, "a");
+  press(pad, "down");
+  expect(focused()).toBe("3");
+});
+
 test("the D-pad and the left stick move focus as the arrows do", () => {
   render(<Grid />);
   const pad = makePad();

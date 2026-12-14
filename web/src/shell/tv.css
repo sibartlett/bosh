@@ -24,7 +24,8 @@ html.tv {
 /* A 1920-wide TV browser lays out as 1280: the same page, half as large again. */
 @media (min-width: 1600px) {
   html.tv {
-    zoom: 1.5;
+    --tv-zoom: 1.5;
+    zoom: var(--tv-zoom);
   }
 }
 
@@ -68,12 +69,12 @@ html.tv .entry:focus-visible strong {
   }
 }
 
-/* Play has no ▾ on a TV where From the start is a quiet button of its own
-   after it (DESIGN.md#hero-and-banner); elsewhere ▾ keeps its ways. */
-html.tv .sheet-actions:has(.tv-start) .split-play .play-where {
+/* TV has a separate restart action. Keep the menu for local playback
+   when a device is selected, or for a download. */
+html.tv .sheet-actions .split-play:not([data-alternatives]) .play-where {
   display: none;
 }
-html.tv .sheet-actions:has(.tv-start) .split-play .action:first-child {
+html.tv .sheet-actions .split-play:not([data-alternatives]) .action:first-child {
   border-radius: var(--radius-full);
 }
 

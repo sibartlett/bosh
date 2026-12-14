@@ -17,11 +17,23 @@ export function useActiveTab() {
         strip.scrollLeft += (link.left + link.right - box.left - box.right) / 2;
       };
       reveal();
-      if (typeof ResizeObserver === "undefined") return;
-      const observer = new ResizeObserver(reveal);
-      observer.observe(strip);
-      for (const link of strip.children) observer.observe(link);
-      return () => observer.disconnect();
+      // A late category can move the active link without resizing it.
+      const sizes = typeof ResizeObserver !== "undefined" ? new ResizeObserver(reveal) : null;
+      const observeLinks = () => {
+        sizes?.disconnect();
+        sizes?.observe(strip);
+        for (const link of strip.children) sizes?.observe(link);
+      };
+      observeLinks();
+      const categories = new MutationObserver(() => {
+        observeLinks();
+        reveal();
+      });
+      categories.observe(strip, { childList: true });
+      return () => {
+        categories.disconnect();
+        sizes?.disconnect();
+      };
     },
     [pathname, search],
   );

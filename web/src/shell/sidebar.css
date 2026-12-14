@@ -103,6 +103,43 @@
   .shell[data-rail="collapsed"] {
     --rail-width: 72px;
   }
+  /* TV opens over the content. The grid and the icon positions stay put. */
+  html.tv .shell {
+    --rail-width: 88px;
+  }
+  html.tv .rail {
+    z-index: 35;
+    width: var(--rail-width);
+    height: calc(100dvh / var(--tv-zoom, 1));
+    padding-inline: 12px;
+    scroll-padding-block: 12px;
+    scrollbar-width: none;
+  }
+  html.tv .rail:focus-within {
+    width: min(300px, 55vw);
+    box-shadow: var(--shadow-lg);
+  }
+  html.tv .rail-head {
+    height: 38px;
+    flex: none;
+    padding-inline-start: 15px;
+  }
+  html.tv .rail :is(.rail-nav, .rail-foot) a {
+    position: relative;
+    min-height: 48px;
+    padding-inline: 18px;
+    white-space: nowrap;
+  }
+  html.tv .rail svg:not(.brand-logo, .brand-icon) {
+    flex: none;
+    width: 28px;
+    height: 28px;
+  }
+  html.tv .rail:focus-within .rail-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   /* Moving: the column eases between its widths; the names go at once
      when it closes and the widening sidebar uncovers them when it opens.
      Only after a press, never on the first draw. */
@@ -143,10 +180,12 @@
     flex-direction: column;
     padding-inline: 0;
   }
-  .shell[data-rail="collapsed"] .rail-head .brand-logo {
+  .shell[data-rail="collapsed"] .rail-head .brand-logo,
+  html.tv .rail:not(:focus-within) .brand-logo {
     display: none;
   }
-  .shell[data-rail="collapsed"] .rail-head .brand-icon {
+  .shell[data-rail="collapsed"] .rail-head .brand-icon,
+  html.tv .rail:not(:focus-within) .brand-icon {
     display: block;
     width: 34px;
     height: 34px;
@@ -166,11 +205,13 @@
     margin-inline-start: 0;
   }
   /* The names stay in the page for screen readers, out of sight. */
-  .shell[data-rail="collapsed"] .rail-name {
+  .shell[data-rail="collapsed"] .rail-name,
+  html.tv .rail:not(:focus-within) .rail-name {
     @apply sr-only;
   }
   /* "Libraries" becomes a hairline, as on the TV. */
-  .shell[data-rail="collapsed"] .rail-label {
+  .shell[data-rail="collapsed"] .rail-label,
+  html.tv .rail .rail-label {
     height: 1px;
     margin: 16px 8px;
     padding: 0;
@@ -182,7 +223,8 @@
     padding-inline-start: 6px;
   }
   /* A library whose icon another shares carries its initial, as on the TV. */
-  .shell[data-rail="collapsed"] .rail-initial {
+  .shell[data-rail="collapsed"] .rail-initial,
+  html.tv .rail:not(:focus-within) .rail-initial {
     display: block;
     position: absolute;
     right: 3px;

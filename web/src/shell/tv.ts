@@ -69,13 +69,17 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
   return key === "ArrowUp" ? [page, all.filter((el) => part(el) === "bar")] : [page];
 }
 
+// Right from the expanded rail returns to the item it covered.
+let railReturn: HTMLElement | null = null;
+
 /**
  * The nearest target that way, preferring ones in line with focus. Into
  * the sidebar from the page, focus lands where you are, not on whatever
  * sits level with focus.
  */
-function nearest(from: Element, key: string): HTMLElement | null {
-  const all = candidates(from).filter((el) => !el.closest(".rail-head"));
+function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): HTMLElement | null {
+  const all = candidates(from).filter((el) => !skipped.has(el) && !el.closest(".rail-head"));
+  if (key === "ArrowRight" && part(from) === "rail" && railReturn && all.includes(railReturn)) return railReturn;
   const row = from.closest(".poster-row");
   if (row && from.matches(".entry,.resume-card") && (key === "ArrowLeft" || key === "ArrowRight")) {
     const next = closest(
@@ -95,7 +99,7 @@ function nearest(from: Element, key: string): HTMLElement | null {
     }
     if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
       const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
-      return here && shown(here) ? here : found;
+      return here && all.includes(here) ? here : found;
     }
     if (found) return found;
   }
@@ -165,7 +169,22 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
 }
 
 function move(el: HTMLElement, key: string) {
+  const previous = document.activeElement;
   el.focus({ preventScroll: true });
+  if (document.activeElement !== el) return;
+  const rail = el.closest<HTMLElement>("[data-tv=rail]");
+  if (rail) {
+    if (previous instanceof HTMLElement && !rail.contains(previous)) railReturn = previous;
+    // Scrolling the whole page moves the content behind this sticky rail.
+    const box = rail.getBoundingClientRect();
+    const item = el.getBoundingClientRect();
+    const scale = rail.offsetHeight ? box.height / rail.offsetHeight : 1;
+    const above = (item.top - box.top) / scale - 12;
+    const below = (item.bottom - box.bottom) / scale + 12;
+    rail.scrollTop += Math.min(0, above) || Math.max(0, below);
+    return;
+  }
+  railReturn = null;
   if (el.closest(".lv-guide")) {
     el.closest(".lv-guide")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return;
@@ -283,7 +302,7 @@ function focusFirst(tries = 0, waited = 0) {
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = document.querySelector<HTMLElement>(
-    "main #mv-comes, main .library-sections [aria-current], main .recent-list a, main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue .resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
+    "main #mv-comes, main .library-sections [aria-current], main .recent-list a, main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue button.resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
   );
   // What's loading (not a list's next page, under it).
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
@@ -304,6 +323,11 @@ function focusFirst(tries = 0, waited = 0) {
   const start = window.scrollY > 0 ? inSight() : undefined;
   if (start) return start.focus({ preventScroll: true });
   const to = first ?? candidates(null).find((el) => el.closest("main"));
+  // A lazy route can briefly have neither a main action nor a busy marker.
+  if (!to && tries < 20) {
+    waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
+    return;
+  }
   to?.focus({ preventScroll: true });
   // Play may sit below a tall title: brought into sight from the top.
   if (to && to === first && window.scrollY === 0) {
@@ -384,7 +408,7 @@ function onKey(e: KeyboardEvent) {
     const first =
       tab &&
       document.querySelector<HTMLElement>(
-        "main .poster-row :is(.resume-card,a.entry):not([aria-disabled=true],.unavailable)",
+        "main .poster-row :is(button.resume-card,a.entry):not([aria-disabled=true],.unavailable)",
       );
     const row = here.closest(".poster-row");
     const next =
@@ -412,12 +436,18 @@ function onKey(e: KeyboardEvent) {
     }
     return;
   }
-  const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
+  const skipped = new Set<HTMLElement>();
+  let next = here && !nowhere(here) ? nearest(here, e.key, skipped) : candidates(null).find((el) => el.closest("main"));
   if (!next) return;
   e.preventDefault();
   // A slider or a tab left with Up or Down doesn't also take the key.
   if (here?.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();
-  move(next, e.key);
+  while (next) {
+    move(next, e.key);
+    if (document.activeElement !== here || !here || skipped.has(next)) break;
+    skipped.add(next);
+    next = nearest(here, e.key, skipped);
+  }
 }
 
 let started = false;
@@ -481,6 +511,7 @@ export function turnOnTv() {
 
 /** Stops TV mode: for tests. */
 export function stopTv() {
+  railReturn = null;
   document.removeEventListener("keydown", onKey, true);
   document.documentElement.classList.remove("tv");
   clearTimeout(waiting);

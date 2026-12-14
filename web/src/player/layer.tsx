@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "rea
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { pages } from "../ahead";
 import { withWords } from "../i18n";
-import { castOf, casts, handOver, watchGoesTo } from "../live/cast";
+import { castOf, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
 import {
@@ -47,10 +47,9 @@ export function PlayerRoute() {
  * "Casting a channel"): on the device `?on=` names (just this time), here
  * with `?here`, here when it plays here already (the small player's Open),
  * on the device already playing it for this profile (its remote opens),
- * else where Play goes. A TV's browser never casts.
+ * else where Play goes.
  */
 export function whereToWatch(channel: string, search: URLSearchParams, watching: Watching | null): string | null {
-  if (!casts()) return null;
   const on = search.get("on");
   if (on && /^[\w-]{1,64}$/.test(on)) return on;
   if (search.has("here")) return null;
@@ -74,7 +73,7 @@ let waited = false;
  * just loaded: a socket down later doesn't hold up each channel opened.
  */
 function waitsForList(channel: string, search: URLSearchParams, watching: Watching | null): boolean {
-  if (waited || !casts() || search.has("on") || search.has("here")) return false;
+  if (waited || search.has("on") || search.has("here")) return false;
   if (watching?.channel === channel && watching.on === null) return false;
   if (currentRemote().listed) {
     waited = true;

@@ -1382,14 +1382,34 @@ progress.home-strip-bar {
 .home-continue h2 {
   font-size: var(--text-heading);
 }
+/* Reserve the same title, facts and action space before data arrives.
+   Longer titles can still grow the shared grid cell for all slides. */
 .home-feature.compact .feature-hero {
+  --arrival-title: clamp(36px, 4vw, 64px);
+  --arrival-lines: 2;
+  --arrival-padding: 62px 22px;
   min-height: clamp(230px, 19vw, 300px);
 }
+.home-feature.compact .feature-hero::before {
+  content: "";
+  grid-area: 1 / 1;
+  font-size: var(--arrival-title);
+  line-height: var(--text-display--line-height);
+  padding-block: var(--arrival-padding);
+  box-sizing: content-box;
+  /* Title margins, facts, action gap and Details. */
+  height: calc(var(--arrival-lines) * 1lh + 20px + 1.5 * var(--text-sm) + 20px + 43px);
+}
+@media (max-width: 680px) {
+  .home-feature.compact .feature-hero {
+    --arrival-lines: 3;
+  }
+}
 .home-feature.compact .hero-copy {
-  padding-block: 62px 22px;
+  padding-block: var(--arrival-padding);
 }
 .home-feature.compact .hero-title {
-  font-size: clamp(36px, 4vw, 64px);
+  font-size: var(--arrival-title);
 }
 .home-continue button.resume-card .resume-time::before {
   content: "";

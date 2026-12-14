@@ -1601,6 +1601,7 @@ dialog [tabindex="-1"]:focus {
 }
 @media (min-width: 681px) {
   .lv-where-at .lv-where {
+    max-height: var(--menu-room, calc(100dvh - 80px));
     right: 0;
     left: auto;
     width: auto;

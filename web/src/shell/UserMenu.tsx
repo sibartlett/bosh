@@ -50,7 +50,7 @@ export function UserMenu({ me }: { me: Me }) {
       <button
         ref={trigger}
         type="button"
-        className="grid cursor-pointer place-items-center rounded-full hover:opacity-90"
+        className="grid cursor-pointer place-items-center rounded-full hover:opacity-90 pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"
         aria-label={t("userMenuFor", { name })}
         title={name}
         aria-expanded={open}

@@ -3,7 +3,7 @@
 // becomes the device's remote (channel up and down, Stop, volume on Google
 // Cast only, no pause), the guide marks the channel, the cast menu lists it
 // with its own controls, "No connection free" for the device with Take
-// over, the four stopped cards, and a TV's browser, which never casts.
+// over, the four stopped cards, and casting in TV mode.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -472,13 +472,28 @@ test("the program dialog's Watch has a ▾ for just this time, and goes where Pl
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
 });
 
-test("a TV's browser never casts: no cast button, and Watch plays there", async () => {
+test("TV mode sends Watch to a selected channel-capable device", async () => {
+  document.documentElement.classList.add("tv");
+  const sockets = remoteSockets();
+  const sent = signedIn({ "POST /api/v1/cast/channel": () => started() });
+  start("/live");
+  await connected(sockets, [kitchen]);
+  playGoesTo(kitchen);
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on Kitchen TV" }));
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")?.body).toEqual({
+    device: kitchen.id,
+    channel: "ch101",
+  });
+  expect(sent.some((s) => s.route.endsWith("/ch101/watch"))).toBe(false);
+});
+
+test("without a reachable channel device TV mode plays locally", async () => {
   document.documentElement.classList.add("tv");
   const sockets = remoteSockets();
   const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
   start("/live");
-  await connected(sockets, [kitchen]);
-  playGoesTo(kitchen);
+  await connected(sockets, [{ ...kitchen, reachable: false }]);
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
   expect(screen.queryByRole("button", { name: "Watch on another device" })).toBeNull();
