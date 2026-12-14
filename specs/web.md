@@ -2068,11 +2068,16 @@ confirmed web-client session:
   the screen and works with the remote's arrows, but no tuning beyond
   that. Up from the top of the page reaches the top bar. Skip to content
   stays in the keyboard Tab order, outside directional navigation.
+- **TV mode** in the user menu switches layouts in place from 681px up.
+  **Exit TV mode** is available at any width. Return focus to the profile
+  button. A choice applies across profiles in this browser and overrides
+  automatic detection. `?tv` and `?tv=0` override it for one tab until
+  the next menu choice. Neither layout change requests fullscreen.
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
   shows; another layout (a wheel's, a flight stick's) is left alone.
   Connecting one turns the TV layout on for the tab, as `?tv` does,
-  unless `?tv=0` turned it off. The D-pad and the left stick are the remote's arrows, repeating
+  unless the user menu or `?tv=0` turned it off. The D-pad and the left stick are the remote's arrows, repeating
   when held (after 0.4 s, then every 0.12 s); A is OK, B is Back. In the
   player, A plays and pauses with nothing focused, LB and RB go back and
   forward 10 seconds, LT and RT go to the previous and next item, Y skips

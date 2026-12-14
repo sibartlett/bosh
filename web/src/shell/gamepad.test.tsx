@@ -1,10 +1,11 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { Menu } from "../ui/Menu";
 import { commandFor } from "../player/keys";
 import { REPEAT_AFTER_MS, REPEAT_MS, startGamepad, stopGamepad } from "./gamepad";
 import { useSidebarCollapsed } from "./sidebar";
-import { stopTv, useTvMode } from "./tv";
+import { onTv, setTvMode, startTv, stopTv, useTvMode } from "./tv";
 
 // A controller with the standard layout, held as the test says.
 interface Pad {
@@ -97,12 +98,62 @@ afterEach(() => {
   stopTv();
   cleanup();
   sessionStorage.clear();
+  localStorage.removeItem("bosh-tv");
   vi.restoreAllMocks();
   // @ts-expect-error -- the fake, gone again.
   delete navigator.getGamepads;
 });
 
 const focused = () => (document.activeElement as HTMLElement | null)?.dataset.n;
+
+test("the profile menu remembers both choices across tabs and overrides automatic TV mode", () => {
+  setTvMode(true);
+  stopTv();
+  sessionStorage.clear();
+  startTv();
+  expect(onTv()).toBe(true);
+
+  setTvMode(false);
+  expect(onTv()).toBe(false);
+  stopTv();
+  sessionStorage.clear();
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("SMART-TV Tizen");
+  startTv();
+  plug(makePad());
+  expect(onTv()).toBe(false);
+});
+
+test("exiting a controller's TV layout clears the tab override and keeps controller navigation", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  expect(onTv()).toBe(true);
+  act(() => setTvMode(false));
+  expect(sessionStorage.getItem("bosh-tv")).toBeNull();
+  act(() => screen.getByText("Title 0").focus());
+  press(pad, "right");
+  expect(focused()).toBe("1");
+  expect(onTv()).toBe(false);
+});
+
+test("the remote can reach Exit TV mode inside a top bar menu", () => {
+  const pad = makePad();
+  plug(pad);
+  render(
+    <header data-tv="bar">
+      <Menu label="User menu" open onClose={() => {}} trigger={{ current: null }}>
+        <button data-n="0">Account</button>
+        <button data-n="3" onClick={() => setTvMode(false)}>
+          Exit TV mode
+        </button>
+      </Menu>
+    </header>,
+  );
+  press(pad, "down");
+  expect(focused()).toBe("3");
+  press(pad, "a");
+  expect(onTv()).toBe(false);
+});
 
 test("reads nothing while no controller is connected", () => {
   render(<Grid />);

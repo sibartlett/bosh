@@ -1,9 +1,8 @@
 // TV browsers (Samsung's and LG's): a remote's arrows move focus to the
 // nearest control that way, and Back closes a menu or goes back a page
 // (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
-// On: a TV's browser, `?tv` in the address, or a game controller
-// connecting (gamepad.ts); kept for the tab. Styles are tv.css, under
-// `html.tv`.
+// The profile menu sets a browser preference. URL overrides and controllers
+// apply to the tab. Styles are tv.css, under html.tv.
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
@@ -12,26 +11,31 @@ import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
-// `?tv=0` seen this page, should storage be refused.
+// Keep the current choice even when the browser refuses storage.
 let turnedOff = false;
 
-/** Whether this browser is a TV's: by its name, or as the address or the tab chose. */
-export function isTv(): boolean {
-  let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(globalThis.navigator?.userAgent ?? "");
-  // Remembered here too, for a controller (`turnOnTv`), should storage be refused.
-  if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") turnedOff = true;
-  try {
-    const saved = sessionStorage.getItem(TV_KEY);
-    if (saved !== null) on = saved === "1";
-    const asked = new URLSearchParams(globalThis.location?.search ?? "").get("tv");
-    if (asked !== null) {
-      on = asked !== "0";
-      sessionStorage.setItem(TV_KEY, on ? "1" : "0");
+function savedLayout() {
+  const asked = new URLSearchParams(globalThis.location?.search).get("tv");
+  if (asked !== null) {
+    const value = asked === "0" ? "0" : "1";
+    try {
+      sessionStorage.setItem(TV_KEY, value);
+    } catch {
+      // This page only.
     }
-  } catch {
-    // Storage refused: by the browser's name alone.
+    return value;
   }
-  return on;
+  try {
+    const tab = sessionStorage.getItem(TV_KEY);
+    if (tab !== null) return tab;
+  } catch {
+    // The browser preference may still be available.
+  }
+  try {
+    return localStorage.getItem(TV_KEY);
+  } catch {
+    return null;
+  }
 }
 
 /** Where the arrows can go: the open menu or dialog, else the page. */
@@ -472,35 +476,58 @@ export function onTv(): boolean {
 }
 const tvWatchers = new Set<() => void>();
 
-/** Hears TV mode turn on: pages that read it as they draw draw again. */
+/** Notify subscribers when the layout changes. */
 export function watchTv(changed: () => void): () => void {
   tvWatchers.add(changed);
   return () => void tvWatchers.delete(changed);
 }
 
-/** Whether TV mode is on, drawn again when it turns on. */
+/** Subscribe to the current layout. */
 export function useTvMode(): boolean {
   return useSyncExternalStore(watchTv, onTv);
 }
 
 /** Turns TV mode on, where this is a TV's browser: before the page draws. */
 export function startTv() {
-  const on = isTv();
+  const saved = savedLayout();
+  turnedOff = saved === "0";
+  const on = saved === null ? /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent) : saved === "1";
   document.documentElement.classList.toggle("tv", on);
   if (on) listen();
 }
 
+/** Apply a profile-menu choice immediately, keeping the current page and focus. */
+export function setTvMode(on: boolean) {
+  turnedOff = !on;
+  const value = on ? "1" : "0";
+  try {
+    localStorage.setItem(TV_KEY, value);
+    sessionStorage.removeItem(TV_KEY);
+  } catch {
+    try {
+      sessionStorage.setItem(TV_KEY, value);
+    } catch {
+      // This page only.
+    }
+  }
+  if (on) listen();
+  else {
+    railReturn = null;
+    clearTimeout(waiting);
+  }
+  document.documentElement.classList.toggle("tv", on);
+  tvWatchers.forEach((changed) => changed());
+}
+
 /**
  * A game controller's (gamepad.ts): its keys are heard from now on, and
- * TV mode turns on for the tab, as `?tv` does, unless `?tv=0` turned it
- * off. Focus goes to the page's first action, if it's nowhere.
+ * TV mode turns on for the tab, as `?tv` does, unless explicitly disabled.
+ * Focus goes to the page's first action, if it's nowhere.
  */
 export function turnOnTv() {
   listen();
-  if (onTv() || turnedOff) return;
+  if (onTv() || turnedOff || savedLayout() === "0") return;
   try {
-    if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") return;
-    if (sessionStorage.getItem(TV_KEY) === "0") return;
     sessionStorage.setItem(TV_KEY, "1");
   } catch {
     // Storage refused: this page only.

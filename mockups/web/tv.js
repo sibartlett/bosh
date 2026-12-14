@@ -8,21 +8,37 @@
 // (see the end of this file).
 (() => {
   let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent);
+  const key = "bosh-tv";
+  const asked = new URLSearchParams(location.search).get("tv");
+  let saved = asked === null ? null : asked === "0" ? "0" : "1";
   try {
-    const saved = sessionStorage.getItem("bosh-tv");
-    if (saved !== null) on = saved === "1";
+    if (saved !== null) sessionStorage.setItem(key, saved);
+    else saved = sessionStorage.getItem(key) ?? localStorage.getItem(key);
   } catch {}
-  if (new URLSearchParams(location.search).has("tv")) on = true;
+  if (saved !== null) on = saved === "1";
   document.documentElement.classList.toggle("tv", on);
   window.boshTV = {
-    on,
-    set(value) {
+    get on() {
+      return on;
+    },
+    set(value, remember = false) {
+      const url = new URL(location.href);
+      url.searchParams.delete("tv");
       try {
-        sessionStorage.setItem("bosh-tv", value ? "1" : "0");
-      } catch {}
-      location.reload();
+        if (remember) {
+          localStorage.setItem(key, value ? "1" : "0");
+          sessionStorage.removeItem(key);
+        } else sessionStorage.setItem(key, value ? "1" : "0");
+      } catch {
+        url.searchParams.set("tv", value ? "1" : "0");
+      }
+      if (url.href === location.href) location.reload();
+      else location.replace(url);
     },
   };
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelector(".um-tv")?.addEventListener("click", () => window.boshTV.set(!on, true));
+  });
   // Keys from a game controller, which get the remote's handling in any browser.
   const fromPad = new WeakSet();
   let padMode = false;
@@ -54,6 +70,7 @@
   const part = (el) => (el.closest(".rail") ? "rail" : el.closest(".toolbar") ? "bar" : "page");
   function reachable(from, key, all) {
     if (key === "ArrowLeft" || key === "ArrowRight") return all;
+    if (from.closest("[popover]")) return all;
     const here = part(from);
     if (here === "rail") return all.filter((el) => part(el) === "rail");
     if (here === "bar") return key === "ArrowUp" ? [] : all.filter((el) => part(el) === "page");
@@ -431,10 +448,9 @@
   addEventListener("gamepadconnected", () => {
     // A controller turns the TV layout on for the tab, as ?tv does, unless
     // the tab turned it off.
-    let off = false;
+    const off = saved === "0";
     try {
-      off = sessionStorage.getItem("bosh-tv") === "0" || new URLSearchParams(location.search).get("tv") === "0";
-      if (!on && !off) sessionStorage.setItem("bosh-tv", "1");
+      if (!on && !off) sessionStorage.setItem(key, "1");
     } catch {}
     if (!on && !off) {
       on = true;

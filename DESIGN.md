@@ -1545,6 +1545,10 @@ where it is and the target growing around it.
      (`signin.html#profiles`).
   2. **Account** and **Settings** (on phones). Account → Appearance
      brings together Light or dark and the profile's theme, fonts and text size.
+     **TV mode** follows Account from 681px up. In TV mode the same row
+     says **Exit TV mode** at every width. Both keep the current page and
+     return focus to the profile button. The browser remembers the choice
+     across profiles and visits, ahead of automatic detection.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -4735,7 +4739,7 @@ What the mockup uses, and the rules for the client:
   `primary-strong`.
 - **A game controller**, in any browser (the Gamepad API's standard
   layout): connecting one turns the TV layout on for the tab, as `?tv`
-  does (not after `?tv=0`), and focus goes to the page's first action. The D-pad or left
+  does (unless turned off in the user menu or with `?tv=0`), and focus goes to the page's first action. The D-pad or left
   stick are the remote's arrows, repeating when held, as a remote's do;
   A is OK (presses what has focus); B is Back. Left and Right change a
   select's choice and move a text field's caret; a radio is chosen with

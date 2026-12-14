@@ -19,7 +19,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
 import { Failure, streamsEvents } from "../../api";
 import { locale } from "../../i18n";
-import { isTv } from "../../shell/tv";
+import { useTvMode } from "../../shell/tv";
 import {
   Button,
   buttonClass,
@@ -125,7 +125,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const say = useSay();
   // Phones scroll the page; wider screens, the lines' own area.
   const phone = useMediaQuery(PHONE);
-  const tv = useMemo(() => isTv(), []);
+  const tv = useTvMode();
   const [page, setPage] = useState<Loaded | null>(null);
   const [error, setError] = useState<Error | null>(null);
   const [following, setFollowingState] = useState(true);
@@ -1187,7 +1187,7 @@ function RequestView({ id }: { id: string }) {
   const { t } = useTranslation("settings");
   const dayName = useDayName();
   const say = useSay();
-  const tv = useMemo(() => isTv(), []);
+  const tv = useTvMode();
   const found = useQuery(requestQuery(id));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState<string | null>(null);

@@ -32,6 +32,10 @@
   "pressSlash": "Press / to search",
   "userMenuFor": "User menu for {{name}}",
   "userMenu": "User menu",
+  "tvMode": "TV mode",
+  "exitTvMode": "Exit TV mode",
+  "tvModeOn": "TV mode on.",
+  "tvModeOff": "TV mode off.",
   "signingOut": "Signing out…",
   "signOut": "Sign out",
   "devices": {

@@ -832,7 +832,14 @@
     .flyout .um-look.mobile-settings {
       display: none;
     }
+    html:not(.tv) .um-exit,
+    html.tv .um-enter {
+      display: none;
+    }
     @media (max-width: 680px) {
+      html:not(.tv) .flyout .um-tv {
+        display: none;
+      }
       .settings-link {
         display: none;
       }
@@ -4009,6 +4016,12 @@
           ><span>Settings</span><span class="um-look-now"></span
           ><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6" /></svg
         ></a>
+        <button type="button" class="um-look um-tv">
+          <span class="um-enter">TV mode</span><span class="um-exit">Exit TV mode</span>
+          <svg class="icon um-look-now" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 7h18v13H3z M8 2l4 5 4-5" />
+          </svg>
+        </button>
       </div>
       <a href="signin.html" class="sign-out">Sign out</a>
     </div>
