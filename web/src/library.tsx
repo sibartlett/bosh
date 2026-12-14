@@ -199,12 +199,12 @@ function Library({ id, me }: { id: string; me: Me }) {
     setNextFailed(null);
     return fetchNextPage();
   }, [fetchNextPage]);
-  // What failed is said above the grid, kept as a scan's refresh clears it.
+  // Keep the failure beside Show more even if a scan refreshes the first page.
   const paged = {
     hasNextPage,
     isFetchingNextPage,
     isFetchNextPageError: isFetchNextPageError || !!nextFailed,
-    error: null,
+    error: nextFailed,
     fetchNextPage: showMore,
   };
 
@@ -255,7 +255,6 @@ function Library({ id, me }: { id: string; me: Me }) {
         </div>
       )}
       {scan.error && <Problem error={scan.error} />}
-      {nextFailed && <Problem error={nextFailed} />}
       {/* A failure after they're shown leaves them shown, and says so above. */}
       {works.error && !works.isFetchNextPageError && !works.data && (
         <Problem error={works.error} retry={() => void works.refetch()} />

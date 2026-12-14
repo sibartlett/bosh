@@ -974,7 +974,11 @@ test("a library filling shows what arrives while it's scanned, and a page that f
   found = true;
   await vi.advanceTimersByTimeAsync(5000);
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  expect(await screen.findByText("The second page broke.")).toBeTruthy();
+  const error = await screen.findByText("The second page broke.");
+  const last = screen.getByRole("link", { name: "Heat, 1995" });
+  const retry = screen.getByRole("button", { name: "Show more" });
+  expect(last.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(error.compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await vi.advanceTimersByTimeAsync(6000);
   expect(asked).toBe(1);
 });
