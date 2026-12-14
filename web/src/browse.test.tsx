@@ -1,6 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { fillEvery, Shelf } from "./browse";
+import { fillEvery, Shelf, useResumeLayout } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { reopenAfter, reopenAtMost } from "./shell";
@@ -108,6 +108,27 @@ const heat = work("w1", "Heat", 1995, {
   resume: { position_ms: 120_000, duration_ms: 600_000 },
   backdrop: { address: "/api/v1/works/w1/artwork/backdrop?v=cd", width: 1920, height: 1080, hash: "cd" },
   poster: poster("w1"),
+});
+
+test("loading layouts follow actual rows, then hints, then the last visit for just this profile and library", () => {
+  const saved = renderHook(() => useResumeLayout("sam", [{ kind: "continue_watching", items: [heat] }], false));
+  expect(saved.result.current).toBe(true);
+  saved.unmount();
+  const layout = renderHook(({ key, hint }: { key: string; hint?: boolean }) => useResumeLayout(key, undefined, hint), {
+    initialProps: { key: "sam" } as { key: string; hint?: boolean },
+  });
+  expect(layout.result.current).toBe(true);
+  layout.rerender({ key: "sam", hint: false });
+  expect(layout.result.current).toBe(false);
+  layout.rerender({ key: "alex" });
+  expect(layout.result.current).toBeUndefined();
+  layout.rerender({ key: "sam:l1" });
+  expect(layout.result.current).toBeUndefined();
+  layout.rerender({ key: "sam:l1", hint: true });
+  expect(layout.result.current).toBe(true);
+  renderHook(() => useResumeLayout("sam", []));
+  layout.rerender({ key: "sam" });
+  expect(layout.result.current).toBe(false);
 });
 
 test("Home keeps the full feature when there is nothing to resume", async () => {

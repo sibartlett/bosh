@@ -296,23 +296,40 @@ export function PosterGrid({ works, place }: { works: WorkSummary[]; place: stri
 export const POSTER_ROW = 320;
 
 /** Only remember the shape, never titles or playback positions. */
-export function useResumeLayout(key: string, rows?: readonly { kind: string; items: readonly unknown[] }[]) {
+export function useResumeLayout(
+  key: string,
+  rows?: readonly { kind: string; items: readonly unknown[] }[],
+  hint?: boolean | null,
+) {
   const storageKey = "bosh-resume-layout:" + key;
   const resume = rows?.some((row) => row.kind === "continue_watching" && row.items.length > 0);
   useEffect(() => {
     if (resume === undefined) return;
     try {
-      sessionStorage.setItem(storageKey, resume ? "1" : "0");
+      localStorage.setItem(storageKey, resume ? "1" : "0");
     } catch {
       /* Storage may be unavailable. */
     }
   }, [resume, storageKey]);
   if (resume !== undefined) return resume;
+  if (hint != null) return hint;
   try {
-    return sessionStorage.getItem(storageKey) === "1";
+    const stored = localStorage.getItem(storageKey);
+    return stored === "1" ? true : stored === "0" ? false : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** A heading while neither the server nor this device knows the first row. */
+export function PendingShelf() {
+  return (
+    <div className="shelf" aria-busy="true">
+      <div className="heading">
+        <Skeleton className="title-bone" />
+      </div>
+    </div>
+  );
 }
 
 export function ResumeSkeleton() {
@@ -333,7 +350,7 @@ export function ResumeSkeleton() {
             <span className="resume-episode">
               <Skeleton className="shelf-facts-bone" />
             </span>
-            <small>
+            <small className="resume-time">
               <Skeleton className="shelf-facts-bone" />
             </small>
           </span>

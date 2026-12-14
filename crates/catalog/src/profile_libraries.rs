@@ -21,6 +21,32 @@ pub struct ProfileLibrary {
 }
 
 impl Catalog {
+    /// Which visible libraries contain one of Home's resume cards. When the
+    /// row is full, absence from this sample says nothing about a library.
+    pub async fn resume_libraries(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        limit: u32,
+    ) -> Result<HashMap<Uuid, bool>, CatalogError> {
+        let cards = self.continue_watching(access, profile, limit).await?;
+        let ids = crate::ids_json(&cards.iter().map(|c| c.work).collect::<Vec<_>>());
+        let rows = sqlx::query!(
+            r#"SELECT l.id AS "id!: Uuid", EXISTS (
+                SELECT 1 FROM library_works lw WHERE lw.library_id = l.id
+                AND lw.work_id IN (SELECT unhex(value) FROM json_each(?1))
+            ) AS "present!: bool" FROM libraries l"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter(|r| access.sees_library(r.id) && (r.present || cards.len() < limit as usize))
+            .map(|r| (r.id, r.present))
+            .collect())
+    }
+
     /// Every library in `profile`'s order: those it placed first, as it
     /// placed them, then the rest (added since, or all of them, with no
     /// order of its own) in the shared order.

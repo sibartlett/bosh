@@ -1288,7 +1288,7 @@ progress.home-strip-bar {
 
 /* Home's recent arrivals put their library and controls on the artwork. */
 .feature-hero {
-  min-height: clamp(290px, 27vw, 390px);
+  min-height: clamp(380px, 30vw, 410px);
   touch-action: pan-y pinch-zoom;
 }
 /* All slides size the same grid cell, including the tallest translation. */
@@ -1362,9 +1362,6 @@ progress.home-strip-bar {
   font-weight: 600;
 }
 @media (max-width: 680px) {
-  .feature-hero {
-    min-height: 340px;
-  }
   .feature-top {
     inset: 10px 10px auto;
   }
@@ -1386,7 +1383,7 @@ progress.home-strip-bar {
 .home-feature.compact .hero-title {
   font-size: clamp(36px, 4vw, 64px);
 }
-.home-continue .resume-time::before {
+.home-continue button.resume-card .resume-time::before {
   content: "";
   display: inline-block;
   margin-inline-end: 6px;
@@ -1454,10 +1451,16 @@ progress.home-strip-bar {
   margin: 0;
   background: color-mix(in srgb, var(--color-night) 60%, transparent);
 }
-.skeleton .resume-card > :is(strong, .resume-episode, small) {
+/* The same caption slots for a film, an episode and their loading cards. */
+.resume-card > :is(.resume-episode, small) {
   min-height: 1lh;
 }
 .resume-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  height: 2lh;
+  overflow: hidden;
   margin-top: 8px;
   font-weight: 500;
   overflow-wrap: anywhere;

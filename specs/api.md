@@ -347,6 +347,10 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
 Rows and sections are the server's, so every client shows the same, and a
 new row needs no client change beyond drawing its type:
 
+- `GET /api/v1/libraries` may include a boolean `resume_layout` for Home
+  and on each video library for Recommended. It predicts a Continue Watching
+  row from the profile's accessible cards. Hidden libraries don't lead Home.
+  Omit uncertain results when the sample fills or times out.
 - `GET /api/v1/home` answers rows in order
   ([catalog.md](catalog.md#home-and-rows): Continue Watching, My List, Live
   TV now, the collections administrators put on Home, …), each with its

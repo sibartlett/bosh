@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id!: Uuid\", EXISTS (\n                SELECT 1 FROM library_works lw WHERE lw.library_id = l.id\n                AND lw.work_id IN (SELECT unhex(value) FROM json_each(?1))\n            ) AS \"present!: bool\" FROM libraries l",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "present!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "f9c11cecaa3aabc20c7567ece7bc296687d90c27409797f1373438cb1e05feec"
+}

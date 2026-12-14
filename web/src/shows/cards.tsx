@@ -101,8 +101,8 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
         <strong>
           <bdi>{work.title}</bdi>
         </strong>
-        {work.year != null && <small>{work.year}</small>}
-        {left && <small className="resume-time">{left}</small>}
+        <span className="resume-episode">{work.year}</span>
+        <small className="resume-time">{left}</small>
       </button>
       {status}
     </>

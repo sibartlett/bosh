@@ -18,6 +18,6 @@ This checklist covers the mockup changes from 94a30759 through 578e2408 and the 
 
 ## Data limits
 
-- Before a profile has a saved layout in this tab, Home starts with the full feature and libraries start with a poster row. The first response may change that layout.
+- Home and Recommended use server hints, then the profile’s saved row shape. An unknown layout starts with a heading placeholder. New activity can still change a previously known layout.
 - Search requests one page of matching collections per accessible library. Counts cover the returned matches.
 - A recording conflict lists competing recordings. The schedule does not report the exact connection limit for that conflict. Multiple recordings can share a channel.

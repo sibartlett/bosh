@@ -32210,6 +32210,13 @@
           "name": {
             "type": "string"
           },
+          "resume_layout": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether to reserve a Continue Watching shelf while Recommended loads."
+          },
           "works": {
             "type": [
               "integer",
@@ -32232,6 +32239,13 @@
             "items": {
               "$ref": "#/components/schemas/LibraryInfo"
             }
+          },
+          "resume_layout": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Home excludes the profile's hidden libraries."
           }
         }
       },

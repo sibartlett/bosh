@@ -41,12 +41,22 @@ pub(crate) struct LibraryInfo {
     /// out when they couldn't be counted.
     #[serde(skip_serializing_if = "Option::is_none")]
     works: Option<i64>,
+    /// Whether to reserve a Continue Watching shelf while Recommended loads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resume_layout: Option<bool>,
 }
 
 impl LibraryInfo {
     pub(crate) fn of(l: catalog::ProfileLibrary, works: Option<&HashMap<Uuid, i64>>) -> Self {
         let works = works.and_then(|w| w.get(&l.library.id).copied());
-        Self { id: l.library.id, name: l.library.name, kind: l.library.kind, hidden: l.hidden, works }
+        Self {
+            id: l.library.id,
+            name: l.library.name,
+            kind: l.library.kind,
+            hidden: l.hidden,
+            works,
+            resume_layout: None,
+        }
     }
 }
 
@@ -70,6 +80,9 @@ pub(crate) async fn work_counts(
 #[derive(Serialize, ToSchema)]
 pub(crate) struct LibraryList {
     items: Vec<LibraryInfo>,
+    /// Home excludes the profile's hidden libraries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resume_layout: Option<bool>,
 }
 
 /// A library with its settings, and for administrators its locations.
@@ -391,10 +404,35 @@ async fn listed(state: &AppState, viewer: &Viewer, effective: &limits::Effective
     match state.catalog.profile_libraries(viewer.profile).await {
         Ok(libraries) => {
             let seen: Vec<_> = libraries.into_iter().filter(|l| effective.access.sees_library(l.library.id)).collect();
+            if seen.is_empty() {
+                return Json(LibraryList { items: Vec::new(), resume_layout: None }).into_response();
+            }
             let ids: Vec<Uuid> = seen.iter().map(|l| l.library.id).collect();
-            let works = work_counts(state, &effective.access, &ids).await;
-            let items = seen.into_iter().map(|l| LibraryInfo::of(l, works.as_ref())).collect();
-            Json(LibraryList { items }).into_response()
+            // One bounded sample across all libraries. A slow hint mustn't hold up navigation.
+            let (works, hints) = tokio::join!(
+                work_counts(state, &effective.access, &ids),
+                tokio::time::timeout(
+                    std::time::Duration::from_millis(100),
+                    state.catalog.resume_libraries(viewer.profile, &effective.access, crate::works::CONTINUE_AT_MOST)
+                )
+            );
+            let hints = hints.ok().and_then(Result::ok).unwrap_or_default();
+            let mut resume_layout = Some(false);
+            let items = seen
+                .into_iter()
+                .map(|l| {
+                    let mut item = LibraryInfo::of(l, works.as_ref());
+                    let hint = hints.get(&item.id).copied();
+                    if !item.hidden && hint != Some(false) && resume_layout != Some(true) {
+                        resume_layout = hint;
+                    }
+                    if matches!(item.kind.as_str(), "movies" | "shows" | "videos") {
+                        item.resume_layout = hint;
+                    }
+                    item
+                })
+                .collect();
+            Json(LibraryList { items, resume_layout }).into_response()
         }
         Err(err) => internal(&err),
     }
@@ -840,10 +878,10 @@ pub(crate) async fn shared_order(State(state): State<AppState>, headers: HeaderM
                 .into_iter()
                 .map(|l| {
                     let works = works.as_ref().and_then(|w| w.get(&l.id).copied());
-                    LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false, works }
+                    LibraryInfo { id: l.id, name: l.name, kind: l.kind, hidden: false, works, resume_layout: None }
                 })
                 .collect();
-            Json(LibraryList { items }).into_response()
+            Json(LibraryList { items, resume_layout: None }).into_response()
         }
         Err(err) => internal(&err),
     }

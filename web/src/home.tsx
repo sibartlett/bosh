@@ -1,6 +1,6 @@
 // Home (specs/web.md#home, DESIGN.md#shelf-and-grid): the rows the server
 // composes, in its order; a row kind the client doesn't know is skipped.
-// A carousel of recent arrivals leads, then Continue Watching, each
+// Continue Watching leads when present, then recent arrivals, each
 // removable with an Undo line under its
 // heading, then My List's newest, then each library's Recently Added. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
@@ -12,7 +12,16 @@ import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { librariesQuery, useScanning } from "./shell";
-import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton, ResumeSkeleton, useResumeLayout } from "./browse";
+import {
+  fillEvery,
+  Picture,
+  PosterCard,
+  Shelf,
+  PendingShelf,
+  ShelfSkeleton,
+  ResumeSkeleton,
+  useResumeLayout,
+} from "./browse";
 import { cancelPreload, preload, wideWidths } from "./pictures";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
@@ -46,7 +55,7 @@ export function HomePage({ me }: { me: Me }) {
     home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
   );
-  const resumeLayout = useResumeLayout(me.profile.id, home.data?.rows);
+  const resumeLayout = useResumeLayout(me.profile.id, home.data?.rows, libraries.data?.resume_layout);
   // A failure after they're shown leaves them shown, and says so above.
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
   if (libraries.error && !libraries.data)
@@ -55,15 +64,21 @@ export function HomePage({ me }: { me: Me }) {
     return (
       <div className="home" aria-busy="true">
         <h1 className="sr-only">{t("title")}</h1>
-        {resumeLayout && (
-          <div className="home-continue">
-            <ResumeSkeleton />
-          </div>
+        {resumeLayout === undefined || libraries.data?.items.length === 0 ? (
+          <PendingShelf />
+        ) : (
+          <>
+            {resumeLayout && (
+              <div className="home-continue">
+                <ResumeSkeleton />
+              </div>
+            )}
+            <div className={resumeLayout ? "home-feature compact" : "home-feature"}>
+              <Skeleton className="hero feature-hero" />
+            </div>
+            <ShelfSkeleton />
+          </>
         )}
-        <div className={resumeLayout ? "home-feature compact" : "home-feature"}>
-          <Skeleton className="hero feature-hero" />
-        </div>
-        <ShelfSkeleton />
       </div>
     );
   }

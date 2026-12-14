@@ -4455,7 +4455,7 @@ cloudflared or your NAS's own, and through no others."
   work's page), and posters' dominant colors; no spinners for pages
   (`?state=loading#home`). Shelf skeletons reserve the same space for
   titles and facts as the cards. Home matches the compact or full
-  carousel and the shape of the first row in the mockup.
+  carousel and the shape of the first row in the mockup. While the row shape is unknown, show only a heading placeholder.
 - **Filling**: real content arriving into the final layout, never a
   separate progress page (`?state=filling#home`).
 - **Errors**: the server's message, never a code, with Try again where it

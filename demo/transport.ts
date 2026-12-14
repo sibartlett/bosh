@@ -431,8 +431,14 @@ export function createTransport(
         case "/api/v1/home":
           return json(data.home());
         case "/api/v1/libraries":
-        case "/api/v1/libraries/order":
-          return json({ items: data.libraries });
+        case "/api/v1/libraries/order": {
+          const resume = (id?: string) =>
+            data.home(id).rows.some((row) => row.kind === "continue_watching" && row.items.length > 0);
+          return json({
+            items: data.libraries.map((library) => ({ ...library, resume_layout: resume(library.id) })),
+            resume_layout: resume(),
+          });
+        }
         case "/api/v1/my-list": {
           const items = data.myList();
           return json({ items, total: items.length });
