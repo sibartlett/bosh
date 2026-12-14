@@ -4720,6 +4720,13 @@ What the mockup uses, and the rules for the client:
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag
   handle.
+- **Desktop arrows** (681px and up) move between cards and controls on
+  browsing pages using the remote's directions and the desktop focus ring.
+  With no control focused, the first arrow focuses the page's first action.
+  Enter opens the selected title with focus on Play or Resume. Tab and
+  Shift+Tab resume normal focus order. Moving or clicking the pointer ends
+  directional navigation. Fields, selection controls, playback, the guide,
+  forms and scrolling text keep their keys. The layout stays the same.
 - **A TV's remote** (TV browsers only): the arrows move focus to the
   nearest control that way, preferring one in line. Up and Down keep to
   the part focus is in, since the sidebar and top bar stay put while the

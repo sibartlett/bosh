@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Menu } from "../ui/Menu";
@@ -153,6 +153,94 @@ test("the remote can reach Exit TV mode inside a top bar menu", () => {
   expect(focused()).toBe("3");
   press(pad, "a");
   expect(onTv()).toBe(false);
+});
+
+test("desktop arrows navigate media without changing layout, and the pointer takes over", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <a href="/back" data-n="0">
+        Back
+      </a>
+      <div className="sheet-actions">
+        <button className="action" data-n="1">
+          Play
+        </button>
+        <button data-n="2">My List</button>
+      </div>
+    </main>,
+  );
+  expect(fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(false);
+  expect(focused()).toBe("1");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(focused()).toBe("2");
+  expect(onTv()).toBe(false);
+  expect(sessionStorage.getItem("bosh-tv")).toBeNull();
+  fireEvent.pointerMove(document.body);
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  expect(fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true })).toBe(true);
+  fireEvent.pointerMove(document.body);
+  expect(focused()).toBe("1");
+});
+
+test("Down skips a disabled carousel control and the card's context menu shortcut", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <button data-n="0">Resume</button>
+      <div className="feature-controls">
+        <button aria-disabled="true" data-n="3">
+          Previous title
+        </button>
+      </div>
+      <button className="card-more" tabIndex={-1} data-n="6">
+        More
+      </button>
+      <a href="/works/film" className="entry" data-n="9">
+        Film
+      </a>
+    </main>,
+  );
+  const resume = screen.getByText("Resume");
+  resume.focus();
+  fireEvent.keyDown(resume, { key: "ArrowDown" });
+  expect(focused()).toBe("9");
+});
+
+test("desktop arrows leave fields, widgets, scroll regions, guide and player controls alone", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <input type="search" />
+      <input type="range" />
+      <select>
+        <option>English</option>
+      </select>
+      <div tabIndex={0}>Read</div>
+      <div role="slider" tabIndex={0} />
+      <div className="lv-guide">
+        <button>Channel</button>
+      </div>
+      <div className="player">
+        <button>Pause</button>
+      </div>
+      <form>
+        <button>Save</button>
+      </form>
+      <button data-n="1">Next</button>
+    </main>,
+  );
+  for (const el of document.querySelectorAll<HTMLElement>("main :is(input,select,button,[tabindex]):not([data-n])")) {
+    el.dataset.n = "0";
+    el.focus();
+    expect(fireEvent.keyDown(el, { key: "ArrowRight" })).toBe(true);
+    expect(document.activeElement).toBe(el);
+  }
+  const next = screen.getByText("Next");
+  next.focus();
+  expect(fireEvent.keyDown(next, { key: "ArrowLeft", altKey: true })).toBe(true);
+  expect(document.activeElement).toBe(next);
 });
 
 test("reads nothing while no controller is connected", () => {

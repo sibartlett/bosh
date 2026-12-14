@@ -119,6 +119,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const main = useRef<HTMLElement>(null);
   const { pathname, search, hash, key } = useLocation();
   const browsing = !matchPath("/playlists/new", pathname) && browsingPaths.some((path) => matchPath(path, pathname));
+  const directional =
+    browsing || ["/libraries/:id/box-sets", "/box-sets/:id", "/downloads/*"].some((path) => matchPath(path, pathname));
   // After a route change, the new page starts at its top, and focus goes
   // to it (DESIGN.md#focus-and-keyboard); Back and Forward go back to
   // where it was, the same page's other entries too (a library before and
@@ -236,6 +238,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           </div>
           <main
             id="content"
+            data-browse={directional ? "" : undefined}
             ref={main}
             tabIndex={-1}
             className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28 ${browsing ? "" : "max-w-[1480px]"}`}

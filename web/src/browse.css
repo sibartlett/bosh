@@ -443,6 +443,9 @@
   border-start-end-radius: 0;
   border-end-end-radius: 0;
 }
+.split-play .action:focus-visible {
+  z-index: 1;
+}
 .split-play .play-where {
   display: grid;
   place-items: center;

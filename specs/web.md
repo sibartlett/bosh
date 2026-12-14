@@ -2068,6 +2068,13 @@ confirmed web-client session:
   the screen and works with the remote's arrows, but no tuning beyond
   that. Up from the top of the page reaches the top bar. Skip to content
   stays in the keyboard Tab order, outside directional navigation.
+- **Desktop arrows** work automatically from 681px on media browsing pages.
+  The first unmodified arrow starts from the focused control or focuses the
+  first action. Subsequent arrows use the remote's directional navigation.
+  Enter activates the focused item. Opening a title this way focuses Play or
+  Resume. Pointer use or Tab ends directional navigation. Keep the desktop
+  layout, normal Tab order, Escape behavior and existing keys for fields,
+  forms, selection controls, scrolling text, the guide and playback.
 - **TV mode** in the user menu switches layouts in place from 681px up.
   **Exit TV mode** is available at any width. Return focus to the profile
   button. A choice applies across profiles in this browser and overrides

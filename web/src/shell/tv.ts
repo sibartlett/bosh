@@ -6,7 +6,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
-import { prefersStill } from "../ui/media";
+import { matches, PHONE, prefersStill } from "../ui/media";
 import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
@@ -86,7 +86,12 @@ let railReturn: HTMLElement | null = null;
  * sits level with focus.
  */
 function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): HTMLElement | null {
-  const all = candidates(from).filter((el) => !skipped.has(el) && !el.closest(".rail-head"));
+  const all = candidates(from).filter(
+    (el) =>
+      !skipped.has(el) &&
+      !el.closest(".rail-head") &&
+      !el.matches(".card-more, .feature-controls [aria-disabled=true]"),
+  );
   if (key === "ArrowRight" && part(from) === "rail" && railReturn && all.includes(railReturn)) return railReturn;
   const row = from.closest(".poster-row");
   if (row && from.matches(".entry,.resume-card") && (key === "ArrowLeft" || key === "ArrowRight")) {
@@ -328,7 +333,10 @@ function focusFirst(tries = 0, waited = 0) {
       page.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
     );
   };
-  const start = window.scrollY > 0 ? inSight() : undefined;
+  // A shelf can still be settling when Enter opens a title. A few pixels
+  // of scroll there must not put focus on Back instead of Play.
+  const play = desktopArrows && first?.closest(".sheet-actions") && first.getBoundingClientRect().bottom > 0;
+  const start = window.scrollY > 0 && !play ? inSight() : undefined;
   if (start) return start.focus({ preventScroll: true });
   const to = first ?? candidates(null).find((el) => el.closest("main"));
   // A lazy route can briefly have neither a main action nor a busy marker.
@@ -338,7 +346,7 @@ function focusFirst(tries = 0, waited = 0) {
   }
   to?.focus({ preventScroll: true });
   // Play may sit below a tall title: brought into sight from the top.
-  if (to && to === first && window.scrollY === 0) {
+  if (to && to === first && (play || window.scrollY === 0)) {
     const reveal = () => {
       if (document.activeElement === to)
         (to.closest(".sheet-actions") ?? to).scrollIntoView?.({
@@ -405,6 +413,10 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (!arrows.has(e.key)) return;
+  moveByArrow(e, here, pad);
+}
+
+function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   // The guide owns time and channel movement, including controller keys.
   if (
     here?.matches(".lv-guide [data-key]") &&
@@ -458,6 +470,62 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+// Desktop arrows share the remote's geometry, without changing the layout.
+// Listen on bubble so controls with their own keyboard handling go first.
+let desktopArrows = false;
+
+function desktopPage() {
+  return !matches(PHONE) && document.querySelector("main[data-browse]");
+}
+
+function leaveArrows(e?: Event) {
+  if (!desktopArrows) return;
+  desktopArrows = false;
+  railReturn = null;
+  if (onTv()) return;
+  clearTimeout(waiting);
+  // Drop the ring when the mouse takes over. Never blur a field or a dialog.
+  const here = document.activeElement;
+  if (e?.type === "pointermove" && here instanceof HTMLElement && here.matches("a, button") && scope() === document)
+    here.blur();
+}
+
+function desktopKey(e: KeyboardEvent) {
+  if (e.key === "Tab") leaveArrows();
+  if (
+    !arrows.has(e.key) ||
+    e.defaultPrevented ||
+    e.isComposing ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    e.shiftKey ||
+    onTv() ||
+    fromPad.has(e) ||
+    !desktopPage()
+  )
+    return;
+  const here = document.activeElement;
+  const area = scope();
+  if (area !== document && !(area instanceof Element && area.matches('[role="dialog"][data-tv=panel]'))) return;
+  if (
+    here?.closest(
+      "form, input, textarea, select, [contenteditable], [role=slider], [role=combobox], [role=listbox], [role=radiogroup], [role=tablist], [data-tv-arrows], .lv-guide, .player",
+    )
+  )
+    return;
+  if (nowhere(here) && area === document) {
+    desktopArrows = true;
+    e.preventDefault();
+    focusFirst();
+    return;
+  }
+  // In particular, a focusable scroll region keeps native scrolling.
+  if (!here?.matches("a[href], button, summary, [aria-current]")) return;
+  moveByArrow(e, here, false);
+  if (e.defaultPrevented) desktopArrows = true;
+}
+
 let started = false;
 
 function listen() {
@@ -467,6 +535,9 @@ function listen() {
   // keys (the seek bar's Up and Down) are kept from it where the arrows
   // move between its buttons. What a control keeps, it gets (`owns`).
   document.addEventListener("keydown", onKey, true);
+  document.addEventListener("keydown", desktopKey);
+  document.addEventListener("pointermove", leaveArrows);
+  document.addEventListener("pointerdown", leaveArrows, true);
 }
 
 let firstFrame: number | undefined;
@@ -493,11 +564,12 @@ export function startTv() {
   turnedOff = saved === "0";
   const on = saved === null ? /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent) : saved === "1";
   document.documentElement.classList.toggle("tv", on);
-  if (on) listen();
+  listen();
 }
 
 /** Apply a profile-menu choice immediately, keeping the current page and focus. */
 export function setTvMode(on: boolean) {
+  leaveArrows();
   turnedOff = !on;
   const value = on ? "1" : "0";
   try {
@@ -532,6 +604,7 @@ export function turnOnTv() {
   } catch {
     // Storage refused: this page only.
   }
+  leaveArrows();
   document.documentElement.classList.add("tv");
   tvWatchers.forEach((changed) => changed());
   // Once the page has drawn again for TV mode.
@@ -543,7 +616,11 @@ export function turnOnTv() {
 /** Stops TV mode: for tests. */
 export function stopTv() {
   railReturn = null;
+  leaveArrows();
   document.removeEventListener("keydown", onKey, true);
+  document.removeEventListener("keydown", desktopKey);
+  document.removeEventListener("pointermove", leaveArrows);
+  document.removeEventListener("pointerdown", leaveArrows, true);
   document.documentElement.classList.remove("tv");
   clearTimeout(waiting);
   if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
@@ -576,13 +653,17 @@ export function focusPageStart() {
   focusFirst();
 }
 
-/** On a TV, a page opens with focus on its first action. */
+/** During directional navigation, a page opens on its first action. */
 export function useTvFocus() {
   const { pathname } = useLocation();
   useEffect(() => {
-    if (!onTv()) return;
-    // After the page has moved focus to its title.
-    const later = setTimeout(focusFirst, 60);
+    if (!onTv() && !desktopArrows) return;
+    // After the page has moved focus to its title. A pointer or Tab may
+    // have taken over since the navigation began.
+    const later = setTimeout(() => {
+      if (onTv() || (desktopArrows && desktopPage())) focusFirst();
+      else leaveArrows();
+    }, 60);
     return () => {
       clearTimeout(later);
       clearTimeout(waiting);

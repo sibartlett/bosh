@@ -42,6 +42,20 @@
   // Keys from a game controller, which get the remote's handling in any browser.
   const fromPad = new WeakSet();
   let padMode = false;
+  let desktopArrows = false;
+  const browsing = () =>
+    matchMedia("(min-width: 681px)").matches &&
+    !!document.querySelector(
+      "main :is(.movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
+    );
+  function leaveArrows(e) {
+    if (!desktopArrows) return;
+    desktopArrows = false;
+    const here = document.activeElement;
+    if (e.type === "pointermove" && here?.matches("a, button") && scope() === document) here.blur();
+  }
+  addEventListener("pointermove", leaveArrows, { passive: true });
+  addEventListener("pointerdown", leaveArrows, true);
 
   const focusable =
     'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
@@ -82,7 +96,9 @@
   // page that's current), not on whatever happens to sit level with focus.
   // The logo is left out: Home, just below it, goes to the same place.
   function nearest(from, key) {
-    const all = candidates(from).filter((el) => !el.closest(".rail-head"));
+    const all = candidates(from).filter(
+      (el) => !el.closest(".rail-head, .card-more, .feature-controls [aria-disabled=true]"),
+    );
     const shelf = from.closest(".movie-shelf");
     if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
       const cards = all.filter((el) => shelf.contains(el) && el.matches(".entry, .resume-card"));
@@ -246,11 +262,30 @@
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   document.addEventListener("keydown", (e) => {
     const pad = fromPad.has(e);
-    if (!on && !pad) return;
+    const desktop = !on && !pad;
+    if (desktop && e.key === "Tab") leaveArrows(e);
+    if (desktop && (!arrows.includes(e.key) || e.shiftKey || e.isComposing || !browsing())) return;
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const here = document.activeElement;
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
+    if (desktop) {
+      if (
+        player ||
+        document.querySelector("dialog[open]") ||
+        here?.closest(
+          "form, input, textarea, select, [contenteditable], [role=slider], [role=tablist], [role=combobox], [role=listbox], [role=radiogroup], .lv-guide, details.mock",
+        )
+      )
+        return;
+      if (!here || here === document.body || here.matches("main,h1")) {
+        desktopArrows = true;
+        e.preventDefault();
+        focusFirst();
+        return;
+      }
+      if (!here.matches("a[href], button, summary, [aria-current]")) return;
+    }
     if (player) {
       // Back does what Escape does there: closes a panel, then leaves.
       if (back) {
@@ -297,12 +332,13 @@
     const next = from ? nearest(from, e.key) : candidates(null).find((el) => el.closest("main"));
     if (!next && !(e.key === "ArrowRight" && from?.closest(".movie-shelf"))) return;
     e.preventDefault();
+    if (desktop) desktopArrows = true;
     if (next) move(next, e.key);
   });
   // A page opens with focus on its first action, so the remote has somewhere to start.
   function focusFirst() {
     const here = document.activeElement;
-    if (here && here !== document.body && !here.matches("main") && shown(here)) return false;
+    if (here && here !== document.body && !here.matches("main,h1") && shown(here)) return false;
     const task = document.querySelector("[data-mv-pick-open], .mv-pin-input, #mv-comes-h");
     if (task) {
       if (task.matches("h2")) task.tabIndex = -1;
@@ -331,7 +367,11 @@
     return true;
   }
   const start = () => {
-    if (on || padMode) setTimeout(focusFirst, 60);
+    if (on || padMode || desktopArrows)
+      setTimeout(() => {
+        if (on || padMode || (desktopArrows && browsing())) focusFirst();
+        else desktopArrows = false;
+      }, 60);
   };
   addEventListener("hashchange", start);
   addEventListener("load", start);
