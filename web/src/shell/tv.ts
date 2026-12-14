@@ -8,6 +8,7 @@ import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
 import { matches, PHONE, prefersStill } from "../ui/media";
 import { isRestoring } from "./scrollPlace";
+import { openTvSelect } from "./tvSelect";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
@@ -369,6 +370,12 @@ function onKey(e: KeyboardEvent) {
   // Listening for a controller alone (the layout left off): its keys only.
   if (!pad && !onTv()) return;
   const here = document.activeElement;
+  if (here instanceof HTMLSelectElement && !here.multiple && here.size <= 1 && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) openTvSelect(here);
+    return;
+  }
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
   const escape = () =>
@@ -413,6 +420,10 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (!arrows.has(e.key)) return;
+  if (here?.closest(".tv-select")) e.preventDefault();
+  // A closed dropdown is a navigation stop. At a page edge an unhandled
+  // arrow must not silently change its value.
+  if (here instanceof HTMLSelectElement && !here.multiple && here.size <= 1) e.preventDefault();
   moveByArrow(e, here, pad);
 }
 

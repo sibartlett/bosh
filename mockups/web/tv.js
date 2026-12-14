@@ -258,6 +258,54 @@
     }
     return false;
   }
+  function openTvSelect(select) {
+    const choices = Array.from(select.options).filter(
+      (option) => !option.matches(":disabled, [hidden], optgroup[hidden] *, optgroup:disabled *"),
+    );
+    if (!choices.length) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "tv-select";
+    const label = select.labels?.[0]?.cloneNode(true);
+    label?.querySelector("select")?.remove();
+    const title = select.getAttribute("aria-label") || label?.textContent?.trim();
+    if (title) {
+      const heading = document.createElement("h2");
+      heading.textContent = title;
+      dialog.append(heading);
+      dialog.setAttribute("aria-label", title);
+    }
+    const close = () => {
+      dialog.close();
+      dialog.remove();
+      select.focus({ preventScroll: true });
+    };
+    const buttons = choices.map((option) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = option.label;
+      if (option.selected) button.setAttribute("aria-current", "true");
+      button.onclick = () => {
+        close();
+        if (option.selected || !select.contains(option) || option.matches(":disabled")) return;
+        select.selectedIndex = option.index;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      dialog.append(button);
+      return button;
+    });
+    dialog.oncancel = (event) => {
+      event.preventDefault();
+      close();
+    };
+    dialog.onclick = (event) => {
+      if (event.target === dialog) close();
+    };
+    document.body.append(dialog);
+    dialog.showModal();
+    (buttons.find((button) => button.hasAttribute("aria-current")) ?? buttons[0])?.focus();
+  }
+
   const backKeys = new Set(["GoBack", "BrowserBack"]);
   const arrows = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
   document.addEventListener("keydown", (e) => {
@@ -267,6 +315,15 @@
     if (desktop && (!arrows.includes(e.key) || e.shiftKey || e.isComposing || !browsing())) return;
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const here = document.activeElement;
+    if (!desktop && here instanceof HTMLSelectElement && !here.multiple && here.size <= 1) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (!e.repeat) openTvSelect(here);
+        return;
+      }
+      if (arrows.includes(e.key)) e.preventDefault();
+    }
+    if (here?.closest(".tv-select") && arrows.includes(e.key)) e.preventDefault();
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
     if (desktop) {
@@ -414,7 +471,8 @@
       focusFirst();
       return;
     }
-    if (here.matches("select, input[type=range]")) return;
+    if (here.matches("select")) return send("Enter");
+    if (here.matches("input[type=range]")) return;
     if (here.matches("textarea")) return;
     // A field's own Enter first, then its form, as a keyboard's Enter would.
     if (

@@ -126,7 +126,11 @@ function ok() {
     focusPageStart();
     return;
   }
-  if (!(here instanceof HTMLElement) || here.matches("select, input[type=range], textarea")) return;
+  if (here instanceof HTMLSelectElement) {
+    padPress("Enter");
+    return;
+  }
+  if (!(here instanceof HTMLElement) || here.matches("input[type=range], textarea")) return;
   // A field's own Enter first (adding a tag, saving a name), then its form,
   // as a keyboard's Enter would.
   if (here instanceof HTMLInputElement && TYPED.has(here.type)) {

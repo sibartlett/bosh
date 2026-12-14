@@ -465,8 +465,9 @@
       outline: 3px solid var(--color-focus);
       outline-offset: 3px;
     }
-    .hero :focus-visible {
-      outline-color: var(--color-spring);
+    .hero .detail-link:focus-visible,
+    .film-banner .back:focus-visible {
+      box-shadow: 0 0 0 7px var(--color-night);
     }
     @media (max-width: 680px) {
       .hero .summary {
@@ -1351,7 +1352,7 @@
       outline: none;
     }
     .catalog-search:focus-within {
-      outline: 2px solid var(--color-accent);
+      outline: 2px solid var(--color-focus);
       outline-offset: 2px;
     }
     /* "/" goes to search: shown in the field while it's empty and unfocused, for keyboards only. */
@@ -2500,7 +2501,7 @@
       background: transparent;
     }
     .credit-search:focus-within {
-      outline: 2px solid var(--color-accent);
+      outline: 2px solid var(--color-focus);
       outline-offset: 2px;
     }
     .no-credit {

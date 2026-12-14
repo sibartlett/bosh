@@ -2080,6 +2080,10 @@ confirmed web-client session:
   button. A choice applies across profiles in this browser and overrides
   automatic detection. `?tv` and `?tv=0` override it for one tab until
   the next menu choice. Neither layout change requests fullscreen.
+  OK on a single-choice dropdown opens a list at the current choice.
+  Up and Down skip disabled and hidden choices. OK applies once and
+  Back or Escape cancels. Either returns focus to the field. The same
+  applies to a controller's A and B. Desktop selects keep native behavior.
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
   shows; another layout (a wheel's, a flight stick's) is left alone.

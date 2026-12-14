@@ -478,6 +478,50 @@ test("B closes a dialog before going back", () => {
   }
 });
 
+test("OK opens a dropdown, Back cancels and OK commits a single choice", () => {
+  const changed = vi.fn();
+  render(
+    <main>
+      <label>
+        Genre
+        <select data-n="0" defaultValue="a" onChange={(event) => changed(event.target.value)}>
+          <option value="a">Any</option>
+          <option value="b" disabled>
+            Unavailable
+          </option>
+          <option value="c" hidden>
+            Hidden
+          </option>
+          <option value="d">Drama</option>
+        </select>
+      </label>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  frame();
+  const select = screen.getByRole("combobox");
+  expect(fireEvent.keyDown(select, { key: "ArrowDown" })).toBe(false);
+  expect(fireEvent.keyDown(select, { key: "Enter" })).toBe(false);
+  const menu = screen.getByRole("dialog", { name: "Genre" });
+  expect(menu.querySelectorAll("button")).toHaveLength(2);
+  expect(document.activeElement?.textContent).toBe("Any");
+  press(pad, "b");
+  expect(menu.isConnected).toBe(false);
+  expect(document.activeElement).toBe(select);
+  expect(changed).not.toHaveBeenCalled();
+  press(pad, "a");
+  screen.getByRole("button", { name: "Any" }).dataset.n = "0";
+  screen.getByRole("button", { name: "Drama" }).dataset.n = "3";
+  press(pad, "down");
+  expect(document.activeElement?.textContent).toBe("Drama");
+  expect(changed).not.toHaveBeenCalled();
+  press(pad, "a");
+  expect(changed).toHaveBeenCalledExactlyOnceWith("d");
+  expect(document.activeElement).toBe(select);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
 test("Left and Right change a select's choice", () => {
   const changed = vi.fn();
   render(

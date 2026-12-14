@@ -172,13 +172,10 @@
   }
 
   /* The focus ring (DESIGN.md#focus-and-keyboard): on :focus-visible only,
-     3px with 2px offset; spring on night surfaces. */
+     3px with 2px offset on both paper and night surfaces. */
   :focus-visible {
     outline: 3px solid var(--color-focus);
     outline-offset: 2px;
-  }
-  .on-night :focus-visible {
-    outline-color: var(--color-spring);
   }
   :focus:not(:focus-visible) {
     outline: none;

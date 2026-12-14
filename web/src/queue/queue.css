@@ -363,11 +363,11 @@ button.q-main {
   outline: none;
 }
 .q-night .q-switch:focus-visible .q-track {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .q-night :focus-visible {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 

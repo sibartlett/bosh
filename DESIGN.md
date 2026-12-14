@@ -128,12 +128,12 @@ Three choices shape how Bosh looks, kept in two places:
 | Text | `ink`, `ink-soft`, `muted`, `media-meta`, `faint` | Body; labels and inactive controls; secondary text; years, runtimes and credits; separators only, never text people read |
 | Greens | `primary`, `primary-hover`, `primary-strong`, `primary-soft`, `accent`, `brand` | The main action's fill; its hover; text on tints; icons in chips; link hover and what's coming; the logo's ticket |
 | Profiles | `profile-sky`, `profile-sand`, `profile-heather` | Avatars without a picture, with `tint` |
-| Focus | `focus` | The focus ring on paper: burnt orange, and coral in dark, clear of caution's sand |
+| Focus | `focus` | The same focus ring on every surface, burnt orange in light mode and coral in dark mode |
 | Problems | `danger`, `danger-soft` | Errors as text and a field's edge; the fill behind an error notice |
 | Needs a look | `caution`, `caution-soft` | Amber, for what waits on an administrator but isn't broken: copies needing a match, files with problems, the indicator's count when nothing is offline, the Not matched badge. Never green, so it can't read as where you are or what's chosen |
 | Recording | `record`, `record-on-night` | A crimson, apart from `danger`'s rust. Live TV's recording mark only: a red 8px dot beside a program or channel that records (filled while it records, a ring when it's to come), as on every remote's red button. Never a fill, a problem or a button; the word beside it says what the dot means ([Live TV](#live-tv)) |
 | Charts | `chart-1`, `chart-2`, `chart-3`, `chart-grid` | Activity's sparklines, meters and charts: one hue in three steps, from the theme's `accent` mixed into the page, `accent` and `primary-strong`; gridlines (`line`). Never text ([Charts](#sparklines-and-charts)) |
-| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress and focus on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
+| Night (dark in both modes; a theme tints them) | `forest`, `night`, `night-raised`, `on-night`, `on-night-soft`, `spring`, `spring-soft`, `on-spring`, `danger-on-night`, `sub-yellow`, `plate-light` | Behind art while it loads; overlays and shadows; the player's menus (and a white channel logo's plate); text on night; secondary text on night; progress on night; the light button on art and count badges; text on spring; problems in the player; the yellow subtitle choice; the light plate under a dark channel logo (the theme's lightest surface, light in both modes) |
 
 Rules:
 
@@ -4698,8 +4698,9 @@ What the mockup uses, and the rules for the client:
 
 ## Focus and keyboard
 
-- **The focus ring**: 3px solid `focus` with 2px offset on paper; `spring`
-  on night. Shown on `:focus-visible` only; never removed without a
+- **The focus ring**: 3px solid `focus` with 2px offset on paper, on night and
+  over artwork. A dark surround separates the ring from the picture on
+  hero and banner links and on player controls. Shown on `:focus-visible` only; never removed without a
   replacement. A card rings its picture (rounded like it) and underlines
   its title, rather than ringing the whole card square.
 - **Skip to content** comes first: hidden until focused, then a filled
@@ -4735,15 +4736,19 @@ What the mockup uses, and the rules for the client:
   Up from a card reaches a button in its corner
   (Remove from Continue Watching), Down goes back to the card. A text
   field keeps Left and Right until its caret reaches the end; radios and
-  tabs keep Left and Right; a closed select keeps none (OK opens it).
+  tabs keep Left and Right. OK on a dropdown opens the choices with the
+  current one checked and focused. Up and Down move through available
+  choices. OK applies the choice and Back cancels. Both return to the field.
   Back closes a menu or dialog (one with changes asks "Discard changes?"
   first), else goes back a page; in the player it
   does what Escape does, and from any of the player's buttons the arrows
   move between them (Left and Right on the seek bar still seek). A page
   opens with focus on its first action.
-  The focus ring is 4px with 4px offset; a focused poster or card also
-  lifts (scale 1.06, none with reduced motion) and its title turns
-  `primary-strong`.
+  The focus ring is 4px with a 4px offset. In the sidebar and menus it
+  sits inside each row. On artwork the Back link has a dark surround.
+  A poster's ring sits 3px outside the frame. The picture zooms within it
+  (scale 1.06, none with reduced motion) and the title turns `primary-strong`.
+  A shelf stops snapping while focus is inside it to keep the ring visible.
 - **A game controller**, in any browser (the Gamepad API's standard
   layout): connecting one turns the TV layout on for the tab, as `?tv`
   does (unless turned off in the user menu or with `?tv=0`), and focus goes to the page's first action. The D-pad or left

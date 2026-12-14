@@ -761,7 +761,7 @@
   background: color-mix(in srgb, var(--color-on-night) 10%, transparent);
 }
 .lv-recrow:focus-visible {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
 .lv-recrow:disabled {

@@ -1153,10 +1153,6 @@
 .pl-pick.on-night .menu-done {
   color: var(--color-spring);
 }
-.pl-pick.on-night :focus-visible,
-.pl-pick.on-night .pick-row:has(input:focus-visible) {
-  outline-color: var(--color-spring);
-}
 
 /* ---- TV ---- */
 .tv .cl-head {

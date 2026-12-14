@@ -1,7 +1,7 @@
 /* The player (DESIGN.md#the-players-controls), from mockups/web/player.css:
    its controls, menus, details, cards, keyboard help and the small player.
    Dark in both themes, since it sits on the picture: night, on-night,
-   spring and the night-* tokens, never light-dark() ones. The small player
+   spring and the night-* tokens, with the shared focus color. The small player
    sits on the page, so it takes the page's tokens. Plain CSS on the tokens,
    unlayered, as browse.css is. */
 @reference "tailwindcss";
@@ -20,8 +20,13 @@
   display: none;
 }
 .player :focus-visible {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
+}
+/* Keep the focus ring readable as the picture changes underneath it. */
+.player:not(.mini) :is(.p-button, .p-bar):focus-visible,
+.player:not(.mini) .p-mode:focus-visible > span {
+  box-shadow: 0 0 0 7px var(--color-night);
 }
 .player h2,
 .player h3,
@@ -568,7 +573,7 @@ html.tv .p-preview {
   outline: none;
 }
 .player .p-mode:focus-visible > span {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .p-volume {
@@ -763,7 +768,7 @@ html.tv .p-preview {
   pointer-events: none;
 }
 .p-option:has(:focus-visible) {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
 .p-option-mark .p-icon {
@@ -1307,9 +1312,6 @@ html.tv .p-preview {
 body.mini-top .player.mini {
   top: max(var(--space-gutter), env(safe-area-inset-top));
   bottom: auto;
-}
-.player.mini :focus-visible {
-  outline-color: var(--color-focus);
 }
 .player.mini .p-frame {
   position: relative;

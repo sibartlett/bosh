@@ -401,8 +401,9 @@
 .detail-link:hover {
   text-decoration: underline;
 }
-.hero :focus-visible {
-  outline-color: var(--color-spring);
+.hero .detail-link:focus-visible,
+.film-banner .back.on-art:focus-visible {
+  box-shadow: 0 0 0 7px var(--color-night);
 }
 /* ---- Play ---- */
 .play-group {
@@ -595,9 +596,6 @@ progress::-moz-progress-bar {
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--color-night) 87%, transparent);
   color: var(--color-on-night);
-}
-.film-banner .back.on-art:focus-visible {
-  outline-color: var(--color-spring);
 }
 .film-sheet {
   --inset: clamp(12px, 2vw, 30px);

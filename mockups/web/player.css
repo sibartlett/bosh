@@ -1,6 +1,6 @@
 /* The player: controls, quality, tracks and subtitles, the details panel, markers, resume, its states and errors, the small player and keyboard help.
    The player is dark in both themes, since it sits on the picture: it uses
-   night, on-night, spring and the night-* tokens, never light-dark() ones.
+   night, on-night, spring and the night-* tokens, with the shared focus color.
    The small player sits on the page, so it uses the page's tokens. */
 
 .player {
@@ -17,8 +17,13 @@
   display: none;
 }
 .player :focus-visible {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
+}
+/* Keep the focus ring readable as the picture changes underneath it. */
+.player:not(.mini) :is(.p-button, .p-bar):focus-visible,
+.player:not(.mini) .p-mode:focus-visible > span {
+  box-shadow: 0 0 0 7px var(--color-night);
 }
 .player h2,
 .player h3,
@@ -530,7 +535,7 @@ body.player-full {
   outline: none;
 }
 .p-mode:focus-visible > span {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .p-volume {
@@ -730,7 +735,7 @@ body.player-full {
   pointer-events: none;
 }
 .p-option:has(:focus-visible) {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
 .p-option-mark .p-icon {
@@ -1011,7 +1016,7 @@ body.player-full {
   background: var(--color-on-spring);
 }
 .p-queue .q-switch input:focus-visible + .q-track {
-  outline: 3px solid var(--color-spring);
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 .p-queue :focus-visible {
@@ -1354,9 +1359,6 @@ body.player-full {
 .player.mini.mini-top {
   top: max(var(--space-gutter), env(safe-area-inset-top));
   bottom: auto;
-}
-.player.mini :focus-visible {
-  outline-color: var(--color-focus);
 }
 .player.mini .p-frame {
   position: relative;
