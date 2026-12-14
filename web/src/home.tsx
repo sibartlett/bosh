@@ -29,7 +29,7 @@ import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle }
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
-import { onTv } from "./shell/tv";
+import { focusPageStart, onTv } from "./shell/tv";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -57,9 +57,19 @@ export function HomePage({ me }: { me: Me }) {
   );
   const resumeLayout = useResumeLayout(me.profile.id, home.data?.rows, libraries.data?.resume_layout);
   // A failure after they're shown leaves them shown, and says so above.
-  if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
-  if (libraries.error && !libraries.data)
-    return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
+  const homeError = !home.data && home.error;
+  const libraryError = !libraries.data && libraries.error;
+  const phase = homeError || libraryError ? "error" : home.data && libraries.data ? "ready" : "loading";
+  // Retry replaces the focused button without changing routes. Leave focus
+  // alone if the viewer moved elsewhere while Home was loading.
+  const previous = useRef(phase);
+  useEffect(() => {
+    if (previous.current !== phase && phase !== "loading" && onTv()) focusPageStart();
+    previous.current = phase;
+  }, [phase]);
+
+  if (homeError) return <Problem error={homeError} retry={() => void home.refetch()} />;
+  if (libraryError) return <Problem error={libraryError} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {
     return (
       <div className="home relative">

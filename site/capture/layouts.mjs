@@ -51,7 +51,7 @@ try {
         return [
           ".home-continue .resume-row",
           ".feature-hero",
-          ".home>.shelf .poster-row",
+          ".home .poster-row:not(.resume-row)",
           ".library .poster-row",
           ".library-sections",
         ].map((selector) => {
@@ -75,11 +75,11 @@ try {
       if (!neutral) await page.locator(".shelf.skeleton").first().waitFor();
       const before = await measure();
       await page.evaluate(() => window.releaseHome());
-      await page.locator(".home[aria-busy=true],.shelf.skeleton").first().waitFor({ state: "detached" });
+      await page.locator(".home [aria-busy=true],.shelf.skeleton").first().waitFor({ state: "detached" });
       if (neutral) assert.ok(before.every((value) => value === null));
       else {
         const after = await measure();
-        assert.ok(before.some(Boolean));
+        assert.ok(before[path ? 3 : 2], width + " " + path + " " + mode + " missing poster row");
         assert.deepEqual(before, after, width + " " + path + " " + mode);
       }
     }

@@ -431,7 +431,7 @@ test("Play's ▾ plays from the start, just this time", async () => {
   expect((sent.find((s) => s.route === "POST /api/v1/play")?.body as { start_ms: number }).start_ms).toBe(0);
 });
 
-test("on a TV, a title's page opens with focus on Resume, not the link back", async () => {
+async function withTv(run: () => Promise<void>) {
   const { startTv, stopTv } = await import("./shell/tv");
   window.history.replaceState(null, "", "/?tv");
   startTv();
@@ -448,15 +448,40 @@ test("on a TV, a title's page opens with focus on Resume, not the link back", as
     toJSON: () => ({}),
   } as DOMRect);
   try {
-    signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });
-    start("/works/w1");
-    expect(await screen.findByRole("link", { name: /Movies/ })).toBeTruthy();
-    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+    await run();
   } finally {
     stopTv();
     sessionStorage.clear();
     window.history.replaceState(null, "", "/");
   }
+}
+
+test("on a TV, a title's page opens with focus on Resume, not the link back", async () => {
+  await withTv(async () => {
+    signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });
+    start("/works/w1");
+    expect(await screen.findByRole("link", { name: /Movies/ })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+  });
+});
+
+test("on a TV, retrying Home puts focus back on its first action", async () => {
+  await withTv(async () => {
+    let failed = true;
+    signedIn({
+      "GET /api/v1/home": () =>
+        failed
+          ? { status: 500, body: { code: "internal", message: "Home failed." } }
+          : { status: 200, body: { featured: [{ work: heat, library: "l1" }], rows: [] } },
+    });
+    start("/");
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    await waitFor(() => expect(document.activeElement === retry).toBe(true));
+    failed = false;
+    await userEvent.keyboard("{Enter}");
+    const details = await screen.findByRole("link", { name: "Details for Heat" });
+    await waitFor(() => expect(document.activeElement === details).toBe(true));
+  });
 });
 
 test("a library is a grid of its posters, a page at a time, and an administrator scans it", async () => {

@@ -777,7 +777,9 @@ time left on the end's status.
   Home poster titles and facts each have two lines, with longer text
   clipped visually and the full name available to assistive technology.
   On TV the first playable card in Continue Watching gets focus, falling
-  back to Details on the featured arrival.
+  back to Details on the featured arrival. If loading fails, focus goes
+  to Try again. After a successful retry, restore the usual Home focus.
+  Leave focus alone if the viewer already moved elsewhere.
 - **Rows** as the server composes them
   ([api.md](api.md#screens-the-server-composes)): in
   [catalog.md](catalog.md#home-and-rows)'s order (Continue Watching with
