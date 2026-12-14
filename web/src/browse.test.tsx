@@ -210,14 +210,9 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(within(hero).queryByText("A thief and a detective.")).toBeNull();
   expect(hero.querySelectorAll(".hero-copy[inert]")).toHaveLength(1);
   expect(within(hero).getByText("New in Movies")).toBeTruthy();
-  expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/w1");
-  // Its title is a heading, and opens it too.
+  expect(within(hero).getByRole("link", { name: "Details for Heat" }).getAttribute("href")).toBe("/works/w1");
   expect(within(hero).getByRole("heading", { level: 2, name: "Heat" })).toBeTruthy();
-  expect(
-    within(within(hero).getByRole("heading", { level: 2 }))
-      .getByRole("link", { name: "Heat" })
-      .getAttribute("href"),
-  ).toBe("/works/w1");
+  expect(within(hero).getAllByRole("link")).toHaveLength(1);
   // All of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual([
@@ -248,7 +243,7 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(live.textContent).toMatch(/, 2 of /);
   expect(within(hero).getByText("New in TV Shows")).toBeTruthy();
   expect(within(hero).getByText("Season 5 added")).toBeTruthy();
-  expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/s1");
+  expect(within(hero).getByRole("link", { name: "Details for Slow Horses" }).getAttribute("href")).toBe("/works/s1");
   await user.click(within(hero).getByRole("button", { name: "Previous title" }));
   expect(within(hero).getByRole("heading", { name: "Heat" })).toBeTruthy();
 });
@@ -1784,6 +1779,31 @@ test("Search includes matching collections and only the profile's matching playl
   await userEvent.click(screen.getByRole("link", { name: /Playlists 1/ }));
   await userEvent.click(screen.getByRole("link", { name: /Film Night/ }));
   expect(at.state).toMatchObject({ searchFrom: "/search?q=night&kind=playlists" });
+});
+
+test("a slow playlist search never flashes results from other categories", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({ status: 200, body: { titles: [heat], people: [] } }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: { items: [{ id: "p1", title: "Heat wave", count: 1, covers: [] }] },
+    }),
+  });
+  const serveRequest = globalThis.fetch;
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (new URL(request.url).pathname === "/api/v1/playlists") await waiting;
+    return serveRequest(request);
+  });
+  const { client } = start("/search?q=heat&kind=playlists");
+  await waitFor(() => expect(client.getQueryState(["search", "heat"])?.status).toBe("success"));
+  expect(screen.queryByRole("link", { name: /^Heat, 1995/ })).toBeNull();
+  expect(screen.getByText(/Searching for/)).toBeTruthy();
+  release();
+  expect(await screen.findByRole("link", { name: /Heat wave/ })).toBeTruthy();
 });
 
 test("a result returns to its filtered search and restores focus", async () => {

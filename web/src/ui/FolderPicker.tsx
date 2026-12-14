@@ -32,6 +32,7 @@ export function parentsOf(path: string): string[] {
 }
 
 export function FolderPicker(props: {
+  onEmptyRoot?: (empty: boolean) => void;
   onChoose: (path: string) => void;
   /** What the button says while the choice is sent. */
   busy?: string | false;
@@ -119,6 +120,7 @@ export function FolderPicker(props: {
       )}
       {open && (
         <Browser
+          onEmptyRoot={props.onEmptyRoot}
           id={`${id}-p`}
           label={props.label ?? t("folders.title")}
           near={props.near}
@@ -168,6 +170,7 @@ function Browser(props: {
   id: string;
   label: string;
   near?: string;
+  onEmptyRoot?: (empty: boolean) => void;
   onChoose: (path: string) => void;
   onCancel: () => void;
 }) {
@@ -217,6 +220,7 @@ function Browser(props: {
         </div>
       ) : (
         <Folders
+          onEmptyRoot={props.onEmptyRoot}
           start={start.data ?? undefined}
           onChoose={props.onChoose}
           onCancel={props.onCancel}
@@ -229,6 +233,7 @@ function Browser(props: {
 
 function Folders(props: {
   start?: string;
+  onEmptyRoot?: (empty: boolean) => void;
   onChoose: (path: string) => void;
   onCancel: () => void;
   onMove: () => void;
@@ -258,6 +263,11 @@ function Folders(props: {
     refetchOnReconnect: false,
   });
   const here = folders.data?.path ?? null;
+  const { onEmptyRoot } = props;
+  const emptyRoot = path === undefined && folders.data?.items.length === 0;
+  useEffect(() => {
+    onEmptyRoot?.(emptyRoot);
+  }, [emptyRoot, onEmptyRoot]);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">

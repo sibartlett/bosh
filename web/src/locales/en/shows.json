@@ -43,8 +43,6 @@
     "episodeCount_other": "{{count, number}} episodes"
   },
   "next": {
-    "going": "“{{title}}” · {{left}}",
-    "notBegun": "“{{title}}” · {{length}}",
     "titleOnly": "“{{title}}”",
     "caughtUp": "You’re caught up. {{code}}, “{{title}}”, {{when}}.",
     "soon": "arrives soon",

@@ -232,6 +232,17 @@ test("the code step says where to find the code, one way of running at a time", 
   expect(screen.queryByText("Finish setup later")).toBeNull();
 });
 
+test("an empty folder list opens Docker help", async () => {
+  docker = true;
+  midway(
+    { at: "libraries" },
+    { "GET /api/v1/folders": () => ({ status: 200, body: { path: null, parent: null, items: [], more: false } }) },
+  );
+  start("/setup/libraries");
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Choose folder…" }));
+  await vi.waitFor(() => expect(screen.getByText("Can't find your folder?").closest("details")?.open).toBe(true));
+});
+
 test("outside Docker, the code step starts with the service's log", async () => {
   newServer();
   start("/setup");
@@ -517,6 +528,11 @@ test("in Docker, Libraries says Bosh sees only the folders mounted into it", asy
   docker = true;
   midway({ at: "libraries" });
   start("/setup/libraries");
+  const user = userEvent.setup();
+  const help = await screen.findByText("Can't find your folder?");
+  expect(help.closest("details")?.open).toBe(false);
+  await user.click(help);
+  expect(help.closest("details")?.open).toBe(true);
   expect(await screen.findByText(/Bosh runs in Docker, so it sees only the folders you mount/)).toBeTruthy();
   expect(screen.getByText("-v /path/to/media:/media:ro")).toBeTruthy();
 });

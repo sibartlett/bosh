@@ -606,6 +606,10 @@ test("review opens the missing folder or PIN directly and updates after a verifi
   await user.click(screen.getByRole("button", { name: "Check with Plex" }));
   expect(await screen.findByRole("button", { name: "Move in now" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Enter PIN/ })).toBeNull();
+  await waitFor(() =>
+    expect(document.activeElement === screen.getByRole("button", { name: /Choose folder/ })).toBe(true),
+  );
+  expect(screen.getByText(/1 issue will remain/)).toBeTruthy();
 });
 
 test("check and move in: the request carries the choices, then the move's progress shows", async () => {
@@ -633,9 +637,9 @@ test("check and move in: the request carries the choices, then the move's progre
   expect(screen.getByText("A backup comes first").tagName).toBe("STRONG");
   expect(screen.getByText(/, so the move can be undone\./)).toBeTruthy();
   expect(screen.getByText("The move can take a while. You can leave this page; it carries on.")).toBeTruthy();
-  const stays = screen.getByRole("heading", { name: "Stays behind" }).parentElement!;
-  expect(within(stays).getByText("Anime: Bosh can't find its folders")).toBeTruthy();
-  expect(within(stays).getByText("Kids's history: their PIN isn't typed")).toBeTruthy();
+  const attention = screen.getByRole("region", { name: "Needs your attention" });
+  expect(within(attention).getByText("Bosh can't find a folder for Anime.")).toBeTruthy();
+  expect(within(attention).getByText("History for Kids needs a PIN.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Move in now" }));
   expect(await screen.findByRole("heading", { name: "Moving in" })).toBeTruthy();
   const body = sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body as {

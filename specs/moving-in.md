@@ -107,9 +107,10 @@ was found.
 5. **What to bring.** Watch history, collections and playlists, matches
    and edits, recording rules: each on at first.
 6. **Check, then move in.** What comes over and what stays behind, from
-   what was found. An unresolved folder or required PIN links to the
-   picker or PIN field for that library or person. Validation errors stay
-   there. Success returns to the updated review. Unsupported items and
+   what was found. **Needs your attention** lists each missing folder and
+   required PIN with a link to its picker or field. Validation errors stay
+   there. Success focuses the next issue or **Move in now**. The button
+   stays available with a count of unresolved issues. Unsupported items and
    deliberate exclusions stay informational. The review explains what
    happens first: a backup of this server, made
    before anything is written, so the move can be undone. Moving in shows

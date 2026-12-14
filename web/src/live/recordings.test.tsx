@@ -419,10 +419,17 @@ test("a shared channel counts once and a raise that won't help can be canceled",
   });
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: /3 recordings, 2 channels, 1 connection/ }));
-  await userEvent.click(screen.getByRole("button", { name: /Raise Silo’s priority/ }));
+  const trigger = screen.getByRole("button", { name: /Raise Silo’s priority/ });
+  await userEvent.click(trigger);
   const dialog = await screen.findByRole("dialog", { name: /Raise Silo/ });
   expect(await within(dialog).findByText("Silo will still be missed.")).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Change the rule" })).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(document.activeElement).toBe(trigger));
+  await userEvent.click(trigger);
+  const again = await screen.findByRole("dialog", { name: /Raise Silo/ });
+  await userEvent.click(await within(again).findByRole("button", { name: "Change the rule" }));
+  expect(await screen.findByRole("dialog", { name: "Recording rule" })).toBeTruthy();
   expect(sent.some((s) => s.route.startsWith("PATCH"))).toBe(false);
 });
 

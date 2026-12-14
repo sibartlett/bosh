@@ -458,9 +458,6 @@
 .lv-clash:not(.is-open) .lv-clash-body {
   display: none;
 }
-.lv-clash-body .lv-clash-head > .lv-icon {
-  display: none;
-}
 .lv-clash-sum small {
   display: block;
   font-weight: 400;
@@ -486,21 +483,7 @@
 .lv-done-problem {
   flex-basis: 100%;
 }
-.lv-clash-head {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-.lv-clash-head > .lv-icon {
-  color: var(--color-caution);
-  margin-top: 3px;
-}
-.lv-clash-head h2 {
-  font: 600 var(--text-md)/1.35 var(--font-sans);
-  letter-spacing: 0;
-  text-wrap: pretty;
-}
-.lv-clash-head p {
+.lv-clash-reason {
   margin-top: 4px;
   font-size: var(--text-sm);
   color: var(--color-ink-soft);

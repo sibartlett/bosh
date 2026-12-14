@@ -872,7 +872,7 @@
     "noteHasEpisode": "Already in your library, so a series rule skips it.",
     "noteMissingEpisode": "This episode isn’t in your library yet. A recording would be its copy.",
     "noteMissingMovie": "This movie isn’t in your library yet. A recording would be its copy.",
-    "noteUnmatched": "Not matched to a work in your library. A recording of it becomes a work of its own, with the guide’s details."
+    "noteUnmatched": "This recording will appear separately in your library with details from the guide."
   },
   "watch": {
     "tuning": "Tuning {{name}}…",
@@ -1166,8 +1166,6 @@
     "stopLine": "What it’s recorded so far is deleted, and it isn’t recorded again.",
     "overlap_one": "One recording",
     "overlap_other": "{{count, number}} recordings competing for connections",
-    "clashTitle_one": "{{when}}: {{title}} will be missed",
-    "clashTitle_other": "{{when}}: {{count, number}} recordings, and {{title}} will be missed",
     "clashSummary": "{{title}} will be missed",
     "recordingCount_one": "1 recording",
     "recordingCount_other": "{{count, number}} recordings",
@@ -1175,7 +1173,6 @@
     "needed_other": "{{count, number}} channels",
     "connections_one": "1 connection",
     "connections_other": "{{count, number}} connections",
-    "shortage": "These channels need {{required}} connections. The limit is {{available}}.",
     "noAlternative": "No other airing fits this rule and schedule.",
     "previewTitle": "Raise {{title}} to {{priority}} priority?",
     "confirmRaise": "Raise priority",

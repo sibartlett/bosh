@@ -66,6 +66,7 @@
     "continue": "Continue",
     "another": "Add another library",
     "docker": {
+      "help": "Can't find your folder?",
       "title": "Bosh runs in Docker, so it sees only the folders you mount into its container.",
       "mount": "If your media isn't listed, stop the container, add your media folder as a volume, then start it again and choose <media/> here. For example:",
       "compose": "In Docker Compose, the same goes under <volumes/>."
@@ -164,7 +165,6 @@
   "plex": {
     "title": "Your Plex server",
     "lede": "Sign in with the Plex account that owns the server. Bosh only reads from Plex. It never changes your Plex account or libraries.",
-    "tokenLede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
     "signIn": "Sign in with Plex",
     "opening": "Opening Plex…",
     "useToken": "Use an address and token",

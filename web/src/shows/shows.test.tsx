@@ -198,7 +198,7 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(screen.getByLabelText("Rated TV-MA")).toBeTruthy();
   // Play names the episode; its title and the time left hang under it.
   expect(await screen.findByRole("button", { name: "Resume S1 E2" })).toBeTruthy();
-  expect(screen.getByText("“Work Drinks” · 49 min left")).toBeTruthy();
+  expect(screen.getByText("“Work Drinks”").closest(".play-note")?.textContent).toContain("49 min left");
   // The side facts count the episodes here, and those the library lacks.
   expect(screen.getByText("Watched").nextElementSibling?.textContent).toBe("1 of 3 episodes");
   expect(screen.getByText("In the library").nextElementSibling?.textContent).toBe("3 of 4 aired episodes");

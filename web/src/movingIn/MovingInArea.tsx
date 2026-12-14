@@ -240,7 +240,7 @@ function TokenPage() {
   const onward = useAfterSignIn();
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="moving-in" title={t("signIn.title")} back={useBack()} line={t("token.lede")} />
+      <AreaHead area="moving-in" title={t("token.title")} back={useBack()} line={t("token.lede")} />
       <TokenForm
         onSignedIn={(state) => onward(state, after)}
         cancel={

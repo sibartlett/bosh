@@ -1028,11 +1028,15 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   if (chosen.bring.matches_and_edits) comesList.push({ icon: "pencil", text: t("check.edits") });
   if (chosen.bring.recording_rules) comesList.push({ icon: "record", text: t("check.rules") });
   const [fix, setFix] = useState<{ folder: PlanFolder; library: PlanLibrary } | { person: PlanPerson } | null>(null);
-  const review = useRef<HTMLParagraphElement>(null);
+  const move = useRef<HTMLButtonElement>(null);
+  const position = useRef(0);
   const editor = useRef<HTMLDivElement>(null);
   const returnToReview = () => {
     setFix(null);
-    requestAnimationFrame(() => review.current?.focus());
+    requestAnimationFrame(() => {
+      const buttons = document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="mv-attention"] button');
+      (buttons[position.current] ?? buttons[0] ?? move.current)?.focus();
+    });
   };
   useEffect(() => {
     if (!fix) return;
@@ -1052,47 +1056,21 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     control?.focus();
     if (control?.getAttribute("aria-expanded") === "false") control.click();
   }, [fix]);
+  const attention: NonNullable<typeof fix>[] = [];
+  for (const library of plan.libraries) {
+    if (library.status !== "where_is_it" || !libraryChoice(library, chosen).bring) continue;
+    for (const folder of library.folders) if (!folder.path) attention.push({ library, folder });
+  }
+  if (chosen.bring.watch_history) {
+    for (const person of plan.people) if (needsPin(person, chosen, checked)) attention.push({ person });
+  }
   const stays: ReactNode[] = [
     ...plan.libraries
-      .filter((l) => !comes(l, chosen))
-      .map((l) =>
-        l.status === "stays_behind" ? (
-          t("check.staysPhotos", { name: l.title })
-        ) : l.status === "where_is_it" && libraryChoice(l, chosen).bring ? (
-          <>
-            {t("check.staysWhere", { name: l.title })}{" "}
-            {l.folders
-              .filter((f) => !f.path)
-              .map((folder) => (
-                <button
-                  type="button"
-                  key={folder.plex_path}
-                  className="link-button block min-h-11 underline"
-                  onClick={() => setFix({ folder, library: l })}
-                >
-                  {t("check.chooseFolder")}
-                  <span className={l.folders.length > 1 ? "break-all" : "sr-only"}> {folder.plex_path}</span>
-                </button>
-              ))}
-          </>
-        ) : (
-          t("check.staysLeftOut", { name: l.title })
-        ),
-      ),
+      .filter((l) => l.status === "stays_behind" || !libraryChoice(l, chosen).bring)
+      .map((l) => t(l.status === "stays_behind" ? "check.staysPhotos" : "check.staysLeftOut", { name: l.title })),
     ...plan.people
       .filter((p) => personChoice(p, chosen).becomes === "leave_out")
       .map((p) => t("check.staysLeftOut", { name: p.name })),
-    ...plan.people
-      .filter((p) => needsPin(p, chosen, checked))
-      .map((p) => (
-        <>
-          {t("check.staysPin", { name: p.name })}{" "}
-          <button type="button" className="link-button block min-h-11 underline" onClick={() => setFix({ person: p })}>
-            {t("check.enterPin")}
-            <span className="sr-only"> {p.name}</span>
-          </button>
-        </>
-      )),
     ...(plan.friends > 0 ? [t("check.staysFriends", { count: plan.friends, n: count(plan.friends) })] : []),
   ];
   const error = start.error;
@@ -1124,9 +1102,41 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     );
   return (
     <>
-      <p tabIndex={-1} ref={review} className="max-w-[52rem] text-base text-ink-soft">
-        {t("check.lede", { name: plan.server.name })}
-      </p>
+      <p className="max-w-[52rem] text-base text-ink-soft">{t("check.lede", { name: plan.server.name })}</p>
+      {attention.length > 0 && (
+        <SumList
+          id="mv-attention"
+          title={t("check.attention")}
+          items={attention.map((item, index) => {
+            const name = "person" in item ? item.person.name : item.library.title;
+            return {
+              icon: "alert",
+              text: (
+                <>
+                  {t("person" in item ? "check.staysPin" : "check.staysWhere", { name })}
+                  <button
+                    type="button"
+                    className="link-button block min-h-11 underline"
+                    onClick={() => {
+                      position.current = index;
+                      setFix(item);
+                    }}
+                  >
+                    {t("person" in item ? "check.enterPin" : "check.chooseFolder")}
+                    <span className="sr-only"> {name}</span>
+                    {"folder" in item && (
+                      <span className={item.library.folders.length > 1 ? "break-all" : "sr-only"}>
+                        {" "}
+                        {item.folder.plex_path}
+                      </span>
+                    )}
+                  </button>
+                </>
+              ),
+            };
+          })}
+        />
+      )}
       <SumList id="mv-comes" title={t("check.comesTitle")} items={comesList} />
       {stays.length > 0 && (
         <SumList
@@ -1165,12 +1175,18 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
       )}
       <PlanFoot back={`${area}/plan/bring`}>
         <div className="flex flex-col items-end gap-1 max-wide:items-stretch">
+          {attention.length > 0 && (
+            <p role="status" id="mv-unresolved" className="text-sm text-ink-soft">
+              {t("check.unresolved", { count: attention.length })}
+            </p>
+          )}
           <Button
+            ref={move}
             kind="primary"
             icon="move"
             busy={start.isPending && t("check.starting")}
             aria-disabled={signedOutNow || undefined}
-            aria-describedby={signedOutNow ? "mv-start-why" : undefined}
+            aria-describedby={signedOutNow ? "mv-start-why" : attention.length ? "mv-unresolved" : undefined}
             onClick={() => {
               if (!signedOutNow) start.mutate();
             }}

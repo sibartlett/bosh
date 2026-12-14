@@ -250,7 +250,7 @@ export function StepActions(props: { main: string; busy?: string | false; skip?:
       {props.skip && (
         <button
           type="button"
-          className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center"
+          className="cursor-pointer py-2 text-base font-medium text-ink-soft underline underline-offset-[.2em] hover:text-accent max-wide:w-full max-wide:text-center pointer-coarse:min-h-[44px]"
           onClick={props.skip}
         >
           {t("setup:skipForNow")}

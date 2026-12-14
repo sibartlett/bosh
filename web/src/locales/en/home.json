@@ -30,7 +30,8 @@
     "next": "Next title",
     "position": "{{at, number}} / {{total, number}}",
     "slide": "{{title}}, {{at, number}} of {{total, number}}",
-    "details": "Details"
+    "details": "Details",
+    "detailsFor": "Details for {{title}}"
   },
   "movingIn": {
     "fromPlex": "From Plex",

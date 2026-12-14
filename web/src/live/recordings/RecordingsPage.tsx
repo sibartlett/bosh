@@ -8,7 +8,7 @@
 // all again (shell/events.tsx).
 import { RecordingDownload } from "../../downloads/Control";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -453,6 +453,15 @@ function ClashCard(props: {
   const noFeed = missed.reason === "no_feed";
   const higher = rule && !noFeed ? raised(rule.priority) : null;
   const [asking, setAsking] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dismiss = () => {
+    setAsking(false);
+    requestAnimationFrame(() => {
+      const button = trigger.current;
+      if (button?.isConnected) button.focus();
+      else document.querySelector<HTMLButtonElement>(".lv-clash-sum")?.focus();
+    });
+  };
   const raise = useMutation({
     mutationFn: () =>
       call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } }, body: { priority: higher } })),
@@ -527,6 +536,7 @@ function ClashCard(props: {
     >
       <button
         type="button"
+        id={`lv-clash-${missed.id}`}
         className="lv-clash-sum"
         aria-expanded={props.open}
         aria-controls={`lv-clash-body-${missed.id}`}
@@ -542,20 +552,7 @@ function ClashCard(props: {
         <Icon name={props.open ? "up" : "down"} className="lv-icon" />
       </button>
       <div className="lv-clash-body" id={`lv-clash-body-${missed.id}`}>
-        <div className="lv-clash-head">
-          <Icon name="alert" className="lv-icon" />
-          <div>
-            <h2 id={`lv-clash-${missed.id}`}>
-              {t("rec.clashTitle", { when, title: missed.title, count: rows.length })}
-            </h2>
-            <p>
-              {shortage
-                ? t("rec.shortage", { required: count(shortage.required), available: count(shortage.available) })
-                : reason}{" "}
-              {noFeed ? null : t("rec.noAlternative")}
-            </p>
-          </div>
-        </div>
+        {!noFeed && <p className="lv-clash-reason">{t("rec.noAlternative")}</p>}
         <ol className="lv-clash-list">
           {rows.map((row) => (
             <li key={row.key} className={row.out ? "is-out" : undefined}>
@@ -602,6 +599,7 @@ function ClashCard(props: {
               <button
                 type="button"
                 className="lv-fix"
+                ref={trigger}
                 disabled={raise.isPending}
                 onClick={() => {
                   raise.reset();
@@ -642,7 +640,11 @@ function ClashCard(props: {
                 busy={raise.isPending}
                 error={raise.error}
                 onConfirm={() => raise.mutate()}
-                onCancel={() => setAsking(false)}
+                onCancel={dismiss}
+                onChangeRule={() => {
+                  setAsking(false);
+                  context.onRule(rule);
+                }}
               />
             )}
           </div>
@@ -661,6 +663,7 @@ function RaisePriority(props: {
   rule: Rule;
   busy: boolean;
   error: unknown;
+  onChangeRule: () => void;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -685,6 +688,7 @@ function RaisePriority(props: {
     <AskFirst
       title={t("rec.previewTitle", { title: props.rule.title, priority: priorityWords(higher).toLowerCase() })}
       kind="primary"
+      preferred={preview && !preview.records ? { label: t("rec.changeRule"), run: props.onChangeRule } : undefined}
       confirm={t("rec.confirmRaise")}
       over={detail.isPending || detail.isFetching || !!changed || !!detail.error}
       busy={props.busy && t("rec.raising")}

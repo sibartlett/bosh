@@ -165,13 +165,16 @@ function Loaded({
   const code = plays ? episodeCode(plays.season, plays.number ?? null) : undefined;
   const resume = plays?.why === "resume" ? (plays.resume ?? null) : null;
   const title = plays?.title ?? "";
-  const playNote = going
-    ? resume?.duration_ms
-      ? t("next.going", { title, left: timeLeft(resume.position_ms, resume.duration_ms) })
-      : plays?.duration_ms
-        ? t("next.notBegun", { title, length: duration(plays.duration_ms) })
-        : t("next.titleOnly", { title })
-    : undefined;
+  const playNote = going ? (
+    <>
+      <bdi>{t("next.titleOnly", { title })}</bdi>
+      {resume?.duration_ms
+        ? timeLeft(resume.position_ms, resume.duration_ms)
+        : plays?.duration_ms
+          ? duration(plays.duration_ms)
+          : null}
+    </>
+  ) : undefined;
   const caughtUp =
     !going && (plays?.why === "caught_up" || !plays)
       ? coming

@@ -116,8 +116,8 @@ quiet hours; and places beside addresses.
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
 plain `night`); why a session ended, but for an administrator's Stop; a
-Docker server with nothing mounted told apart (the Libraries step's note
-shows whenever the server runs in Docker), and the transcoder's address
+Docker server with nothing mounted told apart (Libraries offers mount help
+in Docker, but an empty folder list alone can't identify the cause), and the transcoder's address
 in its error; collections and
 playlists changed elsewhere (they show on the next refresh, but Home's
 rows, which follow `home_changed`); "Starring"
@@ -731,8 +731,8 @@ time left on the end's status.
    Start fresh instead.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
    server's computer with the folder picker (closed until **Choose
-   folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with a plain note when the server runs in Docker
-   (it sees only what's mounted). More can be added later.
+   folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with **Can't find your folder?** beside the picker in Docker.
+   This explains mounts and opens automatically if the top level is empty. More can be added later.
 6. **Playback**: show the limits first. Expand them to change them and
    see the hardware encoder and core count
    ([playback.md](playback.md#the-transcoder)). Show failures immediately.

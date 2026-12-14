@@ -11,7 +11,7 @@
 // that when Bosh can't be reached or away from home, and says so ("Play ·
 // downloaded"); the ▾ offers the other (downloads/playHere.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { type CopyInfo, isAdmin, type Me, workQuery } from "./api";
@@ -235,7 +235,7 @@ export function PlayButton(props: {
    * A line under the place, in place of its time left: a show's episode
    * and its time, "“Missiles” · 14 min left" (DESIGN.md#hero-and-banner).
    */
-  note?: string;
+  note?: ReactNode;
 }) {
   const { t } = useTranslation("player");
   const [open, setOpen] = useState(false);

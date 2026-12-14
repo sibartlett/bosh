@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { api, call, type Me } from "./api";
+import { useActiveTab } from "./ui/useActiveTab";
 import { caseless } from "./caseless";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
@@ -69,6 +70,7 @@ export function SearchPage({ me }: { me: Me }) {
   const location = useLocation();
   const typed = (params.get("q") ?? "").trim();
   const asked = params.get("kind");
+  const tabs = useActiveTab();
   usePageTitle(typed === "" ? t("title") : t("window", { query: typed }));
   // Sent once typing pauses, the first letters too.
   const client = useQueryClient();
@@ -124,9 +126,14 @@ export function SearchPage({ me }: { me: Me }) {
   const total =
     titles.length + episodes.length + people.length + boxSets.length + collections.length + playlists.length;
   const extras = [lists, libraries, ...pages];
-  if (!total && extras.some((result) => result.isPending))
+  // Never replace a deep-linked filter with unrelated results while its own request is pending.
+  const selected = asked === "playlists" ? [lists] : asked === "collections" ? [libraries, ...pages] : [];
+  const failed = selected.find((result) => result.error && !result.data);
+  if (failed?.error) return <Problem error={failed.error} retry={() => void failed.refetch()} />;
+  if (selected.some((result) => result.isPending) || (!total && extras.some((result) => result.isPending)))
     return (
       <div className="search" aria-busy="true">
+        <h1 className="sr-only">{t("searching", { query: typed })}</h1>
         <GridSkeleton count={6} />
       </div>
     );
@@ -194,7 +201,7 @@ export function SearchPage({ me }: { me: Me }) {
           </p>
         </div>
         {kinds.length > 1 && (
-          <nav className="section-links search-kinds" aria-label={t("show")}>
+          <nav ref={tabs} className="section-links search-kinds" aria-label={t("show")}>
             {[["all", t("kinds.all"), total] as const, ...kinds].map(([key, label, n]) => (
               <Link
                 key={key}

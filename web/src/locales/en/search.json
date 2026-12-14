@@ -5,7 +5,7 @@
     "title": "No matches for “{{query}}”",
     "edit": "Edit search",
     "home": "Go to Home",
-    "hint": "Try a few words from a film's name, its year, or someone in it."
+    "hint": "Try part of a title, a year, or a person's name."
   },
   "kinds": {
     "movies": "Movies",

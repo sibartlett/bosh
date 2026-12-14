@@ -3430,9 +3430,11 @@ every state below.
   and 14 playlists".
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
   behind** as icon lists built from the choices (the libraries and people
-  coming by name, with every name visible). **Choose folder** and
-  **Enter PIN** lead straight to the existing picker or PIN field.
-  Success returns to the updated review. **Back to review** returns
+  coming by name, with every name visible). **Needs your attention**
+  precedes both when there are missing folders or PINs. **Choose folder**
+  and **Enter PIN** lead straight to the existing picker or PIN field.
+  Success focuses the next issue or **Move in now**, which shows how
+  many issues remain. **Back to review** returns
   without changing the selection. Unsupported and deliberately excluded
   items have no action. The lists are followed by a
   `sunken` block of what happens: the backup first, so it can be undone;
@@ -3733,7 +3735,9 @@ up** (by day, each day headed with its date), **Recorded**
   (Friday at 11:05 PM); Raise Ted Lasso's priority (the rule's owner, an
   administrator); Add a connection (administrators, to the provider).
   Before a raise, show whether the program would record and what would be
-  missed instead. Cancel has focus. A fixed conflict leaves a `done` notice that says what
+  missed instead. If the program would still be missed, **Change the rule**
+  is primary and **Raise priority** stays available. Cancel has focus and
+  returns focus to the original action. A fixed conflict leaves a `done` notice that says what
   changed, with **Undo** where it's simple (a raised priority goes back).
   Another profile's recording is "Another recording" to a member.
   The card opens from a single row naming what will be missed, when,

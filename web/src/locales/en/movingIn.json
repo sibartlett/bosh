@@ -18,7 +18,8 @@
     "kept": "Signed in with Plex. Your choices are as you left them."
   },
   "token": {
-    "lede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
+    "title": "Connect with a Plex token",
+    "lede": "Bosh uses the token only for this move and forgets it when the move ends.",
     "address": "Plex server address",
     "addressHint": "Its address and port on your network, such as 192.168.1.20:32400.",
     "addressMissing": "Enter the Plex server's address.",
@@ -248,6 +249,9 @@
   "check": {
     "lede": "What Bosh will bring from {{name}}.",
     "comesTitle": "Comes over",
+    "attention": "Needs your attention",
+    "unresolved_one": "If you move now, 1 issue will remain unresolved.",
+    "unresolved_other": "If you move now, {{count, number}} issues will remain unresolved.",
     "chooseFolder": "Choose folder",
     "enterPin": "Enter PIN",
     "back": "Back to review",
@@ -258,8 +262,8 @@
     "rules": "Recording rules",
     "staysLeftOut": "{{name}}, left out",
     "staysPhotos": "{{name}}: photos stay behind",
-    "staysWhere": "{{name}}: Bosh can't find its folders",
-    "staysPin": "{{name}}'s history: their PIN isn't typed",
+    "staysWhere": "Bosh can't find a folder for {{name}}.",
+    "staysPin": "History for {{name}} needs a PIN.",
     "staysFriends_one": "{{n}} friend you share with",
     "staysFriends_other": "{{n}} friends you share with",
     "whatHappens": "What happens",

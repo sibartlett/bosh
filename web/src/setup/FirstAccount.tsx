@@ -245,7 +245,10 @@ function CodeStep(props: {
       <WhereToFind wrong={wrong} />
       <p className="mt-8 border-t border-line pt-4 text-sm text-ink-soft">
         {t("restore.instead")}{" "}
-        <Link to="/setup/restore" className="font-semibold text-ink">
+        <Link
+          to="/setup/restore"
+          className="font-semibold text-ink pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:items-center"
+        >
           {t("restore.insteadLink")}
         </Link>
       </p>
@@ -279,7 +282,7 @@ function WhereToFind({ wrong }: { wrong: boolean }) {
   };
   return (
     <details open={wrong} className="mt-6 mb-7 rounded-lg bg-sunken p-5 max-wide:p-4">
-      <summary className="cursor-pointer font-sans text-md font-semibold tracking-normal">
+      <summary className="cursor-pointer font-sans text-md font-semibold tracking-normal pointer-coarse:min-h-[44px] pointer-coarse:py-3">
         {t("account.whereTitle")}
       </summary>
       <fieldset className="mt-3.5 min-w-0 border-0 p-0">

@@ -18,7 +18,7 @@ import type { StepProps } from "./SetupPage";
 type Mode = "start" | "waiting" | "token" | "server";
 
 export function PlexStep(props: StepProps) {
-  const { t } = useTranslation("setup");
+  const { t } = useTranslation(["setup", "movingIn"]);
   const client = useQueryClient();
   const sign = useQuery(signInQuery);
   const [mode, setMode] = useState<Mode>("start");
@@ -116,8 +116,8 @@ export function PlexStep(props: StepProps) {
   }
   return (
     <Panel width="wide">
-      <Title>{t("plex.title")}</Title>
-      <Lede>{mode === "token" ? t("plex.tokenLede") : t("plex.lede")}</Lede>
+      <Title>{mode === "token" ? t("movingIn:token.title") : t("plex.title")}</Title>
+      <Lede>{mode === "token" ? t("movingIn:token.lede") : t("plex.lede")}</Lede>
       {props.notice}
       {sign.error && !sign.data && <Problem className="mt-6" error={sign.error} retry={() => void sign.refetch()} />}
       {signIn.error != null && <Problem className="mt-6" error={asError(signIn.error)} />}

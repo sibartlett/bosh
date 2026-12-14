@@ -469,7 +469,7 @@ export function LibraryPage({ id }: { id: string | null }) {
   if (id === null) {
     return (
       <div className="flex flex-col gap-section">
-        <AreaHead area="libraries" title={t("libraries.add")} back={back} line={t("libraries.addLine")} />
+        <AreaHead area="libraries" title={t("libraries.add")} back={back} />
         <NewLibrary />
       </div>
     );
@@ -500,7 +500,13 @@ export function LibraryPage({ id }: { id: string | null }) {
  * Adding a library: Settings' page, and setup's Libraries step, which says
  * `onAdded` (instead of going back to the list) and `onCancel`.
  */
-export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => void; onCancel?: () => void } = {}) {
+export function NewLibrary(
+  props: {
+    folderHelp?: { label: string; content: ReactNode };
+    onAdded?: (added: Detail, said: string) => void;
+    onCancel?: () => void;
+  } = {},
+) {
   const { t } = useTranslation("settings");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -544,6 +550,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
     if (name.trim() && folders.length > 0 && serverLanguage && serverCountry && !add.isPending) add.mutate();
   };
   const nameError = tried && !name.trim() ? t("libraries.nameEmpty") : fieldError(add.error, "name");
+  const [emptyRoot, setEmptyRoot] = useState(false);
   const foldersError = tried && folders.length === 0 ? t("libraries.foldersEmpty") : fieldError(add.error, "locations");
   return (
     <form onSubmit={submit} noValidate aria-label={t("libraries.add")} className="flex max-w-[44rem] flex-col gap-5">
@@ -559,7 +566,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
         label={t("libraries.kind")}
         value={kind}
         choices={kinds.map((k) => ({ value: k, label: kindLabel(k) }))}
-        hint={t("libraries.kindHint")}
+        hint={kind === "movies" ? t("libraries.movieKindHint") : t("libraries.kindHint")}
         onChange={setKind}
       />
       {server.error && <Problem error={server.error} retry={() => void server.refetch()} />}
@@ -610,8 +617,17 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
         )}
         <FolderPicker
           label={t("libraries.addFolder")}
+          onEmptyRoot={props.folderHelp && setEmptyRoot}
           onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))}
         />
+        {props.folderHelp && (
+          <details open={emptyRoot || !!foldersError}>
+            <summary className="cursor-pointer py-3 font-semibold pointer-coarse:min-h-[44px]">
+              {props.folderHelp.label}
+            </summary>
+            {props.folderHelp.content}
+          </details>
+        )}
       </fieldset>
       {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
       <div className="flex flex-wrap gap-3">

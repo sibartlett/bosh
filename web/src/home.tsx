@@ -476,9 +476,7 @@ function HomeCarousel({
           return (
             <div key={work.id} className="hero-copy" inert={i !== index} aria-hidden={i !== index || undefined}>
               <h2 className="hero-title">
-                <Link to={details}>
-                  <bdi>{work.title}</bdi>
-                </Link>
+                <bdi>{work.title}</bdi>
               </h2>
               {facts != null && <p className="film-meta">{facts}</p>}
               {!compact && work.summary && (
@@ -487,7 +485,7 @@ function HomeCarousel({
                 </p>
               )}
               <div className="hero-actions">
-                <Link className="detail-link" to={details}>
+                <Link className="detail-link" to={details} aria-label={t("hero.detailsFor", { title: work.title })}>
                   {t("hero.details")}
                 </Link>
               </div>
