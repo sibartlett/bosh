@@ -1388,7 +1388,7 @@
     const target = document.activeElement;
     if (
       !document.body.classList.contains("has-mini") ||
-      !target?.matches(":focus-visible") ||
+      !target?.matches(":focus-visible, .entry, .resume-card, .person-card, .pl-row") ||
       target.matches("body, main")
     )
       return;
@@ -1403,7 +1403,11 @@
       box.top - 12 > player.bottom
     )
       return;
-    mini.classList.toggle("mini-top", box.top + box.bottom > innerHeight);
+    // Prefer the opposite side for a poster. Phone players span both sides.
+    const left = box.left + box.right > innerWidth;
+    const clearance = Math.min(player.left, innerWidth - player.right) + player.width + 12;
+    if (left ? box.left > clearance : box.right < innerWidth - clearance) mini.classList.toggle("mini-left", left);
+    else mini.classList.toggle("mini-top", box.top + box.bottom > innerHeight);
   }
   document.addEventListener("focusin", clearFocus);
   document.addEventListener("scroll", clearFocus, true);
@@ -1427,7 +1431,7 @@
     P.mini = true;
     P.idle = false;
     document.body.classList.add("has-mini");
-    root.classList.remove("mini-top");
+    root.classList.remove("mini-top", "mini-left");
     sync();
     clearFocus();
   }

@@ -9493,6 +9493,7 @@
       });
       view.className =
         page === "search" || page === "shows" || lib?.items ? "library" : page === "show" ? "title show" : page;
+      if (page !== "search") searchBox.value = "";
       if (extra) {
         view.onchange = null;
         extra.render(location.hash.slice(1).split("/"));
@@ -9510,7 +9511,6 @@
         searchResults(query, collectionId);
         return;
       }
-      if (searchBox.value.trim() || document.activeElement !== searchBox) searchBox.value = "";
       if (page === "settings")
         view.innerHTML = `<h1>Settings</h1><section class="story"><h2>Server</h2><p>Bosh · Local media server</p><p>Address: ${escapeText(location.host || "192.168.1.20:8096")}</p></section>`;
       if (page === "account")
@@ -10114,10 +10114,39 @@
       const stars = e.target.closest?.("[data-stars]");
       if (stars && !stars.contains(e.relatedTarget)) stars.classList.remove("is-hover");
     });
+    // Keep the card on the history entry we are leaving, including its shelf offset.
+    const cardSelector = "a.entry, .resume-card[data-play], .person-card, .pl-row";
+    window.addEventListener(
+      "click",
+      (event) => {
+        const card = event.target.closest(cardSelector);
+        if (!card || !view.contains(card) || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const place = {
+          href: card.hash || card.dataset.play,
+          shelf: [...view.querySelectorAll(".poster-row")].indexOf(card.closest(".poster-row")),
+          x: card.closest(".poster-row")?.scrollLeft,
+          y: scrollY,
+        };
+        history.replaceState({ ...history.state, place }, "");
+      },
+      true,
+    );
+    function restoreCard(place) {
+      const row = view.querySelectorAll(".poster-row")[place.shelf];
+      const card = [...(row || view).querySelectorAll(cardSelector)].find(
+        (el) => (el.hash || el.dataset.play) === place.href,
+      );
+      if (!card) return false;
+      if (row) row.scrollLeft = place.x;
+      scrollTo(0, place.y);
+      card.focus({ preventScroll: true });
+      return true;
+    }
     addEventListener("hashchange", () => {
       const returning = searchOrigin?.query === location.hash;
       if (searchOrigin && !returning && !location.hash.startsWith("#play/") && !onSearchResult()) searchOrigin = null;
       route();
+      if (history.state?.place && restoreCard(history.state.place)) return;
       if (returning) {
         const card = [...view.querySelectorAll(".movie-shelf a")].find((a) => a.hash === searchOrigin.result);
         scrollTo(0, searchOrigin.y);

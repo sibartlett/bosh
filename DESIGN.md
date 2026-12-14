@@ -511,9 +511,9 @@ and balance; numbers that change in place (times, counts) are tabular.
 The player is a layer over the whole window, not a page in `main`: it
 covers the shell on every width and is full screen on phones. Leaving it
 while it plays shrinks it to the small player in a corner, above the bottom
-bar on phones. If the small player covers keyboard or remote focus, it
-moves to the other vertical corner and stays there until it gets in
-the way again. Back leaves playback for the page that opened it. The
+bar on phones. If the small player covers focus or a restored card, it
+moves to the opposite side when there is room, otherwise to the other
+vertical corner. It stays there until it gets in the way again. Back leaves playback for the page that opened it. The
 next Back continues through the browsing history, even after playing
 several items in a queue. Live TV's small player moves too, with its own state in words ([Live
 TV](#live-tv)).
@@ -560,7 +560,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
   On TV and with a controller, 20px on each side leaves room for the
-  enlarged card and its ring. Right stops on the last card. Down from
+  enlarged card and its ring. Coming back restores the selected card and
+  the shelf’s scroll position when the card still exists. Right stops on the last card. Down from
   library tabs enters the first playable row and Up returns to the selected tab.
 - Home opens with **Continue Watching** with Undo, then recent arrivals,
   **My List**, and the rows administrators pin. Empty rows are left out.
@@ -597,6 +598,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   it's a plain link). From a search, "← Search results" returns to the
   query, filter, scroll position and selected result, even after playback.
   The link names the library when the viewer opens a work from there.
+  Leaving Search clears the visible field and keeps the query in history.
   People, collections, box sets and playlists also link back to the search
   that opened them. On TV the action row scrolls just far enough to keep
   Play and its focus ring visible when a title wraps. The poster overlaps the banner, followed by the sheet: `title`, facts, actions, story and

@@ -1345,6 +1345,12 @@ body.player-full {
   color: var(--color-ink);
   box-shadow: var(--shadow-lg);
 }
+@media (min-width: 681px) {
+  .player.mini.mini-left {
+    left: var(--space-gutter);
+    right: auto;
+  }
+}
 .player.mini.mini-top {
   top: max(var(--space-gutter), env(safe-area-inset-top));
   bottom: auto;

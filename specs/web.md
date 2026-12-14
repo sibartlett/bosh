@@ -1012,7 +1012,8 @@ value when it showed.
 
 - Films, shows, people, collections, box sets and playlists opened from
   results link back to Search results, keeping the query, filter, scroll
-  position and focus on the result. Playing the selected work and leaving
+  position and focus on the result. Leaving Search clears the visible
+  query without removing it from history. Playing the selected work and leaving
   playback keeps that return path. On TV the initial Play or Resume
   action stays visible even when the title wraps.
 - As the person types, results grouped by kind (titles, then channels and
@@ -1170,8 +1171,9 @@ reports what it sees and does what the server answers.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
 - **Leaving** the player keeps playing in a small player in a corner while
-  browsing, until closed. It changes corners when it would cover the
-  keyboard or remote focus. Back returns to the page that opened playback.
+  browsing, until closed. All four corners are available to keep focus
+  and restored cards visible. Back returns to the page that opened playback,
+  restoring the initiating card and shelf position when available.
   Another Back continues through the browsing history. Queue advances
   share one player history entry.
 
