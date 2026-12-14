@@ -3,6 +3,7 @@
 // born, and a biography clamped to three lines; then their works the
 // profile can see, newest first, each with their part, and a choice of
 // the jobs that narrow the list, with counts, kept in the address.
+import { SearchBack } from "./SearchBack";
 import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -103,10 +104,12 @@ function Person({ id, role }: { id: string; role?: string }) {
     label: t("search"),
   };
   const back = (
-    <Link className="back" to={from.href}>
-      <Icon name="left" />
-      {from.label}
-    </Link>
+    <SearchBack>
+      <Link className="back" to={from.href}>
+        <Icon name="left" />
+        {from.label}
+      </Link>
+    </SearchBack>
   );
   if (missing) {
     return (

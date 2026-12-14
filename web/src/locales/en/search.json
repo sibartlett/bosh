@@ -1,4 +1,5 @@
 {
+  "backToResults": "Search results",
   "searching": "Searching for “{{query}}”",
   "noMatches": {
     "title": "No matches for “{{query}}”",
@@ -35,6 +36,7 @@
   "start": {
     "hint": "Type in the search field above: a film's name, or a few words of it.",
     "recent": "Recent searches",
+    "undo": "Undo",
     "clearAll": "Clear all",
     "removeQuery": "Remove “{{query}}” from recent searches",
     "remove": "Remove",

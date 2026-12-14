@@ -1338,3 +1338,20 @@ a.dl-main:is(:hover, :focus-visible) .play-mark {
   margin-top: 1px;
   color: var(--color-danger);
 }
+
+.dl-storage summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.dl-storage summary bdi {
+  margin-inline: 8px;
+  color: var(--color-ink-soft);
+}
+.dl-storage[open] summary {
+  margin-bottom: 12px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dl-row:not(:hover, :focus-within) .dl-x {
+    opacity: 0;
+  }
+}

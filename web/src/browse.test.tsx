@@ -648,6 +648,10 @@ test("search finds titles as the person types, and keeps what was sent", async (
   expect(screen.getByRole("link", { name: "matirx" }).getAttribute("href")).toBe("/search?q=matirx");
   const browse = screen.getByRole("region", { name: "Browse" });
   expect(within(browse).getByRole("link", { name: "Movies" }).getAttribute("href")).toBe("/libraries/l1/recommended");
+  await user.click(screen.getByRole("button", { name: "Clear all" }));
+  expect(screen.queryByRole("link", { name: "matirx" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("link", { name: "matirx" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Remove “matirx” from recent searches" }));
   expect(screen.queryByRole("link", { name: "matirx" })).toBeNull();
 
@@ -1728,6 +1732,25 @@ test("a work waiting for a match is badged Not matched for administrators; to ot
   const theirs = await screen.findByRole("link", { name: "Beast, 2026, waiting for its details" });
   expect(within(theirs).queryByText("Not matched")).toBeNull();
   expect(within(theirs).getByText("2026 · Waiting for its details")).toBeTruthy();
+});
+
+test("a result returns to its filtered search and restores focus", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({
+      status: 200,
+      body: { titles: [heat], people: [{ id: "p1", name: "Heather", role: "cast", works: 1 }] },
+    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
+  });
+  const user = userEvent.setup();
+  start("/search?q=heat&kind=titles");
+  await user.click(await screen.findByRole("link", { name: /^Heat, 1995/ }));
+  const back = await screen.findByRole("link", { name: "Search results" });
+  expect(back.getAttribute("href")).toBe("/search?q=heat&kind=titles");
+  await user.click(back);
+  const result = await screen.findByRole("link", { name: /^Heat, 1995/ });
+  await waitFor(() => expect(document.activeElement === result).toBe(true));
+  expect(at.current).toBe("/search?q=heat&kind=titles");
 });
 
 test("search offers the kinds it found, with their counts, when there's more than one", async () => {

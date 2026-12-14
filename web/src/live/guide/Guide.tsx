@@ -172,8 +172,11 @@ export function Guide(props: {
   const casting = useChannelCasts();
   const watchTo = watchGoesTo(useRemote())?.name ?? null;
   const onFocusKey = useCallback((key: string) => {
+    if (wantFocus.current) return;
     const [r, w] = key.split(":");
-    setActive({ row: Number(r), at: w === "c" ? null : Number(w) });
+    const row = Number(r);
+    const at = w === "c" ? null : Number(w);
+    setActive((previous) => (previous?.row === row && previous.at === at ? previous : { row, at }));
   }, []);
   const scroller = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -213,7 +216,15 @@ export function Guide(props: {
       const players = smallPlayers();
       // Phones and short windows: the panel takes the rest of the window, down to the bottom bar, so the
       // page itself doesn't scroll and the controls above stay put.
-      if (filling()) {
+      if (onTv()) {
+        // TV zoom scales layout pixels. Keep the grid inside the visible screen
+        // so moving its internal scroll position also reveals the focused row.
+        const bounds = scroll.getBoundingClientRect();
+        const scale = scroll.offsetWidth ? bounds.width / scroll.offsetWidth : 1;
+        const available = globalThis.innerHeight - bounds.top - globalThis.scrollY;
+        scroll.style.height = `${Math.max(240, Math.floor(available / scale) - 8)}px`;
+        element.style.removeProperty("--mini-room");
+      } else if (filling()) {
         const bar = onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0;
         const top = scroll.getBoundingClientRect().top + globalThis.scrollY;
         const height = Math.max(200, globalThis.innerHeight - top - bar);
@@ -251,6 +262,7 @@ export function Guide(props: {
     measure();
     globalThis.addEventListener("resize", soon);
     observer?.observe(scroll);
+    observer?.observe(element);
     // What's above the panel growing or shrinking (a notice, the first look) moves it: the page's height changes.
     const page = scroll.closest("main");
     if (page) observer?.observe(page);
@@ -462,6 +474,7 @@ export function Guide(props: {
     }
   }
 
+  const focused = active?.at != null && onTv() ? programAt(rowData(active.row)?.programs ?? [], active.at) : null;
   /** Scrolls row `row` into view (with `time`'s cell where there's one). */
   const reveal = (row: number, time: number | null, center = false) => {
     const scroll = scroller.current;
@@ -498,6 +511,7 @@ export function Guide(props: {
     const element = rowsBox.current?.querySelector<HTMLElement>(`[data-key="${stop}"]`);
     if (element && active && stop === keyIn(active.row, active.at)) {
       element.focus({ preventScroll: true });
+      if (onTv()) panel.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
       wantFocus.current = false;
     }
   });
@@ -516,8 +530,14 @@ export function Guide(props: {
     const programs = unitsIn(data?.programs ?? []);
     const here = which === "c" ? -1 : programs.findIndex((p) => String(p.start) === which);
     const current = here >= 0 ? programs[here]! : null;
-    // Up and down keep to the time of what's focused (as much of it as is in view).
-    const mid = current ? Math.max(current.start, Math.min(leftTime() + 20 * MINUTE, current.stop - 1)) : null;
+    // Keep the chosen instant across channels with different program lengths.
+    const mid = current
+      ? active?.at != null && active.at > current.start && active.at < current.stop
+        ? active.at
+        : current.start <= now && now < current.stop
+          ? now
+          : current.start
+      : null;
     const page = Math.max(1, Math.floor((view.height - timesH) / rowH) - 1);
     let next: Active | null = null;
     switch (event.key) {
@@ -591,6 +611,18 @@ export function Guide(props: {
         </p>
       )}
       <div ref={panel} className="lv-guide" style={{ "--w": `${width}px`, "--ppm": `${ppm}px` } as CSSProperties}>
+        {onTv() && (
+          <div className="lv-focused">
+            {focused && (
+              <>
+                <bdi>{focused.programs.map((p) => p.title).join(" · ")}</bdi>{" "}
+                <span>
+                  {timeOfDay(focused.start)} – {timeOfDay(focused.stop)}
+                </span>
+              </>
+            )}
+          </div>
+        )}
         <div ref={scroller} className="lv-guide-scroll" tabIndex={-1} onKeyDown={onKeyDown}>
           <div className="lv-times" aria-hidden="true">
             <span className="lv-corner">{props.label}</span>

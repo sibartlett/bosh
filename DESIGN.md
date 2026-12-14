@@ -1622,7 +1622,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   stripes slanted (−55°), one family, told apart by their angle; then play, ±10 s, volume, the
   time; at the right, the play-mode badge, audio and
   subtitles, settings (quality, speed, how it plays), **the queue**,
-  picture in picture, full screen. Previous where there's a show or
+  picture in picture, full screen. A muted stream keeps Unmute on phones,
+  with the volume slider hidden. Previous where there's a show or
   playlist; Next wherever the queue has something next, named for it
   ("Next: Project Hail Mary").
 - **The seek bar's preview** (`index.html#play/show-slow-horses/5/4/resume/state-seeking`):
@@ -2070,8 +2071,9 @@ Nobody else has the control: they see their own.
   the storage panel turns `caution` (`?dl=room`).
 - **Failed**, kept 30 days: the still in gray, the reason in the row in
   `danger`, then **Try again** (secondary, small) and ×; another
-  profile's, in Everyone, × alone, as asking again is its own. On phones the button goes and the row opens
-  its menu, which holds it.
+  profile's, in Everyone, × alone, as asking again is its own. On Other
+  devices, **Try again** stays in the row while the profile can still
+  send to that device. It keeps the destination and quality.
 - **Remove downloads once watched**: a switch in the storage panel,
   under Notify me, off unless turned on (`?watched=remove`), for a
   profile that manages. It's this device's, kept by the server with the

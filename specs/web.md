@@ -367,7 +367,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   cleared, on the device, failed), and × to cancel or remove
   one (`DELETE /api/v1/conversions/{id}`, with Undo until the page is
   left; one on the device goes at its next check-in, and the row says
-  so); offline, none of it, as it's the server's.
+  so); offline, none of it, as it's the server's. A failed download offers
+  **Try again** for the current profile when it can still send to that
+  device. It keeps the destination and quality.
 - **Removing a device** (built, DL4b and DL4d): Remove on each of Other devices'
   headings, for a profile that manages, asked first, forgets it
   (`DELETE /api/v1/devices/{id}`): its downloads end, every profile's
@@ -765,7 +767,9 @@ time left on the end's status.
 - **Arrivals** follow Continue Watching in a compact carousel without a
   synopsis. When there is nothing to continue, the full carousel leads.
   Changing slides keeps the carousel height and the shelves below it
-  stable. Only the current slide is available to focus and screen readers.
+  stable. While loading, use the last known row shape for the profile and
+  library in this tab. A first visit starts with the full feature on Home
+  or a poster row in a library. Only the current slide is available to focus and screen readers.
   Home poster titles and facts each have two lines, with longer text
   clipped visually and the full name available to assistive technology.
   On TV the first playable card in Continue Watching gets focus, falling

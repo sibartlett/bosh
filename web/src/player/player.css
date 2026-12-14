@@ -1427,16 +1427,20 @@ body.has-mini main {
     width: 160px;
   }
   .p-time-inline,
-  .p-volume,
+  .p-volume:not([data-quiet]),
+  .p-volume input,
   .p-controls .p-step,
   .p-controls .p-play,
   .p-controls .p-pip {
     display: none;
   }
-  /* The left group is empty here: the badge takes the room, and ends in an ellipsis only past it. */
+  /* Leave room for Unmute when the browser starts playback silently. */
   .p-controls > .p-group:last-child {
     flex: 1;
     justify-content: flex-end;
+  }
+  button.p-mode {
+    display: none;
   }
   .p-mode > span {
     max-width: none;

@@ -1454,6 +1454,9 @@ progress.home-strip-bar {
   margin: 0;
   background: color-mix(in srgb, var(--color-night) 60%, transparent);
 }
+.skeleton .resume-card > :is(strong, .resume-episode, small) {
+  min-height: 1lh;
+}
 .resume-card strong {
   margin-top: 8px;
   font-weight: 500;
@@ -1700,4 +1703,15 @@ progress.home-strip-bar {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .shelf .heading > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .shelf .heading {
+    min-height: 44px;
+  }
 }

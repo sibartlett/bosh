@@ -592,6 +592,22 @@ test("people: a protected one's PIN is checked with Plex before it counts", asyn
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/pin").at(-1)?.body).toEqual({ plex_user: "u-kid", pin: "1234" });
 });
 
+test("review opens the missing folder or PIN directly and updates after a verified PIN", async () => {
+  choosing({ "POST /api/v1/moving-in/plex/pin": () => ({ status: 200, body: {} }) });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/check");
+  await user.click(await screen.findByRole("button", { name: /Choose folder/ }));
+  expect(screen.getByRole("group", { name: /Where is .*anime/ })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Back to review" }));
+  await user.click(screen.getByRole("button", { name: /Enter PIN/ }));
+  const field = screen.getByLabelText("Kids's Plex PIN");
+  expect(document.activeElement === field).toBe(true);
+  await user.type(field, "1234");
+  await user.click(screen.getByRole("button", { name: "Check with Plex" }));
+  expect(await screen.findByRole("button", { name: "Move in now" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Enter PIN/ })).toBeNull();
+});
+
 test("check and move in: the request carries the choices, then the move's progress shows", async () => {
   let started = false;
   const sent = choosing({

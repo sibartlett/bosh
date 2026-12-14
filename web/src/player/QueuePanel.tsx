@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { AutoplaySwitch } from "../queue/Autoplay";
 import type { Entry, Queue } from "../queue/data";
 import { QueueView } from "../queue/QueueView";
+import { focusable } from "../ui/focusable";
 import { PIcon } from "./icons";
 
 export function QueuePanel(props: {
@@ -29,7 +30,24 @@ export function QueuePanel(props: {
     (first ?? close.current)?.focus({ preventScroll: true });
   }, [!!props.queue]);
   return (
-    <aside ref={root} className="p-queue q-night" id="p-queue" aria-labelledby="p-queue-title" data-tv="panel">
+    <aside
+      onKeyDown={(event) => {
+        if (event.key !== "Tab") return;
+        const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(focusable)).filter(
+          (el) => !el.closest("[hidden],[inert]") && el.tabIndex >= 0,
+        );
+        const edge = event.shiftKey ? buttons[0] : buttons.at(-1);
+        if (event.target === edge) {
+          event.preventDefault();
+          (event.shiftKey ? buttons.at(-1) : buttons[0])?.focus();
+        }
+      }}
+      ref={root}
+      className="p-queue q-night"
+      id="p-queue"
+      aria-labelledby="p-queue-title"
+      data-tv="panel"
+    >
       <div className="p-view-head">
         <h3 id="p-queue-title">{t("title")}</h3>
         <button

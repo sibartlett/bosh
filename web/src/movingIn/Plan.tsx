@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Me } from "../api";
-import { andList, count, someNames } from "../format";
+import { andList, count } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
 import {
   Badge,
@@ -255,9 +255,14 @@ function Libraries({ plan }: { plan: Plan }) {
         <p className="text-base text-muted">{t("libraries.none")}</p>
       ) : (
         <ul ref={list} className="flex max-w-[52rem] flex-col gap-3">
-          {plan.libraries.map((library) => (
-            <LibraryCard key={library.section} library={library} chosen={chosen} tried={tried} />
-          ))}
+          {[...plan.libraries]
+            .sort((a, b) => {
+              const order = ["where_is_it", "check_this", "new", "already_here", "stays_behind"];
+              return order.indexOf(a.status) - order.indexOf(b.status);
+            })
+            .map((library) => (
+              <LibraryCard key={library.section} library={library} chosen={chosen} tried={tried} />
+            ))}
         </ul>
       )}
       <PlanFoot
@@ -1005,8 +1010,8 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     },
   });
   const comesList: { icon: IconName; text: string }[] = [
-    ...(libraries.length ? [{ icon: "movie" as const, text: someNames(libraries.map((l) => l.title)) }] : []),
-    ...(c.people.length ? [{ icon: "person" as const, text: someNames(c.people.map((p) => p.name)) }] : []),
+    ...(libraries.length ? [{ icon: "movie" as const, text: andList(libraries.map((l) => l.title)) }] : []),
+    ...(c.people.length ? [{ icon: "person" as const, text: andList(c.people.map((p) => p.name)) }] : []),
   ];
   if (chosen.bring.watch_history)
     comesList.push({
@@ -1020,20 +1025,72 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   if (chosen.bring.collections_and_playlists) comesList.push({ icon: "stack", text: t("check.collections") });
   if (chosen.bring.matches_and_edits) comesList.push({ icon: "pencil", text: t("check.edits") });
   if (chosen.bring.recording_rules) comesList.push({ icon: "record", text: t("check.rules") });
-  const stays: string[] = [
+  const [fix, setFix] = useState<{ folder: PlanFolder; library: PlanLibrary } | { person: PlanPerson } | null>(null);
+  const review = useRef<HTMLParagraphElement>(null);
+  const editor = useRef<HTMLDivElement>(null);
+  const returnToReview = () => {
+    setFix(null);
+    requestAnimationFrame(() => review.current?.focus());
+  };
+  useEffect(() => {
+    if (!fix) return;
+    if (
+      "person" in fix
+        ? checked[fix.person.plex_user]
+        : plan.libraries
+            .find((l) => l.section === fix.library.section)
+            ?.folders.some((f) => f.plex_path === fix.folder.plex_path && f.path)
+    ) {
+      returnToReview();
+    }
+  }, [fix, checked, plan]);
+  useEffect(() => {
+    if (!fix) return;
+    const control = editor.current?.querySelector<HTMLElement>("input,button[aria-expanded]");
+    control?.focus();
+    if (control?.getAttribute("aria-expanded") === "false") control.click();
+  }, [fix]);
+  const stays: ReactNode[] = [
     ...plan.libraries
       .filter((l) => !comes(l, chosen))
       .map((l) =>
-        l.status === "stays_behind"
-          ? t("check.staysPhotos", { name: l.title })
-          : l.status === "where_is_it" && libraryChoice(l, chosen).bring
-            ? t("check.staysWhere", { name: l.title })
-            : t("check.staysLeftOut", { name: l.title }),
+        l.status === "stays_behind" ? (
+          t("check.staysPhotos", { name: l.title })
+        ) : l.status === "where_is_it" && libraryChoice(l, chosen).bring ? (
+          <>
+            {t("check.staysWhere", { name: l.title })}{" "}
+            {l.folders
+              .filter((f) => !f.path)
+              .map((folder) => (
+                <button
+                  type="button"
+                  key={folder.plex_path}
+                  className="link-button block min-h-11 underline"
+                  onClick={() => setFix({ folder, library: l })}
+                >
+                  {t("check.chooseFolder")}
+                  <span className={l.folders.length > 1 ? "break-all" : "sr-only"}> {folder.plex_path}</span>
+                </button>
+              ))}
+          </>
+        ) : (
+          t("check.staysLeftOut", { name: l.title })
+        ),
       ),
     ...plan.people
       .filter((p) => personChoice(p, chosen).becomes === "leave_out")
       .map((p) => t("check.staysLeftOut", { name: p.name })),
-    ...plan.people.filter((p) => needsPin(p, chosen, checked)).map((p) => t("check.staysPin", { name: p.name })),
+    ...plan.people
+      .filter((p) => needsPin(p, chosen, checked))
+      .map((p) => (
+        <>
+          {t("check.staysPin", { name: p.name })}{" "}
+          <button type="button" className="link-button block min-h-11 underline" onClick={() => setFix({ person: p })}>
+            {t("check.enterPin")}
+            <span className="sr-only"> {p.name}</span>
+          </button>
+        </>
+      )),
     ...(plan.friends > 0 ? [t("check.staysFriends", { count: plan.friends, n: count(plan.friends) })] : []),
   ];
   const error = start.error;
@@ -1044,9 +1101,30 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   const fields = error instanceof Failure ? error.fields : {};
   const fixAt = fields.people || fields.pin ? "people" : fields.libraries ? "libraries" : null;
   const signedOutNow = forgot || codeOf(error) === "plex_signed_out";
+  if (fix)
+    return (
+      <div ref={editor} className="flex max-w-[52rem] flex-col gap-4">
+        <h2 className="font-display text-subheading">{"person" in fix ? fix.person.name : fix.library.title}</h2>
+        {"person" in fix ? (
+          <PinRow
+            person={fix.person}
+            becomes={personChoice(fix.person, chosen).becomes}
+            joined={fix.person.profile_name}
+            checked={checked}
+          />
+        ) : (
+          <FolderAsk folder={fix.folder} example={fix.library.example} />
+        )}
+        <Button kind="quiet" className="self-start" onClick={returnToReview}>
+          {t("check.back")}
+        </Button>
+      </div>
+    );
   return (
     <>
-      <p className="max-w-[52rem] text-base text-ink-soft">{t("check.lede", { name: plan.server.name })}</p>
+      <p tabIndex={-1} ref={review} className="max-w-[52rem] text-base text-ink-soft">
+        {t("check.lede", { name: plan.server.name })}
+      </p>
       <SumList id="mv-comes" title={t("check.comesTitle")} items={comesList} />
       {stays.length > 0 && (
         <SumList

@@ -262,6 +262,9 @@
   "check": {
     "lede": "What Bosh will bring from {{name}}.",
     "comesTitle": "Comes over",
+    "chooseFolder": "Choose folder",
+    "enterPin": "Enter PIN",
+    "back": "Back to review",
     "staysTitle": "Stays behind",
     "history": "What everyone watched: {{watched}} watched, {{inProgress}} in progress, {{ratings}} ratings",
     "collections": "Collections and playlists",

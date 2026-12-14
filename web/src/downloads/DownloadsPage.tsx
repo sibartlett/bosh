@@ -853,7 +853,8 @@ function Storage(props: {
   const self = server.devices?.find((d) => d.id === deviceId());
   const used = here.used;
   const free = here.free;
-  const low = free !== null && (free < 2e9 || here.room.size > 0);
+  const low = (free !== null && free < 2e9) || here.room.size > 0;
+  const device = self ? longName(self.id, server.devices) : deviceName();
   // Each part's tone: this profile's 0, the others' the steps after it; the others together, the lightest.
   const mine = here.byProfile.get(props.me.id) ?? 0;
   const rest = [...here.byProfile].filter(([id, n]) => id !== props.me.id && n > 0);
@@ -892,14 +893,14 @@ function Storage(props: {
   const refusedWords =
     refused === "full" ? t("storage.refusedFull") : refused === "unknown" ? t("storage.refusedUnknown") : null;
   return (
-    <section className="dl-storage" aria-labelledby="dl-storage-h">
-      <h2 id="dl-storage-h" className="sr-only">
-        {t("storage.title")}
-      </h2>
+    <details className="dl-storage" open={low}>
+      <summary>
+        <strong>{t("storage.title")}</strong> <bdi>{device}</bdi>{" "}
+        {free !== null && (
+          <span className={cx("dl-free-here", low && "is-low")}>{t("storage.free", { free: bytesWords(free) })}</span>
+        )}
+      </summary>
       <div className="dl-device">
-        <p>
-          <strong>{self ? longName(self.id, server.devices) : deviceName()}</strong>
-        </p>
         {online && server.mayManage && self && (
           <button type="button" className="dl-small-button" onClick={() => setRenaming(true)}>
             {t("device.rename")}
@@ -908,12 +909,6 @@ function Storage(props: {
       </div>
       <p className="dl-storage-line">
         <strong>{bytesWords(used)}</strong> {t("storage.usedBy")}
-        {free !== null && (
-          <>
-            <span aria-hidden="true"> · </span>
-            <span className={cx("dl-free-here", low && "is-low")}>{t("storage.free", { free: bytesWords(free) })}</span>
-          </>
-        )}
       </p>
       <div className={cx("dl-meter", split && "is-split")} role="img" aria-label={words}>
         {parts
@@ -975,7 +970,7 @@ function Storage(props: {
       {renaming && self && (
         <RenameDevice device={self} devices={server.devices} self onDone={() => setRenaming(false)} />
       )}
-    </section>
+    </details>
   );
 }
 
@@ -1242,6 +1237,7 @@ function OtherDevices(props: { server: Server; everyone: boolean; access: Access
                       key={s.download.id}
                       seen={s}
                       device={shortName(device.id, server.devices)}
+                      canRetry={!s.owner && server.maySend && device.may_download && device.id !== deviceId()}
                       me={everyone ? me : null}
                       gone={gone.has(s.download.id)}
                       onGone={(on) => setGone(s.download, on)}
@@ -1344,6 +1340,7 @@ function DeviceMenu(props: { name: string; onRename: () => void; onRemove: () =>
 
 /** A download on another device: its state, and × or the trash can; removed, Undo. */
 function ElsewhereRow(props: {
+  canRetry: boolean;
   seen: Seen;
   device: string;
   me: { id: string; name: string } | null;
@@ -1351,10 +1348,24 @@ function ElsewhereRow(props: {
   onGone: (on: boolean) => void;
 }) {
   const { t } = useTranslation("downloads");
+  const client = useQueryClient();
+  const [retrying, setRetrying] = useState(false);
   const s = props.seen;
   const info = useInfo(null, s.download);
   const name = named(info, s.owner);
   const under = STAGE.includes(s.shown);
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await askAgain(s.download, null);
+      await client.invalidateQueries({ queryKey: ["downloads"] });
+      announce(t("said.again", { title: name }));
+    } catch (error) {
+      announce((error as Error).message);
+    } finally {
+      setRetrying(false);
+    }
+  };
   if (props.gone)
     return (
       <Row
@@ -1406,7 +1417,26 @@ function ElsewhereRow(props: {
       line={<span className={`dl-row-state is-${s.shown}`}>{elsewhereWords(s)}</span>}
       end={
         s.shown === "failed" ? (
-          <EndButton icon="close" label={t("end.clear", { title: name })} title={t("row.clear")} onClick={said} />
+          <>
+            {props.canRetry && (
+              <button
+                type="button"
+                className="dl-small-button is-secondary"
+                aria-label={t("end.againFor", { title: name, device: props.device })}
+                disabled={retrying}
+                onClick={() => void retry()}
+              >
+                {t("tryAgain")}
+              </button>
+            )}
+            <EndButton
+              icon="close"
+              busy={retrying}
+              label={t("end.clear", { title: name })}
+              title={t("row.clear")}
+              onClick={said}
+            />
+          </>
         ) : under ? (
           <EndButton
             icon="close"

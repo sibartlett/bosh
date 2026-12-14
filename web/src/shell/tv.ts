@@ -36,7 +36,11 @@ export function isTv(): boolean {
 
 /** Where the arrows can go: the open menu or dialog, else the page. */
 function scope(): ParentNode {
-  return [...document.querySelectorAll("dialog[open], [role=dialog]")].pop() ?? document;
+  return (
+    [...document.querySelectorAll("dialog[open], [role=dialog]")].pop() ??
+    document.querySelector(".player:not(.mini) .p-queue") ??
+    document
+  );
 }
 
 function candidates(from: Element | null): HTMLElement[] {
@@ -73,6 +77,10 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
 function nearest(from: Element, key: string): HTMLElement | null {
   for (const set of reachable(from, key, candidates(from))) {
     const found = closest(from, key, set);
+    // Enter the guide at its roving tab stop (Now or the selected program).
+    if (key === "ArrowDown" && found?.closest(".lv-guide") && !from.closest(".lv-guide")) {
+      return found.closest(".lv-guide")?.querySelector<HTMLElement>("[data-key][tabindex='0']") ?? found;
+    }
     if (found && key === "ArrowLeft" && part(from) !== "rail" && part(found) === "rail") {
       const here = document.querySelector<HTMLElement>("[data-tv=rail] [aria-current]");
       return here && shown(here) ? here : found;
@@ -146,6 +154,10 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
 
 function move(el: HTMLElement, key: string) {
   el.focus({ preventScroll: true });
+  if (el.closest(".lv-guide")) {
+    el.closest(".lv-guide")?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    return;
+  }
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   const smooth = !prefersStill();
   el.scrollIntoView?.({
@@ -259,7 +271,7 @@ function focusFirst(tries = 0, waited = 0) {
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = document.querySelector<HTMLElement>(
-    "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue .resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
+    "main .library-sections [aria-current], main .recent-list a, main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue .resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
   );
   // What's loading (not a list's next page, under it).
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
@@ -339,6 +351,36 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (!arrows.has(e.key)) return;
+  // The guide owns time and channel movement, including controller keys.
+  if (
+    here?.matches(".lv-guide [data-key]") &&
+    !(e.key === "ArrowUp" && here.getAttribute("data-key")?.startsWith("0:"))
+  )
+    return;
+  if (here && scope() === document) {
+    const tab = document.querySelector<HTMLElement>("main .library-sections [aria-current]");
+    const first =
+      tab &&
+      document.querySelector<HTMLElement>(
+        "main .poster-row :is(.resume-card,a.entry):not([aria-disabled=true],.unavailable)",
+      );
+    const row = here.closest(".poster-row");
+    const next =
+      e.key === "ArrowDown" && here.closest(".library-sections")
+        ? first
+        : e.key === "ArrowUp" && row && row === first?.closest(".poster-row")
+          ? tab
+          : null;
+    if (next) {
+      e.preventDefault();
+      move(next, e.key);
+      return;
+    }
+    if (e.key === "ArrowRight" && row && here === Array.from(row.querySelectorAll(".entry,.resume-card")).at(-1)) {
+      e.preventDefault();
+      return;
+    }
+  }
   if (owns(here, e.key, pad)) {
     // A controller's arrow a control has taken (`padAdjusts`) goes no
     // further: it would take it again.

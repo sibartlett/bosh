@@ -1164,7 +1164,7 @@ export function PlayerPage(props: {
     const command = commandFor(event.key, {
       inField: !!target?.matches("input, select, textarea"),
       onButton: !!target?.matches("button, a"),
-      inPanel: !!panel,
+      inPanel: !!panel || queueOpen,
     });
     if (command === null) return;
     if (
@@ -1682,7 +1682,7 @@ export function PlayerPage(props: {
                     <PIcon name="next" />
                   </button>
                 )}
-                <div className="p-volume">
+                <div className="p-volume" data-quiet={quiet || undefined}>
                   <button
                     type="button"
                     className="p-button"

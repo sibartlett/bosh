@@ -76,3 +76,26 @@ html.tv .sheet-actions:has(.tv-start) .split-play .play-where {
 html.tv .sheet-actions:has(.tv-start) .split-play .action:first-child {
   border-radius: var(--radius-full);
 }
+
+html.tv .poster-row {
+  padding-inline: 20px;
+  margin-inline: -20px;
+  scroll-padding-inline: 20px;
+}
+
+:is(.tv, .pad) .resume-hide {
+  visibility: hidden;
+  opacity: 0;
+}
+:is(.tv, .pad) .resume-item:focus-within .resume-hide {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Keep the whole ring inside a horizontally scrolling strip. */
+html.tv .library-sections a:focus-visible {
+  outline-offset: -4px;
+}
+html.tv .home-continue .resume-row {
+  grid-auto-columns: min(320px, calc((100% - 32px) / 3));
+}

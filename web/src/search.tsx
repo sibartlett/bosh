@@ -3,7 +3,7 @@
 // nothing typed, the recent searches and the libraries to browse. Titles,
 // then people credited in them, then box sets; channels and collections
 // join them, each under its own heading.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -56,6 +56,7 @@ function useRecent(profile: string) {
     },
     remove: (q: string) => save(read().filter((r) => r !== q)),
     clear: () => save([]),
+    restore: save,
   };
 }
 
@@ -67,7 +68,9 @@ export function SearchPage({ me }: { me: Me }) {
   const asked = params.get("kind");
   usePageTitle(typed === "" ? t("title") : t("window", { query: typed }));
   // Sent once typing pauses, the first letters too.
-  const [query, setQuery] = useState("");
+  const client = useQueryClient();
+  // A cached search can restore its selected result immediately on Back.
+  const [query, setQuery] = useState(() => (client.getQueryData(["search", typed]) ? typed : ""));
   const recent = useRecent(me.profile.id);
   useEffect(() => {
     const wait = setTimeout(() => setQuery(typed), SEARCH_PAUSE_MS);
@@ -145,6 +148,7 @@ export function SearchPage({ me }: { me: Me }) {
   const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
   const shows = (key: string) => kind === "all" || kind === key;
   const shown = kind === "all" ? total : (kinds.find(([key]) => key === kind)?.[2] ?? total);
+  const searchFrom = location.pathname + location.search;
   const base = `/search?q=${encodeURIComponent(query)}`;
   const matches = (n: number) => t("matches", { count: n, shown: count(n) });
   return (
@@ -181,7 +185,7 @@ export function SearchPage({ me }: { me: Me }) {
             {titles.map((work) => (
               // Opening a result keeps the search.
               <li key={work.id} onClickCapture={() => recent.keep(query)}>
-                <PosterCard work={work} />
+                <PosterCard work={work} searchFrom={searchFrom} />
               </li>
             ))}
           </ul>
@@ -199,6 +203,7 @@ export function SearchPage({ me }: { me: Me }) {
                 <li key={work.id} onClickCapture={() => recent.keep(query)}>
                   <Link
                     className="episode-hit"
+                    state={{ searchFrom }}
                     to={episodePath(place.id, place.season ?? 1, place.number)}
                     aria-label={t("episode.label", { show: place.title, line })}
                   >
@@ -236,7 +241,10 @@ export function SearchPage({ me }: { me: Me }) {
                   <Link
                     className="person-card"
                     to={`/people/${person.id}`}
-                    state={{ from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: t("title") } }}
+                    state={{
+                      searchFrom,
+                      from: { href: kind === "all" ? base : `${base}&kind=${kind}`, label: t("title") },
+                    }}
                     aria-label={t("person.label", { name: person.name, known, works })}
                   >
                     <Portrait name={person.name} photo={person.photo} className="person-card-photo" />
@@ -255,7 +263,7 @@ export function SearchPage({ me }: { me: Me }) {
           <ul className="poster-grid" role="list">
             {boxSets.map((set) => (
               <li key={set.id} onClickCapture={() => recent.keep(query)}>
-                <BoxSetCard set={set} />
+                <BoxSetCard set={set} searchFrom={searchFrom} />
               </li>
             ))}
           </ul>
@@ -278,16 +286,29 @@ function editSearch() {
 function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
   const { t } = useTranslation("search");
   const libraries = useQuery(librariesQuery);
+  const [cleared, setCleared] = useState<string[]>([]);
   return (
     <div className="search">
       <h1>{t("title")}</h1>
       <p className="search-hint">{t("start.hint")}</p>
-      {recent.recent.length > 0 && (
+      {(recent.recent.length > 0 || cleared.length > 0) && (
         <section className="search-recent" aria-labelledby="recent-heading">
           <div className="heading">
             <h2 id="recent-heading">{t("start.recent")}</h2>
-            <button type="button" className="recent-clear" onClick={recent.clear}>
-              {t("start.clearAll")}
+            <button
+              type="button"
+              className="recent-clear"
+              onClick={() => {
+                if (cleared.length) {
+                  recent.restore(cleared);
+                  setCleared([]);
+                } else {
+                  setCleared(recent.recent);
+                  recent.clear();
+                }
+              }}
+            >
+              {cleared.length ? t("start.undo") : t("start.clearAll")}
             </button>
           </div>
           <ul className="recent-list">

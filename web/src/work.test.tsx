@@ -950,7 +950,7 @@ test("search lists the people it finds after the titles, each opening their page
   expect(within(people).getByRole("link", { name: "Nolan North, Acting, 1 title" })).toBeTruthy();
   await user.click(within(people).getByRole("link", { name: "Christopher Nolan, Directing, 2 titles" }));
   expect(at.current).toBe("/people/p3");
-  expect((await screen.findByRole("link", { name: "Search" })).getAttribute("href")).toBe("/search?q=nolan");
+  expect((await screen.findByRole("link", { name: "Search results" })).getAttribute("href")).toBe("/search?q=nolan");
 });
 
 test("a copy whose two parts are one file counts the file once", async () => {

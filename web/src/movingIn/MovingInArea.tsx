@@ -136,7 +136,7 @@ function Intro({ flash }: { flash: ReactNode }) {
   const choosing = sign.data?.signed_in && sign.data.server;
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="moving-in" />
+      <AreaHead area="moving-in" line={false} />
       {flash}
       {choosing && (
         <Notice
