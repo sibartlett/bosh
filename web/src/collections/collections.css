@@ -1961,6 +1961,17 @@
   flex: none;
   white-space: nowrap;
 }
+@media (pointer: coarse) {
+  /* Extend the 40px tabs into the strip's padding without moving the labels. */
+  .library-sections a {
+    position: relative;
+  }
+  .library-sections a::before {
+    position: absolute;
+    inset: -2px 0;
+    content: "";
+  }
+}
 @media (max-width: 680px) {
   .library-sections {
     width: 100%;

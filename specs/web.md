@@ -807,6 +807,8 @@ time left on the end's status.
 - Media libraries have three sections, and movie libraries a fourth,
   **Box sets**. Section names stay on one line. When they overflow, the
   strip scrolls horizontally and keeps the selected section in view.
+  On touch screens, each tab has a target at least 44 px tall, extending
+  into the strip's padding without shifting the label.
   On a remote, Down from the tabs enters the first playable shelf.
   Up from that shelf returns to the active tab. Right at the end of a
   shelf keeps focus on its last card.
