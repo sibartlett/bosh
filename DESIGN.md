@@ -505,7 +505,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); casting follows the available destinations on every layout, including TV (From the start is a separate button); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and browsers after the first game controller input (for the tab, unless TV mode is disabled): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); casting follows the available destinations on every layout, including TV (From the start is a separate button); Home opens on the first playable Continue Watching card, with its title and time left in view, or on the arrival’s Details when the row is empty; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv)) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
@@ -585,7 +585,8 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   Each show appears once, for its newest eligible episode. The slide
   has a backdrop on night, the library label at the top left, previous
   and next with a count at the top right, the title, a short synopsis,
-  and **Details**. Swipe can also change slides on phones.
+  and **Details**. Swipe can also change slides on phones. TV shows
+  the count alone and hides the paging buttons on shelves.
   After Continue Watching the carousel is compact, with a smaller title
   and no synopsis. Without that row it leads Home at full size
   (`?fresh=1#home` in the mockup). The tallest slide sets the height
@@ -4721,13 +4722,25 @@ What the mockup uses, and the rules for the client:
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag
   handle.
+- **Shelves and Home arrivals** share the same arrow behavior on desktop
+  and TV. Left and Right step between titles. On **Details** they change
+  slides and keep focus on **Details**. Left from the first title reaches
+  the sidebar. Right from the last stays put. Up and Down skip paging
+  buttons and return to the last card visited in each row. Up from a card
+  directly below a shelf link reaches that link. On a short row, Up from
+  the last card reaches it. Desktop keeps
+  the paging buttons available by pointer and Tab.
 - **Desktop arrows** (681px and up) move between cards and controls on
   browsing pages using the remote's directions and the desktop focus ring.
-  With no control focused, the first arrow focuses the page's first action.
+  Desktop opens without a directional focus ring. With no control focused,
+  the first arrow reveals the last visible stop on this page or focuses
+  the first action. Further arrows move from there.
   Enter opens the selected title with focus on Play or Resume. Tab and
-  Shift+Tab resume normal focus order. Moving or clicking the pointer ends
-  directional navigation. Fields, selection controls, playback, the guide,
-  forms and scrolling text keep their keys. The layout stays the same.
+  Shift+Tab resume normal focus order with visible keyboard focus.
+  Moving or clicking the pointer hides the desktop arrow ring. TV and
+  controller navigation show the ring even after a mouse click. Fields,
+  selection controls, playback, the guide, forms and scrolling text keep
+  their keys. The layout stays the same.
 - **A TV's remote** (TV browsers only): the arrows move focus to the
   nearest control that way, preferring one in line. Up and Down keep to
   the part focus is in, since the sidebar and top bar stay put while the
@@ -4750,8 +4763,10 @@ What the mockup uses, and the rules for the client:
   (scale 1.06, none with reduced motion) and the title turns `primary-strong`.
   A shelf stops snapping while focus is inside it to keep the ring visible.
 - **A game controller**, in any browser (the Gamepad API's standard
-  layout): connecting one turns the TV layout on for the tab, as `?tv`
-  does (unless turned off in the user menu or with `?tv=0`), and focus goes to the page's first action. The D-pad or left
+  layout) leaves the layout and focus alone until the first input.
+  That input turns TV mode on for the tab unless the user menu or
+  `?tv=0` turned it off. With no selection, the first direction or A
+  highlights the page's first action. The D-pad or left
   stick are the remote's arrows, repeating when held, as a remote's do;
   A is OK (presses what has focus); B is Back. Left and Right change a
   select's choice and move a text field's caret; a radio is chosen with

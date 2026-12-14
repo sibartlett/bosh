@@ -52,7 +52,11 @@ function candidates(from: Element | null): HTMLElement[] {
   // The skip link stays first in Tab order. Its clipped box would catch
   // Up from the first row before the remote can reach the top bar.
   return [...scope().querySelectorAll<HTMLElement>(focusable)].filter(
-    (el) => el !== from && !el.matches('a[href="#content"]') && shown(el),
+    (el) =>
+      el !== from &&
+      !el.matches('a[href="#content"]') &&
+      !el.closest(".shelf-controls, .feature-controls") &&
+      shown(el),
   );
 }
 
@@ -80,6 +84,14 @@ function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[
 
 // Right from the expanded rail returns to the item it covered.
 let railReturn: HTMLElement | null = null;
+// The row owns its last stop. Removing a row discards its memory.
+const lastCard = new WeakMap<Element, HTMLElement>();
+
+function remembered(row: Element | null | undefined) {
+  if (!row) return null;
+  const card = lastCard.get(row);
+  return card && row.contains(card) && shown(card) ? card : null;
+}
 
 /**
  * The nearest target that way, preferring ones in line with focus. Into
@@ -88,10 +100,7 @@ let railReturn: HTMLElement | null = null;
  */
 function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): HTMLElement | null {
   const all = candidates(from).filter(
-    (el) =>
-      !skipped.has(el) &&
-      !el.closest(".rail-head") &&
-      !el.matches(".card-more, .feature-controls [aria-disabled=true]"),
+    (el) => !skipped.has(el) && !el.closest(".rail-head") && !el.matches(".card-more"),
   );
   if (key === "ArrowRight" && part(from) === "rail" && railReturn && all.includes(railReturn)) return railReturn;
   const row = from.closest(".poster-row");
@@ -105,8 +114,14 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
     const rail = all.filter((el) => part(el) === "rail");
     return rail.find((el) => el.hasAttribute("aria-current")) ?? closest(from, key, rail);
   }
+  const vertical = key === "ArrowUp" || key === "ArrowDown";
   for (const set of reachable(from, key, all)) {
     const found = closest(from, key, set);
+    if (vertical && found?.matches(".entry, .resume-card")) {
+      const target = found.closest(".poster-row");
+      const saved = remembered(target);
+      if (target !== row && saved && set.includes(saved)) return saved;
+    }
     // Enter the guide at its roving tab stop (Now or the selected program).
     if (key === "ArrowDown" && found?.closest(".lv-guide") && !from.closest(".lv-guide")) {
       return found.closest(".lv-guide")?.querySelector<HTMLElement>("[data-key][tabindex='0']") ?? found;
@@ -135,7 +150,10 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
   for (const el of set) {
-    const r = el.getBoundingClientRect();
+    // The full-width carousel is one vertical stop, even from a far-right card.
+    const hero =
+      (key === "ArrowUp" || key === "ArrowDown") && el.matches(".detail-link") && el.closest(".home-feature");
+    const r = (hero || el).getBoundingClientRect();
     const rx = r.left + r.width / 2;
     const ry = r.top + r.height / 2;
     // Across, a target lies wholly past focus. Up and down, its middle
@@ -173,6 +191,21 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
         Math.min(r.right, c.right) - Math.max(r.left, c.left),
       ];
     }
+    // Up reaches the link from directly below, or from the end of a short row.
+    if (el.matches(".shelf .heading a")) {
+      if (key === "ArrowDown") continue;
+      if (key === "ArrowUp" && overlap <= 0) {
+        const row = from.closest(".poster-row");
+        if (
+          row &&
+          r.left >= c.right &&
+          el.closest(".shelf")?.contains(row) &&
+          Array.from(row.querySelectorAll(".entry")).at(-1) === from
+        )
+          return el;
+        continue;
+      }
+    }
     const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
     if (score < bestScore) {
       bestScore = score;
@@ -184,6 +217,8 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
 
 function move(el: HTMLElement, key: string) {
   const previous = document.activeElement;
+  const row = previous?.closest(".poster-row");
+  if (row && previous instanceof HTMLElement && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
   el.focus({ preventScroll: true });
   if (document.activeElement !== el) return;
   const rail = el.closest<HTMLElement>("[data-tv=rail]");
@@ -435,6 +470,22 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   )
     return;
   if (here && scope() === document) {
+    if (here.matches(".home-feature .detail-link") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const back = e.key === "ArrowLeft";
+      const step = here
+        .closest(".home-feature")
+        ?.querySelector<HTMLButtonElement>(
+          back ? ".feature-controls button:first-child" : ".feature-controls button:last-child",
+        );
+      e.preventDefault();
+      if (step && step.getAttribute("aria-disabled") !== "true") step.click();
+      else if (back) {
+        const rail = candidates(here).filter((el) => part(el) === "rail" && !el.closest(".rail-head"));
+        const link = rail.find((el) => el.hasAttribute("aria-current")) ?? rail[0];
+        if (link) move(link, e.key);
+      }
+      return;
+    }
     const tab = document.querySelector<HTMLElement>("main .library-sections [aria-current]");
     const first =
       tab &&
@@ -442,10 +493,11 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
         "main .poster-row :is(button.resume-card,a.entry):not([aria-disabled=true],.unavailable)",
       );
     const row = here.closest(".poster-row");
+    const firstRow = first?.closest(".poster-row");
     const next =
       e.key === "ArrowDown" && here.closest(".library-sections")
-        ? first
-        : e.key === "ArrowUp" && row && row === first?.closest(".poster-row")
+        ? (remembered(firstRow) ?? first)
+        : e.key === "ArrowUp" && row && row === firstRow
           ? tab
           : null;
     if (next) {
@@ -484,21 +536,56 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
 // Desktop arrows share the remote's geometry, without changing the layout.
 // Listen on bubble so controls with their own keyboard handling go first.
 let desktopArrows = false;
+let desktopStop: HTMLElement | null = null;
 
 function desktopPage() {
   return !matches(PHONE) && document.querySelector("main[data-browse]");
 }
 
 function leaveArrows(e?: Event) {
-  if (!desktopArrows) return;
+  if (!e) desktopStop = null;
+  const pad = document.documentElement.hasAttribute("data-pad-focus");
+  if (!desktopArrows && !pad) return;
+  // The player sends a pointermove itself to reveal its controls.
+  if (e?.type === "pointermove" && e.target instanceof Element && e.target.matches(".player") && !e.isTrusted) return;
+  if (pad) document.documentElement.removeAttribute("data-pad-focus");
   desktopArrows = false;
   railReturn = null;
   if (onTv()) return;
   clearTimeout(waiting);
-  // Drop the ring when the mouse takes over. Never blur a field or a dialog.
+  // Tab keeps native focus. A pointer hides the arrow ring without losing
+  // the starting point for the next arrow. Leave fields and dialogs alone.
   const here = document.activeElement;
-  if (e?.type === "pointermove" && here instanceof HTMLElement && here.matches("a, button") && scope() === document)
+  if (
+    e &&
+    here instanceof HTMLElement &&
+    here.matches("a, button, summary") &&
+    !here.closest(".player, form") &&
+    scope() === document
+  ) {
+    desktopStop = here;
     here.blur();
+  }
+}
+
+function resumeArrows() {
+  const stop = desktopStop;
+  desktopStop = null;
+  if (stop?.isConnected && stop.matches(focusable) && shown(stop)) {
+    const box = stop.getBoundingClientRect();
+    const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+    const row = stop.closest(".poster-row")?.getBoundingClientRect();
+    if (
+      box.bottom > (stop.closest("main") ? top : 0) &&
+      box.top < window.innerHeight &&
+      box.right > (row?.left ?? 0) &&
+      box.left < (row?.right ?? window.innerWidth)
+    ) {
+      stop.focus({ preventScroll: true });
+      if (document.activeElement === stop) return;
+    }
+  }
+  focusFirst();
 }
 
 function desktopKey(e: KeyboardEvent) {
@@ -528,7 +615,7 @@ function desktopKey(e: KeyboardEvent) {
   if (nowhere(here) && area === document) {
     desktopArrows = true;
     e.preventDefault();
-    focusFirst();
+    resumeArrows();
     return;
   }
   // In particular, a focusable scroll region keeps native scrolling.
@@ -668,6 +755,7 @@ export function focusPageStart() {
 export function useTvFocus() {
   const { pathname } = useLocation();
   useEffect(() => {
+    desktopStop = null;
     if (!onTv() && !desktopArrows) return;
     // After the page has moved focus to its title. A pointer or Tab may
     // have taken over since the navigation began.

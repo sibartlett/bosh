@@ -3,8 +3,8 @@
 // the <head> of both pages, so the layout is right before the page draws.
 // On: a TV's browser, or the mockup's "TV browser" switch (or ?tv in the
 // address). Styles are tv.css.
-// A game controller drives the same navigation in any browser, and turns the
-// TV layout on: the D-pad or left stick are the arrows, A is OK, B is Back
+// The first controller input enables TV mode unless disabled.
+// Controller navigation: the D-pad or left stick are the arrows, A is OK, B is Back
 // (see the end of this file).
 (() => {
   let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent);
@@ -48,12 +48,57 @@
     !!document.querySelector(
       "main :is(.movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
     );
+  let desktopStop = null;
+
   function leaveArrows(e) {
-    if (!desktopArrows) return;
+    if (!e) desktopStop = null;
+    if (!desktopArrows && !padMode) return;
     desktopArrows = false;
+    railReturn = null;
+    if (on) return;
+    // Tab keeps native focus. A pointer hides the arrow ring without losing
+    // the starting point for the next arrow. Leave fields and dialogs alone.
     const here = document.activeElement;
-    if (e.type === "pointermove" && here?.matches("a, button") && scope() === document) here.blur();
+    if (
+      e &&
+      here instanceof HTMLElement &&
+      here.matches("a, button, summary") &&
+      !here.closest(".player, form") &&
+      scope() === document
+    ) {
+      desktopStop = here;
+      here.blur();
+    }
   }
+
+  function resumeArrows() {
+    const stop = desktopStop;
+    desktopStop = null;
+    const top = document.querySelector(".toolbar")?.getBoundingClientRect().bottom ?? 0;
+    if (stop?.isConnected && stop.matches(focusable) && shown(stop)) {
+      const box = stop.getBoundingClientRect();
+      const row = stop.closest(".poster-row")?.getBoundingClientRect();
+      if (
+        box.bottom > (stop.closest("main") ? top : 0) &&
+        box.top < window.innerHeight &&
+        box.right > (row?.left ?? 0) &&
+        box.left < (row?.right ?? window.innerWidth)
+      ) {
+        stop.focus({ preventScroll: true });
+        if (document.activeElement === stop) return;
+      }
+    }
+    if (window.scrollY > 0) {
+      const visible = candidates(null).find((el) => {
+        if (!el.closest("main") || el.matches(".card-more, [aria-disabled=true]")) return false;
+        const box = el.getBoundingClientRect();
+        return box.top >= top && box.bottom <= window.innerHeight && box.left >= 0 && box.right <= window.innerWidth;
+      });
+      if (visible) return visible.focus({ preventScroll: true });
+    }
+    focusFirst();
+  }
+
   addEventListener("pointermove", leaveArrows, { passive: true });
   addEventListener("pointerdown", leaveArrows, true);
 
@@ -75,7 +120,11 @@
   function candidates(from) {
     const inMock = from?.closest?.("details.mock");
     return [...scope().querySelectorAll(focusable)].filter(
-      (el) => el !== from && shown(el) && (inMock ? el.closest("details.mock") : !el.closest("details.mock")),
+      (el) =>
+        el !== from &&
+        !el.closest(".skip-link, .shelf-controls, .feature-controls, .home-feature .hero-title") &&
+        shown(el) &&
+        (inMock ? el.closest("details.mock") : !el.closest("details.mock")),
     );
   }
   // The rail and the toolbar stay put while the page scrolls under them, so
@@ -91,14 +140,19 @@
     const page = all.filter((el) => part(el) === "page");
     return key === "ArrowUp" ? [page, all.filter((el) => part(el) === "bar")] : page;
   }
+  const lastCard = new WeakMap();
+  let railReturn;
   // The nearest target in the direction, preferring ones in line with where focus is.
   // Into the rail from the page, focus lands on where you are (the library or
   // page that's current), not on whatever happens to sit level with focus.
   // The logo is left out: Home, just below it, goes to the same place.
   function nearest(from, key) {
-    const all = candidates(from).filter(
-      (el) => !el.closest(".rail-head, .card-more, .feature-controls [aria-disabled=true]"),
-    );
+    const all = candidates(from).filter((el) => !el.closest(".rail-head, .card-more"));
+    if (key === "ArrowRight" && part(from) === "rail" && all.includes(railReturn)) return railReturn;
+    const remembered = (card) => {
+      const saved = lastCard.get(card.closest(".poster-row"));
+      return all.includes(saved) ? saved : card;
+    };
     const shelf = from.closest(".movie-shelf");
     if (shelf && (key === "ArrowRight" || key === "ArrowLeft") && from.matches(".entry, .resume-card")) {
       const cards = all.filter((el) => shelf.contains(el) && el.matches(".entry, .resume-card"));
@@ -116,12 +170,19 @@
     const activeTab = document.querySelector(".library-sections [aria-current]");
     if (activeTab) {
       const first = document.querySelector("main .movie-shelf :is(.resume-card, .entry):not([aria-disabled=true])");
-      if (first && key === "ArrowDown" && from.closest(".library-sections")) return first;
+      if (first && key === "ArrowDown" && from.closest(".library-sections")) return remembered(first);
       if (key === "ArrowUp" && shelf && shelf.contains(first)) return activeTab;
     }
+    const vertical = key === "ArrowUp" || key === "ArrowDown";
     const sets = reachable(from, key, all);
     for (const set of Array.isArray(sets[0]) ? sets : [sets]) {
       let found = closest(from, key, set);
+      if (
+        vertical &&
+        found?.matches(".entry, .resume-card") &&
+        found.closest(".poster-row") !== from.closest(".poster-row")
+      )
+        return remembered(found);
       // Into a row of tabs, focus lands on the chosen one (a show's season), not the nearest.
       const tabs = found?.closest("[role=tablist]");
       if (tabs && !from.closest("[role=tablist]")) found = tabs.querySelector("[aria-selected=true]") || found;
@@ -153,7 +214,9 @@
     let best = null,
       bestScore = Infinity;
     for (const el of set) {
-      const r = el.getBoundingClientRect();
+      const hero =
+        (key === "ArrowUp" || key === "ArrowDown") && el.matches(".detail-link") && el.closest(".home-feature");
+      const r = (hero || el).getBoundingClientRect();
       const rx = r.left + r.width / 2,
         ry = r.top + r.height / 2;
       // Across, a target must lie wholly past focus. Up and down, its middle
@@ -181,6 +244,21 @@
         offset = Math.abs(rx - cx);
         overlap = Math.min(r.right, c.right) - Math.max(r.left, c.left);
       }
+      // Up reaches the link from directly below, or from the end of a short row.
+      if (el.matches(".movie-shelf .heading a")) {
+        if (key === "ArrowDown") continue;
+        if (key === "ArrowUp" && overlap <= 0) {
+          const row = from.closest(".poster-row");
+          if (
+            row &&
+            r.left >= c.right &&
+            el.closest(".movie-shelf")?.contains(row) &&
+            Array.from(row.querySelectorAll(".entry")).at(-1) === from
+          )
+            return el;
+          continue;
+        }
+      }
       const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
       if (score < bestScore) {
         bestScore = score;
@@ -190,6 +268,11 @@
     return best;
   }
   function move(el, key) {
+    const previous = document.activeElement;
+    const row = previous?.closest(".poster-row");
+    if (row && previous.matches(".entry, .resume-card")) lastCard.set(row, previous);
+    if (part(el) !== "rail") railReturn = null;
+    else if (previous && part(previous) === "page") railReturn = previous;
     el.focus({ preventScroll: true });
     const vertical = key === "ArrowUp" || key === "ArrowDown";
     el.scrollIntoView({
@@ -311,7 +394,7 @@
   document.addEventListener("keydown", (e) => {
     const pad = fromPad.has(e);
     const desktop = !on && !pad;
-    if (desktop && e.key === "Tab") leaveArrows(e);
+    if (desktop && e.key === "Tab") leaveArrows();
     if (desktop && (!arrows.includes(e.key) || e.shiftKey || e.isComposing || !browsing())) return;
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const here = document.activeElement;
@@ -338,7 +421,7 @@
       if (!here || here === document.body || here.matches("main,h1")) {
         desktopArrows = true;
         e.preventDefault();
-        focusFirst();
+        resumeArrows();
         return;
       }
       if (!here.matches("a[href], button, summary, [aria-current]")) return;
@@ -381,6 +464,22 @@
       return;
     }
     if (!arrows.includes(e.key)) return;
+    if (here?.matches(".home-feature .detail-link") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      e.preventDefault();
+      if (desktop) desktopArrows = true;
+      const carousel = here.closest(".home-feature");
+      const back = e.key === "ArrowLeft";
+      const step = carousel.querySelector(`[data-feature-step="${back ? -1 : 1}"]`);
+      if (step && step.getAttribute("aria-disabled") !== "true") {
+        step.click();
+        carousel.querySelector(".hero-copy:not([inert]) .detail-link")?.focus({ preventScroll: true });
+      } else if (back) {
+        const rail = candidates(here).filter((el) => part(el) === "rail" && !el.closest(".rail-head"));
+        const link = rail.find((el) => el.hasAttribute("aria-current")) || rail[0];
+        if (link) move(link, e.key);
+      }
+      return;
+    }
     if (owns(here, e.key, pad)) {
       if (pad) e.preventDefault();
       return;
@@ -424,6 +523,7 @@
     return true;
   }
   const start = () => {
+    desktopStop = null;
     if (on || padMode || desktopArrows)
       setTimeout(() => {
         if (on || padMode || (desktopArrows && browsing())) focusFirst();
@@ -492,7 +592,14 @@
     if (!padMode) {
       padMode = true;
       document.documentElement.classList.add("pad");
-      if (focusFirst() && name !== "B") return;
+      if (!on && saved !== "0") {
+        on = true;
+        document.documentElement.classList.add("tv");
+        try {
+          sessionStorage.setItem(key, "1");
+        } catch {}
+      }
+      if (name !== "B" && !playerOpen() && focusFirst()) return;
     }
     if (name.startsWith("Arrow")) send(name);
     else if (name === "A") confirm();
@@ -513,13 +620,15 @@
       if (key) send(key);
     }
   }
-  function poll(time) {
-    const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
-    if (!pads.length) {
-      polling = false;
-      held.clear();
-      return;
+  function controllers() {
+    try {
+      return [...(navigator.getGamepads?.() || [])].filter((pad) => pad?.connected && pad.mapping === "standard");
+    } catch {
+      // Embedded previews can deny access to controllers.
+      return [];
     }
+  }
+  function inputs(pads) {
     const now = new Set();
     for (const pad of pads) {
       for (const [i, name] of buttons) if (pad.buttons[i]?.pressed) now.add(name);
@@ -529,6 +638,16 @@
       if (y < -0.5) now.add("ArrowUp");
       if (y > 0.5) now.add("ArrowDown");
     }
+    return now;
+  }
+  function poll(time) {
+    const pads = document.hidden ? [] : controllers();
+    if (!pads.length) {
+      polling = false;
+      held.clear();
+      return;
+    }
+    const now = inputs(pads);
     // A held direction repeats after a pause, like a held key.
     for (const name of now) {
       const t = held.get(name);
@@ -543,22 +662,22 @@
     for (const name of [...held.keys()]) if (!now.has(name)) held.delete(name);
     requestAnimationFrame(poll);
   }
-  addEventListener("gamepadconnected", () => {
-    // A controller turns the TV layout on for the tab, as ?tv does, unless
-    // the tab turned it off.
-    const off = saved === "0";
-    try {
-      if (!on && !off) sessionStorage.setItem(key, "1");
-    } catch {}
-    if (!on && !off) {
-      on = true;
-      document.documentElement.classList.add("tv");
-    }
+  // A connection only starts polling. Ignore buttons already held until release.
+  function wake(event) {
+    if (document.hidden) return;
+    const pads = controllers();
+    if (!pads.length) return;
+    const added = event?.gamepad;
+    const active = added ? pads.filter((pad) => pad.index === added.index) : pads;
+    for (const name of inputs(active)) if (!held.has(name)) held.set(name, Infinity);
     if (!polling) {
       polling = true;
       requestAnimationFrame(poll);
     }
-  });
+  }
+  addEventListener("gamepadconnected", wake);
+  document.addEventListener("visibilitychange", wake);
+  wake();
   // The mouse takes over again when it moves.
   const leavePad = (e) => {
     if (e.isTrusted && padMode) {

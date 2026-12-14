@@ -712,12 +712,13 @@ Against the Synology unless the results say otherwise.
   [web.md: Live TV](web.md#live-tv).
 
 **CLI-21 · A game controller on a TV's browser**
-- Set up: a TV's browser or a TV box's Chrome, with a game controller.
-- Do: connect it, move about Home and a long library with the stick and
+- Set up: a desktop browser and a TV browser with a game controller.
+- Do: connect it, leave it idle, then move about Home and a long library with the stick and
   the d-pad, open a title with A and go back with B, then use the
   shoulder buttons and triggers in the player.
-- Pass: connecting turns on the TV layout; focus moves as the remote's
-  arrows move it; A presses and B goes back. Note the TV, its browser
+- Pass: connecting leaves layout and focus unchanged. The first input
+  enables TV mode unless explicitly disabled. Focus moves as the remote's
+  arrows move it. A presses and B goes back. Note the TV, its browser
   and the controller.
 - Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard).
 

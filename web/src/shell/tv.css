@@ -36,36 +36,37 @@ html.tv main#content:has(> .door-enter) {
   padding-top: 64px;
 }
 
-/* A thicker focus ring for viewing at a distance. */
-html.tv :focus-visible {
-  outline-width: 4px;
+/* Controller events don't always trigger :focus-visible after a click. */
+html:is(.tv, [data-pad-focus])
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus:not(:where(main, h1)) {
+  outline: 4px solid var(--color-focus);
   outline-offset: 4px;
 }
 /* An inset ring stays inside adjacent rows, including the selected row. */
-html.tv :is(.rail a, [data-tv="panel"] :is(a, button, [aria-current])):focus-visible {
+html:is(.tv, [data-pad-focus]) :is(.rail a, [data-tv="panel"] :is(a, button, [aria-current])):focus {
   outline-offset: -4px;
 }
-html.tv .player:not(.mini) :is(.p-button, .p-bar):focus-visible,
-html.tv .hero .detail-link:focus-visible,
-html.tv .film-banner .back.on-art:focus-visible {
+html:is(.tv, [data-pad-focus]) .player:not(.mini) :is(.p-button, .p-bar):focus,
+html:is(.tv, [data-pad-focus]) .hero .detail-link:focus,
+html:is(.tv, [data-pad-focus]) .film-banner .back.on-art:focus {
   box-shadow: 0 0 0 10px var(--color-night);
 }
 /* Zoom the image inside its frame. The ring never grows into the title
    or past the edge of a scrolling shelf. */
-html.tv .entry:focus-visible,
-html.tv .resume-card:focus-visible {
+html:is(.tv, [data-pad-focus]) .entry:focus,
+html:is(.tv, [data-pad-focus]) .resume-card:focus {
   outline: 0;
 }
-html.tv .entry:focus-visible .cover,
-html.tv .resume-card:focus-visible .resume-still {
+html:is(.tv, [data-pad-focus]) .entry:focus .cover,
+html:is(.tv, [data-pad-focus]) .resume-card:focus .resume-still {
   outline: 4px solid var(--color-focus);
   outline-offset: 3px;
 }
-html.tv .entry:focus-visible strong {
+html:is(.tv, [data-pad-focus]) .entry:focus strong {
   color: var(--color-primary-strong);
 }
 @media (prefers-reduced-motion: no-preference) {
-  html.tv .entry:focus-visible .cover img {
+  html:is(.tv, [data-pad-focus]) .entry:focus .cover img {
     transform: scale(1.06);
   }
 }
@@ -147,7 +148,7 @@ html.tv .sheet-actions .split-play:not([data-alternatives]) .action:first-child 
 }
 
 /* Keep the whole ring inside a horizontally scrolling strip. */
-html.tv .library-sections a:focus-visible {
+html.tv .library-sections a:focus {
   outline-offset: -4px;
 }
 html.tv .home-continue .resume-row {
@@ -160,4 +161,13 @@ html.tv .poster-row:focus-within {
 }
 html.tv .film-banner .back.on-art {
   scroll-margin-block-start: 76px;
+}
+
+/* The remote steps through the titles themselves. */
+html.tv .shelf-controls,
+html.tv .feature-controls button {
+  display: none;
+}
+html.tv .feature-controls {
+  padding: 8px 14px;
 }

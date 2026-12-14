@@ -65,6 +65,12 @@ function press(pad: Pad, name: keyof typeof BUTTON) {
   frame();
 }
 
+// Start a test with the first action highlighted by controller input.
+function beginNavigation(pad: Pad) {
+  plug(pad);
+  press(pad, "a");
+}
+
 // Buttons in a grid, three across, 100 pixels apart: jsdom lays nothing out.
 function Grid({ onPress }: { onPress?: (n: number) => void }) {
   return (
@@ -87,6 +93,7 @@ beforeEach(() => {
   vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => (frames = []));
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const n = Number(this.dataset.n ?? -1);
+    if (this.matches(".home-feature")) return new DOMRect(0, 200, 280, 80);
     if (n < 0) return new DOMRect(0, 0, 0, 0);
     return new DOMRect((n % 3) * 100, Math.floor(n / 3) * 100, 80, 80);
   });
@@ -119,14 +126,16 @@ test("the profile menu remembers both choices across tabs and overrides automati
   sessionStorage.clear();
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue("SMART-TV Tizen");
   startTv();
-  plug(makePad());
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
   expect(onTv()).toBe(false);
 });
 
 test("exiting a controller's TV layout clears the tab override and keeps controller navigation", () => {
   render(<Grid />);
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   expect(onTv()).toBe(true);
   act(() => setTvMode(false));
   expect(sessionStorage.getItem("bosh-tv")).toBeNull();
@@ -170,6 +179,7 @@ test("desktop arrows navigate media without changing layout, and the pointer tak
       </div>
     </main>,
   );
+  expect(document.activeElement).toBe(document.body);
   expect(fireEvent.keyDown(document.body, { key: "ArrowDown" })).toBe(false);
   expect(focused()).toBe("1");
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
@@ -178,21 +188,112 @@ test("desktop arrows navigate media without changing layout, and the pointer tak
   expect(sessionStorage.getItem("bosh-tv")).toBeNull();
   fireEvent.pointerMove(document.body);
   expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+  expect(focused()).toBe("2");
+  fireEvent.pointerDown(document.body);
+  expect(document.activeElement).toBe(document.body);
   fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  expect(focused()).toBe("2");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(focused()).toBe("1");
   expect(fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true })).toBe(true);
   fireEvent.pointerMove(document.body);
   expect(focused()).toBe("1");
 });
 
-test("Down skips a disabled carousel control and the card's context menu shortcut", () => {
+test("desktop arrows forget a hidden stop and leave Tab in control", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <button data-n="0">First</button>
+      <button data-n="1">Second</button>
+    </main>,
+  );
+  const first = screen.getByText("First");
+  const second = screen.getByText("Second");
+  fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(second);
+  fireEvent.pointerMove(document.body);
+  second.hidden = true;
+  fireEvent.keyDown(document.body, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(first);
+  second.hidden = false;
+  fireEvent.keyDown(first, { key: "ArrowRight" });
+  fireEvent.pointerMove(document.body);
+  expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
+  fireEvent.keyDown(document.body, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(first);
+});
+
+test("a controller skips pagination and remembers each row across the carousel", () => {
+  render(
+    <main>
+      <div className="poster-row">
+        <button className="resume-card" data-n="0">
+          First
+        </button>
+        <button className="resume-card" data-n="1">
+          Second
+        </button>
+      </div>
+      <section className="home-feature">
+        <div className="feature-controls">
+          <button data-n="4">Next slide</button>
+        </div>
+        <a className="detail-link" href="/works/film" data-n="6">
+          Details
+        </a>
+      </section>
+      <section className="shelf">
+        <div className="heading">
+          <a href="/movies" data-n="9">
+            All movies
+          </a>
+          <span className="shelf-controls">
+            <button data-n="10">Next page</button>
+          </span>
+        </div>
+        <div className="poster-row">
+          <a className="entry" href="/works/a" data-n="12">
+            A
+          </a>
+          <a className="entry" href="/works/b" data-n="13">
+            B
+          </a>
+        </div>
+      </section>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  frame();
+  screen.getByText("Second").focus();
+  press(pad, "down");
+  expect(focused()).toBe("6");
+  press(pad, "down");
+  expect(focused()).toBe("12");
+  press(pad, "up");
+  expect(focused()).toBe("9");
+  press(pad, "down");
+  expect(focused()).toBe("12");
+  press(pad, "right");
+  press(pad, "up");
+  expect(focused()).toBe("6");
+  press(pad, "up");
+  expect(focused()).toBe("1");
+  press(pad, "down");
+  press(pad, "down");
+  expect(focused()).toBe("13");
+});
+
+test("Down skips carousel controls and the card's context menu shortcut", () => {
   startTv();
   render(
     <main data-browse="">
       <button data-n="0">Resume</button>
       <div className="feature-controls">
-        <button aria-disabled="true" data-n="3">
-          Previous title
-        </button>
+        <button data-n="3">Previous title</button>
       </div>
       <button className="card-more" tabIndex={-1} data-n="6">
         More
@@ -249,15 +350,42 @@ test("reads nothing while no controller is connected", () => {
   expect(document.documentElement.classList.contains("tv")).toBe(false);
 });
 
-test("a connected controller turns TV mode on for the tab and focus to the page", () => {
+test("an idle controller leaves desktop alone until the first deliberate stick movement", () => {
   render(<Grid />);
-  plug(makePad());
-  expect(document.documentElement.classList.contains("tv")).toBe(true);
+  const pad = makePad();
+  plug(pad);
+  pad.axes = [0.3, 0.2];
+  frame();
+  frame(1000);
+  expect(onTv()).toBe(false);
+  expect(sessionStorage.getItem("bosh-tv")).toBeNull();
+  expect(document.documentElement.hasAttribute("data-pad-focus")).toBe(false);
+  expect(document.activeElement).toBe(document.body);
+
+  pad.axes = [0.9, 0];
+  frame();
+  expect(onTv()).toBe(true);
   expect(sessionStorage.getItem("bosh-tv")).toBe("1");
-  // Once the page has drawn again.
   frame();
   expect(focused()).toBe("0");
   expect(frames).toHaveLength(1);
+});
+
+test("a controller already connected at startup waits for new input", () => {
+  stopGamepad();
+  const pad = makePad();
+  connected = [pad];
+  render(<Grid />);
+  const current = screen.getByText("Title 3");
+  current.focus();
+  startGamepad();
+  frame();
+  expect(onTv()).toBe(false);
+  expect(document.activeElement).toBe(current);
+  expect(sessionStorage.getItem("bosh-tv")).toBeNull();
+  press(pad, "right");
+  expect(onTv()).toBe(true);
+  expect(focused()).toBe("4");
 });
 
 test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
@@ -268,8 +396,7 @@ test("TV focus waits for the playable card instead of trying to focus its skelet
       </div>
     </main>,
   );
-  plug(makePad());
-  frame();
+  beginNavigation(makePad());
   rerender(
     <main>
       <div className="home-continue">
@@ -300,8 +427,7 @@ test("Right leaves the sidebar on the card that opened it", () => {
     </>,
   );
   const pad = makePad();
-  plug(pad);
-  frame();
+  beginNavigation(pad);
   expect(focused()).toBe("1");
   press(pad, "left");
   expect(focused()).toBe("0");
@@ -326,8 +452,7 @@ test("Up reaches the top bar past the keyboard skip link", () => {
     </>,
   );
   const pad = makePad();
-  plug(pad);
-  frame();
+  beginNavigation(pad);
   expect(focused()).toBe("6");
   press(pad, "up");
   expect(focused()).toBe("0");
@@ -348,8 +473,7 @@ test("Down skips closed setup help and reaches Restore", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
-  frame();
+  beginNavigation(pad);
   expect(focused()).toBe("0");
   press(pad, "down");
   expect(focused()).toBe("6");
@@ -362,7 +486,7 @@ test("Down skips closed setup help and reaches Restore", () => {
 test("the D-pad and the left stick move focus as the arrows do", () => {
   render(<Grid />);
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "right");
   expect(focused()).toBe("1");
   press(pad, "down");
@@ -392,7 +516,7 @@ test("a held direction repeats after a pause, then steadily", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   hold(pad, "down");
   frame();
   expect(focused()).toBe("3");
@@ -419,7 +543,7 @@ test("A presses what has focus; B goes back", () => {
   const pressed = vi.fn();
   render(<Grid onPress={pressed} />);
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "right");
   press(pad, "a");
   expect(pressed).toHaveBeenCalledWith(1);
@@ -444,8 +568,13 @@ test("the press that connects a controller isn't acted on", () => {
   frame();
   frame();
   expect(pressed).not.toHaveBeenCalled();
+  expect(onTv()).toBe(false);
   hold(pad, "a", false);
   frame();
+  press(pad, "a");
+  expect(onTv()).toBe(true);
+  expect(focused()).toBe("0");
+  expect(pressed).not.toHaveBeenCalled();
   press(pad, "a");
   expect(pressed).toHaveBeenCalledOnce();
 });
@@ -498,8 +627,7 @@ test("OK opens a dropdown, Back cancels and OK commits a single choice", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
-  frame();
+  beginNavigation(pad);
   const select = screen.getByRole("combobox");
   expect(fireEvent.keyDown(select, { key: "ArrowDown" })).toBe(false);
   expect(fireEvent.keyDown(select, { key: "Enter" })).toBe(false);
@@ -536,8 +664,7 @@ test("Left and Right change a select's choice", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
-  frame();
+  beginNavigation(pad);
   expect(focused()).toBe("0");
   press(pad, "left");
   expect(changed).toHaveBeenCalledWith("a");
@@ -646,7 +773,6 @@ test("reading stops when the last controller goes, and while the tab is hidden",
   const two = makePad();
   plug(one);
   plug(two);
-  // Past the frame focus waits for as TV mode turns on.
   frame();
   expect(frames).toHaveLength(1);
   unplug(one);
@@ -665,6 +791,9 @@ test("reading stops when the last controller goes, and while the tab is hidden",
   hidden.mockReturnValue(false);
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
   expect(frames).toHaveLength(1);
+  expect(onTv()).toBe(false);
+  press(one, "right");
+  expect(focused()).toBe("0");
   press(one, "right");
   expect(focused()).toBe("1");
 });
@@ -686,12 +815,16 @@ test("after ?tv=0, a controller moves focus but leaves the layout off", () => {
     act(() => (document.querySelector("[data-n='0']") as HTMLElement).focus());
     press(pad, "right");
     expect(focused()).toBe("1");
+    expect(document.documentElement.hasAttribute("data-pad-focus")).toBe(true);
     // A keyboard's arrows stay the page's.
     act(
       () =>
         void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
     );
     expect(focused()).toBe("1");
+    fireEvent.pointerMove(document.body);
+    expect(document.documentElement.hasAttribute("data-pad-focus")).toBe(false);
+    expect(document.activeElement).toBe(document.body);
   } finally {
     window.history.replaceState(null, "", "/");
   }
@@ -712,7 +845,7 @@ test("the press that connects a second controller isn't acted on", () => {
 test("a stick wavering at the deadzone presses once", () => {
   render(<Grid />);
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   for (const x of [0.51, 0.45, 0.52, 0.4, 0.55]) {
     pad.axes = [x, 0];
     frame();
@@ -742,7 +875,7 @@ test("Left and Right skip a select's choices that can't be chosen", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "right");
   expect(changed).toHaveBeenLastCalledWith("c");
   press(pad, "right");
@@ -769,7 +902,7 @@ test("a control of our own takes a controller's Left and Right once", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "right");
   expect(stepped.mock.calls).toEqual([["ArrowRight"]]);
   expect(focused()).toBe("0");
@@ -786,7 +919,7 @@ test("A on a text field gives it Enter, then submits its form", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "a");
   expect(entered).toHaveBeenCalledWith("Enter");
   expect(submitted).toHaveBeenCalledOnce();
@@ -809,7 +942,7 @@ test("in the live player, the triggers change channel", () => {
   }
 });
 
-test("pages drawn before a controller connects draw again in TV mode", () => {
+test("the first controller input redraws an existing desktop page in TV mode", () => {
   localStorage.setItem("bosh-sidebar", "collapsed");
   function Page() {
     const [, setN] = useState(0);
@@ -826,7 +959,11 @@ test("pages drawn before a controller connects draw again in TV mode", () => {
   try {
     render(<Page />);
     expect(screen.getByRole("button").textContent).toBe("Desk collapsed");
-    plug(makePad());
+    const pad = makePad();
+    plug(pad);
+    frame();
+    expect(screen.getByRole("button").textContent).toBe("Desk collapsed");
+    press(pad, "right");
     expect(screen.getByRole("button").textContent).toBe("TV open");
   } finally {
     localStorage.clear();
@@ -851,7 +988,7 @@ test("a slider at its end lets a controller leave it", () => {
     </main>,
   );
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "right");
   expect(focused()).toBe("1");
 });
@@ -871,7 +1008,7 @@ test("a widget that moves its own focus still hears a controller's arrows", () =
     </main>,
   );
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   press(pad, "right");
   expect(heard).toHaveBeenCalledWith("ArrowRight");
 });
@@ -879,7 +1016,7 @@ test("a widget that moves its own focus still hears a controller's arrows", () =
 test("a direction let go on the D-pad isn't kept by a stick resting short of the deadzone", () => {
   render(<Grid />);
   const pad = makePad();
-  plug(pad);
+  beginNavigation(pad);
   pad.axes = [0.4, 0];
   hold(pad, "right");
   frame();
@@ -907,8 +1044,7 @@ test("a stick rolled from one way to another turns", () => {
 test("a stick held at a diagonal keeps its way", () => {
   render(<Grid />);
   const pad = makePad();
-  plug(pad);
-  frame();
+  beginNavigation(pad);
   pad.axes = [0.7, 0.6];
   frame();
   expect(focused()).toBe("1");
@@ -929,7 +1065,7 @@ test("each controller's stick lets go on its own", () => {
   const two = makePad();
   plug(one);
   plug(two);
-  frame();
+  press(one, "a");
   one.axes = [0.9, 0];
   frame();
   expect(focused()).toBe("1");

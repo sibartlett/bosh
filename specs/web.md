@@ -779,6 +779,12 @@ time left on the end's status.
   response and its items, then the last row shape saved on this device
   for that profile and library. Only the presence of a row is saved.
   With neither, or with an empty library, show just a heading placeholder. Only the current slide is available to focus and screen readers.
+  On TV and desktop, directional navigation skips paging controls.
+  Left and Right step through shelf cards or change slides from Details,
+  keeping focus on the new slide’s Details link. Left at the start goes to
+  the sidebar and Right at the end stops. Up and Down restore the last
+  focused card in each mounted row. TV hides the paging buttons and keeps
+  the slide count. Desktop retains pointer and Tab access to the buttons.
   Home poster titles and facts each have two lines, with longer text
   clipped visually and the full name available to assistive technology.
   On TV the first playable card in Continue Watching gets focus, falling
@@ -2069,8 +2075,12 @@ confirmed web-client session:
   that. Up from the top of the page reaches the top bar. Skip to content
   stays in the keyboard Tab order, outside directional navigation.
 - **Desktop arrows** work automatically from 681px on media browsing pages.
-  The first unmodified arrow starts from the focused control or focuses the
-  first action. Subsequent arrows use the remote's directional navigation.
+  Desktop opens without a directional focus ring. Pointer movement or a
+  click hides it. The first unmodified arrow starts from a focused control.
+  With no control focused it restores the previous stop if still visible on
+  this page, otherwise it focuses the first action. Subsequent arrows use
+  the remote's directional navigation. TV and controller focus stays visible
+  even when the browser last received pointer input.
   Enter activates the focused item. Opening a title this way focuses Play or
   Resume. Pointer use or Tab ends directional navigation. Keep the desktop
   layout, normal Tab order, Escape behavior and existing keys for fields,
@@ -2087,14 +2097,18 @@ confirmed web-client session:
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
   shows; another layout (a wheel's, a flight stick's) is left alone.
-  Connecting one turns the TV layout on for the tab, as `?tv` does,
-  unless the user menu or `?tv=0` turned it off. The D-pad and the left stick are the remote's arrows, repeating
+  Connecting a controller, loading the page with one attached, or returning
+  to the tab leaves the layout and focus unchanged. The first mapped button
+  press or left-stick movement past the deadzone turns TV mode on for the
+  tab unless the user menu or `?tv=0` turned it off. While browsing with
+  nothing selected, the first direction or A highlights the first action.
+  The D-pad and the left stick are the remote's arrows, repeating
   when held (after 0.4 s, then every 0.12 s); A is OK, B is Back. In the
   player, A plays and pauses with nothing focused, LB and RB go back and
   forward 10 seconds, LT and RT go to the previous and next item, Y skips
   an intro, and Start shows the controls; in the live player, LT and RT
-  change channel. The press that connects a
-  controller does nothing else
+  change channel. Ignore inputs already held when polling starts
+  or another controller connects until released
   ([DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
   are rare in browsers); the device profile and the server's decision

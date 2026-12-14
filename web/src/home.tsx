@@ -6,7 +6,7 @@
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, isAdmin, type Me, type WorkInfo } from "./api";
@@ -417,10 +417,19 @@ function HomeCarousel({
     },
     [],
   );
+  // Each slide has its own link. Transfer focus before the next paint
+  // only when the person changed slides from Details.
+  const detailsLink = useRef<HTMLAnchorElement>(null);
+  const keepFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (keepFocus.current) detailsLink.current?.focus({ preventScroll: true });
+    keepFocus.current = false;
+  }, [work.id]);
   const name = libraries.find((entry) => entry.id === library)?.name;
   const move = (step: number) => {
     const next = items[index + step];
     if (!next) return;
+    keepFocus.current = document.activeElement === detailsLink.current;
     setSelected(next.work.id);
     const at = index + step + 1;
     setSaid({
@@ -503,7 +512,12 @@ function HomeCarousel({
                 </p>
               )}
               <div className="hero-actions">
-                <Link className="detail-link" to={details} aria-label={t("hero.detailsFor", { title: work.title })}>
+                <Link
+                  ref={i === index ? detailsLink : undefined}
+                  className="detail-link"
+                  to={details}
+                  aria-label={t("hero.detailsFor", { title: work.title })}
+                >
                   {t("hero.details")}
                 </Link>
               </div>

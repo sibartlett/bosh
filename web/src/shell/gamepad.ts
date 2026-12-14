@@ -1,8 +1,8 @@
 // Game controllers, in any browser (DESIGN.md#focus-and-keyboard, "A game
 // controller"; mockups/web/tv.js): read with the Gamepad API's standard
 // layout and sent on as the keys a TV's remote and the player already
-// take (tv.ts), so focus moves exactly as the arrows move it. A connected
-// controller turns TV mode on for the tab, as `?tv` does.
+// take (tv.ts), so focus moves exactly as the arrows move it. The first
+// controller input turns TV mode on for the tab, as `?tv` does.
 import { focusIsNowhere, focusPageStart, padPress, turnOnTv } from "./tv";
 
 type Press = "up" | "down" | "left" | "right" | "a" | "b" | "y" | "lb" | "rb" | "lt" | "rt" | "start";
@@ -152,6 +152,15 @@ function start() {
 }
 
 function act(press: Press, repeat: boolean) {
+  if (!document.documentElement.hasAttribute("data-pad-focus")) {
+    turnOnTv();
+    document.documentElement.toggleAttribute("data-pad-focus", true);
+    // With nothing selected, show the starting point before acting on it.
+    if (press !== "b" && focusIsNowhere() && !player()) {
+      focusPageStart();
+      return;
+    }
+  }
   const arrow = ARROWS[press];
   if (arrow) padPress(arrow, repeat);
   else if (press === "a") ok();
@@ -192,7 +201,6 @@ function wake() {
   if (document.hidden) return;
   const all = pads();
   if (!all.length) return;
-  turnOnTv();
   if (frame !== null) return;
   // What's held as reading starts waits to be let go.
   held.clear();

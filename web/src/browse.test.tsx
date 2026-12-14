@@ -465,6 +465,36 @@ test("on a TV, a title's page opens with focus on Resume, not the link back", as
   });
 });
 
+test("TV arrows change slides on Details and stop at the ends", async () => {
+  await withTv(async () => {
+    signedIn({
+      "GET /api/v1/home": () => ({
+        status: 200,
+        body: {
+          featured: [
+            { work: heat, library: "l1" },
+            { work: work("w2", "Ronin", 1998), library: "l1" },
+          ],
+          rows: [],
+        },
+      }),
+    });
+    start("/");
+    const first = await screen.findByRole("link", { name: "Details for Heat" });
+    await waitFor(() => expect(document.activeElement === first).toBe(true));
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    const second = screen.getByRole("link", { name: "Details for Ronin" });
+    expect(document.activeElement).toBe(second);
+    expect(second.getAttribute("href")).toBe("/works/w2");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(first);
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement?.closest("[data-tv=rail]")).toBeTruthy();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(first);
+  });
+});
+
 test("on a TV, retrying Home puts focus back on its first action", async () => {
   await withTv(async () => {
     let failed = true;
