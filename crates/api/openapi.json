@@ -36366,6 +36366,36 @@
           "highest"
         ]
       },
+      "PriorityPreview": {
+        "type": "object",
+        "description": "Result of raising the entire rule one step in the current schedule.",
+        "required": [
+          "priority",
+          "records",
+          "displaced",
+          "anonymous"
+        ],
+        "properties": {
+          "anonymous": {
+            "type": "integer",
+            "description": "Only the count for other profiles.",
+            "minimum": 0
+          },
+          "displaced": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Newly missed recordings visible to the viewer."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "records": {
+            "type": "boolean"
+          }
+        }
+      },
       "ProblemInfo": {
         "type": "object",
         "description": "A file the probe couldn't read.",
@@ -38282,6 +38312,17 @@
             "format": "int64",
             "description": "The airing it was moved from by a conflict, in ms since 1970."
           },
+          "priority_preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriorityPreview",
+                "description": "On a single recording when the current plan can preview a raise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profile": {
             "type": "string",
             "format": "uuid"
@@ -38328,6 +38369,16 @@
             ],
             "format": "uuid",
             "description": "Another recording records its work, for both."
+          },
+          "shortage": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shortage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "size": {
             "type": [
@@ -41038,6 +41089,32 @@
               "type": "string"
             },
             "description": "The steps skipped, in order: none that's done."
+          }
+        }
+      },
+      "Shortage": {
+        "type": "object",
+        "description": "The connections reachable at the first instant the airing won't fit.",
+        "required": [
+          "at",
+          "required",
+          "available"
+        ],
+        "properties": {
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds since 1970, including recording padding."
+          },
+          "available": {
+            "type": "integer",
+            "description": "Connections shared by those channels, excluding unrelated providers.",
+            "minimum": 0
+          },
+          "required": {
+            "type": "integer",
+            "description": "Distinct channels needing a connection in this bottleneck.",
+            "minimum": 0
           }
         }
       },

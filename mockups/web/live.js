@@ -3933,6 +3933,12 @@
     }
     const fix = t.closest("[data-lv-fix]");
     if (fix) {
+      const displaced = seesRule(ruleById("r-desk")) ? "The Night Desk" : "Another recording";
+      if (
+        fix.dataset.lvFix === "priority" &&
+        !confirm(`Raise Ted Lasso to high priority? Ted Lasso will record. ${displaced} will be missed.`)
+      )
+        return;
       S.fixed = fix.dataset.lvFix;
       if (S.fixed === "priority") {
         ruleById("r-lasso").priority = "high";
@@ -3941,7 +3947,7 @@
       S.flash =
         S.fixed === "airing"
           ? "Ted Lasso records on Friday at 11:05 PM instead. Thursday’s conflict is gone."
-          : "Ted Lasso is high priority now. The Night Desk will be missed on Thursday.";
+          : `Ted Lasso is high priority now. ${displaced} will be missed on Thursday.`;
       route();
       view.querySelector(".lv-notice.good")?.focus();
       return;

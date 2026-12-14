@@ -1384,12 +1384,14 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     recordings' own answers: the guide, Recordings and the player's Record
     never read the accounts, so they never ask for administration's
     password.
-  - Each conflict starts collapsed, with the time and the number of competing
-    recordings when known. Opening it shows which recordings need more connections than there
-    are, which will be missed and why, and offers its fixes: another
-    airing where the guide has one, raising a priority (for the rule's
-    owner or an administrator), and for administrators adding a
-    connection (a provider's limit).
+  - Each conflict starts collapsed, with the time connections run out,
+    the competing recordings and the connection limit when known. Show the
+    channel count too when recordings share channels. The scheduler has
+    already tried eligible alternatives. The rule owner or administrator
+    can check the effect of a priority change before confirming it. Show
+    lost recordings, respecting profile privacy, and warn if the preview
+    is unavailable. Administrators can change provider settings and members
+    can ask them for another connection. Missing feeds have no capacity fixes.
   - A series rule skips episodes already in the library; a new-only rule
     takes the guide's New mark.
   - Coming up's Don't record, Skip this one and Stop say so at its top

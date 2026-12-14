@@ -446,6 +446,32 @@ async fn a_series_rule_records_each_episode_once_and_skips_those_in_the_library(
 }
 
 #[tokio::test]
+async fn priority_preview_respects_privacy_and_does_not_change_the_schedule() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Kids", "kids.uk")], 1).await;
+    s.guide(&[P("news.uk", 60, 60, "Big Match", ""), P("kids.uk", 75, 30, "Cartoon", "")]).await;
+    let news = s.channel("News").await;
+    let kids = s.channel("Kids").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 60, s.shows)).await.unwrap();
+    let rule = s.recordings.add_rule(&kim(), Setup::rule(RuleKind::Program, kids, 75, s.shows)).await.unwrap();
+    let before = s.schedule(&owner()).await;
+    let id = before.iter().find(|r| r.rule == Some(rule.id)).unwrap().id;
+    let admin = s.recordings.recording_detail(&owner(), id).await.unwrap().priority_preview.unwrap();
+    assert!(admin.records);
+    assert_eq!(admin.displaced, ["Big Match"]);
+    let member = s.recordings.recording_detail(&kim(), id).await.unwrap().priority_preview.unwrap();
+    assert!(member.records && member.displaced.is_empty());
+    assert_eq!(member.anonymous, 1);
+    assert_eq!(s.schedule(&owner()).await, before);
+    s.recordings
+        .change_rule(&kim(), rule.id, RuleChange { priority: Some(member.priority), ..RuleChange::default() })
+        .await
+        .unwrap();
+    assert_eq!(s.schedule(&sam()).await[0].state, RecordingState::Conflict);
+    assert_eq!(s.schedule(&kim()).await[0].state, RecordingState::Scheduled);
+}
+
+#[tokio::test]
 async fn conflicts_go_by_priority_move_to_another_airing_or_are_missed() {
     let s = setup().await;
     s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Kids", "kids.uk")], 1).await;
@@ -473,6 +499,16 @@ async fn conflicts_go_by_priority_move_to_another_airing_or_are_missed() {
     assert_eq!(cartoon.state, RecordingState::Conflict);
     assert_eq!(cartoon.reason.as_deref(), Some("conflict"));
     assert_eq!(cartoon.conflicts[0].recording, Some(by_title("Big Match").id), "an administrator sees which");
+
+    let shortage = cartoon.shortage.as_ref().unwrap();
+    assert_eq!((shortage.at, shortage.required, shortage.available), (T0 + 60 * MINUTE, 2, 1));
+    assert!(cartoon.priority_preview.is_none());
+    let detail = s.recordings.recording_detail(&kim(), cartoon.id).await.unwrap();
+    let preview = detail.priority_preview.unwrap();
+    assert_eq!(preview.priority, Priority::High);
+    assert!(!preview.records, "the earlier rule wins the tie");
+    assert!(preview.displaced.is_empty());
+    assert!(s.recordings.recording_detail(&sam(), cartoon.id).await.is_err());
 
     // Kim sees "another recording", not the owner's.
     let kims = s.schedule(&kim()).await;

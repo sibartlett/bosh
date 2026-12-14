@@ -20,4 +20,4 @@ This checklist covers the mockup changes from 94a30759 through 578e2408 and the 
 
 - Home and Recommended use server hints, then the profile’s saved row shape. An unknown layout starts with a heading placeholder. New activity can still change a previously known layout.
 - Search requests one page of matching collections per accessible library. Counts cover the returned matches.
-- A recording conflict lists competing recordings. The schedule does not report the exact connection limit for that conflict. Multiple recordings can share a channel.
+- The schedule reports the first connection shortage. Older schedules can lack counts until recalculated. A priority preview reflects the current plan and does not reserve connections.

@@ -5,11 +5,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use catalog::NewWant;
+use std::sync::{Arc, OnceLock, PoisonError};
 use uuid::Uuid;
 
 use super::plan::{self, Airing, Capacity, Placed, Wanted};
 use super::programs::AiringRow;
-use super::{Inner, RecordingState, RuleKind};
+use super::{Asker, ConflictInfo, Inner, Priority, PriorityPreview, RecordingState, RuleKind, Shortage};
 use crate::LiveError;
 
 /// A rule, as the schedule reads it.
@@ -56,6 +57,77 @@ struct Existing {
     profile: Uuid,
     /// The recording it shares.
     shares: Option<Uuid>,
+}
+
+/// Keep just the scheduling inputs while conflicts exist. A preview is a
+/// read-only pass over the same airings, including every episode of a rule.
+pub(super) struct PreviewPlan {
+    wanted: Vec<Wanted>,
+    capacity: Capacity,
+    placed: Vec<Placed>,
+    entries: Vec<PreviewEntry>,
+    raises: HashMap<Uuid, OnceLock<Impact>>,
+}
+
+struct PreviewEntry {
+    id: Option<Uuid>,
+    rule: Uuid,
+    owner: Uuid,
+    title: String,
+}
+
+struct Impact {
+    resolved: HashSet<usize>,
+    displaced: Vec<usize>,
+}
+
+impl PreviewPlan {
+    fn raise(&self, rule: Uuid) -> Impact {
+        let mut wanted = self.wanted.clone();
+        for (w, entry) in wanted.iter_mut().zip(&self.entries) {
+            if entry.rule == rule {
+                w.priority += 1;
+            }
+        }
+        let after = plan::place(&wanted, &self.capacity);
+        let records = |p: &Placed| matches!(p, Placed::Records(_) | Placed::Shares(_));
+        let mut result = Impact { resolved: HashSet::new(), displaced: Vec::new() };
+        for (i, (old, new)) in self.placed.iter().zip(&after).enumerate().take(self.entries.len()) {
+            if records(old) && !records(new) {
+                result.displaced.push(i);
+            }
+            if self.entries[i].rule == rule && records(new) {
+                result.resolved.insert(i);
+            }
+        }
+        result
+    }
+
+    pub(super) fn preview(&self, asker: Asker, id: Uuid, rule: Option<Uuid>, start: i64) -> Option<PriorityPreview> {
+        let rule = rule?;
+        let index = self.entries.iter().position(|e| e.id == Some(id) && e.rule == rule && asker.sees(e.owner))?;
+        let Placed::Conflict { airing, .. } = self.placed[index] else { return None };
+        let target = &self.wanted[index];
+        if target.airings[airing].start != start {
+            return None;
+        }
+        let impact = self.raises.get(&rule)?.get_or_init(|| self.raise(rule));
+        let mut preview = PriorityPreview {
+            priority: Priority::of(i64::from(target.priority) + 1),
+            records: impact.resolved.contains(&index),
+            displaced: Vec::new(),
+            anonymous: 0,
+        };
+        for &i in &impact.displaced {
+            let entry = &self.entries[i];
+            if asker.sees(entry.owner) {
+                preview.displaced.push(entry.title.clone());
+            } else {
+                preview.anonymous += 1;
+            }
+        }
+        Some(preview)
+    }
 }
 
 impl Inner {
@@ -392,17 +464,20 @@ impl Inner {
             let rule = &rules[candidate.rule];
             let first = candidate.airings.first().map(|a| a.start);
             let id_of = |other: usize| ids.get(other).copied().flatten();
-            let (state, airing, reason, conflicts, shares) = match &placed[i] {
-                Placed::Records(a) => (RecordingState::Scheduled, *a, None, Vec::new(), None),
-                Placed::Shares(other) => (RecordingState::Scheduled, 0, None, Vec::new(), id_of(*other)),
-                Placed::Conflict(with) => {
-                    let ids: Vec<Uuid> = with.iter().filter_map(|&o| id_of(o)).collect();
-                    (RecordingState::Conflict, 0, Some("conflict"), ids, None)
+            let mut conflicts = ConflictInfo::default();
+            let (state, airing, reason, shares) = match &placed[i] {
+                Placed::Records(a) => (RecordingState::Scheduled, *a, None, None),
+                Placed::Shares(other) => (RecordingState::Scheduled, 0, None, id_of(*other)),
+                Placed::Conflict { airing, at, slots, blockers } => {
+                    conflicts.ids = blockers.iter().filter_map(|&o| id_of(o)).collect();
+                    conflicts.shortage = Some(Shortage { at: *at, required: slots + 1, available: *slots });
+                    (RecordingState::Conflict, *airing, Some("conflict"), None)
                 }
-                Placed::NoFeed => (RecordingState::Conflict, 0, Some("no_feed"), Vec::new(), None),
+                Placed::NoFeed => (RecordingState::Conflict, 0, Some("no_feed"), None),
             };
             let Some(a) = candidate.airings.get(airing) else { continue };
-            let moved = (Some(a.start) != first && airing > 0).then_some(first).flatten();
+            let moved =
+                (state == RecordingState::Scheduled && Some(a.start) != first && airing > 0).then_some(first).flatten();
             if self.update_recording(id, rule, a, state, reason, &conflicts, shares, moved).await? {
                 touched.insert(rule.profile);
                 // Its want waits for the new airing; one met stays met.
@@ -447,6 +522,35 @@ impl Inner {
                 touched.insert(rules[c.rule].profile);
             }
         }
+        let raises: HashMap<_, _> = candidates
+            .iter()
+            .zip(&placed)
+            .filter_map(|(c, p)| {
+                let rule = &rules[c.rule];
+                (matches!(p, Placed::Conflict { .. }) && rule.priority < 2).then(|| (rule.id, OnceLock::new()))
+            })
+            .collect();
+        let preview = (!raises.is_empty()).then(|| {
+            let entries = candidates
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let rule = &rules[c.rule];
+                    let airing = match placed[i] {
+                        Placed::Records(a) => a,
+                        _ => 0,
+                    };
+                    PreviewEntry {
+                        id: ids[i],
+                        rule: rule.id,
+                        owner: rule.profile,
+                        title: c.airings[airing].title.clone(),
+                    }
+                })
+                .collect();
+            Arc::new(PreviewPlan { wanted, capacity, placed, entries, raises })
+        });
+        *self.preview.lock().unwrap_or_else(PoisonError::into_inner) = preview;
         if !touched.is_empty() {
             let mut profiles: Vec<Uuid> = touched.into_iter().collect();
             profiles.sort_unstable();
@@ -568,13 +672,17 @@ impl Inner {
         a: &AiringRow,
         state: RecordingState,
         reason: Option<&str>,
-        conflicts: &[Uuid],
+        conflicts: &ConflictInfo,
         shares: Option<Uuid>,
         moved: Option<i64>,
     ) -> Result<bool, LiveError> {
         let (start, stop) = (a.start - rule.before, a.stop + rule.after);
         let s = state.as_str();
-        let conflicts = serde_json::to_string(conflicts).unwrap_or_else(|_| "[]".into());
+        let conflicts = if conflicts.shortage.is_none() {
+            "[]".to_owned()
+        } else {
+            serde_json::to_string(conflicts).unwrap_or_else(|_| "[]".into())
+        };
         let categories = serde_json::to_string(&a.categories).unwrap_or_else(|_| "[]".into());
         let mut tx = self.live.0.db.write().await?;
         let changed = sqlx::query!(

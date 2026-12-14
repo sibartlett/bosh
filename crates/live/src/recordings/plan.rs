@@ -55,8 +55,9 @@ pub enum Placed {
     Records(usize),
     /// Another recording, this one, records its work.
     Shares(usize),
-    /// No airing has a connection free: these took them, at its first.
-    Conflict(Vec<usize>),
+    /// The first eligible airing's first shortage. Multiple recordings
+    /// can share a connection, so the number of blockers can exceed slots.
+    Conflict { airing: usize, at: i64, slots: usize, blockers: Vec<usize> },
     /// No airing's channel has a feed to record from.
     NoFeed,
 }
@@ -86,57 +87,58 @@ pub fn place(wanted: &[Wanted], capacity: &Capacity) -> Vec<Placed> {
             Some(a) if a < w.airings.len() => vec![a],
             _ => (0..w.airings.len()).collect(),
         };
-        let fits = tried.iter().copied().find(|&a| {
+        let mut decision = Placed::NoFeed;
+        for a in tried {
             let airing = w.airings[a];
-            w.under_way.is_some() || fits(airing, &taken, capacity)
-        });
-        placed[i] = Some(match fits {
-            Some(a) => {
-                taken.push((i, w.airings[a]));
-                Placed::Records(a)
+            if w.under_way.is_none() {
+                if capacity.providers.get(&airing.channel).is_none_or(Vec::is_empty) {
+                    continue;
+                }
+                if let Some((at, slots, blockers)) = shortage(airing, &taken, capacity) {
+                    if decision == Placed::NoFeed {
+                        decision = Placed::Conflict { airing: a, at, slots, blockers };
+                    }
+                    continue;
+                }
             }
-            None if w.airings.iter().all(|a| capacity.providers.get(&a.channel).is_none_or(Vec::is_empty)) => {
-                Placed::NoFeed
-            }
-            None => {
-                let first = w.airings.first().copied();
-                let mut with: Vec<usize> = taken
-                    .iter()
-                    .filter(|(_, t)| first.is_some_and(|f| t.start < f.stop && f.start < t.stop))
-                    .map(|(o, _)| *o)
-                    .collect();
-                with.sort_unstable();
-                Placed::Conflict(with)
-            }
-        });
+            taken.push((i, airing));
+            decision = Placed::Records(a);
+            break;
+        }
+        placed[i] = Some(decision);
     }
     placed.into_iter().map(|p| p.unwrap_or(Placed::NoFeed)).collect()
 }
 
-/// Whether `airing` can have a connection at every moment of it, beside
-/// what's `taken`: checked at its start and at each start of another
-/// within it, where what's recording changes.
-fn fits(airing: Airing, taken: &[(usize, Airing)], capacity: &Capacity) -> bool {
-    if capacity.providers.get(&airing.channel).is_none_or(Vec::is_empty) {
-        return false;
-    }
+/// Check starts in time order, including padding. Stops only free slots.
+fn shortage(airing: Airing, taken: &[(usize, Airing)], capacity: &Capacity) -> Option<(i64, usize, Vec<usize>)> {
     let mut moments = vec![airing.start];
     moments.extend(taken.iter().map(|(_, t)| t.start).filter(|&s| s > airing.start && s < airing.stop));
-    moments.into_iter().all(|at| {
-        let mut channels: Vec<Uuid> =
-            taken.iter().filter(|(_, t)| t.start <= at && at < t.stop).map(|(_, t)| t.channel).collect();
-        channels.push(airing.channel);
-        let unique: HashSet<Uuid> = channels.iter().copied().collect();
-        let mut channels: Vec<Uuid> = unique.into_iter().collect();
+    moments.sort_unstable();
+    moments.dedup();
+    for at in moments {
+        let active = || taken.iter().filter(|(_, t)| t.start <= at && at < t.stop);
+        let mut channels: Vec<_> = active().map(|(_, t)| t.channel).collect();
         channels.sort_unstable();
-        assignable(&channels, capacity)
-    })
+        channels.dedup();
+        // Match the new channel last, so a failed augment identifies
+        // exactly the connections it could reach, including reassignments.
+        if !channels.contains(&airing.channel) {
+            channels.push(airing.channel);
+        }
+        if let Some((slots, blocked)) = bottleneck(&channels, capacity) {
+            let mut blockers: Vec<_> =
+                active().filter(|(_, t)| blocked.contains(&t.channel)).map(|(i, _)| *i).collect();
+            blockers.sort_unstable();
+            return Some((at, slots, blockers));
+        }
+    }
+    None
 }
 
-/// Whether each of `channels` can have a connection of one of its
-/// providers at once: a matching of channels to providers' connections,
-/// grown one channel at a time along augmenting paths.
-fn assignable(channels: &[Uuid], capacity: &Capacity) -> bool {
+/// Every reachable slot in a failed augment is occupied. The holders
+/// and the unmatched channel need one more slot than this set provides.
+fn bottleneck(channels: &[Uuid], capacity: &Capacity) -> Option<(usize, HashSet<Uuid>)> {
     // Each provider's connections, as slots.
     let mut slots: Vec<Uuid> = Vec::new();
     let mut providers: Vec<&Uuid> = capacity.limits.keys().collect();
@@ -149,10 +151,16 @@ fn assignable(channels: &[Uuid], capacity: &Capacity) -> bool {
     for c in 0..channels.len() {
         let mut seen = vec![false; slots.len()];
         if !augment(c, channels, capacity, &slots, &mut holder, &mut seen) {
-            return false;
+            let mut blocked = HashSet::from([channels[c]]);
+            for (slot, visited) in seen.iter().enumerate() {
+                if *visited && let Some(other) = holder[slot] {
+                    blocked.insert(channels[other]);
+                }
+            }
+            return Some((seen.iter().filter(|s| **s).count(), blocked));
         }
     }
-    true
+    None
 }
 
 fn augment(
@@ -220,7 +228,10 @@ mod tests {
     fn the_higher_priority_gets_the_connection() {
         let capacity = one_provider(2, 1);
         let placed = place(&[wanted(0, vec![at(1, 0, 1)]), wanted(1, vec![at(2, 0, 1)])], &capacity);
-        assert_eq!(placed, vec![Placed::Conflict(vec![1]), Placed::Records(0)]);
+        assert_eq!(
+            placed,
+            vec![Placed::Conflict { airing: 0, at: 0, slots: 1, blockers: vec![1] }, Placed::Records(0)]
+        );
     }
 
     #[test]
@@ -229,7 +240,10 @@ mod tests {
         // The second starts half an hour sooner and overlaps the first.
         let early = Airing { channel: id(2), start: -HOUR / 2, stop: HOUR / 2 };
         let placed = place(&[wanted(0, vec![at(1, 0, 1)]), wanted(0, vec![early])], &capacity);
-        assert_eq!(placed, vec![Placed::Conflict(vec![1]), Placed::Records(0)]);
+        assert_eq!(
+            placed,
+            vec![Placed::Conflict { airing: 0, at: 0, slots: 1, blockers: vec![1] }, Placed::Records(0)]
+        );
     }
 
     #[test]
@@ -252,7 +266,10 @@ mod tests {
         let mut running = wanted(-2, vec![at(1, 0, 2)]);
         running.under_way = Some(0);
         let placed = place(&[wanted(2, vec![at(2, 1, 1)]), running], &capacity);
-        assert_eq!(placed, vec![Placed::Conflict(vec![1]), Placed::Records(0)]);
+        assert_eq!(
+            placed,
+            vec![Placed::Conflict { airing: 0, at: HOUR, slots: 1, blockers: vec![1] }, Placed::Records(0)]
+        );
     }
 
     #[test]
@@ -275,14 +292,58 @@ mod tests {
     }
 
     #[test]
+    fn the_first_airing_with_a_feed_explains_the_shortage() {
+        let capacity = one_provider(2, 1);
+        let placed = place(&[wanted(1, vec![at(1, 1, 1)]), wanted(0, vec![at(7, 0, 1), at(2, 1, 1)])], &capacity);
+        assert_eq!(placed[1], Placed::Conflict { airing: 1, at: HOUR, slots: 1, blockers: vec![0] });
+    }
+
+    #[test]
     fn a_later_start_inside_an_airing_counts() {
         // A runs 0–3; B starts at 1 on another channel, with one connection.
         let capacity = one_provider(2, 1);
         let placed = place(&[wanted(1, vec![at(1, 0, 3)]), wanted(0, vec![at(2, 1, 1)])], &capacity);
-        assert_eq!(placed, vec![Placed::Records(0), Placed::Conflict(vec![0])]);
+        assert_eq!(
+            placed,
+            vec![Placed::Records(0), Placed::Conflict { airing: 0, at: HOUR, slots: 1, blockers: vec![0] }]
+        );
         // And the other way: a long one that a shorter one sits inside.
         let placed = place(&[wanted(1, vec![at(2, 1, 1)]), wanted(0, vec![at(1, 0, 3)])], &capacity);
-        assert_eq!(placed, vec![Placed::Records(0), Placed::Conflict(vec![0])]);
+        assert_eq!(
+            placed,
+            vec![Placed::Records(0), Placed::Conflict { airing: 0, at: HOUR, slots: 1, blockers: vec![0] }]
+        );
+    }
+
+    #[test]
+    fn only_the_saturated_connections_at_the_first_shortage_count() {
+        let mut capacity = one_provider(3, 1);
+        capacity.providers.insert(id(3), vec![id(200)]);
+        capacity.limits.insert(id(200), 5);
+        let placed = place(
+            &[
+                wanted(1, vec![at(3, 0, 4)]),
+                wanted(1, vec![at(1, 2, 1)]),
+                wanted(1, vec![at(1, 1, 1)]),
+                wanted(1, vec![at(1, 1, 1)]),
+                wanted(0, vec![at(2, 0, 4)]),
+            ],
+            &capacity,
+        );
+        assert_eq!(placed[4], Placed::Conflict { airing: 0, at: HOUR, slots: 1, blockers: vec![2, 3] });
+    }
+
+    #[test]
+    fn a_shortage_includes_connections_reachable_through_another_channel() {
+        let mut capacity = one_provider(3, 1);
+        capacity.providers.insert(id(1), vec![id(100), id(200)]);
+        capacity.providers.insert(id(2), vec![id(200)]);
+        capacity.limits.insert(id(200), 1);
+        let placed = place(
+            &[wanted(1, vec![at(1, 0, 1)]), wanted(1, vec![at(2, 0, 1)]), wanted(0, vec![at(3, 0, 1)])],
+            &capacity,
+        );
+        assert_eq!(placed[2], Placed::Conflict { airing: 0, at: 0, slots: 2, blockers: vec![0, 1] });
     }
 
     #[test]

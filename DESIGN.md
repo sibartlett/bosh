@@ -3731,7 +3731,9 @@ up** (by day, each day headed with its date), **Recorded**
   shared time scale with the one that will be missed hatched and marked
   "Will be missed", why, and **Ways to fix it**: Record another airing
   (Friday at 11:05 PM); Raise Ted Lasso's priority (the rule's owner, an
-  administrator); Add a connection (administrators, to the provider). A fixed conflict leaves a `done` notice that says what
+  administrator); Add a connection (administrators, to the provider).
+  Before a raise, show whether the program would record and what would be
+  missed instead. Cancel has focus. A fixed conflict leaves a `done` notice that says what
   changed, with **Undo** where it's simple (a raised priority goes back).
   Another profile's recording is "Another recording" to a member.
   The card opens from a single row naming what will be missed, when,
