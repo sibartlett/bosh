@@ -99,7 +99,12 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
   if (key === "ArrowRight" && part(from) === "rail" && railReturn && all.includes(railReturn)) return railReturn;
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   for (const set of reachable(from, key, all)) {
-    const found = closest(from, key, set);
+    let found = closest(from, key, set);
+    // Sideways never lands on what another shelf has scrolled out of view.
+    for (let rest = set; found && !vertical && scrolledAway(from, found); found = closest(from, key, rest)) {
+      const hidden = found;
+      rest = rest.filter((el) => el !== hidden);
+    }
     if (!found) continue;
     if (vertical) {
       const saved = enterShelf(from, found);
@@ -116,15 +121,26 @@ function nearest(from: Element, key: string, skipped = new Set<HTMLElement>()): 
   return null;
 }
 
+function scrolledAway(from: Element, el: Element) {
+  const row = el.closest(".poster-row");
+  if (!row || row.contains(from)) return false;
+  const box = row.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  return r.right <= box.left || r.left >= box.right;
+}
+
 function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | null {
   const c = from.getBoundingClientRect();
   const cx = c.left + c.width / 2;
   const cy = c.top + c.height / 2;
-  // Down from a button set in a card's corner goes back to its card.
-  if (key === "ArrowDown") {
+  // A button set inside a card goes back to its card: with Down from the
+  // card's upper half, with Up from its lower half (touch screens put
+  // Continue Watching's Remove beside the title).
+  if (key === "ArrowDown" || key === "ArrowUp") {
     const card = set.find((el) => {
       const r = el.getBoundingClientRect();
-      return r.top <= c.top && r.left <= c.left && r.right >= c.right && r.bottom >= c.bottom;
+      if (r.top > c.top || r.left > c.left || r.right < c.right || r.bottom < c.bottom) return false;
+      return (key === "ArrowDown") === cy < r.top + r.height / 2;
     });
     if (card) return card;
   }

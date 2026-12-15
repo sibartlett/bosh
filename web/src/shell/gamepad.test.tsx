@@ -377,6 +377,62 @@ test("Down skips carousel controls and the card's context menu shortcut", () => 
   expect(focused()).toBe("9");
 });
 
+test("a button low in a card leaves with Down and returns to its card with Up", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <a href="/works/film" data-n="0">
+        Film
+      </a>
+      <button data-n="1">Remove</button>
+      <button data-n="3">Below</button>
+    </main>,
+  );
+  const film = screen.getByText("Film");
+  const remove = screen.getByText("Remove");
+  // Touch screens put Remove beside the title, inside the card's box.
+  film.getBoundingClientRect = () => new DOMRect(0, 0, 80, 90);
+  remove.getBoundingClientRect = () => new DOMRect(50, 60, 30, 30);
+  film.focus();
+  fireEvent.keyDown(film, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(remove);
+  fireEvent.keyDown(remove, { key: "ArrowDown" });
+  expect(focused()).toBe("3");
+  remove.focus();
+  fireEvent.keyDown(remove, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(film);
+  // In a card's top corner, Down goes back to the card.
+  remove.getBoundingClientRect = () => new DOMRect(50, 5, 30, 30);
+  remove.focus();
+  fireEvent.keyDown(remove, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(film);
+});
+
+test("Left past a shelf's start skips what another shelf scrolled out of view", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <div className="poster-row" data-n="3">
+        <button data-n="3">Remove</button>
+      </div>
+      <div className="poster-row">
+        <a href="/works/film" className="entry" data-n="5">
+          Film
+        </a>
+      </div>
+    </main>,
+  );
+  const film = screen.getByText("Film");
+  const remove = screen.getByText("Remove");
+  remove.getBoundingClientRect = () => new DOMRect(-60, 130, 30, 30);
+  film.focus();
+  fireEvent.keyDown(film, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(film);
+  remove.getBoundingClientRect = () => new DOMRect(10, 130, 30, 30);
+  fireEvent.keyDown(film, { key: "ArrowLeft" });
+  expect(document.activeElement).toBe(remove);
+});
+
 test("desktop arrows leave a text field only at the matching caret boundary", () => {
   startTv();
   render(

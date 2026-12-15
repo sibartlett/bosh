@@ -4770,7 +4770,9 @@ What the mockup uses, and the rules for the client:
   page scrolls: the sidebar is reached with Left, the top bar with Up from
   the top of the page. Skip to content stays in Tab order only.
   Up from a card reaches a button in its corner
-  (Remove from Continue Watching), Down goes back to the card. A text
+  (Remove from Continue Watching), Down goes back to the card; where
+  touch puts Remove beside the title, Down reaches it and Up goes back.
+  Sideways never lands on what another shelf has scrolled out of view. A text
   field keeps Left and Right until its caret reaches the end; a date
   or a time keeps Right for its parts and gives up Left, and a number
   gives up both; radios and

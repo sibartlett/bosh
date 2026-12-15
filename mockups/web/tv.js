@@ -280,11 +280,13 @@
     const c = from.getBoundingClientRect();
     const cx = c.left + c.width / 2,
       cy = c.top + c.height / 2;
-    // Down from a button set in a card's corner goes back to its card.
-    if (key === "ArrowDown") {
+    // A button set inside a card goes back to its card: with Down from the
+    // card's upper half, with Up from its lower half.
+    if (key === "ArrowDown" || key === "ArrowUp") {
       const card = set.find((el) => {
         const r = el.getBoundingClientRect();
-        return r.top <= c.top && r.left <= c.left && r.right >= c.right && r.bottom >= c.bottom;
+        if (r.top > c.top || r.left > c.left || r.right < c.right || r.bottom < c.bottom) return false;
+        return (key === "ArrowDown") === cy < r.top + r.height / 2;
       });
       if (card) return card;
     }
