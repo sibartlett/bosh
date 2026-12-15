@@ -7,7 +7,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
 import { matches, PHONE, prefersStill } from "../ui/media";
-import { isRestoring } from "./scrollPlace";
+import { afterRestore, isRestoring } from "./scrollPlace";
 import { openTvSelect } from "./tvSelect";
 import "./tv.css";
 
@@ -348,55 +348,94 @@ function nowhere(el: Element | null): boolean {
   return !el || el === document.body || el.matches("main, h1");
 }
 
-let waiting: ReturnType<typeof setTimeout> | undefined;
+function directional() {
+  return onTv() || document.documentElement.hasAttribute("data-pad-focus") || (desktopArrows && !!desktopPage());
+}
 
-/**
- * A page opens with focus on its first action, so the remote has
- * somewhere to start: once what it's waiting for has come (for a couple
- * of seconds at most), so it isn't a page's foot.
- */
-function focusFirst(tries = 0, waited = 0) {
-  clearTimeout(waiting);
-  if (!nowhere(document.activeElement)) return;
-  // Back to a page's place: focus goes back to where it was, once it's there.
-  if (isRestoring() && waited < 40) {
-    waiting = setTimeout(() => focusFirst(tries, waited + 1), 100);
+let pending: MutationObserver | undefined;
+function cancelPending() {
+  pending?.disconnect();
+  pending = undefined;
+}
+
+// Only observe loading while a directional start is outstanding. A lazy route
+// can mount its main after the shell, and a retry can replace the whole list.
+function waitForContent(root: Element) {
+  pending = new MutationObserver(() => focusFirst());
+  pending.observe(root, { childList: true, subtree: true, attributeFilter: ["aria-busy"] });
+}
+
+function available(el: HTMLElement) {
+  return !el.matches(":disabled, [aria-disabled=true], .card-more") && shown(el);
+}
+
+function shellStart() {
+  const rail = document.querySelector<HTMLElement>("[data-tv=rail] a[aria-current]");
+  if (rail && available(rail)) return rail;
+  const controls = candidates(null).filter(available);
+  return (
+    controls.find((el) => part(el) === "bar") ?? controls.find((el) => part(el) === "rail" && !el.closest(".rail-head"))
+  );
+}
+
+/** Resolve entry, recovery and first input without taking focus from a user or an overlay. */
+function focusFirst(key?: string) {
+  cancelPending();
+  if (!nowhere(document.activeElement) || isRestoring()) return;
+  if (scope() !== document) {
+    candidates(null).find(available)?.focus({ preventScroll: true });
+    return;
+  }
+  const main = document.querySelector("main");
+  if (!main) {
+    if (!document.querySelector("section.player:not(.mini)")) waitForContent(document.body);
     return;
   }
   // A title's sheet starts on Play (or Resume), not the link back above it.
-  const first = document.querySelector<HTMLElement>(
-    "main #mv-comes, main .library-sections [aria-current], main .recent-list a, main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action, main .home-continue button.resume-card:not([aria-disabled=true]), main .home-feature .hero-copy:not([inert]) .detail-link",
-  );
-  // What's loading (not a list's next page, under it).
-  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
-    waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
+  const first = [
+    ...main.querySelectorAll<HTMLElement>(
+      "#mv-comes, .library-sections [aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, .home-feature .hero-copy:not([inert]) .detail-link, [data-page-start]",
+    ),
+  ].find(available);
+  // Wait for earlier content (profiles above Sign out). A later busy
+  // region such as a guide row needn't hold up the page's first control.
+  const busy = main.querySelector("[aria-busy=true]:not([data-load-more]), :scope > [data-spinner]");
+  const page = () =>
+    candidates(null).filter((el) => main.contains(el) && available(el) && !el.closest("[aria-busy=true]"));
+  const to = first ?? page()[0];
+  if (!first && busy && (!to || busy.compareDocumentPosition(to) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+    const exit = key === "ArrowLeft" && shellStart();
+    if (exit) move(exit, "ArrowLeft");
+    else waitForContent(main);
     return;
   }
   // A page scrolled down (come back to its place): the first thing in
   // sight, below the top bar.
   const inSight = () => {
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
-    const page = candidates(null).filter((el) => el.closest("main"));
+    const visible = page();
     const box = (el: HTMLElement) => el.getBoundingClientRect();
     return (
-      page.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
-      page.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
+      visible.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
+      visible.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
     );
   };
   // A shelf can still be settling when Enter opens a title. A few pixels
   // of scroll there must not put focus on Back instead of Play.
-  const play = desktopArrows && first?.closest(".sheet-actions") && first.getBoundingClientRect().bottom > 0;
+  const play =
+    (desktopArrows || document.documentElement.hasAttribute("data-pad-focus")) &&
+    first?.closest(".sheet-actions") &&
+    first.getBoundingClientRect().bottom > 0;
   const start = window.scrollY > 0 && !play ? inSight() : undefined;
   if (start) return start.focus({ preventScroll: true });
-  const to = first ?? candidates(null).find((el) => el.closest("main"));
-  // A lazy route can briefly have neither a main action nor a busy marker.
-  if (!to && tries < 20) {
-    waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
+  if (!to) {
+    const fallback = shellStart();
+    if (fallback) move(fallback, "ArrowLeft");
     return;
   }
-  to?.focus({ preventScroll: true });
+  to.focus({ preventScroll: true });
   // Play may sit below a tall title: brought into sight from the top.
-  if (to && to === first && (play || window.scrollY === 0)) {
+  if (to === first && (play || window.scrollY === 0)) {
     const reveal = () => {
       if (document.activeElement === to)
         (to.closest(".sheet-actions") ?? to).scrollIntoView?.({
@@ -550,15 +589,20 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
     }
     return;
   }
+  if (!here || nowhere(here)) {
+    e.preventDefault();
+    focusFirst(e.key);
+    return;
+  }
   const skipped = new Set<HTMLElement>();
-  let next = here && !nowhere(here) ? nearest(here, e.key, skipped) : candidates(null).find((el) => el.closest("main"));
+  let next = nearest(here, e.key, skipped);
   if (!next) return;
   e.preventDefault();
   // A slider or a tab left with Up or Down doesn't also take the key.
-  if (here?.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();
+  if (here.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();
   while (next) {
     move(next, e.key);
-    if (document.activeElement !== here || !here || skipped.has(next)) break;
+    if (document.activeElement !== here || skipped.has(next)) break;
     skipped.add(next);
     next = nearest(here, e.key, skipped);
   }
@@ -571,8 +615,7 @@ let desktopStop: HTMLElement | null = null;
 
 /** A directional selection leaves the sidebar ready for another move. */
 export function keepSidebarFocus() {
-  const directional = onTv() || desktopArrows || document.documentElement.hasAttribute("data-pad-focus");
-  return directional && document.activeElement?.matches("[data-tv=rail] a[aria-current=page]");
+  return directional() && document.activeElement?.matches("[data-tv=rail] a[aria-current=page]");
 }
 
 function desktopPage() {
@@ -619,14 +662,17 @@ function leaveArrows(e?: PointerEvent) {
     pointerX = e.clientX;
     pointerY = e.clientY;
   } else desktopStop = null;
-  if (e?.type !== "pointermove") arrowField = null;
+  if (e?.type !== "pointermove") {
+    arrowField = null;
+    cancelPending();
+  }
   const pad = document.documentElement.hasAttribute("data-pad-focus");
   if (!desktopArrows && !pad) return;
   if (pad) document.documentElement.removeAttribute("data-pad-focus");
   desktopArrows = false;
   railReturn = null;
   if (onTv()) return;
-  clearTimeout(waiting);
+  cancelPending();
   // Tab keeps native focus. A pointer hides the arrow ring without losing
   // the starting point for the next arrow. Leave fields and dialogs alone.
   const here = document.activeElement;
@@ -642,7 +688,7 @@ function leaveArrows(e?: PointerEvent) {
   }
 }
 
-function resumeArrows() {
+function resumeArrows(key: string) {
   const stop = desktopStop;
   desktopStop = null;
   if (stop?.isConnected && stop.matches(focusable) && shown(stop)) {
@@ -659,7 +705,7 @@ function resumeArrows() {
       if (document.activeElement === stop) return;
     }
   }
-  focusFirst();
+  focusFirst(key);
 }
 
 function desktopKey(e: KeyboardEvent) {
@@ -691,7 +737,7 @@ function desktopKey(e: KeyboardEvent) {
   if (nowhere(here) && area === document) {
     desktopArrows = true;
     e.preventDefault();
-    resumeArrows();
+    resumeArrows(e.key);
     rememberField(here);
     return;
   }
@@ -760,7 +806,7 @@ export function setTvMode(on: boolean) {
   if (on) listen();
   else {
     railReturn = null;
-    clearTimeout(waiting);
+    cancelPending();
   }
   document.documentElement.classList.toggle("tv", on);
   tvWatchers.forEach((changed) => changed());
@@ -798,7 +844,7 @@ export function stopTv() {
   document.removeEventListener("pointermove", leaveArrows);
   document.removeEventListener("pointerdown", leaveArrows, true);
   document.documentElement.classList.remove("tv");
-  clearTimeout(waiting);
+  cancelPending();
   if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
   started = false;
   turnedOff = false;
@@ -834,16 +880,39 @@ export function useTvFocus() {
   const { pathname } = useLocation();
   useEffect(() => {
     desktopStop = null;
-    if (!onTv() && !desktopArrows) return;
-    // After the page has moved focus to its title. A pointer or Tab may
-    // have taken over since the navigation began.
-    const later = setTimeout(() => {
-      if (onTv() || (desktopArrows && desktopPage())) focusFirst();
-      else leaveArrows();
-    }, 60);
+    // Watch just the focused control's ancestors. Replacing Try again or
+    // deleting the last card can leave focus on the body without a blur.
+    const removed = new MutationObserver(() => {
+      if (tracked?.isConnected) return;
+      removed.disconnect();
+      if (document.activeElement === document.body && directional()) focusFirst();
+    });
+    let tracked: Element | null = null;
+    function track() {
+      removed.disconnect();
+      const here = document.activeElement;
+      if (!here || nowhere(here)) return;
+      cancelPending();
+      if (!directional() || !here.closest("main") || scope() !== document) return;
+      tracked = here;
+      for (let parent = here.parentElement; parent; parent = parent.parentElement) {
+        removed.observe(parent, { childList: true });
+        if (parent.localName === "main") break;
+      }
+    }
+    document.addEventListener("focusin", track);
+    track();
+    const enter = () => {
+      if (directional()) focusFirst();
+      else if (desktopArrows) leaveArrows();
+    };
+    const unsubscribe = afterRestore(enter);
+    enter();
     return () => {
-      clearTimeout(later);
-      clearTimeout(waiting);
+      unsubscribe();
+      document.removeEventListener("focusin", track);
+      removed.disconnect();
+      cancelPending();
     };
   }, [pathname]);
 }

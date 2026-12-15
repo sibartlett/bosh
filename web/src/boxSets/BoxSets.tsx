@@ -7,7 +7,7 @@
 // may watch, without the ones that aren't here or how many there are.
 import { SearchBack } from "../SearchBack";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, isAdmin, type Library, type Me, type WorkInfo } from "../api";
@@ -307,10 +307,6 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const player = usePlayList();
   const [note, setNote] = useState<string | null>(null);
   const [failed, setFailed] = useState<string>();
-  const playRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (set && onTv()) playRef.current?.focus();
-  }, [!!set]);
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
   if (info.error && !set) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!set)
@@ -404,7 +400,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
           )}
           <div className="cl-actions">
             <button
-              ref={playRef}
+              data-page-start=""
               type="button"
               className="cl-play"
               aria-disabled={!next || undefined}

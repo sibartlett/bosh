@@ -2089,6 +2089,14 @@ confirmed web-client session:
 - **Sidebar**: with a remote, desktop arrows or a controller, opening a
   destination keeps focus on its sidebar link. Up and Down continue through
   the menu, and Right moves into the page.
+- **Directional focus recovery** waits for history restoration and for the
+  page to finish loading. Opening a title with a controller starts on Play or
+  Resume even with TV mode off. If a focused action disappears, such as
+  Try again after a successful retry, use the page's preferred action or
+  another available control. With no page action, use the current visible
+  sidebar link, then a top bar control if the sidebar is hidden. Left can
+  reach the sidebar during loading. A late response leaves a choice the
+  viewer has already made alone. An open dialog keeps focus inside it.
 - **Desktop arrows** work automatically from 681px on media browsing pages.
   Desktop opens without a directional focus ring. Moving or clicking the
   pointer hides it. The ring stays visible when rows scroll under a stationary

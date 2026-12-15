@@ -387,7 +387,7 @@ export function ShelfSkeleton({ count = 6 }: { count?: number }) {
 /** Skeletons in the shape of a grid of posters. */
 export function GridSkeleton({ count = 12 }: { count?: number }) {
   return (
-    <div className="poster-grid skeleton" aria-hidden="true">
+    <div className="poster-grid skeleton" aria-busy="true" aria-hidden="true">
       {Array.from({ length: count }, (_, i) => (
         <span key={i} className="entry">
           <Skeleton className="cover" />

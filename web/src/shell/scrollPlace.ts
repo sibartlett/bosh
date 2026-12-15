@@ -108,6 +108,13 @@ let current = "";
 let mounted = 0;
 let stopRestoring: () => void = () => undefined;
 let restoring = false;
+const restored = new Set<() => void>();
+
+/** Let directional navigation recover only after history has tried its saved control. */
+export function afterRestore(listener: () => void) {
+  restored.add(listener);
+  return () => restored.delete(listener);
+}
 
 /** Whether a page is being scrolled back to its place: a TV's first focus waits for it. */
 export function isRestoring(): boolean {
@@ -211,9 +218,11 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     const started = Date.now();
     const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
     const stop = () => {
+      if (!restoring) return;
       restoring = false;
       cancelAnimationFrame(frame);
       for (const type of inputs) window.removeEventListener(type, stop, true);
+      queueMicrotask(() => restored.forEach((listener) => listener()));
     };
     stopRestoring = stop;
     for (const type of inputs) window.addEventListener(type, stop, { passive: true, capture: true });

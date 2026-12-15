@@ -517,6 +517,72 @@ async function withTv(run: () => Promise<void>) {
   }
 }
 
+test("TV entry waits for the current library section before falling back to Search", async () => {
+  await withTv(async () => {
+    signedIn();
+    start("/libraries/l1/collections");
+    const tab = await screen.findByRole("link", { name: "Collections" });
+    await waitFor(() => expect(document.activeElement === tab).toBe(true));
+  });
+});
+
+test("Back to an empty list restores a directional exit", async () => {
+  await withTv(async () => {
+    signedIn({ "GET /api/v1/my-list": () => ({ status: 200, body: { items: [], total: 0 } }) });
+    start("/");
+    const sidebar = await screen.findByRole("navigation", { name: "Main navigation" });
+    const list = within(sidebar).getByRole("link", { name: "My List" });
+    list.focus();
+    await userEvent.keyboard("{Enter}");
+    await screen.findByText("Your list is empty");
+    const home = within(sidebar).getByRole("link", { name: "Home" });
+    home.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(at.current).toBe("/");
+    act(() => at.go(-1));
+    await screen.findByText("Your list is empty");
+    await waitFor(() => expect(document.activeElement === list).toBe(true));
+  });
+});
+
+test.each(["direct", "retry"])("empty My List returns TV focus to the sidebar after %s entry", async (entry) => {
+  await withTv(async () => {
+    let fail = entry === "retry";
+    signedIn({
+      "GET /api/v1/my-list": () =>
+        fail
+          ? { status: 500, body: { code: "internal", message: "List failed." } }
+          : { status: 200, body: { items: [], total: 0 } },
+    });
+    start("/my-list");
+    if (fail) {
+      const retry = await screen.findByRole("button", { name: "Try again" });
+      await waitFor(() => expect(document.activeElement === retry).toBe(true));
+      fail = false;
+      await userEvent.keyboard("{Enter}");
+    }
+    await screen.findByText("Your list is empty");
+    await waitFor(() => expect(document.activeElement?.matches('[data-tv=rail] a[href="/my-list"]')).toBe(true));
+  });
+});
+
+test("a controller with TV layout off opens the selected title on Resume", async () => {
+  await withTv(async () => {
+    const { setTvMode } = await import("./shell/tv");
+    setTvMode(false);
+    signedIn({
+      "GET /api/v1/my-list": () => ({ status: 200, body: { items: [heat], total: 1 } }),
+      "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
+    });
+    start("/my-list");
+    const card = await screen.findByRole("link", { name: "Heat, 1995" });
+    document.documentElement.toggleAttribute("data-pad-focus", true);
+    card.focus();
+    fireEvent.click(card);
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+  });
+});
+
 test("on a TV, a title's page opens with focus on Resume, not the link back", async () => {
   await withTv(async () => {
     signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });

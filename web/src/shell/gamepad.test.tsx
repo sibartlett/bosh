@@ -601,6 +601,78 @@ test("a controller already connected at startup waits for new input", () => {
   expect(focused()).toBe("4");
 });
 
+test("a dialog owns first focus even when the page underneath is empty", () => {
+  render(
+    <>
+      <aside data-tv="rail">
+        <a href="/" aria-current="page" data-n="0">
+          Home
+        </a>
+      </aside>
+      <main />
+      <div role="dialog">
+        <button data-n="1">Cancel</button>
+      </div>
+    </>,
+  );
+  beginNavigation(makePad());
+  expect(focused()).toBe("1");
+});
+
+test("an empty page skips the hidden rail and unavailable actions", () => {
+  render(
+    <>
+      <aside data-tv="rail" hidden>
+        <a href="/" aria-current="page" data-n="0">
+          Home
+        </a>
+      </aside>
+      <header data-tv="bar">
+        <input data-n="1" />
+      </header>
+      <main>
+        <button aria-disabled="true" data-n="2">
+          Unavailable
+        </button>
+      </main>
+    </>,
+  );
+  beginNavigation(makePad());
+  expect(focused()).toBe("1");
+});
+
+test("pending focus survives a slow load and respects a move to the sidebar", async () => {
+  vi.useFakeTimers();
+  try {
+    const page = (busy: boolean) => (
+      <>
+        <aside data-tv="rail">
+          <a href="/" aria-current="page" data-n="0">
+            Home
+          </a>
+        </aside>
+        <main>{busy ? <div aria-busy="true" /> : <button data-n="1">Play</button>}</main>
+      </>
+    );
+    const { rerender } = render(page(true));
+    const pad = makePad();
+    beginNavigation(pad);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(focused()).toBeUndefined();
+    rerender(page(false));
+    await Promise.resolve();
+    expect(focused()).toBe("1");
+    rerender(page(true));
+    press(pad, "left");
+    expect(focused()).toBe("0");
+    rerender(page(false));
+    await Promise.resolve();
+    expect(focused()).toBe("0");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("TV focus waits for the playable card instead of trying to focus its skeleton", async () => {
   const { rerender } = render(
     <main>

@@ -30,7 +30,7 @@ import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale, usePageTitle }
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
-import { focusPageStart, onTv } from "./shell/tv";
+import { onTv } from "./shell/tv";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -60,15 +60,6 @@ export function HomePage({ me }: { me: Me }) {
   // A failure after they're shown leaves them shown, and says so above.
   const homeError = !home.data && home.error;
   const libraryError = !libraries.data && libraries.error;
-  const phase = homeError || libraryError ? "error" : home.data && libraries.data ? "ready" : "loading";
-  // Retry replaces the focused button without changing routes. Leave focus
-  // alone if the viewer moved elsewhere while Home was loading.
-  const previous = useRef(phase);
-  useEffect(() => {
-    if (previous.current !== phase && phase !== "loading" && onTv()) focusPageStart();
-    previous.current = phase;
-  }, [phase]);
-
   if (homeError) return <Problem error={homeError} retry={() => void home.refetch()} />;
   if (libraryError) return <Problem error={libraryError} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {

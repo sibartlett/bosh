@@ -56,7 +56,7 @@
   const browsing = () =>
     matchMedia("(min-width: 681px)").matches &&
     !!document.querySelector(
-      "main :is(.dl-page, .search-browse, [data-edit-search], .movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
+      "main.library, main :is(.dl-page, .search-browse, [data-edit-search], .movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
     );
   let desktopStop = null;
 
@@ -567,7 +567,11 @@
       return;
     }
     const from = here && here !== document.body && !here.matches("main") ? here : null;
-    const next = from ? nearest(from, e.key) : candidates(null).find((el) => el.closest("main"));
+    if (!from) {
+      if (focusFirst()) e.preventDefault();
+      return;
+    }
+    const next = nearest(from, e.key);
     if (!next && !(e.key === "ArrowRight" && from?.closest(".movie-shelf"))) return;
     e.preventDefault();
     if (desktop) desktopArrows = true;
@@ -577,6 +581,7 @@
   function focusFirst() {
     const here = document.activeElement;
     if (here && here !== document.body && !here.matches("main,h1") && shown(here)) return false;
+    if (scope() !== document || playerOpen()) return false;
     const task = document.querySelector("[data-mv-pick-open], .mv-pin-input, #mv-comes-h");
     if (task) {
       if (task.matches("h2")) task.tabIndex = -1;
@@ -591,8 +596,17 @@
       ) ||
       document.querySelector(".recent-list a, .library-head .section-links [aria-current=page]") ||
       candidates(null).find((el) => el.closest("main") && el.getAttribute("aria-disabled") !== "true");
-    first?.focus({ preventScroll: true });
-    if (first?.matches(".action")) {
+    if (!first) {
+      const controls = candidates(null);
+      const fallback =
+        controls.find((el) => part(el) === "rail" && el.hasAttribute("aria-current")) ||
+        controls.find((el) => part(el) === "bar") ||
+        controls.find((el) => part(el) === "rail" && !el.closest(".rail-head"));
+      if (fallback) move(fallback, "ArrowLeft");
+      return !!fallback;
+    }
+    first.focus({ preventScroll: true });
+    if (first.matches(".action")) {
       // A wrapped title can push Play below the bottom of the TV.
       const reveal = () => {
         if (document.activeElement !== first) return;

@@ -4727,6 +4727,13 @@ What the mockup uses, and the rules for the client:
   route change, focus goes to `main` (or the page's `h1`), without
   scrolling. With directional navigation, selecting a sidebar link keeps
   focus on that link so Up and Down continue through the menu.
+- **Recovering focus**: with a remote, desktop arrows or a controller,
+  honor a restored position or a choice the viewer made while loading.
+  Otherwise start on the preferred action when ready, such as Play or
+  Resume on a title. If the focused action disappears, look for another
+  action on the page. An empty page with no action returns focus to its
+  sidebar link, or to the top bar when the sidebar is hidden. Left can
+  reach the sidebar while the page loads. A dialog keeps focus inside it.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag

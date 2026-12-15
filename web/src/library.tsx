@@ -108,7 +108,7 @@ function LibrarySection({
   const library = libraries.data?.items.find((l) => l.id === id);
   if (libraries.data && (!library || (section === "box-sets" && library.kind !== "movies"))) return <NothingHere />;
   return (
-    <div className="library">
+    <div className="library" aria-busy={libraries.isPending || undefined}>
       <LibraryHead library={library} />
       {library &&
         (section === "recommended" ? (
@@ -230,7 +230,7 @@ function Library({ id, me }: { id: string; me: Me }) {
     </Button>
   );
   return (
-    <div className="library">
+    <div className="library" aria-busy={libraries.isPending || undefined}>
       <LibraryHead library={library} />
       <Stale
         className="mb-4"
