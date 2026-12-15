@@ -228,7 +228,19 @@ export function Shelf(props: {
       setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
     look();
     element.addEventListener("scroll", look, { passive: true });
-    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
+    // Resizing a shelf can move its focused card beyond either edge,
+    // especially when a TV switches zoom. Never reset a manually scrolled row.
+    let width = element.clientWidth;
+    const resize = () => {
+      look();
+      if (width === element.clientWidth) return;
+      width = element.clientWidth;
+      const active = document.activeElement;
+      if (active && element.contains(active) && active.matches(":focus-visible, [data-pad-focus] *")) {
+        active.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      }
+    };
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
     resized?.observe(element);
     return () => {
       element.removeEventListener("scroll", look);

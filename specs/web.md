@@ -2102,7 +2102,8 @@ confirmed web-client session:
   Dismissing a program returns focus to the guide cell that opened it
   when that cell is still available.
 - **Shelves** suspend scroll snapping while focused in every layout.
-  Horizontal directions reveal the selected card immediately.
+  Horizontal directions reveal the selected card immediately. When a
+  shelf changes width, keep the focused card in view.
 - **Poster grids** keep horizontal moves on the current row. Up and Down
   visit the adjacent row before leaving the grid, including a short last
   row before Show more. Left at the edge can return to the sidebar.

@@ -6898,7 +6898,15 @@
       controls.firstElementChild.disabled = row.scrollLeft <= 1;
       controls.lastElementChild.disabled = row.scrollLeft >= end - 1;
     }
-    const shelfObserver = new ResizeObserver((entries) => entries.forEach(({ target }) => syncShelfControls(target)));
+    const shelfObserver = new ResizeObserver((entries) => {
+      for (const { target } of entries) {
+        syncShelfControls(target);
+        const active = document.activeElement;
+        if (target.contains(active) && active.matches(":focus-visible, .pad *")) {
+          active.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+        }
+      }
+    });
     view.addEventListener(
       "scroll",
       (e) => {
