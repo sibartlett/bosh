@@ -10253,6 +10253,11 @@
         return;
       }
       scrollTo(0, 0);
+      if (
+        window.boshTV?.directional &&
+        document.activeElement?.matches(":is(#destinations a, .settings-link)[aria-current=page]")
+      )
+        return;
       view.focus({ preventScroll: true });
     });
     // "/" goes to search from anywhere but a field or the player.

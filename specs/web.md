@@ -2084,6 +2084,9 @@ confirmed web-client session:
   the screen and works with the remote's arrows, but no tuning beyond
   that. Up from the top of the page reaches the top bar. Skip to content
   stays in the keyboard Tab order, outside directional navigation.
+- **Sidebar**: with a remote, desktop arrows or a controller, opening a
+  destination keeps focus on its sidebar link. Up and Down continue through
+  the menu, and Right moves into the page.
 - **Desktop arrows** work automatically from 681px on media browsing pages.
   Desktop opens without a directional focus ring. Moving or clicking the
   pointer hides it. The ring stays visible when rows scroll under a stationary

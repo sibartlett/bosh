@@ -560,6 +560,12 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
 let desktopArrows = false;
 let desktopStop: HTMLElement | null = null;
 
+/** A directional selection leaves the sidebar ready for another move. */
+export function keepSidebarFocus() {
+  const directional = onTv() || desktopArrows || document.documentElement.hasAttribute("data-pad-focus");
+  return directional && document.activeElement?.matches("[data-tv=rail] a[aria-current=page]");
+}
+
 function desktopPage() {
   return !matches(PHONE) && document.querySelector("main[data-browse]");
 }

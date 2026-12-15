@@ -27,7 +27,7 @@ import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
-import { onTv } from "./tv";
+import { keepSidebarFocus, onTv } from "./tv";
 import { libraryHome } from "../libraryHome";
 import { useAccess, useCollects } from "../downloads/access";
 import { startCollecting } from "../downloads/collector";
@@ -146,7 +146,9 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
       goBack();
       return;
     }
-    if (!goBack()) window.scrollTo(0, 0);
+    const restoring = goBack();
+    if (!restoring) window.scrollTo(0, 0);
+    if (!restoring && keepSidebarFocus()) return;
     // Typing in search changes the page as it goes: the field keeps focus.
     if (document.activeElement?.id === searchFieldId) return;
     main.current?.focus({ preventScroll: true });
@@ -307,6 +309,21 @@ function Sidebar(props: {
       aria-label={t("sidebar.name")}
       className="rail sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto bg-sunken px-3 py-5 wide:flex"
       {...handlers}
+      onMouseDownCapture={(event) => {
+        // Keep the expanded rail under the pointer until the click in WebKit.
+        if (
+          tv &&
+          event.button === 0 &&
+          event.target instanceof Element &&
+          event.target.closest(".rail-nav a, .rail-foot a")
+        )
+          event.preventDefault();
+      }}
+      onClickCapture={(event) => {
+        // WebKit can activate a link without focusing it.
+        if (tv && event.target instanceof Element)
+          event.target.closest<HTMLElement>(".rail-nav a, .rail-foot a")?.focus({ preventScroll: true });
+      }}
     >
       <div className="rail-head">
         <Link to="/" aria-label={t("boshHome")} className="rail-brand">

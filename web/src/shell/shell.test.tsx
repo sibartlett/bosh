@@ -57,6 +57,29 @@ test("the shell leads to Home, the libraries and Settings, and the page takes fo
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
 });
 
+test("selecting a sidebar destination with the remote keeps focus on its link", async () => {
+  signedIn();
+  const user = userEvent.setup();
+  document.documentElement.classList.add("tv");
+  try {
+    start("/");
+    const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+    const movies = await within(nav).findByRole("link", { name: "Movies" });
+    movies.focus();
+    await user.keyboard("{Enter}");
+    expect(at.current).toBe("/libraries/l1/recommended");
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    expect(document.activeElement).toBe(movies);
+    // A click without native focus, as in WebKit.
+    const home = within(nav).getByRole("link", { name: "Home" });
+    fireEvent.click(home);
+    expect(at.current).toBe("/");
+    expect(document.activeElement).toBe(home);
+  } finally {
+    document.documentElement.classList.remove("tv");
+  }
+});
+
 test("/ goes to search from anywhere but a field", async () => {
   signedIn();
   const user = userEvent.setup();

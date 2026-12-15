@@ -18,6 +18,9 @@
   if (saved !== null) on = saved === "1";
   document.documentElement.classList.toggle("tv", on);
   window.boshTV = {
+    get directional() {
+      return on || padMode || desktopArrows;
+    },
     get on() {
       return on;
     },
@@ -38,6 +41,13 @@
   };
   document.addEventListener("DOMContentLoaded", () => {
     document.querySelector(".um-tv")?.addEventListener("click", () => window.boshTV.set(!on, true));
+  });
+  // Keep the TV sidebar expanded between mouse down and click in WebKit.
+  document.addEventListener("mousedown", (event) => {
+    if (on && event.button === 0 && event.target.closest("#destinations a, .settings-link")) event.preventDefault();
+  });
+  document.addEventListener("click", (event) => {
+    if (on) event.target.closest("#destinations a, .settings-link")?.focus({ preventScroll: true });
   });
   // Keys from a game controller, which get the remote's handling in any browser.
   const fromPad = new WeakSet();

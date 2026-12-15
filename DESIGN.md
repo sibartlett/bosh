@@ -4724,7 +4724,8 @@ What the mockup uses, and the rules for the client:
   Settings, the collapse control), then the top bar (search, the indicator, casting, the user
   menu), then the page. On phones, the page, then the bottom bar. After a
   route change, focus goes to `main` (or the page's `h1`), without
-  scrolling.
+  scrolling. With directional navigation, selecting a sidebar link keeps
+  focus on that link so Up and Down continue through the menu.
 - **Inside**: tabs and segmented choices move with the arrows; menus close
   with Escape and give focus back to their trigger; dialogs trap focus and
   return it; reordering a list has up and down buttons beside its drag
