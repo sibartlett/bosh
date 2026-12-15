@@ -426,8 +426,11 @@
       return true;
     }
     if (el.matches("input[type=range]")) {
+      const before = el.value;
+      if (getComputedStyle(el).direction === "rtl") step *= -1;
       if (step > 0) el.stepUp();
       else el.stepDown();
+      if (el.value === before) return false;
       el.dispatchEvent(new Event("input", { bubbles: true }));
       el.dispatchEvent(new Event("change", { bubbles: true }));
       return true;

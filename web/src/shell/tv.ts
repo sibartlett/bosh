@@ -1,4 +1,5 @@
-import { fieldExit, fieldOwns, forgetField, rememberField, rememberResult } from "../navigation/fields";
+import { controlDirection } from "../navigation/controls";
+import { fieldExit, forgetField, rememberField, rememberResult } from "../navigation/fields";
 import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
 import { segmentInput } from "../navigation/segments";
@@ -12,7 +13,7 @@ import { useLocation } from "react-router";
 import { focusable, shown } from "../ui/focusable";
 import { matches, PHONE, prefersStill } from "../ui/media";
 import { afterRestore, isRestoring } from "./scrollPlace";
-import { activeMenu, dismissMenu, selectKey, adjustSelect } from "../navigation/menus";
+import { activeMenu, dismissMenu, selectKey } from "../navigation/menus";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
@@ -214,58 +215,6 @@ function move(el: HTMLElement, key: string) {
   });
 }
 
-/**
- * Keys a control keeps for itself: choices in a row take Left and Right;
- * a text field moves its caret until it reaches the end it's moving to; a
- * closed select keeps none (OK opens it). A controller's keys are made up
- * (`padPress`), so the browser does nothing with them by itself: a radio
- * leaves with them like a button (A chooses it), and a text field's caret,
- * a select's choice and a range's value are moved here (`padAdjusts`).
- */
-function owns(el: Element | null, key: string, pad = false): boolean {
-  if (!el || el === document.body) return false;
-  const across = key === "ArrowLeft" || key === "ArrowRight";
-  if (fieldOwns(el, key, pad)) return true;
-  if (pad) return across && padAdjusts(el, key === "ArrowRight" ? 1 : -1);
-  if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across;
-  if (el.closest("[role=tablist], [role=radiogroup]") && across) return true;
-  // A list that moves its own focus (Settings → Logs' lines): all but Left, back to the menu.
-  if (el.closest("[data-tv-arrows]") && key !== "ArrowLeft") return true;
-  return false;
-}
-
-/** A controller's Left or Right, done to a control that takes it: whether it did. */
-function padAdjusts(el: Element, across: 1 | -1): boolean {
-  // Right is a field's and a range's way back where they read right to left.
-  const rtl = getComputedStyle(el).direction === "rtl";
-  const step = (rtl && el.matches("input, textarea") ? -across : across) as 1 | -1;
-  // A slider of our own (the seek bar, a rating's stars) and tabs take
-  // the arrows as keys: theirs are handlers of ours, which made-up keys reach.
-  // Theirs say they took it by cancelling it. A slider at its end that
-  // way lets the controller leave it.
-  if (el.matches("[role=slider]:not(input)") || (el.closest("[role=tablist]") && !el.matches("input"))) {
-    if (el.matches("[role=slider]")) {
-      const value = (n: string) => Number(el.getAttribute(`aria-value${n}`) ?? NaN);
-      const [now, min, max] = [value("now"), value("min"), value("max")];
-      const up = rtl ? across < 0 : across > 0;
-      if ((up && now >= max) || (!up && now <= min)) return false;
-    }
-    const key = across > 0 ? "ArrowRight" : "ArrowLeft";
-    return !el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-  }
-  if (el instanceof HTMLSelectElement) return adjustSelect(el, step);
-  if (el instanceof HTMLInputElement && el.type === "range") {
-    const before = el.value;
-    if (step > 0) el.stepUp();
-    else el.stepDown();
-    if (el.value === before) return false;
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }
-  return false;
-}
-
 /** Nowhere in particular: the page, or a title focus went to as the page changed. */
 function nowhere(el: Element | null): boolean {
   return !el || el === document.body || el.matches("main, h1");
@@ -406,11 +355,12 @@ function onKey(e: KeyboardEvent) {
     const across = e.key === "ArrowLeft" || e.key === "ArrowRight";
     if (!arrows.has(e.key) || !here || !player.contains(here) || here === player || (here.matches(".p-bar") && across))
       return;
-    e.stopImmediatePropagation();
-    // Moving shows the controls, as the pointer does.
     player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    if (owns(here, e.key, pad)) {
-      if (pad) e.preventDefault();
+    const control = controlDirection(here, e.key, pad);
+    if (control === "native") return;
+    e.stopImmediatePropagation();
+    if (control === "handled") {
+      e.preventDefault();
       return;
     }
     const next = nearest(here, e.key);
@@ -449,14 +399,14 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
       return;
     }
   }
-  if (owns(here, e.key, pad)) {
-    // A controller's arrow a control has taken (`padAdjusts`) goes no
-    // further: it would take it again.
-    if (pad) {
+  if (here) {
+    const control = controlDirection(here, e.key, pad);
+    if (control === "native") return;
+    if (control === "handled") {
       e.preventDefault();
       e.stopImmediatePropagation();
+      return;
     }
-    return;
   }
   if (!here || nowhere(here)) {
     e.preventDefault();

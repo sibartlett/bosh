@@ -1534,3 +1534,42 @@ test("controller selection skips disabled and hidden option groups", () => {
   press(pad, "right");
   expect(screen.getByRole<HTMLSelectElement>("combobox").value).toBe("d");
 });
+
+test("a controller adjusts a native range once then exits at the end", () => {
+  const change = vi.fn();
+  render(
+    <main>
+      <input type="range" data-n="0" min="0" max="2" defaultValue="1" onInput={change} />
+      <button data-n="1">Next</button>
+    </main>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  press(pad, "right");
+  expect(change).toHaveBeenCalledOnce();
+  expect(focused()).toBe("0");
+  press(pad, "right");
+  expect(change).toHaveBeenCalledOnce();
+  expect(focused()).toBe("1");
+});
+
+test("a rating receives the original controller direction once even without cancelling", () => {
+  const rate = vi.fn();
+  render(
+    <main>
+      <div
+        role="slider"
+        data-n="0"
+        tabIndex={0}
+        aria-valuemin={0}
+        aria-valuemax={10}
+        aria-valuenow={5}
+        onKeyDown={rate}
+      />
+    </main>,
+  );
+  const pad = makePad();
+  beginNavigation(pad);
+  press(pad, "right");
+  expect(rate).toHaveBeenCalledOnce();
+});
