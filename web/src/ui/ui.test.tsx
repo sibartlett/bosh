@@ -1,3 +1,4 @@
+import { useModal } from "./Dialog";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useRef, useState } from "react";
@@ -635,4 +636,18 @@ test("a dialog saving can't be closed: Escape, Back and Cancel wait", async () =
   dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
   expect(closed).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+});
+
+test("a nested modal closes while attached and leaves the outer dialog open", () => {
+  function Modal({ child = false }: { child?: boolean }) {
+    const modal = useModal();
+    return <dialog {...modal}>{child && <Modal />}</dialog>;
+  }
+  const view = render(<Modal child />);
+  const [outer, inner] = document.querySelectorAll("dialog");
+  const connected: boolean[] = [];
+  inner!.close = () => connected.push(inner!.isConnected);
+  view.rerender(<Modal />);
+  expect(connected).toEqual([true]);
+  expect(outer!.open).toBe(true);
 });

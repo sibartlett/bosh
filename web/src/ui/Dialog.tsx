@@ -9,6 +9,7 @@ import {
   use,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useId,
   useRef,
   type ReactNode,
@@ -48,7 +49,8 @@ export function useModal(options: { onClose?: () => void; opened?: (element: HTM
 } {
   const ref = useRef<HTMLDialogElement>(null);
   const opened = useEffectEvent((element: HTMLDialogElement) => options.opened?.(element));
-  useEffect(() => {
+  // Close before React detaches the dialog so the browser can restore its opener.
+  useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
     showModal(element);
