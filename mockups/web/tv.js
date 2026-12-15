@@ -56,7 +56,7 @@
   const browsing = () =>
     matchMedia("(min-width: 681px)").matches &&
     !!document.querySelector(
-      "main :is(.search-browse, [data-edit-search], .movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
+      "main :is(.dl-page, .search-browse, [data-edit-search], .movie-shelf, .library-sections, .sheet-actions, .entry, .resume-card, .home-feature, .recent-list, .person-card)",
     );
   let desktopStop = null;
 
@@ -472,7 +472,7 @@
     const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
     const player = document.querySelector("section.player:not([hidden]):not(.mini)");
     if (desktop) {
-      const exit = fieldExit(here);
+      const exit = fieldExit(here) || (desktopArrows && here?.matches(".dl-whose input[type=radio]"));
       if (
         player ||
         (!exit && here?.closest("form, input")) ||
@@ -529,6 +529,14 @@
       return;
     }
     if (!arrows.includes(e.key)) return;
+    if (e.key === "ArrowLeft" && here?.matches(".dl-whose input[value=mine]")) {
+      const link = candidates(here).find((el) => part(el) === "rail" && el.hasAttribute("aria-current"));
+      if (link) {
+        e.preventDefault();
+        move(link, e.key);
+        return;
+      }
+    }
     if (e.key === "ArrowDown" && here?.matches('[role="search"] input')) {
       const result = searchResult();
       if (result && shown(result)) {

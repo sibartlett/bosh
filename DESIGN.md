@@ -2011,7 +2011,8 @@ keep downloads, **Mine** unless chosen, kept for the visit. Everyone
 shows every profile's downloads, titles and all; each row's line then
 starts with whose it is, an 18px face (the profile's initial on its tone)
 and the name, "You" for the profile's own ("Alex · 1080p · 4.9 GB").
-Nobody else has the control: they see their own.
+Nobody else has the control: they see their own. With directional navigation,
+Left from Mine returns to Downloads in the sidebar without changing the choice.
 
 **This device**:
 

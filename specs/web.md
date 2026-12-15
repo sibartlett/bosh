@@ -345,7 +345,9 @@ screens are DESIGN.md's ([Downloads](../DESIGN.md#downloads)); the code is
   own profile. A profile that manages the account's downloads gets
   **Mine** and **Everyone** on both tabs (each row in Everyone naming its
   profile, and removable), and is the only one with Rename, Remove
-  device and Remove downloads once watched. The storage panel splits
+  device and Remove downloads once watched. With directional navigation,
+  Left from Mine returns to the Downloads sidebar link when visible.
+  The storage panel splits
   Bosh's use by profile for one who manages, and into "Yours" and
   "Other profiles" for anyone else. Open the panel from the device name and
   free space. Start expanded under 2 GB free. On touch screens show a play

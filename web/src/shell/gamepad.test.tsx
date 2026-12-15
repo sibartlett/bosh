@@ -201,6 +201,44 @@ test("desktop arrows navigate media without changing layout, and the pointer tak
   expect(focused()).toBe("1");
 });
 
+test.each(["tv", "desktop", "controller"])("Left from Mine returns to Downloads with %s navigation", (mode) => {
+  startTv();
+  setTvMode(mode === "tv");
+  render(
+    <>
+      <aside data-tv="rail">
+        <a href="/downloads" aria-current="page" data-n="0">
+          Downloads
+        </a>
+      </aside>
+      <main data-browse="">
+        <div className="dl-whose">
+          <input type="radio" name="whose" value="mine" data-n="1" defaultChecked />
+          <input type="radio" name="whose" value="everyone" data-n="2" />
+        </div>
+      </main>
+    </>,
+  );
+  const pad = makePad();
+  if (mode === "controller") plug(pad);
+  const mine = screen.getAllByRole("radio")[0] as HTMLInputElement;
+  mine.focus();
+  if (mode === "desktop") {
+    // Tab or pointer focus alone keeps native radio behaviour.
+    expect(fireEvent.keyDown(mine, { key: "ArrowLeft" })).toBe(true);
+    screen.getByText("Downloads").focus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(focused()).toBe("1");
+  }
+  if (mode === "controller") press(pad, "left");
+  else expect(fireEvent.keyDown(mine, { key: "ArrowLeft" })).toBe(false);
+  expect(focused()).toBe("0");
+  expect(mine.checked).toBe(true);
+  if (mode === "controller") press(pad, "right");
+  else fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(focused()).toBe("1");
+});
+
 test("scrolling beneath a stationary pointer keeps desktop arrow focus on the new row", () => {
   startTv();
   render(

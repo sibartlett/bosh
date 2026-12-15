@@ -484,6 +484,15 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
   )
     return;
   if (here && scope() === document) {
+    // At Mine, leave Downloads without wrapping the radio group to Everyone.
+    if (e.key === "ArrowLeft" && here.matches(".dl-whose input[value=mine]")) {
+      const link = document.querySelector<HTMLElement>("[data-tv=rail] a[aria-current=page]");
+      if (link && shown(link)) {
+        e.preventDefault();
+        move(link, e.key);
+        return;
+      }
+    }
     if (e.key === "ArrowDown" && here.matches('[role="search"] input')) {
       const result = searchResult();
       if (result && shown(result)) {
@@ -671,7 +680,7 @@ function desktopKey(e: KeyboardEvent) {
   const here = document.activeElement;
   const area = scope();
   if (area !== document && !(area instanceof Element && area.matches('[role="dialog"][data-tv=panel]'))) return;
-  const exit = fieldExit(here);
+  const exit = fieldExit(here) || (desktopArrows && here?.matches(".dl-whose input[type=radio]"));
   if (
     (!exit && here?.closest("form, input")) ||
     here?.closest(
