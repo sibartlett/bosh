@@ -218,9 +218,22 @@
         )
       );
     }
+    const strip = from.closest(".library-sections");
+    if (strip && (key === "ArrowLeft" || key === "ArrowRight")) {
+      const link = closest(
+        from,
+        key,
+        all.filter((el) => strip.contains(el)),
+      );
+      if (link || key === "ArrowRight") return link;
+    }
     const activeTab = document.querySelector(".library-sections [aria-current]");
     if (activeTab) {
-      const first = document.querySelector("main .movie-shelf :is(.resume-card, .entry):not([aria-disabled=true])");
+      const first = [
+        ...document.querySelectorAll(
+          "main .movie-shelf :is(.resume-card, .entry):not([aria-disabled=true], .unavailable)",
+        ),
+      ].find(shown);
       if (first && key === "ArrowDown" && from.closest(".library-sections")) return remembered(first);
       if (key === "ArrowUp" && shelf && shelf.contains(first)) return activeTab;
     }

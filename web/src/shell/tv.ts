@@ -1,4 +1,4 @@
-import { enterShelf, rememberCard, remembered, shelfHeading } from "../navigation/shelf";
+import { enterShelf, rememberCard, shelfHeading } from "../navigation/shelf";
 import { navigate } from "../navigation";
 import { segmentInput } from "../navigation/segments";
 // TV browsers (Samsung's and LG's): a remote's arrows move focus to the
@@ -367,7 +367,7 @@ function focusFirst(key?: string) {
   // A title's sheet starts on Play (or Resume), not the link back above it.
   const first = [
     ...main.querySelectorAll<HTMLElement>(
-      "#mv-comes, .library-sections [aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, .home-feature .hero-copy:not([inert]) .detail-link, [data-page-start]",
+      "#mv-comes, [data-section-link][aria-current], .recent-list a, .who-choice, input.pin-input, .p-action, .sheet-actions .action, .home-continue button.resume-card, .home-feature .hero-copy:not([inert]) .detail-link, [data-page-start]",
     ),
   ].find(available);
   // Wait for earlier content (profiles above Sign out). A later busy
@@ -516,25 +516,6 @@ function moveByArrow(e: KeyboardEvent, here: Element | null, pad: boolean) {
         move(result, e.key);
         return;
       }
-    }
-    const tab = document.querySelector<HTMLElement>("main .library-sections [aria-current]");
-    const first =
-      tab &&
-      document.querySelector<HTMLElement>(
-        "main .poster-row :is(button.resume-card,a.entry):not([aria-disabled=true],.unavailable)",
-      );
-    const row = here.closest(".poster-row");
-    const firstRow = first?.closest(".poster-row");
-    const next =
-      e.key === "ArrowDown" && here.closest(".library-sections")
-        ? (remembered(firstRow) ?? first)
-        : e.key === "ArrowUp" && row && row === firstRow
-          ? tab
-          : null;
-    if (next) {
-      e.preventDefault();
-      move(next, e.key);
-      return;
     }
   }
   if (owns(here, e.key, pad)) {

@@ -1,9 +1,10 @@
+import { library } from "./library";
 import { localDirection } from "./direction";
 import { shelf } from "./shelf";
 import type { Handler, Navigation } from "./direction";
 import { segments } from "./segments";
 
-const handlers: Handler[] = [localDirection, shelf, segments];
+const handlers: Handler[] = [library, localDirection, shelf, segments];
 
 export function navigate(input: Navigation) {
   for (const handler of handlers) {

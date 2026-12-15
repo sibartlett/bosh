@@ -1420,3 +1420,42 @@ test("a short shelf reaches All from its last card and stops at the right edge",
   fireEvent.keyDown(film, { key: "ArrowUp" });
   expect(focused()).toBe("2");
 });
+
+test("library sections move across links and return to the last playable shelf card", () => {
+  startTv();
+  setTvMode(true);
+  render(
+    <main>
+      <nav className="library-sections">
+        <a href="/a" aria-current="page" data-n="0">
+          A
+        </a>
+        <a href="/b" data-n="1">
+          B
+        </a>
+      </nav>
+      <div className="poster-row">
+        <button className="resume-card" hidden data-n="3">
+          Hidden
+        </button>
+        <button className="resume-card" data-n="4">
+          One
+        </button>
+        <button className="resume-card" data-n="5">
+          Two
+        </button>
+      </div>
+    </main>,
+  );
+  screen.getByText("A").focus();
+  for (const [key, to] of [
+    ["Right", "1"],
+    ["Down", "4"],
+    ["Right", "5"],
+    ["Up", "0"],
+    ["Down", "5"],
+  ]) {
+    fireEvent.keyDown(document.activeElement!, { key: "Arrow" + key });
+    expect(focused()).toBe(to);
+  }
+});

@@ -2,7 +2,7 @@ import { shown, focusable } from "../ui/focusable";
 import type { Handler } from "./direction";
 
 const card = ".entry,.resume-card";
-function cards(row: Element) {
+export function cards(row: Element) {
   return [...row.querySelectorAll<HTMLElement>(card)].filter(
     (el) => el.matches(focusable) && !el.matches(":disabled, [aria-disabled=true], .unavailable") && shown(el),
   );
