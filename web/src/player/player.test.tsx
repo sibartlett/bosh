@@ -203,6 +203,40 @@ test("a work plays from its page, and its player reports where it is", async () 
   });
 });
 
+test("a successful stop refreshes a fresh Home card without waiting for a progress event", async () => {
+  let position = 125_000;
+  signedIn({
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [{ ...heat, copies: 1, resume: { position_ms: position, duration_ms: 600_000 } }],
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "POST /api/v1/playback/s1/report": (body) => {
+      const report = body as { state: string; position_ms: number };
+      if (report.state === "stopped") position = report.position_ms;
+      return { status: 200, body: {} };
+    },
+  });
+  const { client } = start("/");
+  client.setQueryDefaults(["home"], { staleTime: Infinity });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /Resume Heat,/ }));
+  await streaming();
+  video().currentTime = 480;
+  fireEvent.playing(video());
+  await user.click(screen.getByRole("button", { name: "Stop and close the player" }));
+  expect(await screen.findByRole("button", { name: "Resume Heat, 2 min left" })).toBeTruthy();
+});
+
 test("leaving the player keeps it playing in a corner, until it's closed", async () => {
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),

@@ -21,6 +21,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { api, call, Failure, isAdmin, type Me } from "./api";
+import { refreshWatchState } from "./watchState";
 import { audioLabel, clock, timeLeft } from "./format";
 import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
@@ -1430,6 +1431,7 @@ export function PlayerPage(props: {
               lifted={!idle && !mini && !blocked}
               poster={artwork}
               onActive={setHandle}
+              onStopped={() => void refreshWatchState(client, work)}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why, stop) => {
                 endedOn.current = d.copy;
@@ -2051,6 +2053,8 @@ function Playing(props: {
   poster: string | null;
   /** It's the one playing now: what the controls drive. */
   onActive: (handle: Handle) => void;
+  /** Refresh the saved position once the final report is accepted. */
+  onStopped: () => void;
   /** The part of several that plays, played as it is; null for a stream of one. */
   onPart: (index: number | null) => void;
   /** Played to its end, or ended by the server. */
@@ -2185,6 +2189,9 @@ function Playing(props: {
           keepalive,
         })
         .then(({ data, error, response }) => {
+          // The player may already have unmounted. The page behind it still
+          // needs the final position, even during the progress event throttle.
+          if (state === "stopped" && response.ok) on.current.onStopped();
           if (response.status === 410 && !gone) {
             gone = true;
             video.pause();

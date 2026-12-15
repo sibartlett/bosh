@@ -53,7 +53,8 @@ fetched or refreshed in another language, asked for again wherever they
 show, once for an event however many libraries it names), the profile's own marks and place on a work (`work_changed`, from
 another tab, a play or a Jellyfin app: its watched badge and place are
 asked for again wherever they show, a place moving on at most every half
-minute), and scans' starts and ends, told apart by each scan's number
+minute, with an immediate refresh when the player’s stop report succeeds),
+and scans' starts and ends, told apart by each scan's number
 (a page asks again every few seconds while a
 library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
