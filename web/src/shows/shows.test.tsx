@@ -211,6 +211,18 @@ test("a show's page plays its next episode, counts its episodes, and opens on th
   expect(await screen.findByText("3 episodes · 2022 · 1 not in the library")).toBeTruthy();
 });
 
+test("an episode with a saved position and unknown duration still offers Resume", async () => {
+  signedIn({
+    "GET /api/v1/shows/s1/seasons/1": () => ({
+      status: 200,
+      body: { ...seasonOne, episodes: [episode("e2", 2, "Work Drinks", { resume: { position_ms: 90_000 } })] },
+    }),
+  });
+  start("/works/s1/season-1");
+  const button = await screen.findByRole("button", { name: "Resume S1 E2, Work Drinks" });
+  expect(button.querySelector("progress")).toBeNull();
+});
+
 test("an episode's row has its still, number, title, runtime, date and summary, and its states", async () => {
   signedIn();
   start("/works/s1/season-1");

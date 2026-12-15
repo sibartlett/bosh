@@ -963,7 +963,10 @@ What it shows and in what order comes with the work from the server:
   episode order (aired, DVD, absolute) where it has more than one
   ([catalog.md](catalog.md#show-orders)).
 - **Continue Watching** names an episode by its show, then its code and
-  title ("S5 E4 · Missiles"), then the time left or "Next episode".
+  title ("S5 E4 · Missiles"). Movies and unfinished episodes show the
+  time left and a progress bar when duration is known. Otherwise show
+  "Resume" and keep the saved position. Without progress, show "Play"
+  for a movie or "Next episode" for the next episode.
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
   ([catalog.md](catalog.md#where-to-watch)).

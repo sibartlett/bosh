@@ -183,3 +183,58 @@ async fn a_double_file_is_watched_once_its_file_is() {
     let page = catalog.library_works_filtered(&access, LIBRARY, None, 10, &filter).await.unwrap();
     assert_eq!(page.items.iter().map(|w| w.id).collect::<Vec<_>>(), [Uuid::from_u128(1000)]);
 }
+
+#[tokio::test]
+async fn imported_progress_recovers_duration_only_from_the_saved_copy() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    let (episode, other) = show(&mut tx, 1).await;
+    tx.commit().await.unwrap();
+    let imported = |work| catalog::Brought {
+        work,
+        copy: Some(work),
+        views: 0,
+        last_viewed: None,
+        position: Some(90_000),
+        rating: None,
+    };
+    catalog.bring(SAM, &[imported(episode), imported(other)]).await.unwrap();
+    let saved = catalog.progress(SAM, episode, "").await.unwrap().unwrap();
+    assert_eq!((saved.position, saved.duration), (90_000, None));
+
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = 600000 WHERE id = ?1").bind(episode).execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO copies (id, work_id, origin, duration, added, seq) VALUES (?1, ?2, 'scanned', 800000, 1, 0)",
+    )
+    .bind(Uuid::from_u128(9000))
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let access = Access::new(None, Vec::new());
+    let cards = catalog.people_data(SAM, &[episode, other]).await.unwrap();
+    assert_eq!(cards[&episode].resume.unwrap().duration, Some(600_000));
+    assert_eq!(cards[&other].resume.unwrap().duration, None);
+    let episodes = catalog.show_episodes(&access, SAM, Uuid::from_u128(1000)).await.unwrap();
+    let batch = catalog.shows_episodes_for(Uuid::from_u128(1000), &[(SAM, &access)]).await.unwrap();
+    for rows in [&episodes, &batch[0].1] {
+        let resume = rows.iter().find(|e| e.id == episode).unwrap().resume.unwrap();
+        assert_eq!((resume.position, resume.duration), (90_000, Some(600_000)));
+    }
+    assert_eq!(catalog.progress(SAM, episode, "").await.unwrap().unwrap().duration, Some(600_000));
+
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET edition_key = 'extended' WHERE id = ?1")
+        .bind(episode)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM copies WHERE id = ?1").bind(other).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(catalog.progress(SAM, episode, "").await.unwrap().unwrap().duration, None);
+    let removed = catalog.progress(SAM, other, "").await.unwrap().unwrap();
+    assert_eq!((removed.position, removed.copy, removed.duration), (90_000, None, None));
+}

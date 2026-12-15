@@ -898,9 +898,10 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   title, year, and remaining time. An episode uses its still (else the show's backdrop, else the missing art with the show's icon: `?still=none#home`) with its bar, then the show's name, then "S5 E4 ·
   Missiles" (`ink-soft`, one line, cut with an ellipsis), then "14 min
   left", or "Next episode" for one not begun. "Up next" is the queue's
-  word, so the card doesn't use it. Pressing either card plays it, a film
-  from where it was left. A play triangle precedes the remaining time or
-  next episode label. On touch screens the Home row’s 44px Remove button
+  word, so the card doesn't use it. If the duration is unknown, show
+  "Resume" without a progress bar. Movies without a saved position show
+  "Play". Pressing a card resumes from any saved position, even without
+  a duration. A play triangle precedes the label. On touch screens the Home row’s 44px Remove button
   aligns with the top of the title, clear of the still.
 - The season count beside a show's title takes focus to the selected season
   or to Episodes on a single-season show.

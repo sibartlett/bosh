@@ -161,6 +161,38 @@ test("Back restores the tapped poster and its shelf even when the tap did not mo
   expect(back.closest(".poster-row")?.scrollLeft).toBe(180);
 });
 
+test.each([
+  ["movie", "Resume Heat", "Resume", { position_ms: 90_000 }, null],
+  ["episode", "Resume Slow Horses, S1 E2 · Heat", "Resume", { position_ms: 90_000 }, null],
+  ["movie", "Play Heat", "Play", undefined, 0],
+  ["episode", "Play Slow Horses, S1 E2 · Heat, Next episode", "Next episode", undefined, 0],
+] as const)(
+  "Continue Watching plays %s with label %s without a duration",
+  async (kind, label, caption, resume, startMs) => {
+    const item = work("w1", "Heat", 1995, {
+      kind,
+      resume,
+      episode:
+        kind === "episode" ? { show: "s1", show_title: "Slow Horses", season: 1, number: 2, next: !resume } : undefined,
+    });
+    const sent = signedIn({
+      "GET /api/v1/home": () => ({
+        status: 200,
+        body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [item] }] },
+      }),
+      "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+    });
+    start("/");
+    const card = await screen.findByRole("button", { name: label });
+    expect(within(card).getByText(caption)).toBeTruthy();
+    expect(card.querySelector("progress")).toBeNull();
+    await userEvent.click(card);
+    await waitFor(() =>
+      expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: startMs }),
+    );
+  },
+);
+
 test("Home features recent arrivals and keeps every Continue Watching item", async () => {
   signedIn({
     "GET /api/v1/home": () => ({

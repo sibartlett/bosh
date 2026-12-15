@@ -277,7 +277,7 @@ function stateOf(episode: EpisodeInfo): "watched" | "playing" | "upcoming" | "mi
   if (episode.state === "to_air") return "upcoming";
   if (episode.watched) return "watched";
   if (episode.state === "missing") return "missing";
-  if (episode.resume && share(episode.resume) !== null) return "playing";
+  if (episode.resume && episode.resume.position_ms > 0) return "playing";
   return "unwatched";
 }
 
@@ -374,7 +374,11 @@ function EpisodeRow(props: {
       <button
         type="button"
         className={episode.still ? "episode-still" : "episode-still no-still"}
-        aria-label={resume ? t("row.resume", { code, title, left: left ?? "" }) : t("row.play", { code, title })}
+        aria-label={
+          left
+            ? t("row.resume", { code, title, left })
+            : t(resume ? "row.resumeWithoutTime" : "row.play", { code, title })
+        }
         aria-disabled={!episode.available || undefined}
         onClick={() => start(resume ? undefined : 0)}
       >

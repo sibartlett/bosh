@@ -1,5 +1,6 @@
 {
   "resumeCard": {
+    "resumeWithoutTime": "Resume {{title}}",
     "resume": "Resume {{title}}, {{detail}}",
     "play": "Play {{title}}"
   },

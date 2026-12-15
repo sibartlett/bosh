@@ -29,9 +29,17 @@ export function episodeLine(work: WorkInfo, show: Episode): string {
   return code ? `${code} · ${work.title}` : work.title;
 }
 
+// Saved position determines playback. Only the bar and time left need a duration.
+function playback(resume: WorkInfo["resume"]) {
+  if (!resume || resume.position_ms <= 0) return { resumes: false, place: null, left: null };
+  const duration = resume.duration_ms;
+  if (!duration || duration <= 0) return { resumes: true, place: null, left: null };
+  return { resumes: true, place: share(resume), left: timeLeft(resume.position_ms, duration) };
+}
+
 export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
-  const { t } = useTranslation("shows");
-  const place = share(work.resume);
+  const { t } = useTranslation(["shows", "player"]);
+  const { resumes, place, left } = playback(show.next ? null : work.resume);
   const line = episodeLine(work, show);
   // Plays where Play goes: the player chosen in the cast menu, else here.
   const { start, status } = usePlayWhere({
@@ -40,15 +48,12 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
     available: work.available,
     sayWhy: true,
   });
-  const detail =
-    !show.next && work.resume?.duration_ms && place !== null
-      ? timeLeft(work.resume.position_ms, work.resume.duration_ms)
-      : t("card.next");
+  const detail = left ?? (resumes ? t("player:play.resume") : t("card.next"));
   const picture = show.still ?? work.backdrop ?? work.poster;
   const label =
-    place !== null
-      ? t("card.resume", { show: show.show_title, line, detail })
-      : t("card.play", { show: show.show_title, line, detail });
+    resumes && !left
+      ? t("card.resumeWithoutTime", { show: show.show_title, line })
+      : t(resumes ? "card.resume" : "card.play", { show: show.show_title, line, detail });
   return (
     <>
       <button
@@ -56,7 +61,7 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
         className="resume-card"
         aria-label={label}
         aria-disabled={!work.available || undefined}
-        onClick={() => start(place !== null ? undefined : 0)}
+        onClick={() => start(resumes ? undefined : 0)}
       >
         <ResumeArt picture={picture} place={place} kind="tv" />
         <strong>
@@ -74,15 +79,13 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
 
 /** A film in Continue Watching, on its backdrop. Pressing it plays the film from where it was left. */
 export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; arriving?: boolean }) {
-  const { t } = useTranslation("browse");
-  const place = share(work.resume);
+  const { t } = useTranslation(["browse", "player"]);
+  const { resumes, place, left } = playback(work.resume);
   const unavailable = work.available ? null : t("poster.unavailable");
-  const left =
-    work.resume?.duration_ms && place !== null ? timeLeft(work.resume.position_ms, work.resume.duration_ms) : null;
   const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
   const label = left
     ? t("resumeCard.resume", { title: work.title, detail: left })
-    : t("resumeCard.play", { title: work.title });
+    : t(resumes ? "resumeCard.resumeWithoutTime" : "resumeCard.play", { title: work.title });
   return (
     <>
       <button
@@ -90,7 +93,7 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
         className={arriving ? "resume-card arriving" : "resume-card"}
         aria-label={unavailable ? `${label}, ${unavailable}` : label}
         aria-disabled={!work.available || undefined}
-        onClick={() => start(place !== null ? undefined : 0)}
+        onClick={() => start(resumes ? undefined : 0)}
       >
         <ResumeArt picture={work.backdrop} place={place} kind="movie" />
         {unavailable && (
@@ -102,7 +105,7 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
           <bdi>{work.title}</bdi>
         </strong>
         <span className="resume-episode">{work.year}</span>
-        <small className="resume-time">{left}</small>
+        <small className="resume-time">{left ?? (resumes ? t("player:play.resume") : t("player:play.play"))}</small>
       </button>
       {status}
     </>

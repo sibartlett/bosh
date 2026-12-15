@@ -56,6 +56,7 @@
   },
   "card": {
     "next": "Next episode",
+    "resumeWithoutTime": "Resume {{show}}, {{line}}",
     "resume": "Resume {{show}}, {{line}}, {{detail}}",
     "play": "Play {{show}}, {{line}}, {{detail}}"
   },
@@ -97,6 +98,7 @@
     "notInLibrary": "Not in the library",
     "watched": "Watched",
     "play": "Play {{code}}, {{title}}",
+    "resumeWithoutTime": "Resume {{code}}, {{title}}",
     "resume": "Resume {{code}}, {{title}}, {{left}}",
     "watchedToggle": "Watched: {{code}}, {{title}}",
     "markedWatched": "{{code}}, {{title}}: watched.",

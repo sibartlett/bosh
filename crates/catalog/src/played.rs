@@ -256,7 +256,10 @@ impl Catalog {
         edition_key: &str,
     ) -> Result<Option<Progress>, CatalogError> {
         let row = sqlx::query!(
-            r#"SELECT p.position, p.copy_id AS "copy?: Uuid", p.duration FROM progress p
+            r#"SELECT p.position, p.copy_id AS "copy?: Uuid",
+                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS "duration?: i64"
+               FROM progress p
+               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0
                LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id
                WHERE p.profile_id = ?1 AND p.work_id = ?2 AND p.edition_key = ?3
                  AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))"#,
@@ -556,9 +559,12 @@ impl Catalog {
         })
         .collect();
         let resumes = sqlx::query!(
-            r#"SELECT work_id AS "work!: Uuid", position, duration, updated FROM progress
-               WHERE profile_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))
-               ORDER BY updated"#,
+            r#"SELECT p.work_id AS "work!: Uuid", p.position, p.updated,
+                      CASE WHEN p.duration > 0 THEN p.duration ELSE c.duration END AS "duration?: i64"
+               FROM progress p
+               LEFT JOIN copies c ON c.id = p.copy_id AND c.work_id = p.work_id AND c.edition_key = p.edition_key AND c.duration > 0
+               WHERE p.profile_id = ?1 AND p.work_id IN (SELECT unhex(value) FROM json_each(?2))
+               ORDER BY p.updated"#,
             profile,
             wanted
         )
