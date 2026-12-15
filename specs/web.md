@@ -2079,8 +2079,9 @@ confirmed web-client session:
   that. Up from the top of the page reaches the top bar. Skip to content
   stays in the keyboard Tab order, outside directional navigation.
 - **Desktop arrows** work automatically from 681px on media browsing pages.
-  Desktop opens without a directional focus ring. Pointer movement or a
-  click hides it. The first unmodified arrow starts from a focused control.
+  Desktop opens without a directional focus ring. Moving or clicking the
+  pointer hides it. The ring stays visible when rows scroll under a stationary
+  pointer. The first unmodified arrow starts from a focused control.
   With no control focused it restores the previous stop if still visible on
   this page, otherwise it focuses the first action. Subsequent arrows use
   the remote's directional navigation. TV and controller focus stays visible

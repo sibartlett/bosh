@@ -82,6 +82,18 @@ try {
         assert.ok(before[path ? 3 : 2], width + " " + path + " " + mode + " missing poster row");
         assert.deepEqual(before, after, width + " " + path + " " + mode);
         if (!path && mode === "resume") await checkCaptions(page, width);
+        if (path && mode === "resume") {
+          // An outward ring gets clipped by the strip or covered by the next tab.
+          const tabs = page.locator(".library-sections a");
+          await tabs.first().focus();
+          await page.keyboard.press("Tab");
+          const inset = await tabs.nth(1).evaluate((tab) => {
+            const style = getComputedStyle(tab);
+            const ring = parseFloat(style.outlineWidth);
+            return tab === document.activeElement && ring > 0 && ring + parseFloat(style.outlineOffset) <= 0;
+          });
+          assert.ok(inset, width + " library tab focus ring");
+        }
       }
     }
     await page.close();

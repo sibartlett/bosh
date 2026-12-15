@@ -4705,9 +4705,11 @@ What the mockup uses, and the rules for the client:
 
 - **The focus ring**: 3px solid `focus` with 2px offset on paper, on night and
   over artwork. A dark surround separates the ring from the picture on
-  hero and banner links and on player controls. Shown on `:focus-visible` only; never removed without a
-  replacement. A card rings its picture (rounded like it) and underlines
-  its title, rather than ringing the whole card square.
+  hero and banner links and on player controls. Use `:focus-visible` on
+  desktop and show focus throughout TV and controller navigation. Section
+  tabs draw the ring inside the focused tab so the strip and neighboring
+  tabs cannot clip it. A card rings its picture and underlines its title.
+  Never remove a focus indicator without a replacement.
 - **Skip to content** comes first: hidden until focused, then a filled
   pill at the top left that takes focus to the page.
 - **`/` goes to search** from anywhere but a field or the player; the

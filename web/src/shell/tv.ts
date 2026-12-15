@@ -542,12 +542,21 @@ function desktopPage() {
   return !matches(PHONE) && document.querySelector("main[data-browse]");
 }
 
-function leaveArrows(e?: Event) {
-  if (!e) desktopStop = null;
+let pointerX: number | undefined;
+let pointerY: number | undefined;
+
+function leaveArrows(e?: PointerEvent) {
+  if (e) {
+    // The player sends a pointermove itself to reveal its controls.
+    if (e.type === "pointermove" && e.target instanceof Element && e.target.matches(".player") && !e.isTrusted) return;
+    // WebKit fires pointermove as rows scroll beneath a stationary mouse.
+    // Track the position even before the first arrow. A click always counts.
+    if (e.type === "pointermove" && e.clientX === pointerX && e.clientY === pointerY) return;
+    pointerX = e.clientX;
+    pointerY = e.clientY;
+  } else desktopStop = null;
   const pad = document.documentElement.hasAttribute("data-pad-focus");
   if (!desktopArrows && !pad) return;
-  // The player sends a pointermove itself to reveal its controls.
-  if (e?.type === "pointermove" && e.target instanceof Element && e.target.matches(".player") && !e.isTrusted) return;
   if (pad) document.documentElement.removeAttribute("data-pad-focus");
   desktopArrows = false;
   railReturn = null;
@@ -713,6 +722,7 @@ export function turnOnTv() {
 
 /** Stops TV mode: for tests. */
 export function stopTv() {
+  pointerX = pointerY = undefined;
   railReturn = null;
   leaveArrows();
   document.removeEventListener("keydown", onKey, true);

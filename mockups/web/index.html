@@ -878,6 +878,10 @@
       border-radius: var(--radius-sm);
       color: var(--color-ink-soft);
     }
+    /* Keep the ring clear of adjacent tabs and the scrolling strip's edges. */
+    .section-links a:focus-visible {
+      outline-offset: -3px;
+    }
     .section-links a[aria-current] {
       background: var(--color-raised);
       color: var(--color-primary-strong);

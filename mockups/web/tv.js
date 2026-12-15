@@ -50,9 +50,19 @@
     );
   let desktopStop = null;
 
+  let pointerX, pointerY;
   function leaveArrows(e) {
-    if (!e) desktopStop = null;
+    if (e) {
+      // WebKit fires pointermove as rows scroll beneath a stationary mouse.
+      if (!e.isTrusted || (e.type === "pointermove" && e.clientX === pointerX && e.clientY === pointerY)) return;
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+    } else desktopStop = null;
     if (!desktopArrows && !padMode) return;
+    if (e && padMode) {
+      padMode = false;
+      document.documentElement.classList.remove("pad");
+    }
     desktopArrows = false;
     railReturn = null;
     if (on) return;
@@ -678,13 +688,4 @@
   addEventListener("gamepadconnected", wake);
   document.addEventListener("visibilitychange", wake);
   wake();
-  // The mouse takes over again when it moves.
-  const leavePad = (e) => {
-    if (e.isTrusted && padMode) {
-      padMode = false;
-      document.documentElement.classList.remove("pad");
-    }
-  };
-  addEventListener("pointermove", leavePad, { passive: true });
-  addEventListener("pointerdown", leavePad, { passive: true });
 })();

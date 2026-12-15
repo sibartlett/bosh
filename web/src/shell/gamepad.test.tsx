@@ -201,6 +201,32 @@ test("desktop arrows navigate media without changing layout, and the pointer tak
   expect(focused()).toBe("1");
 });
 
+test("scrolling beneath a stationary pointer keeps desktop arrow focus on the new row", () => {
+  startTv();
+  render(
+    <main data-browse="">
+      <button data-n="0">Top</button>
+      <button data-n="3">Bottom</button>
+    </main>,
+  );
+  const top = screen.getByText("Top");
+  const bottom = screen.getByText("Bottom");
+  const point = { clientX: 50, clientY: 70 };
+  fireEvent.pointerMove(top, point);
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  fireEvent.keyDown(top, { key: "ArrowDown" });
+  fireEvent.pointerMove(bottom, point);
+  expect(document.activeElement).toBe(bottom);
+  fireEvent.keyDown(bottom, { key: "ArrowUp" });
+  fireEvent.pointerMove(top, point);
+  expect(document.activeElement).toBe(top);
+  fireEvent.pointerMove(top, { ...point, clientY: 71 });
+  expect(document.activeElement).toBe(document.body);
+  fireEvent.keyDown(document.body, { key: "ArrowDown" });
+  fireEvent.pointerDown(top, { ...point, clientY: 71 });
+  expect(document.activeElement).toBe(document.body);
+});
+
 test("desktop arrows forget a hidden stop and leave Tab in control", () => {
   startTv();
   render(
@@ -220,7 +246,7 @@ test("desktop arrows forget a hidden stop and leave Tab in control", () => {
   expect(document.activeElement).toBe(first);
   second.hidden = false;
   fireEvent.keyDown(first, { key: "ArrowRight" });
-  fireEvent.pointerMove(document.body);
+  fireEvent.pointerMove(document.body, { clientX: 10 });
   expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true);
   fireEvent.keyDown(document.body, { key: "ArrowRight" });
   expect(document.activeElement).toBe(first);
